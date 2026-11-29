@@ -5,15 +5,30 @@
 Only these ordered trailing flags are accepted; `--sync-token-reread` requires
 `--stream-output` immediately before it. Reversed, repeated or unknown flags
 and extra arguments reject before corpus or report effects. Without
-`--public-reader`, the historical `namespace-copy-v1` report explicitly selects
-`UseNativeReader=true` for source and output readers. Native reread descriptions
-below refer to that retained native profile. `--public-reader` selects the actual
+`--public-reader`, the retained `namespace-copy-v1` logical schema selects the
+nonshipping `HistoricalNativeReaderFactory` for source and output readers,
+with the same options (not a removed `UseNativeReader` property). Native reread
+descriptions below refer to that historical control, not a shipping Core wrapper.
+`--public-reader` selects the actual
 public default candidate for all source/output rereads and the distinct
 `namespace-copy-public-v1` report with `Profile: public-default-reader`. The
 independent event, token and byte-counter checks are unchanged. Legacy
-`--stream-output` behavior and native report shape are unchanged;
-`SyncTokenReread` is omitted, not null. Pass the matching `--public-reader` option
-to `verify-namespace-copy.py` for the public profile.
+`--stream-output` behavior and raw native route arrays are unchanged;
+`SyncTokenReread` is omitted, not null. Both current schemas add
+`RoutingContract: "historical-native-reader-source-v1"`, `ReaderBackend` and
+`EngineIdentity`. Backend is `nonshipping-historical-native-reader` without
+`--public-reader`, or `owned-core-reader` with it. Historical identity roles are
+`nonshipping-historical-native-reader-guard` (XmlConformance), `System.Xml-parser`
+(the actual XmlReader assembly), and `historical-owned-reader-base`
+(System.Text.Xml), in that order. Owned identity roles stay unchanged.
+These additions label provenance; they confer no execution/readiness credit.
+
+The next verifier task must add strict marked-current shapes for both schemas,
+retain strict unmarked legacy shapes and all original fixture/wire oracles, and
+check the exact backend/role/assembly combinations. Pass the matching
+`--public-reader` option to `verify-namespace-copy.py` for the public profile;
+the current Python verifier has **not** yet been migrated or run. See
+[the complete routing field/role deltas and migration list](ENGINE-IDENTITY.md#current-historical-source-routing-contract-7-source-only).
 
 Offline, finite harness for only the original `eduni/namespaces/1.0/020.xml`,
 `021.xml`, `022.xml`, `024.xml`, `027.xml`, `040.xml`, `028.xml`, `034.xml`,
@@ -31,7 +46,8 @@ oracle: the first eight catalog `invalid` cases are legal namespace-aware
 documents with no DTD in the originals. The two appended cases are catalog
 `valid`, recommendation `NS1.0`, section `NE03`; this copy does not validate them.
 
-Each original is read with public `XmlSerializerOptions.CreateReader` through
+Each original is read with the selected-profile factory (owned public
+`XmlSerializerOptions.CreateReader` or the historical nonshipping control) through
 three routes: MemoryStream, a genuinely nonseekable stream returning at most
 three bytes per read, and TextReader after strict UTF-8 decoding. Each route
 copies actual root structured events using public `Utf8XmlWriter` namespace
@@ -93,7 +109,7 @@ Cases 047 and 048 were authenticated from the same primary shared ZIP (archive
 SHA-256 above). Their member SHA-256 digests are respectively
 `9a4ca77085652c81087d1b05b279d23aa68e75e92b38cee53b458a717567d119` and
 `6f5ef7f5b2dcf696d84749898c3e523cfd4f9e96fc8a1d95a73022ae56dd2986`.
-Only these two pins enable source `AllowDtd=true`, using the production rejecting
+Only these two pins enable source `AllowDtd=true`, using the selected-profile rejecting
 resolver and the same bounded reader limits. Each source must expose exactly one
 top-level DocumentType before the root, named `xml:foo` or `x` respectively;
 PUBLIC/SYSTEM identifiers are refused. No external retrieval is authorized, and

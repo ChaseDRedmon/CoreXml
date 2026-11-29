@@ -5,6 +5,7 @@ using System.Text.Xml.Experimental.Reader;
 using System.Xml;
 using System.Xml.Linq;
 using XmlTools.Shared;
+using XmlTools.Shared.HistoricalNativeReader;
 
 namespace XmlConformance;
 
@@ -65,13 +66,15 @@ internal static class NameDependencyPaths
             using var input = textReader ? null : new MemoryStream(original, writable: false);
             var options = candidate ? null : new XmlSerializerOptions
             {
-                UseNativeReader = native, AllowDtd = true, MaxDepth = 128, MaxCharactersInDocument = FileLimit,
+                AllowDtd = true, MaxDepth = 128, MaxCharactersInDocument = FileLimit,
                 MaxCharactersFromEntities = FileLimit
             };
             using CoreXmlReader reader = candidate
                 ? new CandidateXmlReader(input!, allowDtd: true, documentLimit: FileLimit,
                     entityLimit: FileLimit, elementDepthLimit: 128, entityDepthLimit: 32)
-                : text is not null ? options!.CreateReader(text) : options!.CreateReader(input!);
+                : native
+                    ? text is not null ? HistoricalNativeReaderFactory.CreateReader(text, options!) : HistoricalNativeReaderFactory.CreateReader(input!, options!)
+                    : text is not null ? options!.CreateReader(text) : options!.CreateReader(input!);
             readerCreated = true;
             // Core exposes no entity-nesting setting. Its character/depth limits and
             // rejecting resolver remain in force; CandidateXmlReader never resolves externally.

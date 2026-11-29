@@ -303,9 +303,10 @@ internal static class DtdValidationComparison
                 Failure = failure, FailureClassification = failureClassification,
                 Scope = "Finite original-byte public internal-DTD validation only. Dependency-bearing originals are policy-excluded, not normative passes or implementation failures; actual denial is scored separately. E13 must retain explicit incomplete evidence with definite EntityDeclared invalidity and EOF. No certification, external support or native validity substitution.",
                 Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+                RoutingContract = MatrixEngineIdentity.RoutingContract,
                 EngineIdentity = MatrixEngineIdentity.Capture("production"),
                 Route = "System.Text.Xml.XmlSerializerOptions.ValidateInternalDtd(Stream)",
-                Policy = new { AllowDtd = true, UseNativeReader = false, ExternalResolution = "denied",
+                Policy = new { AllowDtd = true, ReaderBackend = MatrixEngineIdentity.OwnedBackend, ExternalResolution = "denied",
                     SuppliedDependencies = 0, SuppliedResolver = false,
                     OrdinaryTransport = "original-byte-readonly-MemoryStream",
                     CappedTransport = "original-byte-nonseekable-ShortReadStream", MaximumBytesPerRead = 3 },
@@ -388,7 +389,7 @@ internal static class DtdValidationComparison
             using Stream input = capped ? new ShortReadStream(bytes, 3) : new MemoryStream(bytes, false);
             var options = new System.Text.Xml.XmlSerializerOptions
             {
-                AllowDtd = true, UseNativeReader = false, MaxDepth = DepthLimit,
+                AllowDtd = true, MaxDepth = DepthLimit,
                 MaxCharactersInDocument = DocumentLimit, MaxCharactersFromEntities = EntityLimit
             };
             var result = options.ValidateInternalDtd(input);

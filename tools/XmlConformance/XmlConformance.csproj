@@ -17,6 +17,8 @@
     <EmbeddedResource Include="schema-suite-provenance.json" LogicalName="XmlConformance.schema-suite-provenance.json" />
     <EmbeddedResource Include="overlays/w3c-20130923-paths.json" LogicalName="XmlConformance.overlays.w3c-20130923-paths.json" />
     <Compile Include="../Shared/CoreXmlFrameworkReader.cs" Link="Shared/CoreXmlFrameworkReader.cs" />
+    <Compile Include="../Shared/HistoricalNativeReader/*.cs" Link="Shared/HistoricalNativeReader/%(Filename)%(Extension)" />
+    <Compile Include="../../src/System.Text.Xml/EncodingDeclarationPolicy.cs" Link="Shared/EncodingDeclarationPolicy.cs" />
     <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" />
     <ProjectReference Include="../../experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj" />
     <ProjectReference Include="../../experiments/System.Text.Xml.Writer/System.Text.Xml.Writer.csproj" />

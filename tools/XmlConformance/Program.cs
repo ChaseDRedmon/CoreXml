@@ -3,6 +3,7 @@ using System.Text.Xml;
 using System.Xml;
 using System.Xml.Linq;
 using XmlConformance;
+using XmlTools.Shared.HistoricalNativeReader;
 
 if (args.Length > 0 && args[0] is "--canonical" or "--canonical-dtd") return CanonicalComparison.Run(args);
 if (args.Length > 0 && args[0] == "--name-event-roundtrip") return NameEventRoundtrip.Run(args);
@@ -35,7 +36,7 @@ using var catalogReader = XmlReader.Create(manifest, catalogSettings);
 var catalog = XDocument.Load(catalogReader);
 var cases = Catalog.Validate(catalog);
 var overlay = args.Length == 4 ? CatalogOverlay.Apply(catalog, manifest, args[3]) : null;
-var options = new XmlSerializerOptions { AllowDtd = true, UseNativeReader = productionNativeReader, MaxDepth = 1024 };
+var options = new XmlSerializerOptions { AllowDtd = true, MaxDepth = 1024 };
 var results = new List<CaseResult>();
 foreach (var test in cases)
 {
@@ -53,7 +54,7 @@ foreach (var test in cases)
         using var input = File.OpenRead(path);
         bool accepted = true;
         string message = "";
-        try { using var reader = options.CreateReader(input); while (reader.Read()) { } }
+        try { using var reader = productionNativeReader ? HistoricalNativeReaderFactory.CreateReader(input, options) : options.CreateReader(input); while (reader.Read()) { } }
         catch (Exception e) when (e is XmlException or XmlProcessingException)
         {
             accepted = false;
@@ -85,9 +86,11 @@ var report = new
     Results = results
 };
 var reportNode = JsonSerializer.SerializeToNode(report)!;
+reportNode["RoutingContract"] = MatrixEngineIdentity.RoutingContract;
+reportNode["ReaderBackend"] = productionNativeReader ? MatrixEngineIdentity.HistoricalBackend : MatrixEngineIdentity.OwnedBackend;
+reportNode["EngineIdentity"] = JsonSerializer.SerializeToNode(MatrixEngineIdentity.Capture("production", productionNativeReader));
 if (!productionNativeReader)
 {
-    reportNode["EngineIdentity"] = JsonSerializer.SerializeToNode(MatrixEngineIdentity.Capture("production"));
     reportNode["ProductionPolicy"] = JsonSerializer.SerializeToNode(EditionMatrix.CandidateProductionPolicy());
     reportNode["Transport"] = "Public candidate original-byte Stream; strict UTF8/UTF16";
 }
