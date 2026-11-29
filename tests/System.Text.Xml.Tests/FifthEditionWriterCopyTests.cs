@@ -1,9 +1,11 @@
 using System.Buffers;
 using System.Text;
+using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Text.Xml.Experimental.Writer;
 using System.Xml;
 using Xunit;
+using XmlTools.Shared;
 
 namespace SystemTextXml.Tests;
 
@@ -24,7 +26,7 @@ public sealed class FifthEditionWriterCopyTests
         using (XmlWriter writer = New(sink))
         {
             Assert.True(reader.Read());
-            writer.WriteNode(reader, false);
+            writer.WriteNode(new CoreXmlFrameworkReader(reader), false);
             Assert.True(reader.EOF);
         }
         string output = Encoding.UTF8.GetString(sink.WrittenSpan);
@@ -45,7 +47,7 @@ public sealed class FifthEditionWriterCopyTests
         using (XmlWriter writer = New(sink))
         {
             Assert.True(reader.Read());
-            writer.WriteNode(reader, false);
+            writer.WriteNode(new CoreXmlFrameworkReader(reader), false);
         }
         Assert.Equal(Encoding.UTF8.GetBytes(source), sink.WrittenSpan.ToArray());
         Assert.Equal(Trace(source, true), Trace(Encoding.UTF8.GetString(sink.WrittenSpan), true));
@@ -60,8 +62,8 @@ public sealed class FifthEditionWriterCopyTests
         using var reader = new CandidateXmlReader(new StringReader(source), allowDtd: true, bufferSize: 1);
         Assert.True(reader.ReadToFollowing("item", "urn:p"));
         var sink = new ArrayBufferWriter<byte>();
-        using (var writer = New(sink)) writer.WriteNode(reader, defaults);
-        Assert.Equal(XmlNodeType.Element, reader.NodeType);
+        using (var writer = New(sink)) writer.WriteNode(new CoreXmlFrameworkReader(reader), defaults);
+        Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
         Assert.Equal("next", reader.LocalName);
         Assert.Equal(Encoding.UTF8.GetBytes(expected), sink.WrittenSpan.ToArray());
     }
@@ -210,8 +212,8 @@ public sealed class FifthEditionWriterCopyTests
         var result = new List<string>();
         while (r.Read())
         {
-            if (r.NodeType == XmlNodeType.Text) result.Add("T|" + r.Value);
-            if (r.NodeType != XmlNodeType.Element) continue;
+            if (r.NodeType == CoreXmlNodeType.Text) result.Add("T|" + r.Value);
+            if (r.NodeType != CoreXmlNodeType.Element) continue;
             result.Add($"E|{(spelling ? r.Name : r.LocalName)}|{r.NamespaceURI}");
             var attributes = new List<string>();
             while (r.MoveToNextAttribute())

@@ -1,8 +1,10 @@
 using System.Text;
+using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Xml;
 using System.Xml.Linq;
 using Xunit;
+using XmlTools.Shared;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
 
 namespace SystemTextXml.Tests;
@@ -45,7 +47,7 @@ public sealed class DtdContextDeferralTests
                 }
                 else
                 {
-                    var document = XDocument.Load(reader); Drain(reader); Assert.Equal(native, document.Root!.Value);
+                    var document = XDocument.Load(new CoreXmlFrameworkReader(reader)); Drain(reader); Assert.Equal(native, document.Root!.Value);
                     var node = Assert.Single(document.Root.Nodes());
                     if (kind == "cdata") Assert.Equal("&missing;", Assert.IsType<XCData>(node).Value);
                     else if (kind == "comment") Assert.Equal("&missing;", Assert.IsType<XComment>(node).Value);
@@ -75,24 +77,24 @@ public sealed class DtdContextDeferralTests
             string xml = Document(subset, "<r/>", standalone);
             Exercise(xml, reader =>
             {
-                var events = new List<XmlNodeType>();
+                var events = new List<CoreXmlNodeType>();
                 // Preserve historical case identities; empty effective bindings no longer exclude standalone=yes.
                 if (standalone == "yes" && kind == "late")
                 {
                     RawMissing(Assert.Throws<ParserFailure>(() => { while (reader.Read()) events.Add(reader.NodeType); }), xml, "missing");
-                    Assert.Null(reader.Dtd); Assert.DoesNotContain(XmlNodeType.DocumentType, events); Assert.DoesNotContain(XmlNodeType.Element, events);
+                    Assert.Null(reader.Dtd); Assert.DoesNotContain(CoreXmlNodeType.DocumentType, events); Assert.DoesNotContain(CoreXmlNodeType.Element, events);
                 }
                 else if (standalone == "yes" && admitted && kind is not ("empty" or "late" or "duplicate"))
                 {
                     var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) events.Add(reader.NodeType); });
                     Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code); Assert.Null(error.UnresolvedReference);
                     Assert.Equal(At(xml, "<!ENTITY % p"), error.Location); Assert.Equal(error.Location.Line, error.LineNumber); Assert.Equal(error.Location.Column, error.LinePosition);
-                    Assert.Null(reader.Dtd); Assert.DoesNotContain(XmlNodeType.DocumentType, events); Assert.DoesNotContain(XmlNodeType.Element, events);
+                    Assert.Null(reader.Dtd); Assert.DoesNotContain(CoreXmlNodeType.DocumentType, events); Assert.DoesNotContain(CoreXmlNodeType.Element, events);
                     Assert.Equal(At(xml, "<r/>"), reader.Input.Location); Assert.Equal(0, reader.Input.EntityDepth);
                 }
                 else
                 {
-                    var document = XDocument.Load(reader); Drain(reader);
+                    var document = XDocument.Load(new CoreXmlFrameworkReader(reader)); Drain(reader);
                     Assert.Equal(admitted, reader.Dtd!.HasParameterEntityReferences);
                     if (kind is "empty" or "late" or "duplicate") Assert.Equal(0, reader.Input.Budget.EntityCharacters);
                     if (kind == "default") Assert.Equal("from-pe", document.Root!.Attribute("a")!.Value);
@@ -123,7 +125,7 @@ public sealed class DtdContextDeferralTests
             {
                 if (shape is "escaped-less" or "direct-less")
                 {
-                    var document = XDocument.Load(reader); Drain(reader); Assert.Equal("<", document.Root!.Attribute("a")!.Value);
+                    var document = XDocument.Load(new CoreXmlFrameworkReader(reader)); Drain(reader); Assert.Equal("<", document.Root!.Attribute("a")!.Value);
                 }
                 else
                 {
@@ -158,7 +160,7 @@ public sealed class DtdContextDeferralTests
             {
                 if (matching)
                 {
-                    var document = XDocument.Load(reader); Drain(reader);
+                    var document = XDocument.Load(new CoreXmlFrameworkReader(reader)); Drain(reader);
                     Assert.Equal("known", context == "Content" ? document.Root!.Value : document.Root!.Attribute("a")!.Value);
                 }
                 else
@@ -183,7 +185,7 @@ public sealed class DtdContextDeferralTests
         string early = "<!ENTITY later '  a   b  '><!ATTLIST r a " + type + " '&later;'>";
         Exercise(Document(early, "<r/>", "yes"), reader =>
         {
-            var document = XDocument.Load(reader); Drain(reader);
+            var document = XDocument.Load(new CoreXmlFrameworkReader(reader)); Drain(reader);
             Assert.Equal(type == "NMTOKENS" ? "a b" : "  a   b  ", document.Root!.Attribute("a")!.Value);
         });
     }
@@ -231,7 +233,7 @@ public sealed class DtdContextDeferralTests
         {
             using var text = new RecordingReader(xml, buffer); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), buffer);
             using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer, baseUri: Base) : new CandidateXmlReader(text, true, bufferSize: buffer, baseUri: Base);
-            check(reader); Assert.True(reader.ReadState is ReadState.Error or ReadState.EndOfFile);
+            check(reader); Assert.True(reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.EndOfFile);
             int calls = bytes ? stream.Calls : text.Requests.Count; var cursor = reader.Input.Location;
             long document = reader.Input.Budget.DocumentCharacters, entity = reader.Input.Budget.EntityCharacters;
             for (int i = 0; i < 4; i++) Assert.False(reader.Read()); reader.Close(); reader.Close();
