@@ -53,7 +53,7 @@ public sealed class Utf8XmlStreamReader : IDisposable
 
     /// <summary>Captures the XML 1.0 edition before any stream callback. In lexical mode
     /// Fifth admits VersionNum 1.[0-9]+; Fourth requires exactly 1.0.</summary>
-    public Utf8XmlStreamReader(Stream stream, Xml10Edition edition, int bufferSize = 4096,
+    public Utf8XmlStreamReader(Stream stream, Xml10Edition edition, int bufferSize,
         Utf8XmlReader.Limits? limits = null, bool namespaceAware = false, bool lexicalMode = false,
         bool preserveDocumentWhitespace = false, bool limitReadAheadToDocumentQuota = false)
         : this(stream, bufferSize, limits, namespaceAware, lexicalMode, lexicalMode,
