@@ -39,6 +39,210 @@ public sealed class GeneratorTests
     }
 
     [Theory]
+    [InlineData("Default", "Fourth", "Fifth")]
+    [InlineData("Default", "Fifth", "Fourth")]
+    [InlineData("Metadata", "Fourth", "Fifth")]
+    [InlineData("Metadata", "Fifth", "Fourth")]
+    public void Independent_edition_defaults_emit_compile_and_preserve_supplied_options_and_shared_metadata(string mode, string edition, string opposite)
+    {
+        string model = SettingsModel.Replace("public class Model", "public sealed class Model", StringComparison.Ordinal);
+        string context = SettingsContext("GenerationMode=XmlSourceGenerationMode." + mode + ",XmlEdition=Xml10Edition." + edition,
+            members: "public XmlSerializerOptions? ProbeFactory()=>CreateGeneratedOptions();");
+        string consumer = $$"""
+            #nullable enable
+            using System;
+            using System.Text.Xml;
+            public static class Consumer {
+                public static string Run() {
+                    var a=Context.Default;var b=new Context();var c=new Context((XmlSerializerOptions?)null);
+                    var supplied=new XmlSerializerOptions {XmlEdition=Xml10Edition.{{opposite}},MaxDepth=7};
+                    var d=new Context(supplied);
+                    var metadata=a.Entry;
+                    if(!object.ReferenceEquals(metadata,b.Entry)||!object.ReferenceEquals(metadata,c.Entry)||
+                       !object.ReferenceEquals(metadata,d.Entry)||Model.Created!=0)throw new Exception("edition-neutral metadata");
+                    foreach(var context in new[]{a,b,c}) {
+                        if(context.Options.XmlEdition!=Xml10Edition.{{edition}}||!context.Options.IsReadOnly||
+                           !object.ReferenceEquals(context,context.Options.TypeInfoResolver))throw new Exception("generated defaults");
+                    }
+                    if(!object.ReferenceEquals(supplied,d.Options)||supplied.XmlEdition!=Xml10Edition.{{opposite}}||
+                       supplied.MaxDepth!=7||!supplied.IsReadOnly||!object.ReferenceEquals(d,supplied.TypeInfoResolver))
+                        throw new Exception("supplied options were replaced or merged");
+                    var first=a.ProbeFactory();var second=a.ProbeFactory();
+                    if(first is null||second is null||object.ReferenceEquals(first,second)||first.IsReadOnly||second.IsReadOnly||
+                       first.TypeInfoResolver is not null||second.TypeInfoResolver is not null||
+                       first.XmlEdition!=Xml10Edition.{{edition}}||second.XmlEdition!=Xml10Edition.{{edition}})
+                        throw new Exception("fresh edition defaults");
+                    if(object.ReferenceEquals(a.Options,b.Options)||!object.ReferenceEquals(a,Context.Default))throw new Exception("publication");
+                    return "ok";
+                }
+            }
+            """;
+        foreach (bool reverse in new[] { false, true })
+        {
+            string[] inputs = [model, context, consumer];
+            var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
+            Assert.Empty(run.Diagnostics);
+            var result = Assert.Single(run.Results); Assert.Null(result.Exception);
+            string generated = Assert.Single(result.GeneratedSources).SourceText.ToString();
+            Assert.Contains("CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { XmlEdition = global::System.Text.Xml.Xml10Edition." + edition + " };", generated);
+            Assert.DoesNotContain("Xml10Edition." + opposite, generated);
+            if (mode == "Default") Assert.Contains("static (global::System.Text.Xml.Utf8XmlWriter writer, global::Model value) =>", generated);
+            else Assert.DoesNotContain("global::System.Text.Xml.Utf8XmlWriter", generated);
+            Assert.Equal("ok", EmitHintConsumer(output));
+        }
+    }
+
+    [Theory]
+    [InlineData("Default", "Fourth")]
+    [InlineData("Default", "Fifth")]
+    [InlineData("Metadata", "Fourth")]
+    [InlineData("Metadata", "Fifth")]
+    public void Independent_edition_generated_metadata_retains_Fifth_only_names_without_binding_an_operation(string mode, string edition)
+    {
+        const string model = "[System.Text.Xml.Serialization.XmlRoot(\"\\u037F\")] public class Model { [System.Text.Xml.Serialization.XmlElement(\"\\U00010000\")] public int Value {get;set;} }";
+        string context = SettingsContext("GenerationMode=XmlSourceGenerationMode." + mode + ",XmlEdition=Xml10Edition." + edition);
+        const string consumer = """
+            using System;
+            using System.Text.Xml;
+            public static class Consumer {
+                public static string Run() {
+                    var fourth=new Context(new XmlSerializerOptions {XmlEdition=Xml10Edition.Fourth});
+                    var fifth=new Context(new XmlSerializerOptions {XmlEdition=Xml10Edition.Fifth});
+                    var metadata=Context.Default.Entry;
+                    if(!object.ReferenceEquals(metadata,fourth.Entry)||!object.ReferenceEquals(metadata,fifth.Entry)||
+                       metadata.RootName.Name!="\u037F"||metadata.Properties.Count!=1||metadata.Properties[0].Name!="\U00010000"||
+                       fourth.Options.XmlEdition!=Xml10Edition.Fourth||fifth.Options.XmlEdition!=Xml10Edition.Fifth)
+                        throw new Exception("metadata acquired an operation edition");
+                    return "ok";
+                }
+            }
+            """;
+        var (output, run) = GenerateSources(model, context, consumer);
+        Assert.Empty(run.Diagnostics); Assert.Null(Assert.Single(run.Results).Exception);
+        Assert.Single(Assert.Single(run.Results).GeneratedSources);
+        Assert.Equal("ok", EmitHintConsumer(output));
+    }
+
+    [Theory]
+    [InlineData("", "Default")]
+    [InlineData("[XmlSourceGenerationOptions]", "Default")]
+    [InlineData("[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode.Default)]", "Default")]
+    [InlineData("[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode.Metadata)]", "Metadata")]
+    [InlineData("[XmlSourceGenerationOptions(WriteIndented=true)]", "Default")]
+    [InlineData("[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode.Metadata,WriteIndented=true)]", "Metadata")]
+    public void Independent_edition_omitted_setting_has_no_incidental_generated_edition_binding(string attribute, string mode)
+    {
+        var (output, run) = Generate("public sealed class Model { public int Value {get;set;} }",
+            contextDeclaration: attribute + " public partial class Context : XmlSerializerContext");
+        Assert.Empty(run.Diagnostics);
+        var result = Assert.Single(run.Results); Assert.Null(result.Exception);
+        string generated = Assert.Single(result.GeneratedSources).SourceText.ToString();
+        Assert.DoesNotContain("XmlEdition", generated); Assert.DoesNotContain("Xml10Edition", generated);
+        if (attribute.Contains("WriteIndented", StringComparison.Ordinal))
+            Assert.Contains("CreateGeneratedOptions() => new global::System.Text.Xml.XmlSerializerOptions { WriteIndented = true };", generated);
+        else Assert.DoesNotContain("CreateGeneratedOptions", generated);
+        if (mode == "Default") Assert.Contains("global::System.Text.Xml.Utf8XmlWriter", generated);
+        else Assert.DoesNotContain("global::System.Text.Xml.Utf8XmlWriter", generated);
+        Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+        using var pe = new MemoryStream(); var emitted = output.Emit(pe);
+        Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics)); Assert.NotEqual(0, pe.Length);
+    }
+
+    [Theory]
+    [InlineData("Default", "0")]
+    [InlineData("Default", "3")]
+    [InlineData("Default", "6")]
+    [InlineData("Default", "-1")]
+    [InlineData("Default", "int.MinValue")]
+    [InlineData("Default", "int.MaxValue")]
+    [InlineData("Metadata", "0")]
+    [InlineData("Metadata", "3")]
+    [InlineData("Metadata", "6")]
+    [InlineData("Metadata", "-1")]
+    [InlineData("Metadata", "int.MinValue")]
+    [InlineData("Metadata", "int.MaxValue")]
+    public void Independent_edition_invalid_constants_report_exact_STXG005_and_preserve_a_healthy_sibling(string mode, string value)
+    {
+        string setting = "XmlEdition=(Xml10Edition)" + value;
+        string arguments = "GenerationMode=XmlSourceGenerationMode." + mode + "," + setting;
+        string bad = SettingsContext(arguments, "Bad"), plain = SettingsContext(arguments, "Plain", roots: false);
+        foreach (bool reverse in new[] { false, true })
+        {
+            string[] inputs = [SettingsModel, bad, plain, SettingsGood];
+            var (output, run) = GenerateSources(reverse ? inputs.Reverse().ToArray() : inputs);
+            var result = Assert.Single(run.Results); Assert.Null(result.Exception);
+            Assert.Equal(2, run.Diagnostics.Length);
+            Assert.All(run.Diagnostics, diagnostic => {
+                Assert.Equal("STXG005", diagnostic.Id); Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+                Assert.Equal("System.Text.Xml", diagnostic.Descriptor.Category);
+                Assert.Equal("'XmlEdition' must be Fourth (4) or Fifth (5).", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+                Assert.True(diagnostic.Location.IsInSource);
+                Assert.Equal(setting, diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+            });
+            Assert.Equal(new[] { bad, plain }.Order(StringComparer.Ordinal), run.Diagnostics.Select(d => d.Location.SourceTree!.ToString()).Order(StringComparer.Ordinal));
+            Assert.Single(result.GeneratedSources);
+            Assert.Contains(output.GetDiagnostics(), d => d.Id == "CS0534" && d.Severity == DiagnosticSeverity.Error);
+            using var pe = new MemoryStream(); Assert.False(output.Emit(pe).Success); Assert.Equal(0, pe.Length);
+            var rejected = output.SyntaxTrees.Where(t => t.ToString() == bad || t.ToString() == plain).ToArray();
+            Assert.Equal("wire", EmitHintConsumer(output.RemoveSyntaxTrees(rejected)));
+        }
+    }
+
+    [Theory]
+    [InlineData("enum Xml10Edition { Fourth=4, Fifth=5 }", true)]
+    [InlineData("enum Xml10Edition { Fourth=0, Fifth=1 }", true)]
+    [InlineData("class Xml10Edition {}", true)]
+    [InlineData("class XmlSerializerOptions { public core::System.Text.Xml.Xml10Edition XmlEdition {get;set;} }", true)]
+    [InlineData("class XmlSerializerOptions { public int XmlEdition {get;set;} }", true)]
+    [InlineData("class XmlSerializerOptions { public core::System.Text.Xml.Xml10Edition XmlEdition {get;} }", true)]
+    [InlineData("class XmlSerializerOptions { public core::System.Text.Xml.Xml10Edition XmlEdition {get;init;} }", true)]
+    [InlineData("class XmlSerializerOptions {}", true)]
+    [InlineData("class XmlSourceGenerationOptionsAttribute { public core::System.Text.Xml.Xml10Edition XmlEdition {get;set;} }", true)]
+    [InlineData("class XmlSourceGenerationOptionsAttribute {}", true)]
+    [InlineData("", false)]
+    public void Independent_edition_explicit_requests_require_genuine_globally_bound_Core_capabilities(string shadow, bool globalCore)
+    {
+        // Current genuine Core, not a stub or a historical-Core compatibility witness.
+        string corePath = typeof(XmlSerializerContext).Assembly.Location;
+        var references = References.DistinctBy(r => r.Display).Select(r => r.Display == corePath
+            ? MetadataReference.CreateFromFile(corePath, MetadataReferenceProperties.Assembly.WithAliases(globalCore ? ["global", "core"] : ["core"])) : r).ToArray();
+        Assert.Single(references, r => r.Properties.Aliases.Contains("core"));
+        foreach (string mode in new[] { "Default", "Metadata" })
+        {
+            string source = "extern alias core; " +
+                (shadow.Length == 0 ? "" : "namespace System.Text.Xml" +
+                    (shadow.Contains("XmlSourceGenerationOptionsAttribute", StringComparison.Ordinal) ? ".Serialization" : "") + " { public " + shadow + " } ") +
+                "public class Model { public int Value {get;set;} } " +
+                "[core::System.Text.Xml.Serialization.XmlSourceGenerationOptions(GenerationMode=core::System.Text.Xml.Serialization.XmlSourceGenerationMode." + mode +
+                ",XmlEdition=core::System.Text.Xml.Xml10Edition.Fourth)] " +
+                "[core::System.Text.Xml.Serialization.XmlSerializable(typeof(Model))] " +
+                "public partial class Context : core::System.Text.Xml.Serialization.XmlSerializerContext {}";
+            var input = CSharpCompilation.Create("EditionBindingProbe", [CSharpSyntaxTree.ParseText(source)], references,
+                new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+            Assert.Equal(new[] { "CS0534" }, input.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id));
+            var genuine = input.SourceModule.ReferencedAssemblySymbols.Single(a => a.GetTypeByMetadataName("System.Text.Xml.XmlSerializer") is not null);
+            var edition = genuine.GetTypeByMetadataName("System.Text.Xml.Xml10Edition")!;
+            var options = genuine.GetTypeByMetadataName("System.Text.Xml.XmlSerializerOptions")!;
+            Assert.Equal(TypeKind.Enum, edition.TypeKind);
+            Assert.True(SymbolEqualityComparer.Default.Equals(edition, Assert.Single(options.GetMembers("XmlEdition").OfType<IPropertySymbol>()).Type));
+            GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
+            driver = driver.RunGeneratorsAndUpdateCompilation(input, out var output, out _);
+            var run = driver.GetRunResult(); var result = Assert.Single(run.Results);
+            Assert.Null(result.Exception); Assert.Empty(result.GeneratedSources);
+            var diagnostic = Assert.Single(run.Diagnostics);
+            Assert.Equal("STXG001", diagnostic.Id); Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+            Assert.Equal("System.Text.Xml", diagnostic.Descriptor.Category);
+            Assert.Equal("Context 'Context' cannot emit XmlEdition with the expected globally bound Core enum and properties.", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+            Assert.True(diagnostic.Location.IsInSource);
+            Assert.Equal("Context", diagnostic.Location.SourceTree!.GetText().ToString(diagnostic.Location.SourceSpan));
+            Assert.DoesNotContain(output.GetDiagnostics(), d => d.Id == "CS8785");
+            using var pe = new MemoryStream(); var emitted = output.Emit(pe);
+            Assert.False(emitted.Success); Assert.Equal(0, pe.Length);
+            Assert.Contains(emitted.Diagnostics, d => d.Id == "CS0534" && d.Severity == DiagnosticSeverity.Error);
+        }
+    }
+
+    [Theory]
     [InlineData("Default")]
     [InlineData("Metadata")]
     public void Generated_integer_and_Boolean_formatting_uses_invariant_and_literal_expressions(string mode)
@@ -2461,7 +2665,7 @@ public sealed class GeneratorTests
         Assert.Equal(AttributeTargets.Class, usage.ValidOn); Assert.False(usage.AllowMultiple); Assert.False(usage.Inherited);
         Assert.True(typeof(XmlSourceGenerationOptionsAttribute).IsSealed);
         Assert.Empty(Assert.Single(typeof(XmlSourceGenerationOptionsAttribute).GetConstructors()).GetParameters());
-        Assert.Equal(new[] { "AllowDtd", "DefaultIgnoreCondition", "DictionaryKeyPolicy", "GenerationMode", "IgnoreNullValues", "IndentCharacter", "IndentSize", "MaxCharactersFromEntities", "MaxCharactersInDocument", "MaxDepth", "NewLine", "PropertyNameCaseInsensitive", "RespectNullableAnnotations", "RespectRequiredConstructorParameters", "UnmappedMemberHandling", "WriteIndented" },
+        Assert.Equal(new[] { "AllowDtd", "DefaultIgnoreCondition", "DictionaryKeyPolicy", "GenerationMode", "IgnoreNullValues", "IndentCharacter", "IndentSize", "MaxCharactersFromEntities", "MaxCharactersInDocument", "MaxDepth", "NewLine", "PropertyNameCaseInsensitive", "RespectNullableAnnotations", "RespectRequiredConstructorParameters", "UnmappedMemberHandling", "WriteIndented", "XmlEdition" },
             typeof(XmlSourceGenerationOptionsAttribute).GetProperties(System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.DeclaredOnly).Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal));
         Assert.Empty(typeof(ModeDerived).GetCustomAttributes(typeof(XmlSourceGenerationOptionsAttribute), inherit: true));
     }
