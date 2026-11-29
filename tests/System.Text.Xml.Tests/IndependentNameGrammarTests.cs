@@ -173,7 +173,7 @@ public sealed class IndependentNameGrammarTests
 
     private sealed class IndependentNameConverter : XmlConverter<ĲIndependentValue>
     {
-        public override ĲIndependentValue Read(XmlReader reader, XmlSerializerOptions options)
+        public override ĲIndependentValue Read(CoreXmlReader reader, XmlSerializerOptions options)
         {
             Assert.Equal("value", reader.ReadElementContentAsString());
             return new();

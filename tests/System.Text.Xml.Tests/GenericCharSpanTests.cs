@@ -236,13 +236,13 @@ public sealed class GenericCharSpanTests
     private sealed class IntConverter : XmlConverter<int>
     {
         internal int Reads, Writes; internal bool Consume = true; internal XmlSerializerOptions? Seen;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Interlocked.Increment(ref Reads); Seen = options; return Consume ? XmlConvert.ToInt32(reader.ReadElementContentAsString()) : 0; }
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Interlocked.Increment(ref Reads); Seen = options; return Consume ? XmlConvert.ToInt32(reader.ReadElementContentAsString()) : 0; }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { Interlocked.Increment(ref Writes); writer.WriteString(XmlConvert.ToString(value)); }
     }
     private sealed class StringConverter : XmlConverter<string>
     {
         internal int Reads; internal XmlSerializerOptions? Seen;
-        public override string Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Seen = options; while (reader.Read()) { } return "converted"; }
+        public override string Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Seen = options; while (reader.Read()) { } return "converted"; }
         public override void Write(XmlWriter writer, string value, XmlSerializerOptions options) => throw new Exception("no writes");
     }
 }

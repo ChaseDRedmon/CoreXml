@@ -101,10 +101,10 @@ public class ConverterTerminalFailureTests
             using var reader = new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 1 }.CreateReader(input);
             Assert.True(reader.Read());
             using (var subtree = reader.ReadSubtree()) { Assert.True(subtree.Read()); subtree.Close(); }
-            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
             int reads = input.Reads;
             Assert.False(reader.Read()); Assert.False(reader.Read()); Assert.Equal(reads, input.Reads);
-            reader.Close(); Assert.Equal(ReadState.Closed, reader.ReadState);
+            reader.Close(); Assert.Equal(CoreXmlReadState.Closed, reader.ReadState);
             Assert.False(reader.Read()); Assert.Equal(reads, input.Reads);
             Assert.True(input.CanRead); Assert.Equal(0, input.Disposals);
         }
@@ -156,11 +156,11 @@ public class ConverterTerminalFailureTests
         finally { Assert.True(input.CanRead); Assert.Equal(0, input.Disposals); }
     }
 
-    private sealed class ReadConverter(Action<XmlReader> read) : XmlConverter<int>
+    private sealed class ReadConverter(Action<CoreXmlReader> read) : XmlConverter<int>
     {
         public int Calls { get; private set; }
         public int Returns { get; private set; }
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Calls++; read(reader); Returns++; return 42; }
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Calls++; read(reader); Returns++; return 42; }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
 
