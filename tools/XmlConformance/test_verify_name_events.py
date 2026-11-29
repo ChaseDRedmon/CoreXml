@@ -56,6 +56,44 @@ class OwnedNameMetadataTests(unittest.TestCase):
                 v.dependencies(changed, v.PUBLIC_SCHEMA, root, 'synthetic', True, True)
 
 
+class MarkedNameProvenanceTests(unittest.TestCase):
+    def test_bind_report_checks_genuine_historical_identity_before_archive(self):
+        from test_reader_routing import identity_fixture, provenance_fixture
+
+        class ArchivePhase(Exception):
+            pass
+
+        for schema in v.SCHEMAS:
+            report = dict(provenance_fixture(False), Schema=schema,
+                          ArchiveSha256=v.ARCHIVE_SHA256, PinsSha256=v.PINS_SHA256, Results=[])
+            encoded = v.json.dumps(report).encode()
+            with self.subTest(schema=schema), patch.object(v, 'snapshot', side_effect=[encoded, ArchivePhase]):
+                with self.assertRaises(ArchivePhase):
+                    v.bind_report('report', 'archive', [])
+            for route in ('owned', 'event', 'decoded'):
+                changed = copy.deepcopy(report)
+                changed['HistoricalReaderProvenance']['Identity'] = identity_fixture(route)
+                with self.subTest(schema=schema, route=route), patch.object(
+                        v, 'snapshot', return_value=v.json.dumps(changed).encode()) as snapshot:
+                    with self.assertRaises(ValueError):
+                        v.bind_report('report', 'archive', [])
+                    snapshot.assert_called_once_with('report', 32 * 1024 * 1024)
+            changed = copy.deepcopy(report)
+            changed['HistoricalReaderProvenance']['ReaderBackend'] = 'owned-core-reader'
+            with patch.object(v, 'snapshot', return_value=v.json.dumps(changed).encode()) as snapshot:
+                with self.assertRaisesRegex(ValueError, 'historical reader provenance'):
+                    v.bind_report('report', 'archive', [])
+                self.assertEqual(snapshot.call_count, 1)
+            # Unmarked archives still require the original archive/pin identity.
+            legacy = {k: value for k, value in report.items()
+                      if k not in ('RoutingContract', 'HistoricalReaderProvenance')}
+            legacy['ArchiveSha256'] = '0' * 64
+            with patch.object(v, 'snapshot', return_value=v.json.dumps(legacy).encode()) as snapshot:
+                with self.assertRaisesRegex(ValueError, 'report input identity'):
+                    v.bind_report('report', 'archive', [])
+                self.assertEqual(snapshot.call_count, 1)
+
+
 class OptionalReportTests(unittest.TestCase):
     def setUp(self):
         self.events = [dict(Kind=k, Name='root', LocalName='root', Prefix='', Namespace='', Value='', Depth=0)
