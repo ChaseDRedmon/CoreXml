@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Text;
-using System.Xml;
 
 namespace System.Text.Xml.Internal.Reader;
 
@@ -128,11 +127,11 @@ internal sealed class DtdAttributeValidator
         }
     }
 
-    internal void ObserveElement(global::System.Xml.XmlReader reader)
+    internal void ObserveElement(CoreXmlReader reader)
     {
         ArgumentNullException.ThrowIfNull(reader);
         if (_finished) throw new InvalidOperationException("Validation has already finished.");
-        if (reader.NodeType != XmlNodeType.Element)
+        if (reader.NodeType != CoreXmlNodeType.Element)
             throw new InvalidOperationException("ObserveElement requires the current Element node.");
         if (!IsComplete) return;
         string elementName = reader.Name;
@@ -164,7 +163,7 @@ internal sealed class DtdAttributeValidator
                 while (reader.ReadAttributeValue())
                 {
                     if (!Work(1)) return;
-                    if (reader.NodeType == XmlNodeType.EntityReference)
+                    if (reader.NodeType == CoreXmlNodeType.EntityReference)
                     {
                         missing = true;
                         var reference = (reader as CandidateXmlReader)?.UnresolvedReference;
@@ -175,7 +174,7 @@ internal sealed class DtdAttributeValidator
                         // definitive undeclared-entity diagnostic without reconciling IDs.
                         IsComplete = false;
                     }
-                    else if (reader.NodeType == XmlNodeType.Text)
+                    else if (reader.NodeType == CoreXmlNodeType.Text)
                     {
                         string text = reader.Value;
                         if (!Work(text.Length)) return;
@@ -361,7 +360,7 @@ internal sealed class DtdAttributeValidator
     private void Report(string rule, string message, SourceLocation location) =>
         FirstDiagnostic ??= (rule, message, location);
 
-    private static SourceLocation Location(global::System.Xml.XmlReader reader) =>
-        new(reader.BaseURI, reader is IXmlLineInfo info && info.HasLineInfo() ? info.LineNumber : 0,
-            reader is IXmlLineInfo column && column.HasLineInfo() ? column.LinePosition : 0, 0);
+    private static SourceLocation Location(CoreXmlReader reader) =>
+        new(reader.BaseURI, reader.HasLineInfo() ? reader.LineNumber : 0,
+            reader.HasLineInfo() ? reader.LinePosition : 0, 0);
 }

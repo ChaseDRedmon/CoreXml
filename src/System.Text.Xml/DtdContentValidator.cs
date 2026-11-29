@@ -119,13 +119,13 @@ internal sealed class DtdContentValidator
         _open.RemoveAt(_open.Count - 1);
     }
 
-    internal void ObserveContent(global::System.Xml.XmlNodeType type, string value, SourceLocation location)
+    internal void ObserveContent(CoreXmlNodeType type, string value, SourceLocation location)
     {
         if (!Event(value.Length)) return;
-        bool text = type is global::System.Xml.XmlNodeType.Text or
-            global::System.Xml.XmlNodeType.Whitespace or global::System.Xml.XmlNodeType.SignificantWhitespace;
-        bool cdata = type == global::System.Xml.XmlNodeType.CDATA;
-        bool misc = type is global::System.Xml.XmlNodeType.Comment or global::System.Xml.XmlNodeType.ProcessingInstruction;
+        bool text = type is CoreXmlNodeType.Text or
+            CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace;
+        bool cdata = type == CoreXmlNodeType.CDATA;
+        bool misc = type is CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction;
         if (!text && !cdata && !misc) { IsComplete = false; return; }
         if (_open.Count == 0) return; // Prolog/epilog syntax is the reader's obligation.
         var model = _open[^1].Model;
