@@ -246,6 +246,86 @@ public sealed class OwnedReaderSupportTests
         }
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void Public_subtree_has_relative_depth_synthetic_namespace_and_detached_scope(bool bytes)
+    {
+        const string xml = "<doc xmlns:p=\"urn:p\"><p:sub p:a=\"v\"><leaf/></p:sub><after/></doc>";
+        using var parent = Open(xml, Xml10Edition.Fifth, bytes, raw: false);
+        using var nativeParent = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { XmlResolver = null });
+        Assert.True(parent.Read()); Assert.True(nativeParent.Read());
+        Assert.True(parent.Read()); Assert.True(nativeParent.Read());
+        using var actual = parent.ReadSubtree();
+        using var native = nativeParent.ReadSubtree();
+        Assert.Equal(CoreXmlReadState.Initial, actual.ReadState);
+        Check(CoreXmlNodeType.None, "", "", 0);
+        Assert.Same(parent.NameTable, actual.NameTable);
+        Assert.Same(parent.Settings, actual.Settings);
+        Assert.True(actual.Read()); Assert.True(native.Read());
+        Check(CoreXmlNodeType.Element, "p:sub", "", 0);
+        Assert.Same(actual.NameTable.Get("p:sub"), actual.Name);
+        Assert.Equal("urn:p", actual.NamespaceURI);
+        Assert.Equal(2, actual.AttributeCount); Assert.Equal(native.AttributeCount, actual.AttributeCount);
+        Assert.Equal("v", actual.GetAttribute("p:a"));
+        Assert.Equal("v", actual.GetAttribute("a", "urn:p"));
+        Assert.Equal("v", actual.GetAttribute(0));
+        Assert.Equal("urn:p", actual.GetAttribute("xmlns:p"));
+        Assert.Equal("urn:p", actual.GetAttribute("p", XmlnsUri));
+        Assert.Equal("urn:p", actual.GetAttribute(1));
+        for (int i = 0; i < 2; i++)
+        {
+            actual.MoveToAttribute(i); native.MoveToAttribute(i);
+            Check(CoreXmlNodeType.Attribute, i == 0 ? "p:a" : "xmlns:p", i == 0 ? "v" : "urn:p", 1);
+            Assert.Equal(i == 0 ? "urn:p" : XmlnsUri, actual.NamespaceURI);
+            Assert.True(actual.ReadAttributeValue()); Assert.True(native.ReadAttributeValue());
+            Check(CoreXmlNodeType.Text, "", i == 0 ? "v" : "urn:p", 2);
+            Assert.False(actual.ReadAttributeValue()); Assert.False(native.ReadAttributeValue());
+            Assert.True(actual.MoveToElement()); Assert.True(native.MoveToElement());
+            Check(CoreXmlNodeType.Element, "p:sub", "", 0);
+        }
+        var resolver = Assert.IsAssignableFrom<ICoreXmlNamespaceResolver>(actual);
+        var nativeResolver = Assert.IsAssignableFrom<IXmlNamespaceResolver>(native);
+        foreach (var scope in new[] { CoreXmlNamespaceScope.All, CoreXmlNamespaceScope.Local, CoreXmlNamespaceScope.ExcludeXml })
+            Assert.Equal(nativeResolver.GetNamespacesInScope((XmlNamespaceScope)scope).OrderBy(p => p.Key).ToArray(),
+                resolver.GetNamespacesInScope(scope).OrderBy(p => p.Key).ToArray());
+        Assert.Equal("urn:p", resolver.LookupNamespace("p"));
+        Assert.Equal("p", resolver.LookupPrefix("urn:p"));
+        Assert.Equal(nativeResolver.LookupNamespace("p"), resolver.LookupNamespace("p"));
+        Assert.Equal(nativeResolver.LookupPrefix("urn:p"), resolver.LookupPrefix("urn:p"));
+        var retained = resolver.GetNamespacesInScope(CoreXmlNamespaceScope.Local);
+        var detached = resolver.GetNamespacesInScope(CoreXmlNamespaceScope.Local);
+        Assert.NotSame(retained, detached);
+        Assert.Equal("urn:p", Assert.Single(retained).Value);
+        detached.Clear(); detached["p"] = "urn:caller";
+        Assert.Equal("urn:p", resolver.LookupNamespace("p"));
+        Check(CoreXmlNodeType.Element, "p:sub", "", 0); // Resolver observations did not advance.
+        Assert.True(actual.Read()); Assert.True(native.Read());
+        Check(CoreXmlNodeType.Element, "leaf", "", 1);
+        Assert.True(actual.Read()); Assert.True(native.Read());
+        Check(CoreXmlNodeType.EndElement, "p:sub", "", 0);
+        Assert.False(actual.Read()); Assert.False(native.Read());
+        Assert.True(actual.EOF); Assert.True(native.EOF);
+        Assert.Equal(CoreXmlReadState.EndOfFile, actual.ReadState);
+        Assert.Equal(CoreXmlNodeType.None, actual.NodeType);
+        Assert.Equal("urn:p", retained["p"]); Assert.Equal("urn:caller", detached["p"]);
+        Assert.Equal((CoreXmlNodeType.EndElement, "p:sub", 1), (parent.NodeType, parent.Name, parent.Depth));
+        Assert.Equal((XmlNodeType.EndElement, "p:sub", 1), (nativeParent.NodeType, nativeParent.Name, nativeParent.Depth));
+        actual.Close(); native.Close();
+        Assert.True(parent.Read()); Assert.True(nativeParent.Read());
+        Assert.Equal((CoreXmlNodeType.Element, "after", 1), (parent.NodeType, parent.Name, parent.Depth));
+        Assert.Equal((XmlNodeType.Element, "after", 1), (nativeParent.NodeType, nativeParent.Name, nativeParent.Depth));
+
+        void Check(CoreXmlNodeType kind, string name, string value, int depth)
+        {
+            Assert.Equal((kind, name, value, depth), (actual.NodeType, actual.Name, actual.Value, actual.Depth));
+            Assert.Equal(((CoreXmlNodeType)native.NodeType, native.Name, native.Value, native.Depth),
+                (actual.NodeType, actual.Name, actual.Value, actual.Depth));
+            Assert.Equal((CoreXmlReadState)native.ReadState, actual.ReadState);
+            Assert.Equal(native.NamespaceURI, actual.NamespaceURI);
+        }
+    }
+
     private static string Copy(string value) => new(value.ToCharArray());
 
     private static CoreXmlReader Open(string xml, Xml10Edition edition, bool bytes, bool raw)

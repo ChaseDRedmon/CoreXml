@@ -574,6 +574,51 @@ public sealed class OwnedAsyncContentReaderTests
         Assert.Equal((expectedLocation.LineNumber, expectedLocation.LinePosition), (actualLocation.LineNumber, actualLocation.LinePosition));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Awaited_subtree_typed_value_and_close_or_drain_preserve_parent_boundary(bool drain)
+    {
+        const string xml = "<doc><sub><value>4<![CDATA[2]]></value><tail/></sub><after/></doc>";
+        await ForReaders(xml, async (parent, nativeParent) =>
+        {
+            await Seek(parent, "sub"); await Seek(nativeParent, "sub");
+            using var actual = parent.ReadSubtree();
+            using var native = nativeParent.ReadSubtree();
+            Assert.Equal(CoreXmlReadState.Initial, actual.ReadState);
+            EqualCursorFields(native, actual);
+            Assert.True(await actual.ReadAsync()); Assert.True(await native.ReadAsync());
+            EqualCursorFields(native, actual);
+            Assert.Equal((CoreXmlNodeType.Element, "sub", 0), (actual.NodeType, actual.Name, actual.Depth));
+            await Seek(actual, "value"); await Seek(native, "value");
+            EqualCursorFields(native, actual);
+            Assert.Equal(1, actual.Depth);
+            EqualValue(42, await Read(native, "element-generic", typeof(int)));
+            EqualValue(42, await Read(actual, "element-generic", typeof(int)));
+            EqualCursorFields(native, actual);
+            Assert.Equal((CoreXmlNodeType.Element, "tail", 1), (actual.NodeType, actual.Name, actual.Depth));
+            if (drain)
+            {
+                Assert.True(await actual.ReadAsync()); Assert.True(await native.ReadAsync());
+                EqualCursorFields(native, actual);
+                Assert.Equal((CoreXmlNodeType.EndElement, "sub", 0), (actual.NodeType, actual.Name, actual.Depth));
+                Assert.False(await actual.ReadAsync()); Assert.False(await native.ReadAsync());
+                EqualCursorFields(native, actual);
+                Assert.True(actual.EOF); Assert.Equal(CoreXmlReadState.EndOfFile, actual.ReadState);
+                Assert.Equal(CoreXmlNodeType.None, actual.NodeType);
+            }
+            // Close is synchronous, including after awaited typed collection.
+            actual.Close(); native.Close();
+            Assert.Equal(CoreXmlReadState.Closed, actual.ReadState);
+            Assert.Equal(ReadState.Closed, native.ReadState);
+            EqualCursor(xml, nativeParent, parent);
+            Assert.Equal((CoreXmlNodeType.EndElement, "sub", 1), (parent.NodeType, parent.Name, parent.Depth));
+            Assert.True(await parent.ReadAsync()); Assert.True(await nativeParent.ReadAsync());
+            EqualCursor(xml, nativeParent, parent);
+            Assert.Equal((CoreXmlNodeType.Element, "after", 1), (parent.NodeType, parent.Name, parent.Depth));
+        });
+    }
+
     private static string Document(string lexical) => $"<r>\n<value>{lexical}</value><after/></r>";
     private static bool IsElement(string method) => method.StartsWith("element-", StringComparison.Ordinal);
 
