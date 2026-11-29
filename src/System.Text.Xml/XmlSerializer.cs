@@ -245,7 +245,7 @@ public static partial class XmlSerializer
         => (T?)Deserialize(xml, options, (XmlTypeInfo)typeInfo);
 
     /// <summary>Deserializes with explicit options and an authoritative, operation-local root definition.</summary>
-    /// <remarks>Requires non-null options; metadata does not imply an options owner. Native reader policies and reached dependency resolution remain in force.</remarks>
+    /// <remarks>Requires non-null options; metadata does not imply an options owner. Owned reader policies and reached dependency resolution remain in force.</remarks>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(string xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo)
@@ -509,7 +509,7 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Reads a complete document using the declared type and the context's actual options; leaves the stream open.</summary>
-    /// <remarks>Native XML BOMs and encoding declarations are honored. Failure may retain input consumption, context initialization or model effects.</remarks>
+    /// <remarks>The strict UTF-8/UTF-16 byte-reader profile is retained. Failure may retain input consumption, context initialization or model effects.</remarks>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static object? Deserialize(Stream xml, Type returnType, XmlSerializerContext context)
@@ -531,7 +531,7 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Copies the selected bytes to an owned stream, then reads using the declared type and the context's actual options.</summary>
-    /// <remarks>Native XML encoding detection is retained. Context initialization precedes copying; no entry-time snapshot, zero-copy or total-memory bound is implied.</remarks>
+    /// <remarks>The strict UTF-8/UTF-16 byte-reader profile is retained. Context initialization precedes copying; no entry-time snapshot, zero-copy or total-memory bound is implied.</remarks>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static object? Deserialize(ReadOnlySpan<byte> utf8Xml, Type returnType, XmlSerializerContext context)
@@ -616,9 +616,6 @@ public static partial class XmlSerializer
             case DepthLimitedXmlReader candidate:
                 candidate.ThrowIfFailed();
                 break;
-            case FrameworkNativeReaderAdapter { FrameworkReader: FrameworkNativeReaderGuard } native:
-                native.ThrowIfFailed();
-                break;
             default:
                 throw new InvalidCastException("Binding requires an owned, guarded document reader.");
         }
@@ -631,11 +628,6 @@ public static partial class XmlSerializer
         var root = RootName(type, options, ref rootInfo);
         ThrowIfReaderFailed(reader);
         VerifySelectedEditionName(root.Name, options);
-        if (reader is not DepthLimitedXmlReader { IsFactoryCandidateReader: true })
-        {
-            options.VerifyNativeReaderEdition();
-            VerifyNativeName(root.Name);
-        }
         if (reader.MoveToContent() != CoreXmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
             throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
         bool participating = rootInfo?.PolymorphicBase is not null;
@@ -942,7 +934,7 @@ public static partial class XmlSerializer
 
     private static bool IsXmlWhitespaceOrEmpty(ReadOnlySpan<char> value) => value.Trim(" \t\r\n").IsEmpty;
 
-    // Drain this value even after non-S text is detected so late native faults win.
+    // Drain this value even after non-S text is detected so late reader faults win.
     // Do not advance: nil and object binding have different next-node error ordering.
     private static bool DrainWhitespaceChunks(CoreXmlReader reader, ref char[]? buffer, bool whitespace = true)
     {
@@ -969,7 +961,7 @@ public static partial class XmlSerializer
             switch (reader.NodeType)
             {
                 case CoreXmlNodeType.EndElement:
-                    // Match ReadElementContentAsString: native failure past the close wins.
+                    // Match ReadElementContentAsString: reader failure past the close wins.
                     reader.Read();
                     ThrowIfReaderFailed(reader);
                     return whitespace;
@@ -1017,7 +1009,7 @@ public static partial class XmlSerializer
                 ThrowIfReaderFailed(reader);
                 if (!subtree.EOF) throw Error(subtree, "Converter must consume exactly one complete element.");
             }
-            // Native subtree Close can swallow a reader failure; successful callbacks cannot hide it.
+            // Successful callbacks and subtree cleanup cannot hide a reader failure.
             ThrowIfReaderFailed(reader);
             reader.Read();
             ThrowIfReaderFailed(reader);
@@ -1035,7 +1027,6 @@ public static partial class XmlSerializer
     private static object ReadObject(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false)
     {
         var info = ResolveTypeInfo(type, options, rootInfo);
-        if (reader is not DepthLimitedXmlReader { IsFactoryCandidateReader: true }) VerifyNativeMemberNames(info);
         if (participatingRoot) rootInfo = null;
         if (info.ConstructorParameterIndices is not null && reader.Depth != 0 && !ReferenceEquals(info, rootInfo))
             throw new NotSupportedException("Parameterized creation is supported only for the selected document root.");
@@ -1128,7 +1119,7 @@ public static partial class XmlSerializer
                         if (text is not null && reader.NodeType == CoreXmlNodeType.Text &&
                             reader.CanReadValueChunk)
                         {
-                            // Value can force the native reader to assemble a partial text node first.
+                            // Consume the current text value through the reader's guarded chunk path.
                             valueBuffer ??= new char[1024];
                             int count;
                             while ((count = reader.ReadValueChunk(valueBuffer, 0, valueBuffer.Length)) != 0)

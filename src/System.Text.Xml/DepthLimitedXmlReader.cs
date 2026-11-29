@@ -159,7 +159,6 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
 
     public override CoreXmlReaderSettings Settings => _candidateSettings;
 
-    internal bool IsFactoryCandidateReader => true;
     // DTD chunking remains excluded. Candidate chunks copy already materialized values.
     private bool FactoryValueChunks => !trustedDtdSubset;
     private bool _factoryOperationPending;

@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Xml.Serialization.Metadata;
-using System.Xml;
 
 namespace System.Text.Xml;
 
@@ -29,7 +28,6 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(xml);
         cancellationToken.ThrowIfCancellationRequested();
         options = Prepare(options);
-        if (!useCandidate && options.UseNativeReader) options.VerifyNativeReaderEdition();
         var type = ValidateRootType(typeof(T));
         if (!Scalar.IsSupported(type) || options.FindConverter(type) is not null ||
             options.FindConverter(typeof(List<T>)) is not null)
@@ -67,7 +65,6 @@ public static partial class XmlSerializer
         private bool terminal;
         private bool started;
         private bool containerClosed;
-        private AsyncReadStream? transport;
         private CoreXmlReader? reader;
         public T? Current { get; private set; }
 
@@ -108,17 +105,9 @@ public static partial class XmlSerializer
                 if (!started)
                 {
                     started = true;
-                    // Selection uses the actual frozen options retained by this cold enumeration.
-                    // Lazy candidate construction performs no synchronous transport/initial prime.
-                    if (useCandidate) reader = options.CreateCandidateReader(input);
-                    else if (!options.UseNativeReader) reader = options.CreatePublicByteReader(input);
-                    else
-                    {
-                        var settings = options.ReaderSettings();
-                        settings.Async = true;
-                        transport = new AsyncReadStream(input, token);
-                        reader = new FrameworkNativeReaderAdapter(XmlReader.Create(transport, settings));
-                    }
+                    // Use the actual frozen options retained by this cold enumeration.
+                    // Both owned factories are lazy: no synchronous transport read or initial prime.
+                    reader = useCandidate ? options.CreateCandidateReader(input) : options.CreatePublicByteReader(input);
                     await Content().ConfigureAwait(false);
                     if (reader.NodeType != CoreXmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
                         throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
@@ -142,7 +131,7 @@ public static partial class XmlSerializer
                     }
                     containerClosed = true;
                 }
-                while (await ReadAsyncNode(reader!, options, token).ConfigureAwait(false))
+                while (await ReadAsyncNode(reader!, token).ConfigureAwait(false))
                     if (reader!.NodeType is not (CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction or CoreXmlNodeType.Whitespace))
                         throw Error(reader, "Content after the root element.");
                 token.ThrowIfCancellationRequested();
@@ -160,7 +149,7 @@ public static partial class XmlSerializer
         // Always advances once, then skips only nodes that MoveToContent ignores.
         private async ValueTask Content()
         {
-            while (await ReadAsyncNode(reader!, options, token, transport).ConfigureAwait(false) &&
+            while (await ReadAsyncNode(reader!, token).ConfigureAwait(false) &&
                 reader!.NodeType is CoreXmlNodeType.XmlDeclaration or CoreXmlNodeType.Comment or
                     CoreXmlNodeType.ProcessingInstruction or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace) { }
         }
@@ -179,11 +168,7 @@ public static partial class XmlSerializer
             terminal = true;
             Current = default;
             try { reader?.Dispose(); }
-            finally
-            {
-                try { transport?.Dispose(); }
-                finally { linked?.Dispose(); }
-            }
+            finally { linked?.Dispose(); }
         }
     }
 }

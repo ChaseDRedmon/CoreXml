@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Xml.Serialization.Metadata;
-using System.Xml;
 
 namespace System.Text.Xml;
 
@@ -29,7 +28,6 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(xml);
         cancellationToken.ThrowIfCancellationRequested();
         options = Prepare(options);
-        if (!useCandidate && options.UseNativeReader) options.VerifyNativeReaderEdition();
         var type = ValidateRootType(typeof(T));
         if (!Scalar.IsSupported(type) || options.FindConverter(type) is not null)
             throw new NotSupportedException("Asynchronous reading supports only built-in scalar contracts without custom converters.");
@@ -41,17 +39,11 @@ public static partial class XmlSerializer
         Internal.XmlNameValidation.VerifyFourthEditionNCName(root.Name);
         if (root.Namespace == Xmlns)
             throw new NotSupportedException("The reserved xmlns name cannot be an asynchronous scalar root.");
-        bool publicCandidate = !useCandidate && !options.UseNativeReader;
-        bool candidateRoute = useCandidate || publicCandidate;
-        var settings = candidateRoute ? null : options.ReaderSettings();
-        if (settings is not null) settings.Async = true;
-        using var transport = candidateRoute ? null : new AsyncReadStream(xml, cancellationToken);
-        // Both candidate factories are lazy. Never call the synchronous public factory/prime here.
+        // Both owned factories are lazy: no synchronous transport read or initial prime.
         // Private qualification keeps its full finite byte profile and raw parser failures.
-        using var reader = useCandidate ? options.CreateCandidateReader(xml)
-            : publicCandidate ? options.CreatePublicByteReader(xml) : new FrameworkNativeReaderAdapter(XmlReader.Create(transport!, settings!));
+        using var reader = useCandidate ? options.CreateCandidateReader(xml) : options.CreatePublicByteReader(xml);
 
-        ValueTask<bool> ReadNode() => ReadAsyncNode(reader, options, cancellationToken, transport);
+        ValueTask<bool> ReadNode() => ReadAsyncNode(reader, cancellationToken);
         while (await ReadNode().ConfigureAwait(false) && reader.NodeType is CoreXmlNodeType.XmlDeclaration or
             CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction or CoreXmlNodeType.Whitespace) { }
         if (reader.NodeType != CoreXmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
@@ -71,28 +63,9 @@ public static partial class XmlSerializer
         return result;
     }
 
-    private static async ValueTask<bool> ReadAsyncNode(CoreXmlReader reader, XmlSerializerOptions options,
-        CancellationToken cancellationToken, BomObservingStream? transport = null)
-    {
-        cancellationToken.ThrowIfCancellationRequested();
-        // The proven wrapper owns candidate publication checks. Do not apply native corrections
-        // or retry through native transport; forward this operation's token to the actual parser.
-        if (reader is DepthLimitedXmlReader { IsFactoryCandidateReader: true } candidate)
-            return await candidate.ReadAsync(cancellationToken).ConfigureAwait(false);
-        bool read = await reader.ReadAsync().ConfigureAwait(false);
-        cancellationToken.ThrowIfCancellationRequested();
-        if (!read) return false;
-        if (reader.NodeType == CoreXmlNodeType.Element)
-        {
-            if (reader.Depth >= options.MaxDepth) throw Error(reader, $"XML depth exceeds the limit of {options.MaxDepth}.");
-            if (reader.Prefix == "xmlns") throw Error(reader, "Element names must not have the reserved 'xmlns' prefix.");
-        }
-        if (reader.NodeType == CoreXmlNodeType.EntityReference) throw Error(reader, "Unexpanded XML entity reference.");
-        if (reader.NodeType == CoreXmlNodeType.XmlDeclaration && reader is FrameworkNativeReaderAdapter native &&
-            FrameworkNativeReaderGuard.DeclarationError(native.FrameworkReader, transport: transport) is string error)
-            throw Error(reader, error);
-        return true;
-    }
+    // The owned facade enforces publication checks and forwards the operation token to the parser.
+    private static ValueTask<bool> ReadAsyncNode(CoreXmlReader reader, CancellationToken cancellationToken) =>
+        ((DepthLimitedXmlReader)reader).ReadAsync(cancellationToken);
 
     // Stops on the scalar's closing node, without demanding the next sibling.
     private static async ValueTask<(bool IsNil, string Text)> ReadAsyncScalar(CoreXmlReader reader, Type type,
@@ -107,7 +80,7 @@ public static partial class XmlSerializer
         char[]? nilBuffer = null;
         if (!reader.IsEmptyElement)
         {
-            while (await ReadAsyncNode(reader, options, cancellationToken).ConfigureAwait(false) && reader.NodeType != CoreXmlNodeType.EndElement)
+            while (await ReadAsyncNode(reader, cancellationToken).ConfigureAwait(false) && reader.NodeType != CoreXmlNodeType.EndElement)
             {
                 if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
                 {
@@ -133,7 +106,7 @@ public static partial class XmlSerializer
         return (isNil, text.ToString());
     }
 
-    // Drain only the current value, even after non-S text, so late native failures win.
+    // Drain only the current value, even after non-S text, so late reader failures win.
     private static async ValueTask<bool> IsAsyncNilValueWhitespace(CoreXmlReader reader, char[] buffer,
         CancellationToken cancellationToken)
     {
@@ -142,42 +115,10 @@ public static partial class XmlSerializer
         {
             cancellationToken.ThrowIfCancellationRequested();
             int count = await reader.ReadValueChunkAsync(buffer, 0, buffer.Length).ConfigureAwait(false);
-            // Observe native settlement/fault before cooperative cancellation, including cached values.
+            // Observe reader settlement/fault before cooperative cancellation, including cached values.
             cancellationToken.ThrowIfCancellationRequested();
             if (count == 0) return whitespace;
             if (whitespace) whitespace = IsXmlWhitespaceOrEmpty(buffer.AsSpan(0, count));
         }
-    }
-
-    // XmlReader has no token parameter. Forward the operation token at the transport boundary;
-    // never race pending reads against cancellation or release their buffers before settlement.
-    private sealed class AsyncReadStream(Stream input, CancellationToken token) : BomObservingStream(input)
-    {
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException("Synchronous reads are prohibited.");
-        public override int Read(Span<byte> buffer) => throw new NotSupportedException("Synchronous reads are prohibited.");
-        public override async Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
-        {
-            using var linked = Link(cancellationToken);
-            var effective = linked?.Token ?? token;
-            effective.ThrowIfCancellationRequested();
-            int countRead = await Input.ReadAsync(buffer, offset, count, effective).ConfigureAwait(false);
-            ValidateReadCount(countRead, count);
-            effective.ThrowIfCancellationRequested();
-            Observe(buffer.AsSpan(offset, countRead));
-            return countRead;
-        }
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            using var linked = Link(cancellationToken);
-            var effective = linked?.Token ?? token;
-            effective.ThrowIfCancellationRequested();
-            int countRead = await Input.ReadAsync(buffer, effective).ConfigureAwait(false);
-            ValidateReadCount(countRead, buffer.Length);
-            effective.ThrowIfCancellationRequested();
-            Observe(buffer.Span[..countRead]);
-            return countRead;
-        }
-        private CancellationTokenSource? Link(CancellationToken other) => other.CanBeCanceled && other != token
-            ? CancellationTokenSource.CreateLinkedTokenSource(token, other) : null;
     }
 }
