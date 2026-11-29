@@ -155,7 +155,7 @@ internal static class Program
             Reads++;
             return reader.ReadElementContentAsInt() - 100;
         }
-        public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options)
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options)
         {
             Writes++;
             writer.WriteValue(value + 100);

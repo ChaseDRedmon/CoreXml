@@ -106,7 +106,7 @@ internal static class Program
     {
         public int Reads; public ApplicationException? Failure;
         public override string Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { Reads++; if (Failure is not null) throw Failure; return r.ReadElementContentAsString(); }
-        public override void Write(XmlWriter w, string v, XmlSerializerOptions o) => w.WriteString(v);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter w, string v, XmlSerializerOptions o) => w.WriteString(v);
     }
     private sealed class FailedRead : Stream
     {
