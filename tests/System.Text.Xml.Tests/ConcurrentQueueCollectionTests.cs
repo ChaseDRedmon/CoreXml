@@ -196,13 +196,13 @@ public sealed class ConcurrentQueueCollectionTests
     {
         internal int Calls;
         public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt();
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { if (Calls++ == 0) mutate(); writer.WriteValue(value); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { if (Calls++ == 0) mutate(); writer.WriteValue(value); }
     }
     private sealed class ReferenceViewConverter(Action mutate) : XmlConverter<SnapshotItem>
     {
         private int calls;
         public override SnapshotItem Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, SnapshotItem value, XmlSerializerOptions options) { if (calls++ == 0) mutate(); writer.WriteElementString("N", value.N.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, SnapshotItem value, XmlSerializerOptions options) { if (calls++ == 0) mutate(); writer.WriteElementString("N", value.N.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
     }
 
     public sealed class DerivedConcurrentQueue : ConcurrentQueue<int> { }
@@ -217,19 +217,19 @@ public sealed class ConcurrentQueueCollectionTests
     {
         internal int Reads;
         public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
     private sealed class FaultingIntConverter : XmlConverter<int>
     {
         internal int Reads; internal readonly Exception Failure = new InvalidOperationException("item fault");
         public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { int value = reader.ReadElementContentAsInt(); if (++Reads == 2) throw Failure; return value; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
     private sealed class ConcurrentQueueConverter : XmlConverter<ConcurrentQueue<int>>
     {
         internal int Reads, Writes;
         public override ConcurrentQueue<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new ConcurrentQueue<int>([99]); }
-        public override void Write(XmlWriter writer, ConcurrentQueue<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, ConcurrentQueue<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }
 

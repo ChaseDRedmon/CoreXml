@@ -192,7 +192,7 @@ public sealed class HalfScalarTests
             Assert.Equal("custom", reader.ReadElementContentAsString());
             return (Half)0.5;
         }
-        public override void Write(XmlWriter writer, Half? value, XmlSerializerOptions options)
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Half? value, XmlSerializerOptions options)
         {
             Writes++;
             writer.WriteString("custom");

@@ -202,5 +202,5 @@ public sealed class LifecycleTests
     public sealed class Derived : AbstractModel { }
     private sealed class FixedResolver(XmlTypeInfo info) : IXmlTypeInfoResolver { public int Calls; public XmlTypeInfo? GetTypeInfo(Type type) { Calls++; return type == info.Type ? info : null; } }
     private sealed class FailingOutput : MemoryStream { public override void Write(byte[] buffer, int offset, int count) => throw new IOException("flush"); public override void Write(ReadOnlySpan<byte> buffer) => throw new IOException("flush"); }
-    private sealed class Converter : XmlConverter<Model> { public int Writes, Reads; public override Model Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new Model(); } public override void Write(XmlWriter writer, Model value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); } }
+    private sealed class Converter : XmlConverter<Model> { public int Writes, Reads; public override Model Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new Model(); } public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Model value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); } }
 }

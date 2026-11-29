@@ -680,7 +680,7 @@ public sealed class FormattingOptionsGenerationTests
         public override Type Type => payload;
         internal override object? ReadCore(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         internal override bool IsDefaultValue(object value) => throw new Exception("Unexpected default comparison");
-        internal override void WriteCore(XmlWriter writer, object value, XmlSerializerOptions options)
+        internal override void WriteCore(global::System.Text.Xml.CoreXmlWriter writer, object value, XmlSerializerOptions options)
         {
             Writes++; Options.Add(options); Assert.False(writer.Settings!.Indent);
             writer.WriteStartElement("e"); writer.WriteEndElement(); writer.WriteString("tail");

@@ -231,7 +231,7 @@ public sealed class CaseInsensitiveMemberTests
     private sealed class Converter : XmlConverter<Pair>
     {
         public override Pair Read(CoreXmlReader reader, XmlSerializerOptions options) { Assert.Equal("converted", reader.ReadElementContentAsString()); return new Pair { B = 17 }; }
-        public override void Write(System.Xml.XmlWriter writer, Pair value, XmlSerializerOptions options) => writer.WriteString("converted");
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Pair value, XmlSerializerOptions options) => writer.WriteString("converted");
     }
 
     [Fact]

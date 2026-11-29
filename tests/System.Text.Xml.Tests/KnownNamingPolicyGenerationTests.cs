@@ -283,6 +283,6 @@ public sealed class KnownNamingPolicyGenerationTests
     {
         public override Dictionary<string, int> Read(CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         public int Writes;
-        public override void Write(System.Xml.XmlWriter writer, Dictionary<string, int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Dictionary<string, int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }

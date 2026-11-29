@@ -230,6 +230,6 @@ public sealed class DefaultOptionsTests
     private sealed class UnusedConverter : XmlConverter<int>
     {
         public override int Read(CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => throw new NotSupportedException();
     }
 }

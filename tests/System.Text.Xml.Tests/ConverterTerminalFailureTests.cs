@@ -161,7 +161,7 @@ public class ConverterTerminalFailureTests
         public int Calls { get; private set; }
         public int Returns { get; private set; }
         public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Calls++; read(reader); Returns++; return 42; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
 
     private sealed class ObservedStream(string xml, long failAt = long.MaxValue, Exception? failure = null)
