@@ -164,18 +164,18 @@ public sealed class ImmutableSortedDictionaryCollectionTests
     private sealed class IntConverter : XmlConverter<int>
     {
         internal int Reads, FailAt; internal Action? OnWrite; internal readonly InvalidOperationException Failure = new("child conversion");
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; if (Reads == FailAt) throw Failure; return reader.ReadElementContentAsInt(); }
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; if (Reads == FailAt) throw Failure; return reader.ReadElementContentAsInt(); }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { OnWrite?.Invoke(); writer.WriteValue(value); }
     }
     private sealed class WholeConverter : XmlConverter<ImmutableSortedDictionary<string, int>>
     {
         internal int Reads;
-        public override ImmutableSortedDictionary<string, int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableSortedDictionary<string, int>.Empty.Add("opaque", 99); }
+        public override ImmutableSortedDictionary<string, int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableSortedDictionary<string, int>.Empty.Add("opaque", 99); }
         public override void Write(XmlWriter writer, ImmutableSortedDictionary<string, int> value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
     private sealed class LeafConverter(Action mutate) : XmlConverter<ImmutableSortedDictionaryLeaf>
     {
-        public override ImmutableSortedDictionaryLeaf Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override ImmutableSortedDictionaryLeaf Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         public override void Write(XmlWriter writer, ImmutableSortedDictionaryLeaf value, XmlSerializerOptions options) { mutate(); writer.WriteElementString("N", value.N.ToString(CultureInfo.InvariantCulture)); }
     }
     private sealed class ThrowingPairs(Exception failure) : IEnumerable<KeyValuePair<string, int>>

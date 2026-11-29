@@ -227,13 +227,13 @@ public sealed class ImmutableSetInterfaceTests
     private sealed class ConcreteConverter : XmlConverter<ImmutableHashSet<int>>
     {
         internal int Reads;
-        public override ImmutableHashSet<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; throw new InvalidOperationException("wrong declared converter"); }
+        public override ImmutableHashSet<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; throw new InvalidOperationException("wrong declared converter"); }
         public override void Write(XmlWriter writer, ImmutableHashSet<int> value, XmlSerializerOptions options) => throw new InvalidOperationException("wrong declared converter");
     }
     private sealed class WriteIntConverter : XmlConverter<int>
     {
         internal bool Fail; internal Action? OnWrite; internal readonly InvalidOperationException Failure = new("child conversion");
-        public override int Read(XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt();
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt();
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { if (Fail) throw Failure; OnWrite?.Invoke(); writer.WriteValue(value); }
     }
 
@@ -252,7 +252,7 @@ public sealed class ImmutableSetInterfaceTests
     private sealed class TokenConverter : XmlConverter<Token>
     {
         internal int Reads; internal Action? Hash, Equal; internal readonly List<Token> Tokens = []; internal readonly InvalidOperationException Failure = new("bad duplicate payload");
-        public override Token Read(XmlReader reader, XmlSerializerOptions options)
+        public override Token Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         {
             Reads++; var parts = reader.ReadElementContentAsString().Split(':'); if (parts[1] == "bad") throw Failure;
             var token = new Token(int.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture), parts[1]) { Hash = Hash, Equal = Equal }; Tokens.Add(token); return token;
@@ -262,7 +262,7 @@ public sealed class ImmutableSetInterfaceTests
     private sealed class WholeConverter : XmlConverter<IImmutableSet<int>>
     {
         internal int Reads, Writes;
-        public override IImmutableSet<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableHashSet.Create(99); }
+        public override IImmutableSet<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableHashSet.Create(99); }
         public override void Write(XmlWriter writer, IImmutableSet<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }

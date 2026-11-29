@@ -145,13 +145,13 @@ public sealed class ObjectModelCollectionTests
     private sealed class CountingIntConverter : XmlConverter<int>
     {
         internal int Reads, Writes;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { Writes++; writer.WriteValue(value); }
     }
     private sealed class CollectionConverter : XmlConverter<Collection<int>>
     {
         internal int Reads, Writes;
-        public override Collection<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return [99]; }
+        public override Collection<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return [99]; }
         public override void Write(XmlWriter writer, Collection<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }

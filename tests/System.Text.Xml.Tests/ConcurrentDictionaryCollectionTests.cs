@@ -301,13 +301,13 @@ public sealed class ConcurrentDictionaryCollectionTests
     private sealed class CountingIntConverter : XmlConverter<int>
     {
         internal int Reads, Writes;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { Writes++; writer.WriteValue(value); }
     }
     private sealed class WholeConverter : XmlConverter<ConcurrentDictionary<string, int>>
     {
         internal int Reads, Writes;
-        public override ConcurrentDictionary<string, int> Read(XmlReader reader, XmlSerializerOptions options)
+        public override ConcurrentDictionary<string, int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new() { ["opaque"] = 99 }; }
         public override void Write(XmlWriter writer, ConcurrentDictionary<string, int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }

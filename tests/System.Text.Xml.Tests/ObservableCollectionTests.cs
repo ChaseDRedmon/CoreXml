@@ -194,7 +194,7 @@ public sealed class ObservableCollectionTests
     {
         internal bool ThrowOnFour;
         internal readonly InvalidOperationException Failure = new("conversion");
-        public override int Read(XmlReader reader, XmlSerializerOptions options)
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         {
             int value = reader.ReadElementContentAsInt();
             TraceObservable.Last!.Trace.Add($"convert:{value}");
@@ -206,13 +206,13 @@ public sealed class ObservableCollectionTests
     private sealed class CountingIntConverter : XmlConverter<int>
     {
         internal int Reads, Writes;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { Writes++; writer.WriteValue(value); }
     }
     private sealed class CollectionConverter : XmlConverter<ObservableCollection<int>>
     {
         internal int Reads, Writes;
-        public override ObservableCollection<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return [99]; }
+        public override ObservableCollection<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return [99]; }
         public override void Write(XmlWriter writer, ObservableCollection<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }

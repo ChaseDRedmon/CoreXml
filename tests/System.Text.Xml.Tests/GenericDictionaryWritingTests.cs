@@ -153,14 +153,14 @@ public sealed class GenericDictionaryWritingTests
     private sealed class IntWriter(List<string> trace) : XmlConverter<int>
     {
         internal int Writes; internal Exception? Failure; internal Action? OnFirst;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { trace.Add("value:" + value); if (Writes++ == 0) OnFirst?.Invoke(); writer.WriteValue(value); if (Failure is { } error) throw error; }
     }
     private sealed class RejectResolver : IXmlTypeInfoResolver { internal int Calls; public XmlTypeInfo? GetTypeInfo(Type type) { Calls++; throw new NotSupportedException(); } }
     private sealed class OpaqueConverter : XmlConverter<IReadOnlyDictionary<string, int>>
     {
         internal int Writes;
-        public override IReadOnlyDictionary<string, int> Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override IReadOnlyDictionary<string, int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         public override void Write(XmlWriter writer, IReadOnlyDictionary<string, int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
     private sealed class FlushFailureStream(IOException failure) : MemoryStream { internal int Flushes; public override void Flush() { Flushes++; throw failure; } }
