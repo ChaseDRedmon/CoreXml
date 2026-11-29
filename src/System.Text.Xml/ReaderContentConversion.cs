@@ -20,6 +20,7 @@ internal static class ReaderContentConversion
         if (destinationType == typeof(string) || destinationType == typeof(object)) return value;
         if (destinationType == typeof(byte[])) return Convert.FromBase64String(value.Trim(XmlWhitespace));
         if (destinationType == typeof(Uri)) return ToUri(value);
+        if (destinationType == typeof(TimeSpan)) return ScalarDuration.ParseReaderDuration(value);
 
         // Untyped reader integers narrow only AFTER parsing the framework's wider signed type.
         // In particular, do not use the serializer's unsigned or narrow integer lexical routes.
@@ -45,11 +46,11 @@ internal static class ReaderContentConversion
         // Calendar parsing supplies AllXsd forms and duration parsing supplies the full duration kind.
         if (destinationType == typeof(bool) || destinationType == typeof(int) || destinationType == typeof(long)
             || destinationType == typeof(float) || destinationType == typeof(double) || destinationType == typeof(decimal)
-            || destinationType == typeof(DateTime) || destinationType == typeof(DateTimeOffset) || destinationType == typeof(TimeSpan))
+            || destinationType == typeof(DateTime) || destinationType == typeof(DateTimeOffset))
             return Scalar.Parse(value, destinationType);
 
         if (destinationType == typeof(IEnumerable) || destinationType == typeof(ICollection) || destinationType == typeof(IList))
-            return ToArray<object>(value);
+            return new List<string>(value.Split(XmlWhitespace, StringSplitOptions.RemoveEmptyEntries));
 
         if (destinationType.IsArray)
         {
