@@ -404,25 +404,25 @@ public sealed class WarningConsumerBindingTests
                 if (owner is null) continue;
                 Require(model.GetSymbolInfo(call).Symbol is IMethodSymbol symbol &&
                     symbol.ContainingType.ToDisplayString() == owner, "chain", "unbound or lookalike call: " + call);
-                var target = (IMethodSymbol)model.GetSymbolInfo(call).Symbol!;
+                var boundCall = (IMethodSymbol)model.GetSymbolInfo(call).Symbol!;
                 if (name is "CreateCandidateReader" or "CreatePublicByteReader")
-                    Require(!target.IsStatic && target.Arity == 0 &&
-                        target.Parameters.All(p => p.RefKind == RefKind.None) &&
-                        (name != "CreatePublicByteReader" || target.Parameters is [_, { IsOptional: true,
+                    Require(!boundCall.IsStatic && boundCall.Arity == 0 &&
+                        boundCall.Parameters.All(p => p.RefKind == RefKind.None) &&
+                        (name != "CreatePublicByteReader" || boundCall.Parameters is [_, { IsOptional: true,
                             ExplicitDefaultValue: false }]) &&
-                        target.Parameters.Select(p => p.Type.ToDisplayString()).SequenceEqual(
+                        boundCall.Parameters.Select(p => p.Type.ToDisplayString()).SequenceEqual(
                             name == "CreatePublicByteReader" ? new[] { "System.IO.Stream", "bool" } : new[] { "System.IO.Stream" }) &&
-                        target.ReturnType.ToDisplayString() == (name == "CreatePublicByteReader"
+                        boundCall.ReturnType.ToDisplayString() == (name == "CreatePublicByteReader"
                             ? "System.Text.Xml.DepthLimitedXmlReader" : "System.Text.Xml.CoreXmlReader"),
                         "chain", "wrong owned reader factory signature: " + call);
                 if (name == "ReadAsync" && method.Identifier.ValueText == "ReadAsyncNode")
-                    Require(!target.IsStatic && target.Arity == 0 && target.Parameters.Length == 1 &&
-                        target.Parameters[0].RefKind == RefKind.None &&
-                        target.Parameters[0].Type.ToDisplayString() == "System.Threading.CancellationToken" &&
-                        target.ReturnType.ToDisplayString() == "System.Threading.Tasks.ValueTask<bool>",
+                    Require(!boundCall.IsStatic && boundCall.Arity == 0 && boundCall.Parameters.Length == 1 &&
+                        boundCall.Parameters[0].RefKind == RefKind.None &&
+                        boundCall.Parameters[0].Type.ToDisplayString() == "System.Threading.CancellationToken" &&
+                        boundCall.ReturnType.ToDisplayString() == "System.Threading.Tasks.ValueTask<bool>",
                         "chain", "wrong owned async read signature: " + call);
                 if (name is "ReadAsyncNode" or "ReadAsyncScalar" or "IsAsyncNilValueWhitespace" or "Cleanup")
-                    Require(target.DeclaringSyntaxReferences.Any(r => Compilation.SyntaxTrees.Contains(r.SyntaxTree)),
+                    Require(boundCall.DeclaringSyntaxReferences.Any(r => Compilation.SyntaxTrees.Contains(r.SyntaxTree)),
                         "chain", "helper is not local source: " + call);
             }
             foreach (var property in body.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>())
