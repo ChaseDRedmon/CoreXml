@@ -4,6 +4,7 @@ using System.Xml;
 using System.Xml.Linq;
 using XmlConformance;
 using Xunit;
+using XmlTools.Shared;
 
 namespace SystemTextXml.Tests;
 
@@ -16,10 +17,10 @@ public sealed class ConformanceTests
         using var text = new StringReader("<r><!--comment--><?pi data?><x/></r>");
         using (var reader = options.CreateReader(text))
         {
-            var nodes = new List<XmlNodeType>();
+            var nodes = new List<CoreXmlNodeType>();
             while (reader.Read()) nodes.Add(reader.NodeType);
-            Assert.Contains(XmlNodeType.Comment, nodes);
-            Assert.Contains(XmlNodeType.ProcessingInstruction, nodes);
+            Assert.Contains(CoreXmlNodeType.Comment, nodes);
+            Assert.Contains(CoreXmlNodeType.ProcessingInstruction, nodes);
         }
         Assert.True(options.IsReadOnly);
         Assert.Equal(-1, text.Read());
@@ -90,14 +91,14 @@ public sealed class ConformanceTests
         const string xml = "<!DOCTYPE r [<!ELEMENT r (#PCDATA)><!ATTLIST r a NMTOKENS '  foo   bar  '><!ENTITY e 'content'>]><r>&e;</r>";
         using var first = new StringReader(xml);
         using var linqReader = new XmlSerializerOptions { AllowDtd = true }.CreateReader(first);
-        var linq = XDocument.Load(linqReader);
+        var linq = XDocument.Load(new CoreXmlFrameworkReader(linqReader));
         Assert.Equal("foo bar", linq.Root!.Attribute("a")!.Value);
         Assert.Equal("content", linq.Root.Value);
 
         using var second = new StringReader(xml);
         using var domReader = new XmlSerializerOptions { AllowDtd = true }.CreateReader(second);
         var dom = new XmlDocument();
-        dom.Load(domReader);
+        dom.Load(new CoreXmlFrameworkReader(domReader));
         Assert.Equal("foo bar", dom.DocumentElement!.GetAttribute("a"));
         Assert.Equal("content", dom.DocumentElement.InnerText);
     }
@@ -107,7 +108,7 @@ public sealed class ConformanceTests
     {
         using var text = new StringReader("<r xmlns='u'>before<x a='v'/>after</r>");
         using var reader = new XmlSerializerOptions().CreateReader(text);
-        var doc = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
+        var doc = XDocument.Load(new CoreXmlFrameworkReader(reader), LoadOptions.PreserveWhitespace);
         Assert.Equal("beforeafter", doc.Root!.Value);
         Assert.Equal("v", doc.Root.Element(XName.Get("x", "u"))!.Attribute("a")!.Value);
     }
@@ -118,14 +119,14 @@ public sealed class ConformanceTests
         const string xml = "<!DOCTYPE r [<!ELEMENT r (#PCDATA)><!ATTLIST r a NMTOKENS '  foo   bar  '><!ENTITY e 'content'>]><r>&e;</r>";
         using var first = new StringReader(xml);
         using var linqReader = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true }.CreateReader(first);
-        var linq = XDocument.Load(linqReader);
+        var linq = XDocument.Load(new CoreXmlFrameworkReader(linqReader));
         Assert.Equal("foo bar", linq.Root!.Attribute("a")!.Value);
         Assert.Equal("content", linq.Root.Value);
 
         using var second = new StringReader(xml);
         using var domReader = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true }.CreateReader(second);
         var dom = new XmlDocument();
-        dom.Load(domReader);
+        dom.Load(new CoreXmlFrameworkReader(domReader));
         Assert.Equal("foo bar", dom.DocumentElement!.GetAttribute("a"));
         Assert.Equal("content", dom.DocumentElement.InnerText);
     }
@@ -135,7 +136,7 @@ public sealed class ConformanceTests
     {
         using var text = new StringReader("<r xmlns='u'>before<x a='v'/>after</r>");
         using var reader = new XmlSerializerOptions { UseNativeReader = true }.CreateReader(text);
-        var doc = XDocument.Load(reader, LoadOptions.PreserveWhitespace);
+        var doc = XDocument.Load(new CoreXmlFrameworkReader(reader), LoadOptions.PreserveWhitespace);
         Assert.Equal("beforeafter", doc.Root!.Value);
         Assert.Equal("v", doc.Root.Element(XName.Get("x", "u"))!.Attribute("a")!.Value);
     }
