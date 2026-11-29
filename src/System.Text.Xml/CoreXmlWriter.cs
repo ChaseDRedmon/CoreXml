@@ -52,7 +52,7 @@ public abstract class CoreXmlWriter : IDisposable
     }
 
     // Trusted serializer layout only; the concrete writer retains its existing raw fence.
-    internal void WriteLayoutWhitespace(string data) => WriteRaw(data);
+    internal virtual void WriteLayoutWhitespace(string data) => WriteRaw(data);
 
     public void WriteStartElement(string localName, string? ns) => WriteStartElement(null, localName, ns);
     public void WriteStartElement(string localName) => WriteStartElement(null, localName, null);
