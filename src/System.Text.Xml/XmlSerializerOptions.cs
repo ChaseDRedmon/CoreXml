@@ -503,14 +503,14 @@ public sealed class XmlSerializerOptions
     };
 
     // Finite synchronous candidate transport; owned-output selection lives in XmlSerializer.
-    internal XmlWriter CreateCandidateWriter(Stream output)
+    internal CoreXmlWriter CreateCandidateWriter(Stream output)
     {
         ArgumentNullException.ThrowIfNull(output);
         MakeReadOnly();
         return Internal.Writer.FifthEditionXmlWriter.Create(output, this);
     }
 
-    internal XmlWriter CreateCandidateWriter(TextWriter output)
+    internal CoreXmlWriter CreateCandidateWriter(TextWriter output)
     {
         ArgumentNullException.ThrowIfNull(output);
         MakeReadOnly();

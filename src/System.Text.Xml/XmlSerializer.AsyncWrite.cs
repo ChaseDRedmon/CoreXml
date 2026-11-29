@@ -278,7 +278,7 @@ public static partial class XmlSerializer
             {
                 token.ThrowIfCancellationRequested();
                 // Selected metadata has no xml:space or mapped namespace scope.
-                var layout = GetLayout(XmlSpace.None, depth, options);
+                var layout = GetLayout(CoreXmlSpace.None, depth, options);
                 if (layout is not null)
                     await candidate.LiteralElementWhitespaceAsync(layout, token).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
@@ -316,7 +316,7 @@ public static partial class XmlSerializer
     private static async Task WriteAsyncLayout(XmlWriter writer, int depth, XmlSerializerOptions options, CancellationToken token)
     {
         token.ThrowIfCancellationRequested();
-        var layout = GetLayout(writer, depth, options);
+        var layout = GetLayout((CoreXmlSpace)(int)writer.XmlSpace, depth, options);
         if (layout is null) return;
         await writer.WriteRawAsync(layout).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
