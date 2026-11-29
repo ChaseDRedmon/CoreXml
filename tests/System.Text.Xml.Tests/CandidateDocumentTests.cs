@@ -1,3 +1,4 @@
+using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Xml;
 using Xunit;
@@ -37,7 +38,7 @@ public sealed class CandidateDocumentTests
         using var candidate = new CandidateXmlReader(new StringReader(document), allowDtd: true, bufferSize: buffer);
         using var native = XmlReader.Create(new StringReader(document), new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = null });
         Assert.Equal(Trace(native), Trace(candidate));
-        Assert.Equal(ReadState.EndOfFile, candidate.ReadState);
+        Assert.Equal(CoreXmlReadState.EndOfFile, candidate.ReadState);
         Assert.True(candidate.EOF);
         Assert.False(candidate.Read());
     }
@@ -151,7 +152,7 @@ public sealed class CandidateDocumentTests
         using var reader = new CandidateXmlReader(source, allowDtd: true, bufferSize: 1);
         Drain(reader);
         Assert.True(reader.Dtd!.Entities[("e", false)].IsExternal);
-        Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
         Assert.False(source.IsDisposed);
     }
 
@@ -164,7 +165,7 @@ public sealed class CandidateDocumentTests
         Assert.True(supported.Read());
         Assert.Equal("\u037F", supported.LocalName);
         Assert.False(supported.Read());
-        Assert.Equal(ReadState.EndOfFile, supported.ReadState);
+        Assert.Equal(CoreXmlReadState.EndOfFile, supported.ReadState);
     }
 
     [Theory]
@@ -291,6 +292,22 @@ public sealed class CandidateDocumentTests
         AssertTerminal(reader, source);
     }
 
+    private static List<string> Trace(CoreXmlReader reader)
+    {
+        var result = new List<string>();
+        while (reader.Read())
+        {
+            result.Add($"{reader.NodeType}|{reader.Name}|{reader.LocalName}|{reader.Prefix}|{reader.NamespaceURI}|{reader.Value}|{reader.Depth}|{reader.IsEmptyElement}|{reader.XmlLang}|{reader.XmlSpace}");
+            for (int i = 0; i < reader.AttributeCount; i++)
+            {
+                reader.MoveToAttribute(i);
+                result.Add($"@{reader.Name}|{reader.LocalName}|{reader.Prefix}|{reader.NamespaceURI}|{reader.Value}|{reader.Depth}|{reader.IsDefault}|{reader.QuoteChar}");
+            }
+            reader.MoveToElement();
+        }
+        return result;
+    }
+
     private static List<string> Trace(XmlReader reader)
     {
         var result = new List<string>();
@@ -307,20 +324,20 @@ public sealed class CandidateDocumentTests
         return result;
     }
 
-    private static void Drain(XmlReader reader) { while (reader.Read()) { } }
+    private static void Drain(CoreXmlReader reader) { while (reader.Read()) { } }
     private static void AssertTerminal(CandidateXmlReader reader, RecordingReader source)
     {
         int calls = source.Requests.Count;
-        Assert.Equal(ReadState.Error, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         Assert.False(reader.EOF);
-        Assert.Equal(XmlNodeType.None, reader.NodeType);
+        Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
         Assert.Equal(0, reader.Input.EntityDepth);
         Assert.False(reader.Read());
         Assert.False(reader.Read());
         Assert.Equal(calls, source.Requests.Count);
         reader.Close();
         reader.Close();
-        Assert.Equal(ReadState.Closed, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Closed, reader.ReadState);
         Assert.False(source.IsDisposed);
     }
 }
