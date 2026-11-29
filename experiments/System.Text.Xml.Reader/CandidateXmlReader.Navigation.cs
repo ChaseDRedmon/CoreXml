@@ -80,17 +80,37 @@ internal sealed partial class CandidateXmlReader : global::System.Xml.XmlReader,
             if (content is string value)
                 return ParseQName(value, namespaceResolver, trim: true);
 
-            // Framework list conversion splits XML S; do not trim individual tokens.
-            var values = (string[])content;
-            var names = new XmlQualifiedName[values.Length];
-            for (int i = 0; i < values.Length; i++)
-                names[i] = ParseQName(values[i], namespaceResolver);
-            return names;
+            return ParseQNames((string[])content, namespaceResolver);
         }
         catch (Exception error) when (error is FormatException or InvalidCastException)
         {
             throw new XmlProcessingException($"Content cannot be converted to the type {returnType}.", error, LineNumber, LinePosition);
         }
+    }
+
+    // The normalized public wrapper supplies already collected lexical content. Raw/private
+    // readers retain ReadQNameContentAs's inherited collection and exception contract.
+    internal object ParseQNameContent(string value, Type returnType, IXmlNamespaceResolver? namespaceResolver, bool emptyElement = false)
+    {
+        CheckTypedContentConversion();
+        if (returnType == typeof(XmlQualifiedName))
+        {
+            // Empty element conversion occurs after leaving its scope, without wrapping.
+            if (emptyElement)
+                throw new FormatException("The empty string '' is not a valid name.");
+            return ParseQName(value, namespaceResolver, trim: true);
+        }
+
+        // XML S only, not Unicode whitespace; individual tokens must not be trimmed.
+        return ParseQNames(value.Split([' ', '\t', '\r', '\n'], StringSplitOptions.RemoveEmptyEntries), namespaceResolver);
+    }
+
+    private XmlQualifiedName[] ParseQNames(string[] values, IXmlNamespaceResolver? namespaceResolver)
+    {
+        var names = new XmlQualifiedName[values.Length];
+        for (int i = 0; i < values.Length; i++)
+            names[i] = ParseQName(values[i], namespaceResolver);
+        return names;
     }
 
     private XmlQualifiedName ParseQName(string value, IXmlNamespaceResolver? namespaceResolver, bool trim = false)
