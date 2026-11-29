@@ -4,6 +4,9 @@ using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
 using Xunit;
+using XmlTools.Shared.HistoricalNativeReader;
+using System.Text.Xml.Internal.Reader;
+using static SystemTextXml.Tests.OwnedReaderFailureAssertions;
 using Serializer = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
@@ -15,7 +18,7 @@ public sealed class NormalizedNamespaceCollisionTests
     private const string Dtd = "<!DOCTYPE r [<!ATTLIST r xmlns:a NMTOKENS #IMPLIED xmlns NMTOKENS #IMPLIED><!ATTLIST scope xmlns:a NMTOKENS #IMPLIED>]>";
     private static XmlSerializerOptions Options() => new()
     {
-        UseNativeReader = true, AllowDtd = true, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128, MaxDepth = 16
+        AllowDtd = true, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128, MaxDepth = 16
     };
 
     [Theory]
@@ -30,7 +33,7 @@ public sealed class NormalizedNamespaceCollisionTests
         {
             using var text = new CountingTextReader(Dtd + body);
             using var stream = new CountingStream(Dtd + body);
-            using var reader = bytes ? Options().CreateReader(stream) : Options().CreateReader(text);
+            using var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, Options()) : HistoricalNativeReaderFactory.CreateReader(text, Options());
             var failure = Assert.Throws<XmlException>(() =>
             {
                 while (reader.Read())
@@ -68,7 +71,7 @@ public sealed class NormalizedNamespaceCollisionTests
         {
             using var text = new StringReader(Dtd + body);
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(Dtd + body));
-            using var reader = bytes ? Options().CreateReader(stream) : Options().CreateReader(text);
+            using var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, Options()) : HistoricalNativeReaderFactory.CreateReader(text, Options());
             while (reader.Read()) { }
             Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
         }
@@ -84,7 +87,7 @@ public sealed class NormalizedNamespaceCollisionTests
         {
             using var text = new CountingTextReader(Dtd + body);
             using var stream = new CountingStream(Dtd + body);
-            using var reader = bytes ? Options().CreateReader(stream) : Options().CreateReader(text);
+            using var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, Options()) : HistoricalNativeReaderFactory.CreateReader(text, Options());
             reader.MoveToContent();
             var failure = Assert.Throws<XmlException>(() =>
             {
@@ -113,8 +116,8 @@ public sealed class NormalizedNamespaceCollisionTests
         foreach (string route in new[] { "string", "chars", "bytes", "stream", "metadata-string", "metadata-chars", "metadata-bytes", "metadata-stream", "context-string", "context-chars", "context-bytes", "context-stream" })
         {
             Assert.NotNull(Read(Dtd + "<r xmlns:a=' urn:u '><unknown a:x='1'/></r>", route));
-            AssertGuardFailure(Assert.Throws<XmlException>(() => Read(Dtd + "<r xmlns:a=' urn:u ' xmlns:b='urn:u'><unknown a:x='1' b:x='2'/></r>", route)));
-            AssertGuardFailure(Assert.Throws<XmlException>(() => Read(Dtd + "<r xmlns:a=' urn:u ' xmlns:b='urn:u' a:x='1' b:x='2'/>", route)));
+            AssertOwnedDuplicate(Assert.Throws<XmlProcessingException>(() => Read(Dtd + "<r xmlns:a=' urn:u ' xmlns:b='urn:u'><unknown a:x='1' b:x='2'/></r>", route)));
+            AssertOwnedDuplicate(Assert.Throws<XmlProcessingException>(() => Read(Dtd + "<r xmlns:a=' urn:u ' xmlns:b='urn:u' a:x='1' b:x='2'/>", route)));
         }
         // Async APIs intentionally prohibit DTDs and are not enabled by these tests.
     }
@@ -130,7 +133,7 @@ public sealed class NormalizedNamespaceCollisionTests
             + string.Concat(Enumerable.Repeat("<next a:x='1' b:x='2'/>", siblings)) + "</r>";
         Assert.True(xml.Length < 4096);
         using var text = new CountingTextReader(xml);
-        using var reader = Options().CreateReader(text);
+        using var reader = HistoricalNativeReaderFactory.CreateReader(text, Options());
         if (!exhausted)
         {
             while (reader.Read()) { }
@@ -145,6 +148,13 @@ public sealed class NormalizedNamespaceCollisionTests
         Assert.False(reader.Read());
         Assert.False(reader.Read());
         Assert.Equal(reads, text.Reads);
+    }
+
+    private static void AssertOwnedDuplicate(XmlProcessingException failure)
+    {
+        AssertParserFailure(failure, ParserErrorCode.MalformedDocument, "Duplicate expanded attribute name.");
+        Assert.True(failure.LineNumber > 0);
+        Assert.True(failure.LinePosition > 0);
     }
 
     private static void AssertGuardFailure(XmlException failure)
@@ -162,7 +172,7 @@ public sealed class NormalizedNamespaceCollisionTests
     {
         using var text = new StringReader(Dtd + "<r><broken></r>");
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(Dtd + "<r><broken></r>"));
-        using var reader = bytes ? Options().CreateReader(stream) : Options().CreateReader(text);
+        using var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, Options()) : HistoricalNativeReaderFactory.CreateReader(text, Options());
         var failure = Assert.Throws<XmlException>(() => { while (reader.Read()) { } });
         Assert.False(failure.Message.StartsWith(DiagnosticPrefix, StringComparison.Ordinal));
         Assert.True(failure.LineNumber > 0);

@@ -1,11 +1,13 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
 using System.Xml.Linq;
 using Xunit;
+using static SystemTextXml.Tests.OwnedReaderFailureAssertions;
 using Serializer = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
@@ -103,14 +105,20 @@ public sealed class RuntimeTests
     [InlineData("<String xmlns:xmlns='u'/>")]
     [InlineData("<?xml version='1.1'?><String/>")]
     [InlineData("<String><!--bad--comment--></String>")]
-    public void Malformed_or_unsupported_xml_is_rejected(string xml) => Assert.Throws(xml == "<?xml version='1.1'?><String/>" ? typeof(System.Xml.XmlException) : typeof(System.Text.Xml.XmlProcessingException), () => Serializer.Deserialize<string>(xml,
-        xml == "<?xml version='1.1'?><String/>" ? new XmlSerializerOptions { UseNativeReader = true } : null));
+    public void Malformed_or_unsupported_xml_is_rejected(string xml)
+    {
+        bool fourthEditionVersion = xml == "<?xml version='1.1'?><String/>";
+        var failure = Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>(xml,
+            fourthEditionVersion ? new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth } : null));
+        if (fourthEditionVersion)
+            AssertParserFailure(failure, ParserErrorCode.MalformedDocument, "XML 1.0 Fourth Edition requires version=1.0.");
+    }
 
     [Fact]
     public void Default_reader_processes_1_1_VersionNum_under_XML10_Fifth_Edition_rules()
     {
         // XML 1.0 Fifth Edition §2.8 [26] permits 1.x with XML 1.0 content; this is not XML 1.1 support.
-        Assert.False(XmlSerializerOptions.Default.UseNativeReader);
+        Assert.Equal(Xml10Edition.Fifth, XmlSerializerOptions.Default.XmlEdition);
         Assert.Equal("", Serializer.Deserialize<string>("<?xml version='1.1'?><String/>"));
         Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>("<?xml version='1.1'?><String>&#x1;</String>"));
     }

@@ -3,6 +3,7 @@ using System.Text.Xml;
 using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
 using Xunit;
+using XmlTools.Shared.HistoricalNativeReader;
 using S = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
@@ -92,8 +93,8 @@ public sealed class P3PublicNativeClosureTests
         {
             using var text = new StringReader(xml);
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-            var options = new XmlSerializerOptions { UseNativeReader = true };
-            using (var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text))
+            var options = new XmlSerializerOptions();
+            using (var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, options) : HistoricalNativeReaderFactory.CreateReader(text, options))
             {
                 Assert.True(reader.CanReadValueChunk);
                 Assert.True(reader.Read());
@@ -209,9 +210,9 @@ public sealed class P3PublicNativeClosureTests
             using var nativeStream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
             using var builtinText = new StringReader(body);
             using var builtinStream = new MemoryStream(Encoding.UTF8.GetBytes(body));
-            var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true };
+            var options = new XmlSerializerOptions { AllowDtd = true };
             var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = null };
-            using (var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text))
+            using (var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, options) : HistoricalNativeReaderFactory.CreateReader(text, options))
             using (var native = bytes ? XmlReader.Create(nativeStream, settings) : XmlReader.Create(nativeText, settings))
             using (var builtin = bytes ? XmlReader.Create(builtinStream, settings) : XmlReader.Create(builtinText, settings))
             {
