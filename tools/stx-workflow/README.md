@@ -111,8 +111,8 @@ receipts are required. Mock DLL/PDB bytes and fake `dotnet` transcripts are plum
 `verify-packages` also retains `experiments/System.Text.Xml.Reader` as `reader-source-pins.json`
 in the existing trusted source fence, excluding only its immediate generated `bin`/`obj`
 directories via `inputs_only`, just like the runtime/generator source trees. The runtime's
-12 explicit linked files are all required regular, non-symlink files: `CandidateXmlReader.cs`,
-`CandidateXmlReader.Navigation.cs`, `DtdModel.cs`, `InternalSubsetReader.cs`,
+13 explicit linked files are all required regular, non-symlink files: `CandidateXmlReader.cs`,
+`CandidateXmlReader.Navigation.cs`, `ReaderNamespaceContext.cs`, `DtdModel.cs`, `InternalSubsetReader.cs`,
 `InternalSubsetReader.Attributes.cs`, `InternalSubsetReader.Elements.cs`,
 `InternalSubsetReader.Entities.cs`, `InternalSubsetReader.Markup.cs`,
 `InternalSubsetReader.Notations.cs`, `ParserContracts.cs`, `ParserInput.cs` and

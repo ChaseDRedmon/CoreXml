@@ -777,6 +777,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         "src/System.Text.Xml/DOTNET-LICENSE.txt",
         "experiments/System.Text.Xml.Reader/CandidateXmlReader.cs",
         "experiments/System.Text.Xml.Reader/CandidateXmlReader.Navigation.cs",
+        "experiments/System.Text.Xml.Reader/ReaderNamespaceContext.cs",
         "experiments/System.Text.Xml.Reader/DtdModel.cs",
         "experiments/System.Text.Xml.Reader/InternalSubsetReader.cs",
         "experiments/System.Text.Xml.Reader/InternalSubsetReader.Attributes.cs",
