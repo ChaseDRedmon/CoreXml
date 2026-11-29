@@ -178,7 +178,7 @@ public sealed class SafeIndentedGenerationTests
     {
         public int Writes; public readonly List<XmlSerializerOptions> Options = [];
         public override Type Type => payload;
-        internal override object? ReadCore(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        internal override object? ReadCore(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         internal override bool IsDefaultValue(object value) => throw new Exception("Unexpected default comparison");
         internal override void WriteCore(XmlWriter writer, object value, XmlSerializerOptions options)
         {

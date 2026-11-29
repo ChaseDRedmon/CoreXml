@@ -173,7 +173,7 @@ public sealed class TypedMemberTests
         Assert.Equal("<n><v>0</v></n>", S.Serialize(new PlanValue<PlanPlain>(), Options<PlanPlain>(XmlIgnoreCondition.Never, v => v.N, n => new() { N = n }), info));
     }
 
-    private sealed class PlanRootConverter : XmlConverter<PlanValue<PlanOdd>> { public override PlanValue<PlanOdd>? Read(XmlReader r, XmlSerializerOptions o) { r.Skip(); return null; } public override void Write(XmlWriter w, PlanValue<PlanOdd> v, XmlSerializerOptions o) => w.WriteString("root"); }
+    private sealed class PlanRootConverter : XmlConverter<PlanValue<PlanOdd>> { public override PlanValue<PlanOdd>? Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { r.Skip(); return null; } public override void Write(XmlWriter w, PlanValue<PlanOdd> v, XmlSerializerOptions o) => w.WriteString("root"); }
     private sealed class PlanFailingStream : MemoryStream { public readonly IOException Failure = new("owned sink"); public bool Disposed; public override void Write(byte[] b, int o, int n) => throw Failure; public override void Write(ReadOnlySpan<byte> b) => throw Failure; protected override void Dispose(bool d) { Disposed = true; base.Dispose(d); } }
 }
 public static class PlanEffects
@@ -195,6 +195,6 @@ public sealed class PlanContext<T>(XmlTypeInfo<PlanValue<T>> info, XmlSerializer
 public sealed class PlanConverter<T>(Func<T, int> format, Func<int, T> parse) : XmlConverter<T> where T : struct
 {
     public Exception? Failure; public bool Empty;
-    public override T Read(XmlReader r, XmlSerializerOptions o) => parse(r.ReadElementContentAsInt());
+    public override T Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) => parse(r.ReadElementContentAsInt());
     public override void Write(XmlWriter w, T v, XmlSerializerOptions o) { Interlocked.Increment(ref PlanEffects.Writes); if (Failure is not null) throw Failure; if (!Empty) w.WriteString(format(v).ToString(System.Globalization.CultureInfo.InvariantCulture)); }
 }

@@ -175,7 +175,7 @@ public sealed class UnmappedAttributeTests
     private sealed class Converter<T> : XmlConverter<T> where T : UnmappedAttributePlain, new()
     {
         public int Reads, Writes;
-        public override T Read(XmlReader reader, XmlSerializerOptions options) { Reads++; reader.Skip(); return new T { V = 22 }; }
+        public override T Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; reader.Skip(); return new T { V = 22 }; }
         public override void Write(XmlWriter writer, T value, XmlSerializerOptions options) { Writes++; writer.WriteAttributeString("converted", "yes"); }
     }
 }

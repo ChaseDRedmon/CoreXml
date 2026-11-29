@@ -130,13 +130,13 @@ public sealed class IgnoreRequiredTests
 
     private sealed class MemberConverter : XmlConverter<string>
     {
-        public override string Read(XmlReader reader, XmlSerializerOptions options) { ConverterReads++; throw new Exception("member read"); }
+        public override string Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { ConverterReads++; throw new Exception("member read"); }
         public override void Write(XmlWriter writer, string value, XmlSerializerOptions options) { ConverterWrites++; throw new Exception("member write"); }
     }
     private sealed class RootConverter : XmlConverter<Direct>
     {
         internal int Reads, Writes;
-        public override Direct Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("handled", reader.ReadElementContentAsString()); return new Direct(); }
+        public override Direct Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("handled", reader.ReadElementContentAsString()); return new Direct(); }
         public override void Write(XmlWriter writer, Direct value, XmlSerializerOptions options) { Writes++; writer.WriteString("handled"); }
     }
     private sealed class ManualResolver : IXmlTypeInfoResolver

@@ -80,7 +80,7 @@ public sealed class InitOnlyConstructorTests
         int before = InitOnlyBase.Created; Assert.Throws<NotSupportedException>(() => S.Deserialize<InitOnlyParent>("<InitOnlyParent><Child/></InitOnlyParent>")); Assert.Equal(before, InitOnlyBase.Created);
         var manual = new XmlTypeInfo<InitOnlyZero>("manual", () => new() { Value = 9 }, []); Assert.Equal(9, S.Deserialize<InitOnlyZero>("<manual/>", new(), manual)!.Value);
     }
-    private sealed class InitConverter : XmlConverter<string> { public int Reads; public Exception? Failure; public override string Read(XmlReader r, XmlSerializerOptions o) { Reads++; if (Failure is not null) throw Failure; return r.ReadElementContentAsString(); } public override void Write(XmlWriter w, string v, XmlSerializerOptions o) => w.WriteString(v); }
+    private sealed class InitConverter : XmlConverter<string> { public int Reads; public Exception? Failure; public override string Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { Reads++; if (Failure is not null) throw Failure; return r.ReadElementContentAsString(); } public override void Write(XmlWriter w, string v, XmlSerializerOptions o) => w.WriteString(v); }
     private sealed class InitFaultStream : Stream
     {
         private readonly byte[] data = Encoding.UTF8.GetBytes("<initial xmlns='urn:i'><label xmlns='urn:l'>unfinished"); private int index; public readonly IOException Failure = new("source"); public bool Disposed;

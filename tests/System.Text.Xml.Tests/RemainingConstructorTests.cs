@@ -101,7 +101,7 @@ public sealed class RemainingConstructorTests
     private sealed class TextConverter : XmlConverter<string>
     {
         public int Reads; public Exception? Failure;
-        public override string Read(XmlReader reader, XmlSerializerOptions options) { Reads++; if (Failure is not null) throw Failure; return reader.ReadElementContentAsString(); }
+        public override string Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; if (Failure is not null) throw Failure; return reader.ReadElementContentAsString(); }
         public override void Write(XmlWriter writer, string value, XmlSerializerOptions options) => writer.WriteString(value);
     }
 }

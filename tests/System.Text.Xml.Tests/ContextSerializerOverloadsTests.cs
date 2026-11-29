@@ -384,12 +384,12 @@ public sealed class ContextSerializerOverloadsTests
     }
     private sealed class OffsetConverter : XmlConverter<int>
     {
-        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
         public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
     }
     private sealed class NonconsumingConverter : XmlConverter<int>
     {
-        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => 1;
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => 1;
         public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
 }

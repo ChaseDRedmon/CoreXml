@@ -122,8 +122,8 @@ public sealed class AutomaticConstructorTests
         Parallel.For(0, 16, _ => { Value(S.Deserialize<AutoScalarRoot>(Wire, options)); Assert.Same(info, options.GetTypeInfo(typeof(AutoScalarRoot))); });
     }
     private sealed class PoisonResolver : IXmlTypeInfoResolver { public XmlTypeInfo? GetTypeInfo(Type type) => throw new Exception("unselected resolver"); }
-    private sealed class Opaque : XmlConverter<AutoMismatch> { public override AutoMismatch Read(XmlReader r, XmlSerializerOptions o) { r.ReadElementContentAsString(); return new(9); } public override void Write(XmlWriter w, AutoMismatch v, XmlSerializerOptions o) => w.WriteString("opaque"); }
-    private sealed class AutoTextConverter : XmlConverter<string> { public int Reads; public Exception? Failure; public override string Read(XmlReader r, XmlSerializerOptions o) { Reads++; if (Failure is not null) throw Failure; return r.ReadElementContentAsString(); } public override void Write(XmlWriter w, string v, XmlSerializerOptions o) => w.WriteString(v); }
+    private sealed class Opaque : XmlConverter<AutoMismatch> { public override AutoMismatch Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { r.ReadElementContentAsString(); return new(9); } public override void Write(XmlWriter w, AutoMismatch v, XmlSerializerOptions o) => w.WriteString("opaque"); }
+    private sealed class AutoTextConverter : XmlConverter<string> { public int Reads; public Exception? Failure; public override string Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { Reads++; if (Failure is not null) throw Failure; return r.ReadElementContentAsString(); } public override void Write(XmlWriter w, string v, XmlSerializerOptions o) => w.WriteString(v); }
     private sealed class FailedRead : Stream
     {
         public readonly IOException Failure = new("owned source"); public bool Disposed; public override bool CanRead => !Disposed; public override bool CanSeek => false; public override bool CanWrite => false;

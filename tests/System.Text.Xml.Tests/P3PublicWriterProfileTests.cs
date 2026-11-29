@@ -62,7 +62,7 @@ public sealed class P3PublicWriterProfileTests
     private sealed class Payload;
     private sealed class UnrelatedConverter : XmlConverter<Guid>
     {
-        public override Guid Read(XmlReader reader, XmlSerializerOptions options) => throw new InvalidOperationException("Unrelated converter called.");
+        public override Guid Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new InvalidOperationException("Unrelated converter called.");
         public override void Write(XmlWriter writer, Guid value, XmlSerializerOptions options) => throw new InvalidOperationException("Unrelated converter called.");
     }
 
