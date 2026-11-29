@@ -10,20 +10,13 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using XmlTools.Shared.HistoricalNativeReader;
 using Xunit;
+using static SystemTextXml.Tests.OwnedReaderFailureAssertions;
 using S = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
 
 public sealed class RuntimeTypeContextSpanTests
 {
-    // Native resource diagnostics are retired; assert the owned normalized failure and actual parser cause.
-    private static void AssertParserFailure(XmlProcessingException error, ParserErrorCode code, string rawMessage)
-    {
-        var failure = Assert.IsType<ParserFailure>(error.InnerException);
-        Assert.Equal(code, failure.Code); Assert.Equal(rawMessage, failure.RawMessage);
-        Assert.Contains(rawMessage, error.Message);
-    }
-
     private const string Ruc = "Nested XML contracts may reflect over members removed by trimming.";
     private const string Rdc = "XML collection construction and nested contracts may require runtime code generation.";
 
@@ -209,8 +202,10 @@ public sealed class RuntimeTypeContextSpanTests
             using (var historical = HistoricalNativeReaderFactory.CreateReader(historicalInput, new XmlSerializerOptions()))
             {
                 Assert.Equal(CoreXmlNodeType.Element, historical.MoveToContent());
+                Assert.Equal("String", historical.LocalName); Assert.Empty(historical.NamespaceURI);
                 Assert.Equal(value, historical.ReadElementContentAsString());
                 Assert.Equal(CoreXmlNodeType.None, historical.MoveToContent());
+                Assert.True(historical.EOF);
             }
             Assert.True(historicalInput.CanRead);
             AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes, typeof(string), new ProbeContext(new XmlSerializerOptions()))), ParserErrorCode.UnsupportedEncoding, "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.");

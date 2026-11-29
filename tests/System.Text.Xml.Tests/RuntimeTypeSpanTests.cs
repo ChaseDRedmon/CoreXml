@@ -10,6 +10,7 @@ using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using XmlTools.Shared.HistoricalNativeReader;
 using Xunit;
+using static SystemTextXml.Tests.OwnedReaderFailureAssertions;
 using S = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
@@ -138,8 +139,10 @@ public sealed class RuntimeTypeSpanTests
             using (var historical = HistoricalNativeReaderFactory.CreateReader(historicalInput, new XmlSerializerOptions()))
             {
                 Assert.Equal(CoreXmlNodeType.Element, historical.MoveToContent());
+                Assert.Equal("String", historical.LocalName); Assert.Empty(historical.NamespaceURI);
                 Assert.Equal(profile is "utf16le" or "utf16be" ? "Ω😀" : "é", historical.ReadElementContentAsString());
                 Assert.Equal(CoreXmlNodeType.None, historical.MoveToContent());
+                Assert.True(historical.EOF);
             }
             Assert.True(historicalInput.CanRead);
             AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes, typeof(string), new XmlSerializerOptions())), ParserErrorCode.UnsupportedEncoding, "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.");
@@ -286,14 +289,6 @@ public sealed class RuntimeTypeSpanTests
         var bytes = Encoding.UTF8.GetBytes("<r><v>17</v></r>" + new string(' ', 200_000) + "<broken");
         Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes, typeof(Model), options));
         Assert.Equal(new[] { "factory", "before", "set", "after" }, trace);
-    }
-
-    // Native resource diagnostics are retired; assert the owned normalized failure and actual parser cause.
-    private static void AssertParserFailure(XmlProcessingException error, ParserErrorCode code, string rawMessage)
-    {
-        var failure = Assert.IsType<ParserFailure>(error.InnerException);
-        Assert.Equal(code, failure.Code); Assert.Equal(rawMessage, failure.RawMessage);
-        Assert.Contains(rawMessage, error.Message);
     }
 
     private static Type FunctionPointer()
