@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using System.Text.Xml.SourceGeneration;
@@ -103,22 +104,33 @@ public sealed class ContextSerializerOverloadsTests
     [InlineData("dtd")] [InlineData("depth")] [InlineData("document")] [InlineData("entities")] [InlineData("external")] [InlineData("external-subset")]
     public void Context_deserialization_preserves_reader_policy_on_every_input_route(string policy)
     {
-        var options = new XmlSerializerOptions { UseNativeReader = policy is "depth" or "document" or "entities" }; string xml, expected;
+        var options = new XmlSerializerOptions(); string xml, expected;
         switch (policy)
         {
             case "dtd": xml = "<!DOCTYPE String [<!ENTITY x 'value'>]><String>&x;</String>"; expected = "DTD"; break;
-            case "depth": options.MaxDepth = 1; xml = "<String><child/></String>"; expected = "XML depth exceeds the limit of 1"; break;
-            case "document": options.MaxCharactersInDocument = 32; xml = "<String>" + new string('x', 64) + "</String>"; expected = "MaxCharactersInDocument"; break;
-            case "entities": options.AllowDtd = true; options.MaxCharactersFromEntities = 4; xml = "<!DOCTYPE String [<!ENTITY x '12345'>]><String>&x;</String>"; expected = "MaxCharactersFromEntities"; break;
+            case "depth": options.MaxDepth = 1; xml = "<String><child/></String>"; expected = "XML element nesting limit exceeded."; break;
+            case "document": options.MaxCharactersInDocument = 32; xml = "<String>" + new string('x', 64) + "</String>"; expected = "XML document character limit exceeded."; break;
+            case "entities": options.AllowDtd = true; options.MaxCharactersFromEntities = 4; xml = "<!DOCTYPE String [<!ENTITY x '12345'>]><String>&x;</String>"; expected = "XML expanded entity character limit exceeded."; break;
             case "external": options.AllowDtd = true; xml = "<!DOCTYPE String [<!ENTITY x SYSTEM 'urn:stx:blocked'>]><String>&x;</String>"; expected = "External XML entities and DTDs are not permitted."; break;
             default: options.AllowDtd = true; xml = "<!DOCTYPE String SYSTEM 'urn:stx:blocked'><String/>"; expected = "External XML entities and DTDs are not permitted."; break;
         }
+        void CheckPolicy(Action read)
+        {
+            var error = Assert.Throws<XmlProcessingException>(read);
+            Assert.Contains(expected, error.Message);
+            ParserErrorCode? code = policy switch { "depth" => ParserErrorCode.ElementNestingLimit, "document" => ParserErrorCode.DocumentLimit, "entities" => ParserErrorCode.EntityLimit, _ => null };
+            if (code is { } quota)
+            {
+                var failure = Assert.IsType<ParserFailure>(error.InnerException);
+                Assert.Equal(quota, failure.Code); Assert.Equal(expected, failure.RawMessage);
+            }
+        }
         var context = new OwnedOptionsContext(options); byte[] bytes = Encoding.UTF8.GetBytes(xml);
-        Assert.Contains(expected, Assert.Throws(options.UseNativeReader ? typeof(System.Xml.XmlException) : typeof(System.Text.Xml.XmlProcessingException), () => Serializer.Deserialize<string>(xml, context)).Message);
-        Assert.Contains(expected, Assert.Throws(options.UseNativeReader ? typeof(System.Xml.XmlException) : typeof(System.Text.Xml.XmlProcessingException), () => Serializer.Deserialize(xml, typeof(string), context)).Message);
+        CheckPolicy(() => Serializer.Deserialize<string>(xml, context));
+        CheckPolicy(() => Serializer.Deserialize(xml, typeof(string), context));
         using var input = new MemoryStream(bytes);
-        Assert.Contains(expected, Assert.Throws(options.UseNativeReader ? typeof(System.Xml.XmlException) : typeof(System.Text.Xml.XmlProcessingException), () => Serializer.Deserialize<string>(input, context)).Message); Assert.True(input.CanRead);
-        Assert.Contains(expected, Assert.Throws(options.UseNativeReader ? typeof(System.Xml.XmlException) : typeof(System.Text.Xml.XmlProcessingException), () => Serializer.Deserialize<string>(bytes.AsSpan(), context)).Message);
+        CheckPolicy(() => Serializer.Deserialize<string>(input, context)); Assert.True(input.CanRead);
+        CheckPolicy(() => Serializer.Deserialize<string>(bytes.AsSpan(), context));
     }
 
     [Fact]
