@@ -156,6 +156,23 @@ internal static class XmlNameCharacters
         return false;
     }
 
+    // Linked parsers use a captured internal bool so experimental assemblies do not
+    // duplicate the public Core enum. Existing overloads retain Fifth Edition behavior.
+    internal static bool IsStart(int scalar, bool fourthEdition) => fourthEdition ? IsFourthEditionStart(scalar) : IsStart(scalar);
+    internal static bool IsCharacter(int scalar, bool fourthEdition) => fourthEdition ? IsFourthEditionCharacter(scalar) : IsCharacter(scalar);
+    internal static bool IsNCName(string name, bool fourthEdition) => IsNCName(System.MemoryExtensions.AsSpan(name), fourthEdition);
+    internal static bool IsNCName(System.ReadOnlySpan<char> name, bool fourthEdition)
+    {
+        if (!fourthEdition) return IsNCName(name);
+        if (name.IsEmpty) return false;
+        for (int i = 0; i < name.Length; i++)
+        {
+            int c = name[i];
+            if (c == ':' || !(i == 0 ? IsFourthEditionStart(c) : IsFourthEditionCharacter(c))) return false;
+        }
+        return true;
+    }
+
     // XML 1.0 Fifth Edition productions [4] and [4a].
     internal static bool IsNCName(string name) =>
         name.Length != 0 && IsNCName(System.MemoryExtensions.AsSpan(name));
