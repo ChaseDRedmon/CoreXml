@@ -1,0 +1,325 @@
+#!/usr/bin/env python3
+"""Offline raw Fourth report check; no execution, extraction or compliance claim.
+
+Usage: python3 verify-fourth-edition.py --archive original.zip \
+    --ordinary ordinary.json --capped capped.json
+Exit 0: consistent bounded observations; 1: observed mismatch, harness failure or
+transport difference; 2: integrity/input failure. No Fifth outcomes are an oracle.
+"""
+import argparse
+from collections import Counter
+import importlib.util
+import io
+import json
+from pathlib import Path
+import sys
+import zipfile
+
+# Fixed trusted sibling, never selected by report data. Only catalog()/byte helpers.
+_spec = importlib.util.spec_from_file_location(
+    'fourth_original_catalog', Path(__file__).with_name('verify-canonical-corpus.py'))
+_original = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_original)
+require = _original.require
+digest = _original.digest
+ROWS = [*(f'XML10-ed{i}' for i in range(1, 6)), 'XML11-ed1', 'XML11-ed2',
+        'NS10-ed1', 'NS10-ed2', 'NS10-ed3', 'NS11-ed1', 'NS11-ed2']
+TARGETS = {'XML10-ed4': 1604, 'NS10-ed3': 48}
+OVERLAY_IDS = [*(f'hst-bh-{i:03d}' for i in range(1, 7)),
+               *(f'hst-lhs-{i:03d}' for i in range(7, 10))]
+MANIFEST = 'a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52'
+COHORT = '14e0293032c394d0a9da3d8efa8db8c3e5b46b14cab4793f92f8daa2e1cc9d93'
+RATIONALE = ('Authenticated 2013 corpus: W3C release notes explain Fifth Edition tagging; '
+             'IBM README identifies XML 1.0 and XMLTEST is dated 1998. Exact frozen cohort '
+             'attributed only to XML 1.0 editions 1–4; original VERSION remains absent.')
+OVERLAY = dict(Correction=dict(
+    ManifestSha256=MANIFEST, FromBaseUri='eduni/namespaces/misc/', ToBaseUri='eduni/misc/',
+    Reason='The 20130923 root catalog points its misc TESTCASES at eduni/namespaces/misc/, '
+           'but the eduni-misc entity and all nine inputs reside in eduni/misc/. '
+           'Change only xml:base in memory.'), CaseIds=OVERLAY_IDS)
+PROVENANCE = {'xmlconf/xmlconf.xml', 'xmlconf/ibm/ibm_oasis_readme.txt',
+              'xmlconf/xmltest/readme.html'}
+
+
+def exact(actual, expected, label):
+    require(json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True), label)
+
+
+def load(path):
+    def pairs(items):
+        result = {}
+        for key, value in items:
+            require(key not in result, 'duplicate JSON key: ' + key)
+            result[key] = value
+        return result
+    return json.loads(_original.read(path), object_pairs_hook=pairs,
+                      parse_constant=lambda value: require(False, 'nonfinite JSON number'))
+
+
+def classification(profile, attrs):
+    """Independent metadata-only applicability; not a parser outcome oracle."""
+    namespace = profile.startswith('NS')
+    recommendation = attrs.get('RECOMMENDATION', 'XML1.0')
+    versions = attrs.get('VERSION', '').split()
+    editions = attrs.get('EDITION', '').split()
+    if namespace != recommendation.startswith('NS'):
+        return 'not-applicable'
+    if namespace:
+        shared = (recommendation == 'NS1.0-errata1e' and
+                  attrs['ID'] in ('rmt-ns-e1.0-13a', 'rmt-ns-e1.0-13b', 'rmt-ns-e1.0-13c') and
+                  attrs.get('SECTIONS') == 'NE13' and attrs['TYPE'] == 'not-wf' and
+                  attrs['URI'] == 'NE13' + attrs['ID'][-1] + '.xml' and
+                  'VERSION' not in attrs and 'EDITION' not in attrs)
+        if not shared and (recommendation == 'NS1.1') != profile.startswith('NS11'):
+            return 'not-applicable'
+    else:
+        if editions and len(versions) != 1:
+            return 'unresolved'
+        version = '1.0' if profile.startswith('XML10') else '1.1'
+        if versions and version not in versions:
+            return 'not-applicable'
+        if editions and profile[-1] not in editions:
+            return 'not-applicable'
+    if namespace and editions and len(versions) != 1:
+        return 'unresolved'
+    if attrs.get('NAMESPACE', 'yes') == 'no' or attrs.get('ENTITIES', 'none') != 'none':
+        return 'policy-excluded'
+    return 'optional' if attrs['TYPE'] == 'error' else 'applicable'
+
+
+def cohort_member(attrs):
+    return 'VERSION' not in attrs and attrs.get('EDITION') == '1 2 3 4'
+
+
+def selectable(attrs):
+    versions = attrs.get('VERSION', '').split()
+    editions = attrs.get('EDITION', '').split()
+    recommendation = attrs.get('RECOMMENDATION', '')
+    return not (recommendation.startswith('NS1.1') or
+                (versions and '1.0' not in versions) or
+                (not versions and recommendation == 'XML1.1') or
+                (editions and '4' not in editions) or
+                (editions and len(versions) != 1 and not cohort_member(attrs)) or
+                attrs.get('NAMESPACE') == 'no' or attrs.get('ENTITIES', 'none') != 'none' or
+                attrs['TYPE'] not in ('valid', 'invalid', 'not-wf'))
+
+
+def input_member(original):
+    member = original['InputMember']
+    if original['Id'] in OVERLAY_IDS:
+        require(member.startswith('xmlconf/eduni/namespaces/misc/'), 'overlay original mapping')
+        member = member.replace('xmlconf/eduni/namespaces/misc/', 'xmlconf/eduni/misc/', 1)
+    return member
+
+
+def bind_input(case, original, names, identities):
+    member = input_member(original)
+    require(member in names and member in identities and
+            case['InputSha256'] == identities[member]['Sha256'],
+            'executed input not bound to original catalog member')
+
+
+def validate_outcome(case):
+    status, evidence = case['Status'], case['ProductionEvaluation']
+    attempted = case['InputSha256'] is not None
+    execution = ('not-run' if not attempted else
+                 {'pass': 'pass', 'fail': 'mismatch', 'policy-excluded': 'policy-excluded'}.get(status, 'indeterminate'))
+    exact(case['ExecutionStatus'], execution, 'execution status')
+    if not attempted:
+        require(evidence is None and status not in ('pass', 'fail'), 'nonexecution credited')
+        return
+    if status == 'harness-error':
+        require(evidence is None, 'harness error evidence')
+        return
+    require(isinstance(evidence, dict) and set(evidence) ==
+            {'Outcome', 'ExceptionType', 'LineNumber', 'LinePosition', 'SourceUri'}, 'outcome schema')
+    outcome = evidence['Outcome']
+    require(outcome in ('accepted-to-eof', 'rejected', 'policy-excluded', 'incomplete'), 'unknown outcome')
+    if outcome in ('accepted-to-eof', 'incomplete'):
+        require(all(evidence[k] is None for k in ('ExceptionType', 'LineNumber', 'LinePosition', 'SourceUri')),
+                'EOF/incomplete exception evidence')
+    else:
+        require(isinstance(evidence['ExceptionType'], str) and bool(evidence['ExceptionType']), 'exception type')
+        for key in ('LineNumber', 'LinePosition'):
+            value = evidence[key]
+            require(value is None or (type(value) is int and 0 <= value <= 2147483647), 'coordinate')
+        require((evidence['LineNumber'] is None) == (evidence['LinePosition'] is None), 'partial location')
+        require(evidence['SourceUri'] is None or isinstance(evidence['SourceUri'], str), 'source URI')
+    expected = {'policy-excluded': 'policy-excluded', 'incomplete': 'unverified'}.get(outcome)
+    if expected is None:
+        expected = 'pass' if ((outcome == 'accepted-to-eof') ==
+                              (case['Attributes']['TYPE'] in ('valid', 'invalid'))) else 'fail'
+    exact(status, expected, 'status versus actual outcome/original TYPE')
+
+
+def verify_policy(report, capped):
+    require(report['Mode'] == 'edition-matrix' and report['Engine'] == 'production', 'report mode')
+    require(report['ProductionFourthEdition'] is True and report['ProductionStructuredOutcomes'] is True,
+            'explicit Fourth structured mode required')
+    exact(report['Transport'], 'Public candidate original-byte ' +
+          ('nonseekable Stream (maximum 3 bytes/read); strict UTF8/UTF16' if capped else
+           'Stream; strict UTF8/UTF16'), 'transport mode')
+    exact(report['ProcessingAxes'], dict(Xml='XML10-ed4', Namespaces='NS10-ed3',
+          PairingAuthority='harness-choice-not-w3c-required', NamespaceProcessing='aware',
+          NamespaceDisabled='not-implemented', Validation='nonvalidating', Validating='not-implemented',
+          Dtd='bounded-internal-public-candidate', ExternalResolution='denied',
+          Source='retained-local-snapshot-bytes', Transport='public-candidate-original-byte-' +
+          ('nonseekable-stream-max-3-bytes-per-read-strict-utf8-utf16' if capped else
+           'stream-strict-utf8-utf16'), SourceByteLimit=4 * 1024**2,
+          DocumentCharacterLimit=16 * 1024**2, OutputCharacterLimit=None, ElementDepthLimit=1024,
+          EntityCharacterLimit=1024**2, EntityDepthLimit=64, ContentModelDepthLimit=64,
+          CompleteProfile=False), 'processing axes')
+    exact(report['ProductionPolicy'], dict(Reader='XmlSerializerOptions.CreateReader(Stream)',
+          UseNativeReader=False, AllowDtd=True,
+          Parser='Core candidate behind public production facade; not System.Xml byte parser',
+          Encoding='strict-utf8-utf16-bom-and-declaration', Dtd='bounded-internal-only',
+          ExternalResolution='denied', UnresolvedValues='denied', EntityDepthLimit=64,
+          ContentModelDepthLimit=64, BufferSize=4096, CompleteProfile=False,
+          XmlEdition='Fourth', ProcessingCombination='XML10-ed4/NS10-ed3',
+          Scope='Public complete-value original-byte route; unresolved values including E13 remain policy-excluded'),
+          'production policy')
+    for key, value in dict(CaseCharacters=16 * 1024**2, ExecutionLimit=10000,
+                           WorkLimit=10000 * 16 * 1024**2, FileLimit=4 * 1024**2,
+                           TotalLimit=64 * 1024**2, AttributeLimit=1024**2,
+                           ReportLimit=64 * 1024**2).items():
+        exact(report[key], value, 'resource bound: ' + key)
+    for key in ('ProductionEventPolicy', 'ProductionDecodedPolicy', 'DecodedPolicy',
+                'OptionalEncodingProbe', 'InternalDtdValidityProbe'):
+        require(report.get(key) is None, 'unsupported observer/probe: ' + key)
+
+
+def verify(report, capped, inventory, identities, catalog_members):
+    verify_policy(report, capped)
+    exact(report['AppliedOverlay'], OVERLAY, 'canonical overlay exact nine')
+    exact(report['HistoricalEditionAdjudication'], dict(CohortSha256=COHORT, Cases=309,
+          Rationale=RATIONALE, Scope='Applicability only; no historical execution mode or new passes'),
+          'authenticated historical applicability')
+    exact(report['BehaviorSelection'], 'all-applicable', 'full behavior selection')
+    exact(report['SelectedCases'], [], 'no filtered selection')
+    exact(report['ManifestSha256'], MANIFEST, 'manifest pin')
+    for key, value in dict(ExpectedCases=2585, ActualCases=2585, CountMatches=True).items():
+        exact(report['Baseline'][key], value, 'baseline count')
+    provenance = report['Provenance']
+    require(provenance['ArchiveSha256'] == _original.ARCHIVE and
+            provenance['MatchesPinnedArchive'] is True and provenance['SelectedSnapshotVerified'] is True,
+            'archive provenance')
+    snapshot = provenance['SelectedSnapshot']
+    require(snapshot['Verified'] is True and snapshot['OverlayControlExcluded'] is True and
+            snapshot['ArchiveMemberPrefix'] == 'xmlconf/', 'snapshot binding')
+    members = snapshot['Members']
+    names = [m['Member'] for m in members]
+    required_members = PROVENANCE | set(catalog_members)
+    require(len(names) == len(set(names)) and required_members <= set(names), 'snapshot members/provenance/catalog entities')
+    exact(snapshot['ArchiveMembers'], 3697, 'snapshot archive count')
+    for member in members:
+        name = member['Member']
+        require(name in identities, 'unknown snapshot member: ' + name)
+        exact(dict(Bytes=member['Bytes'], Sha256=member['Sha256']), identities[name], 'snapshot identity: ' + name)
+    exact(snapshot['Files'], len(members), 'snapshot file count')
+    exact(snapshot['Bytes'], sum(m['Bytes'] for m in members), 'snapshot byte count')
+    exact([r['Profile']['Id'] for r in report['Rows']], ROWS, 'ordered twelve rows')
+    observations, unique = [], set()
+    counts = Counter()
+    for row in report['Rows']:
+        profile = row['Profile']['Id']
+        exact(row['Total'], 2585, 'row total')
+        require(len(row['Results']) == len(inventory) == 2585, 'row inventory length')
+        applicable = 0
+        for ordinal, (case, original) in enumerate(zip(row['Results'], inventory), 1):
+            attrs = original['Attributes']
+            exact((case['Ordinal'], case['Id'], case['Attributes']),
+                  (ordinal, original['Id'], attrs), 'ordered original metadata')
+            coverage = classification(profile, dict(attrs, VERSION='1.0') if cohort_member(attrs) else attrs)
+            exact(case['CoverageStatus'], coverage, 'independent applicability')
+            if cohort_member(attrs):
+                exact(case['OriginalCoverageStatus'], classification(profile, attrs), 'original applicability')
+                require(isinstance(case['OriginalCoverageReason'], str) and
+                        case['CoverageReason'].startswith(RATIONALE), 'original attribution provenance')
+            else:
+                require(case['OriginalCoverageStatus'] is None and case['OriginalCoverageReason'] is None,
+                        'unexpected attribution')
+            applicable += coverage == 'applicable'
+            attempted = case['InputSha256'] is not None
+            require(case['Status'] in {'pass', 'fail', 'policy-excluded', 'unverified', 'harness-error',
+                    'not-evaluated', 'not-applicable', 'optional', 'unresolved'}, 'unknown status')
+            if coverage != 'applicable':
+                require(not attempted and case['Status'] in (coverage, 'harness-error'), 'excluded execution/status')
+            elif profile not in TARGETS or not selectable(attrs):
+                require(not attempted and case['Status'] in ('not-evaluated', 'harness-error'), 'inventory/policy execution')
+            else:
+                # Every applicable target must be attempted, unless a recorded harness failure prevented it.
+                require(attempted or case['Status'] == 'harness-error', 'missing target execution')
+            if attempted:
+                bind_input(case, original, names, identities)
+                required_members.add(input_member(original))
+                unique.add(ordinal)
+            validate_outcome(case)
+            counts[case['Status']] += 1
+            observations.append(case)
+        exact(row['Counts'], dict(Counter(c['Status'] for c in row['Results'])), 'row status counts')
+        if profile in TARGETS:
+            exact(applicable, TARGETS[profile], 'target coverage')
+    exact(set(names) == required_members, True, 'exact consumed snapshot members')
+    exact(report['Executions'], len(unique), 'physical execution count')
+    exact(report['ReservedWork'], len(unique) * 16 * 1024**2, 'reserved work')
+    return observations, dict(counts)
+
+
+def compare(ordinary, capped):
+    fields = ('Ordinal', 'Id', 'Attributes', 'InputSha256', 'Status', 'ExecutionStatus',
+              'CoverageStatus', 'CoverageReason', 'OriginalCoverageStatus', 'OriginalCoverageReason',
+              'ProductionEvaluation', 'Reason')
+    require(len(ordinary) == len(capped), 'transport observation count')
+    return sum(any(a[k] != b[k] for k in fields) for a, b in zip(ordinary, capped))
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ('archive', 'ordinary', 'capped'):
+        parser.add_argument('--' + name, required=True, type=Path)
+    args = parser.parse_args()
+    try:
+        raw = _original.read(args.archive)
+        require(digest(raw) == _original.ARCHIVE, 'archive SHA256 pin')
+        with zipfile.ZipFile(io.BytesIO(raw)) as archive:
+            require(len(archive.infolist()) == 3697, 'archive member count')
+            # Independently record exactly which catalog/DTD entity members the
+            # fixed archive catalog parser reads, including the manifest itself.
+            catalog_members = set()
+
+            class CatalogArchive:
+                def read(self, name):
+                    catalog_members.add(name)
+                    return archive.read(name)
+
+            inventory = _original.catalog(CatalogArchive())
+            require(sum(cohort_member(r['Attributes']) for r in inventory) == 309, 'absent VERSION cohort')
+            require(sum(r['Attributes'].get('VERSION') == '1.0' and
+                        r['Attributes'].get('EDITION') == '1 2 3 4' for r in inventory) == 3,
+                    'explicit VERSION 1.0 provenance rows')
+            identities = {}
+            for info in archive.infolist():
+                if not info.is_dir():
+                    data = archive.read(info)
+                    identities[info.filename] = dict(Bytes=len(data), Sha256=digest(data))
+        ordinary, capped = load(args.ordinary), load(args.capped)
+        first, first_counts = verify(ordinary, False, inventory, identities, catalog_members)
+        second, second_counts = verify(capped, True, inventory, identities, catalog_members)
+        differences = compare(first, second)
+        differences += ordinary['EngineIdentity'] != capped['EngineIdentity']
+        differences += ordinary['Provenance']['SelectedSnapshot'] != capped['Provenance']['SelectedSnapshot']
+        mismatches = sum(c['Status'] == 'fail' for c in first + second)
+        failures = sum(c['Status'] == 'harness-error' for c in first + second)
+        print(json.dumps(dict(IntegrityFailures=0, ObservedMismatches=mismatches,
+              HarnessFailures=failures, TransportDifferences=differences,
+              OrdinaryCounts=first_counts, CappedCounts=second_counts,
+              Scope='Bounded original-byte syntax observations only; exclusions and nonexecution are not passes; no full compliance claim.'), sort_keys=True))
+        return 1 if mismatches or failures or differences else 0
+    except (RuntimeError, OSError, ValueError, KeyError, TypeError, AttributeError, zipfile.BadZipFile) as error:
+        print(json.dumps(dict(IntegrityFailures=1, ObservedMismatches=None,
+                              Error=str(error))), file=sys.stderr)
+        return 2
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

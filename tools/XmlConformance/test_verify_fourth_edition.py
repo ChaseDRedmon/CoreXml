@@ -1,0 +1,178 @@
+"""Synthetic metadata-only checks. No XML payloads, archive or report execution.
+
+Run when authorized: python3 -B -m unittest discover -s tools/XmlConformance \
+    -p test_verify_fourth_edition.py
+"""
+import copy
+import contextlib
+import importlib.util
+import io
+from pathlib import Path
+import unittest
+from unittest.mock import patch
+
+spec = importlib.util.spec_from_file_location(
+    'fourth_verifier', Path(__file__).with_name('verify-fourth-edition.py'))
+verifier = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(verifier)
+
+
+def case(kind='valid', outcome='accepted-to-eof', status='pass'):
+    return dict(Ordinal=1, Id='synthetic', Attributes=dict(TYPE=kind),
+                InputSha256='a' * 64, Status=status, ExecutionStatus={
+                    'pass': 'pass', 'fail': 'mismatch', 'policy-excluded': 'policy-excluded',
+                    'unverified': 'indeterminate'}[status],
+                CoverageStatus='applicable', CoverageReason='synthetic coverage', Reason='synthetic observation',
+                OriginalCoverageStatus=None, OriginalCoverageReason=None,
+                ProductionEvaluation=dict(Outcome=outcome,
+                    ExceptionType=None if outcome in ('accepted-to-eof', 'incomplete') else 'SyntheticException',
+                    LineNumber=None if outcome in ('accepted-to-eof', 'incomplete') else 2,
+                    LinePosition=None if outcome in ('accepted-to-eof', 'incomplete') else 3,
+                    SourceUri=None))
+
+
+def policy_report():
+    return dict(Mode='edition-matrix', Engine='production', ProductionFourthEdition=True,
+        ProductionStructuredOutcomes=True, Transport='Public candidate original-byte Stream; strict UTF8/UTF16',
+        ProcessingAxes=dict(Xml='XML10-ed4', Namespaces='NS10-ed3', PairingAuthority='harness-choice-not-w3c-required',
+            NamespaceProcessing='aware', NamespaceDisabled='not-implemented', Validation='nonvalidating',
+            Validating='not-implemented', Dtd='bounded-internal-public-candidate', ExternalResolution='denied',
+            Source='retained-local-snapshot-bytes', Transport='public-candidate-original-byte-stream-strict-utf8-utf16',
+            SourceByteLimit=4194304, DocumentCharacterLimit=16777216, OutputCharacterLimit=None,
+            ElementDepthLimit=1024, EntityCharacterLimit=1048576, EntityDepthLimit=64,
+            ContentModelDepthLimit=64, CompleteProfile=False),
+        ProductionPolicy=dict(Reader='XmlSerializerOptions.CreateReader(Stream)', UseNativeReader=False,
+            AllowDtd=True, Parser='Core candidate behind public production facade; not System.Xml byte parser',
+            Encoding='strict-utf8-utf16-bom-and-declaration', Dtd='bounded-internal-only',
+            ExternalResolution='denied', UnresolvedValues='denied', EntityDepthLimit=64,
+            ContentModelDepthLimit=64, BufferSize=4096, CompleteProfile=False, XmlEdition='Fourth',
+            ProcessingCombination='XML10-ed4/NS10-ed3',
+            Scope='Public complete-value original-byte route; unresolved values including E13 remain policy-excluded'),
+        CaseCharacters=16777216, ExecutionLimit=10000, WorkLimit=167772160000,
+        FileLimit=4194304, TotalLimit=67108864, AttributeLimit=1048576, ReportLimit=67108864)
+
+
+class FourthMetadataTests(unittest.TestCase):
+    def test_full_policy_fields_are_required_and_pinned(self):
+        report = policy_report()
+        verifier.verify_policy(report, False)
+        for section in ('ProcessingAxes', 'ProductionPolicy'):
+            for key in report[section]:
+                with self.subTest(section=section, key=key):
+                    changed = copy.deepcopy(report)
+                    del changed[section][key]
+                    with self.assertRaises(RuntimeError):
+                        verifier.verify_policy(changed, False)
+        report['ProductionPolicy']['BufferSize'] = 8192
+        with self.assertRaisesRegex(RuntimeError, 'production policy'):
+            verifier.verify_policy(report, False)
+
+    def test_verify_rejects_omitted_catalog_entity_even_with_provenance_members(self):
+        report = policy_report()
+        report.update(AppliedOverlay=verifier.OVERLAY, HistoricalEditionAdjudication=dict(
+            CohortSha256=verifier.COHORT, Cases=309, Rationale=verifier.RATIONALE,
+            Scope='Applicability only; no historical execution mode or new passes'),
+            BehaviorSelection='all-applicable', SelectedCases=[], ManifestSha256=verifier.MANIFEST,
+            Baseline=dict(ExpectedCases=2585, ActualCases=2585, CountMatches=True),
+            Provenance=dict(ArchiveSha256=verifier._original.ARCHIVE, MatchesPinnedArchive=True,
+                SelectedSnapshotVerified=True, SelectedSnapshot=dict(Verified=True,
+                    OverlayControlExcluded=True, ArchiveMemberPrefix='xmlconf/',
+                    Members=[dict(Member=name, Bytes=0, Sha256='a' * 64) for name in verifier.PROVENANCE])))
+        with self.assertRaisesRegex(RuntimeError, 'catalog entities'):
+            verifier.verify(report, False, [], {}, {'xmlconf/catalog.dtd'})
+
+    def test_policy_reason_is_part_of_transport_agreement(self):
+        record = case(outcome='policy-excluded', status='policy-excluded')
+        changed = copy.deepcopy(record)
+        changed['Reason'] = 'different policy observation'
+        self.assertEqual(verifier.compare([record], [changed]), 1)
+
+    def test_cli_rejects_unpinned_archive_before_reading_reports(self):
+        with patch('sys.argv', ['verify-fourth-edition.py', '--archive', 'archive',
+                               '--ordinary', 'ordinary', '--capped', 'capped']), \
+             patch.object(verifier._original, 'read', return_value=b'metadata only') as read, \
+             contextlib.redirect_stderr(io.StringIO()) as error:
+            self.assertEqual(verifier.main(), 2)
+            self.assertEqual(read.call_count, 1)
+            self.assertIn('archive SHA256 pin', error.getvalue())
+
+    def test_original_type_scores_actual_outcome(self):
+        for kind, outcome, status in (
+                ('valid', 'accepted-to-eof', 'pass'),
+                ('invalid', 'accepted-to-eof', 'pass'),  # nonvalidating syntax only
+                ('not-wf', 'rejected', 'pass'),
+                ('not-wf', 'accepted-to-eof', 'fail'),
+                ('valid', 'rejected', 'fail')):
+            with self.subTest(kind=kind, outcome=outcome):
+                record = case(kind, outcome, status)
+                verifier.validate_outcome(record)
+                record['Status'] = 'pass' if status == 'fail' else 'fail'
+                record['ExecutionStatus'] = 'pass' if record['Status'] == 'pass' else 'mismatch'
+                with self.assertRaises(RuntimeError):
+                    verifier.validate_outcome(record)
+
+    def test_exclusions_and_incomplete_are_not_passes(self):
+        for outcome, status in (('policy-excluded', 'policy-excluded'), ('incomplete', 'unverified')):
+            record = case(outcome=outcome, status=status)
+            verifier.validate_outcome(record)
+            record.update(Status='pass', ExecutionStatus='pass')
+            with self.assertRaises(RuntimeError):
+                verifier.validate_outcome(record)
+
+    def test_no_credit_without_input(self):
+        record = case()
+        record.update(InputSha256=None, ProductionEvaluation=None, ExecutionStatus='not-run')
+        with self.assertRaises(RuntimeError):
+            verifier.validate_outcome(record)
+        record['Status'] = 'not-evaluated'
+        verifier.validate_outcome(record)
+
+    def test_partial_location_rejected_and_transport_location_compared(self):
+        record = case('valid', 'rejected', 'fail')
+        changed = copy.deepcopy(record)
+        changed['ProductionEvaluation']['LinePosition'] = 4
+        self.assertEqual(verifier.compare([record], [changed]), 1)
+        changed['ProductionEvaluation']['LinePosition'] = None
+        with self.assertRaises(RuntimeError):
+            verifier.validate_outcome(changed)
+
+    def test_authentication_does_not_rewrite_original_version(self):
+        attrs = dict(ID='synthetic', TYPE='valid', RECOMMENDATION='XML1.0', EDITION='1 2 3 4')
+        before = attrs.copy()
+        self.assertTrue(verifier.cohort_member(attrs))
+        self.assertEqual(verifier.classification('XML10-ed4', attrs), 'unresolved')
+        self.assertEqual(verifier.classification('XML10-ed4', dict(attrs, VERSION='1.0')), 'applicable')
+        self.assertTrue(verifier.selectable(attrs))
+        self.assertEqual(attrs, before)
+        self.assertFalse(verifier.cohort_member(dict(attrs, VERSION='1.0')))
+        self.assertEqual(verifier.classification('XML10-ed5', dict(attrs, VERSION='1.0')), 'not-applicable')
+
+    def test_only_canonical_nine_receive_path_correction(self):
+        original = dict(Id='hst-bh-001', InputMember='xmlconf/eduni/namespaces/misc/example.xml')
+        self.assertEqual(verifier.input_member(original), 'xmlconf/eduni/misc/example.xml')
+        original['Id'] = 'unrelated'
+        self.assertEqual(verifier.input_member(original), original['InputMember'])
+        original.update(Id='hst-bh-001', InputMember='xmlconf/unrelated/example.xml')
+        with self.assertRaises(RuntimeError):
+            verifier.input_member(original)
+
+    def test_input_hash_must_belong_to_catalog_member_not_another_snapshot(self):
+        original = dict(Id='synthetic', InputMember='xmlconf/original')
+        identities = {'xmlconf/original': dict(Bytes=10, Sha256='a' * 64),
+                      'xmlconf/other': dict(Bytes=10, Sha256='b' * 64)}
+        record = case()
+        verifier.bind_input(record, original, identities, identities)
+        record['InputSha256'] = 'b' * 64
+        with self.assertRaises(RuntimeError):
+            verifier.bind_input(record, original, identities, identities)
+        record['InputSha256'] = 'a' * 64
+        with self.assertRaises(RuntimeError):
+            verifier.bind_input(record, original, ['xmlconf/other'], identities)
+
+    def test_boolean_is_not_count(self):
+        with self.assertRaises(RuntimeError):
+            verifier.exact(True, 1, 'count')
+
+
+if __name__ == '__main__':
+    unittest.main()
