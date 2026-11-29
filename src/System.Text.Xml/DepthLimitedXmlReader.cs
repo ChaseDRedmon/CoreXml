@@ -178,6 +178,8 @@ internal sealed partial class DepthLimitedXmlReader(XmlReader inner, int maxDept
     private void CheckFactoryOperationPending()
     {
         if (!_factoryOperationPending) return;
+        // A QName callback's consuming reentry must reach the candidate fence first.
+        CheckCandidateNavigation();
         var error = new InvalidOperationException(_factoryCandidateReader
             ? "Nested reads are not supported while a candidate reader operation is pending."
             : "Nested reads are not supported while a native reader operation is pending.");
@@ -699,14 +701,6 @@ internal sealed partial class DepthLimitedXmlReader(XmlReader inner, int maxDept
         return ReaderContentConversion.ChangeType(content, returnType);
     }
     public override XmlReader ReadSubtree() { CheckEventValueOperation(); return base.ReadSubtree(); }
-    public override Task<object> ReadContentAsObjectAsync() { CheckEventValueOperation(); return base.ReadContentAsObjectAsync(); }
-    public override Task<string> ReadContentAsStringAsync() { CheckEventValueOperation(); return base.ReadContentAsStringAsync(); }
-    public override Task<object> ReadContentAsAsync(Type returnType, IXmlNamespaceResolver? namespaceResolver)
-    { CheckEventValueOperation(); return base.ReadContentAsAsync(returnType, namespaceResolver); }
-    public override Task<object> ReadElementContentAsObjectAsync() { CheckEventValueOperation(); return base.ReadElementContentAsObjectAsync(); }
-    public override Task<string> ReadElementContentAsStringAsync() { CheckEventValueOperation(); return base.ReadElementContentAsStringAsync(); }
-    public override Task<object> ReadElementContentAsAsync(Type returnType, IXmlNamespaceResolver namespaceResolver)
-    { CheckEventValueOperation(); return base.ReadElementContentAsAsync(returnType, namespaceResolver); }
     public override Task<string> ReadInnerXmlAsync() { CheckEventValueOperation(); return base.ReadInnerXmlAsync(); }
     public override Task<string> ReadOuterXmlAsync() { CheckEventValueOperation(); return base.ReadOuterXmlAsync(); }
 
@@ -760,11 +754,11 @@ internal sealed partial class DepthLimitedXmlReader(XmlReader inner, int maxDept
         return ReadCoreAsync(true, cancellationToken);
     }
 
-    private async ValueTask<bool> ReadCoreAsync(bool asynchronous, CancellationToken cancellationToken)
+    private async ValueTask<bool> ReadCoreAsync(bool asynchronous, CancellationToken cancellationToken, bool compoundOperation = false)
     {
-        CheckFactoryOperationPending();
+        if (!compoundOperation) CheckFactoryOperationPending();
         if (_failure is not null) return false;
-        if (FactoryReader) _factoryOperationPending = true;
+        if (FactoryReader && !compoundOperation) _factoryOperationPending = true;
         if (FactoryValueChunks) _published = false;
         try
         {
@@ -823,7 +817,7 @@ internal sealed partial class DepthLimitedXmlReader(XmlReader inner, int maxDept
         }
         finally
         {
-            if (FactoryReader) _factoryOperationPending = false;
+            if (FactoryReader && !compoundOperation) _factoryOperationPending = false;
         }
     }
     public override string ReadInnerXml()
@@ -1053,7 +1047,7 @@ internal sealed partial class DepthLimitedXmlReader(XmlReader inner, int maxDept
     {
         get
         {
-            CheckFactoryOperationPending();
+            CheckFactoryObservationPending();
             return inner;
         }
     }
@@ -1075,7 +1069,7 @@ internal sealed partial class DepthLimitedXmlReader(XmlReader inner, int maxDept
     {
         get
         {
-            CheckFactoryOperationPending();
+            CheckFactoryObservationPending();
             if (!FactoryReader) return inner.Value;
             if (EventObservation)
             {
@@ -1085,24 +1079,29 @@ internal sealed partial class DepthLimitedXmlReader(XmlReader inner, int maxDept
             }
             // Native Value can finish partial text; both factories retain operation exclusion.
             ThrowIfFailed();
+            if (_compoundQNameObservation) return ReadGuardedValueCore();
             _factoryOperationPending = true;
-            try
-            {
-                string value = inner.Value;
-                ThrowIfFailed();
-                return value;
-            }
-            catch (Exception error)
-            {
-                ThrowIfFailed();
-                _failure ??= CaptureFailure(error);
-                if (_normalizeParserFailures && error is Internal.Reader.ParserFailure) _failure.Throw();
-                throw;
-            }
-            finally
-            {
-                _factoryOperationPending = false;
-            }
+            try { return ReadGuardedValueCore(); }
+            finally { _factoryOperationPending = false; }
+        }
+    }
+
+    // The caller owns operation exclusion. Candidate values are already materialized.
+    private string ReadGuardedValueCore()
+    {
+        ThrowIfFailed();
+        try
+        {
+            string value = inner.Value;
+            ThrowIfFailed();
+            return value;
+        }
+        catch (Exception error)
+        {
+            ThrowIfFailed();
+            _failure ??= CaptureFailure(error);
+            if (_normalizeParserFailures && error is Internal.Reader.ParserFailure) _failure.Throw();
+            throw;
         }
     }
     public override string Name => NodeCursor.Name;
@@ -1111,29 +1110,29 @@ internal sealed partial class DepthLimitedXmlReader(XmlReader inner, int maxDept
     public override XmlSpace XmlSpace => NodeCursor.XmlSpace;
     public override string? GetAttribute(string name)
     {
-        CheckFactoryOperationPending();
+        CheckFactoryObservationPending();
         return inner.GetAttribute(name);
     }
     public override string? GetAttribute(string name, string? namespaceURI)
     {
-        CheckFactoryOperationPending();
+        CheckFactoryObservationPending();
         return inner.GetAttribute(name, namespaceURI);
     }
     public override string GetAttribute(int i)
     {
-        CheckFactoryOperationPending();
+        CheckFactoryObservationPending();
         return inner.GetAttribute(i);
     }
     public override string? LookupNamespace(string prefix)
     {
-        CheckFactoryOperationPending();
+        CheckFactoryObservationPending();
         return inner.LookupNamespace(prefix);
     }
     private IXmlNamespaceResolver NamespaceResolver
     {
         get
         {
-            CheckFactoryOperationPending();
+            CheckFactoryObservationPending();
             return inner as IXmlNamespaceResolver
                 ?? throw new NotSupportedException("The underlying reader does not expose namespace scope information.");
         }
