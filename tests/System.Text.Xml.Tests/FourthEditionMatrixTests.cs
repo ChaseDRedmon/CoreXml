@@ -174,6 +174,7 @@ public sealed class FourthEditionMatrixTests
                 .. ids.SelectMany(id => new[] { "--case", id })]));
             using var document = JsonDocument.Parse(File.ReadAllBytes(report));
             var result = document.RootElement;
+            Assert.Equal("historical-native-reader-source-v1", result.GetProperty("RoutingContract").GetString());
             Assert.True(result.GetProperty("ProductionFourthEdition").GetBoolean());
             Assert.True(result.GetProperty("ProductionStructuredOutcomes").GetBoolean());
             Assert.Equal("selected-ids", result.GetProperty("BehaviorSelection").GetString());
@@ -190,7 +191,8 @@ public sealed class FourthEditionMatrixTests
             Assert.Equal("Fourth", policy.GetProperty("XmlEdition").GetString());
             Assert.Equal("XML10-ed4/NS10-ed3", policy.GetProperty("ProcessingCombination").GetString());
             Assert.Equal("XmlSerializerOptions.CreateReader(Stream)", policy.GetProperty("Reader").GetString());
-            Assert.False(policy.GetProperty("UseNativeReader").GetBoolean());
+            Assert.Equal("owned-core-reader", policy.GetProperty("ReaderBackend").GetString());
+            Assert.False(policy.TryGetProperty("UseNativeReader", out _));
             Assert.False(policy.GetProperty("CompleteProfile").GetBoolean());
             Assert.Contains(result.GetProperty("EngineIdentity").GetProperty("Components").EnumerateArray(),
                 component => component.GetProperty("Role").GetString() == "production-public-candidate-reader");

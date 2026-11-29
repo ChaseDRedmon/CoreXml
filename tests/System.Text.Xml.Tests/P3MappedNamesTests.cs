@@ -52,7 +52,7 @@ public sealed class P3MappedNamesTests
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(literal), writable: false);
             Assert.Equal(7, S.Deserialize<P3HandlerMappedName>(input, context)!.Value);
             Assert.True(input.CanRead);
-            Assert.False(context.Options.UseNativeReader);
+            Assert.Equal(Xml10Edition.Fifth, context.Options.XmlEdition);
         }
     }
 
@@ -78,7 +78,7 @@ public sealed class P3MappedNamesTests
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(literal), writable: false);
             assertValue((T)S.Deserialize(input, options, info)!);
             Assert.True(input.CanRead);
-            Assert.False(options.UseNativeReader);
+            Assert.Equal(Xml10Edition.Fifth, options.XmlEdition);
             // Broader public metadata does not authorize native output or native name validation.
             var native = P3PublicWriterProfileTests.NativeOptions();
             var error = Assert.Throws<NotSupportedException>(() => S.Serialize(value, native, info));
@@ -93,7 +93,7 @@ public sealed class P3MappedNamesTests
         using var contextInput = new MemoryStream(Encoding.UTF8.GetBytes(literal), writable: false);
         assertValue(S.Deserialize<T>(contextInput, context)!);
         Assert.True(contextInput.CanRead);
-        Assert.False(context.Options.UseNativeReader);
+        Assert.Equal(Xml10Edition.Fifth, context.Options.XmlEdition);
         Assert.Throws<XmlException>(() => XmlConvert.VerifyNCName(name));
         using (var native = XmlWriter.Create(new StringBuilder(), new XmlWriterSettings { OmitXmlDeclaration = true }))
             Assert.ThrowsAny<ArgumentException>(() => native.WriteStartElement(name));

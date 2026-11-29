@@ -20,7 +20,7 @@ public sealed class P3PublicReaderRemainingTests
         using var stream = new ObservedStream(xml);
         var options = new XmlSerializerOptions { MaxDepth = 4, MaxCharactersInDocument = 128, MaxCharactersFromEntities = 32 };
         using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
-        Assert.False(options.UseNativeReader);
+        Assert.IsType<DepthLimitedXmlReader>(reader);
         Assert.True(options.IsReadOnly);
         // Historical method name and rows retain identity; the prior mutable detached snapshots contract is retired.
         var observation = Assert.IsType<CoreXmlReaderSettings>(reader.Settings);
@@ -59,7 +59,7 @@ public sealed class P3PublicReaderRemainingTests
             using var stream = new ObservedStream(xml);
             var options = new XmlSerializerOptions { AllowDtd = true };
             using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
-            Assert.False(options.UseNativeReader);
+            Assert.IsType<DepthLimitedXmlReader>(reader);
             Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
             Assert.Equal(standalone, reader.GetAttribute("standalone"));
             if (standalone == "yes" && replacement.Length != 0)
@@ -92,7 +92,7 @@ public sealed class P3PublicReaderRemainingTests
         using var stream = new ObservedStream(xml);
         var options = new XmlSerializerOptions();
         using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
-        Assert.False(options.UseNativeReader);
+        Assert.IsType<DepthLimitedXmlReader>(reader);
         Assert.NotNull(reader.Settings);
         Assert.InRange(bytes ? stream.Units : text.Units, 1, 4096);
         Assert.InRange(bytes ? stream.MaxRequest : text.MaxRequest, 1, 4096);
@@ -116,7 +116,7 @@ public sealed class P3PublicReaderRemainingTests
             using var stream = new ObservedStream(xml);
             var options = new XmlSerializerOptions();
             using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
-            Assert.False(options.UseNativeReader); Assert.NotNull(reader.Settings);
+            Assert.IsType<DepthLimitedXmlReader>(reader); Assert.NotNull(reader.Settings);
             var document = new XmlDocument();
             document.Load(new CoreXmlFrameworkReader(reader));
             var pi = Assert.IsType<XmlProcessingInstruction>(document.FirstChild);

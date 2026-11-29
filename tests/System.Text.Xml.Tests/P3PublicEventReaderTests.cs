@@ -18,9 +18,9 @@ public sealed class P3PublicEventReaderTests
         var options = new XmlSerializerOptions { AllowDtd = true };
         using (var reader = bytes ? options.CreateEventReader(stream) : options.CreateEventReader(text))
         {
-            Assert.True(options.IsReadOnly); Assert.False(options.UseNativeReader);
+            Assert.True(options.IsReadOnly);
             Assert.Throws<InvalidOperationException>(() => options.AllowDtd = false);
-            Assert.Throws<InvalidOperationException>(() => options.UseNativeReader = true);
+            Assert.Throws<InvalidOperationException>(() => options.XmlEdition = Xml10Edition.Fourth);
             Assert.Equal(CoreXmlReadState.Initial, reader.ReadState);
             Assert.False(reader.EOF);
             Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType); Assert.Equal("r", reader.Name);
@@ -90,15 +90,29 @@ public sealed class P3PublicEventReaderTests
     {
         using var text = new BorrowedText("<r/>");
         using var stream = new BorrowedStream(Encoding.UTF8.GetBytes("<r/>"));
-        var options = new XmlSerializerOptions { UseNativeReader = true };
-        Assert.Throws<NotSupportedException>(() =>
-        {
-            using var reader = bytes ? options.CreateEventReader(stream) : options.CreateEventReader(text);
-        });
-        Assert.True(options.IsReadOnly);
-        Assert.Throws<InvalidOperationException>(() => options.UseNativeReader = false);
+        // Historical method/row identities remain; the selector refusal was retired by the API break.
+        Assert.Null(typeof(XmlSerializerOptions).GetProperty("UseNativeReader"));
+        var options = new XmlSerializerOptions();
         Assert.Equal(0, text.Reads); Assert.Equal(0, stream.Reads);
+        using (var reader = bytes ? options.CreateEventReader(stream) : options.CreateEventReader(text))
+        {
+            Assert.IsType<DepthLimitedXmlReader>(reader);
+            Assert.True(options.IsReadOnly);
+            Assert.Throws<InvalidOperationException>(() => options.AllowDtd = true);
+            Assert.Throws<InvalidOperationException>(() => options.XmlEdition = Xml10Edition.Fourth);
+            var settings = Assert.IsType<CoreXmlReaderSettings>(reader.Settings);
+            Assert.True(settings.EventObservation); Assert.False(settings.AllowDtd);
+            Assert.Equal(Xml10Edition.Fifth, settings.XmlEdition); Assert.False(settings.CloseInput);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
+            Assert.Equal("r", reader.Name); Assert.True(reader.IsEmptyElement);
+            Assert.False(reader.Read()); Assert.True(reader.EOF);
+            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState); Assert.False(reader.Read());
+        }
+        Assert.True(bytes ? stream.Reads > 0 : text.Reads > 0);
+        Assert.Equal(0, bytes ? text.Reads : stream.Reads);
         Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.Disposals);
+        Assert.True(stream.CanRead);
+        if (!bytes) Assert.Equal(-1, text.Peek());
     }
 
     [Theory]

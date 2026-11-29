@@ -330,7 +330,6 @@ public sealed class OwnedReaderSupportTests
 
     private static CoreXmlReader Open(string xml, Xml10Edition edition, bool bytes, bool raw)
     {
-        // Keep the route explicit: the ordinary public candidate factory, never UseNativeReader.
         var options = new XmlSerializerOptions { XmlEdition = edition };
         if (raw)
             return bytes

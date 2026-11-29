@@ -165,13 +165,31 @@ public sealed class P3InternalDtdValidationTests
     {
         using var text = new BorrowedText("<r/>");
         using var stream = new BorrowedStream(Encoding.UTF8.GetBytes("<r/>"));
-        var options = new XmlSerializerOptions { AllowDtd = native, UseNativeReader = native };
-        Assert.Throws<NotSupportedException>(() =>
+        // Legacy method/argument/row identities remain; native selected the now-removed reader API.
+        // Its prior native refusal is retired by the API break, not a validation fallback.
+        var options = new XmlSerializerOptions { AllowDtd = native };
+        if (!native)
         {
-            if (bytes) options.ValidateInternalDtd(stream); else options.ValidateInternalDtd(text);
-        });
-        Assert.True(options.IsReadOnly); Assert.Equal(0, text.Reads); Assert.Equal(0, stream.Reads);
+            Assert.Throws<NotSupportedException>(() =>
+            {
+                if (bytes) options.ValidateInternalDtd(stream); else options.ValidateInternalDtd(text);
+            });
+            Assert.Equal(0, text.Reads); Assert.Equal(0, stream.Reads);
+        }
+        else
+        {
+            var result = bytes ? options.ValidateInternalDtd(stream) : options.ValidateInternalDtd(text);
+            Assert.Equal(XmlDtdValidity.Incomplete, result.Validity);
+            Assert.True(result.ReachedEndOfFile); Assert.False(result.IsComplete);
+            Assert.Null(result.DocumentTypeName); Assert.Null(result.Standalone);
+            AssertNoDiagnostic(result);
+            Assert.True(bytes ? stream.Reads > 0 : text.Reads > 0);
+            Assert.Equal(0, bytes ? text.Reads : stream.Reads);
+            if (bytes) Assert.Equal(-1, stream.ReadByte()); else Assert.Equal(-1, text.Peek());
+        }
+        Assert.True(options.IsReadOnly);
         Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.Disposals);
+        Assert.True(stream.CanRead);
     }
 
     [CorpusFact]
