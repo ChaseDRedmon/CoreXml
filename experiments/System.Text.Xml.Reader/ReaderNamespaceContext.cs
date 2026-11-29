@@ -3,8 +3,6 @@
 // Authority: NameTable.cs and XmlNamespacemanager.cs at runtime commit
 // b82454cad0aaaae3db2cf18fbf2cccc36e201ccc. Storage and scope algorithms are owned.
 
-using System.Xml;
-
 #if XML_EXPERIMENTAL_READER
 namespace System.Text.Xml.Experimental.Reader;
 #else
@@ -12,14 +10,10 @@ namespace System.Text.Xml.Internal.Reader;
 #endif
 
 // Atoms belong to one reader, including after its namespace context is cleared.
-internal sealed class ReaderAtomTable
+internal sealed class ReaderAtomTable : CoreXmlNameTable
 {
     private readonly Dictionary<string, string> _atoms = new(StringComparer.Ordinal);
-    internal XmlNameTable Abi { get; }
-
-    internal ReaderAtomTable() => Abi = new NameTableAdapter(this);
-
-    internal string Add(string key)
+    public override string Add(string key)
     {
         ArgumentNullException.ThrowIfNull(key);
         if (key.Length == 0) return string.Empty;
@@ -37,7 +31,7 @@ internal sealed class ReaderAtomTable
         return atom;
     }
 
-    private string? Get(string value)
+    public override string? Get(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
         return value.Length == 0 ? string.Empty : _atoms.GetValueOrDefault(value);
@@ -46,31 +40,24 @@ internal sealed class ReaderAtomTable
     private string? Get(ReadOnlySpan<char> key) => key.IsEmpty ? string.Empty
         : _atoms.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(key, out string? atom) ? atom : null;
 
-    // Transitional framework signature only; no framework atom storage or processing.
-    private sealed class NameTableAdapter(ReaderAtomTable owner) : XmlNameTable
+    public override string Add(char[] key, int start, int len)
     {
-        public override string Add(string key) => owner.Add(key);
-        public override string? Get(string value) => owner.Get(value);
+        // Native order is observable: zero ignores even null/invalid ranges;
+        // otherwise null precedes index checks, which precede negative length.
+        if (len == 0) return string.Empty;
+        if (start >= key.Length || start < 0 || (long)start + len > key.Length)
+            throw new IndexOutOfRangeException();
+        ArgumentOutOfRangeException.ThrowIfNegative(len);
+        return Add(key.AsSpan(start, len));
+    }
 
-        public override string Add(char[] key, int start, int len)
-        {
-            // Native order is observable: zero ignores even null/invalid ranges;
-            // otherwise null precedes index checks, which precede negative length.
-            if (len == 0) return string.Empty;
-            if (start >= key.Length || start < 0 || (long)start + len > key.Length)
-                throw new IndexOutOfRangeException();
-            ArgumentOutOfRangeException.ThrowIfNegative(len);
-            return owner.Add(key.AsSpan(start, len));
-        }
-
-        public override string? Get(char[] key, int start, int len)
-        {
-            if (len == 0) return string.Empty;
-            if (start >= key.Length || start < 0 || (long)start + len > key.Length)
-                throw new IndexOutOfRangeException();
-            if (len < 0) return null;
-            return owner.Get(key.AsSpan(start, len));
-        }
+    public override string? Get(char[] key, int start, int len)
+    {
+        if (len == 0) return string.Empty;
+        if (start >= key.Length || start < 0 || (long)start + len > key.Length)
+            throw new IndexOutOfRangeException();
+        if (len < 0) return null;
+        return Get(key.AsSpan(start, len));
     }
 }
 
@@ -151,22 +138,22 @@ internal sealed class ReaderNamespaceContext
         return null;
     }
 
-    internal IDictionary<string, string> GetNamespacesInScope(XmlNamespaceScope scope)
+    internal IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope)
     {
         // Invalid native enum values start at declaration zero (including xmlns),
         // rather than throwing. ExcludeXml excludes only the implicit xml record.
         int first = scope switch
         {
-            XmlNamespaceScope.All => 2,
-            XmlNamespaceScope.ExcludeXml => 3,
-            XmlNamespaceScope.Local => _scopes.Peek(),
+            CoreXmlNamespaceScope.All => 2,
+            CoreXmlNamespaceScope.ExcludeXml => 3,
+            CoreXmlNamespaceScope.Local => _scopes.Peek(),
             _ => 0
         };
         var result = new Dictionary<string, string>(StringComparer.Ordinal);
         for (int i = first; i < _declarations.Count; i++)
         {
             Declaration declaration = _declarations[i];
-            if (declaration.Prefix.Length == 0 && declaration.Uri.Length == 0 && scope != XmlNamespaceScope.Local)
+            if (declaration.Prefix.Length == 0 && declaration.Uri.Length == 0 && scope != CoreXmlNamespaceScope.Local)
                 result.Remove(declaration.Prefix);
             else
                 result[declaration.Prefix] = declaration.Uri;

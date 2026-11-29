@@ -1,8 +1,6 @@
 // Portions adapted from .NET runtime. Licensed under the MIT license.
 // See DOTNET-LICENSE.txt and PROVENANCE.md in this directory.
 
-using System.Xml;
-
 #if XML_EXPERIMENTAL_READER
 namespace System.Text.Xml.Experimental.Reader;
 #else
@@ -14,7 +12,7 @@ internal sealed partial class CandidateXmlReader
 {
     private const string XmlUri = "http://www.w3.org/XML/1998/namespace";
     private const string XmlnsUri = "http://www.w3.org/2000/xmlns/";
-    private sealed record Node(XmlNodeType Type = XmlNodeType.None, string Name = "", string LocalName = "",
+    private sealed record Node(CoreXmlNodeType Type = CoreXmlNodeType.None, string Name = "", string LocalName = "",
         string Prefix = "", string NamespaceUri = "", string Value = "", int Depth = 0,
         bool Empty = false, SourceLocation Location = default)
     {
@@ -26,7 +24,7 @@ internal sealed partial class CandidateXmlReader
     {
         internal IReadOnlyList<AttributeValuePart>? ValueParts { get; init; }
     }
-    private sealed record ElementFrame(Node Start, long EntityId, string Lang, XmlSpace Space);
+    private sealed record ElementFrame(Node Start, long EntityId, string Lang, CoreXmlSpace Space);
 
     internal enum ChildrenContentViolationKind { NonWhitespaceLiteral, ReferenceCharacterData, CData }
     internal sealed record ChildrenContentViolation(string ParentName, SourceLocation ParentLocation,
@@ -38,7 +36,7 @@ internal sealed partial class CandidateXmlReader
     // Raw local evidence only: a consumer must first qualify successful EOF, never infer validity.
     internal void EnableChildrenContentObservation()
     {
-        if (_reading || _state != ReadState.Initial)
+        if (_reading || _state != CoreXmlReadState.Initial)
             throw new InvalidOperationException("Children-content observation must be enabled before the first Read.");
         if (!_allowDtd || _input.Xml11)
             throw new InvalidOperationException("Children-content observation requires XML 1.0 with allowDtd enabled.");
@@ -82,7 +80,7 @@ internal sealed partial class CandidateXmlReader
     private readonly int _elementDepthLimit;
     private Node _node = new();
     private Node? _pendingReference;
-    private ReadState _state;
+    private CoreXmlReadState _state;
     private int _attributeIndex = -1;
     private bool _attributeValue, _reading, _pendingPop, _rootSeen, _doctypeSeen, _atStart = true;
     private ILookup<string, DtdAttributeDefinition>? _defaults;
@@ -133,10 +131,10 @@ internal sealed partial class CandidateXmlReader
     }
 
     private void PublishComment(string value, SourceLocation location) =>
-        _node = ValueNode(XmlNodeType.Comment, value, location);
+        _node = ValueNode(CoreXmlNodeType.Comment, value, location);
 
     private void PublishProcessingInstruction(string target, string value, SourceLocation location) =>
-        _node = new Node(XmlNodeType.ProcessingInstruction,
+        _node = new Node(CoreXmlNodeType.ProcessingInstruction,
             Atom(target), Atom(target), Value: value, Depth: _elements.Count, Location: location);
 
     // Opt-in canonical capture only; subset PIs are not XmlReader nodes.
@@ -169,7 +167,7 @@ internal sealed partial class CandidateXmlReader
     internal void PrimeDecodedInput(bool allowDtd = false)
     {
         GuardNavigation();
-        if (_state != ReadState.Initial || (_allowDtd && !allowDtd) || _input.Xml11)
+        if (_state != CoreXmlReadState.Initial || (_allowDtd && !allowDtd) || _input.Xml11)
             throw new InvalidOperationException("Initial fill requires an XML 1.0 DTD-prohibited reader.");
         _reading = true;
         try { _input.Peek(); }
@@ -195,7 +193,7 @@ internal sealed partial class CandidateXmlReader
     private async ValueTask<bool> ReadCoreAsync(bool asynchronous, CancellationToken cancellationToken)
     {
         GuardNavigation();
-        if (ReadState is ReadState.Error or ReadState.Closed or ReadState.EndOfFile) return false;
+        if (ReadState is CoreXmlReadState.Error or CoreXmlReadState.Closed or CoreXmlReadState.EndOfFile) return false;
         _reading = true;
         try
         {
@@ -210,7 +208,7 @@ internal sealed partial class CandidateXmlReader
             {
                 _pendingReference = null;
                 _node = pending;
-                _state = ReadState.Interactive;
+                _state = CoreXmlReadState.Interactive;
                 return true;
             }
             while (true)
@@ -218,7 +216,7 @@ internal sealed partial class CandidateXmlReader
                 if (!await EnsureContentAsync(asynchronous, cancellationToken).ConfigureAwait(false))
                 {
                     if (!_rootSeen || _elements.Count != 0) Error("Document requires one complete root element.");
-                    _state = ReadState.EndOfFile;
+                    _state = CoreXmlReadState.EndOfFile;
                     return false;
                 }
                 var origin = _input.Location;
@@ -250,12 +248,12 @@ internal sealed partial class CandidateXmlReader
                         default: await ReadStartElementAsync(origin, asynchronous, cancellationToken).ConfigureAwait(false); break;
                     }
                 }
-                if (_node.Type == XmlNodeType.None) continue;
-                if (_atStart && _input.Xml11 && _node.Type != XmlNodeType.XmlDeclaration)
+                if (_node.Type == CoreXmlNodeType.None) continue;
+                if (_atStart && _input.Xml11 && _node.Type != CoreXmlNodeType.XmlDeclaration)
                     _input.Throw(ParserErrorCode.UnsupportedXml11Profile,
                         "The selected XML 1.1 profile requires an explicit version=1.1 declaration.");
                 _atStart = false;
-                _state = ReadState.Interactive;
+                _state = CoreXmlReadState.Interactive;
                 return true;
             }
         }
@@ -273,14 +271,14 @@ internal sealed partial class CandidateXmlReader
         _input.Dispose();
         _streamInput?.Dispose();
         ClearContext();
-        _state = ReadState.Closed;
+        _state = CoreXmlReadState.Closed;
     }
 
     private void FaultReader()
     {
         _input.Fault();
         _streamInput?.Fault();
-        _state = ReadState.Error;
+        _state = CoreXmlReadState.Error;
         ClearContext();
     }
 
@@ -382,8 +380,8 @@ internal sealed partial class CandidateXmlReader
         if (value.Length == 0) return;
         bool whitespace = IsXmlWhitespace(value);
         if (_elements.Count == 0 && !whitespace) Error("Only whitespace is allowed outside the document element.");
-        XmlNodeType kind = !whitespace ? XmlNodeType.Text
-            : XmlSpace == XmlSpace.Preserve ? XmlNodeType.SignificantWhitespace : XmlNodeType.Whitespace;
+        CoreXmlNodeType kind = !whitespace ? CoreXmlNodeType.Text
+            : XmlSpace == CoreXmlSpace.Preserve ? CoreXmlNodeType.SignificantWhitespace : CoreXmlNodeType.Whitespace;
         _node = ValueNode(kind, value.ToString(), origin);
     }
 
@@ -449,7 +447,7 @@ internal sealed partial class CandidateXmlReader
         }
         var expandedNames = new HashSet<(string, string)>();
         string lang = XmlLang;
-        XmlSpace space = XmlSpace;
+        CoreXmlSpace space = XmlSpace;
         for (int i = 0; i < attributes.Count; i++)
         {
             var attribute = attributes[i];
@@ -462,14 +460,14 @@ internal sealed partial class CandidateXmlReader
             if (uri == XmlUri && attribute.LocalName == "space")
                 space = attribute.Value.AsSpan().Trim(" \t\r\n") switch
                 {
-                    "default" => XmlSpace.Default, "preserve" => XmlSpace.Preserve,
+                    "default" => CoreXmlSpace.Default, "preserve" => CoreXmlSpace.Preserve,
                     _ => throw new ParserFailure(ParserErrorCode.InvalidXmlSpace,
                         "xml:space requires 'default' or 'preserve'.", _input.Location)
                 };
         }
         var (prefix, local) = SplitName(name);
         if (prefix == "xmlns") Error("The xmlns prefix cannot name an element.");
-        _node = new Node(XmlNodeType.Element, Atom(name), Atom(local), Atom(prefix),
+        _node = new Node(CoreXmlNodeType.Element, Atom(name), Atom(local), Atom(prefix),
             Atom(ResolvePrefix(prefix)), Depth: _elements.Count, Empty: empty, Location: origin)
             { Attributes = attributes };
         _elements.Push(new ElementFrame(_node, origin.EntityId, lang, space));
@@ -490,7 +488,7 @@ internal sealed partial class CandidateXmlReader
             _input.Throw(ParserErrorCode.EntityBoundaryMismatch,
                 "End element does not match its start element/entity.", origin,
                 entityBoundaryReason: EntityBoundaryFailureReason.MatchingEndTagCrossesEntity);
-        _node = frame.Start with { Type = XmlNodeType.EndElement, Empty = false, Location = origin, Attributes = [] };
+        _node = frame.Start with { Type = CoreXmlNodeType.EndElement, Empty = false, Location = origin, Attributes = [] };
         _pendingPop = true;
     }
 
@@ -588,7 +586,7 @@ internal sealed partial class CandidateXmlReader
             _observeDtdValidation ? new DtdValidationEvidence() : null);
         _defaults = Dtd.Attributes.Values.ToLookup(d => d.ElementName, StringComparer.Ordinal);
         _doctypeSeen = true;
-        _node = new Node(XmlNodeType.DocumentType, Atom(name), Atom(name), Value: subset, Location: origin);
+        _node = new Node(CoreXmlNodeType.DocumentType, Atom(name), Atom(name), Value: subset, Location: origin);
     }
 
     private async ValueTask ReadInstructionAsync(SourceLocation origin, bool asynchronous, CancellationToken cancellationToken)
@@ -648,7 +646,7 @@ internal sealed partial class CandidateXmlReader
         // XML 1.0 §2.11 applies to physical separators retained in the declaration value.
         if (!_input.Xml11 && text.Contains('\r'))
             text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
-        _node = new Node(XmlNodeType.XmlDeclaration, "xml", "xml", Value: text, Location: origin) { Attributes = attributes };
+        _node = new Node(CoreXmlNodeType.XmlDeclaration, "xml", "xml", Value: text, Location: origin) { Attributes = attributes };
 
         async ValueTask ReadFieldAsync(string name)
         {
@@ -693,14 +691,14 @@ internal sealed partial class CandidateXmlReader
             await _lexer.ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
         }
         if (_observeChildrenContent) ObserveChildrenContent(ChildrenContentViolationKind.CData, origin);
-        _node = ValueNode(XmlNodeType.CDATA, value.ToString(), origin);
+        _node = ValueNode(CoreXmlNodeType.CDATA, value.ToString(), origin);
     }
 
     private Node ReferenceNode(UnresolvedEntityReference reference, int depth) =>
-        new(XmlNodeType.EntityReference, Atom(reference.Name), Atom(reference.Name), Depth: depth,
+        new(CoreXmlNodeType.EntityReference, Atom(reference.Name), Atom(reference.Name), Depth: depth,
             Location: reference.Location) { Reference = reference };
 
-    private Node ValueNode(XmlNodeType type, string value, SourceLocation location) =>
+    private Node ValueNode(CoreXmlNodeType type, string value, SourceLocation location) =>
         new(type, Value: value, Depth: _elements.Count, Location: location);
     private AttributeNode Attribute(string name, string value, bool isDefault, char quote, SourceLocation location)
     {
