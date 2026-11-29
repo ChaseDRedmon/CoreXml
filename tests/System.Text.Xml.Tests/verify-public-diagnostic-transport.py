@@ -78,10 +78,18 @@ def definitions():
     return pins, digest(raw)
 
 
-def error(value, depth=0):
+def owned_contract(report):
+    if 'OwnedExceptionType' not in report:
+        return False
+    require(report['OwnedExceptionType'] == 'System.Text.Xml.XmlProcessingException', 'owned exception marker')
+    return True
+
+
+def error(value, depth=0, owned=False):
     if value is None:
         return
-    require(depth < 32 and isinstance(value, dict) and set(value) == ERROR_FIELDS, 'public error schema/depth')
+    fields = ERROR_FIELDS | {'ParserCode'} if owned else ERROR_FIELDS
+    require(depth < 32 and isinstance(value, dict) and set(value) == fields, 'public error schema/depth')
     require(isinstance(value['ExceptionType'], str) and value['ExceptionType'], 'exception type')
     require(type(value['HResult']) is int and -2147483648 <= value['HResult'] <= 2147483647, 'HResult')
     require(isinstance(value['Message'], str), 'raw message')
@@ -90,7 +98,13 @@ def error(value, depth=0):
                 'coordinate: ' + key)
     require((value['Line'] is None) == (value['Column'] is None), 'partial coordinates')
     require(value['SourceUri'] is None or isinstance(value['SourceUri'], str), 'source URI')
-    error(value['Cause'], depth + 1)
+    if owned:
+        code = value['ParserCode']
+        private = value['ExceptionType'] == 'System.Text.Xml.Internal.Reader.ParserFailure'
+        require((isinstance(code, str) and bool(code)) if private else code is None, 'private parser code')
+        if private:
+            require(depth > 0 and value['Line'] is not None, 'private parser cause/location')
+    error(value['Cause'], depth + 1, owned)
 
 
 # ObservePublic's ordered, owned diagnostic table; never infer rules from a
@@ -150,7 +164,7 @@ def public_policy(value):
     return None
 
 
-def observation(value):
+def observation(value, owned=False):
     require(isinstance(value, dict) and set(value) == OBSERVATION_FIELDS, 'public observation schema')
     require(value['Engine'] == ENGINE, 'public byte engine (not decoded observer)')
     require(value['Outcome'] in ('accepted-to-eof', 'rejected', 'policy-excluded', 'harness-error'), 'raw outcome')
@@ -162,16 +176,20 @@ def observation(value):
         require(all(value[k] is None for k in ('Error', 'Category', 'DiagnosticBasis')), 'EOF with error/rule')
     if value['Outcome'] in ('rejected', 'harness-error'):
         require(value['Error'] is not None, 'missing raw error')
-    error(value['Error'])
+    error(value['Error'], owned=owned)
     raw = value['Error']
     category = basis = policy = None
     if raw is None:
         require(value['Outcome'] in ('accepted-to-eof', 'policy-excluded'), 'error-free outcome')
         policy = 'unresolved-entity-policy' if value['Outcome'] == 'policy-excluded' else None
-    elif raw['ExceptionType'] == 'System.Xml.XmlException':
+    elif raw['ExceptionType'] == ('System.Text.Xml.XmlProcessingException' if owned else 'System.Xml.XmlException'):
         # Base-less XML errors can have a null actual SourceUri; retain it as-is.
         # error() already requires paired, bounded coordinates and a null/string URI.
-        require(raw['Line'] is not None, 'XmlException properties')
+        require(raw['Line'] is not None, 'XML exception properties')
+        if owned and raw['Cause'] is not None:
+            cause = raw['Cause']
+            require(cause['ExceptionType'] == 'System.Text.Xml.Internal.Reader.ParserFailure' and
+                    all(raw[k] == cause[k] for k in ('Line', 'Column')), 'owned parser cause/location')
         policy = public_policy(raw)
         require(value['Outcome'] == ('policy-excluded' if policy else 'rejected'), 'XmlException outcome')
         if policy is None:
@@ -194,18 +212,19 @@ def observation(value):
     require((value['Category'], value['DiagnosticBasis']) == (category, basis), 'producer rule evidence')
 
 
-def same_error(left, right, wording=False):
+def same_error(left, right, wording=False, owned=False):
     if left is None or right is None:
         return left is None and right is None
-    fields = ('Message',) if wording else ('ExceptionType', 'HResult', 'Line', 'Column', 'SourceUri')
-    return all(left[k] == right[k] for k in fields) and same_error(left['Cause'], right['Cause'], wording)
+    fields = ('Message',) if wording else ('ExceptionType', 'HResult', 'Line', 'Column', 'SourceUri') + (
+        ('ParserCode',) if owned else ())
+    return all(left[k] == right[k] for k in fields) and same_error(left['Cause'], right['Cause'], wording, owned)
 
 
-def candidate(value, pin, capped):
+def candidate(value, pin, capped, owned=False):
     require(isinstance(value, dict) and set(value) == {'Observation', 'Transports', 'Gate', 'MissingEvidence'},
             'candidate schema')
     base = value['Observation']
-    observation(base)
+    observation(base, owned)
     missing = ['Fresh independent review and coordinator-authorized runtime qualification.']
     if base['Category'] is None:
         missing.append('No accessible exact rule diagnostic evidence; expected category is not observation evidence.')
@@ -231,11 +250,11 @@ def candidate(value, pin, capped):
             require(type(delivered) is int and 0 <= delivered <= pin['Length'] and
                     type(calls) is int and calls >= 0 and delivered <= calls * cap, 'actual transport counters')
             actual = route['Observation']
-            observation(actual)
+            observation(actual, owned)
             require(actual['Outcome'] != 'accepted-to-eof' or delivered == pin['Length'], 'EOF byte accounting')
             located = (base['Outcome'] == actual['Outcome'] and base['PolicyReason'] == actual['PolicyReason']
-                       and same_error(base['Error'], actual['Error']))
-            wording = same_error(base['Error'], actual['Error'], True)
+                       and same_error(base['Error'], actual['Error'], owned=owned))
+            wording = same_error(base['Error'], actual['Error'], True, owned)
             require(route['MatchesOutcomeLocation'] is located and route['MatchesWording'] is wording,
                     'reported match flags disagree with raw observations')
         if any(not route['MatchesOutcomeLocation'] for route in routes):
@@ -272,6 +291,7 @@ def historical(values):
 
 
 def validate(report, pins, source, capped):
+    owned = owned_contract(report)
     require(report['Mode'] == 'selected-original-diagnostics-with-public-candidate', 'diagnostic mode')
     require(report['ManifestSha256'] == MANIFEST and report['ExtractedCorpusVerified'] is False, 'manifest/verification assertion')
     require(isinstance(report['Runtime'], str) and report['Runtime'], 'runtime assertion')
@@ -303,11 +323,12 @@ def validate(report, pins, source, capped):
         require(source.namelist().count(member) == 1, 'unique original member')
         info = source.getinfo(member)
         require(info.file_size == pin['Length'] and digest(source.read(info)) == pin['Sha256'], 'original member hash/length')
-        candidate(row['PublicCandidate'], pin, capped)
+        candidate(row['PublicCandidate'], pin, capped, owned)
     return ids
 
 
 def verify(ordinary, capped, archive):
+    require(owned_contract(ordinary) == owned_contract(capped), 'cross-report owned exception contract')
     pins, definition_sha = definitions()
     raw = read(archive)
     require(digest(raw) == ARCHIVE, 'archive pin')
