@@ -367,6 +367,85 @@ public sealed class OwnedAsyncReaderOwnershipTests
         }
     }
 
+    [Theory]
+    [InlineData(false, false)] [InlineData(true, false)]
+    [InlineData(false, true)] [InlineData(true, true)]
+    public async Task Ordinary_fragment_awaits_its_own_physical_refills_and_settles_before_close(bool bytes, bool outer)
+    {
+        const string xml = "<doc xmlns:p=\"urn:p\"><p:r a=\"A&amp;&quot;\">x&lt;y<![CDATA[z]]><!--m--><?probe data?><empty/></p:r><after/></doc>";
+        const string inner = "x&lt;y<![CDATA[z]]><!--m--><?probe data?><empty />";
+        string expected = outer ? "<p:r a=\"A&amp;&quot;\" xmlns:p=\"urn:p\">" + inner + "</p:r>" : inner;
+        using var resources = new SettledResources();
+        var gates = new P3RefillGates();
+        var stream = resources.Own(new P3AwaitedStream(xml, gates));
+        var text = resources.Own(new P3AwaitedTextReader(xml, gates));
+        var reader = resources.Own(Open(bytes, Xml10Edition.Fifth, stream, text));
+        Assert.Equal(0, gates.Reads); // No factory prime on this existing seam.
+        Task<bool> positioning = resources.Track(Position());
+        Task<TaskCompletionSource>? next = null;
+        TaskCompletionSource? release = null;
+        Task<string>? fragment = null;
+        int before = 0;
+        try
+        {
+            // Drive only positioning here, without Drive's terminal release-all mode.
+            // Retain any already requested gate observation for the fragment operation.
+            while (!positioning.IsCompleted)
+            {
+                next ??= gates.Next();
+                await Task.WhenAny(positioning, next);
+                if (!next.IsCompleted) break;
+                release = await next;
+                next = null;
+                release.TrySetResult();
+                release = null;
+            }
+            Assert.True(await positioning);
+            Assert.Equal((CoreXmlNodeType.Element, "p:r", "urn:p", 1), (reader.NodeType, reader.Name, reader.NamespaceURI, reader.Depth));
+            Assert.Equal(0, gates.Active);
+            before = gates.Reads;
+            fragment = resources.Track(outer ? reader.ReadOuterXmlAsync() : reader.ReadInnerXmlAsync());
+            release = await (next ?? gates.Next());
+            next = null;
+            Assert.False(fragment.IsCompleted);
+            Assert.True(gates.Reads > before);
+            Assert.Equal(1, gates.Active);
+            Assert.False(stream.Closed);
+            Assert.False(text.Closed);
+        }
+        finally
+        {
+            release?.TrySetResult();
+            try
+            {
+                if (next is not null) (await next).TrySetResult();
+            }
+            finally
+            {
+                // Track/settle the real reader task, not a WaitAsync timeout proxy.
+                await resources.Drive(gates, (Task?)fragment ?? positioning);
+            }
+        }
+        Assert.NotNull(fragment);
+        Assert.True(fragment.IsCompletedSuccessfully);
+        Assert.Equal(expected, await fragment);
+        Assert.True(gates.Reads > before + 1);
+        Assert.Equal(0, gates.Active);
+        Assert.Equal((CoreXmlNodeType.Element, "after", "", 1, true, CoreXmlReadState.Interactive),
+            (reader.NodeType, reader.Name, reader.NamespaceURI, reader.Depth, reader.IsEmptyElement, reader.ReadState));
+        Assert.False(reader.EOF);
+        reader.Close();
+        Assert.Equal(0, gates.Active);
+        Assert.False(stream.Closed);
+        Assert.False(text.Closed);
+
+        async Task<bool> Position()
+        {
+            Assert.True(await reader.ReadAsync());
+            return await reader.ReadAsync();
+        }
+    }
+
     private static DepthLimitedXmlReader Open(bool bytes, Xml10Edition edition, Stream stream, TextReader text, bool events = false)
     {
         var options = new XmlSerializerOptions { XmlEdition = edition };

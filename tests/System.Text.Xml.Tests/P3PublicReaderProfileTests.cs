@@ -328,6 +328,81 @@ public sealed class P3PublicReaderProfileTests
     }
 
     [Theory]
+    [InlineData(false, false, false)] [InlineData(true, false, false)]
+    [InlineData(false, true, false)] [InlineData(true, true, false)]
+    [InlineData(false, false, true)] [InlineData(true, false, true)]
+    [InlineData(false, true, true)] [InlineData(true, true, true)]
+    public async Task Ordinary_mixed_fragments_match_literal_and_separately_positioned_native_cursor(bool bytes, bool outer, bool awaited)
+    {
+        const string xml = "<doc xmlns:p=\"urn:p\"><p:r a=\"A&amp;&quot;\">x&lt;y<![CDATA[z]]><!--m--><?probe data?><empty/></p:r><after/></doc>";
+        const string inner = "x&lt;y<![CDATA[z]]><!--m--><?probe data?><empty />";
+        string expected = outer ? "<p:r a=\"A&amp;&quot;\" xmlns:p=\"urn:p\">" + inner + "</p:r>" : inner;
+        using var text = new TrackingTextReader(xml);
+        using var stream = new ShortInput(Encoding.UTF8.GetBytes(xml), 1);
+        using var reader = bytes ? new XmlSerializerOptions().CreateReader(stream) : new XmlSerializerOptions().CreateReader(text);
+        using var nativeInput = new TrackingTextReader(xml);
+        using var native = System.Xml.XmlReader.Create(nativeInput, new System.Xml.XmlReaderSettings { Async = true, CloseInput = false });
+        if (awaited)
+        {
+            Assert.True(await reader.ReadAsync()); Assert.True(await reader.ReadAsync());
+            Assert.True(await native.ReadAsync()); Assert.True(await native.ReadAsync());
+        }
+        else
+        {
+            Assert.True(reader.Read()); Assert.True(reader.Read());
+            Assert.True(native.Read()); Assert.True(native.Read());
+        }
+        Assert.Equal((CoreXmlNodeType.Element, "p:r", "urn:p", 1), (reader.NodeType, reader.Name, reader.NamespaceURI, reader.Depth));
+        Assert.Equal((System.Xml.XmlNodeType.Element, "p:r", "urn:p", 1), (native.NodeType, native.Name, native.NamespaceURI, native.Depth));
+        string actual = awaited
+            ? await (outer ? reader.ReadOuterXmlAsync() : reader.ReadInnerXmlAsync())
+            : outer ? reader.ReadOuterXml() : reader.ReadInnerXml();
+        string comparison = awaited
+            ? await (outer ? native.ReadOuterXmlAsync() : native.ReadInnerXmlAsync())
+            : outer ? native.ReadOuterXml() : native.ReadInnerXml();
+        Assert.Equal(expected, actual);
+        Assert.Equal(expected, comparison);
+        Assert.Equal(comparison, actual);
+        Assert.Equal((CoreXmlNodeType.Element, "after", "", 1, true, CoreXmlReadState.Interactive),
+            (reader.NodeType, reader.Name, reader.NamespaceURI, reader.Depth, reader.IsEmptyElement, reader.ReadState));
+        Assert.Equal((System.Xml.XmlNodeType.Element, "after", "", 1, true, System.Xml.ReadState.Interactive),
+            (native.NodeType, native.Name, native.NamespaceURI, native.Depth, native.IsEmptyElement, native.ReadState));
+        reader.Close(); native.Close();
+        if (bytes) AssertOpen(stream); else AssertOpen(text);
+        Assert.Equal(0, nativeInput.Disposals);
+        _ = nativeInput.Peek();
+    }
+
+    [Theory]
+    [InlineData(false, "A&amp;\"")]
+    [InlineData(true, "a=\"A&amp;&quot;\"")]
+    public void Ordinary_attribute_fragments_escape_the_same_attribute_and_restore_its_cursor(bool outer, string expected)
+    {
+        const string xml = "<r a=\"A&amp;&quot;\"/>";
+        foreach (bool bytes in new[] { false, true })
+        {
+            using var text = new TrackingTextReader(xml);
+            using var stream = new ShortInput(Encoding.UTF8.GetBytes(xml), 1);
+            using var reader = bytes ? new XmlSerializerOptions().CreateReader(stream) : new XmlSerializerOptions().CreateReader(text);
+            using var nativeInput = new TrackingTextReader(xml);
+            using var native = System.Xml.XmlReader.Create(nativeInput);
+            Assert.True(reader.Read()); Assert.True(reader.MoveToAttribute("a"));
+            Assert.True(native.Read()); Assert.True(native.MoveToAttribute("a"));
+            string actual = outer ? reader.ReadOuterXml() : reader.ReadInnerXml();
+            string comparison = outer ? native.ReadOuterXml() : native.ReadInnerXml();
+            Assert.Equal(expected, actual);
+            Assert.Equal(expected, comparison);
+            Assert.Equal((CoreXmlNodeType.Attribute, "a", "A&\"", 1, CoreXmlReadState.Interactive),
+                (reader.NodeType, reader.Name, reader.Value, reader.Depth, reader.ReadState));
+            Assert.Equal((System.Xml.XmlNodeType.Attribute, "a", "A&\"", 1, System.Xml.ReadState.Interactive),
+                (native.NodeType, native.Name, native.Value, native.Depth, native.ReadState));
+            reader.Close(); native.Close();
+            if (bytes) AssertOpen(stream); else AssertOpen(text);
+            AssertOpen(nativeInput);
+        }
+    }
+
+    [Theory]
     [InlineData(false)] [InlineData(true)]
     public void Default_public_namespace_queries_use_current_scope_without_moving_the_cursor(bool bytes)
     {
