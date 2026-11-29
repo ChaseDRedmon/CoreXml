@@ -76,8 +76,8 @@ public sealed class MemberIgnoreConditionGenerationTests
                 Assert.Equal("<n><Never xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /><Required>0</Required></n>", S.Serialize(Activator.CreateInstance(model), model, context));
                 var read = S.Deserialize("<n><Default>7</Default><Null xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/><Required>0</Required></n>", model, context)!;
                 Assert.Equal(7, model.GetProperty("Default")!.GetValue(read)); Assert.Null(model.GetProperty("Null")!.GetValue(read));
-                Assert.Throws<System.Xml.XmlException>(() => S.Deserialize("<n/>", model, context));
-                var args = modelAssembly.GetType("Args", true)!; Assert.Throws<System.Xml.XmlException>(() => S.Deserialize("<c/>", args, context));
+                Assert.Throws<System.Text.Xml.XmlProcessingException>(() => S.Deserialize("<n/>", model, context));
+                var args = modelAssembly.GetType("Args", true)!; Assert.Throws<System.Text.Xml.XmlProcessingException>(() => S.Deserialize("<c/>", args, context));
                 Assert.Equal("<c />", S.Serialize(S.Deserialize("<c><Value>0</Value></c>", args, context), args, context));
             }
             finally { load.Unload(); }

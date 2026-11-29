@@ -85,11 +85,11 @@ public sealed class ContextSerializerOverloadsTests
         var context = OwnedOptionsContext.Default;
         Assert.Throws<ArgumentException>(() => Serializer.Serialize("not an integer", typeof(int), context));
         Assert.Throws<NotSupportedException>(() => Serializer.Serialize<ContextOptionsModel>(new ContextOverloadDerived(), context));
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<ContextOptionsModel>("<other/>", context));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize<ContextOptionsModel>("<other/>", context));
         Assert.Null(Serializer.Deserialize<ContextOptionsModel>(Serializer.Serialize<ContextOptionsModel?>(null, context), context));
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<int>("<Int32 xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>", context));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize<int>("<Int32 xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>", context));
         var options = new XmlSerializerOptions(); options.Converters.Add(new NonconsumingConverter());
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<int>("<Int32>1</Int32>", new OwnedOptionsContext(options)));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize<int>("<Int32>1</Int32>", new OwnedOptionsContext(options)));
     }
 
     [Fact]
@@ -114,11 +114,11 @@ public sealed class ContextSerializerOverloadsTests
             default: options.AllowDtd = true; xml = "<!DOCTYPE String SYSTEM 'urn:stx:blocked'><String/>"; expected = "External XML entities and DTDs are not permitted."; break;
         }
         var context = new OwnedOptionsContext(options); byte[] bytes = Encoding.UTF8.GetBytes(xml);
-        Assert.Contains(expected, Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<string>(xml, context)).Message);
-        Assert.Contains(expected, Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize(xml, typeof(string), context)).Message);
+        Assert.Contains(expected, Assert.Throws(options.UseNativeReader ? typeof(System.Xml.XmlException) : typeof(System.Text.Xml.XmlProcessingException), () => Serializer.Deserialize<string>(xml, context)).Message);
+        Assert.Contains(expected, Assert.Throws(options.UseNativeReader ? typeof(System.Xml.XmlException) : typeof(System.Text.Xml.XmlProcessingException), () => Serializer.Deserialize(xml, typeof(string), context)).Message);
         using var input = new MemoryStream(bytes);
-        Assert.Contains(expected, Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<string>(input, context)).Message); Assert.True(input.CanRead);
-        Assert.Contains(expected, Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<string>(bytes.AsSpan(), context)).Message);
+        Assert.Contains(expected, Assert.Throws(options.UseNativeReader ? typeof(System.Xml.XmlException) : typeof(System.Text.Xml.XmlProcessingException), () => Serializer.Deserialize<string>(input, context)).Message); Assert.True(input.CanRead);
+        Assert.Contains(expected, Assert.Throws(options.UseNativeReader ? typeof(System.Xml.XmlException) : typeof(System.Text.Xml.XmlProcessingException), () => Serializer.Deserialize<string>(bytes.AsSpan(), context)).Message);
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public sealed class ContextSerializerOverloadsTests
     {
         var context = new OwnedOptionsContext(P3PublicWriterProfileTests.NativeOptions(new XmlSerializerOptions { MaxDepth = 1 }));
         using var output = new MemoryStream();
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Serialize(output, new ContextOptionsModel { Value = 1 }, context));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Serialize(output, new ContextOptionsModel { Value = 1 }, context));
         Assert.True(output.CanWrite); Assert.NotEmpty(output.ToArray());
         using var input = new MemoryStream(Encoding.UTF8.GetBytes("<wrong/>"));
         Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<ContextOptionsModel>(input, context)); Assert.True(input.CanRead);

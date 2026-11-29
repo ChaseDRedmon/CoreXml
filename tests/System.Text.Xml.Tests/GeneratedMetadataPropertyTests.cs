@@ -34,7 +34,7 @@ public sealed class GeneratedMetadataPropertyTests
         Assert.Null(new XmlTypeInfo<MetadataRecord>("r", null, []).CreateObject);
         Assert.Null(new XmlTypeInfo<MetadataRecord>("r", () => null!, []).CreateObject!());
         Assert.IsType<DerivedMetadataRecord>(new XmlTypeInfo<MetadataRecord>("r", () => new DerivedMetadataRecord(), []).CreateObject!());
-        Assert.Throws<System.Xml.XmlException>(() => new XmlTypeInfo<MetadataRecord>("not a name", null, []));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => new XmlTypeInfo<MetadataRecord>("not a name", null, []));
     }
 
     [Fact]
@@ -80,7 +80,7 @@ public sealed class GeneratedMetadataPropertyTests
         Assert.Null(context.GetTypeInfo(typeof(UnregisteredMetadataRecord)));
         Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new UnregisteredMetadataRecord(), generated));
         var strict = new XmlSerializerOptions { TypeInfoResolver = context, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<MetadataRecord>("<wire xmlns='urn:typed'><extra/></wire>", strict));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize<MetadataRecord>("<wire xmlns='urn:typed'><extra/></wire>", strict));
         var converted = new XmlSerializerOptions { TypeInfoResolver = context, IgnoreNullValues = true };
         converted.Converters.Add(new OffsetIntConverter());
         string convertedXml = Serializer.Serialize(new MetadataRecord { Value = 7 }, converted);

@@ -129,7 +129,7 @@ public sealed class ContextOptionsTests
         Assert.Contains("<Value>7</Value>", plain); Assert.Contains("nil=", plain);
         Assert.Equal(7, Serializer.Deserialize<ContextOptionsModel>(converted, context.Options)!.Value);
         Assert.Equal(7, Serializer.Deserialize<ContextOptionsModel>(plain, external)!.Value);
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<ContextOptionsModel>("<wire><unknown/></wire>", context.Options));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize<ContextOptionsModel>("<wire><unknown/></wire>", context.Options));
         Assert.NotNull(Serializer.Deserialize<ContextOptionsModel>("<wire><unknown/></wire>", external));
         Assert.Null(context.GetTypeInfo(typeof(ContextOptionsMissing)));
         Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new ContextOptionsMissing(), context.Options));

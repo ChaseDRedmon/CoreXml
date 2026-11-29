@@ -48,12 +48,12 @@ public sealed class GeneratedSettingsTests
         var context = AllSettingsContext.Default; var options = Configured();
         string nil = Serializer.Serialize(new RequiredRecord(), context); Assert.Contains("nil=\"true\"", nil); Assert.Equal(Serializer.Serialize(new RequiredRecord(), options), nil);
         Assert.Null(Serializer.Deserialize<RequiredRecord>(nil, context)!.Value);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<RequiredRecord>("<RequiredRecord/>", context));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<RequiredRecord>("<RequiredRecord><Value/><Value/></RequiredRecord>", context));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<RequiredRecord>("<RequiredRecord/>", context));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<RequiredRecord>("<RequiredRecord><Value/><Value/></RequiredRecord>", context));
         var value = new Record { Label = "namespace", Id = 2 };
         string xml = Serializer.Serialize(value, context); Assert.Equal(Serializer.Serialize(value, Configured()), xml);
         Assert.Contains("urn:field", xml); Assert.Equal("namespace", Serializer.Deserialize<Record>(xml, context)!.Label);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Record>("<record xmlns='urn:root'><label xmlns='urn:wrong'>x</label></record>", context));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Record>("<record xmlns='urn:root'><label xmlns='urn:wrong'>x</label></record>", context));
     }
 
     [Fact]
@@ -83,7 +83,7 @@ public sealed class GeneratedSettingsTests
                 default: Assert.Equal(7, Serializer.Deserialize<ContextOptionsModel>("<wire" + attribute + "><Value>7</Value></wire>", context)!.Value); break;
             }
         }
-        Assert.Throws<XmlException>(() => Read(AllSettingsContext.Default)); Read(SkipSettingsContext.Default);
+        Assert.Throws<XmlProcessingException>(() => Read(AllSettingsContext.Default)); Read(SkipSettingsContext.Default);
     }
 
     [Fact]
@@ -91,7 +91,7 @@ public sealed class GeneratedSettingsTests
     {
         const string xml = "<Dictionary><Entry key='k' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='false'><Value>7</Value></Entry></Dictionary>";
         foreach (XmlSerializerContext context in new XmlSerializerContext[] { AllSettingsContext.Default, SkipSettingsContext.Default })
-            Assert.Contains("The xsi:nil attribute is not supported on this element.", Assert.Throws<XmlException>(() => Serializer.Deserialize<Dictionary<string, int>>(xml, context)).Message);
+            Assert.Contains("The xsi:nil attribute is not supported on this element.", Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Dictionary<string, int>>(xml, context)).Message);
     }
 
     [Theory]
@@ -110,12 +110,12 @@ public sealed class GeneratedSettingsTests
         }
         foreach (bool bytes in new[] { false, true }) {
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml)); using var text = new StringReader(xml);
-            var error = Assert.Throws<XmlException>(() => { using var reader = bytes ? context.Options.CreateReader(stream) : context.Options.CreateReader(text); while (reader.Read()) { } });
+            var error = Assert.Throws(context.Options.UseNativeReader ? typeof(System.Xml.XmlException) : typeof(System.Text.Xml.XmlProcessingException), () => { using var reader = bytes ? context.Options.CreateReader(stream) : context.Options.CreateReader(text); while (reader.Read()) { } });
             Assert.Contains(message, error.Message); Assert.True(stream.CanRead); _ = text.Peek();
         }
-        Assert.Contains(message, Assert.Throws<XmlException>(() => Serializer.Deserialize<ContextOptionsModel>(xml, context)).Message);
+        Assert.Contains(message, Assert.Throws(context.Options.UseNativeReader ? typeof(System.Xml.XmlException) : typeof(System.Text.Xml.XmlProcessingException), () => Serializer.Deserialize<ContextOptionsModel>(xml, context)).Message);
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-        Assert.Contains(message, Assert.Throws<XmlException>(() => Serializer.Deserialize<ContextOptionsModel>(input, context)).Message); Assert.True(input.CanRead);
+        Assert.Contains(message, Assert.Throws(context.Options.UseNativeReader ? typeof(System.Xml.XmlException) : typeof(System.Text.Xml.XmlProcessingException), () => Serializer.Deserialize<ContextOptionsModel>(input, context)).Message); Assert.True(input.CanRead);
     }
 
     [Fact]
@@ -124,9 +124,9 @@ public sealed class GeneratedSettingsTests
         var context = SkipSettingsContext.Default;
         Assert.Equal(7, Serializer.Deserialize<ContextOptionsModel>("<!DOCTYPE wire [<!ENTITY e '7'>]><wire><Value>&e;</Value></wire>", context)!.Value);
         string xml = Serializer.Serialize(new ContextOptionsModel { Label = new string('x', 300) }, context); Assert.True(xml.Length > context.Options.MaxCharactersInDocument);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ContextOptionsModel>(xml, context));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ContextOptionsModel>(xml, context));
         var value = new Child { Next = new Child { Next = new Child() } };
-        Assert.Contains("XML depth exceeds the limit of 3", Assert.Throws<XmlException>(() => Serializer.Serialize(value, context)).Message);
+        Assert.Contains("XML depth exceeds the limit of 3", Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(value, context)).Message);
     }
 
     [Fact]

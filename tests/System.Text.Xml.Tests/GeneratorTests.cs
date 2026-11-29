@@ -578,7 +578,7 @@ public sealed class GeneratorTests
                         Ordinary.Serializing=Ordinary.Serialized=Ordinary.Deserializing=Ordinary.Deserialized=0; Plain.Calls=0;
                         var reflected=new XmlSerializerOptions{TypeInfoResolver=ReflectionXmlTypeInfoResolver.Instance,IgnoreNullValues=true};
                         if(S.Serialize(S.Deserialize<Model>(xml,reflected)!,reflected)!=xml||Plain.Calls!=4||Ordinary.Serializing!=4||Ordinary.Serialized!=4||Ordinary.Deserializing!=4||Ordinary.Deserialized!=4)throw new Exception("reflection sibling");
-                        bool rejected=false;try{S.Deserialize<Model>("<Model><Item><Unknown /></Item></Model>",options);}catch(global::System.Xml.XmlException ex) when(ex.Message.Contains("Unmapped XML member",StringComparison.Ordinal)){rejected=true;}
+                        bool rejected=false;try{S.Deserialize<Model>("<Model><Item><Unknown /></Item></Model>",options);}catch(global::System.Text.Xml.XmlProcessingException ex) when(ex.Message.Contains("Unmapped XML member",StringComparison.Ordinal)){rejected=true;}
                         if(!rejected)throw new Exception("unmapped disallow");
                         return "nonenumerable-interface-identity";
                     }
@@ -701,7 +701,7 @@ public sealed class GeneratorTests
                     Ordinary.Serializing=Ordinary.Serialized=Ordinary.Deserializing=Ordinary.Deserialized=0; Plain.Calls=0;
                     var reflected=new XmlSerializerOptions{TypeInfoResolver=ReflectionXmlTypeInfoResolver.Instance,IgnoreNullValues=true};
                     if(S.Serialize(S.Deserialize<Model>(xml,reflected)!,reflected)!=xml||Plain.Calls!=4||Ordinary.Serializing!=4||Ordinary.Serialized!=4||Ordinary.Deserializing!=4||Ordinary.Deserialized!=4)throw new Exception("reflection sibling");
-                    bool rejected=false;try{S.Deserialize<Model>("<Model><Item><Unknown /></Item></Model>",options);}catch(global::System.Xml.XmlException ex) when(ex.Message.Contains("Unmapped XML member",StringComparison.Ordinal)){rejected=true;}
+                    bool rejected=false;try{S.Deserialize<Model>("<Model><Item><Unknown /></Item></Model>",options);}catch(global::System.Text.Xml.XmlProcessingException ex) when(ex.Message.Contains("Unmapped XML member",StringComparison.Ordinal)){rejected=true;}
                     if(!rejected)throw new Exception("unmapped disallow");
                     return "generic-enumerable-identity";
                 }
@@ -833,7 +833,7 @@ public sealed class GeneratorTests
                     Ordinary.Serializing=Ordinary.Serialized=Ordinary.Deserializing=Ordinary.Deserialized=0; Plain.Calls=0;
                     var reflected=new XmlSerializerOptions{TypeInfoResolver=ReflectionXmlTypeInfoResolver.Instance,IgnoreNullValues=true};
                     if(S.Serialize(S.Deserialize<Model>(xml,reflected)!,reflected)!=xml||Plain.Calls!=4||Ordinary.Serializing!=4||Ordinary.Serialized!=4||Ordinary.Deserializing!=4||Ordinary.Deserialized!=4)throw new Exception("reflection sibling");
-                    bool rejected=false;try{S.Deserialize<Model>("<Model><Item><Unknown /></Item></Model>",options);}catch(global::System.Xml.XmlException ex) when(ex.Message.Contains("Unmapped XML member",StringComparison.Ordinal)){rejected=true;}
+                    bool rejected=false;try{S.Deserialize<Model>("<Model><Item><Unknown /></Item></Model>",options);}catch(global::System.Text.Xml.XmlProcessingException ex) when(ex.Message.Contains("Unmapped XML member",StringComparison.Ordinal)){rejected=true;}
                     if(!rejected)throw new Exception("unmapped disallow");
                     return "nongeneric-identity";
                 }
@@ -2276,7 +2276,7 @@ public sealed class GeneratorTests
                         if (kind == "Text")
                         {
                             try { XmlSerializer.Serialize(empty, options); throw new Exception("Null URI Text accepted."); }
-                            catch (System.Xml.XmlException error) when (error.Message == "Null text 'Value' has no unambiguous XML representation; use an element member.") { }
+                            catch (System.Text.Xml.XmlProcessingException error) when (error.Message == "Null text 'Value' has no unambiguous XML representation; use an element member.") { }
                         }
                         else
                         {
@@ -2946,7 +2946,7 @@ public sealed class GeneratorTests
                 if(!XmlSerializer.Serialize(value,custom).Contains(">107<")) throw new Exception("converter");
                 if(a.GetTypeInfo(typeof(Missing))!=null) throw new Exception("missing metadata");
                 try {XmlSerializer.Serialize(new Missing(),a);throw new Exception("reflection fallback");}catch(NotSupportedException){}
-                try {using var reader=a.Options.CreateReader(new StringReader("<!DOCTYPE wire [<!ENTITY e 'bad'>]><wire/>"));while(reader.Read()){}throw new Exception("DTD default");}catch(System.Xml.XmlException){}
+                try {using var reader=a.Options.CreateReader(new StringReader("<!DOCTYPE wire [<!ENTITY e 'bad'>]><wire/>"));while(reader.Read()){}throw new Exception("DTD default");}catch(System.Text.Xml.XmlProcessingException){}
                 System.Threading.Tasks.Parallel.For(0,16,_=>{Check(XmlSerializer.Deserialize<Model>(XmlSerializer.Serialize(value,a),a));});
                 return "ok";
             }
@@ -3055,7 +3055,7 @@ public sealed class GeneratorTests
                     value.Value=null; string nil=context is null?XmlSerializer.Serialize(value,options):XmlSerializer.Serialize(value,context);
                     if(!nil.Contains("nil=\"true\"")) throw new Exception("required omitted");
                     Check(context is null?XmlSerializer.Deserialize<Model>(nil,options):XmlSerializer.Deserialize<Model>(nil,context),null);
-                    try {if(context is null) XmlSerializer.Deserialize<Model>("<wire xmlns='urn:root'/>",options);else XmlSerializer.Deserialize<Model>("<wire xmlns='urn:root'/>",context);throw new Exception("required missing accepted");}catch(System.Xml.XmlException){}
+                    try {if(context is null) XmlSerializer.Deserialize<Model>("<wire xmlns='urn:root'/>",options);else XmlSerializer.Deserialize<Model>("<wire xmlns='urn:root'/>",context);throw new Exception("required missing accepted");}catch(System.Text.Xml.XmlProcessingException){}
                     if(!options.IsReadOnly || !object.ReferenceEquals(generated,Context.Default.Model)) throw new Exception("ownership");
                 }
                 return "ok";
@@ -4126,19 +4126,19 @@ public sealed class GeneratorTests
                     foreach(var type in new[]{typeof(Plain),typeof(Strict),typeof(Loose),typeof(DerivedStrict),typeof(DerivedLoose),typeof(Own)}){
                         var info=source.GetTypeInfo(type)!;XmlUnmappedMemberHandling? expected=type==typeof(Strict)?XmlUnmappedMemberHandling.Disallow:(type==typeof(Loose)||type==typeof(Own)?XmlUnmappedMemberHandling.Skip:null);
                         if(info.UnmappedMemberHandling!=expected||!info.Properties.Select(p=>p.Order).SequenceEqual(new[]{-3,7}))throw new Exception("declaration/order");
-                        bool rejected=false;Plain? copy=null;try{copy=(Plain?)S.Deserialize(Input,type,options);}catch(XmlException){rejected=true;}
+                        bool rejected=false;Plain? copy=null;try{copy=(Plain?)S.Deserialize(Input,type,options);}catch(XmlProcessingException){rejected=true;}
                         if(rejected!=((expected??options.UnmappedMemberHandling)==XmlUnmappedMemberHandling.Disallow))throw new Exception("actual options/declaration");if(!rejected)Bound(copy!);
                     }
                     var loose=(XmlTypeInfo<Loose>)source.GetTypeInfo(typeof(Loose))!;int factories=0;Loose? created=null;
                     foreach(var policy in new XmlUnmappedMemberHandling?[]{null,XmlUnmappedMemberHandling.Skip,XmlUnmappedMemberHandling.Disallow}){
                         var replacement=new XmlTypeInfo<Loose>("m",()=>{factories++;return created=(Loose)loose.CreateObject!();},loose.Properties,"",loose.OnSerializing,loose.OnSerialized,loose.OnDeserializing,loose.OnDeserialized,policy);
                         if(!ReferenceEquals(replacement.OnDeserialized,loose.OnDeserialized))throw new Exception("action identity");
-                        for(int form=0;form<2;form++){int before=factories;bool rejected=false;Loose? copy=null;try{copy=form==0?S.Deserialize(Input,options,replacement):(Loose?)S.Deserialize(Input,options,(XmlTypeInfo)replacement);}catch(XmlException){rejected=true;}
+                        for(int form=0;form<2;form++){int before=factories;bool rejected=false;Loose? copy=null;try{copy=form==0?S.Deserialize(Input,options,replacement):(Loose?)S.Deserialize(Input,options,(XmlTypeInfo)replacement);}catch(XmlProcessingException){rejected=true;}
                             if(factories!=before+1||rejected!=((policy??options.UnmappedMemberHandling)==XmlUnmappedMemberHandling.Disallow))throw new Exception("replacement/factory");if(!rejected){if(!ReferenceEquals(copy,created))throw new Exception("factory receiver");Bound(copy!);}}
                     }
                     var value=new Loose{A=11,V=17};value.Trace.Clear();string wire=S.Serialize(value,options);if(!value.Trace.SequenceEqual(new[]{"before-write","get-a","get-v","after-write"}))throw new Exception("write event order");if(!wire.Contains("a=\"11\"")||!wire.Contains("<V>17</V>")||value.BeforeWrite!=1||value.AfterWrite!=1||value.BeforeRead!=0||value.AfterRead!=0||!ReferenceEquals(value.Receiver,value))throw new Exception("normal write callbacks");
                     var graph=S.Deserialize<Graph>("<g><Noise/><Loose a='11' extra='x'><V>17</V></Loose></g>",options)!;Bound(graph.Loose!);
-                    bool strictRejected=false;try{S.Deserialize<Graph>("<g><Strict><Noise/></Strict></g>",options);}catch(XmlException){strictRejected=true;}if(!strictRejected)throw new Exception("child policy");
+                    bool strictRejected=false;try{S.Deserialize<Graph>("<g><Strict><Noise/></Strict></g>",options);}catch(XmlProcessingException){strictRejected=true;}if(!strictRejected)throw new Exception("child policy");
                     if(loose.UnmappedMemberHandling!=XmlUnmappedMemberHandling.Skip)throw new Exception("source contamination");
                 }
                 public static string Run(){
@@ -4339,14 +4339,14 @@ public sealed class GeneratorTests
                     string name=source.RootName.Name;var plain=new T{A=1,V=2};string original=S.Serialize(plain,options);
                     if(!original.Contains("a=\"1\"")||!original.Contains("<V>2</V>"))throw new Exception("original");
                     foreach(string xml in new[]{"<"+name+" a='11' extra='x'><V>17</V></"+name+">","<"+name+" a='11'><V>17</V><Noise/></"+name+">"}){
-                        bool rejected=false;T? global=null;try{global=S.Deserialize<T>(xml,options);}catch(XmlException){rejected=true;}
+                        bool rejected=false;T? global=null;try{global=S.Deserialize<T>(xml,options);}catch(XmlProcessingException){rejected=true;}
                         if(rejected!=(options.UnmappedMemberHandling==XmlUnmappedMemberHandling.Disallow))throw new Exception("actual owner fallback");
                         if(!rejected&&(global?.A!=11||global.V!=17))throw new Exception("global binding");
                         foreach(var policy in new[]{XmlUnmappedMemberHandling.Skip,XmlUnmappedMemberHandling.Disallow}){
                             var replacement=Replace(source,policy);
                             if(!ReferenceEquals(replacement.OnDeserialized,source.OnDeserialized))throw new Exception("callback identity");
                             for(int form=0;form<2;form++){
-                                rejected=false;T? copy=null;try{copy=form==0?S.Deserialize(xml,options,replacement):(T?)S.Deserialize(xml,options,(XmlTypeInfo)replacement);}catch(XmlException){rejected=true;}
+                                rejected=false;T? copy=null;try{copy=form==0?S.Deserialize(xml,options,replacement):(T?)S.Deserialize(xml,options,(XmlTypeInfo)replacement);}catch(XmlProcessingException){rejected=true;}
                                 if(rejected!=(policy==XmlUnmappedMemberHandling.Disallow))throw new Exception("explicit override");
                                 if(!rejected&&(copy?.A!=11||copy.V!=17||(copy is Hooked h&&h.Hooks!=1)))throw new Exception("replacement binding/callback");
                             }
@@ -4366,7 +4366,7 @@ public sealed class GeneratorTests
                         if((origin is C c2?c2.Hooks:((D)origin).Hooks)!=1)throw new Exception("lazy owner");
                         int modifiers=0;var modified=new XmlSerializerOptions{TypeInfoResolver=origin.WithAddedModifier(i=>{
                             if(i.Type!=typeof(Model))return i;modifiers++;return new XmlTypeInfo(i.Type,i.RootName.Name,i.CreateObject,i.Properties,i.RootName.Namespace,i.OnSerializing,i.OnSerialized,i.OnDeserializing,i.OnDeserialized,XmlUnmappedMemberHandling.Disallow);})};
-                        for(int n=0;n<2;n++){bool rejected=false;try{S.Deserialize<Model>("<m><Noise/><V>17</V></m>",modified);}catch(XmlException){rejected=true;}if(!rejected)throw new Exception("modifier policy");}
+                        for(int n=0;n<2;n++){bool rejected=false;try{S.Deserialize<Model>("<m><Noise/><V>17</V></m>",modified);}catch(XmlProcessingException){rejected=true;}if(!rejected)throw new Exception("modifier policy");}
                         if(modifiers!=1||source.UnmappedMemberHandling!=null)throw new Exception("modifier cache/isolation");
                     }
                     return "ok";

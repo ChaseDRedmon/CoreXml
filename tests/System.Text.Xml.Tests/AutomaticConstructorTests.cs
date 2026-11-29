@@ -59,13 +59,13 @@ public sealed class AutomaticConstructorTests
     public void Required_duplicate_converter_malformed_security_and_tail_failure_phases_are_explicit()
     {
         int before = AutoScalarRoot.Created; var converter = new AutoTextConverter(); var options = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }; options.Converters.Add(converter);
-        Assert.Throws<XmlException>(() => S.Deserialize<AutoScalarRoot>("<sample xmlns='urn:root'/>", options)); Assert.Equal(before, AutoScalarRoot.Created);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>("<sample xmlns='urn:root'/>", options)); Assert.Equal(before, AutoScalarRoot.Created);
         const string duplicate = "<sample xmlns='urn:root' count='7'><wire-label xmlns='urn:values'>a</wire-label><wire-label xmlns='urn:values'>b</wire-label></sample>";
-        Assert.Throws<XmlException>(() => S.Deserialize<AutoScalarRoot>(duplicate, options)); Assert.Equal(1, converter.Reads); Assert.Equal(before, AutoScalarRoot.Created);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>(duplicate, options)); Assert.Equal(1, converter.Reads); Assert.Equal(before, AutoScalarRoot.Created);
         var owned = new ApplicationException("owned scalar"); converter.Failure = owned; Assert.Same(owned, Assert.Throws<ApplicationException>(() => S.Deserialize<AutoScalarRoot>(Wire, options))); Assert.Equal(before, AutoScalarRoot.Created);
-        foreach (string xml in new[] { "<sample xmlns='urn:root' count='7'><unknown/></sample>", "<sample xmlns='urn:root' count='7'><wire-label xmlns='urn:values'>unfinished", "<!DOCTYPE sample [<!ENTITY x 'x'>]><sample xmlns='urn:root' count='7'/>" }) Assert.Throws<XmlException>(() => S.Deserialize<AutoScalarRoot>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        Assert.Throws<XmlException>(() => S.Deserialize<AutoScalarRoot>(Wire, new XmlSerializerOptions { MaxCharactersInDocument = 16 })); Assert.Equal(before, AutoScalarRoot.Created);
-        Assert.Throws<XmlException>(() => S.Deserialize<AutoScalarRoot>("<sample xmlns='urn:root' count='7'/><!--ok--><extra/>")); Assert.Equal(before + 1, AutoScalarRoot.Created);
+        foreach (string xml in new[] { "<sample xmlns='urn:root' count='7'><unknown/></sample>", "<sample xmlns='urn:root' count='7'><wire-label xmlns='urn:values'>unfinished", "<!DOCTYPE sample [<!ENTITY x 'x'>]><sample xmlns='urn:root' count='7'/>" }) Assert.Throws<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>(Wire, new XmlSerializerOptions { MaxCharactersInDocument = 16 })); Assert.Equal(before, AutoScalarRoot.Created);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>("<sample xmlns='urn:root' count='7'/><!--ok--><extra/>")); Assert.Equal(before + 1, AutoScalarRoot.Created);
         using var fault = new FailedRead(); Assert.Same(fault.Failure, Assert.Throws<IOException>(() => S.Deserialize<AutoScalarRoot>(fault))); Assert.False(fault.Disposed);
     }
     [Fact]

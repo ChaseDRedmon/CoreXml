@@ -291,7 +291,7 @@ public sealed class ResolverCompositionTests
                 default: options.AllowDtd = true; xml = "<!DOCTYPE composition SYSTEM 'urn:blocked'><composition/>"; message = "External XML entities and DTDs are not permitted."; break;
             }
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml)); using var text = new StringReader(xml);
-            var error = Assert.Throws<XmlException>(() =>
+            var error = Assert.Throws(options.UseNativeReader ? typeof(System.Xml.XmlException) : typeof(System.Text.Xml.XmlProcessingException), () =>
             {
                 if (bytes) Serializer.Deserialize<CompositionPlain>(stream, options);
                 else { using var reader = options.CreateReader(text); while (reader.Read()) { } }
@@ -377,7 +377,7 @@ public sealed class ResolverCompositionTests
         for (int i = 0; i < 2; i++)
         {
             if (kind == "throw") Assert.Same(error, Assert.Throws<IOException>(() => resolver.GetTypeInfo(typeof(CompositionPlain))));
-            else if (kind == "invalid") Assert.Throws<XmlException>(() => resolver.GetTypeInfo(typeof(CompositionPlain)));
+            else if (kind == "invalid") Assert.Throws<XmlProcessingException>(() => resolver.GetTypeInfo(typeof(CompositionPlain)));
             else Assert.Contains(kind == "null" ? "returned null" : "different type", Assert.Throws<InvalidOperationException>(() => resolver.GetTypeInfo(typeof(CompositionPlain))).Message);
         }
         Assert.Equal(2, calls); Assert.Equal(2, callbacks); Assert.Equal(0, after); Assert.Equal(0, fallback);
@@ -475,7 +475,7 @@ public sealed class ResolverCompositionTests
         Check(Serializer.Deserialize<Child>(xml, options)); Check(Assert.IsType<Child>(Serializer.Deserialize(xml, typeof(Child), options)));
         using var input = new MemoryStream(bytes); Check(Serializer.Deserialize<Child>(input, options)); Assert.True(input.CanRead);
         Check(Serializer.Deserialize<Child>(bytes.AsSpan(), options));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Child>("<changed xmlns='urn:changed'/>", options));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Child>("<changed xmlns='urn:changed'/>", options));
         Assert.Null(Serializer.Deserialize<Child>("<changed xmlns='urn:changed' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>", options));
         Assert.Equal(1, callbacks); Assert.Same(original, context.Child); Assert.Same(original, context.GetTypeInfo(typeof(Child)));
         Assert.Equal("Child", original.RootName.Name); Assert.Equal("Name", original.Properties[0].Name);
