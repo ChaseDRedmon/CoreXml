@@ -41,46 +41,63 @@ There is no TPA discovery, dependency fallback, stub Core or mutated historical
 binary. Neither Core nor any consumer/model PE is loaded or executed.
 
 The historical input is pinned to Git commit
-`9cd404fc9dead7583486dcf902e5b2e7995dc0c5`, before `UseNativeReader`.
-At the separately authorized final gate, the coordinator must provision a fresh,
-isolated, exact detached checkout from the already available local Git objects;
+`9cd404fc9dead7583486dcf902e5b2e7995dc0c5`, before `UseNativeReader`, with
+neither the marker nor the edition contract. The third, intermediate Core input
+is pinned to `daf0fca8399c0e21b9ce43741c9dfe92ae2eabfc`: actual repository source
+has the public instance mutable Boolean marker but no `Xml10Edition` or either
+`XmlEdition` property. Current Core has no marker and has the genuine public
+Int32-backed enum (`Fourth=4`, `Fifth=5`) and public instance ordinary get/set
+properties on both options and the generation attribute. The host verifies these
+metadata shapes and genuine Core ownership without loading Core.
+At the separately authorized final gate, the coordinator must provision two fresh,
+isolated, exact detached checkouts from the already available local Git objects;
 do not fetch, download, modify source or substitute a cached DLL. Example
 **provisioning command, not executed by this source change**:
 
 ```sh
 rtk proxy git -C "$CURRENT" worktree add --detach "$HISTORICAL" 9cd404fc9dead7583486dcf902e5b2e7995dc0c5
+rtk proxy git -C "$CURRENT" worktree add --detach "$INTERMEDIATE" daf0fca8399c0e21b9ce43741c9dfe92ae2eabfc
 ```
 
 `CURRENT` is the independently reviewed, committed final candidate checkout;
 `EXPECTED_CURRENT_HEAD` is its full literal accepted commit, not a moving ref.
-`HISTORICAL` must be that new isolated checkout, not a sealed/completed worktree.
+`HISTORICAL` and `INTERMEDIATE` must be those new isolated checkouts, distinct
+from each other and `CURRENT`, never sealed/completed worktrees.
 `REFS` is an explicitly approved absolute framework reference directory, e.g.
 `/absolute/dotnet/packs/Microsoft.NETCore.App.Ref/10.0.8/ref/net10.0`; all DLL
 identities/hashes are recorded, without selecting an alternate installed pack.
-`EVIDENCE` is a new absolute directory outside both checkouts. After source
-review and coordinator gate authorization, the exact invocation is:
+`EVIDENCE` is a new absolute directory outside all three checkouts. Before
+invocation the caller must provision and export **all five** writable directory
+variables: `HOME`, `DOTNET_CLI_HOME`, `TMPDIR`, `TMP`, `TEMP`, using authorized
+scratch locations outside the source checkouts and new evidence root. The gate
+checks directory existence/write permission; it does not inspect profiles or
+create these directories for the caller. After source review and coordinator
+gate authorization, the exact six-argument invocation is:
 
 ```sh
 rtk proxy bash "$CURRENT/tests/System.Text.Xml.HistoricalCoreGenerator/gate.sh" \
-  "$CURRENT" "$EXPECTED_CURRENT_HEAD" "$HISTORICAL" "$REFS" "$EVIDENCE"
+  "$CURRENT" "$EXPECTED_CURRENT_HEAD" "$HISTORICAL" "$INTERMEDIATE" "$REFS" "$EVIDENCE"
 ```
 
-The gate requires clean current/historical tracked and untracked state (also
-no ignored files in the fresh historical checkout), checks both exact heads,
+The gate requires clean tracked and untracked state in all three checkouts (also
+no ignored files in either fresh pinned checkout), checks all three exact heads,
 and records raw tracked source SHA-256 manifests before building. It resolves
 exactly one SDK entry matching `dotnet --version`, records the compiler version
-and hashes, builds both real Core DLLs and the current generator into separate
-fresh artifact roots, then builds/runs only the compiler host. Restores use a
-fresh config with **no package sources**, a private evidence-local package path
-and NuGet audit disabled; missing offline inputs fail, with no online retry.
+and hashes, independently restores/builds all three real Core DLLs and the current
+generator into separate fresh artifact roots, then builds/runs only the compiler
+host. Restores use a fresh config with **no package sources**, separate private
+evidence-local package paths and NuGet audit disabled; missing offline inputs
+fail, with no online retry.
 There is no target execution, publish, trim/AOT, corpus, certification or full
 conformance claim. SDK MSBuild/compiler and this compiler tool are the only
 execution required. Source hashes, clean state and exact heads are rechecked
 before success; fresh independent evidence review remains necessary.
 
 Expected report: `terminal.txt` has exit 0, `gate.log` ends in the compile-only
-PASS, and `report/summary.json` has `status: passed` and 47 receipts (the
-original 39 retained, plus eight explicit edition-capability rows):
+PASS, and `report/summary.json` has `status: passed` and 69 receipts: 44 positive
+generator/emit rows, 24 negative rows, and one historical-model PE. The original
+47 names, order and oracles (39 original plus eight explicit edition rows) remain
+first, with 22 actual intermediate-Core rows appended:
 
 - 38 generator/emit rows: 36 current/historical source rows and two mixed PE
   rows, all in Default and Metadata. Both Core versions accept ordinary mapped
@@ -102,17 +119,30 @@ original 39 retained, plus eight explicit edition-capability rows):
   historical requires the exact STXG001 capability diagnostic, no generated
   source, no generator exception or CS8785, and failed emit with zero PE bytes.
   The source manifests include the linked experimental reader/writer inputs.
+- 18 appended intermediate positives: ordinary mapped root plus U+037F/U+10000
+  root, property-element, field-element and property-attribute × Default/Metadata.
+  These qualify the real marker-only fallback, not a fabricated Core. All successful
+  rows with omitted edition settings must emit no `XmlEdition` assignment.
+- Four appended intermediate explicit Fourth/Fifth × Default/Metadata negatives:
+  the marker cannot rescue explicit edition requests. Like the four historical
+  explicit negatives, each requires the single exact error/category/message
+  `STXG001`: `Context 'Context' cannot emit XmlEdition with the expected globally
+  bound Core enum and properties.`, no generated source, no generator exception
+  or CS8785, and failed emit with zero PE bytes.
 
 Retain `inputs.json` (Core/generator/host/compiler/reference assembly identities
 and whole-file PE hashes), per-case `input.cs`, generated sources and their
 hashes, diagnostics, emit outcome and PE hashes in separate `receipt.json`
 files, positive `consumer.dll` files, `OldModels.cs`/`OldModels.dll`, source
-manifests, compiler hashes, build/restore log and terminal UTC/exit receipt.
+manifests, compiler hashes, separate per-project build/restore logs, the aggregate
+gate log and terminal UTC/exit receipt.
 Failure retains existing artifacts and `failure.txt` when the host reaches its
 case runner; never overwrite/replay the evidence root. Hashes bind selected
 local inputs, not publisher authentication or external binary provenance.
 Only the exact-source-checkout historical route is implemented; unauthenticated
-prebuilt binaries are not accepted.
+prebuilt binaries are not accepted. The old model PE remains an ordinary mapped
+model under the original assumptions; it does not exercise an old converter binary
+or establish any converter runtime compatibility after the reader ABI migration.
 
 **Remaining evidence:** this fixture has not been compiled or run. Its matrix,
 Default/Metadata contrast, real historical emit compatibility and source-to-PE
