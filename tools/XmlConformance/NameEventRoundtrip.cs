@@ -7,7 +7,6 @@ using System.Text.Xml.Serialization.Metadata;
 using System.Text.Xml.Experimental.Reader;
 using System.Text.Xml.Experimental.Writer;
 using System.Xml;
-using XmlTools.Shared;
 
 namespace XmlConformance;
 
@@ -84,7 +83,7 @@ internal static class NameEventRoundtrip
             {
                 Schema = publicEvidence ? "name-event-roundtrip-public-v1" : streamWriter ? "name-event-roundtrip-utf8-writer-v2" : memberRoundtrip ? "name-event-roundtrip-member-v1" : scalarRoundtrip ? "name-event-roundtrip-scalar-v1" : utf8WriterRoundtrip ? "name-event-roundtrip-utf8-writer-v1" : textReader ? "name-event-roundtrip-production-output-v2" : productionOutputReread ? "name-event-roundtrip-production-output-v1" : rootMetadata ? "name-event-roundtrip-metadata-v2" : metadataPaths ? "name-event-roundtrip-metadata-v1" : dependencyTextReader ? "name-event-roundtrip-v4" : linqPaths ? "name-event-roundtrip-v3" : dependencyPaths ? "name-event-roundtrip-v2" : "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
                 OwnedExceptionType = typeof(XmlProcessingException).FullName,
-                Projection = "Actual Core reader root copied through a nonshipping synchronous framework-reader bridge with experimental FifthEditionXmlWriter.WriteNode; internal-subset PIs lifted into prolog and document PIs emitted with structured WriteProcessingInstruction. No DTD copy, raw emission, or input rewriting. Framework tree loaders also use this explicit bridge over Core root subtrees; it adds no parser, fallback, schema metadata or async support, and the existing Core using scopes own disposal.",
+                Projection = "Actual Core reader root copied directly by the experimental FifthEditionXmlWriter through CoreXmlWriter.WriteNode; internal-subset PIs lifted into prolog and document PIs emitted with structured WriteProcessingInstruction. No DTD copy, raw emission, or input rewriting. Framework tree loaders retain a nonshipping synchronous framework-reader bridge over Core root subtrees; it adds no parser, fallback, schema metadata or async support, and the existing Core using scopes own disposal.",
                 StatusSemantics = publicEvidence
                     ? "Current public evidence requires the unchanged experimental baseline plus actual public default Stream/TextReader literal admission and output projection through EOF, accepted root/member metadata and matched typed scalar/member roundtrips. NativeControls, NativeOutputReread and NativeNameControls are independently executed residual controls, never public pass credit. Framework tree routes are pipeline observations; rejection is not parser-only attribution. Missing evidence, harness errors or any current public rejection force exit 1. No execution provenance or backend readiness is implied."
                     : "pass requires source/copy/output EOF, equal projected events, and at least one actual non-native PI/element/attribute witness. no target witness requires the same EOF/event checks but is not writer success. fail means processing or comparison failed; partial observations are not success. Exit 0 means no failed rows, not that every row passed; exit 1 means failed rows; exit 2 means bounded validation/I/O refusal."
@@ -792,13 +791,12 @@ internal static class NameEventRoundtrip
             using (var reader = Reader(input, allowDtd: true))
             {
                 reader.InternalSubsetProcessingInstruction = writer.WriteProcessingInstruction;
-                var frameworkReader = new CoreXmlFrameworkReader(reader);
                 bool current = reader.Read();
                 while (current)
                 {
                     if (reader.NodeType == CoreXmlNodeType.Element)
                     {
-                        writer.WriteNode(frameworkReader, true);
+                        writer.WriteNode(reader, true);
                         current = !reader.EOF;
                     }
                     else
