@@ -15,7 +15,7 @@ internal static class Program
     private static int assertions, passed; private static readonly List<(string Name, string Error)> failures = [];
     private static void Check(bool value) { if (!value) throw new Exception("Assertion " + (assertions + 1)); assertions++; }
     private static void Case(string name, Action action) { try { action(); passed++; } catch (Exception e) { failures.Add((name, e.ToString())); } }
-    private static T Throws<T>(Action action) where T : Exception { try { action(); } catch (T e) { assertions++; return e; } throw new Exception("Expected " + typeof(T)); }
+    private static T Throws<T>(Action action) where T : Exception { try { action(); } catch (T e) when (typeof(T) != typeof(XmlProcessingException) || e.GetType() == typeof(XmlProcessingException)) { assertions++; return e; } throw new Exception("Expected " + typeof(T)); }
     private static void Value(Packet? p) { Check(p is not null && p.Number == 7 && p.Label == "A&B" && p.Enabled && p.Optional is null && p.State == PacketState.Ready && p.Bytes.Span.SequenceEqual(new byte[] { 0, 1, 2 })); Check(p!.Before == 1 && p.After == 1); Check(decimal.GetBits(p.Money).SequenceEqual(new[] { 0, 0, 0, unchecked((int)0x80020000) })); Check(BitConverter.DoubleToInt64Bits(p.Fraction) == long.MinValue); Check(float.IsNaN(p.Single)); }
     private static void Inspect(string xml)
     {
@@ -55,16 +55,16 @@ internal static class Program
             Case(mode + "-nil-required-and-defaults", () =>
             {
                 int before = Packet.Created; Check(S.Deserialize<Packet>("<packet xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>", context) is null); Check(before == Packet.Created);
-                Throws<XmlException>(() => S.Deserialize<Packet>("<packet/>", context)); Check(before == Packet.Created);
+                Throws<XmlProcessingException>(() => S.Deserialize<Packet>("<packet/>", context)); Check(before == Packet.Created);
                 var p = S.Deserialize<Packet>("<packet n='0'/>", context)!; Check(p.Number == 0 && p.Label == "fallback" && p.Enabled && p.Optional == 17 && p.State == PacketState.Ready && p.Bytes.IsEmpty);
             });
             Case(mode + "-malformed-security-and-duplicate", () =>
             {
                 int before = Packet.Created;
-                foreach (var xml in new[] { "<packet n='7'><state>Ready", "<!DOCTYPE packet [<!ENTITY x 'x'>]><packet n='7'/>" }) Throws<XmlException>(() => S.Deserialize<Packet>(xml, context)); Check(before == Packet.Created);
+                foreach (var xml in new[] { "<packet n='7'><state>Ready", "<!DOCTYPE packet [<!ENTITY x 'x'>]><packet n='7'/>" }) Throws<XmlProcessingException>(() => S.Deserialize<Packet>(xml, context)); Check(before == Packet.Created);
                 var converter = new TextConverter(); var options = new XmlSerializerOptions { TypeInfoResolver = context, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }; options.Converters.Add(converter);
-                Throws<XmlException>(() => S.Deserialize<Packet>("<packet n='7'><label xmlns='urn:label'>a</label><label xmlns='urn:label'>b</label></packet>", options)); Check(converter.Reads == 1 && before == Packet.Created);
-                Throws<XmlException>(() => S.Deserialize<Packet>("<packet n='7'><unknown/></packet>", options)); Check(before == Packet.Created);
+                Throws<XmlProcessingException>(() => S.Deserialize<Packet>("<packet n='7'><label xmlns='urn:label'>a</label><label xmlns='urn:label'>b</label></packet>", options)); Check(converter.Reads == 1 && before == Packet.Created);
+                Throws<XmlProcessingException>(() => S.Deserialize<Packet>("<packet n='7'><unknown/></packet>", options)); Check(before == Packet.Created);
             });
             Case(mode + "-owned-faults", () =>
             {

@@ -1,5 +1,5 @@
 using System.Text;
-using System.Xml;
+using System.Text.Xml;
 using System.Xml.Linq;
 
 namespace PreviewConsumers;
@@ -48,8 +48,8 @@ public static class WireChecks
     static void Reject(Action action)
     {
         try { action(); }
-        catch (XmlException) { return; }
-        throw new InvalidOperationException("expected XmlException");
+        catch (XmlProcessingException error) when (error.GetType() == typeof(XmlProcessingException)) { return; }
+        throw new InvalidOperationException("expected XmlProcessingException");
     }
 
     public static void Run(string profile, Func<string, Parcel?> read, Func<byte[], Parcel?> readBytes,

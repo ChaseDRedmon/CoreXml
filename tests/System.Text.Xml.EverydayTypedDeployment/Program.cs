@@ -13,7 +13,7 @@ internal static class Program
     static void Check(bool value) { if (!value) throw new Exception("Oracle failed before marker " + markers); }
     static void Mark(string name) { markers++; Console.WriteLine("PASS " + name); }
     static void Reject<T>(Action action) where T : Exception
-    { try { action(); } catch (T) { return; } throw new Exception("Expected " + typeof(T).Name); }
+    { try { action(); } catch (T e) when (typeof(T) != typeof(XmlProcessingException) || e.GetType() == typeof(XmlProcessingException)) { return; } throw new Exception("Expected " + typeof(T).Name); }
     public static int Main(string[] args)
     {
         if (Environment.Version.ToString() != "10.0.8") throw new Exception("Runtime must be 10.0.8");
@@ -46,7 +46,7 @@ internal static class Program
             Mark("annotated-field");
 
             int created = Required.Created;
-            Reject<XmlException>(() => S.Deserialize<Required>("<Required><Revision>9</Revision></Required>", context));
+            Reject<XmlProcessingException>(() => S.Deserialize<Required>("<Required><Revision>9</Revision></Required>", context));
             Check(Required.Created == created); // Missing keyword-required SET fails before activation.
             var required = S.Deserialize<Required>("<Required><Name>A&amp;B</Name></Required>", context)!;
             Check(Required.Created == created + 1 && required.Name == "A&B" && required.Revision == 0);
@@ -70,7 +70,7 @@ internal static class Program
             var output = XElement.Parse(S.Serialize<Animal>(new Dog { Age = 4, Bark = 8 }, context.Options, registered));
             Check(output.Name == "Animal" && (string?)output.Attribute(XName.Get("type", "urn:system-text-xml:polymorphism:v1")) == "dog");
             Check(output.Elements().Select(e => e.Name.LocalName).ToHashSet().SetEquals(new[] { "Age", "Bark" }) && output.Element("Age")!.Value == "4" && output.Element("Bark")!.Value == "8");
-            Reject<XmlException>(() => S.Deserialize(derivedWire.Replace("dog", "cat", StringComparison.Ordinal), context.Options, registered));
+            Reject<XmlProcessingException>(() => S.Deserialize(derivedWire.Replace("dog", "cat", StringComparison.Ordinal), context.Options, registered));
             Mark("derived-registration");
 
             var factory = new IntegerFactory();
