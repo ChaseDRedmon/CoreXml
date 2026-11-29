@@ -94,6 +94,8 @@ def matrix(report, route):
     if current:
         require(report['EngineLabelSemantics'] == MATRIX_LABEL, 'matrix engine label semantics')
         identity(report['EngineIdentity'], route, report['Runtime'])
+        require(report.get('Mode') == 'edition-matrix' and report.get('Engine') == report['EngineIdentity']['Engine'],
+                'matrix routing engine label mismatch')
     else:
         # Historical role names belong only to the new marked contract, even
         # when an old verifier would not have inspected components at all.

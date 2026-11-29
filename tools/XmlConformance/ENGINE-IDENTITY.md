@@ -96,9 +96,10 @@ Exact current identity/field deltas:
   Provenance describes available routing, not evidence that every optional
   route was requested or reached.
 
-### Next strict verifier migration (not implemented or run here)
+### Strict verifier migration (source implementation; execution pending)
 
-Preserve strict **unmarked legacy** schemas/oracles and add an explicit exact
+The shared offline `reader-routing.py` contract and its verifier callers preserve
+strict **unmarked legacy** schemas/oracles and add an explicit exact
 **marked current** branch; reject unknown/malformed markers, mismatched backend,
 old/new policy mixtures, shipping-wrapper claims and incorrect role/assembly
 combinations. Do not normalize current reports into legacy provenance or loosen
@@ -123,19 +124,22 @@ input authentication, exception/location, selection and count checks.
    top-level shapes for the marker and exact provenance fields (including old
    schema names emitted by current code). Preserve every raw row/route/token
    shape, optional omission, independent wire oracle and public/native split.
-5. Diagnostics consumers in `rule-index.py` and
-   `compare-production-transports.py` must validate the exact historical
-   provenance while keeping `production-secure` as the legacy logical key in
-   original, capped and decoded-control arrays. Never treat it as owned/binder
-   evidence. Keep public candidate, decoded and experimental observations intact.
-6. `verify-xml11-matrix.py` and corresponding existing tests: account for additive
-   matrix routing/label metadata if validating top-level shape; preserve all
-   decoded/experimental component roles and policy/oracle checks unchanged.
+5. The dedicated `tests/System.Text.Xml.Tests/verify-diagnostic-transport.py`
+   and `verify-public-diagnostic-transport.py` validate the exact historical
+   provenance and cross-report routing generation/metadata while keeping
+   `production-secure` as the legacy logical key in original, capped and
+   decoded-control arrays. Never treat it as owned/binder evidence. Keep public
+   candidate, decoded and experimental observations intact.
+6. `verify-xml11-matrix.py` requires the existing owned reader-base contract in
+   marked reports and validates additive matrix routing/label metadata while
+   preserving all decoded/experimental component roles and policy/oracle checks.
+   `verify-canonical-corpus.py` checks the marked reference inventory identity and
+   absence of ordinary or supplementary execution evidence before selection.
 
-Fresh independent source review, subsequent verifier/fixture authorship, and
-coordinator-authorized compilation/runtime gates are still required. No build,
-test, runtime probe, Python/fixture edit or execution evidence accompanies this
-source routing change.
+Fresh independent source review, current verifier metadata fixtures, all other
+consumer migrations, and coordinator-authorized compilation/runtime gates are
+still required. No build, regression, runtime probe, or actual report execution
+evidence accompanies these source changes.
 
 ## Archive-required XML 1.1 subset
 
