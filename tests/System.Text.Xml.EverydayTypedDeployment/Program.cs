@@ -156,7 +156,7 @@ public sealed class IntegerFactory : XmlConverterFactory
 }
 public sealed class IntegerConverter : XmlConverter<int>
 {
-    public override int Read(XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
+    public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
     public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteString((value + 100).ToString(CultureInfo.InvariantCulture));
 }
 [XmlSerializable(typeof(Point), StructuralStruct = true)]

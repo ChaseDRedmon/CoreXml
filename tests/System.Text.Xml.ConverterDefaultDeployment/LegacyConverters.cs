@@ -12,6 +12,6 @@ public struct LegacyValue : IEquatable<LegacyValue>
 public sealed class LegacyValueConverter : XmlConverter<LegacyValue>
 {
     public bool IsDefaultValue(object value) { LegacyEffects.Collisions++; return true; }
-    public override LegacyValue Read(XmlReader r, XmlSerializerOptions o) => new LegacyValue { N = r.ReadElementContentAsInt() };
+    public override LegacyValue Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) => new LegacyValue { N = r.ReadElementContentAsInt() };
     public override void Write(XmlWriter w, LegacyValue v, XmlSerializerOptions o) { LegacyEffects.Writes++; w.WriteString(v.N.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
 }

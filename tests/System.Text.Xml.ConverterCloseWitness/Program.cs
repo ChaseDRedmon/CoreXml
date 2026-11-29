@@ -131,7 +131,7 @@ sealed class ProbeConverter(string mode) : XmlConverter<int>
     internal readonly InvalidOperationException Primary = new("converter primary");
     internal string? StateBeforeClose, StateAfterClose;
     internal bool? EofAfterClose;
-    public override int Read(XmlReader reader, XmlSerializerOptions options)
+    public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
     {
         Calls++;
         if (mode == "consume") { while (reader.Read()) { } }

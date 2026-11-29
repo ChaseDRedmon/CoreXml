@@ -40,7 +40,7 @@ public readonly record struct ValueRecord(int N);
 public sealed class Owner<T> where T : struct { public T Value; }
 internal sealed class ValueConverter<T>(Func<T, int> format, Func<int, T> parse) : XmlConverter<T> where T : struct
 {
-    public override T Read(XmlReader r, XmlSerializerOptions o) { Effects.Reads++; return parse(r.ReadElementContentAsInt()); }
+    public override T Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { Effects.Reads++; return parse(r.ReadElementContentAsInt()); }
     public override void Write(XmlWriter w, T v, XmlSerializerOptions o) { Interlocked.Increment(ref Effects.Writes); w.WriteString(format(v).ToString(System.Globalization.CultureInfo.InvariantCulture)); }
 }
 internal static class Program

@@ -134,7 +134,7 @@ internal static class Program
     private sealed class Opaque : XmlConverter<IReadOnlyDictionary<string, int>>
     {
         internal int Writes;
-        public override IReadOnlyDictionary<string, int> Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override IReadOnlyDictionary<string, int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         public override void Write(System.Xml.XmlWriter writer, IReadOnlyDictionary<string, int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }
