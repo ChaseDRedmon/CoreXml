@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Xml;
 using System.Xml;
 using Xunit;
+using XmlTools.Shared;
 using Code = System.Text.Xml.Internal.Reader.ParserErrorCode;
 using Failure = System.Text.Xml.Internal.Reader.ParserFailure;
 
@@ -21,29 +22,25 @@ public sealed class P3PublicReaderRemainingTests
         using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
         Assert.False(options.UseNativeReader);
         Assert.True(options.IsReadOnly);
-        var snapshot = Assert.IsType<XmlReaderSettings>(reader.Settings);
-        var next = Assert.IsType<XmlReaderSettings>(reader.Settings);
-        Assert.NotSame(snapshot, next);
-        Assert.True(snapshot.Async); Assert.True(snapshot.CheckCharacters);
-        Assert.False(snapshot.CloseInput);
-        Assert.Equal(ConformanceLevel.Document, snapshot.ConformanceLevel);
-        Assert.Equal(DtdProcessing.Prohibit, snapshot.DtdProcessing);
-        Assert.Equal(128L, snapshot.MaxCharactersInDocument);
-        Assert.Equal(32L, snapshot.MaxCharactersFromEntities);
-        snapshot.Async = false; snapshot.CheckCharacters = false; snapshot.CloseInput = true;
-        snapshot.ConformanceLevel = ConformanceLevel.Fragment;
-        snapshot.DtdProcessing = DtdProcessing.Parse;
-        snapshot.MaxCharactersInDocument = 1; snapshot.MaxCharactersFromEntities = 1;
-        Assert.True(next.Async); Assert.True(next.CheckCharacters); Assert.False(next.CloseInput);
-        Assert.Equal(ConformanceLevel.Document, next.ConformanceLevel);
-        Assert.Equal(DtdProcessing.Prohibit, next.DtdProcessing);
-        Assert.Equal(128L, reader.Settings!.MaxCharactersInDocument);
-        Assert.Equal(32L, reader.Settings!.MaxCharactersFromEntities);
+        // Historical method name and rows retain identity; the prior mutable detached snapshots contract is retired.
+        var observation = Assert.IsType<CoreXmlReaderSettings>(reader.Settings);
+        var properties = typeof(CoreXmlReaderSettings).GetProperties();
+        Assert.All(properties, property => Assert.Null(property.GetSetMethod()));
+        Assert.Equal(Xml10Edition.Fifth, observation.XmlEdition);
+        Assert.False(observation.AllowDtd); Assert.Equal(4, observation.MaxDepth);
+        Assert.Equal(128L, observation.MaxCharactersInDocument);
+        Assert.Equal(32L, observation.MaxCharactersFromEntities);
+        Assert.Equal(64, observation.MaxEntityDepth); Assert.Equal(64, observation.MaxContentModelDepth);
+        Assert.False(observation.EventObservation);
+        Assert.True(observation.Async); Assert.True(observation.CheckCharacters); Assert.False(observation.CloseInput);
+        var values = properties.Select(property => property.GetValue(observation)).ToArray();
+        Assert.Equal(values, properties.Select(property => property.GetValue(Assert.IsType<CoreXmlReaderSettings>(reader.Settings))).ToArray());
         Assert.False(options.AllowDtd); Assert.Equal(128L, options.MaxCharactersInDocument);
         Assert.True(reader.Read()); Assert.Equal("root", reader.Name);
         Assert.True(reader.Read()); Assert.Equal("value", reader.ReadElementContentAsString());
-        Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+        Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
         Assert.False(reader.Read()); Assert.True(reader.EOF);
+        Assert.Equal(values, properties.Select(property => property.GetValue(Assert.IsType<CoreXmlReaderSettings>(reader.Settings))).ToArray());
         reader.Close();
         Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.Disposals);
         Assert.True(stream.CanRead);
@@ -63,20 +60,20 @@ public sealed class P3PublicReaderRemainingTests
             var options = new XmlSerializerOptions { AllowDtd = true };
             using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
             Assert.False(options.UseNativeReader);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
             Assert.Equal(standalone, reader.GetAttribute("standalone"));
             if (standalone == "yes" && replacement.Length != 0)
             {
                 var error = Assert.Throws<XmlProcessingException>(() => reader.Read());
                 Assert.Equal(Code.UnsupportedDtdProfile, Assert.IsType<Failure>(error.InnerException).Code);
-                Assert.Equal(ReadState.Error, reader.ReadState);
+                Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
                 int calls = bytes ? stream.Reads : text.Reads;
                 Assert.False(reader.Read());
                 Assert.Equal(calls, bytes ? stream.Reads : text.Reads);
             }
             else
             {
-                Assert.True(reader.Read()); Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
+                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
                 Assert.True(reader.Read()); Assert.Equal("r", reader.Name); Assert.True(reader.IsEmptyElement);
                 Assert.False(reader.Read()); Assert.True(reader.EOF);
             }
@@ -99,7 +96,7 @@ public sealed class P3PublicReaderRemainingTests
         Assert.NotNull(reader.Settings);
         Assert.InRange(bytes ? stream.Units : text.Units, 1, 4096);
         Assert.InRange(bytes ? stream.MaxRequest : text.MaxRequest, 1, 4096);
-        Assert.Equal(ReadState.Initial, reader.ReadState); Assert.Equal(XmlNodeType.None, reader.NodeType);
+        Assert.Equal(CoreXmlReadState.Initial, reader.ReadState); Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
         Assert.Empty(reader.Value); Assert.False(reader.EOF);
         Assert.True(reader.Read()); Assert.Equal("r", reader.Name);
         Assert.Equal(value, reader.ReadElementContentAsString());
@@ -121,7 +118,7 @@ public sealed class P3PublicReaderRemainingTests
             using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
             Assert.False(options.UseNativeReader); Assert.NotNull(reader.Settings);
             var document = new XmlDocument();
-            document.Load(reader);
+            document.Load(new CoreXmlFrameworkReader(reader));
             var pi = Assert.IsType<XmlProcessingInstruction>(document.FirstChild);
             Assert.Equal("probe", pi.Target); Assert.Equal("data", pi.Data);
             var root = Assert.IsType<XmlElement>(document.DocumentElement);

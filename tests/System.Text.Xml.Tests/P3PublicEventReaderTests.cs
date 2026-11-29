@@ -1,6 +1,5 @@
 using System.Text;
 using System.Text.Xml;
-using System.Xml;
 using XmlConformance;
 using Xunit;
 using static SystemTextXml.Tests.P3InternalDtdValidationTests;
@@ -22,32 +21,32 @@ public sealed class P3PublicEventReaderTests
             Assert.True(options.IsReadOnly); Assert.False(options.UseNativeReader);
             Assert.Throws<InvalidOperationException>(() => options.AllowDtd = false);
             Assert.Throws<InvalidOperationException>(() => options.UseNativeReader = true);
-            Assert.Equal(ReadState.Initial, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Initial, reader.ReadState);
             Assert.False(reader.EOF);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.DocumentType, reader.NodeType); Assert.Equal("r", reader.Name);
-            var nodes = new List<(XmlNodeType Type, string Name, string Value)>();
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType); Assert.Equal("r", reader.Name);
+            var nodes = new List<(CoreXmlNodeType Type, string Name, string Value)>();
             while (reader.Read())
             {
-                if (reader.NodeType == XmlNodeType.Element && reader.Name == "r")
+                if (reader.NodeType == CoreXmlNodeType.Element && reader.Name == "r")
                 {
                     Assert.Equal("one two", reader.GetAttribute("mode"));
                     Assert.True(reader.MoveToAttribute("mode")); Assert.True(reader.IsDefault);
-                    Assert.True(reader.ReadAttributeValue()); Assert.Equal(XmlNodeType.Text, reader.NodeType);
+                    Assert.True(reader.ReadAttributeValue()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
                     Assert.Equal("one two", reader.Value); Assert.False(reader.ReadAttributeValue());
                     Assert.True(reader.MoveToElement());
                 }
-                if (reader.NodeType is XmlNodeType.Element or XmlNodeType.EndElement or XmlNodeType.Text)
+                if (reader.NodeType is CoreXmlNodeType.Element or CoreXmlNodeType.EndElement or CoreXmlNodeType.Text)
                     nodes.Add((reader.NodeType, reader.Name, reader.Value));
             }
             Assert.Equal(new[]
             {
-                (XmlNodeType.Element, "r", ""), (XmlNodeType.Text, "", "before"),
-                (XmlNodeType.Element, "item", ""), (XmlNodeType.Text, "", "after"),
-                (XmlNodeType.EndElement, "r", "")
+                (CoreXmlNodeType.Element, "r", ""), (CoreXmlNodeType.Text, "", "before"),
+                (CoreXmlNodeType.Element, "item", ""), (CoreXmlNodeType.Text, "", "after"),
+                (CoreXmlNodeType.EndElement, "r", "")
             }, nodes);
-            Assert.True(reader.EOF); Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            Assert.True(reader.EOF); Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
             Assert.False(reader.Read()); Assert.False(reader.Read());
-            reader.Close(); Assert.Equal(ReadState.Closed, reader.ReadState);
+            reader.Close(); Assert.Equal(CoreXmlReadState.Closed, reader.ReadState);
         }
         Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.Disposals);
         if (bytes) { Assert.True(stream.CanRead); Assert.Equal(-1, stream.ReadByte()); }
@@ -74,13 +73,13 @@ public sealed class P3PublicEventReaderTests
         Assert.Throws<NotSupportedException>(() => reader.ReadOuterXml());
         Assert.Throws<NotSupportedException>(() => reader.ReadSubtree());
         Assert.Equal(cursor, (reader.NodeType, reader.Name, reader.Depth, reader.Value));
-        Assert.Equal(ReadState.Interactive, reader.ReadState);
-        Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Text, reader.NodeType); Assert.Equal("42", reader.Value);
+        Assert.Equal(CoreXmlReadState.Interactive, reader.ReadState);
+        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType); Assert.Equal("42", reader.Value);
         Assert.Throws<NotSupportedException>(() => reader.ReadContentAsInt());
         Assert.Throws<NotSupportedException>(() => reader.ReadContentAsString());
         Assert.Throws<NotSupportedException>(() => reader.ReadContentAsObject());
-        Assert.Equal(XmlNodeType.Text, reader.NodeType); Assert.Equal("42", reader.Value);
-        Assert.True(reader.Read()); Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+        Assert.Equal(CoreXmlNodeType.Text, reader.NodeType); Assert.Equal("42", reader.Value);
+        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
         Assert.False(reader.Read()); Assert.True(reader.EOF);
         reader.Close(); Assert.Equal(0, stream.Disposals); Assert.Equal(0, text.Disposals);
     }
@@ -114,7 +113,7 @@ public sealed class P3PublicEventReaderTests
         var error = Assert.Throws<XmlProcessingException>(() => { while (reader.Read()) { } });
         Assert.IsType<XmlProcessingException>(error);
         Assert.Equal(2, error.LineNumber); Assert.Equal(8, error.LinePosition);
-        Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.EOF);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.EOF);
         int reads = bytes ? stream.Reads : text.Reads;
         Assert.False(reader.Read()); Assert.False(reader.Read());
         Assert.Equal(reads, bytes ? stream.Reads : text.Reads);
@@ -144,15 +143,15 @@ public sealed class P3PublicEventReaderTests
                 int doctypes = 0;
                 while (reader.Read())
                 {
-                    if (reader.NodeType == XmlNodeType.DocumentType) doctypes++;
-                    if (reader.NodeType != XmlNodeType.EntityReference) continue;
-                    var location = Assert.IsAssignableFrom<IXmlLineInfo>(reader);
+                    if (reader.NodeType == CoreXmlNodeType.DocumentType) doctypes++;
+                    if (reader.NodeType != CoreXmlNodeType.EntityReference) continue;
+                    var location = reader;
                     Assert.True(location.HasLineInfo());
                     references.Add((reader.Name, reader.Value, reader.BaseURI, location.LineNumber, location.LinePosition));
                 }
                 Assert.Equal(1, doctypes);
                 Assert.Equal(("ent2", "", "", 7, 6), Assert.Single(references));
-                Assert.True(reader.EOF); Assert.Equal(ReadState.EndOfFile, reader.ReadState); Assert.False(reader.Read());
+                Assert.True(reader.EOF); Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState); Assert.False(reader.Read());
             }
             Assert.True(options.IsReadOnly);
             Assert.Equal(0, stream.Disposals); Assert.Equal(0, text.Disposals);
@@ -176,7 +175,7 @@ public sealed class P3PublicEventReaderTests
             var error = Assert.Throws<XmlProcessingException>(() => { while (complete.Read()) { } });
             Assert.Contains("Unexpanded XML entity references cannot be consumed as complete values.", error.Message);
             Assert.Equal(7, error.LineNumber); Assert.Equal(6, error.LinePosition);
-            Assert.Equal(ReadState.Error, complete.ReadState); Assert.False(complete.EOF);
+            Assert.Equal(CoreXmlReadState.Error, complete.ReadState); Assert.False(complete.EOF);
             complete.Close(); Assert.Equal(0, completeStream.Disposals); Assert.Equal(0, completeText.Disposals);
         }
     }
