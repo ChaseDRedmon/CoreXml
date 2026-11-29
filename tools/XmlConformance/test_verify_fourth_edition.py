@@ -16,6 +16,11 @@ spec = importlib.util.spec_from_file_location(
 verifier = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(verifier)
 
+routing_spec = importlib.util.spec_from_file_location(
+    'fourth_routing_fixtures', Path(__file__).with_name('test_reader_routing.py'))
+routing_fixtures = importlib.util.module_from_spec(routing_spec)
+routing_spec.loader.exec_module(routing_fixtures)
+
 
 def case(kind='valid', outcome='accepted-to-eof', status='pass'):
     return dict(Ordinal=1, Id='synthetic', Attributes=dict(TYPE=kind),
@@ -66,6 +71,59 @@ class FourthMetadataTests(unittest.TestCase):
         report['ProductionPolicy']['BufferSize'] = 8192
         with self.assertRaisesRegex(RuntimeError, 'production policy'):
             verifier.verify_policy(report, False)
+
+    def test_marked_policy_routes_current_and_archived_schemas(self):
+        # Identities independently pinned to MatrixEngineIdentity.Capture;
+        # Fourth fields come from EditionMatrix.CandidateProductionPolicy(true).
+        for capped in (False, True):
+            archived = policy_report()
+            if capped:
+                archived['Transport'] = ('Public candidate original-byte nonseekable Stream '
+                                         '(maximum 3 bytes/read); strict UTF8/UTF16')
+                archived['ProcessingAxes']['Transport'] = (
+                    'public-candidate-original-byte-nonseekable-stream-max-3-bytes-per-read-strict-utf8-utf16')
+            before = copy.deepcopy(archived)
+            verifier.verify_policy(archived, capped)
+            self.assertEqual(archived, before)
+            current = copy.deepcopy(archived)
+            current.update(routing_fixtures.matrix_fixture('owned'))
+            current['ProductionPolicy'].pop('UseNativeReader')
+            current['ProductionPolicy']['ReaderBackend'] = 'owned-core-reader'
+            before = copy.deepcopy(current)
+            verifier.verify_policy(current, capped)
+            self.assertEqual(current, before)
+            for legacy, backend in ((False, None), (True, 'owned-core-reader'),
+                                    (True, None), (False, 'nonshipping-historical-native-reader')):
+                changed = copy.deepcopy(current)
+                policy = changed['ProductionPolicy']
+                policy.pop('ReaderBackend')
+                if legacy:
+                    policy['UseNativeReader'] = False
+                if backend is not None:
+                    policy['ReaderBackend'] = backend
+                with self.subTest(capped=capped, legacy=legacy, backend=backend), \
+                        self.assertRaisesRegex(RuntimeError, 'production policy'):
+                    verifier.verify_policy(changed, capped)
+            changed = copy.deepcopy(archived)
+            changed['ProductionPolicy']['ReaderBackend'] = 'owned-core-reader'
+            with self.assertRaisesRegex(RuntimeError, 'production policy'):
+                verifier.verify_policy(changed, capped)
+            for path, wrong in ((('EngineIdentity', 'Engine'), 'native'),
+                                (('EngineIdentity', 'Components', 0, 'Name'), 'production-public-candidate-reader'),
+                                (('EngineIdentity', 'Components', 0, 'Role'), 'production-public-event-reader'),
+                                (('ProductionPolicy', 'XmlEdition'), 'Fifth'),
+                                (('ProductionPolicy', 'ProcessingCombination'), 'XML10-ed5/NS10-ed3')):
+                changed = copy.deepcopy(current)
+                owner = changed
+                for key in path[:-1]:
+                    owner = owner[key]
+                owner[path[-1]] = wrong
+                with self.subTest(capped=capped, path=path), self.assertRaises((ValueError, RuntimeError)):
+                    verifier.verify_policy(changed, capped)
+            changed = copy.deepcopy(current)
+            changed.pop('RoutingContract')
+            with self.assertRaisesRegex(ValueError, 'without routing contract'):
+                verifier.verify_policy(changed, capped)
 
     def test_verify_rejects_omitted_catalog_entity_even_with_provenance_members(self):
         report = policy_report()
