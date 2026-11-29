@@ -1,4 +1,5 @@
 using System.Xml;
+using System.Net;
 using System.Runtime.ExceptionServices;
 
 namespace System.Text.Xml;
@@ -424,4 +425,13 @@ internal sealed class FrameworkNativeReaderGuard(XmlReader inner, int maxDepth, 
     public bool HasLineInfo() => inner is IXmlLineInfo info && info.HasLineInfo();
     public int LineNumber => (inner as IXmlLineInfo)?.LineNumber ?? 0;
     public int LinePosition => (inner as IXmlLineInfo)?.LinePosition ?? 0;
+}
+
+/// <summary>DTD parsing may expand internal entities, but external resolution always fails without I/O.</summary>
+internal sealed class RejectingXmlResolver : XmlResolver
+{
+    internal static RejectingXmlResolver Instance { get; } = new();
+    public override ICredentials? Credentials { set { } }
+    public override object GetEntity(Uri absoluteUri, string? role, Type? ofObjectToReturn) =>
+        throw new XmlException("External XML entities and DTDs are not permitted.");
 }
