@@ -68,7 +68,7 @@ public static partial class XmlSerializer
         private bool started;
         private bool containerClosed;
         private AsyncReadStream? transport;
-        private XmlReader? reader;
+        private CoreXmlReader? reader;
         public T? Current { get; private set; }
 
         public ScalarAsyncEnumerator(Stream input, XmlSerializerOptions options, Type type,
@@ -117,10 +117,10 @@ public static partial class XmlSerializer
                         var settings = options.ReaderSettings();
                         settings.Async = true;
                         transport = new AsyncReadStream(input, token);
-                        reader = XmlReader.Create(transport, settings);
+                        reader = new FrameworkNativeReaderAdapter(XmlReader.Create(transport, settings));
                     }
                     await Content().ConfigureAwait(false);
-                    if (reader.NodeType != XmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
+                    if (reader.NodeType != CoreXmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
                         throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
                     ValidateAttributes(reader, options, allowKey: false, allowNil: true);
                     string? nil = reader.GetAttribute("nil", Xsi);
@@ -131,9 +131,9 @@ public static partial class XmlSerializer
                 if (!containerClosed)
                 {
                     await Content().ConfigureAwait(false);
-                    if (reader!.NodeType != XmlNodeType.EndElement)
+                    if (reader!.NodeType != CoreXmlNodeType.EndElement)
                     {
-                        if (reader.NodeType != XmlNodeType.Element || reader.LocalName != "Item" || reader.NamespaceURI.Length != 0)
+                        if (reader.NodeType != CoreXmlNodeType.Element || reader.LocalName != "Item" || reader.NamespaceURI.Length != 0)
                             throw Error(reader, "Expected collection item '{}Item'.");
                         var value = await ReadAsyncScalar(reader, type, options, token).ConfigureAwait(false);
                         token.ThrowIfCancellationRequested();
@@ -143,7 +143,7 @@ public static partial class XmlSerializer
                     containerClosed = true;
                 }
                 while (await ReadAsyncNode(reader!, options, token).ConfigureAwait(false))
-                    if (reader!.NodeType is not (XmlNodeType.Comment or XmlNodeType.ProcessingInstruction or XmlNodeType.Whitespace))
+                    if (reader!.NodeType is not (CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction or CoreXmlNodeType.Whitespace))
                         throw Error(reader, "Content after the root element.");
                 token.ThrowIfCancellationRequested();
                 Cleanup();
@@ -161,8 +161,8 @@ public static partial class XmlSerializer
         private async ValueTask Content()
         {
             while (await ReadAsyncNode(reader!, options, token, transport).ConfigureAwait(false) &&
-                reader!.NodeType is XmlNodeType.XmlDeclaration or XmlNodeType.Comment or
-                    XmlNodeType.ProcessingInstruction or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace) { }
+                reader!.NodeType is CoreXmlNodeType.XmlDeclaration or CoreXmlNodeType.Comment or
+                    CoreXmlNodeType.ProcessingInstruction or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace) { }
         }
 
         public ValueTask DisposeAsync()
