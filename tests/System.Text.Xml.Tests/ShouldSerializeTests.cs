@@ -81,7 +81,7 @@ public sealed class ShouldSerializeTests
             var options = new XmlSerializerOptions { IgnoreNullValues = ignoreNull }; string? wire = null; var error = Xunit.Record.Exception(() => { wire = S.Serialize(new Model(), options, info); });
             Assert.Equal(1, gets); Assert.Equal(decision is null ? 0 : 1, calls);
             if (decision == false) {
-                if (required) Assert.Equal("Required member 'v' cannot be suppressed by ShouldSerialize.", Assert.IsType<XmlException>(error).Message);
+                if (required) Assert.Equal("Required member 'v' cannot be suppressed by ShouldSerialize.", Assert.IsType<XmlProcessingException>(error).Message);
                 else { Assert.Null(error); Assert.Empty(XElement.Parse(wire!).Attributes()); Assert.Empty(XElement.Parse(wire!).Nodes()); }
             }
             else {
@@ -127,7 +127,7 @@ public sealed class ShouldSerializeTests
         var options = new XmlSerializerOptions { TypeInfoResolver = XmlTypeInfoResolver.Combine(), MaxDepth = failure == "depth" ? 1 : 64 };
         Assert.Empty(XElement.Parse(S.Serialize(value, options, Info(false))).Nodes());
         if (failure == "dependency") Assert.Throws<NotSupportedException>(() => S.Serialize(value, options, Info(true)));
-        else Assert.Throws<XmlException>(() => S.Serialize(value, options, Info(true)));
+        else Assert.Throws<XmlProcessingException>(() => S.Serialize(value, options, Info(true)));
         Assert.Throws<NotSupportedException>(() => new XmlTypeInfo<Model>("p", null, [new XmlPropertyInfo("v", typeof(object), _ => child, null, XmlMemberKind.Attribute, "", false, 0, (_, _) => false)]));
     }
 
@@ -148,7 +148,7 @@ public sealed class ShouldSerializeTests
     public void False_predicate_is_not_a_read_ignore_or_security_bypass(string xml)
     {
         int calls = 0; var info = new XmlTypeInfo<Model>("p", () => new Model(), [new XmlPropertyInfo("v", typeof(int), _ => 7, (o,v) => ((Model)o).Seen["v"] = v, XmlMemberKind.Element, "", true, 0, (_, _) => { calls++; return false; })]);
-        Assert.Throws<XmlException>(() => S.Deserialize(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, info)); Assert.Equal(0, calls);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, info)); Assert.Equal(0, calls);
     }
 
     [Fact]

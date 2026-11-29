@@ -62,8 +62,8 @@ public sealed class RuntimeTypeSpanTests
         byte[] whole = "noise<Int32>17</Int32>tail"u8.ToArray(); byte[] before = (byte[])whole.Clone();
         Assert.Equal(17, S.Deserialize(whole.AsSpan(5, 17), typeof(int)));
         Assert.Equal(before, whole);
-        Assert.Throws<XmlException>(() => S.Deserialize(ReadOnlySpan<byte>.Empty, typeof(int)));
-        Assert.Throws<XmlException>(() => S.Deserialize(default(ReadOnlySpan<byte>), typeof(int)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(ReadOnlySpan<byte>.Empty, typeof(int)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(default(ReadOnlySpan<byte>), typeof(int)));
     }
 
     [Fact]
@@ -144,7 +144,7 @@ public sealed class RuntimeTypeSpanTests
     public void Default_span_rejects_unsupported_Latin1_declaration()
     {
         byte[] bytes = Encoding.Latin1.GetBytes("<?xml version='1.0' encoding='iso-8859-1'?><String>é</String>");
-        Assert.Throws<XmlException>(() => S.Deserialize(bytes, typeof(string)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes, typeof(string)));
     }
 
     [Theory]
@@ -153,21 +153,21 @@ public sealed class RuntimeTypeSpanTests
     {
         byte[] bytes = utf16 ? Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("<String>" )).Concat(new byte[] { 0, 0xd8 }).Concat(Encoding.Unicode.GetBytes("</String>")).ToArray()
             : [60,83,116,114,105,110,103,62,0xc0,0xaf,60,47,83,116,114,105,110,103,62];
-        Assert.Throws<XmlException>(() => S.Deserialize(bytes, typeof(string)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes, typeof(string)));
     }
 
     [Fact]
     public void Dtd_and_document_security_are_preserved()
     {
         byte[] internalDtd = "<!DOCTYPE String [<!ENTITY e 'ok'>]><String>&e;</String>"u8.ToArray();
-        Assert.Throws<XmlException>(() => S.Deserialize(internalDtd, typeof(string)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(internalDtd, typeof(string)));
         Assert.Equal("ok", S.Deserialize(internalDtd, typeof(string), new XmlSerializerOptions { AllowDtd = true }));
         byte[] external = "<!DOCTYPE String SYSTEM 'urn:blocked'><String>ok</String>"u8.ToArray();
-        Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize(external, typeof(string), new XmlSerializerOptions { AllowDtd = true })).ToString());
+        Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => S.Deserialize(external, typeof(string), new XmlSerializerOptions { AllowDtd = true })).ToString());
         byte[] entity = "<!DOCTYPE String [<!ENTITY e SYSTEM 'urn:blocked'>]><String>&e;</String>"u8.ToArray();
-        Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize(entity, typeof(string), new XmlSerializerOptions { AllowDtd = true })).ToString());
+        Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => S.Deserialize(entity, typeof(string), new XmlSerializerOptions { AllowDtd = true })).ToString());
         foreach (string bad in new[] { "<String>a</String><String>b</String>", "<String>a</String><", "<String>" })
-            Assert.Throws<XmlException>(() => S.Deserialize(Encoding.UTF8.GetBytes(bad), typeof(string)));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize(Encoding.UTF8.GetBytes(bad), typeof(string)));
     }
 
     [Fact]
@@ -231,7 +231,7 @@ public sealed class RuntimeTypeSpanTests
                 (o,v) => ((Model)o).Value = (int)v!, XmlMemberKind.Element, "", true)
         ], "", null, null, _ => before++, _ => after++);
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info), UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
-        Assert.Contains(message, Assert.Throws<XmlException>(() => S.Deserialize(Encoding.UTF8.GetBytes(xml), typeof(Model), options)).Message);
+        Assert.Contains(message, Assert.Throws<XmlProcessingException>(() => S.Deserialize(Encoding.UTF8.GetBytes(xml), typeof(Model), options)).Message);
         Assert.Equal(1, factories); Assert.Equal(1, before); Assert.Equal(0, after); Assert.True(options.IsReadOnly);
     }
 
@@ -242,7 +242,7 @@ public sealed class RuntimeTypeSpanTests
         int factories = 0;
         var info = new XmlTypeInfo(typeof(Model), "r", () => { factories++; return new Model(); }, [], "urn:selected");
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info) };
-        Assert.Contains("Expected root '{urn:selected}r'.", Assert.Throws<XmlException>(() => S.Deserialize(Encoding.UTF8.GetBytes(xml), typeof(Model), options)).Message);
+        Assert.Contains("Expected root '{urn:selected}r'.", Assert.Throws<XmlProcessingException>(() => S.Deserialize(Encoding.UTF8.GetBytes(xml), typeof(Model), options)).Message);
         Assert.Equal(0, factories);
     }
 
@@ -252,7 +252,7 @@ public sealed class RuntimeTypeSpanTests
         int models = 0;
         var info = new XmlTypeInfo(typeof(Model), "r", () => { models++; return new Model(); }, [], "", null, null, _ => models++, _ => models++);
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info) };
-        Assert.Contains("DTD", Assert.Throws<XmlException>(() => S.Deserialize("<!DOCTYPE r [<!ENTITY e 'x'>]><r/>"u8, typeof(Model), options)).Message);
+        Assert.Contains("DTD", Assert.Throws<XmlProcessingException>(() => S.Deserialize("<!DOCTYPE r [<!ENTITY e 'x'>]><r/>"u8, typeof(Model), options)).Message);
         Assert.Equal(0, models);
     }
 
@@ -265,7 +265,7 @@ public sealed class RuntimeTypeSpanTests
         ], "", null, null, _ => trace.Add("before"), _ => trace.Add("after"));
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info) };
         var bytes = Encoding.UTF8.GetBytes("<r><v>17</v></r>" + new string(' ', 200_000) + "<broken");
-        Assert.Throws<XmlException>(() => S.Deserialize(bytes, typeof(Model), options));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes, typeof(Model), options));
         Assert.Equal(new[] { "factory", "before", "set", "after" }, trace);
     }
 

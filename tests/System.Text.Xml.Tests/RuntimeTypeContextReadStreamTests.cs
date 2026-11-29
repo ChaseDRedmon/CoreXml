@@ -113,7 +113,7 @@ public sealed class RuntimeTypeContextReadStreamTests
         var context = new ProbeContext(options, _ => info, Defaults);
         byte[] bytes = "<b><value>17</value></b>"u8.ToArray();
         using var input = new SpyStream(bytes);
-        Assert.Contains("Unmapped XML member '{}value'.", Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(Base), context)).Message);
+        Assert.Contains("Unmapped XML member '{}value'.", Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(Base), context)).Message);
         Assert.Same(options, context.Options); Assert.False(options.PropertyNameCaseInsensitive); Assert.True(options.IsReadOnly);
         Assert.Equal(0, context.FactoryCalls); AssertOpenReadOnly(input);
         var lazy = new ProbeContext(resolver: _ => info, factory: Defaults); using var accepted = new SpyStream(bytes);
@@ -148,7 +148,7 @@ public sealed class RuntimeTypeContextReadStreamTests
         var info = new XmlTypeInfo(typeof(Base), "custom", () => new Base(), []);
         var context = new ProbeContext(resolver: _ => { queries++; return info; });
         using var wrong = new SpyStream("<Base/>"u8.ToArray());
-        Assert.Contains("Expected root", Assert.Throws<XmlException>(() => S.Deserialize(wrong, typeof(Base), context)).Message);
+        Assert.Contains("Expected root", Assert.Throws<XmlProcessingException>(() => S.Deserialize(wrong, typeof(Base), context)).Message);
         Assert.Equal(1, queries); Assert.Equal(1, context.Queries); AssertOpenReadOnly(wrong);
     }
 
@@ -258,7 +258,7 @@ public sealed class RuntimeTypeContextReadStreamTests
             .Concat(new byte[] { 0x00, 0xd8 }).Concat(Encoding.Unicode.GetBytes("</String>")).ToArray()
             : [60,83,116,114,105,110,103,62,0xc0,0xaf,60,47,83,116,114,105,110,103,62];
         using var input = new SpyStream(bytes, maxRead: 1);
-        Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(string), TestContext.Default)); AssertOpenReadOnly(input);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(string), TestContext.Default)); AssertOpenReadOnly(input);
     }
 
     [Theory]
@@ -267,7 +267,7 @@ public sealed class RuntimeTypeContextReadStreamTests
     public void Full_document_errors_are_rejected(string xml)
     {
         using var input = new SpyStream(Encoding.UTF8.GetBytes(xml), maxRead: 1);
-        Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(int), TestContext.Default)); AssertOpenReadOnly(input);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(int), TestContext.Default)); AssertOpenReadOnly(input);
     }
 
     [Fact]
@@ -276,7 +276,7 @@ public sealed class RuntimeTypeContextReadStreamTests
         int effects = 0; var info = new XmlTypeInfo(typeof(Base), "r", () => { effects++; return new Base(); }, [], "", null, null, _ => effects++, _ => effects++);
         var denied = new ProbeContext(resolver: _ => info);
         using var input = new SpyStream("<!DOCTYPE r [<!ENTITY e 'x'>]><r/>"u8.ToArray(), maxRead: 1);
-        Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(Base), denied)); Assert.Equal(0, effects); AssertOpenReadOnly(input);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(Base), denied)); Assert.Equal(0, effects); AssertOpenReadOnly(input);
         var enabledOptions = new XmlSerializerOptions { AllowDtd = true };
         var enabled = new ProbeContext(enabledOptions, resolver: _ => new XmlTypeInfo(typeof(string), "String", null, []));
         using var admitted = new SpyStream("<!DOCTYPE String [<!ENTITY e 'value'>]><String>&e;</String>"u8.ToArray());
@@ -357,7 +357,7 @@ public sealed class RuntimeTypeContextReadStreamTests
         ], "", null, null, _ => before++, _ => after++);
         var context = new ProbeContext(new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, _ => info);
         using var input = new SpyStream(Encoding.UTF8.GetBytes(xml), maxRead: 1);
-        Assert.Contains(message, Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(Base), context)).Message);
+        Assert.Contains(message, Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(Base), context)).Message);
         Assert.Equal(1, factories); Assert.Equal(1, before); Assert.Equal(0, after); AssertOpenReadOnly(input);
     }
 
@@ -370,7 +370,7 @@ public sealed class RuntimeTypeContextReadStreamTests
         ], "", null, null, _ => trace.Add("before"), _ => trace.Add("after"));
         var context = new ProbeContext(resolver: _ => info);
         using var input = new SpyStream("<r><value>17</value></r><!--ok--><broken"u8.ToArray(), maxRead: 1);
-        Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(Base), context));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(Base), context));
         Assert.Equal(new[] { "factory", "before", "set", "after" }, trace); AssertOpenReadOnly(input);
     }
 

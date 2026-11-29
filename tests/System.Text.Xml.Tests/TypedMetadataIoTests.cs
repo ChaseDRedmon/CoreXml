@@ -102,9 +102,9 @@ public sealed class TypedMetadataIoTests
         byte[] bytes = Encoding.Latin1.GetBytes("<?xml version='1.0' encoding='iso-8859-1'?><r>é</r>");
         var info = new XmlTypeInfo<string>("r", null, []); var options = new XmlSerializerOptions();
         using var stream = new BorrowedStream(bytes);
-        Assert.Throws<XmlException>(() => S.Deserialize(stream, options, info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(stream, options, info));
         Assert.False(stream.Closed); Assert.Equal(0, stream.Seeks);
-        Assert.Throws<XmlException>(() => S.Deserialize(bytes.AsSpan(), options, info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes.AsSpan(), options, info));
     }
 
     [Fact]
@@ -112,7 +112,7 @@ public sealed class TypedMetadataIoTests
     {
         ReadOnlySpan<byte> bytes = stackalloc byte[] { 60, 114, 47, 62 }; var info = Definition();
         Assert.NotNull(S.Deserialize(bytes, new XmlSerializerOptions(), info));
-        Assert.Throws<XmlException>(() => S.Deserialize(default(ReadOnlySpan<byte>), new XmlSerializerOptions(), info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(default(ReadOnlySpan<byte>), new XmlSerializerOptions(), info));
     }
 
     [Theory]
@@ -146,8 +146,8 @@ public sealed class TypedMetadataIoTests
     public void Rejected_documents_do_not_take_ownership_or_become_successful_prefixes(string xml)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(xml); using var stream = new BorrowedStream(bytes); var info = Definition(); var options = new XmlSerializerOptions();
-        Assert.Throws<XmlException>(() => S.Deserialize(stream, options, info)); Assert.False(stream.Closed);
-        Assert.Throws<XmlException>(() => S.Deserialize(bytes.AsSpan(), options, info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(stream, options, info)); Assert.False(stream.Closed);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes.AsSpan(), options, info));
     }
 
     [Fact]
@@ -157,8 +157,8 @@ public sealed class TypedMetadataIoTests
         byte[] valid = Encoding.UTF8.GetBytes("<!DOCTYPE r [<!ENTITY e 'ok'>]><r>&e;</r>");
         using var input = new BorrowedStream(valid); Assert.Equal("ok", S.Deserialize(input, options, info)); Assert.Equal("ok", S.Deserialize(valid.AsSpan(), options, info));
         byte[] invalid = [60, 114, 62, 0xc0, 0xaf, 60, 47, 114, 62]; using var bad = new BorrowedStream(invalid);
-        Assert.Throws<XmlException>(() => S.Deserialize(bad, options, info)); Assert.False(bad.Closed);
-        Assert.Throws<XmlException>(() => S.Deserialize(invalid.AsSpan(), options, info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(bad, options, info)); Assert.False(bad.Closed);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(invalid.AsSpan(), options, info));
     }
 
     [Fact]

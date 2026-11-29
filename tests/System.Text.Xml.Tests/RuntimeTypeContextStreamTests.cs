@@ -218,7 +218,7 @@ public sealed class RuntimeTypeContextStreamTests
         var options = new XmlSerializerOptions { MaxDepth = 1 };
         var context = new OptionsContext(options);
         using var depth = new SpyStream(); using var character = new SpyStream();
-        var error = Assert.Throws<XmlException>(() => S.Serialize(depth, new Record { Id = 11 }, typeof(Record), context));
+        var error = Assert.Throws<XmlProcessingException>(() => S.Serialize(depth, new Record { Id = 11 }, typeof(Record), context));
         Assert.Contains("depth", error.Message, StringComparison.OrdinalIgnoreCase);
         Assert.True(options.IsReadOnly); Assert.False(depth.Closed);
         using var relaxed = new SpyStream();

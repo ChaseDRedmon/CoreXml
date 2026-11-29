@@ -56,8 +56,8 @@ public sealed class RuntimeTypeContextSpanTests
     public void Default_context_options_and_empty_spans_use_normal_parser_errors()
     {
         Assert.Equal(17, S.Deserialize("<Int32>17</Int32>"u8, typeof(int), new ProbeContext()));
-        Assert.Throws<XmlException>(() => DeserializeEmpty());
-        Assert.Throws<XmlException>(() => S.Deserialize(default(ReadOnlySpan<byte>), typeof(int), new ProbeContext()));
+        Assert.Throws<XmlProcessingException>(() => DeserializeEmpty());
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(default(ReadOnlySpan<byte>), typeof(int), new ProbeContext()));
     }
     private static object? DeserializeEmpty() => S.Deserialize(ReadOnlySpan<byte>.Empty, typeof(int), new ProbeContext());
 
@@ -98,7 +98,7 @@ public sealed class RuntimeTypeContextSpanTests
         var supplied = new XmlSerializerOptions { PropertyNameCaseInsensitive = false, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         var exact = new ProbeContext(supplied, _ => info, () => throw new Exception("bypass"));
         byte[] input = "<b><value>17</value></b>"u8.ToArray();
-        Assert.Contains("Unmapped XML member '{}value'.", Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(Base), exact)).Message);
+        Assert.Contains("Unmapped XML member '{}value'.", Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(Base), exact)).Message);
         Assert.Same(supplied, exact.Options); Assert.True(supplied.IsReadOnly); Assert.Equal(0, exact.FactoryCalls);
         var lazy = new ProbeContext(resolver: _ => info, factory: () => new XmlSerializerOptions { PropertyNameCaseInsensitive = true, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow });
         Assert.Equal(17, Assert.IsType<Base>(S.Deserialize(input, typeof(Base), lazy)).Value);
@@ -207,7 +207,7 @@ public sealed class RuntimeTypeContextSpanTests
     public void Default_context_span_rejects_unsupported_Latin1_declaration()
     {
         byte[] bytes = Encoding.Latin1.GetBytes("<?xml version='1.0' encoding='iso-8859-1'?><String>é</String>");
-        Assert.Throws<XmlException>(() => S.Deserialize(bytes, typeof(string), new ProbeContext()));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes, typeof(string), new ProbeContext()));
     }
 
     [Theory]
@@ -216,25 +216,25 @@ public sealed class RuntimeTypeContextSpanTests
     {
         byte[] bytes = utf16 ? Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("<String>" )).Concat(new byte[] { 0, 0xd8 }).Concat(Encoding.Unicode.GetBytes("</String>")).ToArray()
             : [60,83,116,114,105,110,103,62,0xc0,0xaf,60,47,83,116,114,105,110,103,62];
-        Assert.Throws<XmlException>(() => S.Deserialize(bytes, typeof(string), new ProbeContext()));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes, typeof(string), new ProbeContext()));
     }
 
     [Theory]
     [InlineData("<String>a</String><String>b</String>")][InlineData("<String>a</String><")][InlineData("<String>")][InlineData("<String>a</String>\u0001")][InlineData("<wrong/>")]
-    public void Full_document_and_root_errors(string xml) => Assert.Throws<XmlException>(() => S.Deserialize(Encoding.UTF8.GetBytes(xml), typeof(string), TestContext.Default));
+    public void Full_document_and_root_errors(string xml) => Assert.Throws<XmlProcessingException>(() => S.Deserialize(Encoding.UTF8.GetBytes(xml), typeof(string), TestContext.Default));
 
     [Fact]
     public void Dtd_policy_precedes_factory_and_internal_entities_can_be_allowed()
     {
         int factories = 0; var info = new XmlTypeInfo(typeof(Base), "r", () => { factories++; return new Base(); }, []);
         var denied = new ProbeContext(resolver: _ => info);
-        Assert.Throws<XmlException>(() => S.Deserialize("<!DOCTYPE r [<!ENTITY e 'x'>]><r/>"u8, typeof(Base), denied)); Assert.Equal(0, factories);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<!DOCTYPE r [<!ENTITY e 'x'>]><r/>"u8, typeof(Base), denied)); Assert.Equal(0, factories);
         Assert.Equal("ok", S.Deserialize("<!DOCTYPE String [<!ENTITY e 'ok'>]><String>&e;</String>"u8, typeof(string), new ProbeContext(new XmlSerializerOptions { AllowDtd = true })));
     }
 
     [Theory]
     [InlineData("<!DOCTYPE String SYSTEM 'urn:blocked'><String>x</String>")][InlineData("<!DOCTYPE String [<!ENTITY e SYSTEM 'urn:blocked'>]><String>&e;</String>")]
-    public void External_subset_and_entity_are_rejected(string xml) => Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize(Encoding.UTF8.GetBytes(xml), typeof(string), new ProbeContext(new XmlSerializerOptions { AllowDtd = true }))).ToString());
+    public void External_subset_and_entity_are_rejected(string xml) => Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => S.Deserialize(Encoding.UTF8.GetBytes(xml), typeof(string), new ProbeContext(new XmlSerializerOptions { AllowDtd = true }))).ToString());
 
     [Theory]
     [InlineData(false, false)][InlineData(false, true)][InlineData(true, false)][InlineData(true, true)]
@@ -267,7 +267,7 @@ public sealed class RuntimeTypeContextSpanTests
             var info = new XmlTypeInfo(typeof(Base), "r", () => { factories++; return new Base(); }, [new XmlPropertyInfo("v", typeof(int), _ => throw new Exception(), (o,v) => ((Base)o).Value = (int)v!, XmlMemberKind.Element, "", true)], "", null, null, _ => before++, _ => after++);
             var options = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
             var context = new ProbeContext(options, _ => info);
-            Assert.Contains(message, Assert.Throws<XmlException>(() => S.Deserialize(Encoding.UTF8.GetBytes(xml), typeof(Base), context)).Message);
+            Assert.Contains(message, Assert.Throws<XmlProcessingException>(() => S.Deserialize(Encoding.UTF8.GetBytes(xml), typeof(Base), context)).Message);
             Assert.Equal(1, factories); Assert.Equal(1, before); Assert.Equal(0, after); Assert.True(options.IsReadOnly);
         }
     }
@@ -279,9 +279,9 @@ public sealed class RuntimeTypeContextSpanTests
             [new XmlPropertyInfo("v", typeof(int), _ => throw new Exception(), (o,v) => { trace.Add("set"); ((Base)o).Value = (int)v!; })], "", null, null,
             _ => trace.Add("before"), _ => trace.Add("after"));
         var context = new ProbeContext(resolver: _ => info);
-        Assert.Throws<XmlException>(() => S.Deserialize("<!DOCTYPE r [<!ENTITY e 'x'>]><r/>"u8, typeof(Base), context)); Assert.Empty(trace);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<!DOCTYPE r [<!ENTITY e 'x'>]><r/>"u8, typeof(Base), context)); Assert.Empty(trace);
         byte[] late = Encoding.UTF8.GetBytes("<r><v>17</v></r>" + new string(' ', 200_000) + "<broken");
-        Assert.Throws<XmlException>(() => S.Deserialize(late, typeof(Base), context));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(late, typeof(Base), context));
         Assert.Equal(new[] { "factory", "before", "set", "after" }, trace);
     }
 

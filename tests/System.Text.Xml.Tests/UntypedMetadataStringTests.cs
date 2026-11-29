@@ -79,7 +79,7 @@ public sealed class UntypedMetadataStringTests
         var copy = Assert.IsType<Model>(S.Deserialize(xml, options, info)); Assert.Equal("list", copy.Items![0].Name); Assert.Equal("dict", copy.Map!["k"].Name); Assert.Equal(1, resolver.Calls);
         var denied = new Resolver(_ => null); var missing = new XmlSerializerOptions { TypeInfoResolver = denied };
         Assert.Throws<NotSupportedException>(() => S.Serialize(value, missing, info)); Assert.Equal(1, denied.Calls);
-        Assert.Throws<XmlException>(() => S.Deserialize("<manual/>", options, info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<manual/>", options, info));
     }
 
     [Fact]
@@ -126,7 +126,7 @@ public sealed class UntypedMetadataStringTests
         var info = new XmlTypeInfo(typeof(int), "chosen", null, []);
         Assert.Equal("<chosen>8</chosen>", S.Serialize(3, options, info)); Assert.Equal(3, S.Deserialize("<chosen>8</chosen>", options, info)); Assert.Equal(2, converter.Calls);
         var incomplete = new XmlSerializerOptions(); incomplete.Converters.Add(new IntConverter(incomplete) { Consume = false });
-        Assert.Throws<XmlException>(() => S.Deserialize("<chosen>8</chosen>", incomplete, info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<chosen>8</chosen>", incomplete, info));
         var nullableOptions = new XmlSerializerOptions(); var nullable = new NullableConverter(nullableOptions); nullableOptions.Converters.Add(nullable);
         var nil = new XmlTypeInfo(typeof(int?), "n", null, []); string xml = S.Serialize(null, nullableOptions, nil);
         Assert.Null(S.Deserialize(xml, nullableOptions, nil)); Assert.Equal(0, nullable.Calls);
@@ -160,8 +160,8 @@ public sealed class UntypedMetadataStringTests
     {
         var info = new XmlTypeInfo(typeof(Model), "m", () => new Model(), [new XmlPropertyInfo("Name", typeof(string), o => ((Model)o).Name, (o,v) => ((Model)o).Name = (string?)v, isRequired: true)]);
         foreach (string xml in new[] { "<m/>", "<m><Name>a</Name><Name>b</Name></m>", "<m><Name>", "<wrong/>", "<m><Name>a</Name></m><m/>" })
-            Assert.Throws<XmlException>(() => S.Deserialize(xml, new XmlSerializerOptions(), info));
-        Assert.Throws<XmlException>(() => S.Deserialize("<m><Name>a</Name><unknown/></m>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, info));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, new XmlSerializerOptions(), info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<m><Name>a</Name><unknown/></m>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, info));
         Assert.Equal("ok", Assert.IsType<Model>(S.Deserialize("<m><Name>ok</Name></m>", new XmlSerializerOptions(), info)).Name);
         Assert.Equal("😀", S.Deserialize("<?xml version='1.0' encoding='iso-8859-1'?><r>😀</r>", new XmlSerializerOptions(), new XmlTypeInfo(typeof(string), "r", null, [])));
     }

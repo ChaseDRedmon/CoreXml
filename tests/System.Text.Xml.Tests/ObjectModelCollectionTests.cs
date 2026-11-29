@@ -39,7 +39,7 @@ public sealed class ObjectModelCollectionTests
             Assert.Null(Assert.IsType<CollectionEnvelope>(Serializer.Deserialize($"<CollectionEnvelope><Values xmlns:xsi='{Xsi}' xsi:nil='true'/></CollectionEnvelope>", new XmlSerializerOptions(), info)).Values);
             var empty = Assert.IsType<Collection<int>>(Assert.IsType<CollectionEnvelope>(Serializer.Deserialize("<CollectionEnvelope><Values/></CollectionEnvelope>", new XmlSerializerOptions(), info)).Values);
             Assert.Empty(empty); Assert.NotSame(copy.Values, empty); empty.Add(9);
-            Assert.Throws<XmlException>(() => Serializer.Deserialize($"<CollectionEnvelope><Values><Item xmlns:xsi='{Xsi}' xsi:nil='true'/></Values></CollectionEnvelope>", new XmlSerializerOptions(), info));
+            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize($"<CollectionEnvelope><Values><Item xmlns:xsi='{Xsi}' xsi:nil='true'/></Values></CollectionEnvelope>", new XmlSerializerOptions(), info));
         }
         foreach (var context in contexts)
         {
@@ -97,7 +97,7 @@ public sealed class ObjectModelCollectionTests
             Serializer.Serialize(copy, context); Assert.Equal(3, ints.Writes);
             Assert.Throws<XmlException>(() => Serializer.Deserialize<CollectionEnvelope>("<CollectionEnvelope><Values><Item>1</Item><Item>bad</Item></Values></CollectionEnvelope>", context));
             Assert.Equal(5, ints.Reads);
-            Assert.Throws<XmlException>(() => Serializer.Deserialize<CollectionEnvelope>(Literal + "<extra/>", context));
+            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<CollectionEnvelope>(Literal + "<extra/>", context));
             Assert.Equal(8, ints.Reads);
         }
         var counting = new CountingIntConverter();
@@ -106,13 +106,13 @@ public sealed class ObjectModelCollectionTests
         Assert.Equal(2, counting.Reads);
         Assert.Equal("<ThrowingCollection><Item>7</Item></ThrowingCollection>", Serializer.Serialize(new ThrowingCollection { 7 }));
         Assert.Equal(new[] { 1, 2, 1 }, Serializer.Deserialize<CollectionEnvelope>(Literal, new XmlSerializerOptions { MaxCharactersInDocument = Literal.Length })!.Values!);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<CollectionEnvelope>(Literal, new XmlSerializerOptions { MaxCharactersInDocument = Literal.Length - 1 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<CollectionEnvelope>(Literal, new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<CollectionEnvelope>(Literal, new XmlSerializerOptions { MaxCharactersInDocument = Literal.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<CollectionEnvelope>(Literal, new XmlSerializerOptions { MaxDepth = 2 }));
         const string unknown = "<CollectionEnvelope><Values><x:Item xmlns:x='urn:x'>1</x:Item></Values></CollectionEnvelope>";
         Assert.Empty(Serializer.Deserialize<CollectionEnvelope>(unknown, CollectionEnvelopeContext.Default)!.Values!);
         var strict = new CollectionEnvelopeContext(new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow });
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<CollectionEnvelope>(unknown, strict));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<CollectionEnvelope>("<!DOCTYPE CollectionEnvelope [<!ENTITY x '1'>]><CollectionEnvelope><Values><Item>&x;</Item></Values></CollectionEnvelope>", CollectionEnvelopeContext.Default));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<CollectionEnvelope>(unknown, strict));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<CollectionEnvelope>("<!DOCTYPE CollectionEnvelope [<!ENTITY x '1'>]><CollectionEnvelope><Values><Item>&x;</Item></Values></CollectionEnvelope>", CollectionEnvelopeContext.Default));
         var shared = new CollectionEnvelopeContext(new XmlSerializerOptions());
         var results = new CollectionEnvelope[16];
         Parallel.For(0, results.Length, i => results[i] = Serializer.Deserialize<CollectionEnvelope>(Literal, shared)!);

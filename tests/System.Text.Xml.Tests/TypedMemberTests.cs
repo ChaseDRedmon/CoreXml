@@ -41,7 +41,7 @@ public sealed class TypedMemberTests
         Assert.Throws<ArgumentException>(() => new XmlTypeInfo<PlanValue<int>>("n", () => new(), [empty, empty]));
         Assert.Equal("get", Assert.Throws<ArgumentNullException>(() => XmlPropertyInfo.Create<int>("bad name", null!, null)).ParamName);
         Assert.Equal("get", Assert.Throws<ArgumentNullException>(() => XmlPropertyInfo.Create<int>("v", null!, null)).ParamName);
-        Assert.Throws<XmlException>(() => XmlPropertyInfo.Create<int>("bad name", _ => 0, null));
+        Assert.Throws<XmlProcessingException>(() => XmlPropertyInfo.Create<int>("bad name", _ => 0, null));
         Assert.Equal("namespaceUri", Assert.Throws<ArgumentNullException>(() => XmlPropertyInfo.Create<int>("v", _ => 0, null, namespaceUri: null!)).ParamName);
         Assert.Throws<ArgumentOutOfRangeException>(() => XmlPropertyInfo.Create<int>("v", _ => 0, null, (XmlMemberKind)99));
         Assert.Throws<ArgumentException>(() => XmlPropertyInfo.Create<int>("xmlns", _ => 0, null, XmlMemberKind.Attribute));
@@ -122,7 +122,7 @@ public sealed class TypedMemberTests
     {
         var value = new PlanValue<PlanOdd> { Value = new PlanOdd { N = 7 } }; var options = Options<PlanOdd>(XmlIgnoreCondition.WhenWritingDefault, v => v.N, n => new PlanOdd { N = n });
         PlanEffects.Reset(); Assert.Equal("<n><v>7</v></n>", S.Serialize(value, options, Info<PlanOdd>(Member<PlanOdd>(true)))); Assert.Equal(0, PlanEffects.Typed); Assert.Equal(1, PlanEffects.Writes);
-        PlanEffects.Reset(); Assert.Throws<XmlException>(() => S.Serialize(value, options, Info<PlanOdd>(Member<PlanOdd>(true, predicate: (_, _) => false)))); Assert.Equal(0, PlanEffects.Typed + PlanEffects.Writes);
+        PlanEffects.Reset(); Assert.Throws<XmlProcessingException>(() => S.Serialize(value, options, Info<PlanOdd>(Member<PlanOdd>(true, predicate: (_, _) => false)))); Assert.Equal(0, PlanEffects.Typed + PlanEffects.Writes);
         foreach (var kind in new[] { XmlMemberKind.Attribute, XmlMemberKind.Text })
         { var member = XmlPropertyInfo.Create<PlanOdd>("v", o => ((PlanValue<PlanOdd>)o).Value, null, kind); Assert.Throws<NotSupportedException>(() => Info<PlanOdd>(member)); }
         Assert.Equal("<n>0</n>", S.Serialize(new PlanValue<int>(), Options(), Info<int>(XmlPropertyInfo.Create<int>("v", _ => 0, null, XmlMemberKind.Text))));
@@ -147,7 +147,7 @@ public sealed class TypedMemberTests
             args => { created++; arrays.Add(args); return new() { Value = (int)args[0]! }; }, [slot], [0], [slot]);
         var strict = Options(); strict.RespectRequiredConstructorParameters = true;
         Assert.False(slot.IsRequired); Assert.Equal("<n />", S.Serialize(new PlanScalarOwner(), strict, creator));
-        Assert.Throws<XmlException>(() => S.Deserialize("<n/>", strict, creator)); Assert.Equal(0, created + before + after);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<n/>", strict, creator)); Assert.Equal(0, created + before + after);
         PlanEffects.Reset(); Assert.Equal(7, S.Deserialize("<n><v>7</v></n>", strict, creator)!.Value); Assert.Equal(1, created); Assert.Equal(1, before); Assert.Equal(1, after); Assert.Single(arrays); Assert.Equal(0, PlanEffects.Sets + PlanEffects.Gets + PlanEffects.Predicates + PlanEffects.Typed + PlanEffects.Boxed);
     }
 
@@ -155,8 +155,8 @@ public sealed class TypedMemberTests
     public void Security_owned_stream_faults_and_root_or_item_converters_remain_separate()
     {
         var info = Info<PlanOdd>(Member<PlanOdd>()); var options = Options<PlanOdd>(XmlIgnoreCondition.WhenWritingDefault, v => v.N, n => new PlanOdd { N = n });
-        foreach (string bad in new[] { "<!DOCTYPE n [<!ENTITY x 'x'>]><n/>", "<n><v>7</v><v>9</v></n>" }) { PlanEffects.Reset(); Assert.Throws<XmlException>(() => S.Deserialize(bad, options, info)); Assert.Equal(0, PlanEffects.Typed + PlanEffects.Gets); }
-        var quota = Options(); quota.MaxCharactersInDocument = 3; Assert.Throws<XmlException>(() => S.Deserialize("<n/>", quota, info));
+        foreach (string bad in new[] { "<!DOCTYPE n [<!ENTITY x 'x'>]><n/>", "<n><v>7</v><v>9</v></n>" }) { PlanEffects.Reset(); Assert.Throws<XmlProcessingException>(() => S.Deserialize(bad, options, info)); Assert.Equal(0, PlanEffects.Typed + PlanEffects.Gets); }
+        var quota = Options(); quota.MaxCharactersInDocument = 3; Assert.Throws<XmlProcessingException>(() => S.Deserialize("<n/>", quota, info));
         using var input = new MemoryStream(Encoding.UTF8.GetBytes("<n><v>9</v></n>")); Assert.Equal(9, S.Deserialize(input, options, info)!.Value.N); Assert.True(input.CanRead);
         using var sink = new PlanFailingStream(); Assert.Same(sink.Failure, Assert.Throws<IOException>(() => S.Serialize(sink, new PlanValue<PlanOdd> { Value = default }, options, info))); Assert.False(sink.Disposed);
         PlanEffects.Reset(); Assert.Contains("7", S.Serialize(new PlanOdd { N = 7 }, options)); Assert.Equal(0, PlanEffects.Typed);

@@ -50,8 +50,8 @@ public sealed class RuntimeTypeCharSpanTests
     [Fact]
     public void Empty_default_and_exact_slice_keep_input_unchanged()
     {
-        Assert.Throws<XmlException>(() => S.Deserialize(ReadOnlySpan<char>.Empty, typeof(int)));
-        Assert.Throws<XmlException>(() => S.Deserialize(default(ReadOnlySpan<char>), typeof(int)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(ReadOnlySpan<char>.Empty, typeof(int)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(default(ReadOnlySpan<char>), typeof(int)));
         char[] chars = "noise<Int32>17</Int32>tail".ToCharArray(); char[] before = (char[])chars.Clone();
         Assert.Equal(17, S.Deserialize(chars.AsSpan(5, 17), typeof(int)));
         Assert.Equal(before, chars);
@@ -84,18 +84,18 @@ public sealed class RuntimeTypeCharSpanTests
     {
         string bad = kind switch { "nul" => "\0", "high" => "\ud800", "low" => "\udc00", "fffe" => "\ufffe", _ => "\u0001" };
         string xml = "<String>" + bad + "</String>";
-        Assert.Throws<XmlException>(() => S.Deserialize(xml, typeof(string)));
-        Assert.Throws<XmlException>(() => S.Deserialize(xml.AsSpan(), typeof(string)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, typeof(string)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml.AsSpan(), typeof(string)));
     }
 
     [Fact]
     public void Native_security_depth_quota_and_root_rules_remain_active()
     {
         string dtd = "<!DOCTYPE String [<!ENTITY e 'ok'>]><String>&e;</String>";
-        Assert.Throws<XmlException>(() => S.Deserialize(dtd.AsSpan(), typeof(string)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(dtd.AsSpan(), typeof(string)));
         Assert.Equal("ok", S.Deserialize(dtd.AsSpan(), typeof(string), new XmlSerializerOptions { AllowDtd = true }));
         foreach (string external in new[] { "<!DOCTYPE String SYSTEM 'urn:blocked'><String>ok</String>", "<!DOCTYPE String [<!ENTITY e SYSTEM 'urn:blocked'>]><String>&e;</String>" })
-            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize(external.AsSpan(), typeof(string), new XmlSerializerOptions { AllowDtd = true })).ToString());
+            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => S.Deserialize(external.AsSpan(), typeof(string), new XmlSerializerOptions { AllowDtd = true })).ToString());
 
         string document = "<String>123456789</String>";
         Assert.Contains("MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize(document.AsSpan(), typeof(string), new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = 8 })).Message);
@@ -111,7 +111,7 @@ public sealed class RuntimeTypeCharSpanTests
             new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 8, TypeInfoResolver = new Resolver(_ => depthInfo) }));
         var selected = new XmlTypeInfo(typeof(Model), "r", () => new Model(), [], "urn:selected");
         var supplied = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => selected) };
-        Assert.Contains("Expected root '{urn:selected}r'.", Assert.Throws<XmlException>(() => S.Deserialize("<r xmlns='wrong'/>".AsSpan(), typeof(Model), supplied)).Message);
+        Assert.Contains("Expected root '{urn:selected}r'.", Assert.Throws<XmlProcessingException>(() => S.Deserialize("<r xmlns='wrong'/>".AsSpan(), typeof(Model), supplied)).Message);
     }
 
     [Theory]
@@ -155,7 +155,7 @@ public sealed class RuntimeTypeCharSpanTests
         var wrong = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => new XmlTypeInfo(typeof(string), "wrong", null, [])) };
         Assert.Equal("Resolver returned metadata for a different type.", Assert.Throws<InvalidOperationException>(() => S.Deserialize("<r/>".AsSpan(), typeof(Model), wrong)).Message);
         var converter = new IntConverter { Consume = false }; var options = new XmlSerializerOptions(); options.Converters.Add(converter);
-        Assert.Throws<XmlException>(() => S.Deserialize("<Int32>17</Int32>".AsSpan(), typeof(int), options));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<Int32>17</Int32>".AsSpan(), typeof(int), options));
     }
 
     [Fact]
@@ -169,7 +169,7 @@ public sealed class RuntimeTypeCharSpanTests
         Assert.Same(factory, info.CreateObject); Assert.Same(property, Assert.Single(info.Properties));
         Assert.Same(model, S.Deserialize("<r xmlns='urn:selected'><V xmlns='urn:member'>17</V></r>".AsSpan(), typeof(Model), options));
         Assert.Equal(17, model.Value); Assert.Same(info, options.GetTypeInfo(typeof(Model)));
-        Assert.Contains("Unmapped XML member", Assert.Throws<XmlException>(() => S.Deserialize("<r xmlns='urn:selected'><V xmlns='wrong'>17</V></r>".AsSpan(), typeof(Model), options)).Message);
+        Assert.Contains("Unmapped XML member", Assert.Throws<XmlProcessingException>(() => S.Deserialize("<r xmlns='urn:selected'><V xmlns='wrong'>17</V></r>".AsSpan(), typeof(Model), options)).Message);
         Assert.Throws<InvalidOperationException>(() => options.MaxDepth = 17);
     }
 
@@ -237,7 +237,7 @@ public sealed class RuntimeTypeCharSpanTests
             new XmlPropertyInfo("v", typeof(int), _ => null, (o,v) => ((Model)o).Value = (int)v!, XmlMemberKind.Element, "", true)
         ], "", null, null, _ => before++, _ => after++);
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info), UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
-        Assert.Contains(message, Assert.Throws<XmlException>(() => S.Deserialize(xml.AsSpan(), typeof(Model), options)).Message);
+        Assert.Contains(message, Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml.AsSpan(), typeof(Model), options)).Message);
         Assert.Equal(1, factories); Assert.Equal(1, before); Assert.Equal(0, after); Assert.True(options.IsReadOnly);
     }
 
@@ -249,7 +249,7 @@ public sealed class RuntimeTypeCharSpanTests
         var info = new XmlTypeInfo(typeof(Model), "r", () => { factories++; return new Model(); }, [], "", null, null, _ => before++, _ => after++);
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info) };
         string xml = "<r/>" + new string(' ', 20_000) + suffix;
-        Assert.Throws<XmlException>(() => S.Deserialize(xml.AsSpan(), typeof(Model), options));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml.AsSpan(), typeof(Model), options));
         Assert.Equal(1, factories); Assert.Equal(1, before); Assert.Equal(1, after); Assert.True(options.IsReadOnly);
     }
 

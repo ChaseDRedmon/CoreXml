@@ -117,7 +117,7 @@ public sealed class RuntimeTypeReadStreamTests
     public void Full_document_errors_are_not_accepted_as_successful_prefixes(string xml)
     {
         using var input = new Input(Encoding.UTF8.GetBytes(xml), maxRead: 1);
-        Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(int)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(int)));
         Assert.True(input.CanRead); Assert.False(input.Closed);
     }
 
@@ -130,7 +130,7 @@ public sealed class RuntimeTypeReadStreamTests
                 .Concat(new byte[] { 0x00, 0xd8 }).Concat(Encoding.Unicode.GetBytes("</String>")).ToArray()
             : [60, 83, 116, 114, 105, 110, 103, 62, 0xc0, 0xaf, 60, 47, 83, 116, 114, 105, 110, 103, 62];
         using var input = new Input(bytes, maxRead: 1);
-        Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(string)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(string)));
         Assert.True(input.CanRead); Assert.False(input.Closed);
     }
 
@@ -139,7 +139,7 @@ public sealed class RuntimeTypeReadStreamTests
     {
         byte[] internalDtd = "<!DOCTYPE String [<!ENTITY e 'no'>]><String>&e;</String>"u8.ToArray();
         using var denied = new Input(internalDtd);
-        Assert.Throws<XmlException>(() => S.Deserialize(denied, typeof(string)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(denied, typeof(string)));
         Assert.True(denied.CanRead);
         byte[] external = "<!DOCTYPE String SYSTEM 'urn:not-a-file'><String>ok</String>"u8.ToArray();
         using var blocked = new Input(external);
@@ -277,7 +277,7 @@ public sealed class RuntimeTypeReadStreamTests
         ], "", null, null, _ => before++, _ => after++);
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info), UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         using var input = new Input(Encoding.UTF8.GetBytes(xml), maxRead: 1);
-        Assert.Contains(message, Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(Base), options)).Message);
+        Assert.Contains(message, Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(Base), options)).Message);
         Assert.Equal(1, factories); Assert.Equal(1, before); Assert.Equal(0, after);
         Assert.True(options.IsReadOnly); Assert.False(input.Closed);
     }
@@ -292,7 +292,7 @@ public sealed class RuntimeTypeReadStreamTests
         ], "", null, null, _ => trace.Add("before"), _ => trace.Add("after"));
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info) };
         using var input = new Input(Encoding.UTF8.GetBytes("<selected><value>17</value></selected><!--ok--><broken"), maxRead: 1);
-        Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(Base), options));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(Base), options));
         Assert.Equal(new[] { "factory", "before", "set", "after" }, trace);
         Assert.True(options.IsReadOnly); Assert.False(input.Closed);
     }
@@ -304,7 +304,7 @@ public sealed class RuntimeTypeReadStreamTests
         var info = new XmlTypeInfo(typeof(Base), "r", () => { calls++; return new Base(); }, [], "", null, null, _ => calls++, _ => calls++);
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info) };
         using var input = new Input("<!DOCTYPE r [<!ENTITY e 'x'>]><r/>"u8.ToArray(), maxRead: 1);
-        Assert.Contains("DTD", Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(Base), options)).Message);
+        Assert.Contains("DTD", Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(Base), options)).Message);
         Assert.Equal(0, calls); Assert.True(options.IsReadOnly); Assert.False(input.Closed);
     }
 

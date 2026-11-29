@@ -41,7 +41,7 @@ public sealed class QueueCollectionTests
         Assert.Equal(new string?[] { null, "", null, "a<&" }, references.ToArray());
         Assert.Contains("a&lt;&amp;", Serializer.Serialize(references));
         Assert.Equal(new int?[] { null, 1, null }, Serializer.Deserialize<Queue<int?>>($"<Queue xmlns:xsi='{Xsi}'><Item xsi:nil='true'/><Item>1</Item><Item xsi:nil='true'/></Queue>")!.ToArray());
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Queue<int>>($"<Queue xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></Queue>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Queue<int>>($"<Queue xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></Queue>"));
         var existing = new GetterOnly();
         var definition = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(GetterOnly))!;
         var info = new XmlTypeInfo(typeof(GetterOnly), "GetterOnly", () => existing, definition.Properties);
@@ -58,7 +58,7 @@ public sealed class QueueCollectionTests
         Assert.Equal(new[] { 1, 1, 2 }, value.ToArray()); Assert.Equal(3, converter.Reads);
         Assert.Throws<XmlException>(() => Serializer.Deserialize<Queue<int>>("<Queue><Item>1</Item><Item>bad</Item></Queue>", options));
         Assert.Equal(5, converter.Reads);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Queue<int>>("<Queue><Item>3</Item></Queue><extra/>", options));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Queue<int>>("<Queue><Item>3</Item></Queue><extra/>", options));
         Assert.Equal(6, converter.Reads);
     }
 
@@ -116,10 +116,10 @@ public sealed class QueueCollectionTests
     {
         const string xml = "<Queue><Item>1</Item><Item>1</Item></Queue>";
         Assert.Equal(2, Serializer.Deserialize<Queue<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length })!.Count);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Queue<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Queue<List<int>>>("<Queue><Item><Item>1</Item></Item></Queue>", new XmlSerializerOptions { MaxDepth = 2 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Queue<int>>("<Queue><x:Item xmlns:x='urn:x'>1</x:Item></Queue>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Queue<int>>("<!DOCTYPE Queue [<!ENTITY x '1'>]><Queue><Item>&x;</Item></Queue>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Queue<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Queue<List<int>>>("<Queue><Item><Item>1</Item></Item></Queue>", new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Queue<int>>("<Queue><x:Item xmlns:x='urn:x'>1</x:Item></Queue>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Queue<int>>("<!DOCTYPE Queue [<!ENTITY x '1'>]><Queue><Item>&x;</Item></Queue>"));
     }
 
     [Theory]
