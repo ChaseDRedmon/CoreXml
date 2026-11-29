@@ -479,28 +479,38 @@ public sealed class OwnedAsyncContentReaderTests
                 ? new XmlSerializerOptions().CreateCandidateReader(input)
                 : new DepthLimitedXmlReader(XmlReader.Create(input, new XmlReaderSettings { Async = true }), 64);
             using var native = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { Async = true, CloseInput = true });
-            await Position(control, "element-generic"); await Position(native, "element-generic");
+            await Position(native, "element-generic");
             var expected = await Assert.ThrowsAsync<XmlException>(() => native.ReadElementContentAsAsync(typeof(int), null!));
+            if (child) Assert.Null(expected.InnerException);
+            else Assert.IsType<FormatException>(expected.InnerException);
+
+            if (!privateCandidate)
+            {
+                // The existing injected facade has no awaited Read implementation, even
+                // when the underlying native reader supports async. Do not promote it.
+                await Assert.ThrowsAsync<NotImplementedException>(() => Position(control, "element-generic"));
+                Assert.Equal(ReadState.Initial, control.ReadState);
+                Assert.True(control.ReadToFollowing("value"));
+                await Assert.ThrowsAsync<NotImplementedException>(() => control.ReadElementContentAsAsync(typeof(int), null!));
+                Assert.Equal(ReadState.Interactive, control.ReadState);
+                Assert.Equal(XmlNodeType.Element, control.NodeType);
+                Assert.Equal("value", control.LocalName);
+                continue;
+            }
+
+            await Position(control, "element-generic");
             var error = await Assert.ThrowsAsync<XmlException>(() => control.ReadElementContentAsAsync(typeof(int), null!));
-            if (child) { Assert.Null(expected.InnerException); Assert.Null(error.InnerException); }
-            else { Assert.IsType<FormatException>(expected.InnerException); Assert.IsType<FormatException>(error.InnerException); }
+            if (child) Assert.Null(error.InnerException);
+            else Assert.IsType<FormatException>(error.InnerException);
             EqualCursorFields(native, control);
             Assert.Equal(child ? XmlNodeType.Element : XmlNodeType.EndElement, control.NodeType);
             Assert.Equal(child ? "child" : "value", control.LocalName);
-            if (privateCandidate)
-            {
-                var (line, position) = OwnedLocation(xml, native);
-                string prefix = child ? "ReadElementContentAs() methods cannot be called on an element that has child elements."
-                    : "Content cannot be converted to the type System.Int32.";
-                Assert.Equal(prefix + FormattableString.Invariant($" Line {line}, position {position}."), error.Message);
-                Assert.Equal(line, error.LineNumber); Assert.Equal(position, error.LinePosition);
-                EqualCursor(xml, native, control);
-            }
-            else
-            {
-                Assert.Equal(expected.Message, error.Message);
-                Assert.Equal(expected.LineNumber, error.LineNumber); Assert.Equal(expected.LinePosition, error.LinePosition);
-            }
+            var (line, position) = OwnedLocation(xml, native);
+            string prefix = child ? "ReadElementContentAs() methods cannot be called on an element that has child elements."
+                : "Content cannot be converted to the type System.Int32.";
+            Assert.Equal(prefix + FormattableString.Invariant($" Line {line}, position {position}."), error.Message);
+            Assert.Equal(line, error.LineNumber); Assert.Equal(position, error.LinePosition);
+            EqualCursor(xml, native, control);
             Assert.Equal(ReadState.Interactive, control.ReadState);
         }
     }
