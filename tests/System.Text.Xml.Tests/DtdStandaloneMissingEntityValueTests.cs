@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml;
 using System.Xml;
 using Xunit;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
@@ -32,7 +33,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
             using var text = new RecordingReader(xml, chunk); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), chunk);
             using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: chunk, baseUri: Base)
                 : new CandidateXmlReader(text, true, bufferSize: chunk, baseUri: Base);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType); Assert.True(reader.Standalone);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType); Assert.True(reader.Standalone);
             if (history == "none")
             {
                 var error = Assert.Throws<ParserFailure>(() => reader.Read());
@@ -49,10 +50,10 @@ public sealed class DtdStandaloneMissingEntityValueTests
             Assert.Equal(history == "none" ? 0 : Comment.Length, reader.Input.Budget.EntityCharacters);
             int calls = bytes ? stream.Calls : text.Requests.Count; Assert.True(calls > 0);
             if (bytes && chunk > 1) Assert.Contains(stream.Sizes, size => size > 1);
-            Assert.Equal(ReadState.Error, reader.ReadState); Assert.Equal(0, reader.Input.EntityDepth);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.Equal(0, reader.Input.EntityDepth);
             var location = reader.Input.Location; long budget = reader.Input.Budget.DocumentCharacters;
             for (int i = 0; i < 8; i++) Assert.False(reader.Read()); reader.Close(); reader.Close();
-            Assert.True(reader.Standalone); Assert.Equal(ReadState.Closed, reader.ReadState); Assert.Equal(location, reader.Input.Location);
+            Assert.True(reader.Standalone); Assert.Equal(CoreXmlReadState.Closed, reader.ReadState); Assert.Equal(location, reader.Input.Location);
             Assert.Equal(budget, reader.Input.Budget.DocumentCharacters); Assert.Equal(calls, bytes ? stream.Calls : text.Requests.Count);
             Assert.False(text.IsDisposed); Assert.False(stream.IsDisposed);
         }
@@ -231,7 +232,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
             using var text = new RecordingReader(xml, chunk); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), chunk);
             using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: chunk, baseUri: Base)
                 : new CandidateXmlReader(text, true, bufferSize: chunk, baseUri: Base);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
             if (pe)
             {
                 var profile = Assert.Throws<ParserFailure>(() => reader.Read());
@@ -242,15 +243,15 @@ public sealed class DtdStandaloneMissingEntityValueTests
                 var profileCursor = reader.Input.Location; long profileBudget = reader.Input.Budget.DocumentCharacters;
                 Assert.Equal(Location(xml, context == "Content" ? "<r>" : "<r a"), profileCursor);
                 int profileCalls = bytes ? stream.Calls : text.Requests.Count;
-                Assert.Equal(ReadState.Error, reader.ReadState); Assert.Equal(0, reader.Input.EntityDepth);
+                Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.Equal(0, reader.Input.EntityDepth);
                 for (int i = 0; i < 8; i++) Assert.False(reader.Read()); reader.Close(); reader.Close();
-                Assert.Equal(ReadState.Closed, reader.ReadState); Assert.Equal(profileCursor, reader.Input.Location);
+                Assert.Equal(CoreXmlReadState.Closed, reader.ReadState); Assert.Equal(profileCursor, reader.Input.Location);
                 Assert.Equal(profileBudget, reader.Input.Budget.DocumentCharacters); Assert.Equal(profileCalls, bytes ? stream.Calls : text.Requests.Count);
                 Assert.False(text.IsDisposed); Assert.False(stream.IsDisposed); continue;
             }
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.DocumentType, reader.NodeType); Assert.NotNull(reader.Dtd);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType); Assert.NotNull(reader.Dtd);
             Assert.False(reader.Dtd.HasParameterEntityReferences);
-            if (context == "Content") { Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Element, reader.NodeType); }
+            if (context == "Content") { Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType); }
             var error = Assert.Throws<ParserFailure>(() => reader.Read()); var record = Assert.IsType<UnresolvedEntityReference>(error.UnresolvedReference);
             Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Equal("missing", record.Name);
             Assert.Equal(Enum.Parse<EntityReferenceContext>(context), record.Context); Assert.Equal(pe, record.HasParameterEntityReferences); Assert.False(record.IsInParameterEntity);
@@ -259,7 +260,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
             Assert.True(reader.Standalone); Assert.Equal(pe ? Comment.Length : 0, reader.Input.Budget.EntityCharacters);
             long budget = reader.Input.Budget.DocumentCharacters; var cursor = reader.Input.Location; int calls = bytes ? stream.Calls : text.Requests.Count; Assert.True(calls > 0);
             Assert.Equal(record.Location with { Column = record.Location.Column + "&missing;".Length }, cursor);
-            Assert.Equal(ReadState.Error, reader.ReadState); Assert.Equal(0, reader.Input.EntityDepth);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.Equal(0, reader.Input.EntityDepth);
             for (int i = 0; i < 8; i++) Assert.False(reader.Read()); reader.Close(); reader.Close();
             Assert.Same(record, error.UnresolvedReference); Assert.Equal(cursor, reader.Input.Location); Assert.Equal(budget, reader.Input.Budget.DocumentCharacters);
             Assert.Equal(calls, bytes ? stream.Calls : text.Requests.Count); Assert.False(text.IsDisposed); Assert.False(stream.IsDisposed);
@@ -330,7 +331,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
                 using var text = new RecordingReader(xml, buffer); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), buffer);
                 using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer, baseUri: Base)
                     : new CandidateXmlReader(text, true, bufferSize: buffer, baseUri: Base);
-                check(reader); Assert.True(reader.ReadState is ReadState.Error or ReadState.EndOfFile);
+                check(reader); Assert.True(reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.EndOfFile);
                 int calls = bytes ? stream.Calls : text.Requests.Count; long position = stream.Position;
                 var snapshot = (reader.Input.Location, reader.Input.Budget.DocumentCharacters, reader.Input.Budget.EntityCharacters, reader.Input.EntityDepth);
                 var model = reader.Dtd;

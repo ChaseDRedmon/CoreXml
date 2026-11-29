@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml;
 using Xunit;
 
 namespace SystemTextXml.Tests;
@@ -27,11 +27,11 @@ public sealed class CandidateXml11SubsetMiscTests
             using var reader = Open(Document(subset), bytes, buffer, attributes, models, entities);
             var pis = new List<(string, string)>();
             if (capture) reader.InternalSubsetProcessingInstruction = (target, value) => pis.Add((target, value));
-            var nodes = new List<XmlNodeType>();
+            var nodes = new List<CoreXmlNodeType>();
             while (reader.Read()) nodes.Add(reader.NodeType);
-            Assert.Equal(new[] { XmlNodeType.XmlDeclaration, XmlNodeType.DocumentType, XmlNodeType.Element }, nodes);
+            Assert.Equal(new[] { CoreXmlNodeType.XmlDeclaration, CoreXmlNodeType.DocumentType, CoreXmlNodeType.Element }, nodes);
             Assert.NotNull(reader.Dtd);
-            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
             if (capture) Assert.Equal(new[] { ("empty", ""), ("p", "a\nb\nc\nd\ne") }, pis);
             else Assert.Empty(pis);
         }
@@ -75,10 +75,10 @@ public sealed class CandidateXml11SubsetMiscTests
             using var reader = Open(Document("<!ELEMENT r EMPTY><!--ok--><?ok?>" + misc), bytes, buffer, entities: true);
             Assert.Equal(Enum.Parse<ParserErrorCode>(error), Assert.Throws<ParserFailure>(() =>
             {
-                while (reader.Read()) Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
+                while (reader.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
             }).Code);
             Assert.Null(reader.Dtd);
-            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         }
     }
 
@@ -109,13 +109,13 @@ public sealed class CandidateXml11SubsetMiscTests
             if (limit == xml.Length)
             {
                 while (reader.Read()) { }
-                Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+                Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
             }
             else
             {
                 Assert.Equal(ParserErrorCode.DocumentLimit, Assert.Throws<ParserFailure>(() =>
                 {
-                    while (reader.Read()) Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
+                    while (reader.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
                 }).Code);
                 Assert.Null(reader.Dtd);
             }
@@ -133,7 +133,7 @@ public sealed class CandidateXml11SubsetMiscTests
                 : new CandidateXmlReader(new StringReader(xml), xml11: true);
             Assert.Equal(ParserErrorCode.DtdProhibited, Assert.Throws<ParserFailure>(() =>
             {
-                while (reader.Read()) Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
+                while (reader.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
             }).Code);
             Assert.Null(reader.Dtd);
         }
@@ -154,10 +154,10 @@ public sealed class CandidateXml11SubsetMiscTests
             xml11ElementDeclarations: true, xml11TextEntities: true, bufferSize: buffer, entityLimit: 1))
         {
             while (reader.Read())
-                Assert.DoesNotContain(reader.NodeType, new[] { XmlNodeType.Text, XmlNodeType.EntityReference, XmlNodeType.Comment, XmlNodeType.ProcessingInstruction });
+                Assert.DoesNotContain(reader.NodeType, new[] { CoreXmlNodeType.Text, CoreXmlNodeType.EntityReference, CoreXmlNodeType.Comment, CoreXmlNodeType.ProcessingInstruction });
             Assert.NotNull(reader.Dtd);
             Assert.True(reader.Dtd!.Entities.ContainsKey(("data", false)));
-            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
         }
     }
 

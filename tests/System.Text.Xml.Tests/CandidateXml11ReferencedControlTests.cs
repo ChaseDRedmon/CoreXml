@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml;
 using System.Xml.Linq;
 using Xunit;
 
@@ -38,7 +38,7 @@ public sealed class CandidateXml11ReferencedControlTests
         {
             using var reader = Open(Encoding.Latin1.GetString(original), bytes, buffer, original: original);
             Assert.Equal("\u000c", Content(reader));
-            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
         }
     }
 
@@ -75,7 +75,7 @@ public sealed class CandidateXml11ReferencedControlTests
                 using var reader = Open(Declaration + body, bytes, 1);
                 Assert.Equal(ParserErrorCode.MalformedSubset,
                     Assert.Throws<ParserFailure>(() => Content(reader)).Code);
-                Assert.Equal(ReadState.Error, reader.ReadState);
+                Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
             }
         }
         foreach (string body in new[] { "<r>&#0;</r>", "<r a='&#x0;'/>",
@@ -96,7 +96,7 @@ public sealed class CandidateXml11ReferencedControlTests
         using var reader = Open(Declaration + "<r/>", false, 1);
         reader.Input.PushEntity(new EntityDefinition("unchecked", false, fragment));
         Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, Assert.Throws<ParserFailure>(() => Content(reader)).Code);
-        Assert.Equal(ReadState.Error, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         Assert.Null(reader.Dtd);
     }
 
@@ -118,7 +118,7 @@ public sealed class CandidateXml11ReferencedControlTests
             using var reader = Open(xml, bytes, buffer, original: original);
             Assert.Equal("", Content(reader));
             Assert.NotNull(reader.Dtd);
-            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
         }
     }
 
@@ -161,12 +161,12 @@ public sealed class CandidateXml11ReferencedControlTests
         var value = new StringBuilder();
         while (reader.Read())
         {
-            if (reader.NodeType == XmlNodeType.Element && direct is not null)
+            if (reader.NodeType == CoreXmlNodeType.Element && direct is not null)
             {
                 Assert.Equal(direct, reader.GetAttribute("direct"));
                 Assert.Equal(expanded, reader.GetAttribute("expanded"));
             }
-            if (reader.Depth > 0 && reader.NodeType is XmlNodeType.Text or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
+            if (reader.Depth > 0 && reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
                 value.Append(reader.Value);
         }
         return value.ToString();

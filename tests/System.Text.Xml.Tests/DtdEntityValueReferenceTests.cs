@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml;
 using Xunit;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
 
@@ -195,8 +195,8 @@ public sealed class DtdEntityValueReferenceTests
             var error = Assert.Throws<ParserFailure>(() => reader.Read());
             Assert.Equal(new SourceLocation("document", 1, document.IndexOf("&u;", StringComparison.Ordinal) + 1, 0), error.Location);
             Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, error.Code);
-            Assert.Null(reader.Dtd); Assert.Equal(XmlNodeType.None, reader.NodeType);
-            Assert.Equal(ReadState.Error, reader.ReadState); Assert.Equal(0, reader.Input.EntityDepth);
+            Assert.Null(reader.Dtd); Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.Equal(0, reader.Input.EntityDepth);
             int calls = bytes ? stream.ReadCalls : text.Requests.Count;
             Assert.False(reader.Read()); Assert.False(reader.Read());
             reader.Close(); reader.Close();
@@ -215,8 +215,8 @@ public sealed class DtdEntityValueReferenceTests
         using var reader = new CandidateXmlReader(new StringReader("<!DOCTYPE r [" + subset + "]><r>&a;</r>"), true, bufferSize: 1);
         if (subset == "<!ENTITY a '&missing;'>")
         {
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Element, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
             var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
             Assert.Equal(Enum.Parse<ParserErrorCode>(code), error.Code);
             var reference = Assert.IsType<UnresolvedEntityReference>(error.UnresolvedReference);
@@ -224,12 +224,12 @@ public sealed class DtdEntityValueReferenceTests
             Assert.Equal(new SourceLocation("", 1, "<!DOCTYPE r [<!ENTITY a '".Length + 1, 1), error.Location);
             Assert.Equal(error.Location, reference.Location); Assert.False(reference.HasParameterEntityReferences); Assert.False(reference.IsInParameterEntity);
             Assert.Contains("Undefined content entity 'missing'.", error.Message);
-            Assert.NotNull(reader.Dtd); Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read()); return;
+            Assert.NotNull(reader.Dtd); Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read()); return;
         }
-        Assert.True(reader.Read()); Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
-        Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Element, reader.NodeType);
+        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
+        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
         Assert.Equal(Enum.Parse<ParserErrorCode>(code), Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } }).Code);
-        Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read());
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
     }
 
     [Theory]
@@ -313,7 +313,7 @@ public sealed class DtdEntityValueReferenceTests
             Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, error.Code);
             Assert.Contains("EntityValue cannot reference unparsed entity 'unparsed'", error.Message);
             Assert.Equal(3, error.Location.Line); Assert.Equal(16, error.Location.Column);
-            Assert.Null(reader.Dtd); Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Null(reader.Dtd); Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         }
     }
 
