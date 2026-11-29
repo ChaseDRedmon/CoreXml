@@ -68,12 +68,12 @@ internal sealed class ReaderNamespaceContext
     private const string XmlUri = "http://www.w3.org/XML/1998/namespace";
     private const string XmlnsUri = "http://www.w3.org/2000/xmlns/";
     private readonly record struct Declaration(string Prefix, string Uri, int Previous);
-    private readonly ReaderAtomTable _atoms;
+    private readonly CoreXmlNameTable _atoms;
     private readonly List<Declaration> _declarations = [];
     private readonly Dictionary<string, int> _active = new(StringComparer.Ordinal);
     private readonly Stack<int> _scopes = new();
 
-    internal ReaderNamespaceContext(ReaderAtomTable atoms)
+    internal ReaderNamespaceContext(CoreXmlNameTable atoms)
     {
         _atoms = atoms;
         // Preserve native atomization and declaration order independently.
