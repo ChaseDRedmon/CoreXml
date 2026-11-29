@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml;
 using Xunit;
 
 namespace SystemTextXml.Tests;
@@ -25,7 +25,7 @@ public sealed class CandidateDeclarationClosureTests
             using var stream = new ShortStream(declaration + "<r/>", chunk);
             using var reader = Open(text, stream, bytes);
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
             Assert.Equal("xml", reader.Name);
             Assert.Equal(fields, reader.Value);
             if (chunk == 1)
@@ -41,18 +41,18 @@ public sealed class CandidateDeclarationClosureTests
                 int equals = fields.IndexOf(reader.Name, StringComparison.Ordinal) + reader.Name.Length;
                 Assert.Equal(fields[equals + 1], reader.QuoteChar);
                 Assert.True(reader.ReadAttributeValue());
-                Assert.Equal(XmlNodeType.Text, reader.NodeType);
+                Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
                 Assert.False(reader.ReadAttributeValue());
             }
             Assert.True(reader.MoveToElement());
             Assert.False(reader.EOF);
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.Element, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
             Assert.Equal("r", reader.Name);
             Assert.True(reader.IsEmptyElement);
             Assert.False(reader.Read());
             Assert.True(reader.EOF);
-            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
         }
     }
 
@@ -132,8 +132,8 @@ public sealed class CandidateDeclarationClosureTests
             foreach (var (name, line) in new[] { ("version", 1 + lines), ("encoding", 1 + 4 * lines), ("standalone", 1 + 7 * lines) })
             {
                 Assert.True(reader.MoveToAttribute(name));
-                Assert.Equal(line, ((IXmlLineInfo)reader).LineNumber);
-                Assert.Equal(1, ((IXmlLineInfo)reader).LinePosition);
+                Assert.Equal(line, reader.LineNumber);
+                Assert.Equal(1, reader.LinePosition);
             }
             reader.MoveToElement();
             Assert.Equal(1 + 10 * lines, reader.Input.Location.Line);
@@ -207,9 +207,9 @@ public sealed class CandidateDeclarationClosureTests
     {
         Assert.Null(reader.Dtd);
         Assert.Null(reader.UnresolvedReference);
-        Assert.Equal(XmlNodeType.None, reader.NodeType);
+        Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
         Assert.Equal(0, reader.AttributeCount);
-        Assert.Equal(ReadState.Error, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         Assert.False(reader.EOF); // A fault at source exhaustion is not successful document EOF.
         Assert.False(reader.Read());
     }

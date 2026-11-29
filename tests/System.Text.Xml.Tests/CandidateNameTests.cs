@@ -1,5 +1,5 @@
 using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml;
 using Xunit;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
 
@@ -49,7 +49,7 @@ public sealed class CandidateNameTests
         {
             using var reader = new CandidateXmlReader(new StringReader(document), true, bufferSize: buffer);
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.ProcessingInstruction, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.ProcessingInstruction, reader.NodeType);
             Assert.Equal(name, reader.Name);
             Assert.True(reader.Read());
             Assert.Equal(name, reader.Name);
@@ -69,7 +69,7 @@ public sealed class CandidateNameTests
             Assert.True(reader.IsEmptyElement);
             Assert.Equal(name, reader.Name);
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
             Assert.Equal(name, reader.Name);
             Assert.False(reader.Read());
         }
@@ -241,7 +241,7 @@ public sealed class CandidateNameTests
         var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
         if (expected is { } code) Assert.Equal(code, error.Code);
         else Assert.True(error.Code is ParserErrorCode.MalformedSubset or ParserErrorCode.MalformedDocument);
-        Assert.Equal(ReadState.Error, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         Assert.Equal(0, reader.Input.EntityDepth);
         int calls = source.Requests.Count;
         Assert.False(reader.Read());

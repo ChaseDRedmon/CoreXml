@@ -1,6 +1,6 @@
 using System.Text;
+using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
-using System.Xml;
 using Xunit;
 
 namespace SystemTextXml.Tests;
@@ -26,7 +26,7 @@ public sealed class CandidateDtdDeclarationNameDiagnosticTests
             var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
             Assert.Equal(ParserErrorCode.ColonInDtdDeclarationName, error.Code);
             Assert.Contains("DTD entity and notation declaration names must not contain a colon.", error.Message);
-            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
             Assert.False(reader.Read());
         }
     }

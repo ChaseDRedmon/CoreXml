@@ -21,7 +21,7 @@ public sealed class CanonicalSubsetPiTests
         using var reader = new System.Text.Xml.Experimental.Reader.CandidateXmlReader(input, allowDtd: true);
         var names = new List<string>();
         while (reader.Read())
-            if (reader.NodeType == System.Xml.XmlNodeType.ProcessingInstruction) names.Add(reader.Name);
+            if (reader.NodeType == System.Text.Xml.CoreXmlNodeType.ProcessingInstruction) names.Add(reader.Name);
         Assert.Equal(new[] { "before", "inside", "after" }, names);
     }
 
