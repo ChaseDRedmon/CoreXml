@@ -392,13 +392,16 @@ public sealed class WarningConsumerBindingTests
             }
             foreach (var creation in body.DescendantNodesAndSelf().OfType<ObjectCreationExpressionSyntax>()
                 .Where(c => c.Type.ToString().StartsWith("ScalarAsync", StringComparison.Ordinal) ||
-                    c.Type.ToString() is "AsyncReadStream" or "AsyncWriteStream" or "Utf8XmlStreamWriter"))
+                    c.Type.ToString() is "AsyncReadStream" or "AsyncWriteStream" or "Utf8XmlStreamWriter" or "FrameworkNativeWriterAdapter"))
             {
-                var owner = creation.Type.ToString() == "Utf8XmlStreamWriter"
-                    ? "System.Text.Xml.Utf8XmlStreamWriter" : null;
-                Require(model.GetSymbolInfo(creation).Symbol is IMethodSymbol ctor &&
+                var owner = creation.Type.ToString() switch {
+                    "Utf8XmlStreamWriter" => "System.Text.Xml.Utf8XmlStreamWriter",
+                    "FrameworkNativeWriterAdapter" => "System.Text.Xml.FrameworkNativeWriterAdapter",
+                    _ => null
+                };
+                Require(model.GetSymbolInfo(creation).Symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } ctor &&
                     (owner is null ? ctor.ContainingType.ContainingType?.ToDisplayString() == "System.Text.Xml.XmlSerializer"
-                        : ctor.ContainingType.ToDisplayString() == owner), "chain", "unbound async construction");
+                        : ctor.ContainingType.ToDisplayString() == owner), "chain", "unbound writer or async construction");
             }
             string? forward = null;
             if (method.ExpressionBody?.Expression is InvocationExpressionSyntax direct &&
