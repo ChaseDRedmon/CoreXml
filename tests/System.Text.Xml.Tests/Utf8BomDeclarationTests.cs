@@ -25,7 +25,7 @@ public sealed class Utf8BomDeclarationTests
         {
             // The same declaration failure must precede even deliberately invalid content.
             using var stream = new Input(Utf8(Declaration(encoding) + (malformed ? "<" : Body(route, "ok")), true), chunk, route >= 2);
-            var error = route >= 2 && encoding == "iso-8859-1"
+            var error = route >= 2 && encoding != "utf-16"
                 ? (Exception)await Assert.ThrowsAsync<XmlProcessingException>(() => Read(route, stream))
                 : await Assert.ThrowsAsync<XmlException>(() => Read(route, stream));
             // Async serializer declaration checks are owned; native decoding can reject first.
