@@ -1,8 +1,8 @@
 using System.Globalization;
 using System.Text;
 using System.Text.Xml;
-using System.Xml;
 using Xunit;
+using WriteState = System.Text.Xml.CoreXmlWriteState;
 using CoreWriter = System.Text.Xml.Internal.Writer.FifthEditionXmlWriter;
 
 namespace SystemTextXml.Tests;
@@ -23,20 +23,37 @@ public sealed class P3CoreWriterContractTests
         Assert.Equal(typeof(XmlSerializerOptions).Assembly, writer.GetType().Assembly);
         Assert.True(options.IsReadOnly);
         Assert.Throws<InvalidOperationException>(() => options.MaxDepth = 8);
-        var settings = Assert.IsType<XmlWriterSettings>(writer.Settings);
-        var next = Assert.IsType<XmlWriterSettings>(writer.Settings);
-        Assert.NotSame(settings, next);
+        var settings = Assert.IsType<CoreXmlWriterSettings>(writer.Settings);
+        var next = Assert.IsType<CoreXmlWriterSettings>(writer.Settings);
+        // Historical mutable OmitXmlDeclaration and distinct Settings identity contracts
+        // are replaced by immutable owned observations; Encoding remains a detached clone.
+        foreach (string property in new[]
+        {
+            nameof(CoreXmlWriterSettings.Encoding), nameof(CoreXmlWriterSettings.XmlEdition),
+            nameof(CoreXmlWriterSettings.OmitXmlDeclaration), nameof(CoreXmlWriterSettings.CloseOutput),
+            nameof(CoreXmlWriterSettings.Indent), nameof(CoreXmlWriterSettings.CheckCharacters),
+            nameof(CoreXmlWriterSettings.ConformanceLevel), nameof(CoreXmlWriterSettings.NewLineHandling),
+            nameof(CoreXmlWriterSettings.Async)
+        })
+        {
+            var member = typeof(CoreXmlWriterSettings).GetProperty(property)!;
+            Assert.NotNull(member.GetMethod);
+            Assert.Null(member.SetMethod);
+        }
         Assert.NotSame(settings.Encoding, next.Encoding);
-        Assert.Equal(text ? Encoding.Unicode.CodePage : Encoding.UTF8.CodePage, settings.Encoding.CodePage);
-        Assert.True(settings.OmitXmlDeclaration);
-        Assert.False(settings.CloseOutput);
-        Assert.False(settings.Indent);
-        Assert.True(settings.CheckCharacters);
-        Assert.Equal(ConformanceLevel.Document, settings.ConformanceLevel);
-        Assert.Equal(NewLineHandling.Entitize, settings.NewLineHandling);
-        // Observations are mutable policy snapshots, not writer configuration handles.
-        settings.OmitXmlDeclaration = false;
-        Assert.True(writer.Settings!.OmitXmlDeclaration);
+        foreach (var observation in new[] { settings, next, Assert.IsType<CoreXmlWriterSettings>(writer.Settings) })
+        {
+            Assert.Equal(text ? Encoding.Unicode.CodePage : Encoding.UTF8.CodePage, observation.Encoding.CodePage);
+            Assert.Equal(Xml10Edition.Fifth, observation.XmlEdition);
+            Assert.Equal(options.XmlEdition, observation.XmlEdition);
+            Assert.True(observation.OmitXmlDeclaration);
+            Assert.False(observation.CloseOutput);
+            Assert.False(observation.Indent);
+            Assert.True(observation.CheckCharacters);
+            Assert.Equal(CoreXmlConformanceLevel.Document, observation.ConformanceLevel);
+            Assert.Equal(CoreXmlNewLineHandling.Entitize, observation.NewLineHandling);
+            Assert.False(observation.Async);
+        }
         writer.WriteStartDocument();
         writer.WriteStartElement("r");
         writer.WriteEndElement();
@@ -50,7 +67,7 @@ public sealed class P3CoreWriterContractTests
     {
         using var sink = new Destination(text);
         var writer = sink.Create();
-        var encoding = Assert.IsType<XmlWriterSettings>(writer.Settings).Encoding;
+        var encoding = Assert.IsType<CoreXmlWriterSettings>(writer.Settings).Encoding;
         encoding.EncoderFallback = new EncoderReplacementFallback("?");
         Assert.NotSame(encoding, writer.Settings!.Encoding);
         writer.WriteStartDocument(false);
@@ -340,7 +357,7 @@ public sealed class P3CoreWriterContractTests
             else bytes = new ByteSink(this);
         }
         internal string Output => chars?.ToString() ?? Encoding.UTF8.GetString(bytes!.ToArray());
-        internal XmlWriter Create(XmlSerializerOptions? options = null)
+        internal CoreXmlWriter Create(XmlSerializerOptions? options = null)
         {
             options ??= new();
             return chars is not null ? options.CreateCandidateWriter(chars) : options.CreateCandidateWriter(bytes!);
