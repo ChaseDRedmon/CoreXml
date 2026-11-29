@@ -26,6 +26,7 @@ internal static class MatrixEngineIdentity
             "decoded" or "decoded-xml11" => new[]
             {
                 Describe(engine == "decoded-xml11" ? "decoded-xml11-experimental" : "decoded-experimental", typeof(CandidateXmlReader).Assembly),
+                Describe("decoded-owned-reader-base", typeof(CoreXmlReader).Assembly),
                 Describe("System.Xml-support-not-production-parser", typeof(XmlReader).Assembly)
             },
             _ => throw new ArgumentOutOfRangeException(nameof(engine), engine, "Unknown matrix engine.")

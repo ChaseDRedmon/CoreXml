@@ -69,7 +69,7 @@ internal static class OptionalEncodingProbe
             string encName = Originals[id].Encoding;
             bool expected = failure is ParserFailure { Code: ParserErrorCode.UnsupportedEncoding }
                 && failure.Message.Contains("Unsupported XML encoding name: " + encName, StringComparison.Ordinal)
-                && parser.ReadState == ReadState.Error && parser.NodeType == XmlNodeType.None;
+                && parser.ReadState == CoreXmlReadState.Error && parser.NodeType == CoreXmlNodeType.None;
             string? diagnostic = failure?.Message;
             if (diagnostic?.Length > 2048) diagnostic = diagnostic[..2048];
             observations.Add(new(id, member, Originals[id].Hash, encName, expected, returned,

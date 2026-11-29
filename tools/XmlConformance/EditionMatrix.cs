@@ -650,6 +650,7 @@ internal static class EditionMatrix
         if (engine is not ("decoded" or "decoded-xml11")) return null;
         var policy = new Dictionary<string, object> {
             ["Reader"] = "System.Text.Xml.Experimental.Reader.CandidateXmlReader",
+            ["ReaderContract"] = typeof(CoreXmlReader).FullName!,
             ["Input"] = "Unmodified snapshot bytes including BOM and encoding declaration",
             ["AllowDtd"] = !probeOptionalEncodings && engine != "decoded-xml11", ["Resolver"] = "none", ["DocumentCharacters"] = CaseCharacters,
             ["EntityCharacters"] = 1024 * 1024, ["ElementDepth"] = 64, ["EntityDepth"] = 64,
@@ -733,7 +734,7 @@ internal static class EditionMatrix
                     using Stream stream = productionShortRead ? new ShortReadStream(input, 3) : new MemoryStream(input, false);
                     using var parser = options.CreateReader(stream);
                     while (parser.Read()) { }
-                    if (productionFourthEdition && (!parser.EOF || parser.ReadState != ReadState.EndOfFile))
+                    if (productionFourthEdition && (!parser.EOF || parser.ReadState != CoreXmlReadState.EndOfFile))
                     {
                         outcome = ObserveProduction(productionStructuredOutcomes, engine, "incomplete");
                         return ("unverified", "Read returned false without both EOF and EndOfFile; Fourth observation incomplete.");
@@ -774,20 +775,19 @@ internal static class EditionMatrix
         string state = "not-created", status = "unverified";
         string attribution = "No normative syntax attribution; catalog TYPE alone is not evidence.";
         string detail = "Public event reader observation incomplete.";
-        XmlReader? parser = null;
+        CoreXmlReader? parser = null;
         outcome = null;
         void ObserveNode(string context, string? attributeName)
         {
-            bool reference = parser!.NodeType == XmlNodeType.EntityReference;
+            bool reference = parser!.NodeType == CoreXmlNodeType.EntityReference;
             if (!reference && attributeName is null) return;
             if ((reference && references.Count == referenceLimit)
                 || (attributeName is not null && attributeSegments.Count == referenceLimit)
                 || parser.Name.Length > nameLimit || attributeName?.Length > nameLimit)
                 throw new NotSupportedException("Event report reference/attribute-segment/name retention limit exceeded.");
-            var line = parser as IXmlLineInfo;
-            bool hasLine = line?.HasLineInfo() == true;
+            bool hasLine = parser.HasLineInfo();
             var node = new ReferenceObservation(parser.NodeType.ToString(), parser.Name, context, attributeName,
-                hasLine ? line!.LineNumber : null, hasLine ? line!.LinePosition : null);
+                hasLine ? parser.LineNumber : null, hasLine ? parser.LinePosition : null);
             if (reference) references.Add(node);
             if (attributeName is not null) attributeSegments.Add(node);
         }
@@ -816,7 +816,7 @@ internal static class EditionMatrix
                         reader.MoveToElement();
                     }
                 }
-                eof = reader.EOF && reader.ReadState == ReadState.EndOfFile;
+                eof = reader.EOF && reader.ReadState == CoreXmlReadState.EndOfFile;
             }
             finally { state = reader.ReadState.ToString(); }
             outcome = ObserveProduction(true, "production", eof ? "accepted-to-eof" : "incomplete");
@@ -872,10 +872,10 @@ internal static class EditionMatrix
         bool onlyE13Occurrence = true;
         void ObserveReference(bool content)
         {
-            if (parser.UnresolvedReference is null && parser.NodeType != XmlNodeType.EntityReference) return;
+            if (parser.UnresolvedReference is null && parser.NodeType != CoreXmlNodeType.EntityReference) return;
             unresolved = true;
             unresolvedOccurrences++;
-            onlyE13Occurrence &= content && parser.NodeType == XmlNodeType.EntityReference && parser.Name == "ent2"
+            onlyE13Occurrence &= content && parser.NodeType == CoreXmlNodeType.EntityReference && parser.Name == "ent2"
                 && parser.UnresolvedReference is
                 {
                     Name: "ent2", Context: EntityReferenceContext.Content,
@@ -909,7 +909,7 @@ internal static class EditionMatrix
                 && Hash(input) == "40470ff5f2281476ed4521e066d85122e9cc240f1fa916f97bd095644540fa14")
             {
                 if (unresolvedOccurrences == 1 && onlyE13Occurrence
-                    && parser.EOF && parser.ReadState == ReadState.EndOfFile
+                    && parser.EOF && parser.ReadState == CoreXmlReadState.EndOfFile
                     && parser.Dtd?.HasParameterEntityReferences == true
                     && parser.HasExternalSubset == false && parser.Standalone is null)
                     return ("pass", Evidence("Original E13 consumed to EOF with exactly one retained content EntityReference ent2; "
