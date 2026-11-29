@@ -32,10 +32,11 @@ public sealed class ReaderConformanceTests
         Assert.Throws<XmlException>(() => streamReader.Read());
         AssertFaulted(streamReader);
         Assert.True(input.CanRead);
-        // Retired native binder identity: actual owned routes report the parser's malformed version.
-        AssertMalformed(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>(xml, new XmlSerializerOptions())), "Invalid XML version.");
+        // Non-ASCII declaration values fail the lexical field check before VersionNum validation.
+        string message = version == "1.0١" ? "Invalid XML declaration value." : "Invalid XML version.";
+        AssertMalformed(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>(xml, new XmlSerializerOptions())), message);
         using var serializedInput = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-        AssertMalformed(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>(serializedInput, new XmlSerializerOptions())), "Invalid XML version.");
+        AssertMalformed(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>(serializedInput, new XmlSerializerOptions())), message);
     }
 
     [Theory]
