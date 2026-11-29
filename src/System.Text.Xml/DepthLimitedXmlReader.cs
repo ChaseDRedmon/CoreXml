@@ -530,7 +530,7 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
             bool legacyName;
             // Candidate PI targets are NCNames. Select before writer effects; never
             // retry a native write that may already have emitted part of a PI.
-            try { XmlConvert.VerifyNCName(name); legacyName = true; }
+            try { Internal.XmlNameValidation.VerifyFourthEditionNCName(name); legacyName = true; }
             catch (XmlException) { legacyName = false; }
             if (legacyName)
             {

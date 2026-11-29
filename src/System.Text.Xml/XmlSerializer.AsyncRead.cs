@@ -37,7 +37,7 @@ public static partial class XmlSerializer
         // Match the synchronous built-in scalar route: resolver metadata does not override its root.
         XmlTypeInfo? rootInfo = null;
         var root = RootName(type, options, ref rootInfo);
-        XmlConvert.VerifyNCName(root.Name);
+        Internal.XmlNameValidation.VerifyFourthEditionNCName(root.Name);
         if (root.Namespace == Xmlns)
             throw new NotSupportedException("The reserved xmlns name cannot be an asynchronous scalar root.");
         bool publicCandidate = !useCandidate && !options.UseNativeReader;
