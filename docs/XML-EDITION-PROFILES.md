@@ -48,8 +48,9 @@ operation edition before model dispatch. Implicit CLR-name escaping retains the
 Fourth repertoire. Generated `XmlSourceGenerationOptionsAttribute.XmlEdition`
 sets defaults only; non-null supplied options win. New token/stream constructor
 overloads take `Xml10Edition` explicitly; old signatures retain their previous
-behavior, including the token VersionNum opt-in. Use typed arguments rather than
-an untyped `default` where the reader overloads would otherwise be ambiguous.
+behavior, including the token VersionNum opt-in. The explicit reader overload
+requires a `limits` argument (null selects defaults), and its stream counterpart
+requires `bufferSize`, to preserve existing single-argument construction.
 
 Fourth's [26] admits exactly `1.0`; explicit Fifth admits `1.[0-9]+`, without
 XML 1.1 body semantics. Default writing emits `1.0`. Existing native reader

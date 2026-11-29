@@ -274,7 +274,7 @@ public sealed class IndependentEditionReaderTests
             new(R.TokenKind.StartElement, "r", ""), new(R.TokenKind.Text, "", "ready"), new(R.TokenKind.EndElement, "r", "")];
         foreach (var edition in Editions)
         {
-            var reader = new R(edition, lexicalMode: true);
+            var reader = new R(edition, limits: null, lexicalMode: true);
             using var stream = new BorrowedStream(input, 1);
             using var pull = new Utf8XmlStreamReader(stream, edition, bufferSize: 1, lexicalMode: true);
             if (edition == Xml10Edition.Fourth && !fourthLegal)
@@ -319,7 +319,7 @@ public sealed class IndependentEditionReaderTests
         R.Token[] expected = [new(R.TokenKind.StartElement, name, ""), new(R.TokenKind.Text, "", "ready"), new(R.TokenKind.EndElement, name, "")];
         foreach (var edition in Editions)
         {
-            var reader = new R(edition);
+            var reader = new R(edition, limits: null);
             using var stream = new BorrowedStream(input, 1);
             using var pull = new Utf8XmlStreamReader(stream, edition, bufferSize: 1);
             if (edition == Xml10Edition.Fourth && !fourthLegal)
@@ -405,9 +405,9 @@ public sealed class IndependentEditionReaderTests
         var options = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
         Assert.Throws<ArgumentOutOfRangeException>(() => options.XmlEdition = (Xml10Edition)value);
         Assert.Equal(Xml10Edition.Fourth, options.XmlEdition); Assert.False(options.IsReadOnly);
-        Assert.Throws<ArgumentOutOfRangeException>(() => new R((Xml10Edition)value));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new R((Xml10Edition)value, limits: null));
         using var input = new ObservedStream("<r/>");
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlStreamReader(input, (Xml10Edition)value));
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlStreamReader(input, (Xml10Edition)value, bufferSize: 4096));
         Assert.Equal(0, input.CapabilityReads); Assert.Equal(0, input.SyncReads); Assert.Equal(0, input.AsyncReads);
     }
 

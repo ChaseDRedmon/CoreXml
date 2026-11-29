@@ -110,7 +110,7 @@ public sealed partial class Utf8XmlReader
 
     /// <summary>Captures the XML 1.0 edition. In lexical mode Fifth admits VersionNum
     /// 1.[0-9]+; Fourth requires exactly 1.0. Neither enables XML 1.1 semantics.</summary>
-    public Utf8XmlReader(Xml10Edition edition, Limits? limits = null, bool namespaceAware = false,
+    public Utf8XmlReader(Xml10Edition edition, Limits? limits, bool namespaceAware = false,
         bool lexicalMode = false, bool preserveDocumentWhitespace = false)
         : this(limits, namespaceAware, lexicalMode, lexicalMode, preserveDocumentWhitespace,
             XmlEditionPolicy.IsFourth(edition)) { }
