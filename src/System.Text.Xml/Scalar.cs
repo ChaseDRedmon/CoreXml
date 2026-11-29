@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Xml;
 
 namespace System.Text.Xml;
 
@@ -47,8 +46,8 @@ internal static class Scalar
             Int128 v => v.ToString(CultureInfo.InvariantCulture), UInt128 v => v.ToString(CultureInfo.InvariantCulture),
             float v => FormatSingle(v), double v => FormatDouble(v), decimal v => v.ToString(NumberFormatInfo.InvariantInfo),
             Half v => FormatSingle((float)v),
-            DateTime v => XmlConvert.ToString(v, XmlDateTimeSerializationMode.RoundtripKind),
-            DateTimeOffset v => XmlConvert.ToString(v), TimeSpan v => XmlConvert.ToString(v),
+            DateTime v => ScalarCalendar.Format(v),
+            DateTimeOffset v => ScalarCalendar.Format(v), TimeSpan v => ScalarDuration.Format(v),
             Guid v => v.ToString(), byte[] v => Convert.ToBase64String(v),
             Memory<byte> v => Convert.ToBase64String(v.Span), ReadOnlyMemory<byte> v => Convert.ToBase64String(v.Span),
             Uri v => v.OriginalString, DateOnly v => v.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
@@ -127,9 +126,9 @@ internal static class Scalar
         if (type == typeof(float)) return ParseSingle(text);
         if (type == typeof(double)) return ParseDouble(text);
         if (type == typeof(decimal)) return decimal.Parse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
-        if (type == typeof(DateTime)) return XmlConvert.ToDateTime(text, XmlDateTimeSerializationMode.RoundtripKind);
-        if (type == typeof(DateTimeOffset)) return XmlConvert.ToDateTimeOffset(text);
-        if (type == typeof(TimeSpan)) return XmlConvert.ToTimeSpan(text);
+        if (type == typeof(DateTime)) return ScalarCalendar.ParseDateTime(text);
+        if (type == typeof(DateTimeOffset)) return ScalarCalendar.ParseDateTimeOffset(text);
+        if (type == typeof(TimeSpan)) return ScalarDuration.Parse(text);
         if (type == typeof(Guid)) return new Guid(text);
         if (type == typeof(byte[])) return Convert.FromBase64String(text);
         if (type == typeof(Memory<byte>)) return new Memory<byte>(Convert.FromBase64String(text));
