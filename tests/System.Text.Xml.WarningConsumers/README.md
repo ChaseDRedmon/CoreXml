@@ -11,7 +11,7 @@ The migration is source-only pending fresh independent review and coordinator-au
 
 ## Reader-retirement source migration (NR-W1-fixture-source, #7)
 
-Source HEAD: `2add10052469c623ea3d3bc71c602a89a39644d5`. Historical `sourcePins` and the earlier migration fields are unchanged; `migration.readerRetirement` appends this source-only contract. Actual source Git blobs:
+Source HEAD: `2add10052469c623ea3d3bc71c602a89a39644d5`. Historical `sourcePins` and the earlier migration fields are unchanged; `migration.readerRetirement` appends this source-only contract. The retained historical `sourcePins.consumerExpected.jsonGitBlob` (`d32ef54980247e12b00aac28a0998cbb2be7f238`) matches `119bf64168a409151989886e769e4d7950763caf`, not the older `sourcePins.head` (`39dec44b...`); this is a mixed-epoch fixture pin, not a single-commit provenance assertion. Actual source Git blobs:
 
 | Source | Git blob |
 | --- | --- |
