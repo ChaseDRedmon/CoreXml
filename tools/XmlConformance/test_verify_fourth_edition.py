@@ -69,7 +69,17 @@ class FourthMetadataTests(unittest.TestCase):
 
     def test_verify_rejects_omitted_catalog_entity_even_with_provenance_members(self):
         report = policy_report()
-        report.update(AppliedOverlay=verifier.OVERLAY, HistoricalEditionAdjudication=dict(
+        def component(role):
+            return dict(Role=role, Name=role, AssemblyVersion='1', InformationalVersion='fixture',
+                FileVersion='1', SourceRevisionBuildAssertion='fixture', Sha256='a' * 64,
+                HashStatus='observed-on-disk-file-not-verified-loaded-image')
+        report.update(EngineIdentity=dict(Engine='production',
+            VerifiedSourceBinaryProvenance=False, BuildAssertion=dict(Status='unverified-build-assertion'),
+            Runtime=dict(Framework='fixture', Version='1'), Limitations='synthetic metadata only',
+            Tool=component('XmlConformance'), Components=[
+                component('production-public-candidate-reader'),
+                component('System.Xml-support-not-production-parser')]),
+            AppliedOverlay=verifier.OVERLAY, HistoricalEditionAdjudication=dict(
             CohortSha256=verifier.COHORT, Cases=309, Rationale=verifier.RATIONALE,
             Scope='Applicability only; no historical execution mode or new passes'),
             BehaviorSelection='all-applicable', SelectedCases=[], ManifestSha256=verifier.MANIFEST,
@@ -180,6 +190,30 @@ class FourthMetadataTests(unittest.TestCase):
         record['InputSha256'] = 'a' * 64
         with self.assertRaises(RuntimeError):
             verifier.bind_input(record, original, ['xmlconf/other'], identities)
+
+    def test_marked_fourth_outcome_uses_exact_owned_type(self):
+        identity = dict(OwnedExceptionType='System.Text.Xml.XmlProcessingException', Engine='production',
+            Tool=dict(Role='XmlConformance'), Components=[dict(Role='production-public-candidate-reader'),
+                dict(Role='System.Xml-support-not-production-parser')])
+        selected = verifier._index.processing_exception_type(identity, True)
+        record = case('not-wf', 'rejected', 'pass')
+        record['ProductionEvaluation']['ExceptionType'] = selected
+        verifier.validate_outcome(record, selected)
+        for wrong in ('System.Xml.XmlException', 'SyntheticException', 'System.ArgumentException'):
+            changed = copy.deepcopy(record)
+            changed['ProductionEvaluation']['ExceptionType'] = wrong
+            with self.subTest(wrong=wrong), self.assertRaises(ValueError):
+                verifier.validate_outcome(changed, selected)
+        # Unmarked archived schema-only observations retain their old interpretation.
+        verifier.validate_outcome(case('not-wf', 'rejected', 'pass'))
+        for field, wrong in (('OwnedExceptionType', 'System.Xml.XmlException'), ('Engine', 'native')):
+            changed = dict(identity, **{field: wrong})
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                verifier._index.processing_exception_type(changed, True)
+        changed = copy.deepcopy(identity)
+        changed['Components'][0]['Role'] = 'production-secure-wrapper'
+        with self.assertRaisesRegex(ValueError, 'roles'):
+            verifier._index.processing_exception_type(changed, True)
 
     def test_boolean_is_not_count(self):
         with self.assertRaises(RuntimeError):

@@ -5,10 +5,55 @@ import hashlib
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('name_events', Path(__file__).with_name('verify-name-events.py'))
 v = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(v)
+
+
+class OwnedNameMetadataTests(unittest.TestCase):
+    def test_owned_metadata_and_legacy_rejections_are_exact(self):
+        for owned, selected in ((False, 'System.Xml.XmlException'),
+                                (True, 'System.Text.Xml.XmlProcessingException')):
+            value = dict(Classification='xml-exception-rejection', ExceptionType=selected,
+                         Detail='ordinary diagnostic')
+            v.metadata(value, 'synthetic', owned)
+            for wrong in ('OtherException', 'System.ArgumentException',
+                          'System.Xml.XmlException' if owned else 'System.Text.Xml.XmlProcessingException'):
+                with self.subTest(owned=owned, wrong=wrong), self.assertRaises(ValueError):
+                    v.metadata(dict(value, ExceptionType=wrong), 'synthetic', owned)
+            v.rejection(dict(value, Classification='argument-exception-rejection',
+                             ExceptionType='System.ArgumentException'), 'synthetic', owned)
+        for marker in (b'null', b'"System.Xml.XmlException"', b'"OtherException"'):
+            with patch.object(v, 'snapshot', return_value=b'{"OwnedExceptionType":' + marker + b'}'), \
+                    self.assertRaisesRegex(ValueError, 'owned exception marker'):
+                v.bind_report('unused', 'unused', [])
+
+    def test_owned_tree_paths_do_not_translate_native_controls(self):
+        root = dict(Name='root', LocalName='root', Prefix='', Namespace='')
+        paths = {}
+        for route in ('ProductionReader', 'ProductionTextReader', 'DomViaProductionReader',
+                      'DomViaCandidateReader', 'LinqViaProductionReader', 'LinqViaCandidateReader'):
+            observed = dict(Name='root', LocalName='root', Prefix='', NamespaceUri='')
+            if route.startswith('Linq'):
+                observed.update(Name=None, Prefix=None)
+            paths[route] = dict(Classification='accepted', ReaderEOF=True, Root=observed,
+                PolicyReason=None, Exception=None, Stage='read-production-reader' if route in
+                ('ProductionReader', 'ProductionTextReader') else 'read-after-root-subtree')
+        paths['NativeControls'] = copy.deepcopy(paths)
+        failure = dict(Type='System.Text.Xml.XmlProcessingException', Message='ordinary diagnostic', Line=2, Column=3)
+        paths['DomViaProductionReader'].update(Classification='rejected', ReaderEOF=False,
+            Root=None, Exception=failure, Stage='load-root-subtree-dom-pipeline')
+        v.dependencies(paths, v.PUBLIC_SCHEMA, root, 'synthetic', True, True)
+        paths['DomViaProductionReader']['Exception']['Type'] = 'System.Xml.XmlException'
+        v.dependencies(paths, v.PUBLIC_SCHEMA, root, 'synthetic', True, True)
+        for wrong in ('OtherException', 'System.Text.Xml.XmlProcessingException'):
+            changed = copy.deepcopy(paths)
+            changed['NativeControls']['DomViaProductionReader'].update(Classification='rejected',
+                ReaderEOF=False, Root=None, Exception=dict(failure, Type=wrong), Stage='load-root-subtree-dom-pipeline')
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, 'XML rejection only'):
+                v.dependencies(changed, v.PUBLIC_SCHEMA, root, 'synthetic', True, True)
 
 
 class OptionalReportTests(unittest.TestCase):

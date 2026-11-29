@@ -361,6 +361,50 @@ def verify(ordinary, capped, archive):
                 Results=records)
 
 
+def self_test():
+    # Ordinary synthetic report metadata only; no XML inputs or parser execution.
+    def rejected(action):
+        try:
+            action()
+        except ValueError:
+            return
+        raise ValueError('Self-test accepted invalid owned diagnostic metadata')
+
+    require(not owned_contract({}), 'legacy marker control')
+    require(owned_contract({'OwnedExceptionType': 'System.Text.Xml.XmlProcessingException'}), 'owned marker control')
+    for wrong in (None, 'System.Xml.XmlException', 'OtherException'):
+        rejected(lambda: owned_contract({'OwnedExceptionType': wrong}))
+    for owned, selected in ((False, 'System.Xml.XmlException'),
+                            (True, 'System.Text.Xml.XmlProcessingException')):
+        raw = dict(ExceptionType=selected, HResult=-2146232000, Message='ordinary diagnostic',
+                   Line=2, Column=3, SourceUri='ordinary-source', Cause=None)
+        if owned:
+            raw['ParserCode'] = None
+        value = dict(Engine=ENGINE, Outcome='rejected', PolicyReason=None,
+                     Category=None, DiagnosticBasis=None, Error=raw)
+        observation(value, owned)
+        wrong = dict(raw, ExceptionType='System.Xml.XmlException' if owned else
+                     'System.Text.Xml.XmlProcessingException')
+        rejected(lambda: observation(dict(value, Error=wrong), owned))
+        caller = dict(raw, ExceptionType='System.IO.IOException', Line=None, Column=None, SourceUri=None)
+        observation(dict(value, Outcome='harness-error', Error=caller), owned)
+        rejected(lambda: observation(dict(value, Outcome='harness-error',
+                                         Error=dict(caller, ExceptionType='OtherDerivedIOException')), owned))
+        if owned:
+            cause = dict(raw, ExceptionType='System.Text.Xml.Internal.Reader.ParserFailure',
+                         ParserCode='OrdinaryCode', Cause=None)
+            outer = dict(raw, Cause=cause)
+            observation(dict(value, Error=outer), True)
+            for changed in (dict(cause, Line=4), dict(cause, ParserCode=None),
+                            dict(cause, ExceptionType='OtherException', ParserCode=None)):
+                rejected(lambda: observation(dict(value, Error=dict(raw, Cause=changed)), True))
+            rejected(lambda: observation(dict(value, Error=dict(raw, ParserCode='OrdinaryCode')), True))
+            require(same_error(outer, dict(outer), owned=True), 'raw identity control')
+            require(not same_error(outer, dict(outer, SourceUri='other-source'), owned=True), 'raw URI comparison')
+            require(not same_error(outer, dict(outer, Message='other diagnostic'), wording=True, owned=True),
+                    'display wording comparison')
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     for key in ('archive', 'ordinary', 'capped'):

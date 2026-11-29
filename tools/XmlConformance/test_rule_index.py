@@ -16,6 +16,48 @@ index = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(index)
 
 
+class OwnedExceptionMetadataTests(unittest.TestCase):
+    def test_marker_selects_candidate_but_not_native_type(self):
+        for candidate in (False, True):
+            roles = (['production-public-candidate-reader', 'System.Xml-support-not-production-parser']
+                     if candidate else ['production-secure-wrapper', 'System.Xml-parser'])
+            identity = dict(Engine='production', Tool=dict(Role='XmlConformance'),
+                Components=[dict(Role=role) for role in roles])
+            self.assertEqual(index.processing_exception_type(identity, candidate), 'System.Xml.XmlException')
+            identity['OwnedExceptionType'] = 'System.Text.Xml.XmlProcessingException'
+            expected = identity['OwnedExceptionType'] if candidate else 'System.Xml.XmlException'
+            self.assertEqual(index.processing_exception_type(identity, candidate), expected)
+            for field, wrong in (('OwnedExceptionType', None), ('OwnedExceptionType', 'System.Xml.XmlException'),
+                                 ('Engine', 'native')):
+                with self.subTest(candidate=candidate, field=field, wrong=wrong), self.assertRaises(ValueError):
+                    index.processing_exception_type(dict(identity, **{field: wrong}), candidate)
+            for position in range(3):
+                changed = copy.deepcopy(identity)
+                [changed['Tool'], *changed['Components']][position]['Role'] = 'other-role'
+                with self.subTest(candidate=candidate, position=position), self.assertRaisesRegex(ValueError, 'roles'):
+                    index.processing_exception_type(changed, candidate)
+
+    def test_processing_categories_and_locations_remain_exact(self):
+        for selected in ('System.Xml.XmlException', 'System.Text.Xml.XmlProcessingException'):
+            evidence = dict(Outcome='rejected', ExceptionType=selected,
+                            LineNumber=2, LinePosition=3, SourceUri='ordinary-source')
+            index.validate_processing_exception(evidence, selected)
+            for wrong in ('System.ArgumentException', 'OtherException',
+                          'System.Xml.XmlException' if selected != 'System.Xml.XmlException'
+                          else 'System.Text.Xml.XmlProcessingException'):
+                with self.subTest(selected=selected, wrong=wrong), self.assertRaises(ValueError):
+                    index.validate_processing_exception(dict(evidence, ExceptionType=wrong), selected)
+            with self.assertRaises(ValueError):
+                index.validate_processing_exception(dict(evidence, LineNumber=None), selected)
+            for outcome, allowed in (('rejected', 'System.FormatException'),
+                                     ('policy-excluded', 'System.NotSupportedException')):
+                ordinary = dict(Outcome=outcome, ExceptionType=allowed,
+                                LineNumber=None, LinePosition=None, SourceUri=None)
+                index.validate_processing_exception(ordinary, selected)
+                with self.assertRaises(ValueError):
+                    index.validate_processing_exception(dict(ordinary, LineNumber=2), selected)
+
+
 # Independent fixture oracle: reviewed original ZIP bytes, not CURATED_NAMED.
 VC_FIXTURES = {
     'id04': ('dd0762f3dfc0be4c98368cdd5a5b3ad00b8bbfafe75ebd3238f9bdac9247527d',

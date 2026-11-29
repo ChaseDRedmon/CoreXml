@@ -378,6 +378,39 @@ class CompleteSyntheticMatrixTests(unittest.TestCase):
                                                if candidate else 'original-byte-nonseekable-stream-max-3-bytes-per-read-bom-and-declaration')
         return report, short, fingerprint
 
+    def test_marked_complete_reports_keep_candidate_and_native_types_distinct(self):
+        for candidate in (False, True):
+            ordinary, capped, fingerprint = self.reports(candidate)
+            selected = 'System.Text.Xml.XmlProcessingException' if candidate else 'System.Xml.XmlException'
+            for report in (ordinary, capped):
+                report['EngineIdentity']['OwnedExceptionType'] = 'System.Text.Xml.XmlProcessingException'
+                for row in report['Rows']:
+                    for case in row['Results']:
+                        evidence = case['ProductionEvaluation']
+                        if evidence is not None and evidence['Outcome'] == 'rejected':
+                            evidence['ExceptionType'] = selected
+            with mock.patch.object(v.index, 'FINGERPRINT', fingerprint):
+                for short, report in ((False, ordinary), (True, capped)):
+                    with self.subTest(candidate=candidate, short=short):
+                        v.validate(report, short, True)
+                    for path, wrong in ((('OwnedExceptionType',), 'System.Xml.XmlException'),
+                                        (('Engine',), 'native'), (('Tool', 'Role'), 'other-tool')):
+                        changed = copy.deepcopy(report)
+                        owner = changed['EngineIdentity']
+                        for key in path[:-1]:
+                            owner = owner[key]
+                        owner[path[-1]] = wrong
+                        with self.subTest(candidate=candidate, short=short, path=path), self.assertRaises(ValueError):
+                            v.validate(changed, short, True)
+                    changed = copy.deepcopy(report)
+                    evidence = next(c['ProductionEvaluation'] for row in changed['Rows'] for c in row['Results']
+                                    if c['ProductionEvaluation'] is not None and
+                                    c['ProductionEvaluation']['Outcome'] == 'rejected')
+                    evidence['ExceptionType'] = ('System.Xml.XmlException' if candidate
+                                                 else 'System.Text.Xml.XmlProcessingException')
+                    with self.assertRaisesRegex(ValueError, 'exception type/outcome'):
+                        v.validate(changed, short, True)
+
     def test_complete_native_and_candidate_ordinary_capped_schema(self):
         for candidate in (False, True):
             left, right, fingerprint = self.reports(candidate)
@@ -508,6 +541,9 @@ class PublicDiagnosticReportSchemaTests(unittest.TestCase):
                     MissingEvidence=['Fresh independent review and coordinator-authorized runtime qualification.',
                                      'No accessible exact rule diagnostic evidence; expected category is not observation evidence.'] +
                                     ([] if capped else ['Capped public-candidate transports were not requested.']))
+
+    def test_owned_public_diagnostic_metadata_selftest(self):
+        self.verifier.self_test()
 
     def test_ordinary_capped_cause_retention_without_acceptance(self):
         for capped in (False, True):
