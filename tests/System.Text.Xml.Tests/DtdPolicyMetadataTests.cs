@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml;
 using System.Xml;
 using Xunit;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
@@ -136,7 +137,7 @@ public sealed class DtdPolicyMetadataTests
             using var text = new RecordingReader(xml, 1); using var stream = new OneByteStream(Encoding.UTF8.GetBytes(xml));
             using var reader = bytes ? new CandidateXmlReader(stream, bufferSize: 1) : new CandidateXmlReader(text, bufferSize: 1);
             Assert.Throws<ParserFailure>(() => Drain(reader)); Assert.Null(reader.Standalone);
-            Assert.Equal(ReadState.Error, reader.ReadState); int calls = bytes ? stream.Calls : text.Requests.Count;
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); int calls = bytes ? stream.Calls : text.Requests.Count;
             Assert.False(reader.Read()); Assert.Equal(calls, bytes ? stream.Calls : text.Requests.Count);
             reader.Close(); Assert.Null(reader.Standalone); Assert.False(text.IsDisposed); Assert.False(stream.IsDisposed);
         }
@@ -154,7 +155,7 @@ public sealed class DtdPolicyMetadataTests
         if (bom) data = Encoding.UTF8.Preamble.ToArray().Concat(data).ToArray();
         using var stream = new OneByteStream(data); using var reader = new CandidateXmlReader(stream, bufferSize: 1);
         var error = Assert.Throws<ParserFailure>(() => reader.Read()); Assert.Equal(code, error.Code); Assert.Null(reader.Standalone);
-        Assert.Equal(ReadState.Error, reader.ReadState); int calls = stream.Calls; Assert.False(reader.Read()); Assert.Equal(calls, stream.Calls);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState); int calls = stream.Calls; Assert.False(reader.Read()); Assert.Equal(calls, stream.Calls);
         reader.Close(); Assert.False(stream.IsDisposed);
         using var text = new StringReader(xml); using var decoded = new CandidateXmlReader(text, bufferSize: 1);
         Assert.True(decoded.Read()); Assert.True(decoded.Standalone); // TextReader encoding metadata is syntax-only.
@@ -170,7 +171,7 @@ public sealed class DtdPolicyMetadataTests
         var error = Assert.Throws<ParserFailure>(() => Drain(reader));
         Assert.Equal(completeDoctype ? ParserErrorCode.MalformedDocument : ParserErrorCode.TruncatedToken, error.Code);
         Assert.True(reader.Standalone); Assert.Equal(completeDoctype, reader.Dtd is not null); Assert.Null(error.UnresolvedReference);
-        var published = reader.Dtd; Assert.Equal(ReadState.Error, reader.ReadState);
+        var published = reader.Dtd; Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         reader.Close(); Assert.Same(published, reader.Dtd); Assert.True(reader.Standalone);
         if (completeDoctype)
         {
@@ -214,9 +215,9 @@ public sealed class DtdPolicyMetadataTests
                 var references = new List<UnresolvedEntityReference>();
                 while (reader.Read())
                 {
-                    if (reader.NodeType == XmlNodeType.EntityReference) references.Add(reader.UnresolvedReference!);
-                    if (reader.NodeType != XmlNodeType.Element || !reader.MoveToAttribute("a")) continue;
-                    while (reader.ReadAttributeValue()) if (reader.NodeType == XmlNodeType.EntityReference) references.Add(reader.UnresolvedReference!);
+                    if (reader.NodeType == CoreXmlNodeType.EntityReference) references.Add(reader.UnresolvedReference!);
+                    if (reader.NodeType != CoreXmlNodeType.Element || !reader.MoveToAttribute("a")) continue;
+                    while (reader.ReadAttributeValue()) if (reader.NodeType == CoreXmlNodeType.EntityReference) references.Add(reader.UnresolvedReference!);
                     Assert.True(reader.MoveToElement());
                 }
                 var reference = Assert.Single(references); Assert.Equal("missing", reference.Name);
@@ -224,7 +225,7 @@ public sealed class DtdPolicyMetadataTests
                     _ => EntityReferenceContext.AttributeDefault }, reference.Context);
                 Assert.True(reference.HasParameterEntityReferences); Assert.False(reference.IsInParameterEntity);
                 Assert.Equal(xml.IndexOf("&missing;", StringComparison.Ordinal) + 1, reference.Location.Column);
-                Assert.Equal(0, reader.Input.Budget.EntityCharacters); Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+                Assert.Equal(0, reader.Input.Budget.EntityCharacters); Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
                 Assert.Equal(standalone is null ? (bool?)null : false, reader.Standalone); Assert.False(reader.Read());
                 continue;
             }
@@ -236,7 +237,7 @@ public sealed class DtdPolicyMetadataTests
             Assert.Equal(precedingPe, occurrence.HasParameterEntityReferences);
             Assert.Equal(xml.IndexOf("&missing;", StringComparison.Ordinal) + 1, error.LinePosition);
             Assert.Equal(standalone is null ? (bool?)null : standalone == "yes", reader.Standalone);
-            Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read());
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
         }
     }
 
@@ -283,7 +284,7 @@ public sealed class DtdPolicyMetadataTests
             Assert.Same(expected, Assert.Throws<IOException>(() => reader.Read())); Assert.True(reader.Standalone);
             Assert.Equal(pe, reader.Dtd is not null);
             int calls = source.Requests.Count; var cursor = reader.Input.Location;
-            Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read()); reader.Close();
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read()); reader.Close();
             Assert.Equal(calls, source.Requests.Count); Assert.Equal(cursor, reader.Input.Location); Assert.False(source.IsDisposed);
         }
     }
@@ -306,17 +307,17 @@ public sealed class DtdPolicyMetadataTests
         Check(xml, reader =>
         {
             Assert.True(reader.Read()); Assert.True(reader.Standalone);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
             var model = Assert.IsType<DtdModel>(reader.Dtd); Assert.True(model.HasParameterEntityReferences);
             Assert.All(model.Entities.Values, e => Assert.False(e.Origin!.Value.IsExternalMarkupDeclaration));
             Assert.All(model.Attributes.Values, a => Assert.False(a.Origin.IsExternalMarkupDeclaration));
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Element, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
             Assert.Equal("T", reader.GetAttribute("b")); Assert.Equal("x T y", reader.GetAttribute("a", "urn:p"));
-            Assert.Equal("urn:p", reader.LookupNamespace("p")); Assert.Equal("en", reader.XmlLang); Assert.Equal(XmlSpace.Preserve, reader.XmlSpace);
+            Assert.Equal("urn:p", reader.LookupNamespace("p")); Assert.Equal("en", reader.XmlLang); Assert.Equal(CoreXmlSpace.Preserve, reader.XmlSpace);
             Assert.True(reader.MoveToAttribute("p:a")); Assert.True(reader.IsDefault);
-            Assert.True(reader.ReadAttributeValue()); Assert.Equal(XmlNodeType.Text, reader.NodeType); Assert.Equal("x T y", reader.Value);
+            Assert.True(reader.ReadAttributeValue()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType); Assert.Equal("x T y", reader.Value);
             Assert.False(reader.ReadAttributeValue()); Assert.True(reader.MoveToElement());
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Text, reader.NodeType); Assert.Equal("T", reader.Value);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType); Assert.Equal("T", reader.Value);
             Drain(reader); Assert.Same(model, reader.Dtd); Assert.Equal(0, reader.Input.EntityDepth);
             Assert.Equal(3, reader.Input.Budget.EntityCharacters); Assert.Equal(xml.Length + 3, reader.Input.Budget.DocumentCharacters);
         });
@@ -386,9 +387,9 @@ public sealed class DtdPolicyMetadataTests
                 }
                 if (earlyClose)
                 {
-                    Assert.Equal(ReadState.Interactive, reader.ReadState); reader.Close();
+                    Assert.Equal(CoreXmlReadState.Interactive, reader.ReadState); reader.Close();
                 }
-                else Assert.True(reader.ReadState is ReadState.EndOfFile or ReadState.Error);
+                else Assert.True(reader.ReadState is CoreXmlReadState.EndOfFile or CoreXmlReadState.Error);
                 for (int i = 0; i < 4; i++) Assert.False(reader.Read()); reader.Close(); reader.Close();
                 Assert.Equal(calls, bytes ? stream.Calls : text.Requests.Count); Assert.Equal(position, stream.Position);
                 Assert.Equal(before, (reader.Input.Location, reader.Input.EntityDepth, reader.Input.Budget.DocumentCharacters, reader.Input.Budget.EntityCharacters));

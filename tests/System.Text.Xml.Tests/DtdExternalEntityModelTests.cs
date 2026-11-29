@@ -1,4 +1,5 @@
 using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml;
 using System.Xml;
 using Xunit;
 
@@ -49,12 +50,12 @@ public sealed class DtdExternalEntityModelTests
         string document = "<!DOCTYPE r [<!ENTITY ext " + identifier + ">]><r>&ext;</r>";
         using var reader = new CandidateXmlReader(new StringReader(document), allowDtd: true, bufferSize: 1);
         Assert.True(reader.Read());
-        Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
+        Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
         Assert.Equal(publicId, reader.Dtd!.Entities[("ext", false)].PublicId);
         Assert.Equal(systemId, reader.Dtd.Entities[("ext", false)].SystemId);
         Assert.Equal("", reader.Dtd.Entities[("ext", false)].Text);
         Assert.True(reader.Read());
-        Assert.Equal(XmlNodeType.Element, reader.NodeType);
+        Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
         Assert.Equal("r", reader.Name);
         Assert.Equal(ParserErrorCode.ExternalResource, Assert.Throws<ParserFailure>(() => reader.Read()).Code);
     }

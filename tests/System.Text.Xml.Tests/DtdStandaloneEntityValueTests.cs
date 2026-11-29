@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml;
 using Xunit;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
 
@@ -31,8 +31,8 @@ public sealed class DtdStandaloneEntityValueTests
         {
             using var text = new RecordingReader(xml, chunk); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), chunk);
             using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: chunk, baseUri: Base) : new CandidateXmlReader(text, true, bufferSize: chunk, baseUri: Base);
-            Assert.True(reader.Read()); Assert.True(reader.Standalone); Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Whitespace, reader.NodeType); Assert.Equal("\n", reader.Value);
+            Assert.True(reader.Read()); Assert.True(reader.Standalone); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Whitespace, reader.NodeType); Assert.Equal("\n", reader.Value);
             var error = Assert.Throws<ParserFailure>(() => reader.Read());
             Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code); Assert.Null(error.UnresolvedReference); Assert.Null(reader.Dtd);
             // The profile gate reports the first nonempty effective PE binding, including an unused owner.
@@ -207,9 +207,9 @@ public sealed class DtdStandaloneEntityValueTests
     private static void AssertTerminal(CandidateXmlReader reader)
     {
         var location = reader.Input.Location; long document = reader.Input.Budget.DocumentCharacters, entity = reader.Input.Budget.EntityCharacters;
-        Assert.Equal(ReadState.Error, reader.ReadState); Assert.Equal(0, reader.Input.EntityDepth);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.Equal(0, reader.Input.EntityDepth);
         for (int i = 0; i < 8; i++) Assert.False(reader.Read()); reader.Close(); reader.Close();
-        Assert.Equal(ReadState.Closed, reader.ReadState); Assert.Equal(location, reader.Input.Location); Assert.Equal(document, reader.Input.Budget.DocumentCharacters); Assert.Equal(entity, reader.Input.Budget.EntityCharacters);
+        Assert.Equal(CoreXmlReadState.Closed, reader.ReadState); Assert.Equal(location, reader.Input.Location); Assert.Equal(document, reader.Input.Budget.DocumentCharacters); Assert.Equal(entity, reader.Input.Budget.EntityCharacters);
     }
     private static void Drain(CandidateXmlReader reader) { while (reader.Read()) { } }
     private sealed class ChunkStream(byte[] bytes, int chunk) : MemoryStream(bytes)

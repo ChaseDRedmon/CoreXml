@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml;
 using Xunit;
 
 namespace SystemTextXml.Tests;
@@ -32,7 +32,7 @@ public sealed class CandidateXml11TextEntityTests
             {
                 using var reader = Open(xml, bytes, buffer, attributes: pin.Attribute, models: !pin.Attribute, original: original);
                 Assert.Equal(pin.Attribute ? "" : pin.Value, ReadContent(reader, pin.Attribute ? pin.Value : null));
-                Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+                Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
                 Assert.NotNull(reader.Dtd);
             }
         }
@@ -59,7 +59,7 @@ public sealed class CandidateXml11TextEntityTests
             string xml = Document("<!ENTITY e '" + replacement + "'>", "<r a=\"&e;\">&e;</r>");
             using var reader = Open(xml, bytes, buffer);
             Assert.Equal(content, ReadContent(reader, attribute));
-            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
         }
     }
 
@@ -119,7 +119,7 @@ public sealed class CandidateXml11TextEntityTests
             bool seen = false;
             while (reader.Read())
             {
-                if (reader.NodeType != XmlNodeType.Element) continue;
+                if (reader.NodeType != CoreXmlNodeType.Element) continue;
                 seen = true;
                 Assert.Equal("\r\u0085", reader.GetAttribute("direct"));
                 Assert.Equal(" \u0085", reader.GetAttribute("expanded"));
@@ -138,10 +138,10 @@ public sealed class CandidateXml11TextEntityTests
             using var reader = Open(Document(subset, "<r/>"), bytes);
             Assert.Equal(ParserErrorCode.MalformedSubset, Assert.Throws<ParserFailure>(() =>
             {
-                while (reader.Read()) Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
+                while (reader.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
             }).Code);
             Assert.Null(reader.Dtd);
-            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         }
     }
 
@@ -182,10 +182,10 @@ public sealed class CandidateXml11TextEntityTests
             using var reader = Open(Document("<!ENTITY safe 'ok'>" + subset, "<r/>"), bytes, buffer);
             Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, Assert.Throws<ParserFailure>(() =>
             {
-                while (reader.Read()) Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
+                while (reader.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
             }).Code);
             Assert.Null(reader.Dtd);
-            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         }
     }
 
@@ -199,7 +199,7 @@ public sealed class CandidateXml11TextEntityTests
                 using var reader = Open(Document(subset + "<!ENTITY e 'ok'>", "<r>&e;</r>"), bytes);
                 Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, Assert.Throws<ParserFailure>(() =>
                 {
-                    while (reader.Read()) Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
+                    while (reader.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
                 }).Code);
                 Assert.Null(reader.Dtd);
             }
@@ -238,7 +238,7 @@ public sealed class CandidateXml11TextEntityTests
                 if (limits.Error is { } code)
                 {
                     Assert.Equal(code, Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } }).Code);
-                    Assert.Equal(ReadState.Error, reader.ReadState);
+                    Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
                 }
                 else Assert.Equal(expected, ReadContent(reader));
             }
@@ -267,7 +267,7 @@ public sealed class CandidateXml11TextEntityTests
                     xml11TextEntities: true, entityLimit: limit, bufferSize: buffer);
             Assert.Equal("abc", ReadContent(reader));
             Assert.NotNull(reader.Dtd);
-            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
         }
     }
 
@@ -288,16 +288,16 @@ public sealed class CandidateXml11TextEntityTests
             {
                 Assert.Equal("", ReadContent(reader));
                 Assert.NotNull(reader.Dtd);
-                Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+                Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
             }
             else
             {
                 Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, Assert.Throws<ParserFailure>(() =>
                 {
-                    while (reader.Read()) Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
+                    while (reader.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
                 }).Code);
                 Assert.Null(reader.Dtd);
-                Assert.Equal(ReadState.Error, reader.ReadState);
+                Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
             }
         }
     }
@@ -312,13 +312,13 @@ public sealed class CandidateXml11TextEntityTests
         bool inside = false, root = false;
         while (reader.Read())
         {
-            if (reader.NodeType == XmlNodeType.Element)
+            if (reader.NodeType == CoreXmlNodeType.Element)
             {
                 root = true;
                 if (attribute is not null) Assert.Equal(attribute, reader.GetAttribute(reader.Name == "foo" ? "bar" : "a"));
                 inside = !reader.IsEmptyElement;
             }
-            else if (reader.NodeType == XmlNodeType.EndElement) inside = false;
+            else if (reader.NodeType == CoreXmlNodeType.EndElement) inside = false;
             else if (inside) value.Append(reader.Value);
         }
         Assert.True(root);
