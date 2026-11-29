@@ -1,4 +1,5 @@
 using System.Security.Cryptography;
+using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Xml;
 using System.Xml.Linq;
@@ -64,7 +65,7 @@ internal static class OptionalEncodingProbe
             bool? returned = null;
             Exception? failure = null;
             try { returned = parser.Read(); }
-            catch (Exception e) when (e is XmlException or IOException or InvalidOperationException or NotSupportedException) { failure = e; }
+            catch (Exception e) when (e is XmlProcessingException or XmlException or IOException or InvalidOperationException or NotSupportedException) { failure = e; }
             string encName = Originals[id].Encoding;
             bool expected = failure is ParserFailure { Code: ParserErrorCode.UnsupportedEncoding }
                 && failure.Message.Contains("Unsupported XML encoding name: " + encName, StringComparison.Ordinal)
