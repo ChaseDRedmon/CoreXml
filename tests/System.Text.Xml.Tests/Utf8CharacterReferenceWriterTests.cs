@@ -5,7 +5,9 @@ using System.Threading.Tasks;
 using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Experimental.Writer;
-using System.Xml;
+using NativeXmlReader = System.Xml.XmlReader;
+using NativeXmlWriter = System.Xml.XmlWriter;
+using NativeXmlWriterSettings = System.Xml.XmlWriterSettings;
 using Xunit;
 
 namespace SystemTextXml.Tests;
@@ -133,10 +135,10 @@ public sealed class Utf8CharacterReferenceWriterTests
     public void Actual_native_XmlWriter_and_adapter_have_same_lexical_output(int scalar, string reference)
     {
         var nativeText = new StringBuilder();
-        using (var native = XmlWriter.Create(nativeText, new XmlWriterSettings { OmitXmlDeclaration = true }))
+        using (var native = NativeXmlWriter.Create(nativeText, new NativeXmlWriterSettings { OmitXmlDeclaration = true }))
         { native.WriteStartElement("r"); Entity(native, scalar); native.WriteEndElement(); }
         var sink = new ArrayBufferWriter<byte>();
-        XmlWriter adapter = new FifthEditionXmlWriter(sink, characterReferenceContent: true);
+        CoreXmlWriter adapter = new FifthEditionXmlWriter(sink, characterReferenceContent: true);
         adapter.WriteStartElement("r"); Entity(adapter, scalar); adapter.WriteEndElement(); adapter.Flush();
         string expected = "<r>" + reference + "</r>";
         Assert.Equal(expected, nativeText.ToString()); Assert.Equal(expected, Encoding.UTF8.GetString(sink.WrittenSpan));
@@ -202,8 +204,14 @@ public sealed class Utf8CharacterReferenceWriterTests
 
     private static Utf8XmlWriter Core(ArrayBufferWriter<byte> sink, long quota = 4096, bool ns = false) => new(sink, 8, 64, 8, quota, namespaceMode: ns, lexicalMode: true);
     private static string ReadText(string xml)
-    { using var reader = XmlReader.Create(new StringReader(xml)); reader.MoveToContent(); return reader.ReadElementContentAsString(); }
-    private static void Entity(XmlWriter writer, int scalar)
+    { using var reader = NativeXmlReader.Create(new StringReader(xml)); reader.MoveToContent(); return reader.ReadElementContentAsString(); }
+    // Native control and owned writer call their actual APIs, without an adapter bridge.
+    private static void Entity(NativeXmlWriter writer, int scalar)
+    {
+        if (scalar <= 0xFFFF) writer.WriteCharEntity((char)scalar);
+        else { string pair = char.ConvertFromUtf32(scalar); writer.WriteSurrogateCharEntity(pair[1], pair[0]); }
+    }
+    private static void Entity(CoreXmlWriter writer, int scalar)
     {
         if (scalar <= 0xFFFF) writer.WriteCharEntity((char)scalar);
         else { string pair = char.ConvertFromUtf32(scalar); writer.WriteSurrogateCharEntity(pair[1], pair[0]); }
