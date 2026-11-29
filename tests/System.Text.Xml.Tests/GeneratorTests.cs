@@ -38,6 +38,63 @@ public sealed class GeneratorTests
         return (output, driver.GetRunResult());
     }
 
+    [Theory]
+    [InlineData("Default")]
+    [InlineData("Metadata")]
+    public void Generated_integer_and_Boolean_formatting_uses_invariant_and_literal_expressions(string mode)
+    {
+        var (output, run) = Generate("public sealed class Model { public int Number { get; set; } public bool Flag { get; set; } }",
+            contextDeclaration: "[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode." + mode + ")] public partial class Context : XmlSerializerContext");
+        Assert.Empty(run.Diagnostics);
+        var result = Assert.Single(run.Results);
+        Assert.Null(result.Exception);
+        string source = Assert.Single(result.GeneratedSources).SourceText.ToString();
+        Assert.DoesNotContain("global::System.Xml.XmlConvert.ToString", source);
+        if (mode == "Default")
+        {
+            Assert.Contains("static (global::System.Text.Xml.Utf8XmlWriter writer, global::Model value) =>", source);
+            Assert.Contains("writer.Text(member.ToString(global::System.Globalization.CultureInfo.InvariantCulture));", source);
+            Assert.Contains("writer.Text(member ? \"true\" : \"false\");", source);
+        }
+        else
+        {
+            Assert.DoesNotContain("global::System.Text.Xml.Utf8XmlWriter", source);
+            Assert.DoesNotContain("CultureInfo.InvariantCulture", source);
+        }
+        Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+        using var pe = new MemoryStream();
+        var emitted = output.Emit(pe);
+        Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics));
+    }
+
+    [Theory]
+    [InlineData("Default")]
+    [InlineData("Metadata")]
+    public void Generated_Boolean_and_string_only_formatting_has_no_incidental_culture_dependency(string mode)
+    {
+        var (output, run) = Generate("public sealed class Model { public bool Flag { get; set; } public string Label { get; set; } = \"plain\"; }",
+            contextDeclaration: "[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode." + mode + ")] public partial class Context : XmlSerializerContext");
+        Assert.Empty(run.Diagnostics);
+        var result = Assert.Single(run.Results);
+        Assert.Null(result.Exception);
+        string source = Assert.Single(result.GeneratedSources).SourceText.ToString();
+        Assert.DoesNotContain("global::System.Xml.XmlConvert.ToString", source);
+        Assert.DoesNotContain("System.Globalization", source);
+        Assert.DoesNotContain("IFormatProvider", source);
+        if (mode == "Default")
+        {
+            Assert.Contains("static (global::System.Text.Xml.Utf8XmlWriter writer, global::Model value) =>", source);
+            Assert.Contains("writer.Text(member ? \"true\" : \"false\");", source);
+            Assert.Contains("if (member is not null) writer.Text(member);", source);
+        }
+        else
+            Assert.DoesNotContain("global::System.Text.Xml.Utf8XmlWriter", source);
+        Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+        using var pe = new MemoryStream();
+        var emitted = output.Emit(pe);
+        Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics));
+    }
+
     public static IEnumerable<object[]> XmlNameAdmissionCases()
     {
         foreach (string mapping in new[] { "root", "property", "field", "attribute" })
