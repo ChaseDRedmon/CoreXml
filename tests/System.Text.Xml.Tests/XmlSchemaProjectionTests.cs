@@ -146,9 +146,9 @@ public sealed class XmlSchemaProjectionTests
             var info = Info(property);
             var options = new XmlSerializerOptions { RespectNullableAnnotations = true };
             _ = Compile(info, options);
-            Assert.Throws<XmlException>(() => Serializer.Serialize(new ProjectionModel(), options, info));
+            Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(new ProjectionModel(), options, info));
             using var stream = new MemoryStream();
-            await Assert.ThrowsAsync<XmlException>(() => Serializer.SerializeAsync(stream, new ProjectionModel(), options, info));
+            await Assert.ThrowsAsync<XmlProcessingException>(() => Serializer.SerializeAsync(stream, new ProjectionModel(), options, info));
         }
     }
 
@@ -191,9 +191,9 @@ public sealed class XmlSchemaProjectionTests
         var requiredOptions = new XmlSerializerOptions { IgnoreNullValues = true };
         var requiredSchemas = Compile(required, requiredOptions);
         Assert.False(Valid(requiredSchemas, "<record/>"));
-        Assert.Throws<XmlException>(() => Serializer.Serialize(new ProjectionModel(), requiredOptions, required));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(new ProjectionModel(), requiredOptions, required));
         using var stream = new MemoryStream();
-        await Assert.ThrowsAsync<XmlException>(() => Serializer.SerializeAsync(stream, new ProjectionModel(), requiredOptions, required));
+        await Assert.ThrowsAsync<XmlProcessingException>(() => Serializer.SerializeAsync(stream, new ProjectionModel(), requiredOptions, required));
         Assert.True(stream.CanWrite);
     }
 

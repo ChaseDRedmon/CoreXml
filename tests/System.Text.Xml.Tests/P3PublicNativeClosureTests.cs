@@ -32,12 +32,12 @@ public sealed class P3PublicNativeClosureTests
             {
                 using var input = new MemoryStream(Encoding.UTF8.GetBytes(xml));
                 if (whitespace) Assert.Null(bytes ? S.Deserialize<string>(input) : S.Deserialize<string>(xml));
-                else Assert.Throws<XmlException>(() => { if (bytes) S.Deserialize<string>(input); else S.Deserialize<string>(xml); });
+                else Assert.Throws<XmlProcessingException>(() => { if (bytes) S.Deserialize<string>(input); else S.Deserialize<string>(xml); });
                 Assert.True(input.CanRead);
             }
             using var asyncInput = new MemoryStream(Encoding.UTF8.GetBytes(xml));
             if (whitespace) Assert.Null(await S.DeserializeAsync<string>(asyncInput));
-            else await Assert.ThrowsAsync<XmlException>(async () => { await S.DeserializeAsync<string>(asyncInput); });
+            else await Assert.ThrowsAsync<XmlProcessingException>(async () => { await S.DeserializeAsync<string>(asyncInput); });
             Assert.True(asyncInput.CanRead);
 
             string ordinary = "<Child>" + body + "<Name>ok</Name></Child>";
@@ -45,7 +45,7 @@ public sealed class P3PublicNativeClosureTests
             {
                 if (whitespace)
                     Assert.Equal("ok", (generated ? S.Deserialize<Child>(ordinary, TestContext.Default) : S.Deserialize<Child>(ordinary))!.Name);
-                else Assert.Throws<XmlException>(() => { if (generated) S.Deserialize<Child>(ordinary, TestContext.Default); else S.Deserialize<Child>(ordinary); });
+                else Assert.Throws<XmlProcessingException>(() => { if (generated) S.Deserialize<Child>(ordinary, TestContext.Default); else S.Deserialize<Child>(ordinary); });
             }
         }
     }
@@ -77,7 +77,7 @@ public sealed class P3PublicNativeClosureTests
         Assert.Equal(expected, S.Deserialize<TextRecord>(mappedInput)!.Value);
         Assert.True(mappedInput.CanRead);
         Assert.Equal("\u00a0\u0085\u2003", S.Deserialize<string>("<String>\u00a0\u0085\u2003</String>"));
-        Assert.Throws<XmlException>(() => S.Deserialize<string>("<String" + Nil + "><child/></String>"));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>("<String" + Nil + "><child/></String>"));
     }
 
     [Theory]
@@ -340,8 +340,8 @@ public sealed class P3PublicNativeClosureTests
             using var output = new MemoryStream();
             if (required)
             {
-                if (asynchronous) await Assert.ThrowsAsync<XmlException>(() => S.SerializeAsync(output, new AsyncStreamContractTests.Flat(), options, info));
-                else Assert.Throws<XmlException>(() => S.Serialize(new AsyncStreamContractTests.Flat(), options, info));
+                if (asynchronous) await Assert.ThrowsAsync<XmlProcessingException>(() => S.SerializeAsync(output, new AsyncStreamContractTests.Flat(), options, info));
+                else Assert.Throws<XmlProcessingException>(() => S.Serialize(new AsyncStreamContractTests.Flat(), options, info));
             }
             else if (asynchronous) await S.SerializeAsync(output, new AsyncStreamContractTests.Flat(), options, info);
             else Assert.Equal("<root />", S.Serialize(new AsyncStreamContractTests.Flat(), options, info));
@@ -351,7 +351,7 @@ public sealed class P3PublicNativeClosureTests
         }
         // Memory text is a synchronous contract only; the bounded async writer excludes it.
         var emptyMemory = Info(new XmlPropertyInfo("text", typeof(Memory<byte>?), _ => (Memory<byte>?)Memory<byte>.Empty, null, XmlMemberKind.Text));
-        Assert.Throws<XmlException>(() => S.Serialize(new AsyncStreamContractTests.Flat(), new XmlSerializerOptions(), emptyMemory));
+        Assert.Throws<XmlProcessingException>(() => S.Serialize(new AsyncStreamContractTests.Flat(), new XmlSerializerOptions(), emptyMemory));
         var nullMemory = Info(new XmlPropertyInfo("text", typeof(Memory<byte>?), _ => null, null, XmlMemberKind.Text));
         Assert.Equal("<root />", S.Serialize(new AsyncStreamContractTests.Flat(), new XmlSerializerOptions(), nullMemory));
     }

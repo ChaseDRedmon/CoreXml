@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
+using System.Text.Xml;
 using System.Xml;
 using XmlConformance;
 using Xunit;
@@ -160,7 +161,7 @@ public sealed class SelectedDiagnosticsCanonicalOverlayTests
         Assert.Equal("encoding-bom-conflict", baseline.GetProperty("Category").GetString());
         Assert.Equal("exact-owned-public-diagnostic: " + Conflict, baseline.GetProperty("DiagnosticBasis").GetString());
         var error = baseline.GetProperty("Error");
-        AssertPublicError(error, typeof(XmlException).FullName!, column);
+        AssertPublicError(error, typeof(XmlProcessingException).FullName!, column);
         AssertPublicError(error.GetProperty("Cause"), "System.Text.Xml.Internal.Reader.ParserFailure", column);
         Assert.Equal(JsonValueKind.Null, error.GetProperty("Cause").GetProperty("Cause").ValueKind);
         var transports = candidate.GetProperty("Transports").EnumerateArray().ToArray();
@@ -178,11 +179,11 @@ public sealed class SelectedDiagnosticsCanonicalOverlayTests
     private static void AssertPublicError(JsonElement error, string type, int column)
     {
         Assert.Equal(type, error.GetProperty("ExceptionType").GetString());
-        Assert.Equal(new XmlException().HResult, error.GetProperty("HResult").GetInt32());
+        Assert.Equal(new XmlProcessingException(null).HResult, error.GetProperty("HResult").GetInt32());
         Assert.Equal(1, error.GetProperty("Line").GetInt32());
         Assert.Equal(column, error.GetProperty("Column").GetInt32());
         Assert.Equal(JsonValueKind.Null, error.GetProperty("SourceUri").ValueKind);
-        Assert.Equal(new XmlException(Conflict, null, 1, column).Message, error.GetProperty("Message").GetString());
+        Assert.Equal(new XmlProcessingException(Conflict, null, 1, column).Message, error.GetProperty("Message").GetString());
     }
 
     private static void AssertOverlay(JsonElement overlay)

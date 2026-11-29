@@ -251,7 +251,7 @@ public sealed class FourthEditionMatrixTests
                     else
                     {
                         Assert.Equal(excluded ? "policy-excluded" : "rejected", outcome.GetProperty("Outcome").GetString());
-                        Assert.Equal("System.Xml.XmlException", outcome.GetProperty("ExceptionType").GetString());
+                        Assert.Equal("System.Text.Xml.XmlProcessingException", outcome.GetProperty("ExceptionType").GetString());
                         Assert.True(outcome.GetProperty("LineNumber").GetInt32() > 0);
                         Assert.True(outcome.GetProperty("LinePosition").GetInt32() > 0);
                         if (e13) Assert.StartsWith("unresolved-entity-policy:", observed.GetProperty("Reason").GetString());

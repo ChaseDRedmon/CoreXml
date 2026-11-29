@@ -70,7 +70,7 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
                 {
                     Assert.False(options.UseNativeReader);
                     using var ordinaryInput = new MemoryStream(bytes, writable: false);
-                    var error = Assert.Throws<XmlException>(() =>
+                    var error = Assert.Throws<XmlProcessingException>(() =>
                     {
                         using var reader = options.CreateReader(ordinaryInput);
                         while (reader.Read()) { }
@@ -81,7 +81,7 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
                     Assert.Equal(cause.LineNumber, error.LineNumber);
                     Assert.Equal(cause.LinePosition, error.LinePosition);
                     Assert.True(error.LineNumber > 0); Assert.True(error.LinePosition > 0);
-                    Assert.Equal(new XmlException(cause.RawMessage, cause, cause.LineNumber, cause.LinePosition).Message, error.Message);
+                    Assert.Equal(new XmlProcessingException(cause.RawMessage, cause, cause.LineNumber, cause.LinePosition).Message, error.Message);
                     Assert.True(ordinaryInput.CanRead);
                     Report(pin, "ordinary public Stream (normalized InvalidEncoding; borrowed input)", "reject");
                 }
@@ -239,7 +239,7 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
         }
         catch (ParserFailure e) when (e.Code is ParserErrorCode.MalformedDocument or ParserErrorCode.TruncatedToken
             or ParserErrorCode.InvalidEncoding or ParserErrorCode.MalformedSubset) { return "reject"; }
-        catch (XmlException e) when (e is not ParserFailure) { return "reject"; }
+        catch (XmlException) { return "reject"; }
         // Unsupported/policy/quota, decoder and harness errors propagate, never masquerading as rejection.
     }
 

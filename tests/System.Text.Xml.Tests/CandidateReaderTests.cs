@@ -435,8 +435,8 @@ public sealed class CandidateReaderTests
     {
         var assembly = typeof(ParserInput).Assembly;
         Assert.Empty(assembly.GetExportedTypes());
-        Assert.DoesNotContain(assembly.GetReferencedAssemblies(), a => a.Name == "System.Text.Xml");
-        Assert.Equal(typeof(XmlException), typeof(ParserFailure).BaseType);
+        Assert.Contains(assembly.GetReferencedAssemblies(), a => a.Name == "System.Text.Xml");
+        Assert.Equal(typeof(System.Text.Xml.XmlProcessingException), typeof(ParserFailure).BaseType);
     }
 
     [Theory]

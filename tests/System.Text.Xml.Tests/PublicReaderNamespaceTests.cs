@@ -106,7 +106,7 @@ public sealed class PublicReaderNamespaceTests
         const string xml = "<r>missing:name</r>";
         using var text = new StringReader(xml); using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         using var reader = bytes ? new XmlSerializerOptions().CreateReader(stream) : new XmlSerializerOptions().CreateReader(text);
-        reader.Read(); Assert.Throws<XmlException>(() => reader.ReadElementContentAs(typeof(XmlQualifiedName), Resolver(reader)));
+        reader.Read(); Assert.Throws<XmlProcessingException>(() => reader.ReadElementContentAs(typeof(XmlQualifiedName), Resolver(reader)));
     }
 
     [Theory]

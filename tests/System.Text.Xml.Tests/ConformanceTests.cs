@@ -25,7 +25,7 @@ public sealed class ConformanceTests
         Assert.Equal(-1, text.Read());
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes("<r><x/></r>"));
         using (var reader = new XmlSerializerOptions { MaxDepth = 1 }.CreateReader(stream))
-            Assert.Throws<XmlException>(() => { while (reader.Read()) { } });
+            Assert.Throws<XmlProcessingException>(() => { while (reader.Read()) { } });
         Assert.True(stream.CanRead);
     }
 
@@ -71,7 +71,7 @@ public sealed class ConformanceTests
             Assert.Equal("resource-limit-policy", Selection.PolicyReason(error));
         }
         using var malformed = new StringReader("<r></x>");
-        var syntax = Assert.Throws<XmlException>(() => { using var reader = new XmlSerializerOptions().CreateReader(malformed); while (reader.Read()) { } });
+        var syntax = Assert.Throws<XmlProcessingException>(() => { using var reader = new XmlSerializerOptions().CreateReader(malformed); while (reader.Read()) { } });
         Assert.Null(Selection.PolicyReason(syntax));
     }
 

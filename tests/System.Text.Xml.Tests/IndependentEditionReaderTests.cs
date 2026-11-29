@@ -41,7 +41,7 @@ public sealed class IndependentEditionReaderTests
             Assert.Throws<InvalidOperationException>(() => options.XmlEdition = Xml10Edition.Fifth);
             if (edition == Xml10Edition.Fourth && !fourthLegal)
             {
-                Assert.Throws<XmlException>(() => Drain(reader));
+                Assert.Throws<XmlProcessingException>(() => Drain(reader));
                 Assert.Equal(ReadState.Error, reader.ReadState);
                 continue;
             }
@@ -80,7 +80,7 @@ public sealed class IndependentEditionReaderTests
             using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(xml), 1);
             using var reader = Open(options, text, stream, bytes, events);
             if (edition == Xml10Edition.Fourth && !fourthLegal)
-                Assert.Throws<XmlException>(() => Drain(reader));
+                Assert.Throws<XmlProcessingException>(() => Drain(reader));
             else
             {
                 Assert.True(reader.Read()); Assert.Equal(XmlNodeType.DocumentType, reader.NodeType); Assert.Equal(name, reader.Name);
@@ -110,7 +110,7 @@ public sealed class IndependentEditionReaderTests
             using var text = new BorrowedText(xml, 1);
             using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(xml), 1);
             using var reader = Open(new XmlSerializerOptions { XmlEdition = edition }, text, stream, bytes, events);
-            Assert.Throws<XmlException>(() => Drain(reader));
+            Assert.Throws<XmlProcessingException>(() => Drain(reader));
             Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.EOF);
         }
     }
@@ -133,7 +133,7 @@ public sealed class IndependentEditionReaderTests
             using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(xml), 1);
             using var reader = Open(options, text, stream, bytes, events);
             if (edition == Xml10Edition.Fourth && !fourthLegal)
-                Assert.Throws<XmlException>(() => Drain(reader));
+                Assert.Throws<XmlProcessingException>(() => Drain(reader));
             else
             {
                 Assert.True(reader.Read());
@@ -162,7 +162,7 @@ public sealed class IndependentEditionReaderTests
             using var text = new BorrowedText(xml, 1);
             using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(xml), 1);
             if (edition == Xml10Edition.Fourth && !fourthLegal)
-                Assert.Throws<XmlException>(() => Validate(options, text, stream, bytes));
+                Assert.Throws<XmlProcessingException>(() => Validate(options, text, stream, bytes));
             else
                 AssertVerdict(Validate(options, text, stream, bytes), null, documentType);
             Assert.True(options.IsReadOnly);
@@ -241,7 +241,7 @@ public sealed class IndependentEditionReaderTests
                 using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(xml), 1);
                 var options = new XmlSerializerOptions { XmlEdition = edition };
                 using var reader = Open(options, text, stream, bytes, events);
-                if (!legal) Assert.Throws<XmlException>(() => Drain(reader));
+                if (!legal) Assert.Throws<XmlProcessingException>(() => Drain(reader));
                 else
                 {
                     Assert.True(reader.Read());
@@ -256,7 +256,7 @@ public sealed class IndependentEditionReaderTests
             using var dtdText = new BorrowedText(dtd, 1);
             using var dtdStream = new BorrowedStream(Encoding.UTF8.GetBytes(dtd), 1);
             var validation = new XmlSerializerOptions { XmlEdition = edition, AllowDtd = true };
-            if (!legal) Assert.Throws<XmlException>(() => Validate(validation, dtdText, dtdStream, bytes));
+            if (!legal) Assert.Throws<XmlProcessingException>(() => Validate(validation, dtdText, dtdStream, bytes));
             else AssertVerdict(Validate(validation, dtdText, dtdStream, bytes), null);
         }
     }
@@ -355,8 +355,8 @@ public sealed class IndependentEditionReaderTests
             var listOptions = new XmlSerializerOptions { XmlEdition = edition };
             if (edition == Xml10Edition.Fourth && !fourthLegal)
             {
-                await Assert.ThrowsAsync<XmlException>(() => Serializer.DeserializeAsync<int>(scalar, scalarOptions).AsTask());
-                await Assert.ThrowsAsync<XmlException>(async () =>
+                await Assert.ThrowsAsync<XmlProcessingException>(() => Serializer.DeserializeAsync<int>(scalar, scalarOptions).AsTask());
+                await Assert.ThrowsAsync<XmlProcessingException>(async () =>
                 {
                     await foreach (var _ in Serializer.DeserializeAsyncEnumerable<int>(list, listOptions)) { }
                 });

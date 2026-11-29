@@ -49,9 +49,9 @@ public sealed class AsyncStreamContractTests
     {
         using var stream = new Transport(xml);
         if (xml.StartsWith("<String", StringComparison.Ordinal))
-            await Assert.ThrowsAsync<XmlException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(stream).AsTask()));
+            await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(stream).AsTask()));
         else
-            await Assert.ThrowsAsync<XmlException>(() => Bounded(XmlSerializer.DeserializeAsync<int>(stream).AsTask()));
+            await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(XmlSerializer.DeserializeAsync<int>(stream).AsTask()));
         Assert.False(stream.Closed);
     }
 
@@ -68,13 +68,13 @@ public sealed class AsyncStreamContractTests
         using var depth = new Transport(valid, chunk: 1);
         await using var denied = XmlSerializer.DeserializeAsyncEnumerable<string>(depth,
             new XmlSerializerOptions { MaxDepth = 1 }).GetAsyncEnumerator();
-        await Assert.ThrowsAsync<XmlException>(() => Bounded(denied.MoveNextAsync().AsTask()));
+        await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(denied.MoveNextAsync().AsTask()));
         // Child-element rejection is a separate scalar-shape oracle, not proof of depth enforcement.
         using var child = new Transport("<String><child/></String>");
-        await Assert.ThrowsAsync<XmlException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(child,
+        await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(child,
             new XmlSerializerOptions { MaxDepth = 1 }).AsTask()));
         using var quota = new Transport("<String>" + new string('x', 64) + "</String>", chunk: 1);
-        await Assert.ThrowsAsync<XmlException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(quota,
+        await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(quota,
             new XmlSerializerOptions { MaxCharactersInDocument = 32 }).AsTask()));
     }
 
@@ -193,7 +193,7 @@ public sealed class AsyncStreamContractTests
         Assert.False(await Bounded(iterator.MoveNextAsync().AsTask()));
         using var trailing = new Transport("<List/><extra/>", chunk: 1);
         await using var empty = XmlSerializer.DeserializeAsyncEnumerable<int>(trailing).GetAsyncEnumerator();
-        await Assert.ThrowsAsync<XmlException>(() => Bounded(empty.MoveNextAsync().AsTask()));
+        await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(empty.MoveNextAsync().AsTask()));
     }
 
     [Fact]
@@ -342,7 +342,7 @@ public sealed class AsyncStreamContractTests
     {
         using var stream = new Transport(xml, chunk: 1);
         await using var iterator = XmlSerializer.DeserializeAsyncEnumerable<int>(stream).GetAsyncEnumerator();
-        await Assert.ThrowsAsync<XmlException>(() => Bounded(iterator.MoveNextAsync().AsTask()));
+        await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(iterator.MoveNextAsync().AsTask()));
         Assert.False(stream.Closed);
     }
 
@@ -355,7 +355,7 @@ public sealed class AsyncStreamContractTests
         {
             using var stream = new Transport("<List><Item>" + new string('x', 64) + "</Item></List>", chunk: 1);
             await using var iterator = XmlSerializer.DeserializeAsyncEnumerable<string>(stream, options).GetAsyncEnumerator();
-            await Assert.ThrowsAsync<XmlException>(() => Bounded(iterator.MoveNextAsync().AsTask()));
+            await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(iterator.MoveNextAsync().AsTask()));
         }
     }
 

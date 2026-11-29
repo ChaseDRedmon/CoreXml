@@ -83,7 +83,7 @@ public sealed class P3MappedNamesTests
             var native = P3PublicWriterProfileTests.NativeOptions();
             var error = Assert.Throws<NotSupportedException>(() => S.Serialize(value, native, info));
             Assert.Equal("The selected native XML backend does not support this XML 1.0 Fifth Edition name.", error.Message);
-            Assert.IsType<XmlException>(error.InnerException);
+            Assert.IsType<XmlProcessingException>(error.InnerException);
         }
         Assert.Equal(literal, S.Serialize(value, context));
         Assert.Equal(Encoding.UTF8.GetBytes(literal), S.SerializeToUtf8Bytes(value, context));

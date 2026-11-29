@@ -25,8 +25,10 @@ public sealed class Utf8BomDeclarationTests
         {
             // The same declaration failure must precede even deliberately invalid content.
             using var stream = new Input(Utf8(Declaration(encoding) + (malformed ? "<" : Body(route, "ok")), true), chunk, route >= 2);
-            var error = await Assert.ThrowsAsync<XmlException>(() => Read(route, stream));
-            // Native parsing may reject other encodings before yielding the declaration.
+            var error = route >= 2 && encoding == "iso-8859-1"
+                ? (Exception)await Assert.ThrowsAsync<XmlProcessingException>(() => Read(route, stream))
+                : await Assert.ThrowsAsync<XmlException>(() => Read(route, stream));
+            // Async serializer declaration checks are owned; native decoding can reject first.
             if (encoding == "iso-8859-1") Assert.Contains("UTF-8 byte order mark", error.Message, StringComparison.Ordinal);
             Assert.False(stream.Closed);
             if (route >= 2) Assert.True(stream.AsyncReads > 0);
@@ -134,7 +136,9 @@ public sealed class Utf8BomDeclarationTests
             stream.Position = 4;
             if (incompatible)
             {
-                var error = await Assert.ThrowsAsync<XmlException>(() => Read(route, stream));
+                var error = route >= 2
+                    ? (Exception)await Assert.ThrowsAsync<XmlProcessingException>(() => Read(route, stream))
+                    : await Assert.ThrowsAsync<XmlException>(() => Read(route, stream));
                 Assert.Contains("UTF-8 byte order mark", error.Message, StringComparison.Ordinal);
             }
             else Assert.Equal("é", await Read(route, stream));

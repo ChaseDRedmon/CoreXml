@@ -67,7 +67,7 @@ public sealed class P3PublicReaderRemainingTests
             Assert.Equal(standalone, reader.GetAttribute("standalone"));
             if (standalone == "yes" && replacement.Length != 0)
             {
-                var error = Assert.Throws<XmlException>(() => reader.Read());
+                var error = Assert.Throws<XmlProcessingException>(() => reader.Read());
                 Assert.Equal(Code.UnsupportedDtdProfile, Assert.IsType<Failure>(error.InnerException).Code);
                 Assert.Equal(ReadState.Error, reader.ReadState);
                 int calls = bytes ? stream.Reads : text.Reads;

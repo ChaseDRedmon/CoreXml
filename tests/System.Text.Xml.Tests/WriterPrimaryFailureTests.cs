@@ -75,7 +75,7 @@ public sealed class WriterPrimaryFailureTests
                 Assert.Contains(nameof(ThrowPrimary), observed!.StackTrace);
             }
             else if (scenario == "characters") Assert.IsType<ArgumentException>(observed);
-            else Assert.IsType<XmlException>(observed);
+            else Assert.IsType<XmlProcessingException>(observed);
             Assert.True(sink.Failures > 0);
             Assert.False(sink.Disposed); Assert.True(sink.CanWrite);
         }
