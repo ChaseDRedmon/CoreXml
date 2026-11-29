@@ -37,18 +37,18 @@ public static partial class XmlSerializer
     // Select from the actual frozen registrations before writer creation: even unrelated converters
     // and factories stay native. Do not probe metadata, converter callbacks or the object graph.
     // Candidate writer faults are terminal (no cleanup I/O); healthy model-failure cleanup still closes.
-    private static XmlWriter CreateOwnedWriter(Stream output, XmlSerializerOptions options)
+    private static CoreXmlWriter CreateOwnedWriter(Stream output, XmlSerializerOptions options)
     {
         if (options.Converters.Count == 0) return options.CreateCandidateWriter(output);
         VerifyNativeWriterEdition(options);
-        return XmlWriter.Create(output, options.WriterSettings());
+        return new FrameworkNativeWriterAdapter(XmlWriter.Create(output, options.WriterSettings()), options.XmlEdition);
     }
 
-    private static XmlWriter CreateOwnedWriter(TextWriter output, XmlSerializerOptions options)
+    private static CoreXmlWriter CreateOwnedWriter(TextWriter output, XmlSerializerOptions options)
     {
         if (options.Converters.Count == 0) return options.CreateCandidateWriter(output);
         VerifyNativeWriterEdition(options);
-        return XmlWriter.Create(output, options.WriterSettings());
+        return new FrameworkNativeWriterAdapter(XmlWriter.Create(output, options.WriterSettings()), options.XmlEdition);
     }
 
     private static void VerifyNativeWriterEdition(XmlSerializerOptions options)
@@ -575,7 +575,7 @@ public static partial class XmlSerializer
     }
 
     // Owns the facade-created writer, but not the caller's stream (CloseOutput=false).
-    private static void WriteRoot(XmlWriter writer, object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
+    private static void WriteRoot(CoreXmlWriter writer, object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
     {
         try
         {
@@ -714,7 +714,7 @@ public static partial class XmlSerializer
             if (property.Kind != XmlMemberKind.Text) Internal.XmlNameValidation.VerifyFourthEditionNCName(property.Name);
     }
 
-    private static void WriteElement(XmlWriter writer, string name, string ns, object? value, Type type,
+    private static void WriteElement(CoreXmlWriter writer, string name, string ns, object? value, Type type,
         XmlSerializerOptions options, HashSet<object> active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator = null, bool participatingRoot = false)
     {
         if (depth >= options.MaxDepth) throw new XmlProcessingException($"XML depth exceeds the limit of {options.MaxDepth}.");
@@ -856,19 +856,16 @@ public static partial class XmlSerializer
         throw new ArgumentException("xml:space must be 'default' or 'preserve'.");
     }
 
-    private static void WriteLayout(XmlWriter writer, int depth, XmlSerializerOptions options)
+    private static void WriteLayout(CoreXmlWriter writer, int depth, XmlSerializerOptions options)
     {
         // Consult the effective parent scope, after its attributes and before opening a child.
-        var layout = GetLayout(writer, depth, options);
-        if (layout is not null) writer.WriteRaw(layout);
+        var layout = GetLayout(writer.XmlSpace, depth, options);
+        if (layout is not null) writer.WriteLayoutWhitespace(layout);
     }
 
-    private static string? GetLayout(XmlWriter writer, int depth, XmlSerializerOptions options) =>
-        GetLayout(writer.XmlSpace, depth, options);
-
-    private static string? GetLayout(XmlSpace xmlSpace, int depth, XmlSerializerOptions options)
+    private static string? GetLayout(CoreXmlSpace xmlSpace, int depth, XmlSerializerOptions options)
     {
-        if (xmlSpace == XmlSpace.Preserve) return null;
+        if (xmlSpace == CoreXmlSpace.Preserve) return null;
         if ((uint)depth >= (uint)options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
         if (depth == 0 || options.IndentSize == 0) return options.NewLine;
         // Setters validate XML S and MaxDepth <= 1024: at most 2 + 127 * 1023 UTF16 units.
