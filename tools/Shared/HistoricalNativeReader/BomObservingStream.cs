@@ -1,4 +1,4 @@
-namespace System.Text.Xml;
+namespace XmlTools.Shared.HistoricalNativeReader;
 
 // Observes only bytes delivered by native reader requests, from the caller's current position.
 // Only recognized marks or exact standard wide XML signatures constrain declarations.
@@ -87,23 +87,6 @@ internal class BomObservingStream(Stream input) : Stream
         if (read < 0 || read > requested)
             throw new IOException("The input stream returned an invalid read count.");
     }
-
-    internal static bool ConflictsWithUtf8(ReadOnlySpan<char> name)
-    {
-        // Deliberately finite: do not resolve untrusted names through encoding providers.
-        foreach (string conflict in ConflictingNames)
-            if (name.Equals(conflict, StringComparison.OrdinalIgnoreCase)) return true;
-        return false;
-    }
-
-    private static readonly string[] ConflictingNames =
-    [
-        "US-ASCII", "ASCII", "ISO-8859-1", "ISO_8859-1", "latin1", "l1", "IBM819", "CP819", "csISOLatin1",
-        "iso_8859-1:1987", // Native compatibility; ':' is not a legal token EncName character.
-        "utf-16", "utf-16le", "utf-16be", "unicode", "unicodeFFFE", "ucs-2", "iso-10646-ucs-2",
-        "utf-32", "utf-32le", "utf-32be", "ucs-4", "iso-10646-ucs-4",
-        "iso-8859-2", "windows-1252", "utf-7"
-    ];
 
     public override bool CanRead => input.CanRead;
     public override bool CanSeek => false;

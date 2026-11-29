@@ -1,10 +1,11 @@
 using System.Xml;
+using System.Text.Xml;
 using System.Net;
 using System.Runtime.ExceptionServices;
 
-namespace System.Text.Xml;
+namespace XmlTools.Shared.HistoricalNativeReader;
 
-/// <summary>Transitional native/injected guard; removed when the native compatibility lane is retired.</summary>
+/// <summary>Nonshipping historical native/injected guard, preserving the retired Core control.</summary>
 internal sealed class FrameworkNativeReaderGuard(XmlReader inner, int maxDepth, BomObservingStream? transport = null, bool trustedDtdSubset = false, bool factoryNativeReader = false)
     : global::System.Xml.XmlReader, IXmlLineInfo, IXmlNamespaceResolver
 {
@@ -177,6 +178,11 @@ internal sealed class FrameworkNativeReaderGuard(XmlReader inner, int maxDepth, 
         _scopeExitDepth = -1;
     }
 
+    private const string Xml = "http://www.w3.org/XML/1998/namespace";
+    private const string Xmlns = "http://www.w3.org/2000/xmlns/";
+    private static bool InvalidBinding(string prefix, string uri) => prefix == "xmlns" || uri == Xmlns ||
+        (prefix == "xml" ? uri != Xml : uri == Xml) || (prefix.Length != 0 && uri.Length == 0);
+
     private void CheckExpandedAttributeNames()
     {
         if (inner.MoveToFirstAttribute())
@@ -191,7 +197,7 @@ internal sealed class FrameworkNativeReaderGuard(XmlReader inner, int maxDepth, 
                 // when native binding checks used a different, pre-DTD value.
                 // Constant comparisons are length-gated ordinal checks, bounded
                 // by the reserved names/URIs; no arbitrary URI scan is added.
-                if (Utf8XmlNamespaceScope.InvalidBinding(prefix, uri))
+                if (InvalidBinding(prefix, uri))
                     throw new XmlException("Invalid namespace declaration.", null, LineNumber, LinePosition);
                 // Default bindings do not qualify attributes and need no override.
                 if (!prefixed) continue;
@@ -270,7 +276,7 @@ internal sealed class FrameworkNativeReaderGuard(XmlReader inner, int maxDepth, 
             if (name.Length == 0 || !char.IsAsciiLetter(name[0])) return "Invalid XML encoding name.";
             foreach (char ch in name.AsSpan(1))
                 if (!char.IsAsciiLetterOrDigit(ch) && ch is not ('.' or '_' or '-')) return "Invalid XML encoding name.";
-            if ((hasUtf8Bom || transport?.HasUtf8Bom == true) && BomObservingStream.ConflictsWithUtf8(name))
+            if ((hasUtf8Bom || transport?.HasUtf8Bom == true) && EncodingDeclarationPolicy.ConflictsWithUtf8(name))
                 return "The XML encoding declaration conflicts with the UTF-8 byte order mark.";
             if (transport is not null && transport.ConflictsWithDeclaration(name, out bool isSignature))
                 return isSignature

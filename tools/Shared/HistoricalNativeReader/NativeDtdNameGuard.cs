@@ -1,4 +1,4 @@
-namespace System.Text.Xml;
+namespace XmlTools.Shared.HistoricalNativeReader;
 
 /// <summary>A finite check of an already native-parsed internal subset, never a DTD parser.</summary>
 internal static class NativeDtdNameGuard
