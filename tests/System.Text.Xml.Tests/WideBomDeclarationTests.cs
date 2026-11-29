@@ -29,7 +29,7 @@ public sealed class WideBomDeclarationTests
         Drain(observed, 1);
         using var reader = Guard(observed, name);
         Assert.True(reader.Read());
-        Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
+        Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
     }
 
     [Theory]
@@ -53,7 +53,7 @@ public sealed class WideBomDeclarationTests
             using var reader = Guard(observed, name);
             var error = Assert.Throws<XmlException>(() => reader.Read());
             Assert.Contains("byte order mark", error.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
             Assert.False(input.Closed);
         }
     }
@@ -97,9 +97,9 @@ public sealed class WideBomDeclarationTests
                 {
                     using var reader = new XmlSerializerOptions { UseNativeReader = true }.CreateReader(input);
                     error = Assert.Throws<XmlException>(() => reader.Read());
-                    Assert.Equal(ReadState.Error, reader.ReadState);
+                    Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
                     Assert.False(reader.Read());
-                    Assert.Equal(ReadState.Error, reader.ReadState);
+                    Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
                 }
                 else if (route == 1)
                     error = await Assert.ThrowsAsync<XmlException>(async () => { await Read(route, input); });
@@ -294,7 +294,7 @@ public sealed class WideBomDeclarationTests
         Drain(observed, 1);
         using var reader = Guard(observed, name);
         Assert.True(reader.Read());
-        Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
+        Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
     }
 
     [Theory]
@@ -313,9 +313,9 @@ public sealed class WideBomDeclarationTests
             var error = Assert.Throws<XmlException>(() => reader.Read());
             Assert.Contains("signature", error.Message, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("byte order mark", error.Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
             Assert.False(reader.Read());
-            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
             Assert.False(source.Closed);
         }
     }
@@ -378,8 +378,9 @@ public sealed class WideBomDeclarationTests
         }
     }
 
-    private static DepthLimitedXmlReader Guard(BomObservingStream transport, string name) =>
-        new(XmlReader.Create(new StringReader(Declaration(name) + "<String/>")), 64, transport);
+    private static CoreXmlReader Guard(BomObservingStream transport, string name) =>
+        new FrameworkNativeReaderAdapter(new FrameworkNativeReaderGuard(
+            XmlReader.Create(new StringReader(Declaration(name) + "<String/>")), 64, transport));
 
     private static void Drain(Stream input, int request)
     {

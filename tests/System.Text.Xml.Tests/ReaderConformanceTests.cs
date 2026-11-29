@@ -101,20 +101,20 @@ public sealed class ReaderConformanceTests
         AssertFaulted(reader);
     }
 
-    private static void AssertFaulted(XmlReader reader)
+    private static void AssertFaulted(CoreXmlReader reader)
     {
-        Assert.Equal(ReadState.Error, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         Assert.False(reader.Read());
         Assert.False(reader.Read());
         reader.Close();
-        Assert.Equal(ReadState.Closed, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Closed, reader.ReadState);
     }
 
     public class Holder { public int Value { get; set; } }
 
     private sealed class ReadingConverter : XmlConverter<int>
     {
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { while (reader.Read()) { } return 0; }
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { while (reader.Read()) { } return 0; }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
 }
