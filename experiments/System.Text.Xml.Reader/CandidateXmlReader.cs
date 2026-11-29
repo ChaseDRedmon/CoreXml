@@ -72,8 +72,8 @@ internal sealed partial class CandidateXmlReader
     private readonly Action<string, SourceLocation> _publishComment;
     private readonly Action<string, string, SourceLocation> _publishProcessingInstruction;
     private Action<string, string>? _internalSubsetProcessingInstruction;
-    private readonly XmlNameTable _nameTable = new NameTable();
-    private XmlNamespaceManager _namespaces;
+    private readonly ReaderAtomTable _nameTable = new();
+    private ReaderNamespaceContext _namespaces;
     private readonly Stack<ElementFrame> _elements = new();
     private readonly Stack<(long Id, int Depth)> _entityBoundaries = new();
     private readonly bool _allowDtd;
@@ -119,7 +119,7 @@ internal sealed partial class CandidateXmlReader
         _input = new ParserInput(source, documentLimit, entityLimit, entityDepthLimit, bufferSize, baseUri, xml11, fourthEdition);
         _streamInput = source as XmlStreamTextReader;
         _streamInput?.Attach(_input);
-        _namespaces = new XmlNamespaceManager(_nameTable);
+        _namespaces = new ReaderNamespaceContext(_nameTable);
         _allowDtd = allowDtd;
         EventObservation = eventObservation;
         _xml11TextEntities = xml11TextEntities;
@@ -315,7 +315,7 @@ internal sealed partial class CandidateXmlReader
         _elements.Clear();
         _entityBoundaries.Clear();
         _pendingReference = null;
-        _namespaces = new XmlNamespaceManager(_nameTable);
+        _namespaces = new ReaderNamespaceContext(_nameTable);
         _pendingPop = false;
     }
 

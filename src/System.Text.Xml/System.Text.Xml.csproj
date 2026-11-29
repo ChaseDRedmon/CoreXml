@@ -9,6 +9,7 @@
   <ItemGroup>
     <Compile Include="../../experiments/System.Text.Xml.Reader/CandidateXmlReader.cs" Link="Internal/Reader/CandidateXmlReader.cs" />
     <Compile Include="../../experiments/System.Text.Xml.Reader/CandidateXmlReader.Navigation.cs" Link="Internal/Reader/CandidateXmlReader.Navigation.cs" />
+    <Compile Include="../../experiments/System.Text.Xml.Reader/ReaderNamespaceContext.cs" Link="Internal/Reader/ReaderNamespaceContext.cs" />
     <Compile Include="../../experiments/System.Text.Xml.Reader/DtdModel.cs" Link="Internal/Reader/DtdModel.cs" />
     <Compile Include="../../experiments/System.Text.Xml.Reader/InternalSubsetReader.cs" Link="Internal/Reader/InternalSubsetReader.cs" />
     <Compile Include="../../experiments/System.Text.Xml.Reader/InternalSubsetReader.Attributes.cs" Link="Internal/Reader/InternalSubsetReader.Attributes.cs" />
