@@ -248,7 +248,7 @@ public sealed class UnresolvedValueConsumerTests
             if (mode == "dispose") reader.Dispose(); else reader.Close();
             return 7;
         }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
 
     private sealed class ChunkText(string value, int size) : TextReader

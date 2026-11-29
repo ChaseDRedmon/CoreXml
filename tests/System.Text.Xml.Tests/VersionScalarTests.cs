@@ -172,7 +172,7 @@ public sealed class VersionScalarTests
             Assert.Equal("custom", reader.ReadElementContentAsString());
             return new(9, 8);
         }
-        public override void Write(XmlWriter writer, Version value, XmlSerializerOptions options)
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Version value, XmlSerializerOptions options)
         {
             Writes++;
             writer.WriteString("custom");

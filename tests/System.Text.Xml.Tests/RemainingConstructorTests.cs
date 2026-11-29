@@ -102,7 +102,7 @@ public sealed class RemainingConstructorTests
     {
         public int Reads; public Exception? Failure;
         public override string Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; if (Failure is not null) throw Failure; return reader.ReadElementContentAsString(); }
-        public override void Write(XmlWriter writer, string value, XmlSerializerOptions options) => writer.WriteString(value);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, string value, XmlSerializerOptions options) => writer.WriteString(value);
     }
 }
 

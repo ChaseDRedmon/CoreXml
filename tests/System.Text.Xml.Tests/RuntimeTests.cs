@@ -331,16 +331,16 @@ public sealed class RuntimeTests
     private sealed class IntConverter : XmlConverter<int>
     {
         public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt();
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
     private sealed class UnderreadingConverter : XmlConverter<int>
     {
         public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { reader.Read(); return 0; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { }
     }
     private sealed class ReadingConverter : XmlConverter<int>
     {
         public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { while (reader.Read()) { } return 0; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { }
     }
 }

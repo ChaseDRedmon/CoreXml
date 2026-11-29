@@ -173,7 +173,7 @@ public sealed class ReadOnlyDictionaryInterfaceTests
     {
         public int Reads;
         public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return XmlConvert.ToInt32(reader.ReadElementContentAsString()); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteString(XmlConvert.ToString(value));
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteString(XmlConvert.ToString(value));
     }
     private sealed class CountingPolicy : XmlNamingPolicy
     { public int Calls; public override string ConvertName(string name) { Calls++; return "mapped-" + name; } }

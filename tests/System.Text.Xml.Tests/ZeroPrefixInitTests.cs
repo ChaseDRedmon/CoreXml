@@ -274,7 +274,7 @@ public sealed class ZeroPrefixInitTests
     {
         internal readonly ZeroInitPacket Value = new(); internal int Reads;
         public override ZeroInitPacket Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { Reads++; r.Skip(); return Value; }
-        public override void Write(XmlWriter w, ZeroInitPacket v, XmlSerializerOptions o) => throw new NotSupportedException();
+        public override void Write(global::System.Text.Xml.CoreXmlWriter w, ZeroInitPacket v, XmlSerializerOptions o) => throw new NotSupportedException();
     }
 }
 

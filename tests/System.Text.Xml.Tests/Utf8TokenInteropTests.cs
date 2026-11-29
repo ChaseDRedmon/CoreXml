@@ -199,7 +199,7 @@ public sealed class Utf8TokenInteropTests
         public int Reads, Writes;
         public override int Read(CoreXmlReader reader, XmlSerializerOptions options)
         { Reads++; return reader.ReadElementContentAsInt() - 100; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options)
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options)
         { Writes++; writer.WriteValue(value + 100); }
     }
 }

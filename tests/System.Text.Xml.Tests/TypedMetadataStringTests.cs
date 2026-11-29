@@ -306,19 +306,19 @@ public sealed class TypedMetadataStringTests
     private sealed class CountingConverter(Action? called = null) : XmlConverter<int>
     {
         public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { called?.Invoke(); return reader.ReadElementContentAsInt(); }
-        public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
     private sealed class OptionsConverter : XmlConverter<int>
     {
         public XmlSerializerOptions? Seen; public int Reads;
         public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Seen = options; Reads++; return reader.ReadElementContentAsInt(); }
-        public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
     private sealed class NullableConverter : XmlConverter<int?>
     {
         public int Reads, Writes;
         public override int? Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
-        public override void Write(System.Xml.XmlWriter writer, int? value, XmlSerializerOptions options) { Writes++; writer.WriteValue(value ?? throw new InvalidOperationException("nil converter invoked")); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int? value, XmlSerializerOptions options) { Writes++; writer.WriteValue(value ?? throw new InvalidOperationException("nil converter invoked")); }
     }
     private class Model { public string? Value { get; set; } public Model? Child { get; set; } public ChildModel? Other { get; set; } public List<Model>? Items { get; set; } public Dictionary<string,Model>? Map { get; set; } public string? Origin { get; set; } }
     private sealed class ChildModel { public string? Value { get; set; } public Model? Back { get; set; } }
@@ -327,6 +327,6 @@ public sealed class TypedMetadataStringTests
     {
         public string? NestedRoot; public XmlSerializerOptions? Seen;
         public override ChildModel Read(CoreXmlReader reader, XmlSerializerOptions options) { Seen = options; NestedRoot = System.Xml.Linq.XElement.Parse(Serializer.Serialize(new Model(), options)).Name.LocalName; reader.Skip(); return new ChildModel(); }
-        public override void Write(System.Xml.XmlWriter writer, ChildModel value, XmlSerializerOptions options) { Seen = options; NestedRoot = System.Xml.Linq.XElement.Parse(Serializer.Serialize(new Model(), options)).Name.LocalName; writer.WriteString("x"); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, ChildModel value, XmlSerializerOptions options) { Seen = options; NestedRoot = System.Xml.Linq.XElement.Parse(Serializer.Serialize(new Model(), options)).Name.LocalName; writer.WriteString("x"); }
     }
 }

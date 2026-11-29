@@ -234,7 +234,7 @@ public sealed class RuntimeTypeContextBytesTests
     {
         public int Reads, Writes; public XmlSerializerOptions? Options; public Exception? Fault;
         public override Base? Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; throw new NotSupportedException(); }
-        public override void Write(XmlWriter writer, Base value, XmlSerializerOptions options)
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Base value, XmlSerializerOptions options)
         { Writes++; Options = options; writer.WriteString(XmlConvert.ToString(value.Value)); if (Fault is not null) throw Fault; }
     }
 }
