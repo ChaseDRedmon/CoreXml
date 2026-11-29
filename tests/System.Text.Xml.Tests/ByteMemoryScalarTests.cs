@@ -202,7 +202,7 @@ public sealed class ByteMemoryScalarTests
         Assert.Null(Serializer.Deserialize<Bytes?>("<Memory" + nil + "/>"));
         Assert.Null(Serializer.Deserialize<ReadOnlyBytes?>("<ReadOnlyMemory" + nil + "/>"));
         Assert.True(Serializer.Deserialize<Bytes>("<Memory/>").IsEmpty);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Bytes>("<Memory><Item>102</Item></Memory>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Bytes>("<Memory><Item>102</Item></Memory>"));
         Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Bytes>("<!DOCTYPE Memory [<!ENTITY b 'Zm9v'>]><Memory>&b;</Memory>"));
         Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Bytes>("<Memory>!!!!</Memory>", new XmlSerializerOptions { MaxCharactersInDocument = 8 }));
         Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new Memory<int>(new[] { 1 })));
