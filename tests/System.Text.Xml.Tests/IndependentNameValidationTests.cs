@@ -30,7 +30,8 @@ public sealed class IndependentNameValidationTests
         Assert.Equal(literal, S.Serialize(7, new XmlSerializerOptions(), info));
         Assert.Equal(literal, S.Serialize(7, P3PublicWriterProfileTests.NativeOptions(), info));
         Assert.Equal(7, S.Deserialize(literal, new XmlSerializerOptions(), info));
-        Assert.Equal(7, S.Deserialize(literal, new XmlSerializerOptions { UseNativeReader = true }, info));
+        // Retired native binder identity: the actual owned Fourth route preserves this literal/value.
+        Assert.Equal(7, S.Deserialize(literal, new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth }, info));
     }
 
     // Literal English diagnostics from pinned XmlConvert.CreateInvalidNameCharException,
@@ -81,7 +82,8 @@ public sealed class IndependentNameValidationTests
         Assert.Equal(7, S.Deserialize(rootLiteral, new XmlSerializerOptions(), root));
         AssertXmlError(() => Verify(name), 1, message);
         AssertNativeRefusal(() => S.Serialize(7, P3PublicWriterProfileTests.NativeOptions(), root), message);
-        AssertNativeRefusal(() => S.Deserialize(rootLiteral, new XmlSerializerOptions { UseNativeReader = true }, root), message);
+        // Retired native reader refusal: explicit Fourth selection now rejects the selected root name.
+        AssertXmlError(() => S.Deserialize(rootLiteral, new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth }, root), 1, message);
 
         var property = Property(name);
         var attribute = Property(name, XmlMemberKind.Attribute);
