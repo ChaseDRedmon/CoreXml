@@ -42,6 +42,9 @@ public sealed class Utf8XmlWriter
     private bool _completed;
     private bool _faulted;
     private bool _inSinkCallback;
+    private RawXmlFragmentValidator? _rawValidator;
+    // Actual emitted literal suffix, including escaped text and lexical operations.
+    private int _bracketSuffix;
 
     /// <param name="maxNameLength">Maximum name length in UTF-16 code units.</param>
     /// <param name="maxAttributes">Maximum attributes on each element (zero is allowed).</param>
@@ -434,6 +437,57 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
+    // Only the shipping owned adapter calls this; experimental scalar raw stays escaped.
+    internal void ElementContentFragment(string value)
+    {
+        EnsureActive();
+        try { ValidateAndWriteRaw(value); }
+        catch { _faulted = true; throw; }
+    }
+
+    private void ValidateAndWriteRaw(string value)
+    {
+        EnsureLexicalMode();
+        if (_elements.Count == 0 || _namespaceScope is null)
+            throw new InvalidOperationException("Raw XML requires an active namespace-aware element.");
+        ArgumentNullException.ThrowIfNull(value);
+        if (value.Length == 0 || value.Length > RawXmlFragmentValidator.MaxContentLength)
+            throw new ArgumentException("A bounded nonempty raw XML fragment is required.", nameof(value));
+        if (_pendingTagBytes > RawXmlFragmentValidator.MaxContextLength ||
+            _pendingAttributes.Count > RawXmlFragmentValidator.MaxBindings)
+            throw new InvalidOperationException("Raw XML pending tag quota exceeded.");
+        long depthLimit = 1L + _maxDepth - _elements.Count;
+        if (depthLimit is < 1 or > 1024)
+            throw new InvalidOperationException("Raw XML combined depth must be between 1 and 1024.");
+        var validator = _rawValidator ??= new RawXmlFragmentValidator();
+        validator.Charge(value.Length);
+        // Strict UTF-16 and exact remaining wire bytes are checked before committing the tag.
+        int bytes = Utf8.GetByteCount(value);
+        long pendingBytes = _startOpen ? _pendingTagBytes - 1 : 0; // reserved /> becomes >
+        if (bytes > _maxDocumentBytes - _bytesWritten - pendingBytes)
+            throw new InvalidOperationException("Raw XML document byte quota exceeded.");
+        // Charge both tentative and final pending-tag inspections before namespace validation.
+        validator.Charge(2L * (_pendingTagBytes + _pendingAttributes.Count));
+        validator.InspectScope(_namespaceScope);
+        bool tentative = false;
+        try
+        {
+            if (_startOpen)
+            {
+                _namespaceScope.Push(_elements[^1], _pendingAttributes);
+                tentative = true;
+            }
+            validator.Validate(value, _namespaceScope, _startOpen ? 0 : _bracketSuffix,
+                (int)depthLimit, _maxNameLength, _maxAttributes, _fourthEdition);
+        }
+        finally
+        {
+            if (tentative) _namespaceScope.Pop();
+        }
+        CloseStart();
+        Write(value);
+    }
+
     public void Comment(string value)
     {
         EnsureActive();
@@ -748,22 +802,24 @@ public sealed class Utf8XmlWriter
         return char.ConvertToUtf32(first, value[index++]);
     }
 
+    internal static string? CharacterEscape(char value, bool attribute) => value switch
+    {
+        '&' => "&amp;",
+        '<' => "&lt;",
+        '>' => "&gt;", // Also prevents a literal ]]> across successive Text calls.
+        '"' when attribute => "&quot;",
+        '\r' => "&#xD;",
+        '\n' when attribute => "&#xA;",
+        '\t' when attribute => "&#x9;",
+        _ => null
+    };
+
     private void WriteEscaped(ReadOnlySpan<char> value, bool attribute)
     {
         int start = 0;
         for (int i = 0; i < value.Length; i++)
         {
-            string? escape = value[i] switch
-            {
-                '&' => "&amp;",
-                '<' => "&lt;",
-                '>' => "&gt;", // Also prevents a literal ]]> across successive Text calls.
-                '"' when attribute => "&quot;",
-                '\r' => "&#xD;",
-                '\n' when attribute => "&#xA;",
-                '\t' when attribute => "&#x9;",
-                _ => null
-            };
+            string? escape = CharacterEscape(value[i], attribute);
             if (escape is null) continue;
             Write(value.Slice(start, i - start));
             Write(escape);
@@ -792,6 +848,8 @@ public sealed class Utf8XmlWriter
                 int written = Utf8.GetBytes(run, destination);
                 _sink.Advance(written);
                 _bytesWritten += written;
+                _bracketSuffix = run[^1] != ']' ? 0 : run.Length == 1
+                    ? Math.Min(2, _bracketSuffix + 1) : run[^2] == ']' ? 2 : 1;
             }
             finally { _inSinkCallback = false; }
             value = value[length..];

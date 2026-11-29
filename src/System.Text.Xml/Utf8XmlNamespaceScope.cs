@@ -25,6 +25,20 @@ internal sealed class Utf8XmlNamespaceScope
     private Dictionary<string, Binding>? activePrefixes;
     private readonly Stack<Frame> frames = new();
     public string ElementNamespace => frames.Peek().ElementNamespace;
+
+    // Raw admission observes the actual effective scope, not the adapter's binding history.
+    internal int RawBindingCount => (activePrefixes?.Count ?? 0) +
+        (activePrefixes?.ContainsKey("") == true ? 0 : 1) +
+        (activePrefixes?.ContainsKey("xml") == true ? 0 : 1);
+
+    internal IEnumerable<KeyValuePair<string, string>> RawBindings()
+    {
+        if (activePrefixes is not null)
+            foreach (var binding in activePrefixes)
+                yield return new(binding.Key, binding.Value.Uri);
+        if (activePrefixes?.ContainsKey("") != true) yield return new("", "");
+        if (activePrefixes?.ContainsKey("xml") != true) yield return new("xml", Xml);
+    }
     public static bool IsDeclaration(string qname) => qname == "xmlns" || qname.StartsWith("xmlns:", StringComparison.Ordinal);
 
     internal static bool InvalidBinding(string prefix, string uri) => prefix == "xmlns" || uri == Xmlns ||
