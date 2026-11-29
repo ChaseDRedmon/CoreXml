@@ -86,7 +86,7 @@ public sealed class DtdContextDeferralTests
                 {
                     var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) events.Add(reader.NodeType); });
                     Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code); Assert.Null(error.UnresolvedReference);
-                    Assert.Equal(At(xml, "<!DOCTYPE"), error.Location); Assert.Equal(error.Location.Line, error.LineNumber); Assert.Equal(error.Location.Column, error.LinePosition);
+                    Assert.Equal(At(xml, "<!ENTITY % p"), error.Location); Assert.Equal(error.Location.Line, error.LineNumber); Assert.Equal(error.Location.Column, error.LinePosition);
                     Assert.Null(reader.Dtd); Assert.DoesNotContain(XmlNodeType.DocumentType, events); Assert.DoesNotContain(XmlNodeType.Element, events);
                     Assert.Equal(At(xml, "<r/>"), reader.Input.Location); Assert.Equal(0, reader.Input.EntityDepth);
                 }
@@ -131,7 +131,7 @@ public sealed class DtdContextDeferralTests
                     bool rawFailure = standalone == "yes" && !defaults && (shape is "raw" or "relay" or "cdata");
                     Assert.Equal(defaults || rawFailure, reader.Dtd is null);
                     if (rawFailure) RawMissing(error, xml, "missing");
-                    else if (shape == "external") { Assert.Equal(ParserErrorCode.ExternalResource, error.Code); Assert.Null(error.UnresolvedReference); }
+                    else if (shape == "external") { Assert.Equal(ParserErrorCode.ExternalParsedEntityInAttributeValue, error.Code); Assert.Null(error.UnresolvedReference); }
                     else if (shape == "cdata") { Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Contains("'<' is not permitted", error.Message); Assert.Null(error.UnresolvedReference); }
                     else
                     {
@@ -205,7 +205,7 @@ public sealed class DtdContextDeferralTests
         Exercise(xml, reader =>
         {
             var error = Assert.Throws<ParserFailure>(() => Drain(reader));
-            Assert.Equal(kind switch { "external" => ParserErrorCode.ExternalResource, "closing" => ParserErrorCode.MalformedDocument, "truncated" => ParserErrorCode.TruncatedToken, _ => ParserErrorCode.MalformedSubset }, error.Code);
+            Assert.Equal(kind switch { "external" => ParserErrorCode.ExternalResource, "closing" => ParserErrorCode.MalformedDocument, "truncated" => ParserErrorCode.TruncatedToken, "unparsed" => ParserErrorCode.UnparsedEntityInEntityValue, _ => ParserErrorCode.MalformedSubset }, error.Code);
             Assert.Null(reader.Dtd);
             if (kind == "default") { Reference(error, "missing", "AttributeDefault", 0, true); }
             else { Assert.Null(error.UnresolvedReference); if (kind == "unparsed") Assert.Contains("unparsed entity 'u'", error.Message); }

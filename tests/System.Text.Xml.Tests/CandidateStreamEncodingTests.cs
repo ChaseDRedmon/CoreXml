@@ -9,7 +9,7 @@ public sealed class CandidateStreamEncodingTests
 {
     public static IEnumerable<object[]> ValidCases()
     {
-        string[] names = ["utf-8", "utf-16", "utf-16le", "utf-16be", "utf-32", "utf-32le", "utf-32be", "iso-10646-ucs-4", "iso-8859-1", "us-ascii"];
+        string[] names = ["utf-8", "utf-16", "utf-16le", "utf-16be", "utf-32", "utf-32le", "utf-32be", "iso-10646-ucs-4", "iso-8859-1", "iso_8859-1", "latin1", "l1", "ibm819", "cp819", "csisolatin1", "us-ascii", "ascii"];
         foreach (string name in names)
         foreach (int buffer in new[] { 1, 2, 7, 64 })
         foreach (int chunk in new[] { 1, 2, 7, 64 })
@@ -25,7 +25,7 @@ public sealed class CandidateStreamEncodingTests
     {
         foreach (string document in new[] { "<?xml version='1.0' encoding='utf-16'?><r/>", "<?xml version='1.0' encoding='utf-32'?><r/>" })
             yield return [document, "InvalidEncoding", 1];
-        foreach (string name in new[] { "latin1", "ascii", "utf8", "windows-1252", "shift_jis" })
+        foreach (string name in new[] { "utf8", "windows-1252", "shift_jis" })
             yield return [$"<?xml version='1.0' encoding='{name}'?><r/>", "UnsupportedEncoding", 7];
     }
 
@@ -48,6 +48,18 @@ public sealed class CandidateStreamEncodingTests
         using var reader = new CandidateXmlReader(stream, bufferSize: buffer);
         ParserFailure error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
         Assert.Equal(Enum.Parse<ParserErrorCode>(code), error.Code);
+    }
+
+    [Theory]
+    [InlineData("latin1")]
+    [InlineData("ascii")]
+    public void Previously_unsupported_alias_empty_document_is_accepted(string name)
+    {
+        string document = $"<?xml version='1.0' encoding='{name}'?><r/>";
+        using var stream = new MemoryStream(Encoding.UTF8.GetBytes(document));
+        using var reader = new CandidateXmlReader(stream, bufferSize: 7);
+        Assert.Equal($"XmlDeclaration|xml|version='1.0' encoding='{name}'\nElement|r|", Trace(reader));
+        Assert.True(reader.EOF);
     }
 
     [Theory]
@@ -86,6 +98,54 @@ public sealed class CandidateStreamEncodingTests
         }
     }
 
+    [Theory]
+    [InlineData("iso-8859-1")]
+    [InlineData("iso_8859-1")]
+    [InlineData("latin1")]
+    [InlineData("l1")]
+    [InlineData("ibm819")]
+    [InlineData("cp819")]
+    [InlineData("csisolatin1")]
+    [InlineData("us-ascii")]
+    [InlineData("ascii")]
+    public void Alias_selection_is_case_insensitive_and_ASCII_remains_strict(string name)
+    {
+        foreach (string alias in new[] { name, name.ToUpperInvariant() })
+        foreach (int buffer in new[] { 1, 7, 64 })
+        {
+            byte[] prefix = Encoding.ASCII.GetBytes($"<?xml version='1.0' encoding='{alias}'?><r>");
+            byte[] bytes = [.. prefix, 0x80, .. Encoding.ASCII.GetBytes("</r>")];
+            using var source = new ChunkStream(bytes, 1);
+            using var reader = new CandidateXmlReader(source, bufferSize: buffer);
+            if (name is "ascii" or "us-ascii")
+            {
+                var error = Assert.Throws<ParserFailure>(() => Trace(reader));
+                Assert.Equal(ParserErrorCode.InvalidEncoding, error.Code);
+                Assert.IsType<DecoderFallbackException>(error.InnerException);
+                Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read());
+            }
+            else
+            {
+                Assert.Equal("\u0080", ReadText(reader));
+                while (reader.Read()) { }
+                Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            }
+        }
+    }
+
+    [Fact]
+    public void Unknown_long_EncName_remains_unsupported_with_a_bounded_label()
+    {
+        string name = new('x', 80);
+        using var source = new ChunkStream(Encoding.ASCII.GetBytes($"<?xml version='1.0' encoding='{name}'?><r/>"), 1);
+        using var reader = new CandidateXmlReader(source, bufferSize: 1);
+        var error = Assert.Throws<ParserFailure>(() => Trace(reader));
+        Assert.Equal(ParserErrorCode.UnsupportedEncoding, error.Code);
+        Assert.Contains(new string('x', 64) + "...", error.Message);
+        Assert.DoesNotContain(name, error.Message);
+        Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read());
+    }
+
     private static byte[] Encode(string name, string value, bool preamble)
     {
         Encoding encoding = name switch
@@ -95,8 +155,8 @@ public sealed class CandidateStreamEncodingTests
             "utf-16be" => new UnicodeEncoding(true, preamble, true),
             "utf-32le" or "utf-32" or "iso-10646-ucs-4" => new UTF32Encoding(false, preamble, true),
             "utf-32be" => new UTF32Encoding(true, preamble, true),
-            "iso-8859-1" => Encoding.Latin1,
-            "us-ascii" => Encoding.ASCII,
+            "iso-8859-1" or "iso_8859-1" or "latin1" or "l1" or "ibm819" or "cp819" or "csisolatin1" => Encoding.Latin1,
+            "us-ascii" or "ascii" => Encoding.ASCII,
             _ => throw new ArgumentOutOfRangeException(nameof(name))
         };
         byte[] body = encoding.GetBytes(value);

@@ -1,116 +1,163 @@
 // Portions adapted from .NET runtime. Licensed under the MIT license.
 // See DOTNET-LICENSE.txt and PROVENANCE.md in this directory.
 
+#if XML_EXPERIMENTAL_READER
 namespace System.Text.Xml.Experimental.Reader;
+#else
+namespace System.Text.Xml.Internal.Reader;
+#endif
 
 internal sealed partial class InternalSubsetReader
 {
-    private sealed class ContentGroup
+    private async ValueTask ReadElementDeclarationAsync(DeclarationOrigin origin, bool asynchronous, CancellationToken cancellationToken)
     {
-        internal char Separator;
-        internal bool NeedsParticle = true;
-    }
-
-    private void ReadElementDeclaration(DeclarationOrigin origin)
-    {
-        RequireWhitespace(); SkipWhitespace();
-        string name = ReadQName();
-        RequireWhitespace(); SkipWhitespace();
+        await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        string name = await ReadQNameCoreAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         _inContentModel = true;
-        var model = new StringBuilder();
+        bool firstBinding = !_elements.ContainsKey(name);
+        StringBuilder? model = firstBinding ? new() : null;
+        if (!firstBinding) _validationEvidence?.Observe(DtdDeclarationRule.DuplicateElement, origin.Location);
+        List<DtdContentParticle>? particles = _validationEvidence?.Reserve(1 + name.Length) == true ? new() : null;
         DtdContentKind kind;
-        if (_input.Peek() == '(')
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '(')
         {
             if (_xml11ElementDeclarations && !_xml11ContentModels) RejectElementOnlyProfile();
-            Expect('('); model.Append('('); SkipWhitespace();
-            if (_input.Peek() == '#') { kind = DtdContentKind.Mixed; ReadMixedContent(model); }
-            else { kind = DtdContentKind.Children; ReadChildrenContent(model); }
+            var location = _input.Location;
+            await ExpectAsync('(', asynchronous, cancellationToken).ConfigureAwait(false); model?.Append('('); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '#') { kind = DtdContentKind.Mixed; await ReadMixedContentAsync(model, particles, asynchronous, cancellationToken).ConfigureAwait(false); }
+            else { kind = DtdContentKind.Children; await ReadChildrenContentAsync(model, particles, location, asynchronous, cancellationToken).ConfigureAwait(false); }
         }
         else
         {
-            string keyword = ReadName();
-            if (_input.Peek() < 0) Truncated("Truncated element content keyword.");
+            string keyword = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated element content keyword.");
             kind = keyword switch { "EMPTY" => DtdContentKind.Empty, "ANY" => DtdContentKind.Any, _ => (DtdContentKind)(-1) };
             if ((int)kind < 0) _input.Throw(ParserErrorCode.MalformedSubset, "Invalid element content specification.");
-            model.Append(keyword);
+            model?.Append(keyword);
         }
-        SkipWhitespace(); Expect('>');
+        await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         _inContentModel = false;
-        // Duplicate declarations and deterministic/instance-content checks are validity concerns.
-        _elements.TryAdd(name, new DtdElementDefinition(name, kind, model.ToString(), origin));
+        if (model is not null) _elements.Add(name, new DtdElementDefinition(name, kind, model.ToString(), origin));
+        if (particles is not null)
+            _validationEvidence!.Add(new DtdElementContentEvidence(name, kind, particles.AsReadOnly(), origin));
     }
 
-    private void ReadMixedContent(StringBuilder model)
+    private async ValueTask ReadMixedContentAsync(StringBuilder? model, List<DtdContentParticle>? particles, bool asynchronous, CancellationToken cancellationToken)
     {
-        Expect('#');
-        string keyword = ReadName();
-        if (_input.Peek() < 0) Truncated("Truncated mixed-content keyword.");
+        await ExpectAsync('#', asynchronous, cancellationToken).ConfigureAwait(false);
+        string keyword = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated mixed-content keyword.");
         if (keyword != "PCDATA") _input.Throw(ParserErrorCode.MalformedSubset, "Mixed content must begin with #PCDATA.");
-        model.Append("#PCDATA");
+        model?.Append("#PCDATA");
         bool hasNames = false;
-        SkipWhitespace();
-        while (_input.Peek() == '|')
+        HashSet<string>? names = particles is not null ? new(StringComparer.Ordinal) : null;
+        await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        while (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '|')
         {
-            _input.Read(); model.Append('|'); SkipWhitespace();
-            model.Append(ReadQName()); hasNames = true;
-            SkipWhitespace();
+            await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); model?.Append('|'); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            var location = _input.Location;
+            string name = await ReadQNameCoreAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            model?.Append(name); hasNames = true;
+            if (particles is not null && _validationEvidence!.Reserve(1 + name.Length))
+            {
+                if (!names!.Add(name)) _validationEvidence.Observe(DtdDeclarationRule.DuplicateMixedName, location);
+                particles.Add(new(-1, DtdParticleKind.Name, name, DtdOccurrence.Once, location));
+            }
+            await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         }
-        Expect(')'); model.Append(')');
-        if (_input.Peek() == '*') { _input.Read(); model.Append('*'); }
+        await ExpectAsync(')', asynchronous, cancellationToken).ConfigureAwait(false); model?.Append(')');
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '*') { await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); model?.Append('*'); }
         else if (hasNames)
         {
-            if (_input.Peek() < 0) Truncated("Truncated mixed-content suffix.");
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated mixed-content suffix.");
             _input.Throw(ParserErrorCode.MalformedSubset, "Mixed content with element names requires '*'.");
         }
         // XML [51] permits both (#PCDATA) and (#PCDATA)*.
     }
 
-    private void ReadChildrenContent(StringBuilder model)
+    private async ValueTask ReadChildrenContentAsync(StringBuilder? model, List<DtdContentParticle>? particles, SourceLocation location, bool asynchronous, CancellationToken cancellationToken)
     {
         // Explicit bounded frames avoid CLR-stack recursion, even with hostile nested groups.
-        var groups = new Stack<ContentGroup>();
-        groups.Push(new());
+        var groups = new List<char> { '\0' };
+        List<int>? observedGroups = particles is not null ? new() : null;
+        int root = AddParticle(particles, -1, DtdParticleKind.Sequence, null, location);
+        if (root >= 0) observedGroups!.Add(root);
+        // A child is entered only while needing a particle; closing it completes that particle.
+        bool needsParticle = true;
         while (groups.Count > 0)
         {
-            var group = groups.Peek();
-            SkipWhitespace();
-            if (_input.Peek() < 0) Truncated("Truncated element content group.");
-            if (group.NeedsParticle)
+            await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated element content group.");
+            if (needsParticle)
             {
-                if (_input.Peek() == '(')
+                if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '(')
                 {
                     if (groups.Count >= _contentModelDepthLimit)
                         _input.Throw(ParserErrorCode.ContentModelNestingLimit, "XML content-model nesting limit exceeded.");
-                    _input.Read(); model.Append('('); groups.Push(new());
+                    int parent = _validationEvidence?.IsComplete == true && observedGroups is { Count: > 0 } ? observedGroups[^1] : -1;
+                    int group = AddParticle(particles, parent, DtdParticleKind.Sequence, null, _input.Location);
+                    if (group >= 0) observedGroups!.Add(group);
+                    await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); model?.Append('('); groups.Add('\0');
                     continue;
                 }
-                model.Append(ReadQName());
-                ReadOccurrence(model);
-                group.NeedsParticle = false;
+                var nameLocation = _input.Location;
+                string name = await ReadQNameCoreAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                model?.Append(name);
+                int parentIndex = _validationEvidence?.IsComplete == true && observedGroups is { Count: > 0 } ? observedGroups[^1] : -1;
+                int particle = AddParticle(particles, parentIndex, DtdParticleKind.Name, name, nameLocation);
+                var occurrence = await ReadOccurrenceAsync(model, asynchronous, cancellationToken).ConfigureAwait(false);
+                if (particle >= 0) particles![particle] = particles[particle] with { Occurrence = occurrence };
+                needsParticle = false;
                 continue;
             }
-            int ch = _input.Peek();
+            int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (ch == ')')
             {
-                _input.Read(); model.Append(')'); groups.Pop();
-                ReadOccurrence(model);
-                if (groups.Count > 0) groups.Peek().NeedsParticle = false;
+                await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); model?.Append(')'); groups.RemoveAt(groups.Count - 1);
+                var occurrence = await ReadOccurrenceAsync(model, asynchronous, cancellationToken).ConfigureAwait(false);
+                if (_validationEvidence?.IsComplete == true && observedGroups is { Count: > 0 })
+                {
+                    int group = observedGroups[^1];
+                    particles![group] = particles[group] with { Occurrence = occurrence };
+                    observedGroups.RemoveAt(observedGroups.Count - 1);
+                }
+                needsParticle = false;
             }
             else if (ch is ',' or '|')
             {
-                if (group.Separator != '\0' && group.Separator != ch)
+                if (groups[^1] != '\0' && groups[^1] != ch)
                     _input.Throw(ParserErrorCode.MalformedSubset, "Choice and sequence separators cannot mix within a group.");
-                group.Separator = (char)ch;
-                _input.Read(); model.Append((char)ch);
-                group.NeedsParticle = true;
+                groups[^1] = (char)ch;
+                if (_validationEvidence?.IsComplete == true && observedGroups is { Count: > 0 })
+                {
+                    int group = observedGroups[^1];
+                    particles![group] = particles[group] with { Kind = ch == '|' ? DtdParticleKind.Choice : DtdParticleKind.Sequence };
+                }
+                await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); model?.Append((char)ch);
+                needsParticle = true;
             }
             else _input.Throw(ParserErrorCode.MalformedSubset, "Expected a content-model separator or closing parenthesis.");
         }
     }
 
-    private void ReadOccurrence(StringBuilder model)
+    private int AddParticle(List<DtdContentParticle>? particles, int parent, DtdParticleKind kind, string? name, SourceLocation location)
     {
-        RejectContentModelParameterReference();
-        if (_input.Peek() is '?' or '*' or '+') model.Append((char)_input.Read());
+        if (particles is null || !_validationEvidence!.Reserve(1 + (name?.Length ?? 0))) return -1;
+        int index = particles.Count;
+        particles.Add(new(parent, kind, name, DtdOccurrence.Once, location));
+        return index;
+    }
+
+    private async ValueTask<DtdOccurrence> ReadOccurrenceAsync(StringBuilder? model, bool asynchronous, CancellationToken cancellationToken)
+    {
+        await RejectContentModelParameterReferenceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) is '?' or '*' or '+')
+        {
+            char occurrence = (char)await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            model?.Append(occurrence);
+            return occurrence switch { '?' => DtdOccurrence.Optional, '*' => DtdOccurrence.ZeroOrMore, _ => DtdOccurrence.OneOrMore };
+        }
+        return DtdOccurrence.Once;
     }
 }

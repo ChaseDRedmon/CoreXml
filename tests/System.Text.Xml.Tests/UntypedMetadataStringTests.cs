@@ -145,12 +145,12 @@ public sealed class UntypedMetadataStringTests
     [InlineData("<!DOCTYPE r [<!ENTITY e SYSTEM 'urn:blocked'>]><r>&e;</r>", true, 64, 4096, 1024, "")]
     public void Native_reader_policy_rejection_has_valid_relaxed_counterparts_without_external_permission(string xml, bool dtd, int depth, int document, int entities, string message)
     {
-        var options = new XmlSerializerOptions { AllowDtd = dtd, MaxDepth = depth, MaxCharactersInDocument = document, MaxCharactersFromEntities = entities };
+        var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = dtd, MaxDepth = depth, MaxCharactersInDocument = document, MaxCharactersFromEntities = entities };
         var info = message == "depth" ? new XmlTypeInfo(typeof(Model), "r", () => new Model(), []) : new XmlTypeInfo(typeof(string), "r", null, []);
         var error = Assert.Throws<XmlException>(() => S.Deserialize(xml, options, info));
         if (message.Length == 0) return;
         Assert.Contains(message, error.Message, StringComparison.OrdinalIgnoreCase);
-        object? result = S.Deserialize(xml, new XmlSerializerOptions { AllowDtd = true }, info);
+        object? result = S.Deserialize(xml, new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true }, info);
         if (message == "depth") Assert.IsType<Model>(result);
         else Assert.Equal(message == "MaxCharactersInDocument" ? "123456789" : message == "MaxCharactersFromEntities" ? "123456" : "ok", result);
     }

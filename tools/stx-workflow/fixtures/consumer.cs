@@ -50,7 +50,8 @@ public static class Program
         Check(input.CanRead, "borrowed read stream");
         Trace("deserializing:0:0", "deserialized:11:17");
         Reject(() => Serializer.Deserialize<Record>(wire.Replace("<later>", "<extra/><later>"), context), "Unmapped XML member '{}extra'.");
-        Reject(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'x'>]>" + wire, context), "DTD is prohibited");
+        var native = new PackageContext(new XmlSerializerOptions(supplied) { TypeInfoResolver = null, UseNativeReader = true });
+        Reject(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'x'>]>" + wire, native), "DTD is prohibited");
         var dtd = new PackageContext(new XmlSerializerOptions { AllowDtd = true });
         Record.Events.Clear();
         Values(Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'tea &amp; coffee 😀'>]>" +
@@ -93,8 +94,29 @@ public static class Program
         Trace("deserializing:0:0", "deserialized:11:17");
         Check(Serializer.Serialize(value, generated) == wire, "case setting leaves write names/order unchanged");
         Trace("serializing:11:17", "serialized:11:17");
-        Reject(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'x'>]>" + wire, generated), "DTD is prohibited");
+        var nativeGenerated = new PackageContext(new XmlSerializerOptions(generated.Options) { TypeInfoResolver = null, UseNativeReader = true });
+        Reject(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'x'>]>" + wire, nativeGenerated), "DTD is prohibited");
         Check(Record.Events.Count == 0, "generated DTD denial precedes model hooks");
+        foreach (var candidate in new[] { context, generated })
+        {
+            Check(!candidate.Options.UseNativeReader, "original options retain default candidate");
+            before = Record.Constructed;
+            try
+            {
+                Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'x'>]>" + wire, candidate);
+                throw new InvalidOperationException("Expected candidate DTD rejection");
+            }
+            catch (XmlException error)
+            {
+                Check(error.GetType() == typeof(XmlException) && error.LineNumber == 1 && error.LinePosition == 10 &&
+                      error.Message == new XmlException("DTD processing is prohibited.", null, 1, 10).Message &&
+                      error.InnerException is XmlException cause &&
+                      cause.GetType().FullName == "System.Text.Xml.Internal.Reader.ParserFailure" &&
+                      cause.LineNumber == 1 && cause.LinePosition == 10 && cause.Message == error.Message,
+                      "exact normalized candidate DTD rejection and preserved cause");
+            }
+            Check(Record.Constructed == before && Record.Events.Count == 0, "candidate DTD denial precedes factory/model hooks");
+        }
         Console.WriteLine("PACKAGE_GENERATED_CASE_SETTING_OK contextReads=4 explicitRead=1 suppliedFalse=2");
         var populated = new XmlSerializerOptions();
         before = Record.Constructed;

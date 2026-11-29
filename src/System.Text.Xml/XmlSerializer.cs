@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -33,6 +34,17 @@ public static partial class XmlSerializer
         return options;
     }
 
+    // Select from the actual frozen registrations before writer creation: even unrelated converters
+    // and factories stay native. Do not probe metadata, converter callbacks or the object graph.
+    // Candidate writer faults are terminal (no cleanup I/O); healthy model-failure cleanup still closes.
+    private static XmlWriter CreateOwnedWriter(Stream output, XmlSerializerOptions options)
+        => options.Converters.Count == 0
+            ? options.CreateCandidateWriter(output) : XmlWriter.Create(output, options.WriterSettings());
+
+    private static XmlWriter CreateOwnedWriter(TextWriter output, XmlSerializerOptions options)
+        => options.Converters.Count == 0
+            ? options.CreateCandidateWriter(output) : XmlWriter.Create(output, options.WriterSettings());
+
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static string Serialize<T>(T value, XmlSerializerOptions? options = null) => Serialize(value, typeof(T), options);
@@ -48,7 +60,7 @@ public static partial class XmlSerializer
         options = Prepare(options);
         var buffer = new StringBuilder();
         using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
-        WriteRoot(XmlWriter.Create(text, options.WriterSettings()), value, typeof(T), options, typeInfo);
+        WriteRoot(CreateOwnedWriter(text, options), value, typeof(T), options, typeInfo);
         return buffer.ToString();
     }
 
@@ -64,7 +76,7 @@ public static partial class XmlSerializer
         options = Prepare(options);
         var buffer = new StringBuilder();
         using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
-        WriteRoot(XmlWriter.Create(text, options.WriterSettings()), value, type, options, typeInfo);
+        WriteRoot(CreateOwnedWriter(text, options), value, type, options, typeInfo);
         return buffer.ToString();
     }
 
@@ -77,18 +89,14 @@ public static partial class XmlSerializer
         options = Prepare(options);
         var buffer = new StringBuilder();
         using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
-        WriteRoot(XmlWriter.Create(text, options.WriterSettings()), value, inputType, options);
+        WriteRoot(CreateOwnedWriter(text, options), value, inputType, options);
         return buffer.ToString();
     }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static byte[] SerializeToUtf8Bytes<T>(T value, XmlSerializerOptions? options = null)
-    {
-        using var stream = new MemoryStream();
-        Serialize(stream, value, options);
-        return stream.ToArray();
-    }
+        => SerializeToUtf8BytesCore(value, typeof(T), Prepare(options));
 
     /// <summary>Serializes to UTF-8 without a BOM using the supplied declared root type and actual options.</summary>
     /// <remarks>Null options use the shared defaults. This owned-buffer convenience does not bound output size.</remarks>
@@ -98,10 +106,7 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(inputType);
         _ = ValidateRootType(inputType);
-        options = Prepare(options);
-        using var stream = new MemoryStream();
-        WriteRoot(XmlWriter.Create(stream, options.WriterSettings()), value, inputType, options);
-        return stream.ToArray();
+        return SerializeToUtf8BytesCore(value, inputType, Prepare(options));
     }
 
     /// <summary>Serializes to UTF-8 without a BOM using explicit options and operation-local typed metadata.</summary>
@@ -111,9 +116,7 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
-        using var stream = new MemoryStream();
-        Serialize(stream, value, options, typeInfo);
-        return stream.ToArray();
+        return SerializeToUtf8BytesCore(value, typeof(T), Prepare(options), typeInfo);
     }
 
     /// <summary>Serializes to UTF-8 without a BOM using metadata.Type as the root and required explicit options.</summary>
@@ -123,9 +126,41 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
-        _ = ValidateRootType(typeInfo.Type);
+        var type = ValidateRootType(typeInfo.Type);
+        return SerializeToUtf8BytesCore(value, type, Prepare(options), typeInfo);
+    }
+
+    private static byte[] SerializeToUtf8BytesCore(object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
+    {
+        // Do not probe converters (including factories) or metadata ahead of their native precedence.
+        // Options are the actual frozen operation options, not defaults inferred from a context or handler.
+        if (options.Converters.Count == 0 && !options.WriteIndented && !options.IgnoreNullValues &&
+            options.DefaultIgnoreCondition == XmlIgnoreCondition.Never && !options.IgnoreReferenceCycles &&
+            options.MaxDepth >= 2 && value is not null && value.GetType() == type &&
+            !Scalar.IsSupported(type) && options.GetCollection(type).ItemType is null)
+        {
+            var info = rootInfo ?? options.GetTypeInfoCore(type);
+            bool hasString = info.Properties.Any(p => p.PropertyType == typeof(string));
+            if (info.Type == type && info.SerializeHandler is { } handler &&
+                (!hasString || !options.RespectNullableAnnotations))
+            {
+                int maxNameLength = hasString ? Math.Max(info.RootName.Name.Length, "xmlns:xsi".Length) : info.RootName.Name.Length;
+                foreach (var property in info.Properties)
+                    maxNameLength = Math.Max(maxNameLength, property.Name.Length);
+                var buffer = new ArrayBufferWriter<byte>();
+                var writer = new Utf8XmlWriter(buffer, options.MaxDepth, maxNameLength,
+                    maxAttributes: hasString ? 2 : 0, maxDocumentBytes: long.MaxValue,
+                    namespaceMode: hasString, lexicalMode: false, maxPendingTagBytes: long.MaxValue,
+                    spaceBeforeEmptyClose: hasString);
+                handler(writer, value);
+                writer.Complete();
+                return buffer.WrittenSpan.ToArray();
+            }
+            // Keep the original explicit-root authority. Implicit lookup above uses the same cached
+            // instance as RootName/ResolveTypeInfo below, including misses/faults; never retry a resolver.
+        }
         using var stream = new MemoryStream();
-        Serialize(stream, value, options, typeInfo);
+        WriteRoot(CreateOwnedWriter(stream, options), value, type, options, rootInfo);
         return stream.ToArray();
     }
 
@@ -138,7 +173,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         options = Prepare(options);
-        WriteRoot(XmlWriter.Create(utf8Xml, options.WriterSettings()), value, typeof(T), options, typeInfo);
+        WriteRoot(CreateOwnedWriter(utf8Xml, options), value, typeof(T), options, typeInfo);
     }
 
     /// <summary>Writes UTF-8 without a BOM using metadata.Type as the root; leaves the stream open. Failure may leave partial output.</summary>
@@ -151,7 +186,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(options);
         var type = ValidateRootType(typeInfo.Type);
         options = Prepare(options);
-        WriteRoot(XmlWriter.Create(utf8Xml, options.WriterSettings()), value, type, options, typeInfo);
+        WriteRoot(CreateOwnedWriter(utf8Xml, options), value, type, options, typeInfo);
     }
 
     /// <summary>Writes UTF-8 without a BOM; leaves the caller's stream open. Errors may leave partial output.</summary>
@@ -161,7 +196,7 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
         options = Prepare(options);
-        WriteRoot(XmlWriter.Create(utf8Xml, options.WriterSettings()), value, typeof(T), options);
+        WriteRoot(CreateOwnedWriter(utf8Xml, options), value, typeof(T), options);
     }
 
     /// <summary>Writes UTF-8 without a BOM using the declared root type; leaves the caller's stream open.</summary>
@@ -174,7 +209,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(inputType);
         _ = ValidateRootType(inputType);
         options = Prepare(options);
-        WriteRoot(XmlWriter.Create(utf8Xml, options.WriterSettings()), value, inputType, options);
+        WriteRoot(CreateOwnedWriter(utf8Xml, options), value, inputType, options);
     }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
@@ -210,7 +245,7 @@ public static partial class XmlSerializer
         return (T?)ReadRoot(reader, typeof(T), options, typeInfo);
     }
 
-    /// <summary>Deserializes using metadata.Type as the declared root, with explicit options and native XML reader policies.</summary>
+    /// <summary>Deserializes using metadata.Type as the declared root, with explicit options and the selected decoded XML reader policy.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static object? Deserialize(string xml, XmlSerializerOptions options, XmlTypeInfo typeInfo)
@@ -261,7 +296,7 @@ public static partial class XmlSerializer
         return Deserialize(xml.ToString(), returnType, options);
     }
 
-    /// <summary>Honors BOMs and XML encoding declarations. Leaves the caller's stream open.</summary>
+    /// <summary>Reads using the selected byte-reader profile (strict UTF-8/UTF-16 by default with DTDs prohibited). Leaves the caller's stream open.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(Stream xml, XmlSerializerOptions? options = null)
@@ -272,7 +307,7 @@ public static partial class XmlSerializer
         return (T?)ReadRoot(reader, typeof(T), options);
     }
 
-    /// <summary>Reads with explicit options and operation-local metadata, honoring native XML BOMs and declarations; leaves the caller's stream open.</summary>
+    /// <summary>Reads with explicit options and operation-local metadata using the selected byte-reader profile; leaves the caller's stream open.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(Stream xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo)
@@ -285,7 +320,7 @@ public static partial class XmlSerializer
         return (T?)ReadRoot(reader, typeof(T), options, typeInfo);
     }
 
-    /// <summary>Reads using metadata.Type as the root and explicit options, honoring native XML BOMs/declarations; leaves the stream open.</summary>
+    /// <summary>Reads using metadata.Type as the root and explicit options, using the selected byte-reader profile; leaves the stream open.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static object? Deserialize(Stream xml, XmlSerializerOptions options, XmlTypeInfo typeInfo)
@@ -299,7 +334,7 @@ public static partial class XmlSerializer
         return ReadRoot(reader, type, options, typeInfo);
     }
 
-    /// <summary>Reads a complete XML document using the declared type, honoring native BOMs and encoding declarations; leaves the stream open.</summary>
+    /// <summary>Reads a complete XML document using the declared type and selected byte-reader profile; leaves the stream open.</summary>
     /// <remarks>Null options use the shared defaults. Failures do not roll back input consumption or model effects.</remarks>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
@@ -322,7 +357,7 @@ public static partial class XmlSerializer
         return Deserialize<T>(stream, options);
     }
 
-    /// <summary>Copies the selected bytes to an owned stream, then reads a complete document using the declared type and native XML encoding detection.</summary>
+    /// <summary>Copies the selected bytes to an owned stream, then reads a complete document using the declared type and selected byte-reader profile.</summary>
     /// <remarks>Null options use the shared defaults. No zero-copy or total-memory bound is implied; failures do not roll back model effects.</remarks>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
@@ -334,7 +369,7 @@ public static partial class XmlSerializer
         return Deserialize(stream, returnType, options);
     }
 
-    /// <summary>Copies input to an owned stream, then reads with explicit options and metadata using native XML encoding detection. No zero-copy or total-memory bound is implied.</summary>
+    /// <summary>Copies input to an owned stream, then reads with explicit options and metadata using the selected byte-reader profile. No zero-copy or total-memory bound is implied.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo)
@@ -345,7 +380,7 @@ public static partial class XmlSerializer
         return Deserialize(stream, options, typeInfo);
     }
 
-    /// <summary>Copies input to an owned stream, then reads using metadata.Type and explicit options with native XML encoding detection. No zero-copy or total-memory bound is implied.</summary>
+    /// <summary>Copies input to an owned stream, then reads using metadata.Type and explicit options with the selected byte-reader profile. No zero-copy or total-memory bound is implied.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static object? Deserialize(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions options, XmlTypeInfo typeInfo)
@@ -530,6 +565,7 @@ public static partial class XmlSerializer
         {
             ValidateRootContract(options, rootInfo);
             var name = RootName(type, options, ref rootInfo);
+            if (writer is not Internal.Writer.FifthEditionXmlWriter) VerifyNativeName(name.Name);
             string? token = null;
             bool participating = rootInfo?.PolymorphicBase is not null;
             if (rootInfo?.PolymorphicBase is { } baseInfo)
@@ -563,6 +599,7 @@ public static partial class XmlSerializer
         var root = RootName(type, options, ref rootInfo);
         var guarded = (DepthLimitedXmlReader)reader;
         guarded.ThrowIfFailed();
+        if (!guarded.IsFactoryCandidateReader) VerifyNativeName(root.Name);
         if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
             throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
         bool participating = rootInfo?.PolymorphicBase is not null;
@@ -611,10 +648,27 @@ public static partial class XmlSerializer
         throw new NotSupportedException("Unmapped-member handling cannot be combined with an opaque converter.");
     }
 
+    // Check only the actual reached native name/contract, never dependencies or opaque metadata.
+    private static void VerifyNativeName(string name)
+    {
+        try { XmlConvert.VerifyNCName(name); }
+        catch (XmlException error)
+        {
+            throw new NotSupportedException("The selected native XML backend does not support this XML 1.0 Fifth Edition name.", error);
+        }
+    }
+
+    private static void VerifyNativeMemberNames(XmlTypeInfo info)
+    {
+        foreach (var property in info.Properties)
+            if (property.Kind != XmlMemberKind.Text) VerifyNativeName(property.Name);
+    }
+
     private static void WriteElement(XmlWriter writer, string name, string ns, object? value, Type type,
         XmlSerializerOptions options, HashSet<object> active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator = null, bool participatingRoot = false)
     {
         if (depth >= options.MaxDepth) throw new XmlException($"XML depth exceeds the limit of {options.MaxDepth}.");
+        if (writer is not Internal.Writer.FifthEditionXmlWriter) VerifyNativeName(name);
         if (layoutBefore) WriteLayout(writer, depth, options);
         writer.WriteStartElement(name, ns);
         if (discriminator is not null) writer.WriteAttributeString("type", XmlTypeInfo.DiscriminatorNamespace, discriminator);
@@ -690,6 +744,7 @@ public static partial class XmlSerializer
                 else
                 {
                     var info = ResolveTypeInfo(type, options, rootInfo);
+                    if (writer is not Internal.Writer.FifthEditionXmlWriter) VerifyNativeMemberNames(info);
                     if (participatingRoot) rootInfo = null;
                     layoutContent = options.WriteIndented && info.TextIndex < 0;
                     info.OnSerializing?.Invoke(value);
@@ -704,7 +759,8 @@ public static partial class XmlSerializer
                             if (p.IsRequired) throw new XmlException($"Required attribute '{p.Name}' is null.");
                             continue;
                         }
-                        writer.WriteAttributeString(p.Name, p.NamespaceUri, Scalar.FormatAttribute(member, p.PropertyType));
+                        writer.WriteAttributeString(p.Name, p.NamespaceUri,
+                            NormalizeAttributeText(p.Name, p.NamespaceUri, Scalar.FormatDeclared(member, p.PropertyType)));
                     }
                     foreach (var p in info.Properties)
                     {
@@ -715,7 +771,7 @@ public static partial class XmlSerializer
                         {
                             if (member is not null)
                             {
-                                string text = Scalar.Format(member, p.PropertyType);
+                                string text = Scalar.FormatDeclared(member, p.PropertyType);
                                 if (text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null)
                                     throw new XmlException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
                                 writer.WriteString(text);
@@ -739,19 +795,39 @@ public static partial class XmlSerializer
         writer.WriteEndElement();
     }
 
+    private static string NormalizeAttributeText(string name, string ns, string text)
+    {
+        // Avoid the platform's allocating trim and value-bearing error for xml:space.
+        if (name != "space" || ns != "http://www.w3.org/XML/1998/namespace") return text;
+        var token = text.AsSpan().Trim(" \t\r\n");
+        if (token.SequenceEqual("default")) return "default";
+        if (token.SequenceEqual("preserve")) return "preserve";
+        throw new ArgumentException("xml:space must be 'default' or 'preserve'.");
+    }
+
     private static void WriteLayout(XmlWriter writer, int depth, XmlSerializerOptions options)
     {
         // Consult the effective parent scope, after its attributes and before opening a child.
-        if (writer.XmlSpace == XmlSpace.Preserve) return;
+        var layout = GetLayout(writer, depth, options);
+        if (layout is not null) writer.WriteRaw(layout);
+    }
+
+    private static string? GetLayout(XmlWriter writer, int depth, XmlSerializerOptions options) =>
+        GetLayout(writer.XmlSpace, depth, options);
+
+    private static string? GetLayout(XmlSpace xmlSpace, int depth, XmlSerializerOptions options)
+    {
+        if (xmlSpace == XmlSpace.Preserve) return null;
         if ((uint)depth >= (uint)options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
+        if (depth == 0 || options.IndentSize == 0) return options.NewLine;
         // Setters validate XML S and MaxDepth <= 1024: at most 2 + 127 * 1023 UTF16 units.
         // Only internally constructed XML S is raw; Entitize must not escape the layout's CRLF.
-        writer.WriteRaw(string.Create(checked(options.NewLine.Length + depth * options.IndentSize),
+        return string.Create(checked(options.NewLine.Length + depth * options.IndentSize),
             (options.NewLine, options.IndentCharacter), static (span, settings) =>
-        {
-            settings.NewLine.AsSpan().CopyTo(span);
-            span[settings.NewLine.Length..].Fill(settings.IndentCharacter);
-        }));
+            {
+                settings.NewLine.AsSpan().CopyTo(span);
+                span[settings.NewLine.Length..].Fill(settings.IndentCharacter);
+            });
     }
 
     [DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(IEnumerable<>))]
@@ -816,6 +892,60 @@ public static partial class XmlSerializer
         return Scalar.IsDefault(member, property.PropertyType);
     }
 
+    private static bool IsXmlWhitespaceOrEmpty(ReadOnlySpan<char> value) => value.Trim(" \t\r\n").IsEmpty;
+
+    // Drain this value even after non-S text is detected so late native faults win.
+    // Do not advance: nil and object binding have different next-node error ordering.
+    private static bool DrainWhitespaceChunks(DepthLimitedXmlReader reader, ref char[]? buffer, bool whitespace = true)
+    {
+        buffer ??= new char[1024];
+        int count;
+        while ((count = reader.ReadValueChunk(buffer, 0, buffer.Length)) != 0)
+            if (whitespace) whitespace = IsXmlWhitespaceOrEmpty(buffer.AsSpan(0, count));
+        return whitespace;
+    }
+
+    private static bool ReadNilContentIsXmlWhitespace(XmlReader reader)
+    {
+        if (reader is not DepthLimitedXmlReader { CanReadValueChunk: true } guarded)
+            return IsXmlWhitespaceOrEmpty(reader.ReadElementContentAsString());
+
+        bool empty = reader.IsEmptyElement;
+        bool hasContent = reader.Read();
+        guarded.ThrowIfFailed();
+        if (empty) return true;
+        bool whitespace = true;
+        char[]? buffer = null;
+        while (hasContent)
+        {
+            switch (reader.NodeType)
+            {
+                case XmlNodeType.EndElement:
+                    // Match ReadElementContentAsString: native failure past the close wins.
+                    reader.Read();
+                    guarded.ThrowIfFailed();
+                    return whitespace;
+                case XmlNodeType.Element:
+                    throw Error(reader, "A nil element must not contain child elements.");
+                case XmlNodeType.Text:
+                case XmlNodeType.CDATA:
+                case XmlNodeType.Whitespace:
+                case XmlNodeType.SignificantWhitespace:
+                    whitespace = DrainWhitespaceChunks(guarded, ref buffer, whitespace);
+                    break;
+                case XmlNodeType.Comment:
+                case XmlNodeType.ProcessingInstruction:
+                    break;
+                default:
+                    throw Error(reader, "Unexpected node in a nil element.");
+            }
+            // Drain all values and parse later nodes even after finding non-S text.
+            hasContent = reader.Read();
+            guarded.ThrowIfFailed();
+        }
+        throw Error(reader, "Unexpected end of XML.");
+    }
+
     private static object? ReadElement(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false)
     {
         var nil = reader.GetAttribute("nil", Xsi);
@@ -823,7 +953,7 @@ public static partial class XmlSerializer
         {
             if (type.IsValueType && Nullable.GetUnderlyingType(type) is null) throw Error(reader, $"Null cannot represent '{type}'.");
             ValidateAttributes(reader, options, allowKey: false, allowNil: true);
-            if (!string.IsNullOrWhiteSpace(reader.ReadElementContentAsString())) throw Error(reader, "A nil element must not contain text.");
+            if (!ReadNilContentIsXmlWhitespace(reader)) throw Error(reader, "A nil element must not contain text.");
             return null;
         }
         var converter = options.FindConverter(type);
@@ -857,6 +987,7 @@ public static partial class XmlSerializer
     private static object ReadObject(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false)
     {
         var info = ResolveTypeInfo(type, options, rootInfo);
+        if (!((DepthLimitedXmlReader)reader).IsFactoryCandidateReader) VerifyNativeMemberNames(info);
         if (participatingRoot) rootInfo = null;
         if (info.ConstructorParameterIndices is not null && reader.Depth != 0 && !ReferenceEquals(info, rootInfo))
             throw new NotSupportedException("Parameterized creation is supported only for the selected document root.");
@@ -908,6 +1039,7 @@ public static partial class XmlSerializer
         bool empty = reader.IsEmptyElement;
         reader.ReadStartElement();
         var text = info.TextIndex >= 0 ? new StringBuilder() : null;
+        char[]? valueBuffer = null;
         if (!empty)
         {
             while (reader.NodeType != XmlNodeType.EndElement)
@@ -945,8 +1077,20 @@ public static partial class XmlSerializer
                 {
                     if (reader.NodeType is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
                     {
-                        if (text is not null) text.Append(reader.Value);
-                        else if (!string.IsNullOrWhiteSpace(reader.Value)) throw Error(reader, "Unexpected text in an object element.");
+                        if (text is not null && reader.NodeType == XmlNodeType.Text &&
+                            reader is DepthLimitedXmlReader { CanReadValueChunk: true } native)
+                        {
+                            // Value can force the native reader to assemble a partial text node first.
+                            valueBuffer ??= new char[1024];
+                            int count;
+                            while ((count = native.ReadValueChunk(valueBuffer, 0, valueBuffer.Length)) != 0)
+                                text.Append(valueBuffer, 0, count);
+                        }
+                        else if (text is not null) text.Append(reader.Value);
+                        else if (!(reader is DepthLimitedXmlReader { CanReadValueChunk: true } guarded
+                            ? DrainWhitespaceChunks(guarded, ref valueBuffer)
+                            : IsXmlWhitespaceOrEmpty(reader.Value)))
+                            throw Error(reader, "Unexpected text in an object element.");
                     }
                     reader.Read();
                 }

@@ -162,7 +162,7 @@ public sealed class GenericCharSpanTests
     {
         string xml = entity ? "<!DOCTYPE String [<!ENTITY e '😀é'>]><String>&e;</String>" : "<String>😀é</String>";
         long exact = entity ? 3 : xml.Length;
-        var restricted = new XmlSerializerOptions { AllowDtd = entity }; var relaxed = new XmlSerializerOptions { AllowDtd = entity };
+        var restricted = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = entity }; var relaxed = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = entity };
         if (entity) { restricted.MaxCharactersFromEntities = exact - 1; relaxed.MaxCharactersFromEntities = exact; }
         else { restricted.MaxCharactersInDocument = exact - 1; relaxed.MaxCharactersInDocument = exact; }
         Assert.Contains(entity ? "MaxCharactersFromEntities" : "MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize<string>(xml.AsSpan(), restricted)).Message);
@@ -174,8 +174,8 @@ public sealed class GenericCharSpanTests
     public void Skipped_content_and_consuming_converter_keep_native_depth_limits(int maxDepth)
     {
         var info = new XmlTypeInfo(typeof(Model), "r", () => new Model(), []);
-        var options = new XmlSerializerOptions { MaxDepth = maxDepth, TypeInfoResolver = new Resolver(_ => info) };
-        var converted = new XmlSerializerOptions { MaxDepth = maxDepth }; var converter = new StringConverter(); converted.Converters.Add(converter);
+        var options = new XmlSerializerOptions { UseNativeReader = true, MaxDepth = maxDepth, TypeInfoResolver = new Resolver(_ => info) };
+        var converted = new XmlSerializerOptions { UseNativeReader = true, MaxDepth = maxDepth }; var converter = new StringConverter(); converted.Converters.Add(converter);
         const string objectXml = "<r><unknown><deeper/></unknown></r>", converterXml = "<String><a><b>value</b></a></String>";
         if (maxDepth == 2)
         {

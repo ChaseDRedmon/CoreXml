@@ -10,11 +10,11 @@ Run only at the coordinator-authorized gate against a trusted compiled CLI.
 """
 import argparse
 import copy
+from contextlib import contextmanager
 import hashlib
 import json
 import re
 from pathlib import Path
-import shutil
 import subprocess
 import sys
 import zipfile
@@ -66,6 +66,29 @@ FIELDS = {'Engine', 'Outcome', 'Category', 'ExceptionType', 'Code', 'HResult',
           'Message', 'Line', 'Column', 'SourceUri', 'EntityId'}
 MATCH = ('Outcome', 'Category', 'Code', 'ExceptionType', 'Line', 'Column')
 ENGINES = {'production-secure', 'decoded-experimental'}
+# Append-only selections; the original nine fixtures and self-test oracles stay intact.
+EXTRA_PINS = {
+    'not-wf-sa-025': ('xmltest/not-wf/sa/025.xml', 16, '4be90368f0a9acfb3b102c65ba0ea99852a6ad2a0c30769b005e42a4cc2893e4'),
+    'not-wf-sa-026': ('xmltest/not-wf/sa/026.xml', 17, '9db3402d9d62b52f23f83c5c87267fe965567471f00620901e5530210b6450b6'),
+    'not-wf-sa-029': ('xmltest/not-wf/sa/029.xml', 23, '20a1018ff90a2b9752b392bff19cf341516cee34836e7d85bc5c50bb52b3d5af'),
+    'rmt-e2e-27': ('eduni/errata-2e/E27.xml', 56, '65a9c205013317498d5c20db00c7cd9df7a00fadc442fafa72d7206648a04edb'),
+    'rmt-e2e-61': ('eduni/errata-2e/E61.xml', 48, 'ff6abbe1012405bf727942aacac975423362e809e4641ad38fab1d282d4cd8ea'),
+}
+ALL_PINS = dict(PINS, **EXTRA_PINS)
+RAW_CLOSE = {'not-wf-sa-025', 'not-wf-sa-026', 'not-wf-sa-029'}
+SPANS.update({'not-wf-sa-025': (5, 3), 'not-wf-sa-026': (6, 3), 'not-wf-sa-029': (9, 3),
+              'rmt-e2e-27': (43, 6), 'rmt-e2e-61': (30, 6)})
+CATEGORIES.update({identity: 'raw-cdata-close-in-character-data' for identity in RAW_CLOSE})
+CATEGORIES.update({'rmt-e2e-27': 'malformed-utf8', 'rmt-e2e-61': 'encoding-declaration-byte-mismatch'})
+EXTRA_ATTRIBUTE_HASHES = {
+    'not-wf-sa-025': '7ecc2b634ca1b6e16b88ebc97b1abe6fd21a4c823c0e771ed346479302f46480',
+    'not-wf-sa-026': '144874ec5061bc96cfd5fdd9279d9371d50c281a16efc56a72968518d384689c',
+    'not-wf-sa-029': 'c92862ab752cf37cb3b531007f4acd12fd3e567e9ccab4fd80abffff0b24a180',
+    'rmt-e2e-27': '6d755e8cba262df1fda4b1baa190839129b571f92bd55cd7e318ee936fd10d19',
+    'rmt-e2e-61': 'ff9a87f8a0ace5a5efa5e1768f5e8f367b8da9fd7f60fc10ba8c0a3ad07bf505',
+}
+E27_BASIS = ('experimental-owned-decoder: InvalidEncoding + Invalid or truncated XML byte sequence. '
+             '+ immediate System.Text.DecoderFallbackException')
 
 
 def require(value, message):
@@ -149,6 +172,9 @@ def check_decoded(row):
 
 
 def check_observation(identity, observation):
+    if identity in EXTRA_PINS:
+        check_extra_observation(identity, observation)
+        return
     fields = FIELDS | {'PublishedElements'} if identity == EXPANDED else FIELDS
     require(set(observation) == fields, identity + ': observation fields')
     if identity == EXPANDED:
@@ -178,18 +204,90 @@ def check_observation(identity, observation):
         require('DTD entity and notation declaration names must not contain a colon.' in
                 observation['Message'], identity + ': owned declaration guard')
         if observation['Engine'] == 'decoded-experimental':
-            require(observation['Code'] == 'MalformedSubset', identity + ': candidate code')
+            require(observation['Code'] == 'ColonInDtdDeclarationName', identity + ': precise namespace constraint code')
+
+
+def check_extra_observation(identity, observation):
+    extra = {'NativeResourceTextMatch'} if identity == 'rmt-e2e-61' else (
+        {'DiagnosticBasis', 'ImmediateInnerExceptionType'} if identity == 'rmt-e2e-27' else set())
+    require(FIELDS <= set(observation) <= FIELDS | extra, identity + ': precise observation fields')
+    require(isinstance(observation['Message'], str) and observation['Message'] and
+            isinstance(observation['ExceptionType'], str) and observation['ExceptionType'] and
+            all(type(observation[k]) is int and observation[k] >= 0 for k in ('Line', 'Column')),
+            identity + ': diagnostic evidence')
+    if observation['Engine'] == 'decoded-experimental':
+        code, phrase = ('MalformedDocument', "']]>' is forbidden in character data.") if identity in RAW_CLOSE else (
+            ('InvalidEncoding', 'Invalid or truncated XML byte sequence.') if identity == 'rmt-e2e-27' else
+            ('InvalidEncoding', 'Generic UTF-16 requires a matching byte-order mark.'))
+        require(observation['Outcome'] == 'normative-rejection-corroborated' and
+                observation['Category'] == CATEGORIES[identity] and observation['Code'] == code and
+                observation['ExceptionType'] == 'System.Text.Xml.Experimental.Reader.ParserFailure' and
+                (observation['Message'] == phrase or observation['Message'].startswith(phrase + ' ')),
+                identity + ': owned candidate code/guard/category')
+        if identity == 'rmt-e2e-27':
+            require(observation.get('DiagnosticBasis') == E27_BASIS and
+                    observation.get('ImmediateInnerExceptionType') == 'System.Text.DecoderFallbackException',
+                    identity + ': immediate decoder evidence, not a parser byte cursor')
+        else:
+            require(not (set(observation) & extra), identity + ': candidate cannot claim native resource marker')
+    else:
+        require(observation['Engine'] == 'production-secure' and
+                observation['Outcome'] == 'rejection-unclassified' and observation['Category'] is None and
+                observation['Code'] is None and observation['ExceptionType'] == 'System.Xml.XmlException',
+                identity + ': native generic rejection never earns normative pass')
+        if identity == 'rmt-e2e-61':
+            marker = (observation['Line'] == observation['Column'] == 0 and observation['Message'] ==
+                      'There is no Unicode byte order mark. Cannot switch to Unicode.')
+            require(('NativeResourceTextMatch' in observation) == marker and
+                    (not marker or observation['NativeResourceTextMatch'] == 'Xml_MissingByteOrderMark'),
+                    identity + ': exact optional English native resource marker only')
+        require('DiagnosticBasis' not in observation, identity + ': native decoder basis is not owned')
+
+
+def check_raw_close(row, parity):
+    identity = row['Oracle']['Id']
+    if identity not in RAW_CLOSE:
+        require(not any(k in row for k in ('Utf8Span', 'Utf8FeedSplits', 'Utf8Sequence')),
+                identity + ': unexpected shipping raw-close evidence')
+        return
+    end = SPANS[identity][0] + 3
+    span = row['Utf8Span']
+    require(span['Engine'] == 'shipping-utf8-span' and span['Outcome'] == 'normative-rejection-corroborated' and
+            span['ExceptionType'] == 'System.FormatException' and span['Message'] == 'Raw ]]> is forbidden.' and
+            type(span['Consumed']) is int and span['Consumed'] == end and
+            type(span['BytesProcessed']) is int and span['BytesProcessed'] == end,
+            identity + ': independent shipping consumed/processed byte position')
+    if not parity:
+        require('Utf8FeedSplits' not in row and 'Utf8Sequence' not in row, identity + ': legacy omission')
+        return
+    sequence = row['Utf8Sequence']
+    require(sequence['Engine'] == 'shipping-utf8-sequence' and
+            sequence['Length'] == EXTRA_PINS[identity][1] and sequence['SegmentCount'] == 2 * sequence['Length'] + 1 and
+            sequence['Consumed'] == sequence['BytesProcessed'] == end and
+            sequence['ExceptionType'] == 'System.FormatException' and sequence['Message'] == 'Raw ]]> is forbidden.' and
+            sequence['Outcome'] == 'normative-rejection-corroborated', identity + ': sequence position/segments')
+    splits = row['Utf8FeedSplits']
+    require(len(splits) == EXTRA_PINS[identity][1] + 1, identity + ': every original split')
+    for index, split in enumerate(splits):
+        require(split['Split'] == index and split['FeedPhase'] == ('first-nonfinal' if index >= end else 'second-final') and
+                split['FirstConsumed'] == min(index, end) and
+                split['SecondConsumed'] == (None if index >= end else end - index) and
+                split['TotalConsumed'] == split['BytesProcessed'] == end and
+                split['ExceptionType'] == 'System.FormatException' and split['Message'] == 'Raw ]]> is forbidden.' and
+                split['Outcome'] == 'normative-rejection-corroborated', identity + ': feed split position')
 
 
 def check_oracle(row):
     identity = row['Oracle']['Id']
     oracle = row['Oracle']
-    path, length, sha = PINS[identity]
+    path, length, sha = ALL_PINS[identity]
     require((oracle['RelativePath'], oracle['Length'], oracle['Sha256']) == (path, length, sha)
             and row['InputSha256'] == sha, identity + ': report input identity')
     require((oracle['Offset'], oracle['SpanLength']) == SPANS[identity] and
             oracle['Category'] == CATEGORIES[identity], identity + ': independent source span/category')
     attributes = row['Attributes']
+    if identity in EXTRA_PINS:
+        require(oracle['AttributesSha256'] == EXTRA_ATTRIBUTE_HASHES[identity], identity + ': original catalog attributes pin')
     require(digest(''.join(k + '=' + attributes[k] + '\n' for k in sorted(attributes)).encode()) ==
             oracle['AttributesSha256'], identity + ': metadata digest')
     if identity in (BOM, WIDE_BOM):
@@ -209,12 +307,16 @@ def check_parity(baseline, report):
     require(bool(baseline['Results']), 'Nonempty selection required')
     require(len(report['Results']) == len(baseline['Results']), 'Selected result count')
     # Only the opt-in per-case TransportParity property may change the baseline.
-    stripped = dict(report, Results=[{k: v for k, v in row.items() if k != 'TransportParity'}
+    stripped = dict(report, Results=[{k: v for k, v in row.items() if k != 'TransportParity' and
+                                     not (row['Oracle']['Id'] in RAW_CLOSE and k in ('Utf8FeedSplits', 'Utf8Sequence'))}
                                      for row in report['Results']])
+    for row in baseline['Results']:
+        check_raw_close(row, False)
     require(stripped == baseline, 'Opt-in changed baseline report')
     for row in report['Results']:
         check_oracle(row)
         check_decoded(row)
+        check_raw_close(row, True)
         identity = row['Oracle']['Id']
         observations = {o['Engine']: o for o in row['Observations']}
         require(set(observations) == ENGINES and len(row['Observations']) == 2,
@@ -229,7 +331,7 @@ def check_parity(baseline, report):
             require(set(p) == {'Engine', 'MaxReadSize', 'BytesDelivered', 'ReadCalls',
                                'Observation', 'MatchesBaseline'}, identity + ': parity fields')
             require(type(p['BytesDelivered']) is int and
-                    0 < p['BytesDelivered'] <= PINS[identity][1], identity + ': delivered bytes')
+                    0 < p['BytesDelivered'] <= ALL_PINS[identity][1], identity + ': delivered bytes')
             require(type(p['ReadCalls']) is int and p['ReadCalls'] > 0, identity + ': read calls')
             require(p['ReadCalls'] * p['MaxReadSize'] >= p['BytesDelivered'],
                     identity + ': physical read bound')
@@ -243,6 +345,8 @@ def check_parity(baseline, report):
                     identity + ': same observation schema/engine')
             keys = (*MATCH, 'PublishedElements') if identity == EXPANDED else MATCH
             matches = all(actual[k] == expected[k] for k in keys)
+            matches = matches and all(actual.get(k) == expected.get(k) for k in
+                ('NativeResourceTextMatch', 'DiagnosticBasis', 'ImmediateInnerExceptionType'))
             require(type(p['MatchesBaseline']) is bool and p['MatchesBaseline'] == matches
                     and matches, identity + ': outcome/category/code/type/line/column parity')
 
@@ -268,6 +372,8 @@ def self_test():
                 Category=CATEGORIES[identity], ExceptionType='synthetic', Code='MalformedSubset',
                 Message='DTD entity and notation declaration names must not contain a colon.',
                 Line=3, Column=2)
+            if identity in DTD_KINDS and engine == 'decoded-experimental':
+                observation['Code'] = 'ColonInDtdDeclarationName'
             if identity == EXPANDED:
                 observation.update(PublishedElements=copy.deepcopy(PUBLICATION),
                                    Message=GUARDS[engine], Code='MalformedDocument')
@@ -477,7 +583,115 @@ def self_test():
             pass
         else:
             raise RuntimeError('Self-test accepted wrong wide endianness')
+    for identity in EXTRA_PINS:
+        candidate = dict.fromkeys(FIELDS)
+        code, phrase = ('MalformedDocument', "']]>' is forbidden in character data.") if identity in RAW_CLOSE else (
+            ('InvalidEncoding', 'Invalid or truncated XML byte sequence.') if identity == 'rmt-e2e-27' else
+            ('InvalidEncoding', 'Generic UTF-16 requires a matching byte-order mark.'))
+        candidate.update(Engine='decoded-experimental', Outcome='normative-rejection-corroborated',
+            Category=CATEGORIES[identity], ExceptionType='System.Text.Xml.Experimental.Reader.ParserFailure',
+            Code=code, Message=phrase, Line=1, Column=1)
+        if identity == 'rmt-e2e-27':
+            candidate.update(DiagnosticBasis=E27_BASIS, ImmediateInnerExceptionType='System.Text.DecoderFallbackException')
+        check_extra_observation(identity, candidate)
+        for key, wrong in (('Code', 'MalformedSubset'), ('Outcome', 'rejection-unclassified'),
+                           ('Category', None), ('Message', 'Unrelated rejection')):
+            try:
+                check_extra_observation(identity, dict(candidate, **{key: wrong}))
+            except RuntimeError:
+                pass
+            else:
+                raise RuntimeError('Self-test accepted changed owned extra diagnostic')
+    native = dict.fromkeys(FIELDS)
+    native.update(Engine='production-secure', Outcome='rejection-unclassified', Category=None,
+        ExceptionType='System.Xml.XmlException', Message='There is no Unicode byte order mark. Cannot switch to Unicode.',
+        Line=0, Column=0, NativeResourceTextMatch='Xml_MissingByteOrderMark')
+    check_extra_observation('rmt-e2e-61', native)
+    for key, wrong in (('Line', 1), ('Message', 'translated'), ('NativeResourceTextMatch', 'other'),
+                       ('Outcome', 'normative-rejection-corroborated')):
+        try:
+            check_extra_observation('rmt-e2e-61', dict(native, **{key: wrong}))
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError('Self-test accepted false native resource/category credit')
     print('PASS: synthetic diagnostic verifier controls (not parser execution)')
+
+
+# Complete catalog closure for the pinned root, not a roster of test fixtures.
+CATALOG_MEMBERS = (
+    'xmlconf.xml', 'testcases.dtd',
+    'sun/sun-valid.xml', 'sun/sun-invalid.xml', 'sun/sun-not-wf.xml', 'sun/sun-error.xml',
+    'xmltest/xmltest.xml', 'japanese/japanese.xml', 'oasis/oasis.xml',
+    'ibm/ibm_oasis_invalid.xml', 'ibm/ibm_oasis_not-wf.xml', 'ibm/ibm_oasis_valid.xml',
+    'ibm/xml-1.1/ibm_invalid.xml', 'ibm/xml-1.1/ibm_not-wf.xml', 'ibm/xml-1.1/ibm_valid.xml',
+    'eduni/errata-2e/errata2e.xml', 'eduni/xml-1.1/xml11.xml',
+    'eduni/namespaces/1.0/rmt-ns10.xml', 'eduni/namespaces/1.1/rmt-ns11.xml',
+    'eduni/errata-3e/errata3e.xml', 'eduni/namespaces/errata-1e/errata1e.xml',
+    'eduni/errata-4e/errata4e.xml', 'eduni/misc/ht-bh.xml',
+)
+
+
+def catalog_metadata(archive, shared):
+    metadata = {}
+    for relative in CATALOG_MEMBERS:
+        member = 'xmlconf/' + relative
+        require(archive.namelist().count(member) == 1, relative + ': unique catalog member')
+        data = archive.read(member)
+        require(data == (shared / relative).read_bytes(), relative + ': shared catalog bytes')
+        metadata[relative] = data
+    root = metadata['xmlconf.xml']
+    require(digest(root) == 'a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52',
+            'Catalog root identity')
+    # This finite lexical check is only for authenticated catalog declarations.
+    # Never follow TEST/@URI, stylesheet PIs, or resolve anything externally.
+    references = re.findall(rb'<!DOCTYPE\s+TESTSUITE\s+SYSTEM\s+"([^"]+)"|'
+                            rb'<!ENTITY\s+[\w.-]+\s+SYSTEM\s+"([^"]+)"', root)
+    dependencies = [next(value for value in pair if value).decode('ascii') for pair in references]
+    require(len(dependencies) == len(CATALOG_MEMBERS) - 1
+            and set(dependencies) == set(CATALOG_MEMBERS[1:]), 'Exact root catalog dependencies')
+    for relative, data in metadata.items():
+        if relative != 'xmlconf.xml':
+            require(re.search(rb'<!\s*(?:DOCTYPE|ENTITY)\b', data) is None,
+                    relative + ': unexpected nested catalog dependency')
+    return metadata
+
+
+@contextmanager
+def private_corpus(archive, shared, evidence):
+    # MatrixSnapshot requires real files (including overlay) under the manifest root.
+    originals = catalog_metadata(archive, shared)
+    originals.update((relative, archive.read('xmlconf/' + relative))
+                     for relative, _, _ in ALL_PINS.values())
+    corpus = evidence / 'xmlconf'
+    files = [corpus / relative for relative in originals]
+    files += [corpus / 'diagnostic-overlay.json']
+    files += [corpus / ('corrupt-overlay-' + suffix + '.json') for suffix in ('baseline', 'parity')]
+    for identity in (next(iter(PINS)), BOM, WIDE_BOM):
+        fixture = corpus / PINS[identity][0]
+        for flag in ('baseline', 'parity'):
+            suffix = ('wide-' if identity == WIDE_BOM else '') + flag
+            files.append(fixture.with_suffix('.' + suffix + '.saved'))
+    directories = sorted({parent for file in files for parent in file.parents
+                          if parent != corpus and corpus in parent.parents},
+                         key=lambda path: (len(path.parts), str(path)))
+    corpus.mkdir(exist_ok=False)
+    created_directories = [corpus]
+    try:
+        for directory in directories:
+            directory.mkdir(exist_ok=False)
+            created_directories.append(directory)
+        for relative, data in originals.items():
+            with (corpus / relative).open('xb') as output:
+                output.write(data)
+        yield corpus
+    finally:
+        # No tree walk or recursive deletion: leave unknown paths visible as an error.
+        # Reports, command receipts, stdout/stderr and the existing-report sentinel stay.
+        for file in files:
+            file.unlink(missing_ok=True)
+        for directory in reversed(created_directories):
+            directory.rmdir()
 
 
 def main():
@@ -504,7 +718,7 @@ def main():
             and overlay_data['FromBaseUri'] == 'eduni/namespaces/misc/'
             and overlay_data['ToBaseUri'] == 'eduni/misc/', 'Exact expected catalog-base overlay')
     with zipfile.ZipFile(args.zip) as archive:
-        for identity, (relative, length, sha) in PINS.items():
+        for identity, (relative, length, sha) in ALL_PINS.items():
             member = 'xmlconf/' + relative
             require(archive.namelist().count(member) == 1, identity + ': archive member')
             original = (args.corpus / relative).read_bytes()
@@ -525,6 +739,11 @@ def main():
                 for name, value in (('ENTITIES', 'none'), ('NAMESPACE', 'yes'), ('RECOMMENDATION', 'XML1.0')):
                     require(re.search(name.encode() + rb'\s+[^>]*?"' + value.encode() + rb'"', dtd) is not None,
                             BOM + ': catalog default ' + name)
+            if identity in EXTRA_PINS:
+                offset, size = SPANS[identity]
+                literal = b']]>' if identity in RAW_CLOSE else (bytes.fromhex('ed a0 80 ed b0 80')
+                          if identity == 'rmt-e2e-27' else b'UTF-16')
+                require(original[offset:offset + size] == literal, identity + ': original raw source span')
             if identity == EXPANDED:
                 check_expanded_source(original)
             if identity in DTD_KINDS:
@@ -532,9 +751,13 @@ def main():
                 require(declaration is not None and declaration.start(1) + 1 == SPANS[identity][0]
                         and original[SPANS[identity][0]:SPANS[identity][0] + 1] == b':',
                         identity + ': actual declaration kind and original colon address')
-    # Negative controls operate only on this private copy, never the original corpus.
-    corpus = evidence / 'xmlconf'
-    shutil.copytree(args.corpus, corpus)
+        # Negative controls operate only on selected private files, never shared bytes.
+        with private_corpus(archive, args.corpus, evidence) as corpus:
+            run_scenarios(args, corpus)
+
+
+def run_scenarios(args, corpus):
+    evidence = args.evidence
     manifest = corpus / 'xmlconf.xml'
     local_overlay = corpus / 'diagnostic-overlay.json'
     with local_overlay.open('xb') as output:
@@ -577,6 +800,13 @@ def main():
             require([r['Oracle']['Id'] for r in baseline['Results']] == [identity], 'Exact selected ID')
             require(all('TransportParity' not in r for r in baseline['Results']), 'Baseline schema changed')
             check_parity(baseline, run(label + '-parity', [*extra, '--transport-parity', *selection]))
+    # These five native rejections are deliberately unclassified, hence actual CLI exit 1.
+    # Do not expand the legacy successful selection or turn observation into acceptance.
+    for identity in EXTRA_PINS:
+        selection = ['--case', identity]
+        baseline = run(identity + '-baseline', selection, 1)
+        require([r['Oracle']['Id'] for r in baseline['Results']] == [identity], 'Exact extra selected ID')
+        check_parity(baseline, run(identity + '-parity', [*selection, '--transport-parity'], 1))
     all_cases = [arg for identity in PINS for arg in ('--case', identity)]
     run('all-raw-baseline', all_cases, 2)
     run('all-raw-parity', [*all_cases, '--transport-parity'], 2)

@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Text.Xml;
 using System.Xml;
 
@@ -16,27 +17,53 @@ internal static class NamespaceCopy
     private const string Xmlns = "http://www.w3.org/2000/xmlns/";
     private const string Xml = "http://www.w3.org/XML/1998/namespace";
     private const string Relative = "eduni/namespaces/1.0/";
-    private sealed record Pin(string Id, int Length, string Sha256);
+    private sealed record Pin(string Id, int Length, string Sha256, string? DocumentType = null)
+    {
+        internal string CatalogId => (DocumentType is null ? "rmt-ns10-" : "ht-ns10-") + Id;
+    }
     private static readonly Pin[] Pins =
     [
         new("020", 126, "4e2a874b1f498459612513f9f2df2786d5cd1965b39ee255fd744e3b1558ef06"),
         new("021", 150, "2640a64e246c774fbeebb4988cb73614e2585096b08c88c2687ac73ec7c1254e"),
         new("022", 184, "eb1608f45edbe1e891d56ef8d5ed295024003fe58da43cdb3f6c98df4e93b003"),
-        new("024", 179, "b132e36f940d41123d5588acde29ab7c0bb4a733a0941f71b6527eec3b207cfe")
+        new("024", 179, "b132e36f940d41123d5588acde29ab7c0bb4a733a0941f71b6527eec3b207cfe"),
+        new("027", 118, "37201b398a41bef883c8f058b924a71b0c885f8648d8f78703d97acd78d85ca4"),
+        new("040", 290, "051d767fc95489601c86cb04589070859a2c55a157b88f02518597d9787a1eb5"),
+        new("028", 156, "7ab821f1f5505bb4b177ce3185b4eadb54255f8ca66a0bbba3869c4eaeb42814"),
+        new("034", 140, "f8d035695aeba297ac17252602989eb2f3756b4364ee23d5e9715abf4da80719"),
+        new("047", 59, "9a4ca77085652c81087d1b05b279d23aa68e75e92b38cee53b458a717567d119", "xml:foo"),
+        new("048", 88, "6f5ef7f5b2dcf696d84749898c3e523cfd4f9e96fc8a1d95a73022ae56dd2986", "x")
     ];
     private sealed record Event(string Kind, string Name, string LocalName, string Prefix,
         string Namespace, string Value, int Depth, string? DefaultBinding, string? ABinding,
         string? XmlBinding, string? XmlnsBinding);
     private sealed record RouteResult(string Route, string? OutputBase64, bool Matched,
-        string Detail, Event[] SourceEvents, Event[] OutputEvents);
+        string Detail, Event[] SourceEvents, Event[] OutputEvents,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] StreamOutputResult? StreamOutput = null);
+    private sealed record StreamOutputResult(string OutputBase64, bool Matched, string Detail,
+        Event[] OutputEvents, long BytesWritten, long CompletedWriteBytes, long DestinationLength,
+        TokenRereadResult TokenReread,
+        [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] TokenRereadResult? SyncTokenReread = null);
+    private sealed record TokenObservation(string Kind, string Name, string Value, string NamespaceUri,
+        bool? HasExpandedName);
+    private sealed record TokenRereadResult(bool Matched, string Detail, bool EOF,
+        TokenObservation[] Tokens, long BytesProcessed, ulong CompletedReadBytes, bool? HasUtf8Preamble);
+    private static TokenRereadResult TokenRereadNotReached(bool synchronous = false) =>
+        new(false, (synchronous ? "Sync token" : "Token") + " reread not reached: stream writer must complete successfully.", false, [], 0, 0, null);
 
     internal static int Run(string[] args)
     {
-        if (args.Length != 3)
+        bool publicReader = args.Length > 3 && args[3] == "--public-reader";
+        int optionStart = publicReader ? 4 : 3;
+        if (args.Length < 3 || args.Length > optionStart + 2
+            || (args.Length > optionStart && args[optionStart] != "--stream-output")
+            || (args.Length > optionStart + 1 && args[optionStart + 1] != "--sync-token-reread"))
         {
-            Console.Error.WriteLine("Usage: XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json>");
+            Console.Error.WriteLine("Usage: XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json> [--public-reader] [--stream-output [--sync-token-reread]]");
             return 2;
         }
+        bool streamOutput = args.Length > optionStart;
+        bool syncTokenReread = args.Length > optionStart + 1;
         try
         {
             Require(Path.IsPathFullyQualified(args[1]), "Corpus root must be absolute.");
@@ -54,24 +81,32 @@ internal static class NamespaceCopy
             var inputs = Pins.Select(p => (Pin: p, Bytes: Read(p.Id + ".xml", p.Length, p.Sha256))).ToArray();
             var results = inputs.Select(x => new
             {
-                Id = "rmt-ns10-" + x.Pin.Id, InputSha256 = x.Pin.Sha256,
+                Id = x.Pin.CatalogId, InputSha256 = x.Pin.Sha256,
                 Routes = new[] { "stream", "nonseekable-short-read", "text-reader-strict-utf8" }
-                    .Select(route => Execute(x.Pin.Id, x.Bytes, route)).ToArray()
+                    .Select(route => Execute(x.Pin, x.Bytes, route, streamOutput, syncTokenReread, publicReader)).ToArray()
             }).ToArray();
             var report = new
             {
                 Mode = "namespace-copy", Schema = "namespace-copy-v1",
                 CatalogSha256 = "c853f87e10180879e95bd1f924e91c9abd3d277acb654259d4479094dcb4d54e",
                 Projection = "Root subtree only, including explicit xmlns, attributes and whitespace; empty elements normalized to start/end. Prolog, outside-root comments and whitespace omitted.",
-                Limitations = "Four pinned DTD-free originals only; not a generic translator, experimental writer adoption, backend readiness or certification.",
+                Limitations = "Ten pinned originals, two with source-only internal subsets omitted from projection; syntax and namespace semantics only, not DTD validity; not a generic translator, experimental writer adoption, backend readiness or certification.",
                 Results = results
             };
+            object selectedReport = report;
+            if (publicReader) selectedReport = new
+            {
+                report.Mode, Schema = "namespace-copy-public-v1", Profile = "public-default-reader",
+                report.CatalogSha256, report.Projection, report.Limitations, report.Results
+            };
             using var bounded = new MatrixSnapshot.BoundedReport();
-            JsonSerializer.Serialize(bounded, report, new JsonSerializerOptions { WriteIndented = true });
+            JsonSerializer.Serialize(bounded, selectedReport, new JsonSerializerOptions { WriteIndented = true });
             using var output = new FileStream(args[2], FileMode.CreateNew, FileAccess.Write, FileShare.None);
             bounded.Position = 0;
             bounded.CopyTo(output);
-            return results.Any(r => r.Routes.Any(route => !route.Matched)) ? 1 : 0;
+            return results.Any(r => r.Routes.Any(route => !route.Matched || (streamOutput
+                && (route.StreamOutput?.Matched != true || route.StreamOutput?.TokenReread.Matched != true))
+                || (syncTokenReread && route.StreamOutput?.SyncTokenReread?.Matched != true))) ? 1 : 0;
         }
         catch (Exception e) when (e is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException)
         {
@@ -80,44 +115,164 @@ internal static class NamespaceCopy
         }
     }
 
-    private static RouteResult Execute(string id, byte[] bytes, string route)
+    private static XmlSerializerOptions ReaderOptions(bool allowDtd, bool publicReader)
+    {
+        var options = new XmlSerializerOptions { AllowDtd = allowDtd, MaxDepth = 8 };
+        // Preserve the actual public default in the opt-in profile; v1 is an explicit native control.
+        if (!publicReader) options.UseNativeReader = true;
+        return options;
+    }
+
+    private static RouteResult Execute(Pin pin, byte[] bytes, string route, bool streamOutput, bool syncTokenReread, bool publicReader)
     {
         var source = new List<Event>();
         var emitted = new List<Event>();
         byte[]? output = null;
+        StreamOutputResult? streamed = streamOutput
+            ? new("", false, "Stream replay not reached: source Capture must succeed through EOF.", [], 0, 0, 0, TokenRereadNotReached(), syncTokenReread ? TokenRereadNotReached(true) : null)
+            : null;
         try
         {
-            var options = new XmlSerializerOptions { AllowDtd = false, MaxDepth = 8 };
+            // CreateReader uses the production rejecting resolver and unchanged bounded defaults.
+            var options = ReaderOptions(pin.DocumentType is not null, publicReader);
             using Stream input = route == "nonseekable-short-read" ? new ShortReadStream(bytes, 3) : new MemoryStream(bytes, false);
             using var text = new StringReader(new UTF8Encoding(false, true).GetString(bytes));
             using var reader = route == "text-reader-strict-utf8" ? options.CreateReader(text) : options.CreateReader(input);
             var sink = new Sink();
             var writer = new Utf8XmlWriter(sink, 8, 128, 8, 4096, namespaceMode: true);
-            Capture(reader, source, writer);
+            Capture(reader, source, writer, pin.DocumentType);
+            var expected = Expected(pin.Id);
+            if (streamOutput) streamed = ReplayAsync(source, expected, syncTokenReread, publicReader).GetAwaiter().GetResult();
             writer.Complete();
             output = sink.Bytes();
-            using var reread = options.CreateReader(new MemoryStream(output, false));
+            var outputOptions = ReaderOptions(false, publicReader);
+            using var reread = outputOptions.CreateReader(new MemoryStream(output, false));
             Capture(reread, emitted, null);
-            var expected = Expected(id);
             bool matched = source.SequenceEqual(expected) && emitted.SequenceEqual(expected);
             return new(route, Convert.ToBase64String(output), matched,
-                matched ? "Independent source and output oracle matched through EOF." : "Independent semantic oracle mismatch.", source.ToArray(), emitted.ToArray());
+                matched ? "Independent source and output oracle matched through EOF." : "Independent semantic oracle mismatch.", source.ToArray(), emitted.ToArray(), streamed);
         }
         catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException)
         {
-            return new(route, output is null ? null : Convert.ToBase64String(output), false, e.Message, source.ToArray(), emitted.ToArray());
+            return new(route, output is null ? null : Convert.ToBase64String(output), false, e.Message, source.ToArray(), emitted.ToArray(), streamed);
         }
     }
 
-    private static void Capture(XmlReader r, List<Event> events, Utf8XmlWriter? writer)
+    private static async Task<StreamOutputResult> ReplayAsync(List<Event> source, Event[] expected, bool syncTokenReread, bool publicReader)
     {
+        // Fixed, non-expandable destination, independent of the baseline sink.
+        using var destination = new MemoryStream(new byte[4096], 0, 4096, true, true);
+        destination.SetLength(0);
+        var writer = new Utf8XmlStreamWriter(destination, 8, 128, 8, 4096, 4096, namespaceMode: true);
+        var emitted = new List<Event>();
+        bool matched = false;
+        var tokenReread = TokenRereadNotReached();
+        TokenRereadResult? synchronousReread = syncTokenReread ? TokenRereadNotReached(true) : null;
+        string detail;
+        try
+        {
+            // Replay actual captured events only after successful Capture EOF.
+            foreach (var item in source)
+            {
+                switch (item.Kind)
+                {
+                    case "element": await writer.StartElementAsync(item.Name); break;
+                    case "attribute": await writer.AttributeAsync(item.Name, item.Value); break;
+                    case "text": await writer.TextAsync(item.Value); break;
+                    case "end": await writer.EndElementAsync(); break;
+                    default: throw new InvalidDataException("Unexpected captured event: " + item.Kind);
+                }
+            }
+            await writer.CompleteAsync();
+            tokenReread = await RereadTokensAsync(destination, expected);
+            if (syncTokenReread) synchronousReread = await RereadTokensAsync(destination, expected, synchronous: true);
+            // Selected-profile reread and writer counters remain mandatory even if token reread failed.
+            var options = ReaderOptions(false, publicReader);
+            destination.Position = 0;
+            using var reader = options.CreateReader(destination);
+            Capture(reader, emitted, null);
+            matched = source.SequenceEqual(expected) && emitted.SequenceEqual(expected)
+                && writer.BytesWritten == writer.CompletedWriteBytes
+                && writer.CompletedWriteBytes == destination.Length;
+            detail = matched ? "Independent stream output oracle and byte counters matched through EOF."
+                : "Independent stream output oracle or byte counter mismatch.";
+        }
+        catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException or NotSupportedException or FormatException)
+        {
+            detail = e.Message;
+        }
+        return new(Convert.ToBase64String(destination.ToArray()), matched, detail, emitted.ToArray(),
+            writer.BytesWritten, writer.CompletedWriteBytes, destination.Length, tokenReread, synchronousReread);
+    }
+
+    private static async Task<TokenRereadResult> RereadTokensAsync(MemoryStream destination, Event[] expected, bool synchronous = false)
+    {
+        destination.Position = 0;
+        using var reader = new Utf8XmlStreamReader(destination, bufferSize: 3,
+            limits: new Utf8XmlReader.Limits(MaxDepth: 8, MaxAttributes: 8, MaxNameCharacters: 128,
+                MaxTokenScalars: 4096, MaxOutputCharacters: 16384, MaxTokens: 4096, MaxDocumentBytes: 4096),
+            namespaceAware: true, lexicalMode: false);
+        var tokens = new List<Utf8XmlReader.Token>();
+        bool eof = false;
+        string? fault = null;
+        try
+        {
+            while ((synchronous ? reader.Read() : await reader.ReadAsync()) is { } batch) tokens.AddRange(batch);
+            eof = true; // Only the actual terminal null establishes successful EOF.
+        }
+        catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException or NotSupportedException or FormatException)
+        {
+            fault = e.Message;
+        }
+        // Project only the independently transcribed oracle, never source or native reread events.
+        var projection = expected.Select(item => new Utf8XmlReader.Token(item.Kind switch
+        {
+            "element" => Utf8XmlReader.TokenKind.StartElement,
+            "end" => Utf8XmlReader.TokenKind.EndElement,
+            "text" => Utf8XmlReader.TokenKind.Text,
+            "attribute" when item.Namespace == Xmlns => Utf8XmlReader.TokenKind.NamespaceDeclaration,
+            "attribute" => Utf8XmlReader.TokenKind.Attribute,
+            _ => throw new InvalidDataException("Unexpected expected event: " + item.Kind)
+        }, item.Name, item.Value) { NamespaceUri = item.Namespace }).ToArray();
+        var observations = tokens.Select((token, index) => new TokenObservation(
+            token.Kind.ToString(), token.Name, token.Value, token.NamespaceUri,
+            token.Kind is Utf8XmlReader.TokenKind.StartElement or Utf8XmlReader.TokenKind.EndElement
+                or Utf8XmlReader.TokenKind.Attribute or Utf8XmlReader.TokenKind.NamespaceDeclaration
+                ? index < expected.Length && token.HasExpandedName(expected[index].LocalName, expected[index].Namespace)
+                : (bool?)null)).ToArray();
+        bool matched = eof && tokens.SequenceEqual(projection)
+            && observations.All(token => token.HasExpandedName is not false)
+            && reader.BytesProcessed == destination.Length
+            && reader.CompletedReadBytes == (ulong)destination.Length
+            && reader.HasUtf8Preamble == false;
+        return new(matched, fault ?? (matched ? "Independent token oracle, expanded names and byte counters matched through terminal null."
+            : "Independent token oracle, expanded name, byte counter or preamble mismatch."), eof,
+            observations, reader.BytesProcessed, reader.CompletedReadBytes, reader.HasUtf8Preamble);
+    }
+
+    private static void Capture(XmlReader r, List<Event> events, Utf8XmlWriter? writer, string? documentType = null)
+    {
+        bool sawDocumentType = false;
+        bool sawRoot = false;
         void Add(string kind) => events.Add(new(kind, r.Name, r.LocalName, r.Prefix, r.NamespaceURI,
             r.Value, r.Depth, r.LookupNamespace(""), r.LookupNamespace("a"), r.LookupNamespace("xml"), r.LookupNamespace("xmlns")));
         while (r.Read())
         {
             switch (r.NodeType)
             {
+                case XmlNodeType.DocumentType:
+                    Require(documentType is not null && !sawDocumentType && !sawRoot && r.Depth == 0
+                        && r.Name == documentType, "Unexpected DocumentType.");
+                    Require(r.GetAttribute("PUBLIC") is null && r.GetAttribute("SYSTEM") is null,
+                        "External DocumentType identifiers are prohibited.");
+                    sawDocumentType = true;
+                    break; // The authenticated internal subset is not part of the root projection.
                 case XmlNodeType.Element:
+                    if (r.Depth == 0)
+                    {
+                        Require(!sawRoot && (documentType is null || sawDocumentType), "Missing or misplaced DocumentType/root.");
+                        sawRoot = true;
+                    }
                     Add("element");
                     writer?.StartElement(r.Name);
                     bool empty = r.IsEmptyElement;
@@ -147,6 +302,7 @@ internal static class NamespaceCopy
             }
         }
         Require(r.EOF, "Reader failed to reach EOF.");
+        Require(documentType is null || sawDocumentType, "Required DocumentType missing.");
     }
 
     private static Event[] Expected(string id)
@@ -155,7 +311,7 @@ internal static class NamespaceCopy
         bool prefixed = id == "024";
         string name = prefixed ? "a:foo" : "foo";
         string prefix = prefixed ? "a" : "";
-        string rootNs = id == "020" ? "" : Ns;
+        string rootNs = id is "020" or "027" ? "" : Ns;
         string defaultNs = id is "021" or "022" ? Ns : "";
         string? a = id is "020" or "024" ? Ns : null;
         void Add(string kind, string n, string local, string p, string ns, string value, int depth, string d, string? binding)
@@ -165,7 +321,55 @@ internal static class NamespaceCopy
         void Declaration(int depth, string value, string d, string? binding)
             => Add("attribute", id is "020" or "024" ? "xmlns:a" : "xmlns",
                 id is "020" or "024" ? "a" : "xmlns", id is "020" or "024" ? "xmlns" : "", Xmlns, value, depth, d, binding);
+        if (id == "047")
+        {
+            Add("element", "xml:foo", "foo", "xml", Xml, "", 0, "", null);
+            Add("end", "xml:foo", "foo", "xml", Xml, "", 0, "", null);
+            return events.ToArray();
+        }
+        if (id == "048")
+        {
+            Add("element", "x", "x", "", "", "", 0, "", null);
+            Add("attribute", "xml:foo", "foo", "xml", Xml, "", 1, "", null);
+            Add("end", "x", "x", "", "", "", 0, "", null);
+            return events.ToArray();
+        }
+        if (id == "028")
+        {
+            Add("element", "foo", "foo", "", "", "", 0, "", null);
+            Add("attribute", "xmlns:xml", "xml", "xmlns", Xmlns, Xml, 1, "", null);
+            Add("end", "foo", "foo", "", "", "", 0, "", null);
+            return events.ToArray();
+        }
+        if (id == "034")
+        {
+            Add("element", "foo", "foo", "", "", "", 0, "", null);
+            Add("attribute", "xmlns:xml2", "xml2", "xmlns", Xmlns, Ns, 1, "", null);
+            Add("end", "foo", "foo", "", "", "", 0, "", null);
+            return events.ToArray();
+        }
+        if (id == "040")
+        {
+            const string uri = "http://example.org/~wilbur";
+            Add("element", "foo", "foo", "", uri, "", 0, uri, uri);
+            Add("attribute", "xmlns:a", "a", "xmlns", Xmlns, uri, 1, uri, uri);
+            Add("attribute", "xmlns", "xmlns", "", Xmlns, uri, 1, uri, uri);
+            Add("text", "", "", "", "", "\n\n", 1, uri, uri);
+            Add("element", "bar", "bar", "", uri, "", 1, uri, uri);
+            Add("attribute", "a:attr", "attr", "a", uri, "1", 2, uri, uri);
+            Add("attribute", "attr", "attr", "", "", "2", 2, uri, uri);
+            Add("end", "bar", "bar", "", uri, "", 1, uri, uri);
+            Add("text", "", "", "", "", "\n\n", 1, uri, uri);
+            Add("end", "foo", "foo", "", uri, "", 0, uri, uri);
+            return events.ToArray();
+        }
         Element("element", 0, rootNs, defaultNs, a);
+        if (id == "027")
+        {
+            Add("attribute", "xml:lang", "lang", "xml", Xml, "en", 1, "", null);
+            Element("end", 0, rootNs, defaultNs, a);
+            return events.ToArray();
+        }
         Declaration(1, Ns, defaultNs, a);
         if (id == "020") Add("attribute", "a:attr", "attr", "a", Ns, "1", 1, defaultNs, a);
         else

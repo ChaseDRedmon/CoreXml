@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Text;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text.Xml.Internal;
@@ -19,6 +20,7 @@ public sealed class Utf8XmlWriter
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly IBufferWriter<byte> _sink;
     private readonly bool _lexicalMode;
+    private readonly bool _spaceBeforeEmptyClose;
     private bool _operationStarted;
     private readonly int _maxDepth;
     private readonly int _maxNameLength;
@@ -29,6 +31,9 @@ public sealed class Utf8XmlWriter
     private readonly HashSet<string> _attributes = new(StringComparer.Ordinal);
     private readonly Utf8XmlNamespaceScope? _namespaceScope;
     private readonly List<KeyValuePair<string, string>> _pendingAttributes = new();
+    // Private ordinary transport only: validation keeps staging order; wire order defers implicit bindings.
+    private readonly Dictionary<string, int>? _automaticDeclarations;
+    private readonly List<int>? _explicitAttributeOrder;
     private long _pendingTagBytes;
     private long _bytesWritten;
     private bool _startOpen;
@@ -67,7 +72,7 @@ public sealed class Utf8XmlWriter
 
     internal Utf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, bool namespaceMode, bool lexicalMode,
-        long maxPendingTagBytes)
+        long maxPendingTagBytes, bool spaceBeforeEmptyClose = false, bool deferAutomaticDeclarations = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPendingTagBytes);
         ArgumentNullException.ThrowIfNull(sink);
@@ -77,12 +82,19 @@ public sealed class Utf8XmlWriter
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentBytes);
         _sink = sink;
         _lexicalMode = lexicalMode;
+        _spaceBeforeEmptyClose = spaceBeforeEmptyClose;
         _maxDepth = maxDepth;
         _maxNameLength = maxNameLength;
         _maxAttributes = maxAttributes;
         _maxDocumentBytes = maxDocumentBytes;
         _maxPendingTagBytes = maxPendingTagBytes;
         _namespaceScope = namespaceMode ? new Utf8XmlNamespaceScope() : null;
+        if (deferAutomaticDeclarations)
+        {
+            if (!namespaceMode) throw new ArgumentException("Deferred declarations require namespace mode.", nameof(namespaceMode));
+            _automaticDeclarations = new(StringComparer.Ordinal);
+            _explicitAttributeOrder = new();
+        }
     }
 
     public long BytesWritten => _bytesWritten;
@@ -115,7 +127,43 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
-    public void Attribute(string name, string value)
+    /// <summary>Writes a strict UTF-8 attribute value; decoding creates one immutable string.</summary>
+    public void AttributeUtf8(string name, ReadOnlySpan<byte> value)
+    {
+        EnsureActive();
+        try
+        {
+            if (!_startOpen)
+                throw new InvalidOperationException("Attributes require an open start tag.");
+            if (value.Length > _maxDocumentBytes - _bytesWritten - _pendingTagBytes ||
+                (_namespaceScope is not null && value.Length > _maxPendingTagBytes - _pendingTagBytes))
+                throw new InvalidOperationException("Attribute value byte quota exceeded.");
+            Attribute(name, Utf8.GetString(value));
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    public void Attribute(string name, string value) => Attribute(name, value, automaticDeclaration: false);
+
+    internal void AutomaticNamespaceDeclaration(string name, string value) =>
+        Attribute(name, value, automaticDeclaration: true);
+
+    // The adapter has already validated the explicit URI against this generated binding.
+    // Promote its existing slot, rather than charging/staging a duplicate declaration.
+    internal void MakeNamespaceDeclarationExplicit(string name)
+    {
+        EnsureActive();
+        try
+        {
+            if (!_startOpen || _automaticDeclarations is null ||
+                !_automaticDeclarations.Remove(name, out int index))
+                throw new InvalidOperationException("No automatic declaration is pending.");
+            _explicitAttributeOrder!.Add(index);
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    private void Attribute(string name, string value, bool automaticDeclaration)
     {
         EnsureActive();
         try
@@ -129,13 +177,19 @@ public sealed class Utf8XmlWriter
             ValidateCharacters(value);
             if (_attributes.Count == _maxAttributes)
                 throw new InvalidOperationException("Attribute quota exceeded.");
-            if (_attributes.Contains(name))
+            if (!_attributes.Add(name))
                 throw new ArgumentException("Duplicate attribute name.", nameof(name));
             if (_namespaceScope is not null)
             {
                 ReservePendingBytes(4L + Utf8.GetByteCount(name)); // space, equals and quotes
                 ReservePendingValue(value);
+                int index = _pendingAttributes.Count;
                 _pendingAttributes.Add(new(name, value));
+                if (_automaticDeclarations is not null)
+                {
+                    if (automaticDeclaration) _automaticDeclarations.Add(name, index);
+                    else _explicitAttributeOrder!.Add(index);
+                }
             }
             else
             {
@@ -145,12 +199,14 @@ public sealed class Utf8XmlWriter
                 WriteEscaped(value, attribute: true);
                 Write("\"");
             }
-            _attributes.Add(name);
         }
         catch { _faulted = true; throw; }
     }
 
-    public void Text(string value)
+    public void Text(string value) => Text(value, 0, value?.Length ?? 0);
+
+    /// <summary>Writes a selected UTF-16 range as escaped element text.</summary>
+    public void Text(string value, int index, int count)
     {
         EnsureActive();
         try
@@ -158,9 +214,117 @@ public sealed class Utf8XmlWriter
             if (_elements.Count == 0)
                 throw new InvalidOperationException("Text requires an element.");
             ArgumentNullException.ThrowIfNull(value);
-            ValidateCharacters(value);
+            if (index < 0 || index > value.Length)
+                throw new ArgumentOutOfRangeException(nameof(index));
+            if (count < 0 || count > value.Length - index)
+                throw new ArgumentOutOfRangeException(nameof(count));
+            ReadOnlySpan<char> text = value.AsSpan(index, count);
+            ValidateCharacters(text);
             CloseStart();
-            WriteEscaped(value, attribute: false);
+            WriteEscaped(text, attribute: false);
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    /// <summary>Writes strict UTF-8 as escaped XML element text, without requiring lexical mode.</summary>
+    /// <remarks>
+    /// Input must remain stable throughout the call, including sink callbacks, and disjoint from
+    /// sink destination memory. No input is retained. Invalid UTF-8 or XML characters reject
+    /// before closing a pending start tag. Empty input seals that tag, like Text("").
+    /// </remarks>
+    public void TextUtf8(ReadOnlySpan<byte> value)
+    {
+        EnsureActive();
+        try
+        {
+            if (_elements.Count == 0)
+                throw new InvalidOperationException("TextUtf8 requires an element.");
+            ReadOnlySpan<byte> preflight = value;
+            while (!preflight.IsEmpty) ReadUtf8XmlScalar(ref preflight);
+            CloseStart();
+            Span<char> scratch = stackalloc char[1024];
+            while (!value.IsEmpty)
+            {
+                int length = 0;
+                // Leave room for a complete surrogate pair; never split a scalar on refill.
+                while (!value.IsEmpty && length <= scratch.Length - 2)
+                {
+                    Rune scalar = ReadUtf8XmlScalar(ref value);
+                    length += scalar.EncodeToUtf16(scratch[length..]);
+                }
+                // Re-decode and validate after callbacks, then escape only locally stable chars.
+                // No caller bytes are read by the sink-facing encoding path.
+                WriteEscaped(scratch[..length], attribute: false);
+            }
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    private static Rune ReadUtf8XmlScalar(ref ReadOnlySpan<byte> value)
+    {
+        if (Rune.DecodeFromUtf8(value, out Rune scalar, out int consumed) != OperationStatus.Done)
+            throw new ArgumentException("Invalid or incomplete UTF-8 was supplied.", nameof(value));
+        if (!IsXmlCharacter(scalar.Value))
+            throw new ArgumentException("An invalid XML character was supplied.", nameof(value));
+        value = value[consumed..];
+        return scalar;
+    }
+
+    /// <summary>Writes bytes as uppercase ASCII hexadecimal element text, without requiring lexical mode.</summary>
+    /// <remarks>
+    /// The caller must keep the input stable throughout the call, including sink callbacks,
+    /// and disjoint from all destination memory supplied by the sink. No input or sink memory is retained.
+    /// Empty input seals a pending start tag, like Text("").
+    /// </remarks>
+    public void BinHex(ReadOnlySpan<byte> value) => WriteBinary(value, base64: false);
+
+    /// <summary>Writes one complete standard-alphabet, padded Base64 value as element text.</summary>
+    /// <remarks>
+    /// No line breaks or carry between calls. Input must remain stable throughout the call,
+    /// including sink callbacks, and disjoint from sink destination memory.
+    /// Empty input seals a pending start tag, like Text("").
+    /// </remarks>
+    public void Base64Value(ReadOnlySpan<byte> value) => WriteBinary(value, base64: true);
+
+    private void WriteBinary(ReadOnlySpan<byte> value, bool base64)
+    {
+        EnsureActive();
+        try
+        {
+            if (_elements.Count == 0)
+                throw new InvalidOperationException(base64 ? "Base64Value requires an element." : "BinHex requires an element.");
+            CloseStart();
+            Span<byte> scratch = stackalloc byte[1024];
+            while (!value.IsEmpty)
+            {
+                // Full Base64 chunks are aligned to triples; only the final chunk needs padding.
+                int length = Math.Min(value.Length, base64 ? 768 : scratch.Length / 2);
+                int bytes = base64 ? 4 * ((length + 2) / 3) : length * 2;
+                if (bytes > _maxDocumentBytes - _bytesWritten)
+                    throw new InvalidOperationException("Document byte quota exceeded.");
+                // Encode before callbacks: even an aliasing sink cannot alter this chunk's bytes.
+                if (base64)
+                {
+                    OperationStatus status = Base64.EncodeToUtf8(value[..length], scratch,
+                        out int consumed, out int base64Written, isFinalBlock: true);
+                    if (status != OperationStatus.Done || consumed != length || base64Written != bytes)
+                        throw new InvalidOperationException("Base64 formatting failed.");
+                }
+                else if (!Convert.TryToHexString(value[..length], scratch, out int written) || written != bytes)
+                    throw new InvalidOperationException("Hexadecimal formatting failed.");
+                _inSinkCallback = true;
+                try
+                {
+                    Span<byte> destination = _sink.GetSpan(bytes);
+                    if (destination.Length < bytes)
+                        throw new InvalidOperationException("The sink returned an undersized buffer.");
+                    scratch[..bytes].CopyTo(destination);
+                    _sink.Advance(bytes);
+                    _bytesWritten += bytes;
+                }
+                finally { _inSinkCallback = false; }
+                value = value[length..];
+            }
         }
         catch { _faulted = true; throw; }
     }
@@ -183,6 +347,78 @@ public sealed class Utf8XmlWriter
             reference[3 + digits] = ';';
             CloseStart();
             Write(reference[..(4 + digits)]);
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    /// <summary>Writes one of the five XML predefined entity references in element content; requires lexical mode.</summary>
+    public void PredefinedEntityReference(string name)
+    {
+        EnsureActive();
+        try
+        {
+            EnsureLexicalMode();
+            if (_elements.Count == 0)
+                throw new InvalidOperationException("Entity references require an element.");
+            ArgumentNullException.ThrowIfNull(name);
+            string reference = name.Length switch
+            {
+                2 when name == "lt" => "&lt;",
+                2 when name == "gt" => "&gt;",
+                3 when name == "amp" => "&amp;",
+                4 when name == "apos" => "&apos;",
+                4 when name == "quot" => "&quot;",
+                _ => throw new ArgumentException("An XML predefined bare entity name is required.", nameof(name))
+            };
+            CloseStart();
+            Write(reference);
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    /// <summary>Writes literal XML S whitespace outside the root; requires lexical mode.</summary>
+    public void DocumentWhitespace(string value)
+    {
+        EnsureActive();
+        try
+        {
+            EnsureLexicalMode();
+            if (_elements.Count != 0)
+                throw new InvalidOperationException("Document whitespace requires depth zero.");
+            ArgumentNullException.ThrowIfNull(value);
+            if (value.Length == 0)
+                throw new ArgumentException("Nonempty XML whitespace is required.", nameof(value));
+            foreach (char character in value)
+            {
+                if (character is not (' ' or '\t' or '\r' or '\n'))
+                    throw new ArgumentException("Only XML S whitespace is allowed.", nameof(value));
+            }
+            Write(value);
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    /// <summary>
+    /// Writes nonempty literal XML S in element content for private layout qualification.
+    /// Input must remain stable throughout the call, including sink callbacks.
+    /// </summary>
+    internal void LiteralElementWhitespace(ReadOnlySpan<char> value)
+    {
+        EnsureActive();
+        try
+        {
+            EnsureLexicalMode();
+            if (_elements.Count == 0)
+                throw new InvalidOperationException("Literal element whitespace requires an element.");
+            if (value.IsEmpty)
+                throw new ArgumentException("Nonempty XML whitespace is required.", nameof(value));
+            foreach (char character in value)
+            {
+                if (character is not (' ' or '\t' or '\r' or '\n'))
+                    throw new ArgumentException("Only XML S whitespace is allowed.", nameof(value));
+            }
+            CloseStart();
+            Write(value);
         }
         catch { _faulted = true; throw; }
     }
@@ -228,7 +464,12 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
-    public void CData(string value)
+    public void CData(string value) => WriteCData(value, split: false);
+
+    /// <summary>Writes element content as adjacent CDATA sections, splitting literal terminators; requires lexical mode.</summary>
+    public void CDataSections(string value) => WriteCData(value, split: true);
+
+    private void WriteCData(string value, bool split)
     {
         EnsureActive();
         try
@@ -236,17 +477,51 @@ public sealed class Utf8XmlWriter
             ValidateLiteral(value);
             if (_elements.Count == 0)
                 throw new InvalidOperationException("CDATA requires an element.");
-            if (value.Contains("]]>", StringComparison.Ordinal))
+            if (!split && value.Contains("]]>", StringComparison.Ordinal))
                 throw new ArgumentException("CDATA cannot contain ]]>.", nameof(value));
             CloseStart();
             Write("<![CDATA[");
-            Write(value);
+            ReadOnlySpan<char> remaining = value.AsSpan();
+            int terminator;
+            while (split && (terminator = remaining.IndexOf("]]>".AsSpan())) >= 0)
+            {
+                // Keep the brackets in this section and the greater-than sign in the next.
+                Write(remaining[..(terminator + 2)]);
+                Write("]]>");
+                Write("<![CDATA[");
+                remaining = remaining[(terminator + 2)..];
+            }
+            Write(remaining);
             Write("]]>");
         }
         catch { _faulted = true; throw; }
     }
 
-    public void XmlDeclaration(bool includeEncoding, bool? standalone)
+    /// <summary>Writes an initial physical UTF-8 BOM; requires lexical mode and no prior grammar operation or output.</summary>
+    public void Utf8Preamble()
+    {
+        EnsureActive(declaration: true);
+        try
+        {
+            EnsureLexicalMode();
+            if (_operationStarted || _bytesWritten != 0)
+                throw new InvalidOperationException("The UTF-8 preamble must precede all grammar operations and output.");
+            Write("\uFEFF");
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    public void XmlDeclaration(bool includeEncoding, bool? standalone) =>
+        WriteDeclaration("1.0", includeEncoding, standalone);
+
+    /// <summary>
+    /// Writes an XML 1.0 Fifth Edition declaration with the exact VersionNum spelling
+    /// 1.[0-9]+. Requires lexical mode and the first grammar operation (after any preamble); does not enable XML 1.1.
+    /// </summary>
+    public void Xml10Declaration(string version, bool includeEncoding, bool? standalone) =>
+        WriteDeclaration(version, includeEncoding, standalone);
+
+    private void WriteDeclaration(string version, bool includeEncoding, bool? standalone)
     {
         EnsureActive(declaration: true);
         try
@@ -254,8 +529,19 @@ public sealed class Utf8XmlWriter
             EnsureLexicalMode();
             if (_operationStarted)
                 throw new InvalidOperationException("The declaration must be the first operation.");
+            ArgumentNullException.ThrowIfNull(version);
+            if (version.Length < 3 || version[0] != '1' || version[1] != '.' ||
+                version.AsSpan(2).ContainsAnyExceptInRange('0', '9'))
+                throw new ArgumentException("An XML 1.0 Fifth Edition VersionNum (1.[0-9]+) is required.", nameof(version));
             _operationStarted = true;
-            Write("<?xml version=\"1.0\"");
+            // Preserve the legacy declaration's callback chunks and quota boundaries.
+            if (version == "1.0") Write("<?xml version=\"1.0\"");
+            else
+            {
+                Write("<?xml version=\"");
+                Write(version);
+                Write("\"");
+            }
             if (includeEncoding) Write(" encoding=\"UTF-8\"");
             if (standalone.HasValue) Write(standalone.Value ? " standalone=\"yes\"" : " standalone=\"no\"");
             Write("?>");
@@ -278,17 +564,23 @@ public sealed class Utf8XmlWriter
             throw new ArgumentException("Literal lexical data cannot contain CR.", nameof(value));
     }
 
-    public void EndElement()
+    public void EndElement() => EndElement(full: false);
+
+    /// <summary>Closes the current element with an explicit end tag, even when empty.</summary>
+    public void FullEndElement() => EndElement(full: true);
+
+    private void EndElement(bool full)
     {
         EnsureActive();
         try
         {
             if (_elements.Count == 0)
                 throw new InvalidOperationException("There is no element to close.");
+            if (full) CloseStart(fullEnd: true);
             if (_startOpen)
             {
-                CommitStart();
-                Write("/>");
+                CommitStart(shortEnd: true);
+                Write(_spaceBeforeEmptyClose ? " />" : "/>");
                 _startOpen = false;
                 _attributes.Clear();
             }
@@ -325,32 +617,53 @@ public sealed class Utf8XmlWriter
         if (!declaration) _operationStarted = true;
     }
 
-    private void CloseStart()
+    private void CloseStart(bool fullEnd = false)
     {
         if (!_startOpen) return;
-        CommitStart();
+        CommitStart(fullEnd);
         Write(">");
         _startOpen = false;
         _attributes.Clear();
     }
 
-    private void CommitStart()
+    private void CommitStart(bool fullEnd = false, bool shortEnd = false)
     {
         if (_namespaceScope is null) return;
         // Push validates the entire tag before the first current-tag sink callback.
         _namespaceScope.Push(_elements[^1], _pendingAttributes);
+        // The pending reservation includes />. Replacing it with ></name> adds name bytes + 2.
+        if (fullEnd) ReservePendingBytes(2L + Utf8.GetByteCount(_elements[^1]));
+        // Reserve the optional space only when actually choosing an empty short close.
+        if (shortEnd && _spaceBeforeEmptyClose) ReservePendingBytes(1);
         Write("<");
         Write(_elements[^1]);
-        foreach (KeyValuePair<string, string> attribute in _pendingAttributes)
+        if (_automaticDeclarations is null)
         {
-            Write(" ");
-            Write(attribute.Key);
-            Write("=\"");
-            WriteEscaped(attribute.Value, attribute: true);
-            Write("\"");
+            foreach (var attribute in _pendingAttributes) WriteAttribute(attribute);
+        }
+        else
+        {
+            foreach (int index in _explicitAttributeOrder!) WriteAttribute(_pendingAttributes[index]);
+            // Native XmlWellFormedWriter emits pending implicit bindings newest first.
+            for (int i = _pendingAttributes.Count - 1; i >= 0; i--)
+            {
+                var attribute = _pendingAttributes[i];
+                if (_automaticDeclarations.ContainsKey(attribute.Key)) WriteAttribute(attribute);
+            }
+            _explicitAttributeOrder!.Clear();
+            _automaticDeclarations.Clear();
         }
         _pendingAttributes.Clear();
         _pendingTagBytes = 0;
+    }
+
+    private void WriteAttribute(KeyValuePair<string, string> attribute)
+    {
+        Write(" ");
+        Write(attribute.Key);
+        Write("=\"");
+        WriteEscaped(attribute.Value, attribute: true);
+        Write("\"");
     }
 
     private void ReservePendingBytes(long bytes)
@@ -396,7 +709,7 @@ public sealed class Utf8XmlWriter
         }
     }
 
-    private static void ValidateCharacters(string value)
+    internal static void ValidateCharacters(ReadOnlySpan<char> value)
     {
         for (int i = 0; i < value.Length;)
         {
@@ -410,7 +723,7 @@ public sealed class Utf8XmlWriter
         scalar is 0x9 or 0xA or 0xD or >= 0x20 and <= 0xD7FF
             or >= 0xE000 and <= 0xFFFD or >= 0x10000 and <= 0x10FFFF;
 
-    private static int ReadScalar(string value, ref int index)
+    private static int ReadScalar(ReadOnlySpan<char> value, ref int index)
     {
         char first = value[index++];
         if (!char.IsSurrogate(first)) return first;
@@ -419,7 +732,7 @@ public sealed class Utf8XmlWriter
         return char.ConvertToUtf32(first, value[index++]);
     }
 
-    private void WriteEscaped(string value, bool attribute)
+    private void WriteEscaped(ReadOnlySpan<char> value, bool attribute)
     {
         int start = 0;
         for (int i = 0; i < value.Length; i++)
@@ -436,11 +749,11 @@ public sealed class Utf8XmlWriter
                 _ => null
             };
             if (escape is null) continue;
-            Write(value.AsSpan(start, i - start));
+            Write(value.Slice(start, i - start));
             Write(escape);
             start = i + 1;
         }
-        Write(value.AsSpan(start));
+        Write(value[start..]);
     }
 
     // Encode bounded string runs directly into the borrowed sink; retain no sink memory.

@@ -31,7 +31,8 @@ internal static class WriteCostBenchmarks
         const double targetMs = 250, batchLimitSeconds = 10, runLimitSeconds = 120;
         var run = Stopwatch.StartNew();
         // The explicit command selects only this fixture and default profile before model/output effects.
-        // No runtime capability probe, public serializer dispatch, or fallback to the handwritten control.
+        // The comparison uses public serializer dispatch; the direct control has no runtime
+        // capability probe or fallback to the handwritten control.
         XmlSerializerOptions? selectedOptions = null;
         if (generated)
         {
@@ -120,8 +121,10 @@ internal static class WriteCostBenchmarks
             IterationsPerBatch = count, TargetBatchMs = targetMs, MaxIterations = maxIterations,
             MaxCalibrationBatches = maxCalibrationBatches, BatchLimitSeconds = batchLimitSeconds,
             RunLimitSeconds = runLimitSeconds,
-            Operations = names.Select(name => new {
+            Operations = names.Select((name, index) => new {
                 Name = name,
+                ActualRoute = index == 0 ? "public Serialize(string result) / candidate writer, empty converters"
+                    : generated ? "benchmark-generated direct / BCL XmlWriter" : "hand-written direct / BCL XmlWriter",
                 MedianNs = verify ? (double?)null : Median(trials.Where(s => s.Operation == name)
                     .Select(s => s.Ticks * (1e9 / Stopwatch.Frequency) / s.Count)),
                 MedianBytes = verify ? (double?)null : Median(trials.Where(s => s.Operation == name)
@@ -130,8 +133,8 @@ internal static class WriteCostBenchmarks
             }),
             Calibration = calibration, Trials = trials,
             Limits = generated
-                ? "Warm fixed WriteCostSample only, frozen default options; generated metadata Serializer.Serialize versus actual build-time GeneratedWriteCostHandler.Serialize. Both return strings using matched native writer settings and StringBuilder/StringWriter allocation shape; direct path omits general dispatch and boxing. Literal multi-value preflight and endpoint checks, not every timed output. Same calibrated count, alternating paired order and cooperative deadline overhead. Thread managed allocations only; process-wide GC. External runner owns fresh-process replication and hard timeout. No cold-start, CPU isolation, confidence interval, general XML/backend/AOT, performance target or acceptance claim. No fallback demonstration or configurable/public route."
-                : "Warm flat non-null scalar model, fixed default options only; no supplied options ignored. Both paths read each getter once in member order, use string identity/XmlConvert formatting, identical native writer settings and StringBuilder/StringWriter output. Proxy omits general contract/option/cycle dispatch and boxing: observed differences apply only to these two measured paths, NOT a bound, generated-handler result or guaranteed speedup. Literal endpoint validation, not every timed output. Deadline overhead included; thread managed allocations only, process-wide GC. No cold-start, CPU isolation, confidence interval, general XML/backend/AOT or acceptance claim. External runner owns fresh-process replication and hard timeout; paired operation order alternates within each process."
+                ? "Warm fixed WriteCostSample only, frozen default options; generated metadata Serializer.Serialize versus actual build-time GeneratedWriteCostHandler.Serialize. The public route uses the candidate writer (empty converters); the benchmark-generated direct string handler uses BCL XmlWriter. Both return strings through StringBuilder/StringWriter, but the writer backends are not matched; direct path also omits general dispatch and boxing. Literal multi-value preflight and endpoint checks, not every timed output. Same calibrated count, alternating paired order and cooperative deadline overhead. Thread managed allocations only; process-wide GC. External runner owns fresh-process replication and hard timeout. No cold-start, CPU isolation, confidence interval, general XML/backend/AOT, performance target or acceptance claim. No fallback demonstration or configurable direct route."
+                : "Warm flat non-null scalar model, fixed default options only; no supplied options ignored. The public route uses the candidate writer (empty converters); the handwritten control uses BCL XmlWriter with fixed native settings. Both paths read each getter once in member order, use string identity/XmlConvert formatting and StringBuilder/StringWriter output, but the writer backends are not matched. Proxy omits general contract/option/cycle dispatch and boxing: observed differences apply only to these two measured paths, NOT a bound, generated-handler result or guaranteed speedup. Literal endpoint validation, not every timed output. Deadline overhead included; thread managed allocations only, process-wide GC. No cold-start, CPU isolation, confidence interval, general XML/backend/AOT or acceptance claim. External runner owns fresh-process replication and hard timeout; paired operation order alternates within each process."
         }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
     }
 
@@ -167,7 +170,8 @@ internal static class WriteCostBenchmarks
     {
         var buffer = new StringBuilder();
         using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
-        // Matches XmlSerializerOptions.WriterSettings; fixed defaults, not configurable options support.
+        // Fixed native settings match the native residual, not the public candidate backend.
+        // No configurable options support.
         using (var writer = XmlWriter.Create(text, new XmlWriterSettings {
             Encoding = new UTF8Encoding(false, true), OmitXmlDeclaration = true, Indent = false,
             CheckCharacters = true, CloseOutput = false, NewLineHandling = NewLineHandling.Entitize,

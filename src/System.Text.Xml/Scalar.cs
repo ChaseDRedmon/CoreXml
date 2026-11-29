@@ -26,7 +26,7 @@ internal static class Scalar
         return System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type).Equals(value);
     }
 
-    internal static string FormatAttribute(object value, Type type)
+    internal static string FormatDeclared(object value, Type type)
     {
         var actualType = Nullable.GetUnderlyingType(type) ?? type;
         if (!actualType.IsInstanceOfType(value)) throw new ArgumentException($"Value is not assignable to '{type}'.");

@@ -187,10 +187,10 @@ public sealed class DtdUnresolvedReferenceTests
     [InlineData("<r a='&missing'/>", "MalformedSubset")]
     [InlineData("<!DOCTYPE r [<!ENTITY e SYSTEM 'urn:blocked'>]><r>&e;</r>", "ExternalResource")]
     [InlineData("<!DOCTYPE r [<!ENTITY % p SYSTEM 'urn:blocked'>%p;]><r/>", "ExternalResource")]
-    [InlineData("<!DOCTYPE r [<!ENTITY e SYSTEM '' NDATA n>]><r>&e;</r>", "MalformedSubset")]
-    [InlineData("<!DOCTYPE r [<!ENTITY e SYSTEM '' NDATA n><!ENTITY unused '&e;'>]><r/>", "MalformedSubset")]
+    [InlineData("<!DOCTYPE r [<!ENTITY e SYSTEM '' NDATA n>]><r>&e;</r>", "UnparsedEntityReference")]
+    [InlineData("<!DOCTYPE r [<!ENTITY e SYSTEM '' NDATA n><!ENTITY unused '&e;'>]><r/>", "UnparsedEntityInEntityValue")]
     [InlineData("<!DOCTYPE r [<!ENTITY e '&e;'>]><r>&e;</r>", "RecursiveEntity")]
-    [InlineData("<!DOCTYPE r [%missing;]><r/>", "MalformedSubset")]
+    [InlineData("<!DOCTYPE r [%missing;]><r/>", "MissingPriorParameterEntityBinding")]
     public void Other_failure_kinds_do_not_fabricate_unresolved_general_occurrences(string xml, string code)
     {
         foreach (int chunk in new[] { 1, 7, 64 })

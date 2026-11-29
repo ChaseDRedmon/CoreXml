@@ -382,7 +382,7 @@ public sealed class AsyncStreamContractTests
             new XmlPropertyInfo("bad", typeof(string), _ => throw primary, null),
             new XmlPropertyInfo("later", typeof(string), _ => { later++; return "never"; }, null) });
         using var stream = new Transport();
-        Assert.Same(primary, await Assert.ThrowsAsync<InvalidOperationException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info))));
+        Assert.Same(primary, await Assert.ThrowsAsync<InvalidOperationException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), P3PublicWriterProfileTests.NativeOptions(), info))));
         Assert.Equal(0, later);
         Assert.Equal(0, stream.Writes);
         Assert.Equal(0, stream.Flushes);
@@ -416,12 +416,138 @@ public sealed class AsyncStreamContractTests
         using var stream = new Transport() { FlushFault = fault };
         var info = new XmlTypeInfo<Flat>("root", () => new(), new[] {
             new XmlPropertyInfo("value", typeof(int), _ => 1, null) });
-        Assert.Same(fault, await Assert.ThrowsAsync<IOException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info))));
+        Assert.Same(fault, await Assert.ThrowsAsync<IOException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), P3PublicWriterProfileTests.NativeOptions(), info))));
         Assert.Equal("<root><value>1</value></root>", stream.Text);
         Assert.Equal(1, stream.Writes);
         Assert.Equal(1, stream.Flushes);
         Assert.Equal(0, stream.Active);
         Assert.False(stream.Closed);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Candidate_int_has_four_submissions_one_flush_and_no_cleanup_retry(bool failFlush)
+    {
+        var fault = new IOException("candidate flush");
+        using var stream = new Transport { FlushFault = failFlush ? fault : null };
+        var info = new XmlTypeInfo<Flat>("root", () => new(), [
+            new XmlPropertyInfo("value", typeof(int), _ => 1, null)]);
+        var pending = XmlSerializer.SerializeAsync(stream, new Flat(), new(), info);
+        if (failFlush) Assert.Same(fault, await Assert.ThrowsAsync<IOException>(() => Bounded(pending)));
+        else await Bounded(pending);
+        Assert.Equal("<root><value>1</value></root>", stream.Text);
+        Assert.Equal(4, stream.Writes);
+        Assert.Equal(1, stream.Flushes);
+        Assert.Equal(0, stream.Active);
+        Assert.False(stream.Closed);
+        Assert.True(stream.CanWrite);
+    }
+
+    [Fact]
+    public async Task Candidate_getter_fault_has_three_submissions_and_no_cleanup()
+    {
+        var primary = new InvalidOperationException("candidate getter");
+        int later = 0;
+        var info = new XmlTypeInfo<Flat>("root", () => new(), [
+            new XmlPropertyInfo("first", typeof(string), _ => "buffered", null),
+            new XmlPropertyInfo("bad", typeof(string), _ => throw primary, null),
+            new XmlPropertyInfo("later", typeof(string), _ => { later++; return "never"; }, null)]);
+        using var stream = new Transport();
+        Assert.Same(primary, await Assert.ThrowsAsync<InvalidOperationException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info))));
+        Assert.Equal("<root><first>buffered</first>", stream.Text);
+        Assert.Equal(3, stream.Writes);
+        Assert.Equal(0, stream.Flushes);
+        Assert.Equal(0, later);
+        Assert.Equal(0, stream.Active);
+        Assert.False(stream.Closed);
+        Assert.True(stream.CanWrite);
+    }
+
+    [Theory]
+    [InlineData(false, "\n", 0)]
+    [InlineData(true, "\n", 2)]
+    [InlineData(true, "\r\n", 1)]
+    public async Task Candidate_strings_scalar_attributes_and_layout_match_native_without_value_cap(bool indented, string newline, int width)
+    {
+        string value = string.Concat(Enumerable.Repeat("é😀<&>\r\n\t", 1200));
+        var info = new XmlTypeInfo<Flat>("root", () => new(), [
+            new XmlPropertyInfo("minimum", typeof(int), _ => int.MinValue, null, XmlMemberKind.Attribute),
+            new XmlPropertyInfo("flag", typeof(bool), _ => false, null, XmlMemberKind.Attribute),
+            new XmlPropertyInfo("text", typeof(string), _ => value, null),
+            new XmlPropertyInfo("empty", typeof(string), _ => "", null)]);
+        string layout = indented ? newline + new string(' ', width) : "";
+        string escaped = value.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\r", "&#xD;");
+        string expected = "<root minimum=\"-2147483648\" flag=\"false\">" + layout + "<text>" + escaped + "</text>" + layout + "<empty></empty>" + (indented ? newline : "") + "</root>";
+        foreach (bool native in new[] { false, true })
+        {
+            var options = new XmlSerializerOptions { WriteIndented = indented, NewLine = newline, IndentSize = width };
+            if (native) P3PublicWriterProfileTests.NativeOptions(options);
+            using var stream = new Transport();
+            await Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), options, info));
+            Assert.Equal(expected, stream.Text);
+            Assert.Equal(1, stream.Flushes);
+            Assert.Equal(0, stream.Active);
+            Assert.False(stream.Closed);
+        }
+    }
+
+    [Theory]
+    [InlineData("root", 1024, false)]
+    [InlineData("root", 1025, true)]
+    [InlineData("element", 1024, false)]
+    [InlineData("element", 1025, true)]
+    [InlineData("attribute", 1024, false)]
+    [InlineData("attribute", 1025, true)]
+    public async Task Async_name_bound_selects_candidate_or_native_before_model_effects(string mapping, int bytes, bool native)
+    {
+        string name = new string('é', bytes / 2) + (bytes % 2 == 0 ? "" : "a");
+        Assert.Equal(bytes, Encoding.UTF8.GetByteCount(name));
+        int gets = 0;
+        string root = mapping == "root" ? name : "root";
+        string member = mapping == "element" ? name : "value";
+        var members = new List<XmlPropertyInfo>();
+        if (mapping == "attribute") members.Add(new(name, typeof(int), _ => 4, null, XmlMemberKind.Attribute));
+        members.Add(new(member, typeof(int), _ => { gets++; return 1; }, null));
+        var info = new XmlTypeInfo<Flat>(root, () => new(), members);
+        using var stream = new Transport();
+        await Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info));
+        Assert.Equal("<" + root + (mapping == "attribute" ? " " + name + "=\"4\"" : "") + "><" + member + ">1</" + member + "></" + root + ">", stream.Text);
+        Assert.Equal(native ? 1 : 4, stream.Writes);
+        Assert.Equal(1, gets);
+        Assert.Equal(1, stream.Flushes);
+        Assert.Equal(0, stream.Active);
+        Assert.False(stream.Closed);
+    }
+
+    [Theory]
+    [InlineData(27, false)]
+    [InlineData(28, true)]
+    public async Task Ordinary_root_tag_plus_layout_selects_at_the_4096_staging_bound(int width, bool native)
+    {
+        // Four Int32 attributes: each worst-case contribution is 4 + 1000 + 11 bytes.
+        // rootTag = 1 + 4 + 4060 + 3; LF + 27 spaces reaches exactly 4096.
+        Assert.Equal(native ? 4097 : 4096, 1 + 4 + 4 * (4 + 1000 + 11) + 3 + 1 + width);
+        var effects = new List<string>();
+        var members = new List<XmlPropertyInfo>();
+        string attributes = "";
+        for (int i = 0; i < 4; i++)
+        {
+            string name = new string('a', 999) + (char)('a' + i);
+            members.Add(new(name, typeof(int), _ => { effects.Add(name); return int.MinValue; }, null, XmlMemberKind.Attribute));
+            attributes += " " + name + "=\"-2147483648\"";
+        }
+        members.Add(new("value", typeof(int), _ => { effects.Add("value"); return 1; }, null));
+        var info = new XmlTypeInfo<Flat>("root", () => new(), members);
+        var options = new XmlSerializerOptions { WriteIndented = true, NewLine = "\n", IndentSize = width };
+        using var stream = new Transport();
+        await Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), options, info));
+        Assert.Equal("<root" + attributes + ">\n" + new string(' ', width) + "<value>1</value>\n</root>", stream.Text);
+        Assert.Equal(members.Select(p => p.Name), effects);
+        // The closing layout is submitted separately from the end tag.
+        Assert.Equal(native ? 1 : 5, stream.Writes);
+        Assert.Equal(1, stream.Flushes); Assert.Equal(0, stream.Active); Assert.False(stream.Closed);
+        Assert.True(options.IsReadOnly);
     }
 
     [Theory]

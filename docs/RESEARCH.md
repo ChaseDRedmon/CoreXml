@@ -208,7 +208,61 @@ DTD processing is prohibited by default. Opt-in internal DTD parsing uses a reso
 on ALL external entity/DTD requests, without I/O. No schema or DTD validation is performed.
 Unknown members skip by default; strict mode rejects them. Duplicates and missing required members fail.
 A null element is xsi:nil; that attribute and namespace declarations cannot be CLR member mappings.
-Nil with non-whitespace text or child elements is rejected; strict mode accepts no additional attributes on a nil value.
+As a project binding policy, nil content and object content without a mapped XmlText member
+permit only empty text or XML 1.0 S characters (space, tab, CR, LF); other text is rejected.
+This is not XSD nil validation: XML S text remains permitted in nil elements. Previously,
+NBSP (U+00A0), NEL (U+0085) and EM SPACE (U+2003) were silently ignored by these structural
+checks; they are now rejected, including in CDATA and character-reference content.
+Mapped XmlText and nonnil scalar content retain Unicode text without this structural filtering.
+The asynchronous built-in scalar nil path (both document reads and List item enumeration)
+checks every Text, CDATA, Whitespace and SignificantWhitespace event with awaited
+`ReadValueChunkAsync`, without `GetValueAsync` materialization or nil-text accumulation.
+One 1024-character array is allocated lazily per nil scalar and reused across its value nodes;
+this bounds serializer-owned scratch, not native CDATA/value caches or total reader memory.
+The shared synchronous span predicate accepts exactly empty text or XML S.
+The synchronous nil branch uses chunks only for `DepthLimitedXmlReader { CanReadValueChunk: true }`;
+all other readers retain `ReadElementContentAsString`, including DTD-enabled factory readers
+and injected-reader wrappers. String/decoded-character input reaches `CreateReader(TextReader)`
+through an owned StringReader; Stream input reaches `CreateReader(Stream)` through the owned
+BOM-observing wrapper. Both factories create native readers with `CloseInput=false`, wrapped
+in an owned depth-limited reader. Their synchronous facade paths converge at `ReadRoot` and
+`ReadElement`; nested object members and collection/dictionary values reuse `ReadElement`.
+For the admitted nil path, one lazy 1024-character array per element is reused across Text,
+CDATA, Whitespace and SignificantWhitespace nodes, with no nil-text accumulation. This bounds
+serializer scratch only, not native caches or total memory. Every value is drained even after
+non-S is found; later nodes are still parsed, allowing native decoding/quota/transport failures
+to win over the deferred text error. Comments and PIs are allowed. The helper consumes the nil
+element and performs the normal Read past its close before returning its boolean result (also
+for empty elements); children throw XmlException without being consumed, with no promise of
+exact native child-diagnostic wording. Unexpected nodes or premature EOF fail finitely.
+Value-type rejection and attribute validation still precede nil content reads.
+On the same trusted DTD-free path, an object with no text member reuses one lazy
+1024-character buffer across its immediate text-like nodes. Unlike nil binding,
+it drains **only the current node** before reporting unexpected text: it never
+advances to a later member to decide this error. For mapped `[XmlText]`, the same
+trusted reader can expose a partial `Text` node: append its chunks directly to
+the member’s builder rather than requesting the entire native `Value` first.
+Mapped CDATA and whitespace nodes still append their `Value`, in document order.
+The final combined string is still materialized for conversion; this is not a
+bound on member size or a measured allocation improvement. DTD-enabled and
+injected readers retain the `Value` path.
+In the asynchronous path, each current value is drained even after non-S text is found, so
+native late decoding, quota or transport faults encountered within that value precede the nil
+binding error. Its chunk helper never advances to another node: absent cancellation or native
+failure, invalid text rejects before reading the next node.
+Cancellation is checked before each chunk operation and after its awaited successful settlement,
+including cached-value chunks; an already-started native fault is observed before checking the
+token. This adds a bounded cooperative cancellation fence between chunks (at most 1024 returned
+characters), not a latency bound on native work. Cancellation may stop draining the value;
+the serializer still awaits the outstanding stream read. For scalar documents and list items,
+a canceled token prevents dispatch if observed before the read. After dispatch, a transport
+fault or an impossible returned byte count (negative or greater than requested) takes precedence
+over post-read cancellation. A valid count is checked for cancellation before any bytes are
+recorded as BOM evidence or returned to the XML reader. Nonnil scalar
+`GetValueAsync` and accumulation, child/EOF behavior, and DTD policy are unchanged. Comments
+and processing instructions remain ignored, while child elements remain rejected. The synchronous
+nil path also rejects child elements. Strict mode accepts no additional attributes on a nil value.
+These are source changes, not new execution or memory-measurement evidence.
 Empty nullable value-type text maps to null; null reference-type text cannot be represented unambiguously
 and serialization rejects it. Empty string text is preserved.
 Configure options before first use; racing configuration with use is unsupported.
@@ -216,3 +270,14 @@ Frozen options support concurrent operations, provided custom resolvers/converte
 Read converters are subtree-sandboxed and must consume one element. Write converters are trusted;
 their own nesting is not checked by the engine's MaxDepth counter.
 Streams remain open, but serialization errors can leave partial output.
+
+### Mapped `xml:space` on output
+
+Sync and async serializers trim XML S (space, tab, CR, LF) from the ends of a
+mapped `{http://www.w3.org/XML/1998/namespace}space` value after scalar formatting.
+Only `default` and `preserve` are accepted, case-sensitively. An invalid token
+throws a fixed `ArgumentException` without echoing the supplied value or passing
+it to the native writer. Other attributes, including `xml:lang` and unqualified
+`space`, are not trimmed by this policy. Earlier getters, callbacks and writes
+are not rolled back; in particular, the synchronous writer may flush buffered
+output during cleanup.

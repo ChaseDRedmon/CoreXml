@@ -49,9 +49,13 @@ internal class BomObservingStream(Stream input) : Stream
         if (name.Length > "iso_8859-1:1987".Length) return false;
         // Only finite, unambiguous aliases; unknown/provider-defined names stay native.
         // unicode/unicodeFFFE remain native until their decoder-switch semantics are qualified.
-        if (name.Equals("utf-16", StringComparison.OrdinalIgnoreCase))
+        if (name.Equals("utf-16", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("ucs-2", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("iso-10646-ucs-2", StringComparison.OrdinalIgnoreCase))
             return mark is not (ByteOrderMark.Utf16LE or ByteOrderMark.Utf16BE);
-        if (name.Equals("utf-32", StringComparison.OrdinalIgnoreCase))
+        if (name.Equals("utf-32", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("ucs-4", StringComparison.OrdinalIgnoreCase)
+            || name.Equals("iso-10646-ucs-4", StringComparison.OrdinalIgnoreCase))
             return mark is not (ByteOrderMark.Utf32LE or ByteOrderMark.Utf32BE);
         string normalized = name.ToLowerInvariant();
         var declared = normalized switch
@@ -84,10 +88,9 @@ internal class BomObservingStream(Stream input) : Stream
             throw new IOException("The input stream returned an invalid read count.");
     }
 
-    internal static bool ConflictsWithUtf8(string name)
+    internal static bool ConflictsWithUtf8(ReadOnlySpan<char> name)
     {
         // Deliberately finite: do not resolve untrusted names through encoding providers.
-        // Unknown names and UTF-8 aliases retain native compatibility.
         foreach (string conflict in ConflictingNames)
             if (name.Equals(conflict, StringComparison.OrdinalIgnoreCase)) return true;
         return false;
@@ -95,10 +98,11 @@ internal class BomObservingStream(Stream input) : Stream
 
     private static readonly string[] ConflictingNames =
     [
-        "iso-8859-1", "iso_8859-1", "iso_8859-1:1987", "latin1", "l1", "ibm819", "cp819", "csisolatin1",
+        "US-ASCII", "ASCII", "ISO-8859-1", "ISO_8859-1", "latin1", "l1", "IBM819", "CP819", "csISOLatin1",
+        "iso_8859-1:1987", // Native compatibility; ':' is not a legal token EncName character.
         "utf-16", "utf-16le", "utf-16be", "unicode", "unicodeFFFE", "ucs-2", "iso-10646-ucs-2",
         "utf-32", "utf-32le", "utf-32be", "ucs-4", "iso-10646-ucs-4",
-        "us-ascii", "ascii", "iso-8859-2", "windows-1252", "utf-7"
+        "iso-8859-2", "windows-1252", "utf-7"
     ];
 
     public override bool CanRead => input.CanRead;

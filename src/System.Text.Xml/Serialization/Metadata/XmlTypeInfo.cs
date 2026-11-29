@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Xml.Internal;
 using System.Xml;
 
 namespace System.Text.Xml.Serialization.Metadata;
@@ -22,7 +23,9 @@ public sealed class XmlPropertyInfo
         ArgumentNullException.ThrowIfNull(get);
         ArgumentNullException.ThrowIfNull(namespaceUri);
         if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
-        if (kind != XmlMemberKind.Text) XmlConvert.VerifyNCName(name);
+        // Invalid/null/empty names retain the native exception type and validation order.
+        if (kind != XmlMemberKind.Text && !XmlNameCharacters.IsNCName(name.AsSpan()))
+            XmlConvert.VerifyNCName(name);
         if (namespaceUri == "http://www.w3.org/2000/xmlns/" || (kind == XmlMemberKind.Attribute && name == "xmlns"))
             throw new ArgumentException("Namespace declarations are not object members.", nameof(name));
         if (kind == XmlMemberKind.Attribute && name == "nil" && namespaceUri == "http://www.w3.org/2001/XMLSchema-instance")
@@ -167,6 +170,7 @@ public class XmlTypeInfo
     internal const string DiscriminatorNamespace = "urn:system-text-xml:polymorphism:v1";
     internal XmlTypeInfo? PolymorphicBase { get; }
     internal IReadOnlyDictionary<string, XmlTypeInfo>? DerivedTypes { get; }
+    internal Action<Utf8XmlWriter, object>? SerializeHandler { get; }
 
     /// <summary>Snapshots explicit, exact derived root contracts. Nested values do not participate.</summary>
     /// <remarks>Only registration membership is copied; explicit contract instances and their collaborators remain shared.
@@ -234,7 +238,8 @@ public class XmlTypeInfo
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(properties);
         ArgumentNullException.ThrowIfNull(namespaceUri);
-        XmlConvert.VerifyNCName(rootName);
+        // All overloads share Fifth Edition admission; invalid names keep native diagnostics.
+        if (!XmlNameCharacters.IsNCName(rootName.AsSpan())) XmlConvert.VerifyNCName(rootName);
         if (namespaceUri == "http://www.w3.org/2000/xmlns/")
             throw new ArgumentException("The xmlns namespace is reserved.", nameof(namespaceUri));
         Type = type;
@@ -261,6 +266,22 @@ public class XmlTypeInfo
         }
         if (TextIndex >= 0 && members.Any(p => p.Kind == XmlMemberKind.Element))
             throw new NotSupportedException("Mixed-content object binding requires a lossless content model; use System.Xml.Linq.");
+    }
+
+    private protected XmlTypeInfo(Type type, string rootName, Func<object>? createObject,
+        IEnumerable<XmlPropertyInfo> properties, string namespaceUri, Action<Utf8XmlWriter, object> serializeHandler)
+        : this(type, rootName, createObject, properties, namespaceUri)
+    {
+        ArgumentNullException.ThrowIfNull(serializeHandler);
+        if (!type.IsClass || !type.IsPublic || !type.IsSealed || type.IsAbstract || type.IsNested || type.IsGenericType ||
+            type.BaseType != typeof(object) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ||
+            namespaceUri.Length != 0 || Properties.Count == 0 ||
+            Properties.Any(p => p.Kind != XmlMemberKind.Element || p.NamespaceUri.Length != 0 ||
+                (p.PropertyType != typeof(int) && p.PropertyType != typeof(bool) && p.PropertyType != typeof(string)) ||
+                p.IgnoreCondition is not (null or XmlIgnoreCondition.Never) || p.ShouldSerialize is not null ||
+                p.ObjectCreationHandling != XmlObjectCreationHandling.Replace))
+            throw new NotSupportedException("Direct UTF-8 handlers require a public sealed nonnested nongeneric direct-object class with nonempty namespace-free int/bool/string elements and no omission or predicates.");
+        SerializeHandler = serializeHandler;
     }
 
     /// <summary>Constructs an ordinary-class definition with object-local lifecycle callbacks.</summary>
@@ -403,6 +424,24 @@ public sealed class XmlTypeInfo<T> : XmlTypeInfo
 
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri = "")
         : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri) { }
+
+    /// <summary>Constructs immutable metadata with a trusted synchronous UTF-8 document handler.</summary>
+    /// <remarks>The definition must describe a public sealed nonnested nongeneric class directly based on object,
+    /// not an enumerable, with at least one int/bool/string element. The handler is trusted executable metadata, not
+    /// inspected or proven equivalent to the getters. It must write the complete declared root and every element
+    /// in definition order, invoking each getter once, with the same getter effects,
+    /// values and compact XML representation as ordinary serialization. It must not retain or complete the writer;
+    /// the serializer calls Complete. Failures propagate without retry. Only owned synchronous byte output may use
+    /// it, for a nonnull exact-type value with actual compact, default-omission, default-cycle options, no converters
+    /// and MaxDepth at least two. Definitions containing string members additionally require
+    /// RespectNullableAnnotations=false. Nonnull strings, including empty strings, use Text and full end tags;
+    /// null strings use xsi:nil="true" followed by the xmlns:xsi declaration for the XML Schema instance URI
+    /// and a spaced empty close. Other operations use ordinary metadata. Mapped namespaces, other member types,
+    /// omission and predicates are unsupported; wrapping metadata does not inherit the handler.</remarks>
+    public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
+        Action<Utf8XmlWriter, T> serializeHandler)
+        : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
+            serializeHandler is null ? null! : (writer, value) => serializeHandler(writer, (T)value)) { }
 
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
         Action<object>? onSerializing, Action<object>? onSerialized, Action<object>? onDeserializing, Action<object>? onDeserialized)

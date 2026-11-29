@@ -94,7 +94,20 @@ public sealed class CandidateDocumentTests
     {
         using var source = new RecordingReader(document);
         using var reader = new CandidateXmlReader(source, allowDtd: true, bufferSize: buffer);
-        Assert.Throws<ParserFailure>(() => Drain(reader));
+        var error = Assert.Throws<ParserFailure>(() => Drain(reader));
+        var boundaryReason = document switch
+        {
+            "<!DOCTYPE r [<!ENTITY e '<a>'>]><r>&e;</a></r>" => EntityBoundaryFailureReason.ReplacementEndsWithUnclosedElement,
+            "<!DOCTYPE r [<!ENTITY e '</r>'>]><r>&e;" => EntityBoundaryFailureReason.MatchingEndTagCrossesEntity,
+            _ => (EntityBoundaryFailureReason?)null
+        };
+        if (boundaryReason is { } reason)
+        {
+            Assert.Equal(ParserErrorCode.EntityBoundaryMismatch, error.Code);
+            Assert.Equal(reason, error.EntityBoundaryReason);
+            Assert.True(error.IsInGeneralEntityReplacement); Assert.True(error.Location.EntityId > 0);
+        }
+        else if (document == "<r></x>") Assert.Null(error.EntityBoundaryReason);
         AssertTerminal(reader, source);
     }
 

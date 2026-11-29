@@ -3,7 +3,11 @@
 
 using System.Globalization;
 
+#if XML_EXPERIMENTAL_READER
 namespace System.Text.Xml.Experimental.Reader;
+#else
+namespace System.Text.Xml.Internal.Reader;
+#endif
 
 // Grammar profile adapted from the pinned runtime DtdParser routines for whitespace,
 // entity declarations, names, and parameter-entity references; deliberately not a full DTD parser.
@@ -14,7 +18,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
 {
     private readonly ParserInput _input = input ?? throw new ArgumentNullException(nameof(input));
     private readonly Action<string, SourceLocation>? _onComment = onComment;
-    private readonly Action<string, string, SourceLocation>? _onProcessingInstruction = onProcessingInstruction;
+    internal Action<string, string, SourceLocation>? ProcessingInstructionObserver { get; set; } = onProcessingInstruction;
     private readonly Dictionary<(string Name, bool IsParameter), EntityDefinition> _entities = new();
     private readonly Dictionary<(string ElementName, string Name), DtdAttributeDefinition> _attributes = new();
     private readonly Dictionary<string, DtdElementDefinition> _elements = new();
@@ -32,6 +36,20 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     // Finite decoded UTF-16 replacement bound, checked for losing declarations too.
     private const int TextEntityReplacementLimit = 1024;
     private bool _read, _hasParameterEntityReferences, _inContentModel;
+    private DtdValidationEvidence? _validationEvidence;
+
+    // Explicit per-reader opt-in, before either synchronous or asynchronous subset read.
+    // Off by default: no particle/name/default observation collections are allocated.
+    internal void EnableDeclarationEvidence()
+    {
+        if (_read || _input.State != ParserInputState.Active)
+            throw new InvalidOperationException("Declaration evidence must be enabled before subset reading.");
+        _validationEvidence ??= new();
+    }
+#if !XML_EXPERIMENTAL_READER
+    // Successful PushEntity admission proves an internal, charged replacement, not just a binding.
+    internal bool HasNonemptyParameterEntityInclusion { get; private set; }
+#endif
 
     // Only the whole-document reader can establish the supported non-standalone profile.
     internal bool AllowUnresolvedReferences { get; set; }
@@ -45,7 +63,19 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
 
     // Nonvalidating declaration model only, not standalone/document acceptance.
     // Preloaded ParserInput fragments do not establish whole-document PE history.
-    internal DtdModel ReadModel(bool stopAtEndBracket = false, bool retainEntityValueReferences = false)
+    internal DtdModel ReadModel(bool stopAtEndBracket = false, bool retainEntityValueReferences = false) =>
+        ParserInput.Complete(ReadModelCoreAsync(stopAtEndBracket, retainEntityValueReferences, false, default));
+
+    internal async ValueTask<DtdModel> ReadModelAsync(bool stopAtEndBracket = false, bool retainEntityValueReferences = false,
+        CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try { return await ReadModelCoreAsync(stopAtEndBracket, retainEntityValueReferences, true, cancellationToken).ConfigureAwait(false); }
+        catch { _input.Fault(); throw; }
+    }
+
+    private async ValueTask<DtdModel> ReadModelCoreAsync(bool stopAtEndBracket, bool retainEntityValueReferences,
+        bool asynchronous, CancellationToken cancellationToken)
     {
         if (_read || _input.State != ParserInputState.Active)
             throw new InvalidOperationException("Subset reader can only be read once from active input.");
@@ -55,8 +85,8 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         long subsetEntityId = _input.Location.EntityId;
         while (true)
         {
-            SkipWhitespace();
-            int ch = _input.Peek();
+            await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (ch < 0)
             {
                 // Entry/exit at top-level only acts as XML §4.4.8 separating space.
@@ -68,11 +98,11 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             }
             if (stopAtEndBracket && ch == ']' && _input.Location.EntityId == subsetEntityId)
                 return PublishModel(retainEntityValueReferences);
-            if (ch == '<') { ReadDeclaration(); continue; }
+            if (ch == '<') { await ReadDeclarationAsync(asynchronous, cancellationToken).ConfigureAwait(false); continue; }
             if (ch == '%')
             {
                 if (_xml11ElementDeclarations) RejectElementOnlyProfile();
-                ExpandReference(); continue;
+                await ExpandReferenceAsync(asynchronous, cancellationToken).ConfigureAwait(false); continue;
             }
             _input.Throw(ParserErrorCode.MalformedSubset, "Invalid internal subset token.");
         }
@@ -83,11 +113,19 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         // XML §4.4.9: retain raw known-unparsed checking, including losing declarations and forward targets.
         // Bypass is unexpanded syntax; the whole-document reader can separately require declared bindings.
         foreach (var reference in _entityValueReferences)
-            if (_entities.TryGetValue((reference.Name, false), out var target) && target.IsUnparsed)
-                _input.Throw(ParserErrorCode.MalformedSubset,
+        {
+            bool declared = _entities.TryGetValue((reference.Name, false), out var target);
+            if (declared && target!.IsUnparsed)
+                _input.Throw(ParserErrorCode.UnparsedEntityInEntityValue,
                     $"EntityValue cannot reference unparsed entity '{reference.Name}'.", reference.Location);
+            // XML §4.1 Entity Declared ([9]/[67]/[68]): adjudicate actual raw
+            // references against final bindings, including unused/losing declarations.
+            // Observation only: no expansion, generated-ampersand rescan or parse-policy change.
+            if (!declared && PredefinedCharacter(reference.Name) is null)
+                _validationEvidence?.Observe(DtdDeclarationRule.EntityDeclared, reference.Location);
+        }
         if (!retainEntityValueReferences) _entityValueReferences.Clear();
-        return new DtdModel(_entities, _attributes, _elements, _notations, _hasParameterEntityReferences);
+        return new DtdModel(_entities, _attributes, _elements, _notations, _hasParameterEntityReferences, _validationEvidence);
     }
 
     // Whole-document standalone=yes only, after closing grammar and the supported-profile gate.
@@ -103,67 +141,75 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         finally { _entityValueReferences.Clear(); }
     }
 
-    private void SkipWhitespace()
+    private void SkipWhitespace() => ParserInput.Complete(SkipWhitespaceAsync(false, default));
+
+    private async ValueTask SkipWhitespaceAsync(bool asynchronous, CancellationToken cancellationToken)
     {
-        while (_input.Peek() is ' ' or '\t' or '\r' or '\n') _input.Read();
-        RejectContentModelParameterReference();
+        while (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) is ' ' or '\t' or '\r' or '\n')
+            await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        await RejectContentModelParameterReferenceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
     }
 
-    private void ReadDeclaration()
+    private async ValueTask ReadDeclarationAsync(bool asynchronous, CancellationToken cancellationToken)
     {
         var markupOrigin = _input.Location;
-        Expect('<');
-        if (_input.Peek() == '?') { _input.Read(); ReadProcessingInstruction(markupOrigin); return; }
-        Expect('!');
-        if (_xml11ElementDeclarations && _input.Peek() == '[') RejectElementOnlyProfile();
-        if (_input.Peek() == '-') { ReadComment(markupOrigin); return; }
-        if (_input.Peek() == '[') _input.Throw(ParserErrorCode.MalformedSubset, "Conditional sections are forbidden in an internal subset.");
-        string keyword = ReadName();
+        await ExpectAsync('<', asynchronous, cancellationToken).ConfigureAwait(false);
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '?') { await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); await ReadProcessingInstructionCoreAsync(markupOrigin, ProcessingInstructionObserver, null, asynchronous, cancellationToken).ConfigureAwait(false); return; }
+        await ExpectAsync('!', asynchronous, cancellationToken).ConfigureAwait(false);
+        if (_xml11ElementDeclarations && await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '[') RejectElementOnlyProfile();
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '-') { await ReadCommentCoreAsync(markupOrigin, _onComment, asynchronous, cancellationToken).ConfigureAwait(false); return; }
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '[') _input.Throw(ParserErrorCode.MalformedSubset, "Conditional sections are forbidden in an internal subset.");
+        string keyword = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
         if (_xml11ElementDeclarations && keyword != "ELEMENT" && !(_xml11SimpleAttributes && keyword == "ATTLIST") && !(_xml11TextEntities && keyword == "ENTITY"))
             RejectElementOnlyProfile();
         var declarationOrigin = new DeclarationOrigin(markupOrigin, _input.InParameterEntity);
-        if (keyword == "ATTLIST") { ReadAttlistDeclaration(declarationOrigin); return; }
-        if (keyword == "ELEMENT") { ReadElementDeclaration(declarationOrigin); return; }
-        if (keyword == "NOTATION") { ReadNotationDeclaration(declarationOrigin); return; }
+        if (keyword == "ATTLIST") { await ReadAttlistDeclarationAsync(declarationOrigin, asynchronous, cancellationToken).ConfigureAwait(false); return; }
+        if (keyword == "ELEMENT") { await ReadElementDeclarationAsync(declarationOrigin, asynchronous, cancellationToken).ConfigureAwait(false); return; }
+        if (keyword == "NOTATION") { await ReadNotationDeclarationAsync(declarationOrigin, asynchronous, cancellationToken).ConfigureAwait(false); return; }
         if (keyword != "ENTITY")
         {
-            if (_input.Peek() < 0 && ("ENTITY".StartsWith(keyword, StringComparison.Ordinal) ||
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0 && ("ENTITY".StartsWith(keyword, StringComparison.Ordinal) ||
                 "ATTLIST".StartsWith(keyword, StringComparison.Ordinal) ||
                 "ELEMENT".StartsWith(keyword, StringComparison.Ordinal) ||
                 "NOTATION".StartsWith(keyword, StringComparison.Ordinal))) Truncated("Truncated DTD declaration keyword.");
             _input.Throw(ParserErrorCode.MalformedSubset, "Invalid DTD declaration keyword.");
         }
-        RequireWhitespace(); SkipWhitespace();
+        await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         bool parameter = false;
-        if (_input.Peek() == '%')
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '%')
         {
             if (_xml11TextEntities) RejectTextEntitiesProfile();
-            _input.Read(); RequireWhitespace(); SkipWhitespace(); parameter = true;
+            await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); parameter = true;
         }
-        var name = ReadNameToken(false, declarationName: true);
+        var name = await ReadNameTokenAsync(false, NameTokenContext.Declaration, asynchronous, cancellationToken).ConfigureAwait(false);
         if (_xml11TextEntities && PredefinedCharacter(name) is not null) RejectTextEntitiesProfile();
-        RequireWhitespace(); SkipWhitespace();
-        int quote = _input.Peek();
+        await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        int quote = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         if (quote < 0) Truncated("Truncated entity declaration.");
         if (quote is not ('\'' or '"'))
         {
             if (_xml11TextEntities) RejectTextEntitiesProfile();
-            string identifierKind = ReadName();
-            if (_input.Peek() < 0 && ("SYSTEM".StartsWith(identifierKind, StringComparison.Ordinal) ||
+            string identifierKind = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0 && ("SYSTEM".StartsWith(identifierKind, StringComparison.Ordinal) ||
                 "PUBLIC".StartsWith(identifierKind, StringComparison.Ordinal))) Truncated("Truncated external identifier keyword.");
             if (identifierKind is not ("SYSTEM" or "PUBLIC"))
                 _input.Throw(ParserErrorCode.MalformedSubset, "Entity requires a quoted value or external identifier.");
-            ReadExternalEntityDeclaration(name, parameter, identifierKind, declarationOrigin);
+            await ReadExternalEntityDeclarationAsync(name, parameter, identifierKind, declarationOrigin, asynchronous, cancellationToken).ConfigureAwait(false);
             return;
         }
-        _input.Read();
+        var key = (name, parameter);
+        bool firstBinding = !_entities.ContainsKey(key);
+        // Losing values still parse fully; only lexical postchecks require their text.
+        bool retainValue = firstBinding || _xml11TextEntities ||
+            (!parameter && PredefinedCharacter(name) is not null);
+        await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         var origin = _input.Location;
-        var value = new System.Text.StringBuilder();
+        var value = retainValue ? new System.Text.StringBuilder() : null;
         while (true)
         {
-            int ch = _input.Peek();
+            int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (ch < 0) Truncated("Unterminated entity value.");
-            if (ch == quote) { _input.Read(); break; }
+            if (ch == quote) { await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); break; }
             // XML §2.8 WFC: applies also to declarations supplied by internal PE frames.
             if (ch == '%')
             {
@@ -171,40 +217,54 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                 {
                     // Recognize a denied PE reference without crediting it as syntax evidence.
                     // A bare/malformed percent still fails the EntityValue grammar.
-                    _input.Read(); ReadName(); Expect(';'); RejectTextEntitiesProfile();
+                    await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false); await ExpectAsync(';', asynchronous, cancellationToken).ConfigureAwait(false); RejectTextEntitiesProfile();
                 }
                 _input.Throw(ParserErrorCode.MalformedSubset, "Parameter references cannot occur within internal-subset declarations.");
             }
-            if (ch == '&') ReadValueReference(value);
-            else ReadXmlCharacter(value);
-            if (_xml11TextEntities && (value.Length > TextEntityReplacementLimit ||
-                value[^1] is '<' or '&'))
+            if (ch == '&') await ReadValueReferenceCoreAsync(value, EntityReferenceContext.EntityValue, asynchronous, cancellationToken).ConfigureAwait(false);
+            else await ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
+            if (_xml11TextEntities && (value!.Length > TextEntityReplacementLimit ||
+                value![^1] is '<' or '&'))
                 RejectTextEntitiesProfile();
         }
-        SkipWhitespace(); Expect('>');
+        await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
+        if (value is null) return; // Losing binding without a replacement-text postcheck.
         string replacement = value.ToString();
         if (_xml11TextEntities && replacement.Contains("]]>", StringComparison.Ordinal)) RejectTextEntitiesProfile();
         if (!parameter) VerifyPredefinedDeclaration(name, replacement);
-        _entities.TryAdd((name, parameter), new EntityDefinition(name, parameter, replacement,
-            origin.BaseUri, origin.Line, origin.Column, declarationOrigin));
+        if (firstBinding)
+            _entities.Add(key, new EntityDefinition(name, parameter, replacement,
+                origin.BaseUri, origin.Line, origin.Column, declarationOrigin));
     }
 
     // XML [66]-[68], §4.4.7 and §4.5: decode CharRef now; bypass general refs in EntityValue.
-    internal UnresolvedEntityReference? ReadValueReference(System.Text.StringBuilder value, EntityReferenceContext context = EntityReferenceContext.EntityValue)
+    internal UnresolvedEntityReference? ReadValueReference(System.Text.StringBuilder? value, EntityReferenceContext context = EntityReferenceContext.EntityValue) =>
+        ParserInput.Complete(ReadValueReferenceCoreAsync(value, context, false, default));
+
+    internal async ValueTask<UnresolvedEntityReference?> ReadValueReferenceAsync(System.Text.StringBuilder? value,
+        EntityReferenceContext context = EntityReferenceContext.EntityValue, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try { return await ReadValueReferenceCoreAsync(value, context, true, cancellationToken).ConfigureAwait(false); }
+        catch { _input.Fault(); throw; }
+    }
+
+    private async ValueTask<UnresolvedEntityReference?> ReadValueReferenceCoreAsync(System.Text.StringBuilder? value,
+        EntityReferenceContext context, bool asynchronous, CancellationToken cancellationToken)
     {
         var location = _input.Location;
-        Expect('&');
-        if (_input.Peek() != '#')
+        await ExpectAsync('&', asynchronous, cancellationToken).ConfigureAwait(false);
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) != '#')
         {
             if (_xml11TextEntities && context == EntityReferenceContext.EntityValue) RejectTextEntitiesProfile();
-            string name = ReadName();
-            Expect(';');
+            string name = await ReadNameTokenAsync(false, NameTokenContext.GeneralEntityReference, asynchronous, cancellationToken).ConfigureAwait(false);
+            await ExpectAsync(';', asynchronous, cancellationToken).ConfigureAwait(false);
             if (context == EntityReferenceContext.EntityValue)
             {
                 _entityValueReferences.Add((name, location));
-                value.Append('&').Append(name).Append(';');
+                value?.Append('&').Append(name).Append(';');
             }
-            else if (PredefinedCharacter(name) is char character) value.Append(character);
+            else if (PredefinedCharacter(name) is char character) value?.Append(character);
             else
             {
                 // Reject before lookup/expansion, even for preloaded or losing declarations.
@@ -223,19 +283,28 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                     _input.Fault();
                     throw failure;
                 }
+                // XML §4.1 WFC Parsed Entity: only a completed reference with a known target.
+                if (entity.IsUnparsed)
+                    _input.Throw(ParserErrorCode.UnparsedEntityReference,
+                        "Unparsed entities cannot be referenced as parsed XML.", location);
+                // Remaining external targets are parsed; attribute values cannot reference them.
+                if (entity.IsExternal &&
+                    context is EntityReferenceContext.AttributeValue or EntityReferenceContext.AttributeDefault)
+                    _input.Throw(ParserErrorCode.ExternalParsedEntityInAttributeValue,
+                        $"Attribute values cannot reference external parsed entity '{name}'.", location);
                 _input.PushEntity(entity, _xml11TextEntities ? this : null);
             }
             return null;
         }
 
-        _input.Read();
+        await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         int radix = 10;
-        if (_input.Peek() == 'x') { _input.Read(); radix = 16; }
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == 'x') { await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); radix = 16; }
         int scalar = 0;
         bool hasDigit = false;
         while (true)
         {
-            int ch = _input.Peek();
+            int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (ch < 0) Truncated("Truncated character reference.");
             int digit = ch is >= '0' and <= '9' ? ch - '0'
                 : radix == 16 && ch is >= 'a' and <= 'f' ? ch - 'a' + 10
@@ -245,13 +314,13 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                 _input.Throw(ParserErrorCode.MalformedSubset, "Character reference exceeds the Unicode range.");
             scalar = scalar * radix + digit;
             hasDigit = true;
-            _input.Read();
+            await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         }
         if (!hasDigit) _input.Throw(ParserErrorCode.MalformedSubset, "Character reference requires digits.");
-        Expect(';');
+        await ExpectAsync(';', asynchronous, cancellationToken).ConfigureAwait(false);
         if (!IsXmlCharacter(scalar)) _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML character reference.");
         // This character is not rescanned as syntax or subjected to source EOL normalization.
-        value.Append(char.ConvertFromUtf32(scalar));
+        value?.Append(char.ConvertFromUtf32(scalar));
         return null;
     }
 
@@ -275,24 +344,30 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         _input.Throw(ParserErrorCode.MalformedSubset, $"Invalid declaration of predefined entity '{name}'.");
     }
 
-    internal void ReadXmlCharacter(System.Text.StringBuilder value)
+    internal void ReadXmlCharacter(System.Text.StringBuilder? value) =>
+        ParserInput.Complete(ReadXmlCharacterAsync(value, false, default));
+
+    internal async ValueTask ReadXmlCharacterAsync(System.Text.StringBuilder? value,
+        bool asynchronous, CancellationToken cancellationToken)
     {
-        int ch = _input.Read();
+        int ch = await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         if (ch < 0) Truncated("Truncated XML token.");
         if (ch == '\r' && !_input.EolNormalized)
         {
-            if (_input.Peek() == '\n') _input.Read();
-            value.Append('\n');
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '\n')
+                await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            value?.Append('\n');
         }
         else if (char.IsHighSurrogate((char)ch))
         {
-            int low = _input.Peek();
+            int low = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (low < 0) Truncated("Truncated XML surrogate pair.");
             if (!char.IsLowSurrogate((char)low)) _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML surrogate pair.");
-            value.Append((char)ch).Append((char)_input.Read());
+            int consumedLow = await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            value?.Append((char)ch).Append((char)consumedLow);
         }
         else if (IsXmlCharacter(ch) && (!_input.Xml11 || !IsRestrictedXml11Character(ch) ||
-            (_xml11TextEntities && _input.InValidatedXml11TextEntity))) value.Append((char)ch);
+            (_xml11TextEntities && _input.InValidatedXml11TextEntity))) value?.Append((char)ch);
         else _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML character.");
     }
 
@@ -304,40 +379,88 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         (_input.Xml11 && ch is >= 1 and <= 0xD7FF) ||
         ch is '\t' or '\n' or '\r' or >= 0x20 and <= 0xD7FF or >= 0xE000 and <= 0xFFFD or >= 0x10000 and <= 0x10FFFF;
 
-    private void ExpandReference()
+    private async ValueTask ExpandReferenceAsync(bool asynchronous, CancellationToken cancellationToken)
     {
-        _input.Read();
-        var name = ReadName();
-        if (_input.Peek() < 0) Truncated("Truncated parameter entity reference.");
-        Expect(';');
-        if (!_entities.TryGetValue((name, true), out var entity)) _input.Throw(ParserErrorCode.MalformedSubset, $"Undefined parameter entity '{name}'.");
+        await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        var name = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated parameter entity reference.");
+        await ExpectAsync(';', asynchronous, cancellationToken).ConfigureAwait(false);
+        if (!_entities.TryGetValue((name, true), out var entity)) _input.Throw(ParserErrorCode.MissingPriorParameterEntityBinding, $"Undefined parameter entity '{name}'.");
         _input.PushEntity(entity);
         _hasParameterEntityReferences = true;
+#if !XML_EXPERIMENTAL_READER
+        HasNonemptyParameterEntityInclusion |= entity.Text.Length != 0;
+#endif
     }
 
     // Namespace-aware Name contexts use NCName; QName adds its one separator separately.
     internal string ReadName() => ReadNameToken(false);
 
-    private string ReadNameToken(bool nmtoken, bool declarationName = false)
+    internal async ValueTask<string> ReadNameAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try { return await ReadNameTokenAsync(false, NameTokenContext.Ordinary, true, cancellationToken).ConfigureAwait(false); }
+        catch { _input.Fault(); throw; }
+    }
+
+    internal string ReadProcessingInstructionTarget() => ReadNameToken(false, NameTokenContext.ProcessingInstructionTarget);
+
+    internal async ValueTask<string> ReadProcessingInstructionTargetAsync(CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        try { return await ReadNameTokenAsync(false, NameTokenContext.ProcessingInstructionTarget, true, cancellationToken).ConfigureAwait(false); }
+        catch { _input.Fault(); throw; }
+    }
+
+    private enum NameTokenContext { Ordinary, ProcessingInstructionTarget, Declaration, NDataNotation, NotationAttributeMember, GeneralEntityReference }
+
+    private string ReadNameToken(bool nmtoken, NameTokenContext context = NameTokenContext.Ordinary) =>
+        ParserInput.Complete(ReadNameTokenAsync(nmtoken, context, false, default));
+
+    private async ValueTask<string> ReadNameTokenAsync(bool nmtoken, NameTokenContext context,
+        bool asynchronous, CancellationToken cancellationToken)
     {
         var name = new System.Text.StringBuilder();
         while (true)
         {
-            RejectContentModelParameterReference();
-            int scalar = _input.Peek();
+            await RejectContentModelParameterReferenceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+            int scalar = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (scalar < 0)
             {
                 if (name.Length == 0) Truncated("Truncated XML name.");
                 return name.ToString();
             }
-            if (declarationName && scalar == ':')
-                _input.Throw(ParserErrorCode.MalformedSubset,
-                    "DTD entity and notation declaration names must not contain a colon.");
+            if (scalar == ':')
+            {
+                switch (context)
+                {
+                    case NameTokenContext.ProcessingInstructionTarget:
+                        _input.Throw(ParserErrorCode.ColonInProcessingInstructionTarget,
+                            "Processing-instruction targets must not contain a colon.");
+                        break;
+                    case NameTokenContext.GeneralEntityReference:
+                        _input.Throw(ParserErrorCode.ColonInGeneralEntityReference,
+                            "General entity reference names must not contain a colon.");
+                        break;
+                    case NameTokenContext.Declaration:
+                        _input.Throw(ParserErrorCode.ColonInDtdDeclarationName,
+                            "DTD entity and notation declaration names must not contain a colon.");
+                        break;
+                    case NameTokenContext.NDataNotation:
+                        _input.Throw(ParserErrorCode.ColonInNDataNotationName,
+                            "DTD unparsed entity notation references must not contain a colon.");
+                        break;
+                    case NameTokenContext.NotationAttributeMember:
+                        _input.Throw(ParserErrorCode.ColonInNotationAttributeMember,
+                            "DTD NOTATION attribute type names must not contain a colon.");
+                        break;
+                }
+            }
             int high = -1;
             if (scalar is >= 0xD800 and <= 0xDBFF)
             {
-                high = _input.Read();
-                int low = _input.Peek();
+                high = await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                int low = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
                 if (low < 0) Truncated("Truncated XML name surrogate pair.");
                 if (!char.IsLowSurrogate((char)low))
                     _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML name surrogate pair.");
@@ -351,32 +474,40 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                     _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML name character.");
                 return name.ToString();
             }
-            if (high >= 0) name.Append((char)high).Append((char)_input.Read());
-            else name.Append((char)_input.Read());
+            if (high >= 0) name.Append((char)high).Append((char)await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false));
+            else name.Append((char)await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false));
         }
     }
 
-    private void RequireWhitespace()
+    private void RequireWhitespace() => ParserInput.Complete(RequireWhitespaceAsync(false, default));
+
+    private async ValueTask RequireWhitespaceAsync(bool asynchronous, CancellationToken cancellationToken)
     {
-        if (_input.Peek() is not (' ' or '\t' or '\r' or '\n'))
+        if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) is not (' ' or '\t' or '\r' or '\n'))
         {
-            if (_input.Peek() < 0) Truncated("Truncated entity declaration.");
+            if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated entity declaration.");
             _input.Throw(ParserErrorCode.MalformedSubset, "Whitespace required in entity declaration.");
         }
     }
 
-    private void Expect(char expected)
+    private void Expect(char expected) => ParserInput.Complete(ExpectAsync(expected, false, default));
+
+    private async ValueTask ExpectAsync(char expected, bool asynchronous, CancellationToken cancellationToken)
     {
-        RejectContentModelParameterReference();
-        int actual = _input.Peek();
+        await RejectContentModelParameterReferenceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        int actual = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         if (actual < 0) Truncated("Truncated entity declaration.");
         if (actual != expected) _input.Throw(ParserErrorCode.MalformedSubset, $"Expected '{expected}'.");
-        _input.Read();
+        await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
     }
 
-    private void RejectContentModelParameterReference()
+    private void RejectContentModelParameterReference() =>
+        ParserInput.Complete(RejectContentModelParameterReferenceAsync(false, default));
+
+    private async ValueTask RejectContentModelParameterReferenceAsync(bool asynchronous, CancellationToken cancellationToken)
     {
-        if (_xml11ContentModels && _inContentModel && _input.Peek() == '%')
+        if (_xml11ContentModels && _inContentModel &&
+            await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '%')
             _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
                 "Parameter references are excluded from the XML 1.1 content-model profile.");
     }

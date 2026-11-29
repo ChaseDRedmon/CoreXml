@@ -81,6 +81,371 @@ rows never become passing or mismatching solely through selection. Existing
 harness errors, not parser mismatches. No catalog IDs or attributes are rewritten;
 the existing 309 unresolved attributions remain unresolved without new evidence.
 
+## Public event-reader observation (P-E13-event-report, source only)
+
+Against base `4d9d24510a23889ec8c9b0c7df8907ef6edb38b4`, opt in with:
+
+```text
+--edition-matrix <manifest> <new-report.json> --engine production --archive <pinned-zip> --production-event-reader --case <exact-original-id>
+```
+
+Select 1–32 unique original IDs; optionally add `--production-short-read` for
+nonseekable original-byte input capped at three bytes per read. Ordinary input is
+a read-only MemoryStream. Both call the actual public
+`XmlSerializerOptions.CreateEventReader(Stream)` with bounded internal DTDs,
+strict UTF8/UTF16, no native fallback and no external resolver. No fixture identity
+changes parser options, bytes or navigation. An explicit `--overlay` may name only
+the existing canonical nine-path misc correction: pinned manifest, exact from/to
+bases, reason and ordered IDs, applied through the existing bounded `CatalogOverlay`.
+It changes only in-memory catalog path resolution, never XML, attributes,
+expectations or applicability. Baseline, historical, all-applicable, native/decoded
+and probe/other-engine switches remain rejected.
+
+The existing twelve-row applicability, legacy selection, ordinal cache, execution
+reservations, archive/snapshot/resource guards, report bound and exclusive output
+creation remain in force. Before event evaluation, consumed catalog/input bytes
+are authenticated against the pinned archive. No content is reconstructed.
+`ProductionStructuredOutcomes` is enabled automatically. `EventEvaluation` retains
+actual reference nodes and all attribute-value segments as node type, name,
+navigation context (`content` or `attribute-value`), owning attribute name and
+nullable public IXmlLineInfo coordinates. It never reads composite attribute Value,
+resolves references, supplies replacement text or retains text values. Each list
+is capped at 1,024 observations and names at 4,096 characters; exhaustion is a
+policy exclusion. True EOF requires Read returning false, EOF=true and
+ReadState.EndOfFile. Failures retain earlier observations and actual structured
+exception outcomes; error detail is capped at 2,048 characters.
+
+Only exact archive-bound ID `rmt-e3e-13`, member
+`xmlconf/eduni/errata-3e/E13.xml`, 252 bytes, SHA-256
+`40470ff5f2281476ed4521e066d85122e9cc240f1fa916f97bd095644540fa14`
+is eligible for the existing [qualified XML 1.0 nonvalidating syntax interpretation](CONFORMANCE-TRIAGE.md#e13-decoded-xml-10-attribution-implementation-only).
+It additionally requires true EOF and exactly one actual content EntityReference
+named `ent2`, no attribute reference or other reference, and positive observed
+line/position. Missing/dropped events cannot earn credit. PE history, absent
+external subset and absent standalone are facts of that authenticated exact
+original, **not** metadata observed through the public facade. Catalog TYPE alone
+is never scored. Other EOF/rejection/incomplete observations remain `unverified`;
+positively identified policy failures remain `policy-excluded`. No replacement,
+validity, encoding-conformance, complete-value, serializer, native/private-reader
+or broad conformance credit follows.
+
+The opt-in report has `ProductionEventPolicy`, distinct transport/engine role and
+per-result `EventEvaluation`; it deliberately omits complete-value
+`ProductionPolicy`. Without this flag these fields are removed and existing
+complete-value, native and private decoded report schemas/behavior are unchanged.
+No golden, expectation or historical oracle changes are made. The failed ordinary
+report at `/var/tmp/stx-p3-final-0edd78b-normative01/production/e13-ordinary.json`
+retains one actual XML10-ed5 E13 pass at true EOF; NS10-ed3 is not applicable.
+Its omitted overlay caused nine unrelated catalog path errors in each of twelve
+rows (108 total), not event-parser failures. The launcher now supplies the fixed
+tracked overlay and independently requires its exact byte pin and `AppliedOverlay`;
+it requires exactly that single XML observation and no harness errors elsewhere.
+Archive binding, ordered catalog fingerprint and ordinary/capped event equality
+remain required. This correction is SOURCE ONLY: retained report scalar inspection
+is not a corrected execution result. No corpus/payload content access, test authorship,
+SDK/build/test/verifier execution or network use was performed for this correction.
+Coordinator-authorized verification and fresh independent review remain required.
+
+## Public production routing (#4 / #148, source only)
+
+This routing update is authored against `8970856adb3ffe364be5765dc97d34c71a268b07`
+and depends on the sibling Core change adding public `UseNativeReader` (default
+false), selecting the whole native reader when true on Stream and TextReader,
+and admitting bounded internal DTDs on the default candidate. It is not usable
+or qualified independently of that change. Older native-production descriptions
+below describe retained historical observations, not the new default parser.
+
+`--engine production` uses the actual public
+`XmlSerializerOptions.CreateReader(Stream)` with `AllowDtd=true`,
+`UseNativeReader=false`, and the unchanged full EOF loop over original bytes.
+`--production-native-reader` explicitly sets `UseNativeReader=true`; it is
+single-use, requires production behavior and rejects the decoded observer.
+It works with ordinary and `--production-short-read` byte transports. Neither
+mode retries or substitutes a parser after failure. Original TYPE, applicability,
+selection, caches, snapshot/archive authentication and baseline controls are not
+rewritten. A baseline transition ledger remains observation-only, not an oracle
+for the candidate. Use the explicit native flag to retain the historical parser
+control; no earlier native outcomes are relabeled as candidate evidence.
+
+The default candidate reports `ProductionPolicy` with strict UTF8/UTF16
+BOM/declaration handling, bounded internal DTDs, denied external resolution and
+unresolved values, entity/content-model depth ceilings 64 and buffer 4096.
+ProcessingAxes retains element depth 1024, document characters 16 MiB, expanded
+entity characters 1 MiB and source bytes 4 MiB; its Dtd is
+`bounded-internal-public-candidate` and both independent depth ceilings are 64.
+The ordinary transport label is `Public candidate original-byte Stream; strict UTF8/UTF16`;
+the short-read label is `Public candidate original-byte nonseekable Stream (maximum 3 bytes/read); strict UTF8/UTF16`.
+Their axis labels are `public-candidate-original-byte-stream-strict-utf8-utf16`
+and `public-candidate-original-byte-nonseekable-stream-max-3-bytes-per-read-strict-utf8-utf16`.
+Core's identity role is `production-public-candidate-reader`; System.Xml is
+`System.Xml-support-not-production-parser`. These remain observed on-disk hashes,
+not authenticated source/binary provenance or evidence of complete conformance.
+
+Explicit native reports omit `ProductionPolicy` and preserve the old schema,
+transport/axis values (`Stream` / original-byte short-read, `internal-allowed`,
+null entity/content-model depth ceilings) and component roles
+`production-secure-wrapper` / `System.Xml-parser`. Retained historical report
+pairs therefore remain comparable without modification. The comparator admits
+exact matching candidate pairs and exact matching native pairs in both strict
+and status-location modes; cross-profile pairs and decoded observations are
+invalid (exit 2). Strict raw-reason comparison, status/location evidence rules,
+policy-reason equality, archive binding and authenticated coverage checks remain.
+
+The ordinary two-positional-argument corpus runner in `Program.cs` also calls
+the public DTD-enabled Stream factory with `UseNativeReader=false` by default.
+Its candidate report adds actual engine identity, transport and ProductionPolicy;
+`--production-native-reader` preserves its historical profile/report shape.
+Catalog loading remains the separate local System.Xml catalog resolver, not the
+case parser. Policy-blocked cases remain `not-run` there, not negative-case passes.
+
+Known unresolved-value and unresolved namespace/XML-context diagnostics, plus
+the bounded standalone/PE binding exclusion diagnostic, are policy exclusions.
+They match exact raw or coordinate-rendered diagnostics, not generic DTD or
+unsupported substrings. Existing external/encoding/quota exclusions remain;
+malformed syntax and unknown diagnostics gain no new policy classification.
+No replacement text, external retrieval, fixture rewrite or invented outcome is
+provided. The selected decoded TextReader observer remains DTD-prohibited,
+`unverified`/indeterminate for accepted/rejected observations, with no TYPE score
+or stream-encoding credit, and is incompatible with the native flag.
+
+No tests, build, runtime, network or fixtures were executed/authored for this
+source handoff. After sibling integration and fresh independent review, deferred
+fixtures/gates must cover both candidate transports, both explicit native
+transports and retained historical native pairs; exact policy/roles/depth/encoding
+fields; cross-profile and decoded refusal in both comparator modes; exact policy
+versus malformed/unknown diagnostics; raw reasons and locations; pinned archive,
+coverage and baseline/original-oracle preservation. Source authorship is not
+execution readiness or acceptance.
+
+## Offline production transport comparison
+
+`tools/XmlConformance/compare-production-transports.py` compares an ordinary
+production edition-matrix report with the corresponding
+`--production-short-read` report (nonseekable original bytes, at most three bytes
+per read). Invoke with explicit local files and a **new** output path:
+
+```sh
+python3 -I tools/XmlConformance/compare-production-transports.py \
+  --ordinary ordinary.json --short-read short-read.json --output comparison.json
+```
+
+This is a bounded offline comparator, not a runner or full matrix validator.
+It uses the fixed sibling `rule-index.py` pins, duplicate-key rejecting JSON
+loader, regular-file/no-final-symlink bounded reads and compact encoder. It never
+opens paths or URIs supplied inside reports, downloads data or loads report-selected
+code. Stable trusted local directories and the trusted sibling module are required;
+this is not a race-proof sandbox. Each input is limited to 128 MiB and encoded
+output to 32 MiB. Existing output is never overwritten.
+
+The supported pair requires production XML10-ed5/NS10-ed3 nonvalidating,
+namespace-aware, internal-DTD-only semantics, pinned archive/manifest assertions,
+matching overlay, consumed-member inventory, runtime and observed component
+identities, selection and limits. Inventory-only runs, historical adjudication,
+baseline transition ledgers, decoded/token engines and supplementary probes are
+not supported. All twelve ordered profile rows and each row's 2,585 ordered
+IDs/full effective attributes must match the pinned catalog fingerprint. Ordinals,
+input hashes and profile identities must agree. Actual execution must be
+nonempty, selected, confined to the supported pair and consistent with statuses,
+execution counts, work reservation and acceptance summaries.
+
+Differences retain the original `Status`, `ExecutionStatus`, `CoverageStatus`,
+`CoverageReason` and `Reason`, ordered by profile then case ordinal and keyed by
+profile plus case ID. Compact status counts retain preexisting failures and harness
+errors; equal failing observations do not become successful ones. Exit **0** means
+agreement only, **1** means differing outcomes with a new comparison report, and
+**2** means invalid/uncomparable inputs (no comparison output). Output creation or
+write failures also return 2; a filesystem write failure can leave a partial new
+file, which is not valid evidence. Unknown CLI flags are rejected. Optional `--archive PATH` independently binds attempted
+catalog-selected input member identity to the supplied pinned archive. Binding runs
+only after both reports validate and their snapshots, ordered identities/attributes,
+and per-row `InputSha256` values agree. It binds once using the ordinary report; the
+comparison proves matching input identities, not matching outcomes. The canonical
+overlay remains required. The bounded `ArchiveBinding` summary reports archive SHA-256
+and bound input counts per supported profile. It makes no static-fixture or retrieval
+claim and does not authenticate loaded binaries or runtime behavior. Both reports may
+share failures or differ in outcomes.
+
+Without `--archive`, provenance verification flags are report assertions only. The comparator does not authenticate source revision, build
+custody or loaded images: component hashes describe observed on-disk files only.
+It does not reproduce classification, parser execution, all diagnostic checks or
+canonical/validity oracles. Agreement, including agreement on failures, is neither
+a pass threshold nor conformance, certification or milestone closure evidence.
+Source authorship is not execution/readiness approval; independent review and the
+coordinator-authorized verification gate remain required.
+
+### Production policy classification (#4 / #7 / #148, source only)
+
+`Selection.PolicyReason(XmlException)` also recognizes the finite diagnostics
+emitted by the decoded candidate behind public `CreateReader(TextReader)` with
+`AllowDtd=false`. Core's internal `ParserFailure` is not accessible to this tool;
+the public facade wraps its raw diagnostic and original line/position in an
+ordinary `XmlException`. No public API, reflection or friend access is added.
+
+Exact known diagnostics cover document/expanded-entity character quotas,
+element/entity/content-model nesting, entity invocation identifier exhaustion,
+and line/column counter exhaustion (`resource-limit-policy`), and DTD prohibition
+(`dtd-prohibited-policy`). Matching accepts only the exact raw diagnostic or its
+standard `XmlException` rendering with the actual exception coordinates. Unknown
+messages and malformed syntax are not newly classified as policy; recursion,
+malformed DTDs and entity-boundary violations are not resource-limit synonyms.
+Existing native external-resource, quota, namespace-work and depth rules remain.
+
+The classifier does not rewrite `Message`, `Reason`, or exception coordinates.
+The production matrix applies it before recording `ProductionEvaluation`, so a
+recognized policy yields `policy-excluded`, never a syntax rejection/pass. The
+structured schema and strict/status-location comparison rules below are unchanged;
+policy agreement still requires exact raw Reason equality and is not syntax success.
+At introduction this classifier did not reroute the native original-byte Stream
+engine. The public production routing update above now distinguishes the actual
+default candidate from the explicitly selected native control; experimental token
+and decoded axes and their independent typed-failure paths remain distinct.
+
+Source authorship only: no tests, build, runtime or corpus qualification was run;
+no expectations, accepted counts or historical evidence are changed. Deferred
+coordinator qualification must exercise actual public decoded normalized quota,
+depth and DTD failures versus malformed/unknown diagnostics, retain raw messages
+and locations, and verify unchanged native/default/strict reports and the separate
+status-location policy comparison. Fresh independent review and authorized
+regression/corpus execution remain required before acceptance.
+
+### Opt-in status/location equivalence (#148, source only)
+
+Add `--production-structured-outcomes` to **both** production matrix invocations:
+
+```text
+--edition-matrix <manifest> <new-ordinary.json> --engine production --archive <pinned-archive.zip> --overlay <canonical-overlay.json> --all-applicable --production-structured-outcomes
+--edition-matrix <manifest> <new-short-read.json> --engine production --archive <pinned-archive.zip> --overlay <canonical-overlay.json> --all-applicable --production-short-read --production-structured-outcomes
+```
+
+The single-use flag requires production behavior (`--case` or `--all-applicable`),
+regardless of option order. It changes evidence only, not the reader, policy,
+selection, EOF loop, raw `Reason`, old statuses, counts, budgets or exit threshold.
+It can accompany otherwise admissible production options; comparison still refuses
+probes, historical adjudication and baseline ledgers. The evidence flag itself does
+not require an archive; the equivalence comparator below does.
+
+Opted-in reports add top-level `ProductionStructuredOutcomes: true` and a
+`ProductionEvaluation` on every result. Without the flag, **both new fields are
+omitted**, leaving the default report schema unchanged. An actual production
+observation contains exactly:
+
+- `Outcome`: `accepted-to-eof`, `rejected`, or `policy-excluded`, independently of
+  whether the catalog expectation passed or mismatched.
+- `ExceptionType`: actual exception runtime full type name, or null at EOF.
+- `LineNumber`, `LinePosition`, `SourceUri`: direct `XmlException` properties;
+  null for EOF or a non-XML exception. Zero coordinates and empty source URIs
+  remain exactly as supplied; nothing is inferred from diagnostic text.
+
+The whole immutable observation is cached with status, reason and input hash by
+catalog ordinal and reused coherently across supported rows. Unexecuted results
+and harness failures carry null, never invented acceptance/rejection/location.
+No new message parsing or normalization is introduced; existing policy attribution
+and all old oracles remain unchanged. The existing private `Evaluate` signature
+and tuple return, and the internal decoded evaluator APIs, are retained.
+
+```sh
+python3 -I tools/XmlConformance/compare-production-transports.py \
+  --ordinary new-ordinary.json --short-read new-short-read.json \
+  --equivalence status-location --archive /path/to/pinned-archive.zip \
+  --output new-status-location-comparison.json
+```
+
+Default comparison (also explicit `--equivalence strict`) retains schema version 1,
+raw-Reason-sensitive agreement and the existing 0/1/2 exit contract. The new mode
+requires both opt-in markers, the structured fields and actual pinned archive
+binding through the existing canonical-overlay/catalog-member authentication.
+Missing/invalid fields or archive authentication produce exit 2 without a comparison
+report. All existing input, schema, catalog, profile, selection, status, count,
+runtime/component and provenance checks remain; structured outcomes are additionally
+checked against expectation/status and cached-row coherence.
+
+Status/location comparison first validates the exact supported original-byte
+policies and equal ordered case rows, then independently calls `index.bind_archive`
+before awarding any agreement. Each executed observation must join the returned
+real binding on exact `(profile, ordinal, ID, input SHA-256)`, not merely find its
+hash somewhere in the snapshot. Equal report provenance assertions alone are
+insufficient. Binding one report suffices only because both validated snapshots,
+profiles and ordered case identities have already been proved equal.
+
+Comparison retains exact `Status`, `ExecutionStatus`, `CoverageStatus` and
+`CoverageReason` comparisons and compares the entire structured observation exactly,
+including outcome, exception type and unmodified source URI. A rejection can agree
+only with positive integer line/position and an observed string SourceUri, or an
+actual null SourceUri for that exact archive-bound, base-less original-byte
+XML10-ed5/NS10-ed3 processing profile. The admitted candidate and explicit native
+Stream factories supply no base URI. This narrow exception addresses the retained
+950 null-source rejected observation pairs; it does not authorize a decoded-text,
+unknown or unbound profile. Null, empty string and nonempty string remain distinct;
+no URI is fabricated from a catalog or archive member, and no report or producer
+schema is changed. Unknown, zero or absent rejection coordinates, missing/wrong
+binding identities, attempted indeterminate outcomes and harness failures (including
+before input hashing) cannot earn agreement: insufficient evidence yields exit 1
+even if both sides lack the same evidence. Archive/identity validation failures
+instead yield exit 2 without output. Unexecuted records require exact raw Reason
+correspondence and are excluded from outcome agreement counts. Policy agreement
+requires exact raw Reason equality and is reported separately from EOF acceptance
+and syntax rejection, not as syntax success.
+
+Schema version 2 adds `Equivalence`, `ExecutedObservationCount`,
+`NotExecutedObservationCount`, `OutcomeAgreementCounts`,
+`EqualExpectationMismatchCount`, and `RawReasonDifferenceCount`/
+`RawReasonDifferences`. Counts are recommendation-row observations, not unique
+physical executions. Raw Reason differences retain both complete original strings
+in profile/ordinal order, separately from `Differences`. Only comparable executed
+structured EOF/rejection observations can agree despite different raw Reasons; all other
+Reason differences remain in `Differences`. No message is parsed, scrubbed,
+normalized or discarded.
+Equal expectation failures remain failures in both original status histograms and
+the explicit equal-mismatch count; agreement is never acceptance or certification.
+Archive binding authenticates inputs, not the observations, source build or loaded
+images. Equal coordinates prove only reported coordinate agreement on the same
+original input under the admitted policies, not that the diagnostic identifies the
+correct normative error or location. Identical exceptions can be identically wrong.
+Existing bounded I/O, exclusive output creation and limitations still apply.
+
+### Remaining actual E13 and encoding scope
+
+The actual original E13 (`rmt-e3e-13`, `eduni/errata-3e/E13.xml`) remains an explicit
+**unresolved complete-value policy exclusion** on the public production candidate,
+not a silently skipped or accepted case. Its catalog TYPE is `invalid`: with the
+internal PE reference and no standalone=yes, Entity Declared is a validity
+constraint (VC), not a well-formedness constraint (WFC). Nonvalidating syntax
+expectation therefore does not require rejection. That distinction does not supply
+replacement text for undeclared `ent2` or authorize a serializer to lose content.
+The retained private decoded E13 syntax observation is a distinct, byte-pinned,
+application-observed unresolved-node exception described [here](CONFORMANCE-TRIAGE.md#e13-decoded-xml-10-attribution-implementation-only);
+it does not establish public complete-value acceptance. Policy exclusion and any
+equal expectation mismatch stay visible without acceptance credit; this comparator
+change neither implements nor adjudicates E13 handling.
+
+`hst-lhs-007` was previously masked by the catalog's wrong misc base path; the
+explicit nine-case overlay made its UTF-8 BOM / iso-8859-1 declaration mismatch
+runnable. Retain that historical mismatch and the old oracle, not a silent skip or
+retroactive pass. Current public candidate byte-policy scope is strict UTF8/UTF16
+BOM/declaration handling, not arbitrary encodings; explicit native observations
+remain separately identified. Decoded TextReader observations cannot certify
+original-byte encoding consistency and are not admitted here. Transport agreement
+alone proves neither the correct encoding verdict for 007 nor broader encoding,
+XML edition or complete-profile support.
+
+Source only: this location fix adds no test authorship, CLI/parser execution, SDK,
+build or behavioral verification and makes no claim that the retained 950 pairs
+have passed the revised comparator. Fresh review and authorized execution remain
+pending. Deferred coordinator gates: flag duplicates/order and engine/selection
+admission; default schema/raw Reason/status/count/oracle regression;
+EOF acceptance and expectation mismatch versus located rejection and policy; direct
+exception fields including exact bound null/null URI agreement, null versus
+empty/nonempty URI disagreement, zero/unknown/non-XML locations; unexecuted,
+indeterminate and harness-null evidence; cross-row cache coherence; strict comparator
+schema/exit regression; opt-ins/required-field failures; exact outcome/type/location
+and URI differences; raw-Reason-only divergence; equal failures without acceptance;
+missing/wrong archive and catalog/member/overlay authentication; binding before
+credit and exact profile/ordinal/ID/hash joins (including a hash present under the
+wrong member/identity); unchanged policy and unexecuted raw Reasons; bounded
+exclusive output. Retain actual E13 policy exclusion/private-observation separation,
+007 and strict UTF8/UTF16 scope in the coordinator's corpus assessment. Fresh
+independent candidate review and authorized verification remain required.
+
 ## Pinned catalog authority
 
 Inspected local inputs:
@@ -307,8 +672,10 @@ detail, expected TYPE, current status/reason, execution and coverage disposition
 original coverage adjudication (where present), and current input hash.
 
 Current categories distinguish pass, mismatch, policy-excluded, indeterminate,
-harness-error, matrix-excluded and not-executed. Only a current input hash marks
-an attempted current observation. No matching statuses are labeled agreement;
+harness-error, matrix-excluded and not-executed. A harness error before input
+hashing has execution status `not-run`; one after hashing has execution status
+`indeterminate`. Both belong to the `harness-error` histogram bucket, but only
+the hashed observation counts as attempted. No matching statuses are labeled agreement;
 in particular matrix exclusions, optionality, unresolved metadata, selection
 skips and inventory-only cases never become agreement or passes. Entry reasons
 retain the concrete parser, coverage or nonexecution explanation. A sorted
@@ -402,11 +769,9 @@ document characters, 1 MiB entity characters, element/entity/content-model depth
 content. Content and attribute-value navigation both inspect unresolved entity
 references; their presence, or a ParserFailure carrying unresolved-reference
 metadata, normally yields `unverified`, never normative acceptance or rejection.
-The narrowly evidenced missing-binding exception below applies before that fallback.
-Parsing continues after surfaced references so EOF or a subsequent failure remains visible.
+The missing-binding exception below applies to failures. At successful EOF, the exact [E13 original](CONFORMANCE-TRIAGE.md#e13-decoded-xml-10-attribution-implementation-only) is eligible for XML 1.0 syntax-only acceptance only if the application actually observed its single unresolved `ent2` content node and the required internal-subset facts. If the node is missing, the result stays `unverified`. Neither path supplies replacement text or establishes validity.
 
-Only ParserFailure codes `MalformedDocument`, `MalformedSubset`, `TruncatedToken`,
-`RecursiveEntity` and `InvalidEncoding` are syntax rejections. Quota, external
+`MalformedDocument`, `MalformedSubset`, `TruncatedToken`, `RecursiveEntity` and `InvalidEncoding` are syntax rejections after the unresolved-reference checks. `EntityBoundaryMismatch` additionally requires saved general-entity provenance, a positive invocation ID and positive source coordinates; otherwise it is `unverified`. Quota, external
 resource, prohibited DTD, unsupported encoding/profile, navigation/capacity and
 unknown future codes are `policy-excluded`, not negative-case passes. An otherwise
 unclassified XmlException is `unverified`. Decoded exception detail is capped at
@@ -553,6 +918,361 @@ on hosted runners, and the CLI's own baseline identity and archive-verification
 flags remain false. Archive verification and the authenticated historical adjudication mode remain separate
 checks requiring the retained archive; this smoke does not claim those gates,
 all-applicable engine parity, unresolved-reference behavior, or certification.
+
+## Selected internal-DTD validity probe (source only)
+
+```text
+--edition-matrix <manifest> <new-report.json> --engine production --archive <xmlts20130923.zip> --case <exact-id> --probe-internal-dtd-validity
+```
+
+This single-use opt-in requires 1–32 unique explicit IDs, all applicable to
+XML10-ed5 with TYPE valid/invalid and ENTITIES none. Namespace-only cases and
+external-entity profiles are ineligible. Every ID must qualify before any probe.
+Baseline, historical, all-applicable, optional-encoding and other engine feature
+switches are forbidden. The consumed manifest SHA-256 must be
+`a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52`.
+An overlay is optional; if supplied, only the existing misc base correction
+(`eduni/namespaces/misc/` to `eduni/misc/`) with its exact nine ordered IDs is
+allowed. Arbitrary redirects are rejected.
+
+The existing independent nonvalidating syntax executions, row verdicts, counts
+and evidence remain intact. Selected original bytes and hashes are retained at
+the syntax execution point, not reopened. All consumed snapshot bytes, including
+those originals and catalog entities, must match the pinned archive before any
+validating reader runs. A missing, excluded or failed independent XML10-ed5 syntax
+pass prevents that case's probe and makes the command non-successful.
+
+`InternalDtdValidityProbe` is a separate supplementary report of
+`InternalDtdValidity.Observe(id, expected, input, sha256)` results. It reserves one
+additional execution and 16 Mi characters of work per selected case, separately
+from syntax work. Top-level `Executions` counts syntax and validity attempts, not unused
+reservations. `NotRunObservations` counts selected validity probes skipped before validation;
+these also count toward `FailedObservations` and do not release reserved work.
+The method is bounded namespace-aware System.Xml internal-DTD validation on the
+unchanged bytes, with external retrieval denied; it does not establish complete
+validity support, historical behavior or certification. Failed or unrun probe
+observations affect exit success, never syntax verdicts. Reports distinguish
+this supplementary evidence from recommendation-row syntax counts.
+
+This is source authorship only; no CLI, SDK, test or build execution is claimed.
+Fresh independent review and coordinator-authorized verification remain required.
+
+## Token XML 1.0 VersionNum opt-in (source only)
+
+```text
+--edition-matrix <manifest> <new-report.json> --engine experimental --case x-rmt-008b --token-xml10-version-numbers
+--edition-matrix <manifest> <new-report.json> --engine experimental --all-applicable --token-xml10-version-numbers
+```
+
+The edition-matrix CLI reserves tokens beginning with `--` for options, not operands. Use `./--name` (or an absolute path) for a filename beginning with `--`.
+
+`--token-xml10-version-numbers` is a single-use boolean option requiring explicit
+`--engine experimental` and behavioral selection (`--case` or `--all-applicable`).
+Duplicate use, inventory, missing/wrong engine, and any XML 1.1 feature flag are
+input errors before report creation. It passes `allowXml10VersionNumbers: true`
+to the actual lexical, namespace-aware `Utf8XmlReader`, admitting VersionNum
+`1.[0-9]+` under XML 1.0 Fifth Edition §2.8 without enabling XML 1.1 semantics.
+Original snapshot bytes are neither rewritten nor re-encoded. DTD prohibition,
+UTF8 transport/encoding restrictions, namespaces, chunking and quotas are unchanged.
+Policy failures remain `policy-excluded`, never syntax passes. No expectation or
+case-ID special handling is added; production and decoded calls are unchanged.
+
+Opted-in reports use Transport `UTF8 byte chunks (4096); XML10 VersionNum opt-in`
+and ProcessingAxes.Transport `utf8-only-4096-byte-chunks+xml10-version-numbers`.
+Absent the flag, all legacy values and the report schema remain unchanged.
+
+For the coordinator-authorized comparison, retain the existing original
+`x-rmt-008b` evidence (its declaration is `1.7`), and use four fresh report paths
+with the same manifest, original case bytes and provenance options: production,
+experimental without the flag, experimental with the flag, and decoded. Select
+`--case x-rmt-008b` in each; do not edit the fixture to remove its DTD or change
+its declaration. Compare consumed input hashes, coverage, execution status,
+reason, engine identity and both transport fields, not just counts or exits.
+These are four engine/profile combinations, not four distinct engine names.
+The token opt-in does not remove the original's DTD: expected DTD policy exclusion
+must remain exclusion, not be claimed as successful VersionNum syntax coverage.
+Retain any earlier version-policy rejection in the default token profile and the
+native production version rejection as distinct observations; decoded has its own
+internal-DTD/VersionNum behavior, which must be observed rather than inferred from
+the token flag. A separate DTD-free VersionNum witness is needed to demonstrate
+acceptance; the original alone cannot establish it. Preserve the original E13,
+missing-binding, historical and old-engine oracles and evidence unchanged.
+
+This is source authorship only. No comparison, test, SDK/build or engine execution
+was performed for this addition; fresh independent review and authorized gates
+remain pending. No conformance or execution-readiness claim follows.
+
+## Production short-read transport opt-in (source only)
+
+```text
+--edition-matrix <manifest> <new-report.json> --engine production --archive <pinned-archive.zip> --case <exact-id> --production-short-read
+--edition-matrix <manifest> <new-report.json> --production-short-read --archive <pinned-archive.zip> --all-applicable --engine production
+```
+
+`--production-short-read` is a single-use boolean option. It requires production
+behavior, the pinned `--archive`, and either 1–32 unique `--case` IDs or
+`--all-applicable`. Inventory, other engines, both probes,
+`--authenticated-historical-editions` and `--baseline-report` are incompatible.
+The legacy transition ledger is not comparable to this transport profile.
+Option order does not affect admission. Invalid combinations and duplicate flags
+are rejected before archive/corpus access or report creation; archive pin and
+consumed-snapshot verification still apply to admitted invocations.
+
+Only the production input wrapper changes: retained original bytes are supplied
+through the existing nonseekable `ShortReadStream(input, 3)`, capped at three bytes
+per read, instead of the default read-only MemoryStream. BOM and declaration bytes
+are preserved. The production reader factory, options, full EOF loop, status and
+policy mapping, row counts, ordinal cache, resolver denial and all budgets remain
+unchanged. This is not incremental corpus loading or asynchronous I/O.
+
+Selected reports identify Transport as
+`Original-byte nonseekable Stream (maximum 3 bytes/read)` and
+ProcessingAxes.Transport as
+`original-byte-nonseekable-stream-max-3-bytes-per-read-bom-and-declaration`.
+Limitations explicitly restrict these to transport observations without an
+equivalence or performance claim. Without the flag, existing report fields and
+values remain unchanged. No complete profile or broader conformance follows.
+
+Source authorship only: no SDK, test, harness or engine execution was performed.
+Fresh independent review and coordinator-authorized verification remain pending.
+
+## Public production decoded TextReader opt-in (#4 / #7 / #148, source only)
+
+```text
+--edition-matrix <manifest> <new-report.json> --engine production --archive <pinned-archive.zip> --case <exact-id> --production-decoded-text-reader
+```
+
+This separate single-use flag requires production, the pinned archive, and 1–32
+unique explicit IDs. It rejects inventory, `--all-applicable`, short-read, both
+probes, baseline/historical comparison and other engine feature switches before
+input access. Existing applicability/legacy selection and inventory-only rows
+remain unchanged: selecting an excluded or unresolved case does not execute it.
+There is no whole-matrix decoded production mode.
+
+At the existing execution point, exact retained original bytes are decoded once
+with `UTF8Encoding(false, true)` and supplied through `StringReader` to the actual
+public `XmlSerializerOptions.CreateReader(TextReader)` with `AllowDtd=false`.
+No fixture is synthesized, stripped or reconstructed. Decoding is fixed UTF8,
+not XML encoding detection: no BOM stripping (a UTF8 BOM remains U+FEFF), no
+UTF16/32 detection, no declaration-based codec switching and no normalization.
+A declaration cannot change this decoding. Invalid UTF8 is `policy-excluded`
+with actual DecoderFallbackException evidence, never an XML rejection/pass.
+Successful fixed UTF8 decoding does not establish original transport equivalence:
+a UTF8 BOM becomes U+FEFF, UTF16/32 ASCII bytes can decode to NUL-containing text,
+and a non-UTF8 declaration does not select its codec. Thus **no selected decoded
+execution is scored against original catalog TYPE**, even if decoding or parsing
+succeeds. There is no expected matching or stream encoding conformance credit.
+
+The public facade's DTD-prohibited Core decoded parser, not the native System.Xml
+byte parser or experimental decoded Stream route, consumes through EOF. DTD
+prohibition and known quotas use existing `Selection.PolicyReason` classification:
+`policy-excluded`, not a successful negative syntax case. Actual accepted-to-EOF
+and rejected decoded executions are `unverified` with ExecutionStatus
+`indeterminate`, never TYPE-based pass/fail. The existing status classification,
+ordinal cache and structured outcomes are reused. Structured evidence is
+automatically enabled for this route; an explicit single
+`--production-structured-outcomes` is also allowed. ProductionEvaluation.Outcome
+retains the actual `accepted-to-eof`, `rejected` or `policy-excluded` observation.
+Reason retains the actual parser exception message or EOF observation, and
+exception types and coordinates remain intact, not inferred from IDs or rewritten.
+Decoding failures remain policy exclusions, not XML syntax rejections.
+
+The report uses distinct top-level and ProcessingAxes transport labels and
+`Dtd=prohibited-public-decoded-text-reader`. Opt-in-only `ProductionDecodedPolicy`
+records the public factory, fixed decoding, `AllowDtd=false`, no encoding credit
+and bounded selected-only scope. Component identity retains observed assembly
+metadata/hashes but labels Core `production-public-decoded-reader` and System.Xml
+`System.Xml-support-not-production-parser`; these are not authenticated loaded
+images. Limits are 4 MiB original bytes, 16 MiB document characters, 1 MiB entity
+characters, element depth 1024, entity/content-model depths 64 and buffer 4096.
+Existing snapshot/report/global work bounds, pinned archive verification and
+original byte hashes remain in force. This explicit opt-in returns **exit 1 for
+report-only/nonacceptance**, including accepted decoded observations, exclusions
+and no executions; **exit 2 for errors**, including reported harness errors.
+It never returns exit 0 or claims whole-matrix acceptance. Default byte-production,
+token and decoded engines, exit thresholds and serialized schemas remain unchanged
+when this flag is absent.
+
+For the historical native profile, `compare-production-transports.py` admits
+only `Stream` versus original-byte short-read, `Dtd=internal-allowed` and their
+exact processing axes. The default candidate has its own exact byte profile above. Both strict and status/location modes therefore reject this
+route as invalid/uncomparable (exit 2), rather than claiming equivalence. The
+routing update also admits exact candidate byte pairs, never this observer.
+Admitting decoded-versus-byte
+comparison would require a separately authorized change to that file with an
+explicit different-policy contract; this source addition does not authorize it.
+
+Source authorship only: no synthetic fixtures, tests, build, harness/runtime or
+network execution. Fresh independent source review and coordinator-authorized
+qualification remain required: fixed UTF8/BOM/declaration behavior (including
+UTF16/32 NUL-containing decoded text and non-UTF8 declarations), invalid UTF8,
+positive/negative EOF observations across valid/invalid/not-wf catalog TYPEs
+without any pass/fail scoring, retained raw Outcome/Reason and exception locations,
+DTD/quota exclusions, report-only exit 1 (including no executions) versus error
+exit 2, incompatible CLI combinations, archive/member identity, exact component
+roles, comparator refusal and unchanged default schemas, exits and old oracles.
+This is ordinary bounded conformance observation tooling, not certification,
+backend adoption, broader encoding support or execution/readiness approval.
+
+## Selected public-candidate diagnostics (#4 / #7 / #148, source only)
+
+```text
+--diagnostics <manifest> <new-report.json> --case <exact-original-id> [--overlay <local-json> | --canonical-overlay] --public-candidate [--transport-parity]
+```
+
+`--public-candidate` is a single-use additive observation flag. Existing selected
+IDs, manifest/attribute/path/byte pins, overlay requirements, bounded snapshots,
+report creation and original-byte oracles are unchanged. No original is rewritten.
+The historical `production-secure` Stream and decoded TextReader controls now
+explicitly set `UseNativeReader=true`; experimental, token/span/sequence/feed-split
+controls retain their exact old paths and predicates. Without the flag, the old
+mode, schema, statuses and 0/1/2 exit contract are unchanged.
+
+With the flag, Mode is `selected-original-diagnostics-with-public-candidate` and
+each result adds `PublicCandidate`, separate from historical `Observations` and
+`TransportParity`. Its ordinary observation uses the actual public
+`XmlSerializerOptions.CreateReader(Stream)` default `UseNativeReader=false`,
+`AllowDtd=true`, strict UTF8/UTF16 bytes, bounded internal DTDs, denied external
+resolution, element depth 64, 16 Mi document characters and 1 Mi expanded entity
+characters (Core entity/content-model depths remain independently 64). It reads
+the same authenticated original byte array to EOF, not decoded/re-encoded input.
+There is no fallback to System.Xml and no broader encoding or DTD parity claim.
+
+`Observation` retains actual `Outcome` (`accepted-to-eof`, `rejected`,
+`policy-excluded`, or `harness-error`), `PolicyReason`, nullable `Category` and
+`DiagnosticBasis`, plus `Error`. Error recursively retains actual runtime type,
+HResult, unmodified Message, direct XmlException Line/Column/SourceUri and Cause.
+Thus the normalized outer XmlException and private cause type/message/coordinates
+remain distinguishable. No Core-private code, entity ID or boundary discriminator
+is accessed, reconstructed or copied from experimental observations or expected
+categories. Zero coordinates and empty URIs are retained as supplied.
+
+Policy classification uses the existing `Selection.PolicyReason` first, including
+strict encoding exclusions, unresolved values/context, bounded standalone/PE DTD
+exclusions and quotas. Exposed unresolved EntityReference nodes are also policy
+exclusions, never EOF acceptance. Unsupported families #249/#250 and unresolved
+DTD policy do not earn syntax credit. Unknown diagnostics remain unclassified.
+A category is recorded only for a finite exact owned rule message, either raw or
+its standard XmlException rendering with the actual coordinates. No prefix or
+expected-ID matching establishes a category. Generic byte-decoder failures and
+parsed-entity boundary failures retain raw evidence but no category where the
+public evidence does not establish the required rule distinction.
+
+`--transport-parity` additionally observes the public candidate on the unchanged
+bytes through nonseekable 1-byte and 7-byte capped streams, retaining caps, actual
+read calls/bytes and complete observations. `MatchesOutcomeLocation` compares
+actual outcomes/policy reasons and exception/cause types, HResults and locations,
+**independently of wording**; `MatchesWording` separately compares exact messages
+through the cause chain. Neither compares to historical native/experimental
+observations or treats the oracle byte span as a parser coordinate.
+
+`Gate` is explicitly `report-only-*`: it distinguishes actual policy exclusions,
+noncorroborating outcomes, missing rule evidence, wrong categories, finite rule
+corroboration and transport outcome/location mismatch. `MissingEvidence` always
+retains the independent-review/runtime qualification requirement, and identifies
+missing rule or capped-transport evidence and policy noncredit as applicable.
+These additions do not alter historical success predicates or exits, **even when
+opted in**: exit 0 is not public-candidate acceptance. Inspect the separate gate
+and evidence; no supported parity or readiness follows from a historical pass.
+
+Source authorship only. No tests, build, runtime, network or corpus qualification
+was run. Fresh independent exact-diff review and coordinator-authorized default
+schema/oracle/exit controls, public normalized diagnostics, policy exclusions and
+independent wording-versus-outcome/location transport checks remain required.
+
+## Explicit canonical diagnostics overlay (S-overlay-fix, source only)
+
+`--diagnostics` additionally accepts the standalone, single-use
+`--canonical-overlay` flag, with no path argument. It is independent of
+`--public-candidate` and `--transport-parity`. It is mutually exclusive with
+`--overlay <local-json>` in either order; duplicate overlay options and unknown
+arguments are rejected before any catalog read. Without either option, raw
+catalog behavior is unchanged.
+
+The flag reads only the embedded resource
+`XmlConformance.overlays.w3c-20130923-paths.json`, built from the existing tracked
+`tools/XmlConformance/overlays/w3c-20130923-paths.json`: exactly **359 bytes**,
+SHA-256 `c541968b9b80dbc2619cfc2daf6bb550b0d0fecfe7e11d9db136fe25f97df53f`.
+It charges the existing aggregate snapshot budget, reads exactly that length,
+requires EOF and verifies the hash before JSON parsing. Missing, truncated,
+extended or changed resource bytes fail closed, with no external-file fallback.
+The same existing overlay metadata validation and in-memory application then
+check the manifest, reason, relative directories, unique catalog target and
+root-confined destination. No corpus files are copied or rewritten.
+
+This adds no path trust: legacy `--overlay` still uses the identical bounded,
+root-confined snapshot read and does not admit a repository-external control
+path. Resolver, link, ownership and path policies remain unchanged. Existing
+`Overlay`/`OverlaySha256` report fields, raw statuses, exits and limits are
+unchanged; no additional report fields are introduced.
+
+Required coordinator fixture follow-through (not authored or executed here):
+cover canonical overlay diagnostics for the original `hst-lhs-007` and
+`hst-lhs-008` bytes; exact overlay metadata/hash and unchanged report shape;
+no-option raw behavior and root-local legacy-overlay equivalence; duplicate
+canonical/legacy options, both mixed orders and a path after the standalone flag
+rejected before catalog reads; missing/truncated/extended/wrong-hash resources
+failing before JSON parsing; aggregate snapshot accounting; and unchanged
+root/path/link confinement, limits, old statuses and historical oracles. Fresh
+independent exact-candidate review and coordinator-authorized regression/build
+remain required. Source only: no tests, fixtures, build, tool runtime, network or
+exploit reproduction were performed; this is not execution/readiness approval.
+
+## Ordinary candidate rule-index admission (S-rule-index-fix, source only)
+
+Authored against `8cda060b92a40435e0b9886f61fdc2a4fa90aea1`. The inspected
+`/var/tmp/stx-p3-final-8cda060-corpus01/ordinary.json` has exact-byte SHA-256
+`f344b03cc3af0823ba6943603c5b2614065a690d45be4b51b550b47cab0edacb`.
+It is an edition-matrix report, not the two-positional-argument runner's schema.
+This pin identifies the inspected report only; it does not authenticate its run.
+
+`rule-index.py` additionally admits the full `all-applicable` public candidate
+ordinary original-byte Stream profile described above, requiring the report's
+explicit `ProductionStructuredOutcomes=true`. Short-read/capped, decoded,
+selected-ID, inventory, mixed-policy/role/axis and supplementary-probe profiles
+are not admitted by this branch. Exact policy, processing axes, source, manifest,
+budgets, twelve ordered profiles and all 2,585 ordered ordinals/IDs/effective
+attribute dictionaries are checked. Only XML10-ed5 and NS10-ed3 may have hashed
+executions; shared ordinal observations must agree.
+
+Both the API `build(matrix, registry, archive=<explicit ZIP path>,
+fixture_outputs=False)` and CLI `--archive <explicit ZIP path>` require the real
+pinned archive for this candidate branch. Before returning an index or creating
+an output file, the existing archive/catalog helper binds each non-null input
+to its exact catalog-selected member/hash/length and selected-snapshot record,
+with only the existing nine-case overlay. Every supplied selected-snapshot
+member is additionally matched to archive bytes, including the pinned manifest;
+counts, byte totals and bounds are checked. Report-supplied filesystem paths
+are never opened. This binds supplied records, not proof that a process consumed
+them, unread resources, the whole extracted tree or historical input identity.
+Static registry, curated mapping, companion and opt-in OUTPUT assertions remain
+unchanged; no original fixture or historical oracle is migrated.
+
+Candidate-only additive output retains the actual `ProductionPolicy`,
+`ProductionStructuredOutcomes`, `Baseline` and per-case raw `ProductionEvaluation`
+(including null `SourceUri`), plus mandatory `ArchiveBinding` and its supplied
+snapshot records. Historical `IdentityVerified=false`, null `HistoricalIdentity`
+and null `TransitionLedger` remain unchanged, not promoted to verified identity.
+Structured outcome/status/TYPE/hash and exception type/location consistency are
+checked without inferring evidence from messages: EOF has no exception; rejection
+scores only nonvalidating syntax; policy exclusions never earn syntax or validity
+credit. These are supplied observations, not authenticated execution or provenance.
+The old native ordinary branch retains its prior historical-identity requirement,
+schema/output and optional archive binding; native observations are not relabeled.
+
+Deferred coordinator follow-through in `tools/XmlConformance/test_rule_index.py`:
+qualify this exact report through API and CLI with the shared pinned archive and
+fresh outputs, retaining raw evaluations, baseline flags and fixture OUTPUTs;
+verify old native output/oracles unchanged. Add refusal controls for missing or
+wrong archive, snapshot/member/hash/length/manifest drift, ordinal/ID/attribute/
+profile drift, every policy/axis/limit/role mismatch, capped/decoded/mixed reports,
+missing structured opt-in, malformed/null/contradictory outcomes, exception types,
+boolean/partial/out-of-range coordinates, and both null and non-null SourceUri.
+Check valid/invalid/not-wf EOF/rejection scoring and policy noncredit, including
+no output file on refusal. Fresh independent source/evidence review is required.
+No tests or fixtures were authored, and no test, build, tool runtime or network
+execution was performed for this source change. No acceptance, certification,
+source/binary authentication or execution-readiness claim follows.
 
 ## Source handoff evidence
 

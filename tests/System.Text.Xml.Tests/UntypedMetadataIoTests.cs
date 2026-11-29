@@ -81,9 +81,33 @@ public sealed class UntypedMetadataIoTests
         string xml = encoding == 4 ? "<?xml version='1.0' encoding='iso-8859-1'?><r>é</r>" : "<r>" + value + "</r>";
         Encoding codec = encoding switch { 2 => Encoding.Unicode, 3 => Encoding.BigEndianUnicode, 4 => Encoding.Latin1, _ => Encoding.UTF8 };
         byte[] preamble = encoding is 1 or 2 or 3 ? codec.GetPreamble() : [];
-        byte[] bytes = preamble.Concat(codec.GetBytes(xml)).ToArray(); var info = new XmlTypeInfo(typeof(string), "r", null, []); var options = new XmlSerializerOptions();
+        byte[] bytes = preamble.Concat(codec.GetBytes(xml)).ToArray(); var info = new XmlTypeInfo(typeof(string), "r", null, []); var options = new XmlSerializerOptions { UseNativeReader = true };
         using var stream = new BorrowedStream(bytes); Assert.Equal(value, S.Deserialize(stream, options, info));
         Assert.False(stream.Closed); Assert.Equal(value, S.Deserialize(bytes.AsSpan(), options, info));
+    }
+
+    [Theory]
+    [InlineData("utf-8")][InlineData("utf-16")][InlineData("utf-16BE")]
+    public void Default_stream_and_span_accept_supported_encoding_declarations(string declaration)
+    {
+        Encoding encoding = declaration switch { "utf-16" => Encoding.Unicode, "utf-16BE" => Encoding.BigEndianUnicode, _ => Encoding.UTF8 };
+        byte[] bytes = encoding.GetPreamble().Concat(encoding.GetBytes($"<?xml version='1.0' encoding='{declaration}'?><r>éΩ😀</r>")).ToArray();
+        var info = new XmlTypeInfo(typeof(string), "r", null, []); var options = new XmlSerializerOptions();
+        using var stream = new BorrowedStream(bytes);
+        Assert.Equal("éΩ😀", S.Deserialize(stream, options, info));
+        Assert.False(stream.Closed); Assert.Equal(0, stream.Seeks);
+        Assert.Equal("éΩ😀", S.Deserialize(bytes.AsSpan(), options, info));
+    }
+
+    [Fact]
+    public void Default_stream_and_span_reject_unsupported_Latin1_declaration()
+    {
+        byte[] bytes = Encoding.Latin1.GetBytes("<?xml version='1.0' encoding='iso-8859-1'?><r>é</r>");
+        var info = new XmlTypeInfo(typeof(string), "r", null, []); var options = new XmlSerializerOptions();
+        using var stream = new BorrowedStream(bytes);
+        Assert.Throws<XmlException>(() => S.Deserialize(stream, options, info));
+        Assert.False(stream.Closed); Assert.Equal(0, stream.Seeks);
+        Assert.Throws<XmlException>(() => S.Deserialize(bytes.AsSpan(), options, info));
     }
 
     [Fact]
@@ -103,7 +127,7 @@ public sealed class UntypedMetadataIoTests
     [InlineData("<!DOCTYPE r [<!ENTITY e SYSTEM 'urn:blocked'>]><r>&e;</r>", true, 64, 4096, 1024, "")]
     public void Both_input_routes_enforce_existing_reader_limits_and_external_denial(string xml, bool dtd, int depth, int document, int entities, string message)
     {
-        byte[] bytes = Encoding.UTF8.GetBytes(xml); var options = new XmlSerializerOptions { AllowDtd = dtd, MaxDepth = depth, MaxCharactersInDocument = document, MaxCharactersFromEntities = entities };
+        byte[] bytes = Encoding.UTF8.GetBytes(xml); var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = dtd, MaxDepth = depth, MaxCharactersInDocument = document, MaxCharactersFromEntities = entities };
         // Only the depth row binds an object: other rows must not fail just because objects reject text.
         var info = Definition(); var scalar = new XmlTypeInfo(typeof(string), "r", null, []); using var stream = new BorrowedStream(bytes);
         Action readStream = message == "depth" ? () => S.Deserialize(stream, options, info) : () => S.Deserialize(stream, options, scalar);
@@ -112,7 +136,7 @@ public sealed class UntypedMetadataIoTests
         var second = Assert.Throws<XmlException>(readSpan);
         if (message.Length != 0) {
             Assert.Contains(message, first.Message, StringComparison.OrdinalIgnoreCase); Assert.Contains(message, second.Message, StringComparison.OrdinalIgnoreCase);
-            var relaxed = new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 1024 };
+            var relaxed = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxDepth = 64, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 1024 };
             using var control = new BorrowedStream(bytes);
             if (message == "depth") { Assert.NotNull(S.Deserialize(control, relaxed, info)); Assert.NotNull(S.Deserialize(bytes.AsSpan(), relaxed, info)); }
             else { string expected = message == "MaxCharactersInDocument" ? "123456789" : message == "MaxCharactersFromEntities" ? "123456" : "ok"; Assert.Equal(expected, S.Deserialize(control, relaxed, scalar)); Assert.Equal(expected, S.Deserialize(bytes.AsSpan(), relaxed, scalar)); }

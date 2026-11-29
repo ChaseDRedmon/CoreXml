@@ -95,7 +95,7 @@ public sealed class WideBomDeclarationTests
                 XmlException error;
                 if (route == 0)
                 {
-                    using var reader = new XmlSerializerOptions().CreateReader(input);
+                    using var reader = new XmlSerializerOptions { UseNativeReader = true }.CreateReader(input);
                     error = Assert.Throws<XmlException>(() => reader.Read());
                     Assert.Equal(ReadState.Error, reader.ReadState);
                     Assert.False(reader.Read());
@@ -404,7 +404,7 @@ public sealed class WideBomDeclarationTests
     private static async Task<string?> Read(int route, Stream input)
     {
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        var options = new XmlSerializerOptions();
+        var options = new XmlSerializerOptions { UseNativeReader = true };
         if (route == 0)
         {
             using var reader = options.CreateReader(input);

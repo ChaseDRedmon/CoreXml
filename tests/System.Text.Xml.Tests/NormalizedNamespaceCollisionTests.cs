@@ -15,7 +15,7 @@ public sealed class NormalizedNamespaceCollisionTests
     private const string Dtd = "<!DOCTYPE r [<!ATTLIST r xmlns:a NMTOKENS #IMPLIED xmlns NMTOKENS #IMPLIED><!ATTLIST scope xmlns:a NMTOKENS #IMPLIED>]>";
     private static XmlSerializerOptions Options() => new()
     {
-        AllowDtd = true, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128, MaxDepth = 16
+        UseNativeReader = true, AllowDtd = true, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128, MaxDepth = 16
     };
 
     [Theory]

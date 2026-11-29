@@ -152,7 +152,7 @@ public sealed class DtdExternalEntityModelTests
             Assert.True(reader.Dtd.Entities[("e", true)].IsExternal);
             if (first == 0)
             { Assert.True(reader.Read()); Assert.Equal("first", reader.Value); while (reader.Read()) { } }
-            else Assert.Equal(first == 1 ? ParserErrorCode.ExternalResource : ParserErrorCode.MalformedSubset,
+            else Assert.Equal(first == 1 ? ParserErrorCode.ExternalResource : ParserErrorCode.UnparsedEntityReference,
                 Assert.Throws<ParserFailure>(() => reader.Read()).Code);
         }
     }
