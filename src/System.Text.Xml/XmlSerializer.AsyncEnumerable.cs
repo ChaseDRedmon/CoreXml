@@ -123,7 +123,7 @@ public static partial class XmlSerializer
                         throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
                     ValidateAttributes(reader, options, allowKey: false, allowNil: true);
                     string? nil = reader.GetAttribute("nil", Xsi);
-                    if (nil is not null && XmlConvert.ToBoolean(nil)) throw Error(reader, "A collection container cannot be nil.");
+                    if (nil is not null && Scalar.ParseBoolean(nil)) throw Error(reader, "A collection container cannot be nil.");
                     containerClosed = reader.IsEmptyElement;
                 }
 
