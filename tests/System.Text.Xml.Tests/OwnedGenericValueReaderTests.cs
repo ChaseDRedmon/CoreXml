@@ -111,8 +111,12 @@ public sealed class OwnedGenericValueReaderTests
                 using var actual = Open(text, stream, bytes, edition);
                 using var native = XmlReader.Create(new StringReader(xml));
                 Position(actual, route); Position(native, route);
-                EqualValue(expected, Read(native, type, route));
-                EqualValue(expected, Read(actual, type, route));
+                // Preserve the row's independent sequence literal and test identity. The
+                // nongeneric interface targets expose a concrete List<string>, not object[].
+                object expectedValue = type == typeof(IEnumerable) || type == typeof(ICollection) || type == typeof(IList)
+                    ? ((object[])expected).Cast<string>().ToList() : expected;
+                EqualValue(expectedValue, Read(native, type, route));
+                EqualValue(expectedValue, Read(actual, type, route));
                 EqualCursor(xml, native, actual);
                 Assert.Equal(route == "content" ? "value" : "after", actual.LocalName);
                 if (route == "content") { actual.ReadEndElement(); native.ReadEndElement(); }
@@ -166,6 +170,10 @@ public sealed class OwnedGenericValueReaderTests
     {
         foreach (Type type in new[] { typeof(bool), typeof(byte), typeof(sbyte), typeof(short), typeof(ushort), typeof(int), typeof(uint), typeof(long), typeof(ulong), typeof(float), typeof(double), typeof(decimal), typeof(DateTime), typeof(DateTimeOffset), typeof(TimeSpan) })
             yield return [type, "ordinary"];
+        yield return [typeof(TimeSpan), " ordinary "];
+        yield return [typeof(TimeSpan), "PT1S2147483648S"];
+        yield return [typeof(TimeSpan[]), "PT1S ordinary"];
+        yield return [typeof(TimeSpan[]), "PT1S PT1S2147483648S"];
         yield return [typeof(byte[]), "ordinary!"];
         yield return [typeof(Uri), " "];
         yield return [typeof(int), "1.5"];
@@ -250,6 +258,10 @@ public sealed class OwnedGenericValueReaderTests
         yield return [typeof(ulong), "18446744073709551615.1"];
         yield return [typeof(ulong), "79228162514264337593543950336"];
         yield return [typeof(decimal), "79228162514264337593543950336"];
+        yield return [typeof(TimeSpan), " P2147483648D "];
+        yield return [typeof(TimeSpan), "P2147483647D"];
+        yield return [typeof(TimeSpan[]), "PT1S P2147483648D"];
+        yield return [typeof(TimeSpan[]), "PT1S P2147483647D"];
         yield return [typeof(ushort[]), "1 65536"];
         yield return [typeof(ulong[]), "1 -0.1"];
     }
@@ -320,7 +332,7 @@ public sealed class OwnedGenericValueReaderTests
                 {
                     Assert.Null(expected); Assert.Null(error);
                     object empty = type == typeof(IEnumerable) || type == typeof(ICollection) || type == typeof(IList)
-                        ? Array.Empty<object>() : Array.CreateInstance(type.GetElementType()!, 0);
+                        ? new List<string>() : Array.CreateInstance(type.GetElementType()!, 0);
                     EqualValue(empty, nativeValue!); EqualValue(empty, actualValue!);
                 }
                 else
@@ -513,6 +525,11 @@ public sealed class OwnedGenericValueReaderTests
             var array = Assert.IsAssignableFrom<Array>(actual);
             Assert.Equal(1, array.Rank); Assert.Equal(values.Length, array.Length);
             for (int i = 0; i < values.Length; i++) EqualValue(values.GetValue(i)!, array.GetValue(i)!);
+            return;
+        }
+        if (expected is List<string> list)
+        {
+            Assert.Equal<string>(list, Assert.IsType<List<string>>(actual));
             return;
         }
         Assert.Equal(expected, actual);
