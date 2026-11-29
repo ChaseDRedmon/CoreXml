@@ -210,8 +210,9 @@ def count(value, limit, label):
     require(type(value) is int and 0 <= value <= limit, label + ': integer count/limit')
 
 
-def rejection(actual, label):
-    expected = {'xml-exception-rejection': 'System.Xml.XmlException',
+def rejection(actual, label, owned=False):
+    expected = {'xml-exception-rejection': (
+                    'System.Text.Xml.XmlProcessingException' if owned else 'System.Xml.XmlException'),
                 'argument-exception-rejection': 'System.ArgumentException'}
     require(actual['Classification'] in expected and
             actual['ExceptionType'] == expected[actual['Classification']] and
@@ -219,11 +220,11 @@ def rejection(actual, label):
             label + ': constructor rejection type/detail')
 
 
-def metadata(actual, label):
+def metadata(actual, label, owned=False):
     if actual['Classification'] == 'accepted':
         require(actual['ExceptionType'] is None and actual['Detail'] is None, label + ': accepted error')
     else:
-        rejection(actual, label)
+        rejection(actual, label, owned)
 
 
 SCALAR_TEXT = 'scalar <&> "quoted" \'apostrophe\' — Ω'
@@ -238,11 +239,11 @@ def scalar_wire(name, namespace, member):
     return ('<probe>' + wire + '</probe>' if member else wire).encode('utf-8')
 
 
-def scalar(actual, member, label, name='root', namespace='', current=False):
+def scalar(actual, member, label, name='root', namespace='', current=False, owned=False):
     if current:
         require(actual['Classification'] == 'matched', label + ': current public roundtrip must match')
     if actual['Classification'] != 'matched':
-        rejection(actual, label)
+        rejection(actual, label, owned)
         require(actual['Stage'] == ('construct-member' if member else 'construct-metadata') and
                 actual['WireLength'] is None and actual['WireSha256'] is None and
                 actual['WireReachedEof'] is False and actual['ValueMatched'] is False and
@@ -331,7 +332,7 @@ def production(actual, expected, digest, label, wire=None):
                 label + ': native rejection stage/read count disagreement')
 
 
-def dependencies(actual, schema, root, label, current=False):
+def dependencies(actual, schema, root, label, current=False, owned=False):
     routes = {'ProductionReader': 'read-production-reader',
               'DomViaProductionReader': 'read-after-root-subtree',
               'DomViaCandidateReader': 'read-after-root-subtree'}
@@ -382,8 +383,14 @@ def dependencies(actual, schema, root, label, current=False):
                       'load-root-subtree-linq-pipeline', 'read-after-root-subtree', 'read-production-reader'}
             require(observation['Stage'] in stages, label + ': rejection stage (not decoding/disposal)')
             if classification == 'rejected':
-                require(error['Type'] in ('System.Xml.XmlException',
-                        'System.Text.Xml.Experimental.Reader.ParserFailure') and
+                types = ('System.Xml.XmlException', 'System.Text.Xml.Experimental.Reader.ParserFailure')
+                if owned and current:
+                    if route in ('ProductionReader', 'ProductionTextReader'):
+                        types = ('System.Text.Xml.XmlProcessingException',)
+                    elif 'ViaProductionReader' in route:
+                        # Tree pipelines can fail in either the owned reader or the native loader.
+                        types = ('System.Text.Xml.XmlProcessingException', 'System.Xml.XmlException')
+                require(error['Type'] in types and
                         observation['PolicyReason'] is None, label + ': XML rejection only')
             else:
                 require(observation['PolicyReason'] in ('external-resource-policy', 'resource-limit-policy',
@@ -424,7 +431,7 @@ def shipping_wire(expected):
     return ''.join(parts).encode('utf-8')
 
 
-def verify_optional(actual, schema, expected, label, baseline_wire=None):
+def verify_optional(actual, schema, expected, label, baseline_wire=None, owned=False):
     fields = SCHEMAS[schema]
     current = schema == PUBLIC_SCHEMA
     require(set(actual) & OPTIONAL_FIELDS == set(fields), label + ': exact opt-in fields/schema')
@@ -432,7 +439,7 @@ def verify_optional(actual, schema, expected, label, baseline_wire=None):
     require(len(roots) == 1, label + ': one original root')
     root = roots[0]
     if 'DependencyPaths' in fields:
-        dependencies(actual['DependencyPaths'], schema, root, label, current)
+        dependencies(actual['DependencyPaths'], schema, root, label, current, owned)
     members = list(dict.fromkeys((e['Kind'], e['LocalName'], e['Namespace']) for e in expected
                    if e['Kind'] in ('element', 'attribute') and
                    not (e['Kind'] == 'attribute' and e['Namespace'] == 'http://www.w3.org/2000/xmlns/')))
@@ -445,17 +452,17 @@ def verify_optional(actual, schema, expected, label, baseline_wire=None):
                 label + ': ordered distinct eligible members')
         for observation in observations:
             if field == 'MetadataPaths':
-                metadata(observation, label)
+                metadata(observation, label, owned)
                 if current:
                     require(observation['Classification'] == 'accepted', label + ': current public member metadata')
             else:
                 require(observation['Kind'] == 'element', label + ': unmodeled finite member kind')
-                scalar(observation['Roundtrip'], True, label, observation['LocalName'], observation['NamespaceUri'], current)
+                scalar(observation['Roundtrip'], True, label, observation['LocalName'], observation['NamespaceUri'], current, owned)
     if 'RootMetadata' in fields:
         observation = actual['RootMetadata']
         require((observation['InputLocalName'], observation['InputNamespaceUri']) ==
                 (root['LocalName'], root['Namespace']), label + ': root input identity')
-        metadata(observation, label)
+        metadata(observation, label, owned)
         if current:
             require(observation['Classification'] == 'accepted', label + ': current public root metadata')
         if observation['Classification'] == 'accepted':
@@ -465,7 +472,7 @@ def verify_optional(actual, schema, expected, label, baseline_wire=None):
             require(observation['ObservedLocalName'] is None and observation['ObservedNamespaceUri'] is None,
                     label + ': constructor rejection cannot expose constructed identity')
     if 'ScalarRoundtrip' in fields:
-        scalar(actual['ScalarRoundtrip'], False, label, root['LocalName'], root['Namespace'], current)
+        scalar(actual['ScalarRoundtrip'], False, label, root['LocalName'], root['Namespace'], current, owned)
     for field in ('ProductionOutputReread', 'ProductionOutputTextReader'):
         if field in fields:
             production(actual[field], expected, actual['OutputSha256'], label + '/' + field, baseline_wire)
@@ -520,6 +527,9 @@ def verify_optional(actual, schema, expected, label, baseline_wire=None):
 
 def bind_report(path, archive, rows):
     report = json.loads(snapshot(path, 32 * 1024 * 1024), object_pairs_hook=unique)
+    owned = 'OwnedExceptionType' in report
+    if owned:
+        require(report['OwnedExceptionType'] == 'System.Text.Xml.XmlProcessingException', 'owned exception marker')
     require(report['Schema'] in SCHEMAS, 'unknown name-event report schema')
     require(report['ArchiveSha256'] == ARCHIVE_SHA256 and report['PinsSha256'] == PINS_SHA256, 'report input identity')
     results = report['Results']
@@ -558,7 +568,7 @@ def bind_report(path, archive, rows):
             require(actual['ObservedLocations'] == observed, label + ': observed target roles/order/multiplicity')
             require(actual['Status'] == ('pass' if observed else 'no target witness'), label + ': witness status')
             verify_optional(actual, report['Schema'], expected, label,
-                            projected_wire(text, row['Cohort'], row['ExpectedNameEvents']))
+                            projected_wire(text, row['Cohort'], row['ExpectedNameEvents']), owned)
 
 
 def self_test():

@@ -171,7 +171,20 @@ def check_decoded(row):
                 BOM + ': complete accepted decoded control')
 
 
-def check_observation(identity, observation):
+def owned_contract(report):
+    if 'OwnedExceptionType' not in report:
+        return False
+    require(report['OwnedExceptionType'] == 'System.Text.Xml.XmlProcessingException', 'owned exception marker')
+    return True
+
+
+def check_observation(identity, observation, owned=False):
+    if owned:
+        # These two historical routes still explicitly select the native reader
+        # and the separate experimental reader, not the owned public candidate.
+        expected_type = ('System.Xml.XmlException' if observation['Engine'] == 'production-secure'
+                         else 'System.Text.Xml.Experimental.Reader.ParserFailure')
+        require(observation['ExceptionType'] == expected_type, identity + ': exact historical exception type')
     if identity in EXTRA_PINS:
         check_extra_observation(identity, observation)
         return
@@ -304,6 +317,8 @@ def check_oracle(row):
 
 
 def check_parity(baseline, report):
+    owned = owned_contract(baseline)
+    require(owned_contract(report) == owned, 'same owned exception contract')
     require(bool(baseline['Results']), 'Nonempty selection required')
     require(len(report['Results']) == len(baseline['Results']), 'Selected result count')
     # Only the opt-in per-case TransportParity property may change the baseline.
@@ -322,7 +337,7 @@ def check_parity(baseline, report):
         require(set(observations) == ENGINES and len(row['Observations']) == 2,
                 identity + ': baseline engines')
         for observation in observations.values():
-            check_observation(identity, observation)
+            check_observation(identity, observation, owned)
         parity = row['TransportParity']
         require(len(parity) == 4, identity + ': four extra rows')
         require({(p['Engine'], p['MaxReadSize']) for p in parity} ==
@@ -339,7 +354,7 @@ def check_parity(baseline, report):
                 require(p['BytesDelivered'] > 1 and p['ReadCalls'] >= p['BytesDelivered'],
                         identity + ': physical one-byte evidence')
             actual = p['Observation']
-            check_observation(identity, actual)
+            check_observation(identity, actual, owned)
             expected = observations[p['Engine']]
             require(actual['Engine'] == p['Engine'],
                     identity + ': same observation schema/engine')

@@ -222,16 +222,24 @@ def qualified(value, e13):
     return v['Validity'] == 'Invalid' and located
 
 
-def denial(value):
+def denial(value, owned=False):
     e = value['Exception']
-    return (value['Status'] == 'threw' and e['Type'] == 'System.Xml.XmlException' and
+    return (value['Status'] == 'threw' and e['Type'] == (
+            'System.Text.Xml.XmlProcessingException' if owned else 'System.Xml.XmlException') and
             e['Inner'] is not None and
             e['Inner']['Type'] == 'System.Text.Xml.Internal.Reader.ParserFailure' and
-            e['Inner']['ParserCode'] == 'ExternalResource')
+            e['Inner']['ParserCode'] == 'ExternalResource' and
+            (not owned or (e['ParserCode'] is None and
+                all(positive(e[k]) and e[k] == e['Inner'][k]
+                    for k in ('LineNumber', 'LinePosition')))))
 
 
 def identity(value, runtime, event=False):
-    shape(value, 'Engine BuildAssertion VerifiedSourceBinaryProvenance Runtime Tool Components Limitations', 'identity')
+    owned = 'OwnedExceptionType' in value
+    if owned:
+        exact(value['OwnedExceptionType'], 'System.Text.Xml.XmlProcessingException', 'owned exception marker')
+    shape(value, 'Engine BuildAssertion VerifiedSourceBinaryProvenance Runtime Tool Components Limitations' +
+          (' OwnedExceptionType' if owned else ''), 'identity')
     exact(value['Engine'], 'production', 'identity engine')
     exact(value['VerifiedSourceBinaryProvenance'], False, 'identity provenance limitation')
     exact(value['BuildAssertion']['Status'], 'unverified-build-assertion', 'build assertion')
@@ -259,6 +267,7 @@ def verify(report, rows, authentication):
         exact(report[key], expected, 'report ' + key)
     require(nonempty(report['Scope']) and nonempty(report['Runtime']), 'report scope/runtime')
     identity(report['EngineIdentity'], report['Runtime'])
+    owned = 'OwnedExceptionType' in report['EngineIdentity']
     exact(report['Policy'], dict(AllowDtd=True, UseNativeReader=False, ExternalResolution='denied',
           SuppliedDependencies=0, SuppliedResolver=False, OrdinaryTransport='original-byte-readonly-MemoryStream',
           CappedTransport='original-byte-nonseekable-ShortReadStream', MaximumBytesPerRead=3), 'policy')
@@ -282,7 +291,7 @@ def verify(report, rows, authentication):
         q = not excluded and parity and all(qualified(o, ordinal == 34) for o in (a, b))
         # Only consult independent expected validity AFTER actual qualification.
         agreement = None if excluded else q and a['Validation']['Validity'].lower() == pin['Expected']
-        denied = parity and denial(a) and denial(b) if excluded else None
+        denied = parity and denial(a, owned) and denial(b, owned) if excluded else None
         for key, expected in dict(TransportAgreement=parity, Qualified=q,
                 ExpectedAgreement=agreement, DenialAgreement=denied,
                 Classification='policy-excluded' if excluded else 'supported-internal',
