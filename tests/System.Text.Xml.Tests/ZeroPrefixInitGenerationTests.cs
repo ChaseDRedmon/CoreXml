@@ -577,7 +577,7 @@ public sealed class ZeroPrefixInitGenerationTests
         foreach (string mode in new[] { "Default", "Metadata" })
         {
             var (opaque, opaqueRun) = Generate(Input([
-                "public class Model{public required string? Value{get;init;}}public class Opaque:XmlConverter<Model>{public static readonly Model Value=new(){Value=\"opaque\"};public override Model Read(CoreXmlReader r,XmlSerializerOptions o){r.Skip();return Value;}public override void Write(System.Xml.XmlWriter w,Model v,XmlSerializerOptions o)=>throw new NotSupportedException();}public static class Consumer{public static bool Run(XmlSerializerContext c){var o=new XmlSerializerOptions{TypeInfoResolver=c};o.Converters.Add(new Opaque());return ReferenceEquals(Opaque.Value,XmlSerializer.Deserialize<Model>(\"<Model><opaque/></Model>\",o));}}", Registration(mode)]));
+                "public class Model{public required string? Value{get;init;}}public class Opaque:XmlConverter<Model>{public static readonly Model Value=new(){Value=\"opaque\"};public override Model Read(CoreXmlReader r,XmlSerializerOptions o){r.Skip();return Value;}public override void Write(CoreXmlWriter w,Model v,XmlSerializerOptions o)=>throw new NotSupportedException();}public static class Consumer{public static bool Run(XmlSerializerContext c){var o=new XmlSerializerOptions{TypeInfoResolver=c};o.Converters.Add(new Opaque());return ReferenceEquals(Opaque.Value,XmlSerializer.Deserialize<Model>(\"<Model><opaque/></Model>\",o));}}", Registration(mode)]));
             Assert.Empty(opaqueRun.Diagnostics); RequiredZero(opaque, (type, context, info) => Assert.Equal(true, type.Assembly.GetType("Consumer", true)!.GetMethod("Run")!.Invoke(null, [context])));
         }
         var suppressed = new XmlPropertyInfo("Value", typeof(string), _ => "x", null, XmlMemberKind.Element, "", true, 0, (_, _) => false);
@@ -868,13 +868,13 @@ public sealed class ZeroPrefixInitGenerationTests
     private sealed class Offset : XmlConverter<int>
     {
         public override int Read(CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
+        public override void Write(CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
     }
     private sealed class RootConverter : XmlConverter<ZeroInitPacket>
     {
         internal readonly ZeroInitPacket Value = new(); internal int Reads;
         public override ZeroInitPacket Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; reader.Skip(); return Value; }
-        public override void Write(XmlWriter writer, ZeroInitPacket value, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override void Write(CoreXmlWriter writer, ZeroInitPacket value, XmlSerializerOptions options) => throw new NotSupportedException();
     }
 
     private static void ExecuteScalar(Compilation output, int slots, string xml, string property, int expected, string? modelPath = null)
