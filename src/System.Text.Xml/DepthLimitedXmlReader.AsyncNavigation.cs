@@ -1,6 +1,5 @@
 // Compatibility collection/navigation adapted from .NET runtime v10.0.8 XmlReaderAsync.cs (MIT).
-// See experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt.
-using System.Xml;
+// See src/System.Text.Xml/DOTNET-LICENSE.txt.
 
 namespace System.Text.Xml;
 
@@ -14,7 +13,7 @@ internal sealed partial class DepthLimitedXmlReader
 
         internal AsyncCompoundLease(DepthLimitedXmlReader owner)
         {
-            owner.CheckStringCollectorOperation();
+            owner.CheckReaderOperation();
             _owner = owner;
             owner._factoryOperationPending = true;
         }
@@ -33,47 +32,47 @@ internal sealed partial class DepthLimitedXmlReader
 
     public override Task<object> ReadContentAsObjectAsync()
     {
-        CheckEventValueOperation();
+        CheckCompositeOperation();
         return !_normalizeParserFailures ? base.ReadContentAsObjectAsync()
             : ReadCompoundObjectAsync(element: false);
     }
 
     public override Task<string> ReadContentAsStringAsync()
     {
-        CheckEventValueOperation();
+        CheckCompositeOperation();
         if (!_normalizeParserFailures) return base.ReadContentAsStringAsync();
         // Preserve this overload's synchronous invalid-node rejection where practical.
-        CheckStringCollectorOperation();
+        CheckReaderOperation();
         CheckCompoundContentNode(nameof(ReadContentAsString));
         return ReadCompoundStringAsync(element: false);
     }
 
-    public override Task<object> ReadContentAsAsync(Type returnType, IXmlNamespaceResolver? namespaceResolver)
+    public override Task<object> ReadContentAsAsync(Type returnType, ICoreXmlNamespaceResolver? namespaceResolver)
     {
-        CheckEventValueOperation();
-        return !_normalizeParserFailures || IsFrameworkContentTarget(returnType)
+        CheckCompositeOperation();
+        return !_normalizeParserFailures
             ? base.ReadContentAsAsync(returnType, namespaceResolver)
             : ReadCompoundTypedAsync(returnType, namespaceResolver, element: false);
     }
 
     public override Task<object> ReadElementContentAsObjectAsync()
     {
-        CheckEventValueOperation();
+        CheckCompositeOperation();
         return !_normalizeParserFailures ? base.ReadElementContentAsObjectAsync()
             : ReadCompoundObjectAsync(element: true);
     }
 
     public override Task<string> ReadElementContentAsStringAsync()
     {
-        CheckEventValueOperation();
+        CheckCompositeOperation();
         return !_normalizeParserFailures ? base.ReadElementContentAsStringAsync()
             : ReadCompoundStringAsync(element: true);
     }
 
-    public override Task<object> ReadElementContentAsAsync(Type returnType, IXmlNamespaceResolver namespaceResolver)
+    public override Task<object> ReadElementContentAsAsync(Type returnType, ICoreXmlNamespaceResolver namespaceResolver)
     {
-        CheckEventValueOperation();
-        return !_normalizeParserFailures || IsFrameworkContentTarget(returnType)
+        CheckCompositeOperation();
+        return !_normalizeParserFailures
             ? base.ReadElementContentAsAsync(returnType, namespaceResolver)
             : ReadCompoundTypedAsync(returnType, namespaceResolver, element: true);
     }
@@ -91,7 +90,7 @@ internal sealed partial class DepthLimitedXmlReader
         return content;
     }
 
-    private async Task<object> ReadCompoundTypedAsync(Type returnType, IXmlNamespaceResolver? namespaceResolver, bool element)
+    private async Task<object> ReadCompoundTypedAsync(Type returnType, ICoreXmlNamespaceResolver? namespaceResolver, bool element)
     {
         using var lease = new AsyncCompoundLease(this);
         if (element && !await StartCompoundElementAsync(nameof(ReadElementContentAs)).ConfigureAwait(false))
@@ -115,13 +114,13 @@ internal sealed partial class DepthLimitedXmlReader
         return value;
     }
 
-    private object ParseCompoundContent(string content, Type returnType, IXmlNamespaceResolver? namespaceResolver, bool emptyElement = false)
+    private object ParseCompoundContent(string content, Type returnType, ICoreXmlNamespaceResolver? namespaceResolver, bool emptyElement = false)
     {
         ThrowIfFailed();
-        _compoundQNameObservation = returnType == typeof(XmlQualifiedName) || returnType == typeof(XmlQualifiedName[]);
+        _compoundQNameObservation = returnType == typeof(XmlExpandedName) || returnType == typeof(XmlExpandedName[]);
         try
         {
-            object value = ParseDirectContent(content, returnType, namespaceResolver, emptyElement);
+            object value = ConvertGenericContent(content, returnType, namespaceResolver, emptyElement);
             ThrowIfFailed();
             return value;
         }
@@ -130,7 +129,7 @@ internal sealed partial class DepthLimitedXmlReader
             // The candidate preserves its first resolver-fence cause even if caller
             // code swallows or replaces it. Normalize it at the same facade boundary.
             ThrowIfFailed();
-            if (inner.ReadState == ReadState.Error)
+            if (inner.ReadState == CoreXmlReadState.Error)
             {
                 _failure ??= CaptureFailure(error);
                 _failure.Throw();
@@ -142,9 +141,9 @@ internal sealed partial class DepthLimitedXmlReader
 
     private void CheckCompoundContentNode(string methodName)
     {
-        if (inner.NodeType is not (XmlNodeType.Attribute or XmlNodeType.Text or XmlNodeType.CDATA or
-            XmlNodeType.EntityReference or XmlNodeType.ProcessingInstruction or XmlNodeType.Comment or
-            XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace or XmlNodeType.EndElement or XmlNodeType.EndEntity))
+        if (inner.NodeType is not (CoreXmlNodeType.Attribute or CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or
+            CoreXmlNodeType.EntityReference or CoreXmlNodeType.ProcessingInstruction or CoreXmlNodeType.Comment or
+            CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace or CoreXmlNodeType.EndElement or CoreXmlNodeType.EndEntity))
             throw CompoundNodeError(methodName, elementContent: false);
     }
 
@@ -158,21 +157,21 @@ internal sealed partial class DepthLimitedXmlReader
     private async ValueTask<string> CollectCompoundContentAsync(string methodName)
     {
         CheckCompoundContentNode(methodName);
-        if (inner.NodeType == XmlNodeType.Attribute) return ReadGuardedValueCore();
+        if (inner.NodeType == CoreXmlNodeType.Attribute) return ReadGuardedValueCore();
         string? first = null;
         StringBuilder? combined = null;
         while (true)
         {
-            XmlNodeType kind = inner.NodeType;
-            if (kind is XmlNodeType.Text or XmlNodeType.CDATA or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
+            CoreXmlNodeType kind = inner.NodeType;
+            if (kind is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
             {
                 string part = ReadGuardedValueCore();
                 if (first is null) first = part;
                 else (combined ??= new StringBuilder(first)).Append(part);
             }
-            else if (kind == XmlNodeType.EntityReference && inner.CanResolveEntity)
+            else if (kind == CoreXmlNodeType.EntityReference && inner.CanResolveEntity)
                 inner.ResolveEntity();
-            else if (kind is not (XmlNodeType.Comment or XmlNodeType.ProcessingInstruction or XmlNodeType.EndEntity))
+            else if (kind is not (CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction or CoreXmlNodeType.EndEntity))
                 break;
 
             // Only attribute-value navigation is synchronous; it performs no physical read.
@@ -188,16 +187,16 @@ internal sealed partial class DepthLimitedXmlReader
 
     private async ValueTask<bool> StartCompoundElementAsync(string methodName)
     {
-        if (inner.NodeType != XmlNodeType.Element) throw CompoundNodeError(methodName, elementContent: true);
+        if (inner.NodeType != CoreXmlNodeType.Element) throw CompoundNodeError(methodName, elementContent: true);
         bool empty = inner.IsEmptyElement;
         await ReadCompoundNodeAsync().ConfigureAwait(false);
         if (empty) return false;
-        if (inner.NodeType == XmlNodeType.EndElement)
+        if (inner.NodeType == CoreXmlNodeType.EndElement)
         {
             await ReadCompoundNodeAsync().ConfigureAwait(false);
             return false;
         }
-        if (inner.NodeType == XmlNodeType.Element)
+        if (inner.NodeType == CoreXmlNodeType.Element)
             throw new XmlProcessingException("ReadElementContentAs() methods cannot be called on an element that has child elements.",
                 null, LineNumber, LinePosition, inner.BaseURI);
         return true;
@@ -206,7 +205,7 @@ internal sealed partial class DepthLimitedXmlReader
     private async ValueTask FinishCompoundElementAsync()
     {
         ThrowIfFailed();
-        if (inner.NodeType != XmlNodeType.EndElement)
+        if (inner.NodeType != CoreXmlNodeType.EndElement)
             throw new XmlProcessingException($"'{inner.NodeType}' is an invalid XmlNodeType.");
         await ReadCompoundNodeAsync().ConfigureAwait(false);
     }
@@ -220,28 +219,28 @@ internal sealed partial class DepthLimitedXmlReader
         return result;
     }
 
-    public override async Task<XmlNodeType> MoveToContentAsync()
+    public override async Task<CoreXmlNodeType> MoveToContentAsync()
     {
         if (!_normalizeParserFailures) return await base.MoveToContentAsync().ConfigureAwait(false);
         // A content-node observation is passive, as on the synchronous route.
-        if (NodeType is XmlNodeType.Element or XmlNodeType.EndElement or XmlNodeType.CDATA or
-            XmlNodeType.Text or XmlNodeType.EntityReference or XmlNodeType.EndEntity)
+        if (NodeType is CoreXmlNodeType.Element or CoreXmlNodeType.EndElement or CoreXmlNodeType.CDATA or
+            CoreXmlNodeType.Text or CoreXmlNodeType.EntityReference or CoreXmlNodeType.EndEntity)
             return NodeType;
         using var lease = new AsyncCompoundLease(this);
         do
         {
             switch (inner.NodeType)
             {
-                case XmlNodeType.Attribute:
+                case CoreXmlNodeType.Attribute:
                     CheckCandidateNavigation();
                     inner.MoveToElement();
                     return inner.NodeType;
-                case XmlNodeType.Element:
-                case XmlNodeType.EndElement:
-                case XmlNodeType.CDATA:
-                case XmlNodeType.Text:
-                case XmlNodeType.EntityReference:
-                case XmlNodeType.EndEntity:
+                case CoreXmlNodeType.Element:
+                case CoreXmlNodeType.EndElement:
+                case CoreXmlNodeType.CDATA:
+                case CoreXmlNodeType.Text:
+                case CoreXmlNodeType.EntityReference:
+                case CoreXmlNodeType.EndEntity:
                     return inner.NodeType;
             }
         } while (await ReadCompoundNodeAsync().ConfigureAwait(false));
@@ -251,7 +250,7 @@ internal sealed partial class DepthLimitedXmlReader
     public override Task SkipAsync()
     {
         if (!_normalizeParserFailures) return base.SkipAsync();
-        return ReadState != ReadState.Interactive ? Task.CompletedTask : SkipCompoundSubtreeAsync();
+        return ReadState != CoreXmlReadState.Interactive ? Task.CompletedTask : SkipCompoundSubtreeAsync();
     }
 
     private async Task SkipCompoundSubtreeAsync()
@@ -259,11 +258,11 @@ internal sealed partial class DepthLimitedXmlReader
         using var lease = new AsyncCompoundLease(this);
         CheckCandidateNavigation();
         inner.MoveToElement();
-        if (inner.NodeType == XmlNodeType.Element && !inner.IsEmptyElement)
+        if (inner.NodeType == CoreXmlNodeType.Element && !inner.IsEmptyElement)
         {
             int depth = inner.Depth;
             while (await ReadCompoundNodeAsync().ConfigureAwait(false) && depth < inner.Depth) { }
-            if (inner.NodeType == XmlNodeType.EndElement)
+            if (inner.NodeType == CoreXmlNodeType.EndElement)
                 await ReadCompoundNodeAsync().ConfigureAwait(false);
         }
         else await ReadCompoundNodeAsync().ConfigureAwait(false);
