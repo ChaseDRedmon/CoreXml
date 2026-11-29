@@ -271,7 +271,7 @@ public sealed class MetadataQueryTests
     {
         foreach (bool stream in new[] { false, true })
         {
-            var options = new XmlSerializerOptions { UseNativeReader = policy is "depth" or "document" or "entity", AllowDtd = policy is "internal" or "external" or "entity" };
+            var options = new XmlSerializerOptions { AllowDtd = policy is "internal" or "external" or "entity" };
             if (policy == "depth") options.MaxDepth = 1;
             if (policy == "document") options.MaxCharactersInDocument = 16;
             if (policy == "entity") options.MaxCharactersFromEntities = 1;
@@ -281,9 +281,21 @@ public sealed class MetadataQueryTests
             if (policy == "internal") Assert.Equal("ok", Read(options, xml, stream));
             else
             {
-                string reason = policy switch { "dtd" => "DTD", "depth" => "XML depth exceeds the limit of 1", "document" => "MaxCharactersInDocument",
-                    "entity" => "MaxCharactersFromEntities", _ => "External XML entities and DTDs are not permitted." };
-                Assert.Contains(reason, Assert.Throws(options.UseNativeReader ? typeof(System.Xml.XmlException) : typeof(System.Text.Xml.XmlProcessingException), () => Read(options, xml, stream)).ToString());
+                string reason = policy switch { "dtd" => "DTD", "depth" => "XML element nesting limit exceeded.", "document" => "XML document character limit exceeded.",
+                    "entity" => "XML expanded entity character limit exceeded.", _ => "External XML entities and DTDs are not permitted." };
+                var error = Assert.Throws<XmlProcessingException>(() => Read(options, xml, stream));
+                Assert.Contains(reason, error.ToString());
+                if (policy is "depth" or "document" or "entity")
+                {
+                    var cause = Assert.IsType<System.Text.Xml.Internal.Reader.ParserFailure>(error.InnerException);
+                    Assert.Equal(reason, cause.RawMessage);
+                    Assert.Equal(policy switch
+                    {
+                        "depth" => System.Text.Xml.Internal.Reader.ParserErrorCode.ElementNestingLimit,
+                        "document" => System.Text.Xml.Internal.Reader.ParserErrorCode.DocumentLimit,
+                        _ => System.Text.Xml.Internal.Reader.ParserErrorCode.EntityLimit
+                    }, cause.Code);
+                }
                 var relaxed = new XmlSerializerOptions(options) { AllowDtd = true, MaxDepth = 64, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128 };
                 Assert.Equal("ok", Read(relaxed, "<!DOCTYPE r [<!ENTITY x 'ok'>]><r>&x;</r>", stream));
             }
