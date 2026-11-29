@@ -145,19 +145,19 @@ public sealed class StackCollectionTests
     private sealed class CountingIntConverter : XmlConverter<int>
     {
         internal int Reads;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
     private sealed class FaultingIntConverter : XmlConverter<int>
     {
         internal int Reads; internal readonly Exception Failure = new InvalidOperationException("item fault");
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { int value = reader.ReadElementContentAsInt(); if (++Reads == 2) throw Failure; return value; }
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { int value = reader.ReadElementContentAsInt(); if (++Reads == 2) throw Failure; return value; }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
     private sealed class StackConverter : XmlConverter<Stack<int>>
     {
         internal int Reads, Writes;
-        public override Stack<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new Stack<int>([99]); }
+        public override Stack<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new Stack<int>([99]); }
         public override void Write(XmlWriter writer, Stack<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }

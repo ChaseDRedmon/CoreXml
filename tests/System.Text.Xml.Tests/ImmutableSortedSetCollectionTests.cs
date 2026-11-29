@@ -145,7 +145,7 @@ public sealed class ImmutableSortedSetCollectionTests
         internal int Reads, Compares; internal bool ThrowComparison; internal Action? OnCompare;
         internal readonly FormatException BadPayload = new("bad ranked payload");
         internal readonly InvalidOperationException ComparisonFailure = new("native comparison");
-        public override Ranked Read(XmlReader reader, XmlSerializerOptions options)
+        public override Ranked Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         {
             Reads++; var parts = reader.ReadElementContentAsString().Split(':'); int rank = int.Parse(parts[0], CultureInfo.InvariantCulture);
             if (parts.Length != 2 || parts[1] == "bad") throw BadPayload;
@@ -164,17 +164,17 @@ public sealed class ImmutableSortedSetCollectionTests
     private sealed class WholeConverter : XmlConverter<ImmutableSortedSet<int>>
     {
         internal int Reads;
-        public override ImmutableSortedSet<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableSortedSet.Create(99); }
+        public override ImmutableSortedSet<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableSortedSet.Create(99); }
         public override void Write(XmlWriter writer, ImmutableSortedSet<int> value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
     private sealed class WriteIntConverter(Action mutate) : XmlConverter<int>
     {
-        public override int Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { writer.WriteValue(value); mutate(); }
     }
     private sealed class WriteRankedConverter(Action mutate) : XmlConverter<Ranked>
     {
-        public override Ranked Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override Ranked Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         public override void Write(XmlWriter writer, Ranked value, XmlSerializerOptions options) { writer.WriteString(value.Label); mutate(); }
     }
 }

@@ -285,7 +285,7 @@ public sealed class ImmutableDictionaryInterfaceTests
     private sealed class ConcreteConverter : XmlConverter<ImmutableDictionary<string, int>>
     {
         internal int Calls;
-        public override ImmutableDictionary<string, int> Read(XmlReader reader, XmlSerializerOptions options) { Calls++; throw new NotSupportedException(); }
+        public override ImmutableDictionary<string, int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Calls++; throw new NotSupportedException(); }
         public override void Write(XmlWriter writer, ImmutableDictionary<string, int> value, XmlSerializerOptions options) { Calls++; throw new NotSupportedException(); }
     }
     private sealed class ThrowingPairs(IOException failure) : IEnumerable<KeyValuePair<string, int>>
@@ -329,24 +329,24 @@ public sealed class ImmutableDictionaryInterfaceTests
     private sealed class IntConverter : XmlConverter<int>
     {
         internal int Reads, Writes, FailAt; internal Action? OnWrite; internal readonly InvalidOperationException Failure = new("value fault");
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; int value = reader.ReadElementContentAsInt(); if (Reads == FailAt) throw Failure; return value; }
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; int value = reader.ReadElementContentAsInt(); if (Reads == FailAt) throw Failure; return value; }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { if (Writes++ == 0) OnWrite?.Invoke(); writer.WriteValue(value); }
     }
     private sealed class PartialIntConverter : XmlConverter<int>
     {
         internal int Reads;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; reader.ReadStartElement(); return 1; }
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; reader.ReadStartElement(); return 1; }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => throw new NotSupportedException();
     }
     private sealed class WholeConverter : XmlConverter<IImmutableDictionary<string, int>>
     {
         internal int Reads, Writes;
-        public override IImmutableDictionary<string, int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableDictionary<string, int>.Empty.Add("opaque", 99); }
+        public override IImmutableDictionary<string, int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableDictionary<string, int>.Empty.Add("opaque", 99); }
         public override void Write(XmlWriter writer, IImmutableDictionary<string, int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
     private sealed class LeafConverter(Action mutate) : XmlConverter<ImmutableDictionaryInterfaceLeaf>
     {
-        public override ImmutableDictionaryInterfaceLeaf Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override ImmutableDictionaryInterfaceLeaf Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         public override void Write(XmlWriter writer, ImmutableDictionaryInterfaceLeaf value, XmlSerializerOptions options) { mutate(); writer.WriteElementString("N", XmlConvert.ToString(value.N)); }
     }
 }

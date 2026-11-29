@@ -185,13 +185,13 @@ public sealed class SetCollectionTests
     private sealed class CountingIntConverter : XmlConverter<int>
     {
         internal int Reads;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
     private sealed class SetConverter : XmlConverter<HashSet<int>>
     {
         internal int Reads, Writes;
-        public override HashSet<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return [99]; }
+        public override HashSet<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return [99]; }
         public override void Write(XmlWriter writer, HashSet<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }

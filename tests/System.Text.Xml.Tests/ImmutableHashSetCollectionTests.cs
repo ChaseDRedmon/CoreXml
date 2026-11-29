@@ -153,7 +153,7 @@ public sealed class ImmutableHashSetCollectionTests
     private sealed class TokenConverter : XmlConverter<Token>
     {
         internal int Reads; internal Action? Hash, Equal; internal readonly List<Token> Tokens = [];
-        public override Token Read(XmlReader reader, XmlSerializerOptions options)
+        public override Token Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         {
             Reads++; var parts = reader.ReadElementContentAsString().Split(':');
             var token = new Token(int.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture), parts[1]) { Hash = Hash, Equal = Equal }; Tokens.Add(token); return token;
@@ -163,7 +163,7 @@ public sealed class ImmutableHashSetCollectionTests
     private sealed class WholeConverter : XmlConverter<ImmutableHashSet<int>>
     {
         internal int Reads, Writes;
-        public override ImmutableHashSet<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableHashSet.Create(99); }
+        public override ImmutableHashSet<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableHashSet.Create(99); }
         public override void Write(XmlWriter writer, ImmutableHashSet<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }

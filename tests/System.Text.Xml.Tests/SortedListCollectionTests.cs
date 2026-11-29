@@ -226,13 +226,13 @@ public sealed class SortedListCollectionTests
     private sealed class CountingIntConverter : XmlConverter<int>
     {
         internal int Reads;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
     private sealed class WholeConverter : XmlConverter<SortedList<string, int>>
     {
         internal int Reads, Writes;
-        public override SortedList<string, int> Read(XmlReader reader, XmlSerializerOptions options)
+        public override SortedList<string, int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new() { ["opaque"] = 99 }; }
         public override void Write(XmlWriter writer, SortedList<string, int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }

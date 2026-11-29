@@ -174,7 +174,7 @@ public sealed class SortedSetCollectionTests
     {
         internal int Reads, Comparisons;
         internal readonly List<SortedSetLeaf> Items = [];
-        public override SortedSetLeaf Read(XmlReader reader, XmlSerializerOptions options)
+        public override SortedSetLeaf Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         {
             Reads++; string tag = reader.ReadElementContentAsString();
             if (tag == "bad") throw new XmlException("item fault");
@@ -193,13 +193,13 @@ public sealed class SortedSetCollectionTests
     private sealed class SetConverter : XmlConverter<SortedSet<int>>
     {
         internal int Reads, Writes;
-        public override SortedSet<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return [99]; }
+        public override SortedSet<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return [99]; }
         public override void Write(XmlWriter writer, SortedSet<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
     private sealed class DuplicateDuringWrite(SortedSet<int> source) : XmlConverter<int>
     {
         internal int Writes;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt();
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt();
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options)
         {
             Writes++; Assert.Equal(1, value); Assert.False(source.Add(value)); writer.WriteValue(value);
