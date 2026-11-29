@@ -5,6 +5,7 @@ using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Xml;
 using System.Xml.Linq;
+using XmlTools.Shared.HistoricalNativeReader;
 
 namespace XmlConformance;
 
@@ -485,6 +486,8 @@ internal static class EditionMatrix
                     ReplacementText = "not supplied", Validity = "unverified", EncodingConformance = "unverified",
                     IncompleteObservations = "unverified; policy exclusions remain exclusions"
                 },
+                RoutingContract = MatrixEngineIdentity.RoutingContract,
+                EngineLabelSemantics = "Engine is a logical selection key. production with --production-native-reader is the nonshipping historical native control, not the shipping owned factory; EngineIdentity.Components records the actual route. Other engines retain their existing meaning.",
                 ProductionFourthEdition = productionFourthEdition,
                 ProductionStructuredOutcomes = productionStructuredOutcomes,
                 EngineIdentity = productionEventReader ? ProductionEventIdentity() : productionDecodedTextReader ? ProductionDecodedIdentity() : MatrixEngineIdentity.Capture(engine, productionNativeReader),
@@ -712,7 +715,7 @@ internal static class EditionMatrix
             else
             {
                 var options = new XmlSerializerOptions { AllowDtd = !productionDecodedTextReader,
-                    UseNativeReader = productionNativeReader, MaxDepth = 1024,
+                    MaxDepth = 1024,
                     MaxCharactersInDocument = CaseCharacters, MaxCharactersFromEntities = 1024 * 1024 };
                 if (productionFourthEdition) options.XmlEdition = Xml10Edition.Fourth;
                 if (productionDecodedTextReader)
@@ -732,7 +735,7 @@ internal static class EditionMatrix
                 else
                 {
                     using Stream stream = productionShortRead ? new ShortReadStream(input, 3) : new MemoryStream(input, false);
-                    using var parser = options.CreateReader(stream);
+                    using var parser = productionNativeReader ? HistoricalNativeReaderFactory.CreateReader(stream, options) : options.CreateReader(stream);
                     while (parser.Read()) { }
                     if (productionFourthEdition && (!parser.EOF || parser.ReadState != CoreXmlReadState.EndOfFile))
                     {
@@ -793,7 +796,7 @@ internal static class EditionMatrix
         }
         try
         {
-            var options = new XmlSerializerOptions { AllowDtd = true, UseNativeReader = false,
+            var options = new XmlSerializerOptions { AllowDtd = true,
                 MaxDepth = 1024, MaxCharactersInDocument = CaseCharacters,
                 MaxCharactersFromEntities = 1024 * 1024 };
             using Stream stream = shortRead ? new ShortReadStream(input, 3) : new MemoryStream(input, false);
@@ -1008,7 +1011,7 @@ internal static class EditionMatrix
     {
         var policy = new
         {
-            Reader = "XmlSerializerOptions.CreateReader(Stream)", UseNativeReader = false, AllowDtd = true,
+            Reader = "XmlSerializerOptions.CreateReader(Stream)", ReaderBackend = MatrixEngineIdentity.OwnedBackend, AllowDtd = true,
             Parser = "Core candidate behind public production facade; not System.Xml byte parser",
             Encoding = "strict-utf8-utf16-bom-and-declaration",
             Dtd = "bounded-internal-only", ExternalResolution = "denied", UnresolvedValues = "denied",
@@ -1034,11 +1037,11 @@ internal static class EditionMatrix
 
     private static object ProductionDecodedIdentity()
     {
-        // Same observed assemblies, but System.Xml is support, not this route's parser.
-        var identity = JsonSerializer.SerializeToNode(MatrixEngineIdentity.Capture("production", productionNativeReader: true))!;
-        var components = identity["Components"]!.AsArray();
-        components.Single(c => c?["Role"]?.GetValue<string>() == "production-secure-wrapper")!["Role"] = "production-public-decoded-reader";
-        components.Single(c => c?["Role"]?.GetValue<string>() == "System.Xml-parser")!["Role"] = "System.Xml-support-not-production-parser";
+        // Derive from the owned route; this path never constructs a historical native reader.
+        var identity = JsonSerializer.SerializeToNode(MatrixEngineIdentity.Capture("production"))!;
+        identity["Components"]!.AsArray()
+            .Single(c => c?["Role"]?.GetValue<string>() == "production-public-candidate-reader")!["Role"]
+            = "production-public-decoded-reader";
         return identity;
     }
 

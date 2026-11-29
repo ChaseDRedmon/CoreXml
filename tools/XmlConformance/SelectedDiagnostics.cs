@@ -7,6 +7,7 @@ using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Xml;
 using System.Xml.Linq;
+using XmlTools.Shared.HistoricalNativeReader;
 
 namespace XmlConformance;
 
@@ -208,6 +209,12 @@ internal static class SelectedDiagnostics
             JsonSerializer.Serialize(buffer, new { Mode = publicCandidate ? "selected-original-diagnostics-with-public-candidate" : "selected-original-diagnostics", Manifest = manifest,
                 ManifestSha256 = Hash(manifestBytes), Overlay = overlay, OverlaySha256 = overlayHash,
                 Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+                RoutingContract = MatrixEngineIdentity.RoutingContract,
+                HistoricalReaderProvenance = new {
+                    LegacyEngineKey = "production-secure", ReaderBackend = MatrixEngineIdentity.HistoricalBackend,
+                    Scope = "Observations, TransportParity and DecodedControls retain their legacy logical engine key; plain reader loops, not serializer binding or a shipping wrapper.",
+                    Identity = MatrixEngineIdentity.Capture("production", productionNativeReader: true)
+                },
                 OwnedExceptionType = typeof(XmlProcessingException).FullName,
                 ExtractedCorpusVerified = false, Results = results,
                 Limitations = "Finite original-byte observations; normative spans are oracle byte offsets, not parser coordinates. No certification, rewrite probes, validity checking or backend adoption." },
@@ -263,7 +270,7 @@ internal static class SelectedDiagnostics
         const string engine = "public-candidate-original-byte-stream-strict-utf8-utf16";
         try
         {
-            // Intentionally leave UseNativeReader at its actual public default (false).
+            // Actual owned public factory; the historical control below is separate.
             using var reader = new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64,
                 MaxCharactersInDocument = 16 * 1024 * 1024,
                 MaxCharactersFromEntities = 1024 * 1024 }.CreateReader(input);
@@ -360,8 +367,8 @@ internal static class SelectedDiagnostics
             using var input = new StringReader(encoding.GetString(bytes, skip, bytes.Length - skip));
             using CoreXmlReader reader = experimental
                 ? new CandidateXmlReader(input, allowDtd: true)
-                : new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxDepth = 64,
-                    MaxCharactersInDocument = 16 * 1024 * 1024, MaxCharactersFromEntities = 1024 * 1024 }.CreateReader(input);
+                : HistoricalNativeReaderFactory.CreateReader(input, new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64,
+                    MaxCharactersInDocument = 16 * 1024 * 1024, MaxCharactersFromEntities = 1024 * 1024 });
             while (reader.Read())
             {
                 if (reader.NodeType == CoreXmlNodeType.XmlDeclaration) declaration = reader.GetAttribute("encoding");
@@ -389,8 +396,8 @@ internal static class SelectedDiagnostics
         {
             using CoreXmlReader reader = experimental
                 ? new CandidateXmlReader(input, allowDtd: true)
-                : new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxDepth = 64,
-                    MaxCharactersInDocument = 16 * 1024 * 1024, MaxCharactersFromEntities = 1024 * 1024 }.CreateReader(input);
+                : HistoricalNativeReaderFactory.CreateReader(input, new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64,
+                    MaxCharactersInDocument = 16 * 1024 * 1024, MaxCharactersFromEntities = 1024 * 1024 });
             while (reader.Read())
             {
                 if (published is not null && reader.NodeType == CoreXmlNodeType.Element)

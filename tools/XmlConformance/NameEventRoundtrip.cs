@@ -7,6 +7,7 @@ using System.Text.Xml.Serialization.Metadata;
 using System.Text.Xml.Experimental.Reader;
 using System.Text.Xml.Experimental.Writer;
 using System.Xml;
+using XmlTools.Shared.HistoricalNativeReader;
 
 namespace XmlConformance;
 
@@ -82,6 +83,12 @@ internal static class NameEventRoundtrip
             var report = new
             {
                 Schema = publicEvidence ? "name-event-roundtrip-public-v1" : streamWriter ? "name-event-roundtrip-utf8-writer-v2" : memberRoundtrip ? "name-event-roundtrip-member-v1" : scalarRoundtrip ? "name-event-roundtrip-scalar-v1" : utf8WriterRoundtrip ? "name-event-roundtrip-utf8-writer-v1" : textReader ? "name-event-roundtrip-production-output-v2" : productionOutputReread ? "name-event-roundtrip-production-output-v1" : rootMetadata ? "name-event-roundtrip-metadata-v2" : metadataPaths ? "name-event-roundtrip-metadata-v1" : dependencyTextReader ? "name-event-roundtrip-v4" : linqPaths ? "name-event-roundtrip-v3" : dependencyPaths ? "name-event-roundtrip-v2" : "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
+                RoutingContract = MatrixEngineIdentity.RoutingContract,
+                HistoricalReaderProvenance = new {
+                    ReaderBackend = MatrixEngineIdentity.HistoricalBackend,
+                    Identity = MatrixEngineIdentity.Capture("production", productionNativeReader: true),
+                    LegacyLogicalKeys = "When present: ProductionReader/ProductionTextReader and Dom/LinqViaProductionReader in non-public schemas, ProductionOutputReread/ProductionOutputTextReader in non-public schemas; Utf8WriterRoundtrip.ProductionOutputReread in every schema; NativeControls and NativeOutputReread in public schema. These are historical nonshipping controls, not shipping factories. ViaCandidateReader stays experimental in every schema."
+                },
                 OwnedExceptionType = typeof(XmlProcessingException).FullName,
                 Projection = "Actual Core reader root copied directly by the experimental FifthEditionXmlWriter through CoreXmlWriter.WriteNode; internal-subset PIs lifted into prolog and document PIs emitted with structured WriteProcessingInstruction. No DTD copy, raw emission, or input rewriting. Framework tree loaders retain a nonshipping synchronous framework-reader bridge over Core root subtrees; it adds no parser, fallback, schema metadata or async support, and the existing Core using scopes own disposal.",
                 StatusSemantics = publicEvidence
@@ -98,17 +105,17 @@ internal static class NameEventRoundtrip
                     + (streamWriter ? " StreamWriterRoundtrip requires completion, flush, both counters equal actual length, exact bytes and qualified baseline candidate semantics; missing, partial, mismatch or failed pairs force exit 1." : "")
                     + (utf8WriterRoundtrip ? " Shipping writer completion and exact candidate projection are mandatory in addition to the baseline. Missing, not-reached, writer-failure, candidate-failure, mismatch or harness-error forces exit 1. Native XML rejection is observational, not name attribution or pass credit." : ""),
                 Limitations = publicEvidence
-                    ? "Finite authenticated 313 originals only. ProductionReader and ProductionTextReader mean current public defaults (UseNativeReader=false); NativeControls explicitly select UseNativeReader=true for the corresponding public factories. Dom/Linq ViaCandidateReader remain raw experimental reader subtree pipelines, including inside NativeControls. Native name controls invoke actual XmlConvert.VerifyName and System.Xml.XmlWriter, not public metadata rejection. Scalar/member wires are fresh bounded sentinel documents with explicit metadata, not source-document fidelity. No generator, DOM fidelity, async transport, certification or backend adoption claim. Historical schemas and raw experimental/token output identities remain separate."
+                    ? "Finite authenticated 313 originals only. ProductionReader and ProductionTextReader mean current owned public defaults; NativeControls explicitly use the nonshipping HistoricalNativeReaderFactory with identical options. Dom/Linq ViaCandidateReader remain raw experimental reader subtree pipelines, including inside NativeControls. Native name controls invoke actual XmlConvert.VerifyName and System.Xml.XmlWriter, not public metadata rejection. Scalar/member wires are fresh bounded sentinel documents with explicit metadata, not source-document fidelity. No generator, DOM fidelity, async transport, certification or backend adoption claim. Historical schemas and raw experimental/token output identities remain separate."
                     : "Finite original XML 1.0 name fixtures only. Source and output use CandidateXmlReader through EOF without external I/O. Non-native means rejected by System.Xml name validation, not a native parser comparison. The independent Python verifier owns the lexical oracle; C# reports only actual semantic witnesses, with no expected-location guesses. DTD declarations/comments are not projected witnesses. Not production/backend readiness or certification."
                     + (dependencyPaths ? " DependencyPaths observes each authenticated original byte array, not projected writer output: direct production reader, System.Xml.XmlDocument over the production-reader root subtree, and System.Xml.XmlDocument over the candidate-reader root subtree. Only source readers process the document type; DOM routes require subtree and source EOF. These independent route outcomes do not identify the cause of native or DOM rejection, prove DOM fidelity, or expand writer pass criteria." : "")
-                    + (dependencyTextReader ? " ProductionTextReader strictly UTF-8 decodes the authenticated original with no BOM removal or declaration guessing, then uses a fresh public CreateReader(TextReader) with the direct stream route's DTD, rejecting resolver and limits. This is decoded-character observation, not stream encoding credit or a tree route." : "")
+                    + (dependencyTextReader ? " ProductionTextReader strictly UTF-8 decodes the authenticated original with no BOM removal or declaration guessing, then uses a fresh selected-profile reader (historical nonshipping control in legacy schemas, owned public factory in public schema) with the direct stream route's DTD, rejecting resolver and limits. This is decoded-character observation, not stream encoding credit or a tree route." : "")
                     + (linqPaths ? " Two additional independent routes load XDocument with PreserveWhitespace from fresh production/candidate root subtrees, never a DocumentType. Each requires subtree EOF, a nonnull XElement root and source EOF. LINQ root names report only expanded LocalName/NamespaceUri; lexical Name/Prefix are null. Rejection is observational, not whole-document fidelity or backend promotion." : "")
                     + (memberRoundtrip ? " MemberRoundtrip exercises real getter/setter members with explicit neutral-root metadata, bounded serialization, strict independent wire inspection and fresh deserialization. No prefix fidelity or readiness is claimed." : "")
                     + (metadataPaths ? " MetadataPaths probes public XmlPropertyInfo element/attribute members only after authenticated candidate source EOF and before copying. The root is an element-member probe, not root metadata. MetadataPaths itself exercises no getters, serialization or generator adoption." : "")
                     + (rootMetadata ? " RootMetadata separately probes the public XmlTypeInfo constructor for the single observed depth-zero element, with typeof(object), null activation and no properties. This is constructor identity observation only." : "")
                     + (scalarRoundtrip ? " ScalarRoundtrip separately serializes a fixed escaped string using explicit string metadata and the actual root expanded identity into at most 64 KiB. Production reader inspection through document EOF and fresh explicit-metadata deserialization independently examine the same bytes. Only wire length/hash are retained, not bytes. This is not original-document or namespace-prefix fidelity, generator credit or readiness." : "")
-                    + (productionOutputReread ? " ProductionOutputReread uses the public production reader on exact bounded emitted bytes, DTD prohibited and no resolution. Full source-event equality is checked only after native EOF. XML rejection is not name attribution or backend readiness." : "")
-                    + (textReader ? " ProductionOutputTextReader uses strict UTF-8 decoding of the same completed output array and a fresh public CreateReader(TextReader), not stream decoding. The writer emits no transport preamble, so no BOM removal or encoding heuristics are used. Independent rejection observations do not assert identical causes." : "")
+                    + (productionOutputReread ? " ProductionOutputReread uses the selected-profile reader (historical nonshipping control in legacy schemas, owned public factory in public schema) on exact bounded emitted bytes, DTD prohibited and no resolution. Full source-event equality is checked only after native EOF. XML rejection is not name attribution or backend readiness." : "")
+                    + (textReader ? " ProductionOutputTextReader uses strict UTF-8 decoding of the same completed output array and a fresh selected-profile TextReader factory, not stream decoding. The writer emits no transport preamble, so no BOM removal or encoding heuristics are used. Independent rejection observations do not assert identical causes." : "")
                     + (utf8WriterRoundtrip ? " Utf8WriterRoundtrip independently replays only captured source events through shipping Utf8XmlWriter before experimental copying, using lexical QNames and explicit xmlns attributes. Its exact completed bytes are reread independently by candidate and production readers. No full-document fidelity or backend readiness is established." : ""),
                 Results = results
             };
@@ -582,10 +589,12 @@ internal static class NameEventRoundtrip
             stage = "create-reader";
             var options = new System.Text.Xml.XmlSerializerOptions
             {
-                UseNativeReader = native, AllowDtd = false, MaxDepth = 128, MaxCharactersInDocument = 4 * FileLimit,
+                AllowDtd = false, MaxDepth = 128, MaxCharactersInDocument = 4 * FileLimit,
                 MaxCharactersFromEntities = FileLimit
             };
-            using var reader = text is not null ? options.CreateReader(text) : options.CreateReader(input!);
+            using var reader = native
+                ? text is not null ? HistoricalNativeReaderFactory.CreateReader(text, options) : HistoricalNativeReaderFactory.CreateReader(input!, options)
+                : text is not null ? options.CreateReader(text) : options.CreateReader(input!);
             stage = "read";
             while (reader.Read())
             {
