@@ -43,6 +43,31 @@ def report(marker=True):
                           EngineIdentity=identity, DecodedPolicy=decoded)
 
 
+class MarkedIdentityPrefixTests(unittest.TestCase):
+    def test_marked_xml11_requires_owned_base_and_exact_current_identity(self):
+        from test_reader_routing import matrix_fixture
+
+        value = report()
+        value.update(matrix_fixture('decoded-xml11'))
+        with self.assertRaises(NextPhase):
+            v.verify(value, None)
+        for change in ('missing-contract', 'missing-base', 'wrong-base', 'wrong-assembly', 'extra-base'):
+            changed = copy.deepcopy(value)
+            components = changed['EngineIdentity']['Components']
+            if change == 'missing-contract':
+                changed['DecodedPolicy'].pop('ReaderContract')
+            elif change == 'missing-base':
+                components.pop(1)
+            elif change == 'wrong-base':
+                components[1]['Role'] = 'historical-owned-reader-base'
+            elif change == 'wrong-assembly':
+                components[0]['Name'] = 'System.Text.Xml.Reader'
+            else:
+                components.insert(1, copy.deepcopy(components[1]))
+            with self.subTest(change=change), self.assertRaises((ValueError, KeyError)):
+                v.verify(changed, None)
+
+
 class IdentityPrefixTests(unittest.TestCase):
     def test_current_and_legacy_prefixes_reach_processing_axes(self):
         for marker in (True, False):
