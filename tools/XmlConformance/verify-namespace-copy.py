@@ -5,6 +5,7 @@ python3 tools/XmlConformance/verify-namespace-copy.py REPORT --archive ZIP --cor
 Checks the assigned producer route contract; does not invoke or authenticate a producer.
 """
 import argparse
+import importlib.util
 import base64
 import hashlib
 import json
@@ -12,6 +13,11 @@ from pathlib import Path
 import sys
 import xml.parsers.expat as expat
 import zipfile
+
+# Load only the trusted repository helper, including under Python -I -S -B.
+_routing_spec = importlib.util.spec_from_file_location('reader_routing', Path(__file__).resolve().with_name('reader-routing.py'))
+routing = importlib.util.module_from_spec(_routing_spec)
+_routing_spec.loader.exec_module(routing)
 
 ROUTES = ('stream', 'nonseekable-short-read', 'text-reader-strict-utf8')
 REPORT_LIMIT = 20 * 1024 * 1024
@@ -213,7 +219,8 @@ def public_shape(report, stream_output, sync_token_reread):
     def fields(value, names):
         require(isinstance(value, dict) and set(value) == set(names.split()), 'public profile fields: ' + names)
 
-    fields(report, 'Mode Schema Profile CatalogSha256 Projection Limitations Results')
+    fields(report, 'Mode Schema Profile CatalogSha256 Projection Limitations Results' +
+           (' RoutingContract ReaderBackend EngineIdentity' if 'RoutingContract' in report else ''))
     require(report['Profile'] == 'public-default-reader', 'public reader profile identity')
     for row in report['Results']:
         fields(row, 'Id InputSha256 Routes')
@@ -229,6 +236,8 @@ def public_shape(report, stream_output, sync_token_reread):
 
 
 def verify(report, sources, stream_output=False, sync_token_reread=False, public_reader=False):
+    current = routing.backend(report, historical=not public_reader)
+    require(current or 'EngineIdentity' not in report, 'engine identity without routing contract')
     require(not sync_token_reread or stream_output, 'sync token reread requires stream output')
     schema = 'namespace-copy-public-v1' if public_reader else 'namespace-copy-v1'
     require(report['Mode'] == 'namespace-copy' and report['Schema'] == schema and

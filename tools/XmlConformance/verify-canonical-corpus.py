@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline opt-in original Second Form coverage. Never builds or extracts."""
 import argparse
+import importlib.util
 from collections import Counter
 import hashlib
 import io
@@ -14,6 +15,11 @@ import sys
 from urllib.parse import urljoin
 import xml.parsers.expat as expat
 import zipfile
+
+# Load only the trusted repository helper, including under Python -I -S -B.
+_routing_spec = importlib.util.spec_from_file_location('reader_routing', Path(__file__).resolve().with_name('reader-routing.py'))
+routing = importlib.util.module_from_spec(_routing_spec)
+_routing_spec.loader.exec_module(routing)
 
 ARCHIVE = 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
 LIMIT = 64 * 1024 * 1024
@@ -178,6 +184,17 @@ def main():
             require(data['Profile'] == PROFILE and data['ManifestIdentity'] == manifest_identity,
                     'canonical report profile/manifest mismatch')
         else:
+            if routing.matrix(data, 'inventory'):
+                require(data['Engine'] == 'none-inventory-only' and data['Transport'] == 'none' and
+                        data['BehaviorSelection'] == 'inventory' and data['SelectedCases'] == [] and
+                        type(data['Executions']) is int and data['Executions'] == 0 and
+                        data['ProcessingAxes']['Dtd'] == 'not-run' and
+                        data['ProcessingAxes']['Transport'] == 'none', 'reference must be inventory without execution')
+                for matrix in data['Rows']:
+                    for row in matrix['Results']:
+                        require(row['InputSha256'] is None and row['ExecutionStatus'] == 'not-run' and
+                                row.get('ProductionEvaluation') is None and row.get('EventEvaluation') is None,
+                                'reference inventory contains execution evidence')
             require(data['Mode'] == 'edition-matrix' and data['ManifestSha256'] == manifest_identity['Sha256'] and
                     data['Baseline']['HistoricalIdentity']['ReportSha256'] == OVERLAY_BASELINE,
                     'reference scenario mismatch')

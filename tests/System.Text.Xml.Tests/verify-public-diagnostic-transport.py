@@ -12,6 +12,7 @@ NOT normative acceptance, authentic execution, source/binary provenance or closu
 The historical verify-diagnostic-transport.py remains a separate normative gate.
 """
 import argparse
+import importlib.util
 import hashlib
 import io
 import json
@@ -19,6 +20,11 @@ from pathlib import Path
 import re
 import sys
 import zipfile
+
+# Load only the trusted repository helper, including under Python -I -S -B.
+_routing_spec = importlib.util.spec_from_file_location('reader_routing', Path(__file__).resolve().parents[2] / 'tools/XmlConformance/reader-routing.py')
+routing = importlib.util.module_from_spec(_routing_spec)
+_routing_spec.loader.exec_module(routing)
 
 ARCHIVE = 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
 MANIFEST = 'a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52'
@@ -291,6 +297,7 @@ def historical(values):
 
 
 def validate(report, pins, source, capped):
+    routing.provenance(report, diagnostic=True)
     owned = owned_contract(report)
     require(report['Mode'] == 'selected-original-diagnostics-with-public-candidate', 'diagnostic mode')
     require(report['ManifestSha256'] == MANIFEST and report['ExtractedCorpusVerified'] is False, 'manifest/verification assertion')
@@ -328,6 +335,10 @@ def validate(report, pins, source, capped):
 
 
 def verify(ordinary, capped, archive):
+    require(routing.provenance(ordinary, diagnostic=True) == routing.provenance(capped, diagnostic=True),
+            'cross-report reader routing generation')
+    for key in ('RoutingContract', 'HistoricalReaderProvenance'):
+        require(ordinary.get(key) == capped.get(key), 'cross-report routing metadata: ' + key)
     require(owned_contract(ordinary) == owned_contract(capped), 'cross-report owned exception contract')
     pins, definition_sha = definitions()
     raw = read(archive)

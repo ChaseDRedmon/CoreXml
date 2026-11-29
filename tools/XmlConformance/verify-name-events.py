@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Verify a finite name-event projection report against immutable original inputs."""
 import argparse
+import importlib.util
 import base64
 import binascii
 import collections
@@ -10,6 +11,11 @@ from pathlib import Path
 import re
 import sys
 import zipfile
+
+# Load only the trusted repository helper, including under Python -I -S -B.
+_routing_spec = importlib.util.spec_from_file_location('reader_routing', Path(__file__).resolve().with_name('reader-routing.py'))
+routing = importlib.util.module_from_spec(_routing_spec)
+_routing_spec.loader.exec_module(routing)
 
 ARCHIVE_SHA256 = 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
 PINS_SHA256 = '9285c904addeaf708a3c595d39dd54458b67768815ca4f676176d422bec0000c'
@@ -527,6 +533,8 @@ def verify_optional(actual, schema, expected, label, baseline_wire=None, owned=F
 
 def bind_report(path, archive, rows):
     report = json.loads(snapshot(path, 32 * 1024 * 1024), object_pairs_hook=unique)
+    # Describes available historical routes; individual rows need not reach them.
+    routing.provenance(report)
     owned = 'OwnedExceptionType' in report
     if owned:
         require(report['OwnedExceptionType'] == 'System.Text.Xml.XmlProcessingException', 'owned exception marker')
