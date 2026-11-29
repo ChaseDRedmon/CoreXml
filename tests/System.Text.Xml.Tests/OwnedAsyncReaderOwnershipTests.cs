@@ -25,7 +25,7 @@ public sealed class OwnedAsyncReaderOwnershipTests
             await resources.Drive(gates, Run());
             Assert.True(gates.Eof);
             Assert.True(reader.EOF);
-            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
             Assert.Equal(0, gates.Active);
             reader.Close();
             Assert.False(stream.Closed);
@@ -40,7 +40,7 @@ public sealed class OwnedAsyncReaderOwnershipTests
                 Assert.True(gates.Reads > before);
                 if (!element)
                 {
-                    Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+                    Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
                     Assert.Equal("value", reader.Name);
                     Assert.False(await reader.ReadAsync());
                 }
@@ -73,7 +73,7 @@ public sealed class OwnedAsyncReaderOwnershipTests
         var stream = resources.Own(new P3AwaitedStream(xml, gates));
         var text = resources.Own(new P3AwaitedTextReader(xml, gates));
         var reader = resources.Own(Open(bytes, edition, stream, text));
-        Task<XmlNodeType> pending = resources.Track(reader.MoveToContentAsync());
+        Task<CoreXmlNodeType> pending = resources.Track(reader.MoveToContentAsync());
         TaskCompletionSource? release = null;
         InvalidOperationException? first = null;
         Exception? settled = null;
@@ -125,7 +125,7 @@ public sealed class OwnedAsyncReaderOwnershipTests
 
         async Task Navigate()
         {
-            Assert.Equal(XmlNodeType.Element, await reader.MoveToContentAsync());
+            Assert.Equal(CoreXmlNodeType.Element, await reader.MoveToContentAsync());
             Assert.Equal("r", reader.Name);
             int before = gates.Reads;
             await Assert.ThrowsAsync<NotSupportedException>(() => reader.ReadElementContentAsStringAsync());
@@ -135,14 +135,14 @@ public sealed class OwnedAsyncReaderOwnershipTests
             await Assert.ThrowsAsync<NotSupportedException>(() => reader.ReadContentAsObjectAsync());
             await Assert.ThrowsAsync<NotSupportedException>(() => reader.ReadContentAsAsync(typeof(int), null));
             Assert.Equal(before, gates.Reads);
-            Assert.Equal((XmlNodeType.Element, "r", 0), (reader.NodeType, reader.Name, reader.Depth));
+            Assert.Equal((CoreXmlNodeType.Element, "r", 0), (reader.NodeType, reader.Name, reader.Depth));
             Assert.True(await reader.ReadAsync());
             Assert.Equal("skip", reader.Name);
             await reader.SkipAsync();
-            Assert.Equal((XmlNodeType.Element, "after", 1), (reader.NodeType, reader.Name, reader.Depth));
+            Assert.Equal((CoreXmlNodeType.Element, "after", 1), (reader.NodeType, reader.Name, reader.Depth));
             Assert.True(await reader.ReadAsync());
             Assert.Equal("plain", reader.Value);
-            Assert.Equal(XmlNodeType.Text, await reader.MoveToContentAsync());
+            Assert.Equal(CoreXmlNodeType.Text, await reader.MoveToContentAsync());
             Assert.True(await reader.ReadAsync());
             Assert.Equal("after", reader.Name);
             Assert.True(await reader.ReadAsync());
@@ -168,16 +168,16 @@ public sealed class OwnedAsyncReaderOwnershipTests
             var reader = resources.Own(Open(bytes, edition, stream, text));
             var context = new Context(prefix =>
             {
-                Assert.Equal((XmlNodeType.EndElement, "value", 1), (reader.NodeType, reader.LocalName, reader.Depth));
-                Assert.Equal(ReadState.Interactive, reader.ReadState);
+                Assert.Equal((CoreXmlNodeType.EndElement, "value", 1), (reader.NodeType, reader.LocalName, reader.Depth));
+                Assert.Equal(CoreXmlReadState.Interactive, reader.ReadState);
                 Assert.False(reader.EOF);
                 Assert.Equal("urn:child", reader.LookupNamespace("p"));
-                Assert.True(((IXmlLineInfo)reader).HasLineInfo());
+                Assert.True(reader.HasLineInfo());
                 return prefix == "p" ? "urn:explicit" : "urn:context";
             });
             await resources.Drive(gates, Convert());
             Assert.Equal(suppliedContext ? (list ? new[] { "p", "", "p" } : new[] { "p" }) : Array.Empty<string>(), context.Calls);
-            Assert.Equal((XmlNodeType.Element, "after", "urn:parent"), (reader.NodeType, reader.Name, reader.LookupNamespace("p")));
+            Assert.Equal((CoreXmlNodeType.Element, "after", "urn:parent"), (reader.NodeType, reader.Name, reader.LookupNamespace("p")));
             reader.Close();
             Assert.False(stream.Closed);
             Assert.False(text.Closed);
@@ -186,11 +186,15 @@ public sealed class OwnedAsyncReaderOwnershipTests
             {
                 Assert.True(await reader.ReadAsync());
                 Assert.True(await reader.ReadAsync());
-                var resolver = suppliedContext ? context : (IXmlNamespaceResolver)reader;
-                object result = await reader.ReadElementContentAsAsync(list ? typeof(XmlQualifiedName[]) : typeof(XmlQualifiedName), resolver);
+                var resolver = suppliedContext ? context : (ICoreXmlNamespaceResolver)reader;
+                object result = await reader.ReadElementContentAsAsync(list ? typeof(XmlExpandedName[]) : typeof(XmlExpandedName), resolver);
                 string prefixed = suppliedContext ? "urn:explicit" : "urn:child";
-                if (list) Assert.Equal(new[] { new XmlQualifiedName("first", prefixed), new XmlQualifiedName("plain", suppliedContext ? "urn:context" : "urn:values"), new XmlQualifiedName("last", prefixed) }, Assert.IsType<XmlQualifiedName[]>(result));
-                else Assert.Equal(new XmlQualifiedName("first", prefixed), Assert.IsType<XmlQualifiedName>(result));
+                if (list) Assert.Equal(new[] { ("first", prefixed), ("plain", suppliedContext ? "urn:context" : "urn:values"), ("last", prefixed) }, Assert.IsType<XmlExpandedName[]>(result).Select(name => (name.Name, name.Namespace)));
+                else
+                {
+                    var name = Assert.IsType<XmlExpandedName>(result);
+                    Assert.Equal(("first", prefixed), (name.Name, name.Namespace));
+                }
             }
         }
     }
@@ -212,7 +216,7 @@ public sealed class OwnedAsyncReaderOwnershipTests
             int atLookup = -1;
             var context = new Context(_ =>
             {
-                Assert.Equal((XmlNodeType.EndElement, "value"), (reader.NodeType, reader.Name));
+                Assert.Equal((CoreXmlNodeType.EndElement, "value"), (reader.NodeType, reader.Name));
                 atLookup = gates.Reads;
                 return "urn:context";
             });
@@ -227,21 +231,25 @@ public sealed class OwnedAsyncReaderOwnershipTests
             else
             {
                 Assert.Empty(context.Calls);
-                Assert.Equal((XmlNodeType.EndElement, "value", ReadState.Interactive), (reader.NodeType, reader.Name, reader.ReadState));
+                Assert.Equal((CoreXmlNodeType.EndElement, "value", CoreXmlReadState.Interactive), (reader.NodeType, reader.Name, reader.ReadState));
             }
 
             async Task Convert()
             {
                 Assert.True(await reader.ReadAsync());
-                Task<object> conversion = reader.ReadElementContentAsAsync(list ? typeof(XmlQualifiedName[]) : typeof(XmlQualifiedName), context);
+                Task<object> conversion = reader.ReadElementContentAsAsync(list ? typeof(XmlExpandedName[]) : typeof(XmlExpandedName), context);
                 if (edition == Xml10Edition.Fourth)
                 {
                     var error = await Assert.ThrowsAsync<XmlProcessingException>(() => conversion);
                     Assert.IsType<FormatException>(error.InnerException);
                     Assert.Equal("The content is not a valid XML qualified name.", error.InnerException!.Message);
                 }
-                else if (list) Assert.Equal(new[] { new XmlQualifiedName("\u037F", "urn:context") }, Assert.IsType<XmlQualifiedName[]>(await conversion));
-                else Assert.Equal(new XmlQualifiedName("\u037F", "urn:context"), Assert.IsType<XmlQualifiedName>(await conversion));
+                else if (list) Assert.Equal(new[] { ("\u037F", "urn:context") }, Assert.IsType<XmlExpandedName[]>(await conversion).Select(name => (name.Name, name.Namespace)));
+                else
+                {
+                    var name = Assert.IsType<XmlExpandedName>(await conversion);
+                    Assert.Equal(("\u037F", "urn:context"), (name.Name, name.Namespace));
+                }
             }
         }
     }
@@ -260,12 +268,12 @@ public sealed class OwnedAsyncReaderOwnershipTests
         var context = new Context(_ => "urn:explicit");
         await resources.Drive(gates, Convert());
         Assert.Equal(new[] { "p" }, context.Calls);
-        Assert.Equal((XmlNodeType.EndElement, "value", ReadState.Interactive), (reader.NodeType, reader.Name, reader.ReadState));
+        Assert.Equal((CoreXmlNodeType.EndElement, "value", CoreXmlReadState.Interactive), (reader.NodeType, reader.Name, reader.ReadState));
 
         async Task Convert()
         {
             Assert.True(await reader.ReadAsync());
-            var error = await Assert.ThrowsAsync<XmlProcessingException>(() => reader.ReadElementContentAsAsync(typeof(XmlQualifiedName[]), context));
+            var error = await Assert.ThrowsAsync<XmlProcessingException>(() => reader.ReadElementContentAsAsync(typeof(XmlExpandedName[]), context));
             Assert.IsType<FormatException>(error.InnerException);
         }
     }
@@ -287,7 +295,7 @@ public sealed class OwnedAsyncReaderOwnershipTests
             XmlProcessingException? first = null;
             var context = new Context(_ =>
             {
-                Assert.Equal((XmlNodeType.EndElement, "value", "urn:child"), (reader.NodeType, reader.Name, reader.LookupNamespace("p")));
+                Assert.Equal((CoreXmlNodeType.EndElement, "value", "urn:child"), (reader.NodeType, reader.Name, reader.LookupNamespace("p")));
                 if (navigate) first = Assert.Throws<XmlProcessingException>(() => reader.Read());
                 throw primary;
             });
@@ -298,16 +306,16 @@ public sealed class OwnedAsyncReaderOwnershipTests
                 var cause = Assert.IsType<ParserFailure>(first!.InnerException);
                 Assert.Equal(ParserErrorCode.ReentrantOperation, cause.Code);
                 Assert.Equal("Reentrant QName namespace-resolver operation.", cause.RawMessage);
-                Assert.Equal(ReadState.Error, reader.ReadState);
-                Assert.Same(first, await Xunit.Record.ExceptionAsync(() => resources.Track(reader.ReadContentAsAsync(typeof(XmlQualifiedName), null)).WaitAsync(P3RefillGates.Limit)));
+                Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+                Assert.Same(first, await Xunit.Record.ExceptionAsync(() => resources.Track(reader.ReadContentAsAsync(typeof(XmlExpandedName), null)).WaitAsync(P3RefillGates.Limit)));
             }
-            else Assert.Equal(("after", "urn:parent", ReadState.Interactive), (reader.Name, reader.LookupNamespace("p"), reader.ReadState));
+            else Assert.Equal(("after", "urn:parent", CoreXmlReadState.Interactive), (reader.Name, reader.LookupNamespace("p"), reader.ReadState));
 
             async Task Convert()
             {
                 Assert.True(await reader.ReadAsync());
                 Assert.True(await reader.ReadAsync());
-                var error = await Xunit.Record.ExceptionAsync(() => reader.ReadElementContentAsAsync(typeof(XmlQualifiedName[]), context));
+                var error = await Xunit.Record.ExceptionAsync(() => reader.ReadElementContentAsAsync(typeof(XmlExpandedName[]), context));
                 Assert.Same(navigate ? (Exception?)first : primary, error);
                 if (!navigate) Assert.True(await reader.ReadAsync());
             }
@@ -328,18 +336,34 @@ public sealed class OwnedAsyncReaderOwnershipTests
                 : new XmlSerializerOptions { UseNativeReader = native }.CreateReader(input));
             Assert.True(reader.Read());
             Assert.True(reader.MoveToAttribute("a"));
-            if (native || raw)
+            if (native)
             {
                 var error = await Assert.ThrowsAsync<XmlException>(() => resources.Track(reader.ReadContentAsAsync(typeof(int), null)).WaitAsync(P3RefillGates.Limit));
                 Assert.IsType<FormatException>(error.InnerException);
             }
+            else if (raw)
+            {
+                // Private candidates now use owned conversion helpers, not framework collectors.
+                var error = await Assert.ThrowsAsync<XmlProcessingException>(() => resources.Track(reader.ReadContentAsAsync(typeof(int), null)).WaitAsync(P3RefillGates.Limit));
+                Assert.IsType<FormatException>(error.InnerException);
+            }
             else
             {
-                var value = Assert.IsType<XmlAtomicValue>(await resources.Track(reader.ReadContentAsAsync(typeof(XmlAtomicValue), null)).WaitAsync(P3RefillGates.Limit));
+                // Intentional oracle replacement: owned atomic conversion is refused;
+                // retain the original positive on an actual explicit framework reader.
+                var error = await Assert.ThrowsAsync<XmlProcessingException>(() => resources.Track(reader.ReadContentAsAsync(typeof(XmlAtomicValue), null)).WaitAsync(P3RefillGates.Limit));
+                var cause = Assert.IsType<InvalidCastException>(error.InnerException);
+                Assert.Equal("Xml type 'List of xdt:untypedAtomic' does not support a conversion from Clr type 'String' to Clr type 'XmlAtomicValue'.", cause.Message);
+                var nativeInput = resources.Own(new StringReader(xml));
+                var nativeReader = resources.Own(XmlReader.Create(nativeInput));
+                Assert.True(nativeReader.Read());
+                Assert.True(nativeReader.MoveToAttribute("a"));
+                var value = Assert.IsType<XmlAtomicValue>(await resources.Track(nativeReader.ReadContentAsAsync(typeof(XmlAtomicValue), null)).WaitAsync(P3RefillGates.Limit));
                 Assert.Equal("ordinary", value.Value);
                 Assert.Equal(typeof(string), value.ValueType);
+                Assert.Equal((XmlNodeType.Attribute, "a", "ordinary", ReadState.Interactive), (nativeReader.NodeType, nativeReader.Name, nativeReader.Value, nativeReader.ReadState));
             }
-            Assert.Equal((XmlNodeType.Attribute, "a", "ordinary", ReadState.Interactive), (reader.NodeType, reader.Name, reader.Value, reader.ReadState));
+            Assert.Equal((CoreXmlNodeType.Attribute, "a", "ordinary", CoreXmlReadState.Interactive), (reader.NodeType, reader.Name, reader.Value, reader.ReadState));
         }
     }
 
@@ -390,11 +414,11 @@ public sealed class OwnedAsyncReaderOwnershipTests
         }
     }
 
-    private sealed class Context(Func<string, string?> lookup) : IXmlNamespaceResolver
+    private sealed class Context(Func<string, string?> lookup) : ICoreXmlNamespaceResolver
     {
         internal List<string> Calls { get; } = new();
         public string? LookupNamespace(string prefix) { Calls.Add(prefix); return lookup(prefix); }
         public string? LookupPrefix(string namespaceName) => throw new NotSupportedException();
-        public IDictionary<string, string> GetNamespacesInScope(XmlNamespaceScope scope) => throw new NotSupportedException();
+        public IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope) => throw new NotSupportedException();
     }
 }
