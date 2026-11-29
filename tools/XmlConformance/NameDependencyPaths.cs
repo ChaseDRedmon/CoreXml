@@ -4,6 +4,7 @@ using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Xml;
 using System.Xml.Linq;
+using XmlTools.Shared;
 
 namespace XmlConformance;
 
@@ -67,7 +68,7 @@ internal static class NameDependencyPaths
                 UseNativeReader = native, AllowDtd = true, MaxDepth = 128, MaxCharactersInDocument = FileLimit,
                 MaxCharactersFromEntities = FileLimit
             };
-            using XmlReader reader = candidate
+            using CoreXmlReader reader = candidate
                 ? new CandidateXmlReader(input!, allowDtd: true, documentLimit: FileLimit,
                     entityLimit: FileLimit, elementDepthLimit: 128, entityDepthLimit: 32)
                 : text is not null ? options!.CreateReader(text) : options!.CreateReader(input!);
@@ -83,22 +84,24 @@ internal static class NameDependencyPaths
                 {
                     // Never offer a DocumentType to a tree loader: an internal-subset reparse
                     // would not inherit the source reader's expansion budget.
-                    if (reader.MoveToContent() != XmlNodeType.Element || reader.Depth != 0)
+                    if (reader.MoveToContent() != CoreXmlNodeType.Element || reader.Depth != 0)
                         return new("harness-error", stage, reader.EOF, null, null, null);
                     stage = tree == Tree.Linq ? "load-root-subtree-linq-pipeline" : "load-root-subtree-dom-pipeline";
                     if (tree == Tree.Dom) document = new XmlDocument { XmlResolver = null, PreserveWhitespace = true };
                     using (var subtree = reader.ReadSubtree())
                     {
+                        // Framework loaders consume the actual Core subtree; its using owns disposal.
+                        var frameworkReader = new CoreXmlFrameworkReader(subtree);
                         if (tree == Tree.Linq)
                         {
-                            var loaded = XDocument.Load(subtree, LoadOptions.PreserveWhitespace);
+                            var loaded = XDocument.Load(frameworkReader, LoadOptions.PreserveWhitespace);
                             // XName retains expanded names, not lexical QNames or prefixes.
                             if (loaded.Root is { } element)
                                 root = new(null, element.Name.LocalName, null, element.Name.NamespaceName);
                         }
                         else
                         {
-                            document!.Load(subtree);
+                            document!.Load(frameworkReader);
                             root = ObserveRoot(document.DocumentElement);
                         }
                         if (!subtree.EOF || root is null)
@@ -106,13 +109,13 @@ internal static class NameDependencyPaths
                     }
                     stage = "read-after-root-subtree";
                     while (reader.Read())
-                        if (reader.NodeType == XmlNodeType.Element)
+                        if (reader.NodeType == CoreXmlNodeType.Element)
                             return new("harness-error", stage, reader.EOF, root, null, null);
                 }
                 else
                 {
                     while (reader.Read())
-                        if (root is null && reader.NodeType == XmlNodeType.Element && reader.Depth == 0)
+                        if (root is null && reader.NodeType == CoreXmlNodeType.Element && reader.Depth == 0)
                             root = new(reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI);
                 }
                 // Tree subtree completion and source-document EOF are separate requirements.
