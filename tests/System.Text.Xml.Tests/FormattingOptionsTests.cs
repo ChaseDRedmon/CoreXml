@@ -157,7 +157,7 @@ public sealed class FormattingOptionsTests
             int length = checked(newline.Length + width * depth); Assert.InRange(length, 1, 129923);
             var text = new StringBuilder(); var options = new XmlSerializerOptions { IndentCharacter = character, IndentSize = width, NewLine = newline, MaxDepth = 1024 };
             using (var writer = XmlWriter.Create(text, new XmlWriterSettings { ConformanceLevel = ConformanceLevel.Fragment, OmitXmlDeclaration = true, Indent = false, NewLineHandling = NewLineHandling.Entitize }))
-                helper.Invoke(null, [writer, depth, options]);
+                helper.Invoke(null, [new FrameworkNativeWriterAdapter(writer, options.XmlEdition), depth, options]);
             Assert.Equal(newline + new string(character, checked(width * depth)), text.ToString());
             Assert.Equal(length, text.Length);
         }
@@ -166,7 +166,7 @@ public sealed class FormattingOptionsTests
         {
             var text = new StringBuilder();
             using var writer = XmlWriter.Create(text, new XmlWriterSettings { ConformanceLevel = ConformanceLevel.Fragment, OmitXmlDeclaration = true });
-            var error = Assert.Throws<System.Reflection.TargetInvocationException>(() => helper.Invoke(null, [writer, invalid, new XmlSerializerOptions { MaxDepth = 1024, IndentSize = 127, NewLine = "\r\n" }]));
+            var error = Assert.Throws<System.Reflection.TargetInvocationException>(() => helper.Invoke(null, [new FrameworkNativeWriterAdapter(writer, Xml10Edition.Fifth), invalid, new XmlSerializerOptions { MaxDepth = 1024, IndentSize = 127, NewLine = "\r\n" }]));
             Assert.IsType<XmlProcessingException>(error.InnerException); writer.Flush(); Assert.Equal("", text.ToString());
         }
     }
@@ -246,7 +246,7 @@ public sealed class FormattingOptionsTests
             string wire = S.Serialize(new SafeLayoutEmpty(), options, outer);
             Assert.Equal(indented ? "<r>" + N + Pad(1) + "<C>" + contents[variant] + "</C>" + N + Pad(1) + "<A>1</A>" + N + "</r>" : "<r><C>" + contents[variant] + "</C><A>1</A></r>", wire);
             Assert.Equal(projections[variant], Nodes(XElement.Parse(wire, LoadOptions.PreserveWhitespace).Element("C")!));
-            Assert.Equal(2, converter.Writes); Assert.Equal(WriteState.Closed, converter.Writer!.WriteState);
+            Assert.Equal(2, converter.Writes); Assert.Equal(CoreXmlWriteState.Closed, converter.Writer!.WriteState);
             Assert.Equal(options.WriteIndented, converter.SeenIndented);
         }
         CheckOpaque(7, new FragmentConverter<int>(0));
@@ -528,7 +528,7 @@ public sealed class FormattingOptionsTests
                 if (failureMode.StartsWith("primary", StringComparison.Ordinal)) Assert.Same(primary, failure);
                 else if (failureMode != "none") Assert.Same(io, failure);
                 else Assert.Null(failure);
-                Assert.Equal(1, payload.Writes); Assert.Equal(WriteState.Closed, payload.Writer!.WriteState);
+                Assert.Equal(1, payload.Writes); Assert.Equal(CoreXmlWriteState.Closed, payload.Writer!.WriteState);
                 Assert.Equal(0, sink.Closes); Assert.Equal(0, sink.Seeks); Assert.True(sink.CanWrite);
                 if (failureMode is "none" or "flush")
                 {
@@ -550,9 +550,9 @@ public sealed class FormattingOptionsTests
             var converter = new FragmentConverter<SafeLayoutPayload>(0, primary); options.Converters.Add(converter);
             var info = new XmlTypeInfo<SafeLayoutPayload>("r", null, []); var context = new DefinitionContext(options, info);
             Assert.Same(primary, global::Xunit.Record.Exception(() => Text(family, new SafeLayoutPayload(), options, info, context)));
-            Assert.Equal(WriteState.Closed, converter.Writer!.WriteState);
+            Assert.Equal(CoreXmlWriteState.Closed, converter.Writer!.WriteState);
             Assert.Same(primary, global::Xunit.Record.Exception(() => Bytes(family, new SafeLayoutPayload(), options, info, context)));
-            Assert.Equal(WriteState.Closed, converter.Writer!.WriteState);
+            Assert.Equal(CoreXmlWriteState.Closed, converter.Writer!.WriteState);
         }
     }
 
@@ -605,13 +605,13 @@ public sealed class FormattingOptionsTests
     }
     private sealed class FragmentConverter<T>(int variant, Exception? failure = null, int prefix = 0, List<string>? trace = null) : XmlConverter<T>
     {
-        public int Writes; public bool SeenIndented; public XmlWriter? Writer;
+        public int Writes; public bool SeenIndented; public CoreXmlWriter? Writer;
         public override T? Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, T value, XmlSerializerOptions options)
+        public override void Write(CoreXmlWriter writer, T value, XmlSerializerOptions options)
         {
             Writes++; trace?.Add("converter"); SeenIndented = options.WriteIndented; Writer = writer;
             Assert.False(writer.Settings!.Indent); Assert.True(writer.Settings.CheckCharacters); Assert.False(writer.Settings.CloseOutput);
-            Assert.Equal(NewLineHandling.Entitize, writer.Settings.NewLineHandling);
+            Assert.Equal(CoreXmlNewLineHandling.Entitize, writer.Settings.NewLineHandling);
             if (prefix != 0) writer.WriteString(new string('x', prefix));
             switch (variant)
             {
@@ -674,7 +674,7 @@ public sealed class FormattingOptionsTests
         public override Type Type { get { Queries++; trace.Add("type"); return typeof(SafeLayoutPayload); } }
         internal override object? ReadCore(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         internal override bool IsDefaultValue(object value) => throw new Exception("unexpected equality");
-        internal override void WriteCore(XmlWriter writer, object value, XmlSerializerOptions options)
+        internal override void WriteCore(CoreXmlWriter writer, object value, XmlSerializerOptions options)
         { Writes++; trace.Add("converter"); Assert.False(writer.Settings!.Indent); writer.WriteStartElement("e"); writer.WriteEndElement(); writer.WriteString("tail"); }
     }
     private sealed class ThrowingPolicy(List<string> trace, Exception failure) : XmlNamingPolicy
