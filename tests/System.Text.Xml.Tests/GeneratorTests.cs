@@ -398,14 +398,56 @@ public sealed class GeneratorTests
         var (output, run) = GenerateSources(source);
         var core = output.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializerContext")!.ContainingAssembly;
         var genuine = core.GetTypeByMetadataName("System.Text.Xml.XmlSerializerOptions")!;
-        var capability = Assert.Single(genuine.GetMembers("UseNativeReader").OfType<IPropertySymbol>());
-        Assert.Equal(SpecialType.System_Boolean, capability.Type.SpecialType);
-        Assert.False(capability.IsStatic); Assert.NotNull(capability.GetMethod); Assert.NotNull(capability.SetMethod);
+        Assert.Empty(genuine.GetMembers("UseNativeReader"));
+        var edition = core.GetTypeByMetadataName("System.Text.Xml.Xml10Edition")!;
+        Assert.Equal(TypeKind.Enum, edition.TypeKind);
+        Assert.Equal(Accessibility.Public, edition.DeclaredAccessibility);
+        Assert.Equal(SpecialType.System_Int32, edition.EnumUnderlyingType!.SpecialType);
+        Assert.True(SymbolEqualityComparer.Default.Equals(core, edition.ContainingAssembly));
+        foreach (var (name, value) in new[] { ("Fourth", 4), ("Fifth", 5) })
+        {
+            var field = Assert.IsAssignableFrom<IFieldSymbol>(Assert.Single(edition.GetMembers(name)));
+            Assert.Equal(Accessibility.Public, field.DeclaredAccessibility);
+            Assert.True(field.IsStatic && field.IsConst && field.HasConstantValue);
+            Assert.Equal(value, Assert.IsType<int>(field.ConstantValue));
+            Assert.True(SymbolEqualityComparer.Default.Equals(edition, field.Type));
+            Assert.True(SymbolEqualityComparer.Default.Equals(edition, field.ContainingType));
+        }
+        foreach (var owner in new[] { genuine, core.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute")! })
+        {
+            Assert.Equal(TypeKind.Class, owner.TypeKind);
+            Assert.Equal(Accessibility.Public, owner.DeclaredAccessibility);
+            Assert.True(SymbolEqualityComparer.Default.Equals(core, owner.ContainingAssembly));
+            var property = Assert.IsAssignableFrom<IPropertySymbol>(Assert.Single(owner.GetMembers("XmlEdition")));
+            Assert.Equal(Accessibility.Public, property.DeclaredAccessibility);
+            Assert.False(property.IsStatic || property.IsIndexer || property.ReturnsByRef || property.ReturnsByRefReadonly);
+            Assert.Empty(property.Parameters);
+            Assert.True(SymbolEqualityComparer.Default.Equals(edition, property.Type));
+            Assert.True(SymbolEqualityComparer.Default.Equals(owner, property.ContainingType));
+            var getter = property.GetMethod!;
+            var setter = property.SetMethod!;
+            Assert.NotNull(getter); Assert.NotNull(setter);
+            Assert.Equal(MethodKind.PropertyGet, getter.MethodKind);
+            Assert.Equal(MethodKind.PropertySet, setter.MethodKind);
+            Assert.Equal(Accessibility.Public, getter.DeclaredAccessibility);
+            Assert.Equal(Accessibility.Public, setter.DeclaredAccessibility);
+            Assert.False(getter.IsStatic || getter.ReturnsByRef || getter.ReturnsByRefReadonly || setter.IsStatic || setter.IsInitOnly);
+            Assert.Empty(getter.Parameters); Assert.True(setter.ReturnsVoid);
+            Assert.True(SymbolEqualityComparer.Default.Equals(edition, getter.ReturnType));
+            Assert.True(SymbolEqualityComparer.Default.Equals(owner, getter.ContainingType));
+            Assert.True(SymbolEqualityComparer.Default.Equals(owner, setter.ContainingType));
+            var parameter = Assert.Single(setter.Parameters);
+            Assert.Equal(RefKind.None, parameter.RefKind);
+            Assert.True(SymbolEqualityComparer.Default.Equals(edition, parameter.Type));
+        }
         var shadow = output.Assembly.GetTypeByMetadataName("System.Text.Xml.XmlSerializerOptions")!;
         Assert.False(SymbolEqualityComparer.Default.Equals(genuine, shadow));
         Assert.True(shadow.Locations.Any(l => l.IsInSource));
         var diagnostic = Assert.Single(run.Diagnostics);
-        Assert.Equal("STXG002", diagnostic.Id); Assert.Contains("root", diagnostic.GetMessage());
+        Assert.Equal("STXG002", diagnostic.Id);
+        Assert.Equal(DiagnosticSeverity.Error, diagnostic.Severity);
+        Assert.Equal("System.Text.Xml", diagnostic.Descriptor.Category);
+        Assert.Equal("Type 'Model' is unsupported: root name '\u037F' is a valid XML 1.0 Fifth Edition NCName but is not supported by the native XML backend", diagnostic.GetMessage());
         Assert.Null(Assert.Single(run.Results).Exception);
         Assert.Empty(Assert.Single(run.Results).GeneratedSources);
         using var pe = new MemoryStream();
