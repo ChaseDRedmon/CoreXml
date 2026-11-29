@@ -136,6 +136,18 @@ class FourthMetadataTests(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             verifier.validate_outcome(changed)
 
+    def test_explicit_xml11_provenance_subset_does_not_exclude_other_shared_metadata(self):
+        records = [dict(Id=id_, Attributes=dict(RECOMMENDATION='XML1.1', VERSION='1.0',
+                        EDITION='1 2 3 4')) for id_ in ('rmt-014', 'rmt-016', 'rmt-019')]
+        records.append(dict(Id='other', Attributes=dict(RECOMMENDATION='XML1.0-errata4e',
+                            VERSION='1.0', EDITION='1 2 3 4')))
+        verifier.verify_explicit_provenance(records)
+        with self.assertRaisesRegex(RuntimeError, 'provenance rows'):
+            verifier.verify_explicit_provenance(records[1:])
+        records[-1]['Attributes']['RECOMMENDATION'] = 'XML1.1'
+        with self.assertRaisesRegex(RuntimeError, 'provenance rows'):
+            verifier.verify_explicit_provenance(records)
+
     def test_authentication_does_not_rewrite_original_version(self):
         attrs = dict(ID='synthetic', TYPE='valid', RECOMMENDATION='XML1.0', EDITION='1 2 3 4')
         before = attrs.copy()

@@ -91,6 +91,16 @@ def cohort_member(attrs):
     return 'VERSION' not in attrs and attrs.get('EDITION') == '1 2 3 4'
 
 
+def verify_explicit_provenance(inventory):
+    # Recommendation is provenance, not the selected XML version. The three
+    # XML1.1-provenance originals explicitly select XML 1.0 editions 1–4.
+    ids = sorted(r['Id'] for r in inventory if
+                 r['Attributes'].get('RECOMMENDATION') == 'XML1.1' and
+                 r['Attributes'].get('VERSION') == '1.0' and
+                 r['Attributes'].get('EDITION') == '1 2 3 4')
+    exact(ids, ['rmt-014', 'rmt-016', 'rmt-019'], 'explicit VERSION 1.0 provenance rows')
+
+
 def selectable(attrs):
     versions = attrs.get('VERSION', '').split()
     editions = attrs.get('EDITION', '').split()
@@ -294,9 +304,7 @@ def main():
 
             inventory = _original.catalog(CatalogArchive())
             require(sum(cohort_member(r['Attributes']) for r in inventory) == 309, 'absent VERSION cohort')
-            require(sum(r['Attributes'].get('VERSION') == '1.0' and
-                        r['Attributes'].get('EDITION') == '1 2 3 4' for r in inventory) == 3,
-                    'explicit VERSION 1.0 provenance rows')
+            verify_explicit_provenance(inventory)
             identities = {}
             for info in archive.infolist():
                 if not info.is_dir():
