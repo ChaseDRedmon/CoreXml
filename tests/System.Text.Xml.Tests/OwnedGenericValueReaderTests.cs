@@ -225,7 +225,7 @@ public sealed class OwnedGenericValueReaderTests
                 Diagnostic(xml, native, expected, error, $"Content cannot be converted to the type {type}.");
                 Assert.Null(error.SourceUri);
                 EqualCursor(xml, native, actual);
-                Assert.Equal(XmlNodeType.EndElement, actual.NodeType);
+                Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType);
                 Assert.Equal("value", actual.LocalName);
                 actual.ReadEndElement(); native.ReadEndElement();
                 EqualCursor(xml, native, actual);
@@ -287,7 +287,7 @@ public sealed class OwnedGenericValueReaderTests
                 Assert.Equal(expected.Message, error.Message);
                 Assert.Null(error.InnerException);
                 EqualCursor(xml, native, actual);
-                Assert.Equal(XmlNodeType.EndElement, actual.NodeType);
+                Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType);
                 Assert.Equal("value", actual.LocalName);
                 actual.ReadEndElement(); native.ReadEndElement();
                 EqualCursor(xml, native, actual);
@@ -343,7 +343,7 @@ public sealed class OwnedGenericValueReaderTests
                     Assert.Null(error.InnerException);
                 }
                 EqualCursor(xml, native, actual);
-                Assert.Equal(XmlNodeType.Element, actual.NodeType);
+                Assert.Equal(CoreXmlNodeType.Element, actual.NodeType);
                 Assert.Equal("after", actual.LocalName);
             }
         });
@@ -366,7 +366,7 @@ public sealed class OwnedGenericValueReaderTests
             var error = Assert.Throws<ArgumentNullException>(() => Read(actual, null!, route));
             Assert.Equal("destinationType", error.ParamName); Assert.Equal(expected.Message, error.Message);
             EqualCursor(xml, native, actual);
-            Assert.Equal(XmlNodeType.EndElement, actual.NodeType);
+            Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType);
             actual.ReadEndElement(); native.ReadEndElement(); EqualCursor(xml, native, actual);
         }
     }
@@ -402,7 +402,7 @@ public sealed class OwnedGenericValueReaderTests
                     EqualValue(17, Read(native, typeof(int), "content")); EqualValue(17, Read(actual, typeof(int), "content"));
                 }
                 EqualCursor(xml, native, actual);
-                Assert.Equal(attribute ? XmlNodeType.Attribute : XmlNodeType.EndElement, actual.NodeType);
+                Assert.Equal(attribute ? CoreXmlNodeType.Attribute : CoreXmlNodeType.EndElement, actual.NodeType);
             }
         });
     }
@@ -437,9 +437,9 @@ public sealed class OwnedGenericValueReaderTests
                 Assert.Equal(expected.InnerException!.GetType(), error.InnerException.GetType());
                 Diagnostic(xml, native, expected, error, $"Content cannot be converted to the type {type}.");
                 EqualCursor(xml, native, actual);
-                Assert.Equal(ReadState.Error, nativeSubtree.ReadState); Assert.Equal(ReadState.Error, subtree.ReadState);
-                Assert.Equal(ReadState.Interactive, actual.ReadState);
-                Assert.Equal(XmlNodeType.EndElement, actual.NodeType);
+                Assert.Equal(ReadState.Error, nativeSubtree.ReadState); Assert.Equal(CoreXmlReadState.Error, subtree.ReadState);
+                Assert.Equal(CoreXmlReadState.Interactive, actual.ReadState);
+                Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType);
             }
         });
     }
@@ -487,19 +487,19 @@ public sealed class OwnedGenericValueReaderTests
                 var expected = Assert.Throws<FormatException>(() => Read(nativeSubtree, typeof(int), route));
                 var error = Assert.Throws<FormatException>(() => Read(subtree, typeof(int), route));
                 Assert.Equal(expected.Message, error.Message); Assert.Null(error.InnerException);
-                Assert.Equal(ReadState.EndOfFile, nativeSubtree.ReadState); Assert.Equal(ReadState.EndOfFile, subtree.ReadState);
+                Assert.Equal(ReadState.EndOfFile, nativeSubtree.ReadState); Assert.Equal(CoreXmlReadState.EndOfFile, subtree.ReadState);
                 Assert.True(nativeSubtree.EOF); Assert.True(subtree.EOF);
                 EqualCursor(xml, native, actual);
-                Assert.Equal(explicitClose ? XmlNodeType.EndElement : XmlNodeType.Element, actual.NodeType);
+                Assert.Equal(explicitClose ? CoreXmlNodeType.EndElement : CoreXmlNodeType.Element, actual.NodeType);
                 Assert.Equal("value", actual.LocalName);
-                Assert.Equal(ReadState.Interactive, actual.ReadState);
+                Assert.Equal(CoreXmlReadState.Interactive, actual.ReadState);
             }
         });
     }
 
     private static string Document(string lexical) => $"<r>\n<value xmlns='urn:values'>{lexical}</value><after/></r>";
 
-    private static XmlReader Open(TextReader text, Stream stream, bool bytes, Xml10Edition edition) =>
+    private static CoreXmlReader Open(TextReader text, Stream stream, bool bytes, Xml10Edition edition) =>
         bytes ? new XmlSerializerOptions { XmlEdition = edition }.CreateReader(stream)
             : new XmlSerializerOptions { XmlEdition = edition }.CreateReader(text);
 
@@ -510,6 +510,20 @@ public sealed class OwnedGenericValueReaderTests
     }
 
     private static object Read(XmlReader reader, Type type, string route) => route switch
+    {
+        "content" => reader.ReadContentAs(type, null),
+        "element" => reader.ReadElementContentAs(type, null!),
+        "named" => reader.ReadElementContentAs(type, null!, "value", "urn:values"),
+        _ => throw new ArgumentOutOfRangeException(nameof(route))
+    };
+
+    private static void Position(CoreXmlReader reader, string route)
+    {
+        Assert.True(reader.ReadToFollowing("value", "urn:values"));
+        if (route == "content") Assert.True(reader.Read());
+    }
+
+    private static object Read(CoreXmlReader reader, Type type, string route) => route switch
     {
         "content" => reader.ReadContentAs(type, null),
         "element" => reader.ReadElementContentAs(type, null!),
@@ -566,14 +580,14 @@ public sealed class OwnedGenericValueReaderTests
         return (line, position);
     }
 
-    private static void EqualCursor(string xml, XmlReader native, XmlReader actual)
+    private static void EqualCursor(string xml, XmlReader native, CoreXmlReader actual)
     {
-        Assert.Equal(native.NodeType, actual.NodeType); Assert.Equal(native.Name, actual.Name);
+        Assert.Equal(native.NodeType.ToString(), actual.NodeType.ToString()); Assert.Equal(native.Name, actual.Name);
         Assert.Equal(native.NamespaceURI, actual.NamespaceURI); Assert.Equal(native.Depth, actual.Depth);
-        Assert.Equal(native.Value, actual.Value); Assert.Equal(native.ReadState, actual.ReadState);
+        Assert.Equal(native.Value, actual.Value); Assert.Equal(native.ReadState.ToString(), actual.ReadState.ToString());
         Assert.Equal(native.EOF, actual.EOF); Assert.Equal(native.IsEmptyElement, actual.IsEmptyElement);
         var (line, position) = OwnedLocation(xml, native);
-        Assert.Equal(line, ((IXmlLineInfo)actual).LineNumber); Assert.Equal(position, ((IXmlLineInfo)actual).LinePosition);
+        Assert.Equal(line, actual.LineNumber); Assert.Equal(position, actual.LinePosition);
     }
 
     private static void Diagnostic(string xml, XmlReader native, XmlException expected, XmlProcessingException actual, string prefix)
