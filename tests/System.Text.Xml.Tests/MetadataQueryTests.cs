@@ -23,7 +23,7 @@ public sealed class MetadataQueryTests
     private sealed class Other { }
     private sealed class Converter : XmlConverter<Model>
     {
-        public override Model Read(System.Xml.XmlReader reader, XmlSerializerOptions options) { reader.ReadElementContentAsString(); return new(); }
+        public override Model Read(CoreXmlReader reader, XmlSerializerOptions options) { reader.ReadElementContentAsString(); return new(); }
         public override void Write(System.Xml.XmlWriter writer, Model value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
 
@@ -196,7 +196,7 @@ public sealed class MetadataQueryTests
 
     private sealed class EffectConverter(Action call) : XmlConverter<Model>
     {
-        public override Model Read(System.Xml.XmlReader reader, XmlSerializerOptions options) { call(); return new Model(); }
+        public override Model Read(CoreXmlReader reader, XmlSerializerOptions options) { call(); return new Model(); }
         public override void Write(System.Xml.XmlWriter writer, Model value, XmlSerializerOptions options) { call(); writer.WriteString("opaque"); }
     }
 
@@ -294,7 +294,7 @@ public sealed class MetadataQueryTests
     {
         using var text = new StringReader(xml); using var input = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(xml));
         try { using var reader = stream ? options.CreateReader(input) : options.CreateReader(text); var result = new System.Text.StringBuilder();
-            while (reader.Read()) if (reader.NodeType == System.Xml.XmlNodeType.Text) result.Append(reader.Value); return result.ToString(); }
+            while (reader.Read()) if (reader.NodeType == CoreXmlNodeType.Text) result.Append(reader.Value); return result.ToString(); }
         finally { Assert.True(input.CanRead); _ = text.Peek(); }
     }
 

@@ -329,9 +329,9 @@ public sealed class OptionsCopyTests
         finally { Assert.True(input.CanRead); _ = text.Peek(); }
     }
     private static string ReadAll(XmlSerializerOptions options, Stream stream) => Read(options.CreateReader(stream));
-    private static string Read(System.Xml.XmlReader reader)
+    private static string Read(CoreXmlReader reader)
     {
-        using (reader) { var value = new StringBuilder(); while (reader.Read()) if (reader.NodeType == System.Xml.XmlNodeType.Text) value.Append(reader.Value); return value.ToString(); }
+        using (reader) { var value = new StringBuilder(); while (reader.Read()) if (reader.NodeType == CoreXmlNodeType.Text) value.Append(reader.Value); return value.ToString(); }
     }
     private sealed class CountingResolver(Func<Type, XmlTypeInfo?> resolve) : IXmlTypeInfoResolver
     { public XmlTypeInfo? GetTypeInfo(Type type) => resolve(type); }
@@ -342,12 +342,12 @@ public sealed class OptionsCopyTests
     }
     private sealed class CountingConverter : XmlConverter<int>
     {
-        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options) { Interlocked.Increment(ref _converterCalls); return reader.ReadElementContentAsInt(); }
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Interlocked.Increment(ref _converterCalls); return reader.ReadElementContentAsInt(); }
         public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options) { Interlocked.Increment(ref _converterCalls); writer.WriteValue(value); }
     }
     private sealed class OffsetConverter : XmlConverter<int>
     {
-        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
         public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
     }
 }

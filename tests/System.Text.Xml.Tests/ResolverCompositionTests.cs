@@ -550,7 +550,7 @@ public sealed class ResolverCompositionTests
     { public JsonMetadata.JsonTypeInfo? GetTypeInfo(Type type, System.Text.Json.JsonSerializerOptions options) => query(type, options); }
     private sealed class OffsetIntConverter : System.Text.Xml.Serialization.XmlConverter<int>
     {
-        public override int Read(XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
     }
 }

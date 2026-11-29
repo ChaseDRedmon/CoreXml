@@ -193,7 +193,7 @@ public sealed class DefaultOptionsTests
         using var input = new MemoryStream(Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(xml)).ToArray());
         using (var reader = XmlSerializerOptions.Default.CreateReader(input))
         {
-            Assert.Equal(XmlNodeType.Element, reader.MoveToContent());
+            Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
             Assert.Equal("Ω🙂", reader.ReadElementContentAsString());
             Assert.False(reader.Read());
         }
@@ -201,7 +201,7 @@ public sealed class DefaultOptionsTests
         using var text = new StringReader(xml);
         using (var reader = XmlSerializerOptions.Default.CreateReader(text))
         {
-            Assert.Equal(XmlNodeType.Element, reader.MoveToContent());
+            Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
             Assert.Equal("Ω🙂", reader.ReadElementContentAsString());
             Assert.False(reader.Read());
         }
@@ -229,7 +229,7 @@ public sealed class DefaultOptionsTests
 
     private sealed class UnusedConverter : XmlConverter<int>
     {
-        public override int Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => throw new NotSupportedException();
     }
 }

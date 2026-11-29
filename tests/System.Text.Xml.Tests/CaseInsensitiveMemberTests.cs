@@ -230,7 +230,7 @@ public sealed class CaseInsensitiveMemberTests
     }
     private sealed class Converter : XmlConverter<Pair>
     {
-        public override Pair Read(System.Xml.XmlReader reader, XmlSerializerOptions options) { Assert.Equal("converted", reader.ReadElementContentAsString()); return new Pair { B = 17 }; }
+        public override Pair Read(CoreXmlReader reader, XmlSerializerOptions options) { Assert.Equal("converted", reader.ReadElementContentAsString()); return new Pair { B = 17 }; }
         public override void Write(System.Xml.XmlWriter writer, Pair value, XmlSerializerOptions options) => writer.WriteString("converted");
     }
 
@@ -274,7 +274,7 @@ public sealed class CaseInsensitiveMemberTests
     {
         using var text = new StringReader(xml); using var input = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         try { using var reader = stream ? options.CreateReader(input) : options.CreateReader(text); var result = new StringBuilder();
-            while (reader.Read()) if (reader.NodeType == System.Xml.XmlNodeType.Text) result.Append(reader.Value); return result.ToString(); }
+            while (reader.Read()) if (reader.NodeType == CoreXmlNodeType.Text) result.Append(reader.Value); return result.ToString(); }
         finally { Assert.True(input.CanRead); _ = text.Peek(); }
     }
 

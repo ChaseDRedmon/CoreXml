@@ -263,13 +263,13 @@ public sealed class RuntimeTypeStreamTests
     private sealed class BaseConverter : XmlConverter<Base>
     {
         public int Writes; public XmlSerializerOptions? Options;
-        public override Base Read(XmlReader reader, XmlSerializerOptions options) => throw new Exception("must not read");
+        public override Base Read(CoreXmlReader reader, XmlSerializerOptions options) => throw new Exception("must not read");
         public override void Write(XmlWriter writer, Base value, XmlSerializerOptions options)
         { Writes++; Options = options; writer.WriteString(XmlConvert.ToString(value.Value)); }
     }
     private sealed class FailingConverter : XmlConverter<Base>
     {
-        public override Base Read(XmlReader reader, XmlSerializerOptions options) => throw new Exception("must not read");
+        public override Base Read(CoreXmlReader reader, XmlSerializerOptions options) => throw new Exception("must not read");
         public override void Write(XmlWriter writer, Base value, XmlSerializerOptions options)
         { writer.WriteString(new string('x', 10000)); throw new ApplicationException("converter"); }
     }

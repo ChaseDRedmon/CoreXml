@@ -292,7 +292,7 @@ public sealed class ExplicitReflectionFreezeTests
         private int _reads, _writes;
         public int Reads => Volatile.Read(ref _reads);
         public int Writes => Volatile.Read(ref _writes);
-        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options)
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options)
         { Interlocked.Increment(ref _reads); return reader.ReadElementContentAsInt() - 6; }
         public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options)
         { Interlocked.Increment(ref _writes); writer.WriteValue(value + 6); }

@@ -358,7 +358,7 @@ public sealed class DictionaryKeyPolicyTests
     private sealed class CountingIntConverter(Exception? failure = null) : XmlConverter<int>
     {
         public int Writes, Reads;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options)
         {
             Writes++; if (failure is not null) throw failure; writer.WriteString(value.ToString(System.Globalization.CultureInfo.InvariantCulture));
@@ -400,13 +400,13 @@ public sealed class DictionaryKeyPolicyTests
 
     private sealed class DictionaryConverter : XmlConverter<Dictionary<string, string?>>
     {
-        public override Dictionary<string, string?> Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => new();
+        public override Dictionary<string, string?> Read(CoreXmlReader reader, XmlSerializerOptions options) => new();
         public override void Write(System.Xml.XmlWriter writer, Dictionary<string, string?> value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
 
     private sealed class StringConverter : XmlConverter<string>
     {
-        public override string Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsString();
+        public override string Read(CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsString();
         public override void Write(System.Xml.XmlWriter writer, string value, XmlSerializerOptions options) => writer.WriteString(value);
     }
 }

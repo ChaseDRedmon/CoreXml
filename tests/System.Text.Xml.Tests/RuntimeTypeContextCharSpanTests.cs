@@ -254,7 +254,7 @@ public sealed class RuntimeTypeContextCharSpanTests
     private sealed class StringConverter : XmlConverter<string>
     {
         public int Reads; public XmlSerializerOptions? Seen;
-        public override string Read(XmlReader reader, XmlSerializerOptions options)
+        public override string Read(CoreXmlReader reader, XmlSerializerOptions options)
         { Reads++; Seen = options; while (reader.Read()) { } return "converted"; }
         public override void Write(XmlWriter writer, string value, XmlSerializerOptions options) => throw new Exception("no writes");
     }
@@ -280,7 +280,7 @@ public sealed class RuntimeTypeContextCharSpanTests
     private sealed class IntConverter : XmlConverter<int>
     {
         public int Reads, Writes; public bool Consume = true; public XmlSerializerOptions? Seen;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Interlocked.Increment(ref Reads); Seen = options; return Consume ? XmlConvert.ToInt32(reader.ReadElementContentAsString()) : 0; }
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Interlocked.Increment(ref Reads); Seen = options; return Consume ? XmlConvert.ToInt32(reader.ReadElementContentAsString()) : 0; }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { Interlocked.Increment(ref Writes); }
     }
 }

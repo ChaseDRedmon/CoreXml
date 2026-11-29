@@ -161,7 +161,7 @@ public sealed class GenericContextCharSpanTests
     private sealed class IntConverter : XmlConverter<int>
     {
         internal int Reads; internal bool Consume = true; internal XmlSerializerOptions? Seen;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Seen = options; return Consume ? XmlConvert.ToInt32(reader.ReadElementContentAsString()) : 0; }
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Seen = options; return Consume ? XmlConvert.ToInt32(reader.ReadElementContentAsString()) : 0; }
         public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => throw new Exception("no writes");
     }
 }
