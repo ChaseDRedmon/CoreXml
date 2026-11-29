@@ -630,6 +630,31 @@ def self_test():
             pass
         else:
             raise RuntimeError('Self-test accepted false native resource/category credit')
+    # Marker-gated historical routes remain native/experimental, never owned.
+    require(not owned_contract({}), 'legacy exception marker control')
+    require(owned_contract({'OwnedExceptionType': 'System.Text.Xml.XmlProcessingException'}),
+            'owned exception marker control')
+    for wrong in (None, 'System.Xml.XmlException', 'OtherException'):
+        try:
+            owned_contract({'OwnedExceptionType': wrong})
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError('Self-test accepted wrong owned exception marker')
+    for original in baseline['Results'][0]['Observations']:
+        observed = copy.deepcopy(original)
+        observed['ExceptionType'] = ('System.Xml.XmlException' if observed['Engine'] == 'production-secure'
+                                     else 'System.Text.Xml.Experimental.Reader.ParserFailure')
+        check_observation(baseline['Results'][0]['Oracle']['Id'], observed, True)
+        # The unmarked legacy assertion above remains unchanged, including its synthetic type.
+        for wrong in ('System.Text.Xml.XmlProcessingException', 'OtherException'):
+            altered = dict(observed, ExceptionType=wrong)
+            try:
+                check_observation(baseline['Results'][0]['Oracle']['Id'], altered, True)
+            except RuntimeError:
+                pass
+            else:
+                raise RuntimeError('Self-test translated a historical exception type')
     print('PASS: synthetic diagnostic verifier controls (not parser execution)')
 
 

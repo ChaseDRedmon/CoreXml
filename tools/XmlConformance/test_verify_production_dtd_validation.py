@@ -29,6 +29,27 @@ def denied():
 
 
 class ProductionReportContractTests(unittest.TestCase):
+    def test_owned_denial_requires_exact_type_cause_and_coordinates(self):
+        value = denied()
+        value['Exception'].update(Type='System.Text.Xml.XmlProcessingException', LineNumber=2, LinePosition=3)
+        value['Exception']['Inner'].update(LineNumber=2, LinePosition=3)
+        actual = v.observation(value)
+        self.assertTrue(v.denial(actual, True))
+        self.assertFalse(v.denial(actual))
+        self.assertTrue(v.denial(v.observation(denied())))
+        self.assertFalse(v.denial(v.observation(denied()), True))
+        for path, wrong in ((('Type',), 'System.Xml.XmlException'),
+                            (('ParserCode',), 'ExternalResource'), (('LineNumber',), 0),
+                            (('LinePosition',), 4), (('Inner', 'Type'), 'OtherException'),
+                            (('Inner', 'ParserCode'), 'OtherCode')):
+            changed = copy.deepcopy(actual)
+            owner = changed['Exception']
+            for key in path[:-1]:
+                owner = owner[key]
+            owner[path[-1]] = wrong
+            with self.subTest(path=path):
+                self.assertFalse(v.denial(changed, True))
+
     def test_actual_valid_invalid_and_incomplete_observations(self):
         self.assertTrue(v.qualified(returned(), False))
         self.assertTrue(v.qualified(returned('Invalid', rule='ID'), False))
@@ -113,6 +134,24 @@ class ProductionReportContractTests(unittest.TestCase):
                 TransportAgreement=True, Qualified=not excluded, ExpectedAgreement=None if excluded else True,
                 DenialAgreement=True if excluded else None))
         self.assertTrue(v.verify(report, rows, authentication)[1])
+        marked = copy.deepcopy(report)
+        marked['EngineIdentity']['OwnedExceptionType'] = 'System.Text.Xml.XmlProcessingException'
+        for row in marked['Results']:
+            if row['Dependencies']:
+                for route in ('Ordinary', 'Capped'):
+                    error = row[route]['Exception']
+                    error.update(Type='System.Text.Xml.XmlProcessingException', LineNumber=2, LinePosition=3)
+                    error['Inner'].update(LineNumber=2, LinePosition=3)
+        self.assertTrue(v.verify(marked, rows, authentication)[1])
+        for path, wrong in ((('OwnedExceptionType',), 'System.Xml.XmlException'),
+                            (('Engine',), 'native'), (('Components', 0, 'Role'), 'production-secure-wrapper')):
+            changed = copy.deepcopy(marked)
+            owner = changed['EngineIdentity']
+            for key in path[:-1]:
+                owner = owner[key]
+            owner[path[-1]] = wrong
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                v.verify(changed, rows, authentication)
         # Report metadata must agree with actual observations, not dictate their outcome.
         for field, wrong in (('ExpectedAgreement', False), ('TransportAgreement', False), ('Status', 'fail')):
             altered = copy.deepcopy(report)
