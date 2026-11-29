@@ -14,6 +14,12 @@ spec = importlib.util.spec_from_file_location('transport_comparator', Path(__fil
 v = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(v)
 
+# Fixed-path import also works with Python -I -S -B; no sys.path mutation.
+fixture_spec = importlib.util.spec_from_file_location('routing_metadata_fixtures',
+    Path(__file__).with_name('test_reader_routing.py'))
+routing_fixtures = importlib.util.module_from_spec(fixture_spec)
+fixture_spec.loader.exec_module(routing_fixtures)
+
 
 class ObservationStatusTests(unittest.TestCase):
     def case(self, status, digest=None, coverage='applicable', recommendation='XML1.0'):
@@ -377,6 +383,97 @@ class CompleteSyntheticMatrixTests(unittest.TestCase):
         short['ProcessingAxes']['Transport'] = ('public-candidate-original-byte-nonseekable-stream-max-3-bytes-per-read-strict-utf8-utf16'
                                                if candidate else 'original-byte-nonseekable-stream-max-3-bytes-per-read-bom-and-declaration')
         return report, short, fingerprint
+
+    def current_reports(self, candidate):
+        # Reuse every existing synthetic row/multiplicity; replace metadata only.
+        ordinary, capped, fingerprint = self.reports(candidate)
+        for report in (ordinary, capped):
+            report.update(RoutingContract=routing_fixtures.CONTRACT,
+                          EngineLabelSemantics=routing_fixtures.MATRIX_LABEL,
+                          EngineIdentity=routing_fixtures.identity_fixture('owned' if candidate else 'historical'))
+            if candidate:
+                report['ProductionPolicy'].pop('UseNativeReader')
+                report['ProductionPolicy']['ReaderBackend'] = 'owned-core-reader'
+                for row in report['Rows']:
+                    for case in row['Results']:
+                        evidence = case['ProductionEvaluation']
+                        if evidence is not None and evidence['Outcome'] == 'rejected':
+                            evidence['ExceptionType'] = 'System.Text.Xml.XmlProcessingException'
+        return ordinary, capped, fingerprint
+
+    def test_current_full_schema_routing_reports_preserve_counts_and_raw_metadata(self):
+        for candidate in (False, True):
+            left, right, fingerprint = self.current_reports(candidate)
+            before = copy.deepcopy((left, right))
+            with self.subTest(candidate=candidate), mock.patch.object(v.index, 'FINGERPRINT', fingerprint):
+                for report, short in ((left, False), (right, True)):
+                    self.assertEqual(v.validate(report, short, True), {'not-run': 31017, 'pass': 2, 'fail': 1})
+                result = v.compare(left, right)
+                self.assertTrue(result['Agreement'])
+                self.assertEqual(result['DifferenceCount'], 0)
+                self.assertEqual((left, right), before)
+
+    def test_current_full_schema_historical_and_owned_exception_distinctions(self):
+        for candidate in (False, True):
+            left, right, fingerprint = self.current_reports(candidate)
+            expected = 'System.Text.Xml.XmlProcessingException' if candidate else 'System.Xml.XmlException'
+            with mock.patch.object(v.index, 'FINGERPRINT', fingerprint):
+                for report, short in ((left, False), (right, True)):
+                    rejected = [case['ProductionEvaluation'] for row in report['Rows'] for case in row['Results']
+                                if case['ProductionEvaluation'] is not None and
+                                case['ProductionEvaluation']['Outcome'] == 'rejected']
+                    self.assertEqual(len(rejected), 1)
+                    self.assertEqual(rejected[0]['ExceptionType'], expected)
+                    changed = copy.deepcopy(report)
+                    evidence = next(case['ProductionEvaluation'] for row in changed['Rows'] for case in row['Results']
+                                    if case['ProductionEvaluation'] is not None and
+                                    case['ProductionEvaluation']['Outcome'] == 'rejected')
+                    evidence['ExceptionType'] = ('System.Xml.XmlException' if candidate else
+                                                 'System.Text.Xml.XmlProcessingException')
+                    with self.subTest(candidate=candidate, short=short), self.assertRaisesRegex(ValueError, 'exception type/outcome'):
+                        v.validate(changed, short, True)
+
+    def test_current_full_schema_bad_routing_policy_and_identity_metadata(self):
+        for candidate in (False, True):
+            left, right, fingerprint = self.current_reports(candidate)
+            mutations = [
+                lambda r: r.update(RoutingContract='unknown'),
+                lambda r: r.pop('RoutingContract'),
+                lambda r: r.update(ReaderBackend='owned-core-reader'),
+                lambda r: r.update(EngineLabelSemantics='shortened'),
+                lambda r: r['EngineIdentity'].update(OwnedExceptionType='System.Xml.XmlException'),
+                lambda r: r['EngineIdentity'].update(VerifiedSourceBinaryProvenance=True),
+                lambda r: r['EngineIdentity']['Runtime'].update(Framework='different-runtime'),
+                lambda r: r['EngineIdentity']['Components'][0].update(Name='wrong-assembly'),
+                lambda r: r['EngineIdentity']['Tool'].update(Sha256='c' * 64),
+                lambda r: r['EngineIdentity'].update(Unexpected='extra')]
+            if candidate:
+                # Owned tool hash need not equal reader hash; use an invalid hash instead.
+                mutations[8] = lambda r: r['EngineIdentity']['Tool'].update(Sha256='invalid')
+                mutations += [lambda r: r['ProductionPolicy'].update(UseNativeReader=False),
+                              lambda r: r['ProductionPolicy'].pop('ReaderBackend'),
+                              lambda r: r['ProductionPolicy'].update(ReaderBackend='nonshipping-historical-native-reader')]
+            with mock.patch.object(v.index, 'FINGERPRINT', fingerprint):
+                for report, short in ((left, False), (right, True)):
+                    for index, mutate in enumerate(mutations):
+                        changed = copy.deepcopy(report)
+                        mutate(changed)
+                        with self.subTest(candidate=candidate, short=short, mutation=index), self.assertRaises(ValueError):
+                            v.validate(changed, short, True)
+
+    def test_current_and_legacy_full_schema_generations_cannot_be_compared(self):
+        for candidate in (False, True):
+            current, current_short, fingerprint = self.current_reports(candidate)
+            legacy, legacy_short, legacy_fingerprint = self.reports(candidate)
+            self.assertEqual(fingerprint, legacy_fingerprint)
+            with mock.patch.object(v.index, 'FINGERPRINT', fingerprint):
+                for ordinary, capped in ((current, legacy_short), (legacy, current_short)):
+                    with self.subTest(candidate=candidate, current_first=ordinary is current), self.assertRaisesRegex(ValueError, 'incompatible routing'):
+                        v.compare(ordinary, capped)
+        owned, _, fingerprint = self.current_reports(True)
+        _, historical_short, _ = self.current_reports(False)
+        with mock.patch.object(v.index, 'FINGERPRINT', fingerprint), self.assertRaisesRegex(ValueError, 'cross production profile'):
+            v.compare(owned, historical_short)
 
     def test_marked_complete_reports_keep_candidate_and_native_types_distinct(self):
         for candidate in (False, True):
