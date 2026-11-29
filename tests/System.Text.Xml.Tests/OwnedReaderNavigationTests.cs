@@ -1,0 +1,278 @@
+using System.Text;
+using System.Text.Xml;
+using System.Xml;
+using Xunit;
+using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
+
+namespace SystemTextXml.Tests;
+
+public sealed class OwnedReaderNavigationTests
+{
+    [Theory]
+    [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
+    [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
+    public void Content_start_end_and_start_queries_match_native_and_literal_cursors(bool bytes, Xml10Edition edition)
+    {
+        const string xml = " <!--before--><?pi value?><r xmlns:p='urn:p' a='v'><p:c>text</p:c><e/></r> ";
+        for (int overload = 0; overload < 3; overload++)
+        {
+            using var reader = Public(xml, bytes, edition);
+            using var native = Native(xml);
+            foreach (var current in new[] { reader, native })
+            {
+                Assert.Equal(XmlNodeType.Element, current.MoveToContent());
+                Cursor(current, XmlNodeType.Element, "r", "", 0);
+                Assert.True(current.MoveToAttribute("a"));
+                Assert.Equal(XmlNodeType.Element, current.MoveToContent());
+                Assert.True(current.IsStartElement()); Assert.True(current.IsStartElement("r"));
+                Assert.True(current.IsStartElement("r", "")); Assert.False(current.IsStartElement("other"));
+                Assert.False(current.IsStartElement("r", "urn:other"));
+                Start(current, overload, "r", "r", "");
+                Cursor(current, XmlNodeType.Element, "p:c", "", 1);
+                Assert.True(current.IsStartElement("c", "urn:p"));
+                Start(current, overload, "p:c", "c", "urn:p");
+                Cursor(current, XmlNodeType.Text, "", "text", 2);
+                Assert.Equal("text", current.ReadString());
+                Cursor(current, XmlNodeType.EndElement, "p:c", "", 1);
+                Assert.False(current.IsStartElement()); current.ReadEndElement();
+                Cursor(current, XmlNodeType.Element, "e", "", 1);
+                current.ReadStartElement(); Cursor(current, XmlNodeType.EndElement, "r", "", 0);
+                current.ReadEndElement(); Assert.Equal(XmlNodeType.None, current.MoveToContent());
+                Assert.True(current.EOF); Assert.Equal(ReadState.EndOfFile, current.ReadState);
+            }
+            Assert.Equal(State(native), State(reader));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
+    [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
+    public void Skip_root_child_empty_and_attribute_preserves_native_boundaries(bool bytes, Xml10Edition edition)
+    {
+        const string xml = "<r><c a='v'><deep/></c><e/><last/></r>";
+        foreach (string position in new[] { "root", "child", "empty", "attribute" })
+        {
+            using var reader = Public(xml, bytes, edition); using var native = Native(xml);
+            foreach (var current in new[] { reader, native })
+            {
+                current.Skip(); Assert.Equal(ReadState.Initial, current.ReadState);
+                Assert.True(current.Read());
+                if (position != "root") Assert.True(current.Read());
+                if (position == "empty") { current.Skip(); Cursor(current, XmlNodeType.Element, "e", "", 1); }
+                if (position == "attribute") Assert.True(current.MoveToAttribute("a"));
+                current.Skip();
+                if (position == "root") { Assert.True(current.EOF); Assert.Equal(ReadState.EndOfFile, current.ReadState); }
+                else Cursor(current, XmlNodeType.Element, position == "empty" ? "last" : "e", "", 1);
+            }
+            Assert.Equal(State(native), State(reader));
+            reader.Close(); reader.Skip(); Assert.Equal(ReadState.Closed, reader.ReadState);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
+    [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
+    public void Following_and_descendant_search_use_initial_depth_and_owned_atoms(bool bytes, Xml10Edition edition)
+    {
+        const string xml = "<r xmlns:p='urn:p'><box><p:target/></box><p:target/></r>";
+        foreach (bool expanded in new[] { false, true })
+        {
+            using var reader = Public(xml, bytes, edition); using var native = Native(xml);
+            foreach (var current in new[] { reader, native })
+            {
+                Assert.True(current.ReadToDescendant("r")); Cursor(current, XmlNodeType.Element, "r", "", 0);
+                Assert.True(Descendant(current, expanded, "p:target", "target", "urn:p"));
+                Cursor(current, XmlNodeType.Element, "p:target", "", 2);
+                Assert.Same(current.NameTable.Get("p:target"), current.Name);
+                Assert.Same(current.NameTable.Get("target"), current.LocalName);
+                Assert.Same(current.NameTable.Get("urn:p"), current.NamespaceURI);
+                Assert.True(expanded ? current.ReadToFollowing("target", "urn:p") : current.ReadToFollowing("p:target"));
+                Cursor(current, XmlNodeType.Element, "p:target", "", 1);
+                Assert.False(current.ReadToFollowing("absent")); Assert.True(current.EOF);
+                Assert.NotNull(current.NameTable.Get("absent"));
+            }
+            Assert.Equal(State(native), State(reader));
+        }
+        using var initial = Public(xml, bytes, edition);
+        Assert.True(initial.ReadToDescendant("r", "")); Cursor(initial, XmlNodeType.Element, "r", "", 0);
+        Assert.False(initial.ReadToDescendant("missing")); Cursor(initial, XmlNodeType.EndElement, "r", "", 0);
+        Assert.False(initial.ReadToDescendant("not-added", "urn:not-added"));
+        Assert.Null(initial.NameTable.Get("not-added")); Assert.Null(initial.NameTable.Get("urn:not-added"));
+    }
+
+    [Theory]
+    [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
+    [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
+    public void Empty_descendant_does_not_atomize_but_sibling_search_does_and_skips_nested_matches(bool bytes, Xml10Edition edition)
+    {
+        const string xml = "<r xmlns:p='urn:p'><e/><box><p:target/></box><p:target/><tail/></r>";
+        foreach (bool expanded in new[] { false, true })
+        {
+            using var reader = Public(xml, bytes, edition); using var native = Native(xml);
+            foreach (var current in new[] { reader, native })
+            {
+                Assert.True(current.ReadToFollowing("e"));
+                var before = State(current);
+                Assert.Throws<ArgumentNullException>(() => current.ReadToFollowing("uninterned", null!));
+                Assert.Throws<ArgumentNullException>(() => current.ReadToDescendant("uninterned", null!));
+                Assert.Throws<ArgumentNullException>(() => current.ReadToNextSibling("uninterned", null!));
+                Assert.Null(current.NameTable.Get("uninterned")); Assert.Equal(before, State(current));
+                Assert.False(Descendant(current, expanded, "not-added", "not-added", "urn:not-added"));
+                Assert.Null(current.NameTable.Get("not-added")); Assert.Null(current.NameTable.Get("urn:not-added"));
+                Cursor(current, XmlNodeType.Element, "e", "", 1);
+                string name = new("p:target".ToCharArray()), local = new("target".ToCharArray()), uri = new("urn:p".ToCharArray());
+                Assert.Null(current.NameTable.Get(expanded ? local : name));
+                Assert.True(expanded ? current.ReadToNextSibling(local, uri) : current.ReadToNextSibling(name));
+                Cursor(current, XmlNodeType.Element, "p:target", "", 1);
+                Assert.Same(expanded ? local : name, expanded ? current.LocalName : current.Name);
+                Assert.Same(current.NameTable.Get(expanded ? local : name), expanded ? current.LocalName : current.Name);
+                if (expanded) Assert.Same(current.NameTable.Get(uri), current.NamespaceURI);
+                Assert.False(current.ReadToNextSibling("missing", "urn:missing"));
+                Assert.NotNull(current.NameTable.Get("missing")); Assert.NotNull(current.NameTable.Get("urn:missing"));
+                Cursor(current, XmlNodeType.EndElement, "r", "", 0);
+            }
+            Assert.Equal(State(native), State(reader));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
+    [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
+    public void ReadString_stops_at_comments_and_processing_instructions_and_leaves_empty_start(bool bytes, Xml10Edition edition)
+    {
+        const string xml = "<r><v a='attribute'>a<![CDATA[b]]><!--note-->c<?pi value?>d</v><e/></r>";
+        using var reader = Public(xml, bytes, edition); using var native = Native(xml);
+        foreach (var current in new[] { reader, native })
+        {
+            Assert.Equal("", current.ReadString()); Assert.Equal(ReadState.Initial, current.ReadState);
+            Assert.True(current.ReadToFollowing("v")); Assert.True(current.MoveToAttribute("a"));
+            Assert.Equal("ab", current.ReadString()); Cursor(current, XmlNodeType.Comment, "", "note", 2);
+            Assert.Equal("", current.ReadString()); Assert.True(current.Read());
+            Assert.Equal("c", current.ReadString()); Cursor(current, XmlNodeType.ProcessingInstruction, "pi", "value", 2);
+            Assert.Equal("", current.ReadString()); Assert.True(current.Read());
+            Assert.Equal("d", current.ReadString()); Cursor(current, XmlNodeType.EndElement, "v", "", 1);
+            current.ReadEndElement(); Assert.Equal("", current.ReadString()); Cursor(current, XmlNodeType.Element, "e", "", 1);
+        }
+        Assert.Equal(State(native), State(reader));
+    }
+
+    [Theory]
+    [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
+    [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
+    public void ElementString_overloads_keep_distinct_shape_diagnostics_and_recoverable_cursor(bool bytes, Xml10Edition edition)
+    {
+        const string xml = "<r>a<!--note-->b</r>";
+        for (int overload = 0; overload < 3; overload++)
+        {
+            using var reader = Public(xml, bytes, edition); using var native = Native(xml);
+            Assert.True(reader.Read()); Assert.True(native.Read());
+            var error = Assert.Throws<XmlProcessingException>(() => ElementString(reader, overload));
+            Assert.Throws<XmlException>(() => ElementString(native, overload));
+            Assert.Equal(overload == 0
+                ? "Unexpected node type Comment. ReadElementString method can only be called on elements with simple or empty content. Line 1, position 5."
+                : "'Comment' is an invalid XmlNodeType. Line 1, position 5.", error.Message);
+            Assert.Equal(1, error.LineNumber); Assert.Equal(5, error.LinePosition);
+            Assert.Equal("", error.SourceUri); Assert.Null(error.InnerException);
+            Cursor(reader, XmlNodeType.Comment, "", "note", 1); Assert.Equal(State(native), State(reader));
+            Assert.Equal(ReadState.Interactive, reader.ReadState);
+            Assert.True(reader.Read()); Assert.Equal("b", reader.ReadString()); reader.ReadEndElement(); Assert.True(reader.EOF);
+        }
+        foreach (string xmlValue in new[] { "<r/>", "<r></r>", "<r>value</r>" })
+        for (int overload = 0; overload < 3; overload++)
+        {
+            using var reader = Public(xmlValue, bytes, edition); using var native = Native(xmlValue);
+            string value = ElementString(reader, overload);
+            Assert.Equal(xmlValue.Contains("value") ? "value" : "", value);
+            Assert.Equal(ElementString(native, overload), value);
+            Assert.Equal(State(native), State(reader)); Assert.True(reader.EOF);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
+    [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
+    public void Wrong_start_end_and_element_names_are_owned_nonterminal_errors(bool bytes, Xml10Edition edition)
+    {
+        using var reader = Public("<r><e/></r>", bytes, edition);
+        Assert.True(reader.IsStartElement());
+        Assert.Equal("Element 'other' was not found. Line 1, position 1.",
+            Assert.Throws<XmlProcessingException>(() => reader.ReadStartElement("other")).Message);
+        Assert.Equal("Element 'r' with namespace name 'urn:other' was not found. Line 1, position 1.",
+            Assert.Throws<XmlProcessingException>(() => reader.ReadStartElement("r", "urn:other")).Message);
+        Assert.Equal("'Element' is an invalid XmlNodeType. Line 1, position 1.",
+            Assert.Throws<XmlProcessingException>(() => reader.ReadEndElement()).Message);
+        Assert.Throws<XmlProcessingException>(() => reader.ReadElementString("other"));
+        Assert.Throws<XmlProcessingException>(() => reader.ReadElementString("r", "urn:other"));
+        Cursor(reader, XmlNodeType.Element, "r", "", 0); Assert.Equal(ReadState.Interactive, reader.ReadState);
+        reader.ReadStartElement("r"); reader.Skip(); reader.ReadEndElement(); Assert.True(reader.EOF);
+    }
+
+    [Theory]
+    [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
+    [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
+    public void Event_reader_allows_navigation_but_refuses_composite_values_without_moving(bool bytes, Xml10Edition edition)
+    {
+        const string xml = "<r><v>text</v><e/><last/></r>";
+        using var reader = Public(xml, bytes, edition, events: true);
+        Assert.True(reader.IsStartElement("r")); reader.ReadStartElement();
+        Cursor(reader, XmlNodeType.Element, "v", "", 1);
+        foreach (Action operation in new Action[] { () => reader.ReadString(), () => reader.ReadElementString(),
+            () => reader.ReadElementString("v"), () => reader.ReadElementString("v", ""),
+            () => reader.ReadElementContentAsString(), () => reader.ReadElementContentAsInt(),
+            () => reader.ReadElementContentAsObject() })
+        {
+            var before = State(reader);
+            Assert.IsType<NotSupportedException>(Xunit.Record.Exception(operation));
+            Assert.Equal(before, State(reader));
+        }
+        Assert.True(reader.ReadToFollowing("e")); reader.Skip();
+        Cursor(reader, XmlNodeType.Element, "last", "", 1);
+        reader.ReadStartElement("last"); reader.ReadEndElement(); Assert.True(reader.EOF);
+    }
+
+    [Fact]
+    public void Captured_ordinary_input_failure_precedes_navigation_shape_errors()
+    {
+        var failure = new IOException("borrowed input failed");
+        using var input = new RecordingReader("<r>text</r>", 1);
+        using var reader = new XmlSerializerOptions().CreateReader(input);
+        input.BeforeRead = () => throw failure;
+        Assert.Same(failure, Assert.Throws<IOException>(() => reader.MoveToContent()));
+        Assert.Equal(ReadState.Error, reader.ReadState);
+        foreach (Action operation in new Action[] { () => reader.ReadStartElement("other"), () => reader.ReadEndElement(),
+            () => reader.ReadElementString(), () => reader.ReadToFollowing("r"), () => reader.ReadToNextSibling("r") })
+            Assert.Same(failure, Xunit.Record.Exception(operation));
+        reader.Skip(); Assert.Equal(ReadState.Error, reader.ReadState);
+    }
+
+    private static XmlReader Public(string xml, bool bytes, Xml10Edition edition, bool events = false)
+    {
+        var options = new XmlSerializerOptions { XmlEdition = edition };
+        if (bytes)
+        {
+            var input = new MemoryStream(Encoding.UTF8.GetBytes(xml));
+            return events ? options.CreateEventReader(input) : options.CreateReader(input);
+        }
+        var text = new StringReader(xml);
+        return events ? options.CreateEventReader(text) : options.CreateReader(text);
+    }
+
+    private static XmlReader Native(string xml) => XmlReader.Create(new StringReader(xml),
+        new XmlReaderSettings { IgnoreWhitespace = false, IgnoreComments = false, IgnoreProcessingInstructions = false, XmlResolver = null });
+    private static void Cursor(XmlReader reader, XmlNodeType type, string name, string value, int depth) =>
+        Assert.Equal((type, name, value, depth), (reader.NodeType, reader.Name, reader.Value, reader.Depth));
+    private static (XmlNodeType, string, string, int, ReadState, bool) State(XmlReader reader) =>
+        (reader.NodeType, reader.Name, reader.Value, reader.Depth, reader.ReadState, reader.EOF);
+    private static bool Descendant(XmlReader reader, bool expanded, string name, string local, string uri) =>
+        expanded ? reader.ReadToDescendant(local, uri) : reader.ReadToDescendant(name);
+    private static string ElementString(XmlReader reader, int overload) => overload switch
+    {
+        0 => reader.ReadElementString(), 1 => reader.ReadElementString("r"), _ => reader.ReadElementString("r", "")
+    };
+    private static void Start(XmlReader reader, int overload, string name, string local, string uri)
+    {
+        if (overload == 0) reader.ReadStartElement();
+        else if (overload == 1) reader.ReadStartElement(name);
+        else reader.ReadStartElement(local, uri);
+    }
+}

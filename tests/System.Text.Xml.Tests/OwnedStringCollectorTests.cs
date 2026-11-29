@@ -81,7 +81,7 @@ public sealed class OwnedStringCollectorTests
         Assert.True(reader.Read());
         Assert.Equal("The ReadContentAsString method is not supported on node type Element. If you want to read typed content of an element, use the ReadElementContentAs method. Line 1, position 1.",
             Assert.Throws<InvalidOperationException>(() => reader.ReadContentAsString()).Message);
-        Assert.Throws<XmlException>(() => reader.ReadElementContentAsString("other", ""));
+        Assert.Throws<XmlProcessingException>(() => reader.ReadElementContentAsString("other", ""));
         Assert.Equal(ReadState.Interactive, reader.ReadState); Assert.Equal("r", reader.Name);
         Assert.True(reader.Read());
         Assert.Equal("The ReadElementContentAsString method is not supported on node type Text. Line 1, position 4.",
