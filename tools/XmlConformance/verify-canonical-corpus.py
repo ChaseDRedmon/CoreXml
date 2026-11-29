@@ -190,6 +190,8 @@ def main():
                         type(data['Executions']) is int and data['Executions'] == 0 and
                         data['ProcessingAxes']['Dtd'] == 'not-run' and
                         data['ProcessingAxes']['Transport'] == 'none', 'reference must be inventory without execution')
+                require(all(data.get(key) is None for key in ('OptionalEncodingProbe', 'InternalDtdValidityProbe')),
+                        'reference inventory contains supplementary execution evidence')
                 for matrix in data['Rows']:
                     for row in matrix['Results']:
                         require(row['InputSha256'] is None and row['ExecutionStatus'] == 'not-run' and

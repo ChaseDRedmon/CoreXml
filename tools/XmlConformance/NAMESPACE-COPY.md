@@ -23,11 +23,11 @@ independent event, token and byte-counter checks are unchanged. Legacy
 (System.Text.Xml), in that order. Owned identity roles stay unchanged.
 These additions label provenance; they confer no execution/readiness credit.
 
-The next verifier task must add strict marked-current shapes for both schemas,
-retain strict unmarked legacy shapes and all original fixture/wire oracles, and
-check the exact backend/role/assembly combinations. Pass the matching
+The verifier source now checks marked-current metadata for both schemas,
+retains the unmarked legacy checks and all original fixture/wire oracles, and
+checks the exact backend/role/assembly combinations. Pass the matching
 `--public-reader` option to `verify-namespace-copy.py` for the public profile;
-the current Python verifier has **not** yet been migrated or run. See
+current metadata fixtures and actual verification are still pending. See
 [the complete routing field/role deltas and migration list](ENGINE-IDENTITY.md#current-historical-source-routing-contract-7-source-only).
 
 Offline, finite harness for only the original `eduni/namespaces/1.0/020.xml`,
