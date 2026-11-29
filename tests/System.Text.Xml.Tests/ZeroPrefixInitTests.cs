@@ -95,7 +95,7 @@ public sealed class ZeroPrefixInitTests
         Assert.Equal(5, writeIgnored.Value); Assert.Equal("<ZeroInitWriteIgnored />", S.Serialize(writeIgnored));
         int before = scope.Constructors;
         foreach (string bad in new[] { "<!DOCTYPE zero><zero/>", "<zero><Alpha>true</Alpha><Alpha>false</Alpha></zero>", "<zero><wire_event>unfinished", "<zero><Alpha><x/></Alpha></zero>" })
-            Assert.Throws(bad.Contains("<x/>", StringComparison.Ordinal) ? typeof(System.Xml.XmlException) : typeof(XmlProcessingException), () => S.Deserialize<ZeroInitPacket>(bad));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroInitPacket>(bad));
         Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroInitPacket>("<zero><unknown/></zero>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
         Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroInitPacket>(Wire, new XmlSerializerOptions { MaxCharactersInDocument = 10 }));
         Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroInitPacket>("<zero><x><y/></x></zero>", new XmlSerializerOptions { MaxDepth = 1 }));
@@ -194,7 +194,7 @@ public sealed class ZeroPrefixInitTests
         Assert.Throws<FormatException>(() => S.Deserialize<ZeroHierarchyPacket>("<ZeroHierarchyPacket><a>bad</a></ZeroHierarchyPacket>"));
         foreach (string bad in new[] { "<!DOCTYPE ZeroHierarchyPacket><ZeroHierarchyPacket/>",
             "<ZeroHierarchyPacket><a>1</a><a>2</a></ZeroHierarchyPacket>", "<ZeroHierarchyPacket><a><x/></a></ZeroHierarchyPacket>", "<ZeroHierarchyPacket><a>unfinished" })
-            Assert.Throws(bad.Contains("<x/>", StringComparison.Ordinal) ? typeof(System.Xml.XmlException) : typeof(XmlProcessingException), () => S.Deserialize<ZeroHierarchyPacket>(bad));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroHierarchyPacket>(bad));
         Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroHierarchyPacket>("<ZeroHierarchyPacket><unknown/></ZeroHierarchyPacket>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
         Assert.Null(scope.Last);
         Assert.Null(S.Deserialize<ZeroHierarchyPacket>("<ZeroHierarchyPacket xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>")); Assert.Null(scope.Last);
