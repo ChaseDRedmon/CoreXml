@@ -110,7 +110,7 @@ public static class Program
             {
                 Check(error.GetType() == typeof(XmlProcessingException) && error.LineNumber == 1 && error.LinePosition == 10 &&
                       error.Message == new XmlProcessingException("DTD processing is prohibited.", null, 1, 10).Message &&
-                      error.InnerException is XmlException cause &&
+                      error.InnerException is XmlProcessingException cause &&
                       cause.GetType().FullName == "System.Text.Xml.Internal.Reader.ParserFailure" &&
                       cause.LineNumber == 1 && cause.LinePosition == 10 && cause.Message == error.Message,
                       "exact normalized candidate DTD rejection and preserved cause");
