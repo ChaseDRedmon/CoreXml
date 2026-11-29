@@ -9,6 +9,7 @@ python3 -I verify-diagnostic-transport.py --host /absolute/dotnet \
 Run only at the coordinator-authorized gate against a trusted compiled CLI.
 """
 import argparse
+import importlib.util
 import copy
 from contextlib import contextmanager
 import hashlib
@@ -19,6 +20,11 @@ import subprocess
 import sys
 import zipfile
 import xml.parsers.expat
+
+# Load only the trusted repository helper, including under Python -I -S -B.
+_routing_spec = importlib.util.spec_from_file_location('reader_routing', Path(__file__).resolve().parents[2] / 'tools/XmlConformance/reader-routing.py')
+routing = importlib.util.module_from_spec(_routing_spec)
+_routing_spec.loader.exec_module(routing)
 
 PINS = {
     'not-wf-sa-102': ('xmltest/not-wf/sa/102.xml', 38, 'fb4b62a170914a0971cc71cb7a75a25d26880705fe07002472c77610b4222d72'),
@@ -317,6 +323,10 @@ def check_oracle(row):
 
 
 def check_parity(baseline, report):
+    require(routing.provenance(baseline, diagnostic=True) == routing.provenance(report, diagnostic=True),
+            'same reader routing generation')
+    for key in ('RoutingContract', 'HistoricalReaderProvenance'):
+        require(baseline.get(key) == report.get(key), 'same reader routing metadata: ' + key)
     owned = owned_contract(baseline)
     require(owned_contract(report) == owned, 'same owned exception contract')
     require(bool(baseline['Results']), 'Nonempty selection required')

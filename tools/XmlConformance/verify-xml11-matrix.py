@@ -12,6 +12,7 @@ or source/binary provenance. All 16 pinned originals must execute in their match
 second-edition target; shared applicability is not exclusive edition attribution.
 """
 import argparse
+import importlib.util
 from collections import Counter
 import hashlib
 import io
@@ -21,6 +22,11 @@ import re
 import sys
 import xml.etree.ElementTree as ET
 import zipfile
+
+# Load only the trusted repository helper, including under Python -I -S -B.
+_routing_spec = importlib.util.spec_from_file_location('reader_routing', Path(__file__).resolve().with_name('reader-routing.py'))
+routing = importlib.util.module_from_spec(_routing_spec)
+_routing_spec.loader.exec_module(routing)
 
 ARCHIVE_HASH = 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
 MANIFEST_HASH = 'a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52'
@@ -204,6 +210,9 @@ def text_entity_result(row, sha, kind, enabled, source):
 def verify(report, archive, simple_attributes=False, content_models=False, text_entities=False):
     equal_fields(report, Mode='edition-matrix', Engine='decoded-xml11', BehaviorSelection='all-applicable',
                  SelectedCases=[], ManifestSha256=MANIFEST_HASH, HistoricalEditionAdjudication=None)
+    current = routing.matrix(report, 'decoded-xml11')
+    if current:
+        equal_fields(report['DecodedPolicy'], ReaderContract='System.Text.Xml.CoreXmlReader')
     identity = report['EngineIdentity']
     equal_fields(identity, Engine='decoded-xml11', VerifiedSourceBinaryProvenance=False)
     equal_fields(identity['BuildAssertion'], Status='unverified-build-assertion')
