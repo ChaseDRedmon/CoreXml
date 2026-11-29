@@ -5,7 +5,7 @@ using System.Runtime.ExceptionServices;
 namespace System.Text.Xml;
 
 /// <summary>Checks all consumed nodes, including skipped subtrees and converter reads.</summary>
-internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomObservingStream? transport = null, bool trustedDtdSubset = false, bool factoryNativeReader = false) : XmlReader, IXmlLineInfo, IXmlNamespaceResolver
+internal sealed partial class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomObservingStream? transport = null, bool trustedDtdSubset = false, bool factoryNativeReader = false) : XmlReader, IXmlLineInfo, IXmlNamespaceResolver
 {
     private ExceptionDispatchInfo? _failure;
     private readonly bool _factoryCandidateReader;
@@ -307,17 +307,247 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
 
     // Framework collectors may stop at an unresolvable reference and return a prefix.
     // Refuse them before navigation; a subtree wrapper would reintroduce those collectors.
-    public override object ReadContentAsObject() { CheckEventValueOperation(); return base.ReadContentAsObject(); }
-    public override object ReadElementContentAsObject() { CheckEventValueOperation(); return base.ReadElementContentAsObject(); }
+    public override object ReadContentAsObject()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadContentAsObject();
+        return ReadDirectContentValue<object>(nameof(ReadContentAsObject), "Object");
+    }
+
+    public override object ReadElementContentAsObject()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsObject();
+        return ReadDirectElementValue<object>(nameof(ReadElementContentAsObject), nameof(ReadContentAsObject), "Object");
+    }
+
+    public override object ReadElementContentAsObject(string localName, string namespaceURI)
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsObject(localName, namespaceURI);
+        CheckDirectElementName(localName, namespaceURI);
+        return ReadElementContentAsObject();
+    }
+
+    public override bool ReadContentAsBoolean()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadContentAsBoolean();
+        return ReadDirectContentValue<bool>(nameof(ReadContentAsBoolean), "Boolean");
+    }
+
+    public override bool ReadElementContentAsBoolean()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsBoolean();
+        return ReadDirectElementValue<bool>(nameof(ReadElementContentAsBoolean), nameof(ReadContentAsBoolean), "Boolean");
+    }
+
+    public override bool ReadElementContentAsBoolean(string localName, string namespaceURI)
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsBoolean(localName, namespaceURI);
+        CheckDirectElementName(localName, namespaceURI);
+        return ReadElementContentAsBoolean();
+    }
+
+    public override DateTime ReadContentAsDateTime()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadContentAsDateTime();
+        return ReadDirectContentValue<DateTime>(nameof(ReadContentAsDateTime), "DateTime");
+    }
+
+    public override DateTime ReadElementContentAsDateTime()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsDateTime();
+        return ReadDirectElementValue<DateTime>(nameof(ReadElementContentAsDateTime), nameof(ReadContentAsDateTime), "DateTime");
+    }
+
+    public override DateTime ReadElementContentAsDateTime(string localName, string namespaceURI)
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsDateTime(localName, namespaceURI);
+        CheckDirectElementName(localName, namespaceURI);
+        return ReadElementContentAsDateTime();
+    }
+
+    public override DateTimeOffset ReadContentAsDateTimeOffset()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadContentAsDateTimeOffset();
+        return ReadDirectContentValue<DateTimeOffset>(nameof(ReadContentAsDateTimeOffset), "DateTimeOffset");
+    }
+
+    public override double ReadContentAsDouble()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadContentAsDouble();
+        return ReadDirectContentValue<double>(nameof(ReadContentAsDouble), "Double");
+    }
+
+    public override double ReadElementContentAsDouble()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsDouble();
+        return ReadDirectElementValue<double>(nameof(ReadElementContentAsDouble), nameof(ReadContentAsDouble), "Double");
+    }
+
+    public override double ReadElementContentAsDouble(string localName, string namespaceURI)
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsDouble(localName, namespaceURI);
+        CheckDirectElementName(localName, namespaceURI);
+        return ReadElementContentAsDouble();
+    }
+
+    public override float ReadContentAsFloat()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadContentAsFloat();
+        return ReadDirectContentValue<float>(nameof(ReadContentAsFloat), "Float");
+    }
+
+    public override float ReadElementContentAsFloat()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsFloat();
+        return ReadDirectElementValue<float>(nameof(ReadElementContentAsFloat), nameof(ReadContentAsFloat), "Float");
+    }
+
+    public override float ReadElementContentAsFloat(string localName, string namespaceURI)
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsFloat(localName, namespaceURI);
+        CheckDirectElementName(localName, namespaceURI);
+        return ReadElementContentAsFloat();
+    }
+
+    public override decimal ReadContentAsDecimal()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadContentAsDecimal();
+        return ReadDirectContentValue<decimal>(nameof(ReadContentAsDecimal), "Decimal");
+    }
+
+    public override decimal ReadElementContentAsDecimal()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsDecimal();
+        return ReadDirectElementValue<decimal>(nameof(ReadElementContentAsDecimal), nameof(ReadContentAsDecimal), "Decimal");
+    }
+
+    public override decimal ReadElementContentAsDecimal(string localName, string namespaceURI)
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsDecimal(localName, namespaceURI);
+        CheckDirectElementName(localName, namespaceURI);
+        return ReadElementContentAsDecimal();
+    }
+
+    public override int ReadContentAsInt()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadContentAsInt();
+        return ReadDirectContentValue<int>(nameof(ReadContentAsInt), "Int");
+    }
+
+    public override int ReadElementContentAsInt()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsInt();
+        return ReadDirectElementValue<int>(nameof(ReadElementContentAsInt), nameof(ReadContentAsInt), "Int");
+    }
+
+    public override int ReadElementContentAsInt(string localName, string namespaceURI)
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsInt(localName, namespaceURI);
+        CheckDirectElementName(localName, namespaceURI);
+        return ReadElementContentAsInt();
+    }
+
+    public override long ReadContentAsLong()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadContentAsLong();
+        return ReadDirectContentValue<long>(nameof(ReadContentAsLong), "Long");
+    }
+
+    public override long ReadElementContentAsLong()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsLong();
+        return ReadDirectElementValue<long>(nameof(ReadElementContentAsLong), nameof(ReadContentAsLong), "Long");
+    }
+
+    public override long ReadElementContentAsLong(string localName, string namespaceURI)
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsLong(localName, namespaceURI);
+        CheckDirectElementName(localName, namespaceURI);
+        return ReadElementContentAsLong();
+    }
+
     public override string ReadContentAsString()
     {
         CheckEventValueOperation();
         if (!_normalizeParserFailures) return base.ReadContentAsString();
+        return ReadDirectContentValue<string>(nameof(ReadContentAsString), "String");
+    }
+
+    public override string ReadElementContentAsString()
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsString();
+        return ReadDirectElementValue<string>(nameof(ReadElementContentAsString), nameof(ReadContentAsString), "String");
+    }
+
+    public override string ReadElementContentAsString(string localName, string namespaceURI)
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures) return base.ReadElementContentAsString(localName, namespaceURI);
+        CheckDirectElementName(localName, namespaceURI);
+        return ReadElementContentAsString();
+    }
+
+    private T ReadDirectContentValue<T>(string methodName, string typeLabel)
+    {
+        // Collect outside the lexical catch: caller and transport failures are not conversions.
+        string content = ReadDirectContentString(methodName);
+        try
+        {
+            return ParseDirectScalar<T>(content);
+        }
+        catch (FormatException error)
+        {
+            throw new XmlProcessingException($"Content cannot be converted to the type {typeLabel}.",
+                error, LineNumber, LinePosition, BaseURI);
+        }
+    }
+
+    private static T ParseDirectScalar<T>(string content) =>
+        (T)Scalar.Parse(content, typeof(T) == typeof(object) ? typeof(string) : typeof(T));
+
+    private T ReadDirectElementValue<T>(string methodName, string contentMethodName, string typeLabel)
+    {
+        if (!StartDirectElementContent(methodName))
+            // Empty elements advance before conversion and retain the raw lexical exception.
+            return ParseDirectScalar<T>(string.Empty);
+
+        T content = ReadDirectContentValue<T>(contentMethodName, typeLabel);
+        FinishDirectElementContent();
+        return content;
+    }
+
+    private string ReadDirectContentString(string methodName)
+    {
         CheckStringCollectorOperation();
         if (NodeType is not (XmlNodeType.Attribute or XmlNodeType.Text or XmlNodeType.CDATA or
             XmlNodeType.EntityReference or XmlNodeType.ProcessingInstruction or XmlNodeType.Comment or
             XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace or XmlNodeType.EndElement or XmlNodeType.EndEntity))
-            throw StringCollectorNodeError(nameof(ReadContentAsString), elementContent: false);
+            throw StringCollectorNodeError(methodName, elementContent: false);
 
         if (NodeType == XmlNodeType.Attribute) return Value;
         string? first = null;
@@ -347,32 +577,45 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         return combined?.ToString() ?? first ?? string.Empty;
     }
 
-    public override string ReadElementContentAsString()
+    private bool StartDirectElementContent(string methodName)
     {
-        CheckEventValueOperation();
-        if (!_normalizeParserFailures) return base.ReadElementContentAsString();
         CheckStringCollectorOperation();
         if (NodeType != XmlNodeType.Element)
-            throw StringCollectorNodeError(nameof(ReadElementContentAsString), elementContent: true);
+            throw StringCollectorNodeError(methodName, elementContent: true);
 
         bool empty = IsEmptyElement;
         Read();
-        if (empty) return string.Empty;
+        if (empty) return false;
         if (NodeType == XmlNodeType.EndElement)
         {
             Read();
-            return string.Empty;
+            return false;
         }
         if (NodeType == XmlNodeType.Element)
             throw new XmlProcessingException("ReadElementContentAs() methods cannot be called on an element that has child elements.",
                 null, LineNumber, LinePosition, BaseURI);
+        return true;
+    }
 
-        string content = ReadContentAsString();
+    private void FinishDirectElementContent()
+    {
         if (NodeType != XmlNodeType.EndElement)
             // The prior finishing diagnostic carries no source location.
             throw new XmlProcessingException($"'{NodeType}' is an invalid XmlNodeType.");
         Read();
-        return content;
+    }
+
+    private void CheckDirectElementName(string localName, string namespaceURI)
+    {
+        ArgumentException.ThrowIfNullOrEmpty(localName);
+        ArgumentNullException.ThrowIfNull(namespaceURI);
+        CheckStringCollectorOperation();
+        if (NodeType != XmlNodeType.Element)
+            throw new XmlProcessingException($"'{NodeType}' is an invalid XmlNodeType.",
+                null, LineNumber, LinePosition, BaseURI);
+        if (LocalName != localName || NamespaceURI != namespaceURI)
+            throw new XmlProcessingException($"Element '{localName}' with namespace name '{namespaceURI}' was not found.",
+                null, LineNumber, LinePosition, BaseURI);
     }
 
     private void CheckStringCollectorOperation()
@@ -390,27 +633,8 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
         if (!elementContent) message += " If you want to read typed content of an element, use the ReadElementContentAs method.";
         return new InvalidOperationException(message + FormattableString.Invariant($" Line {LineNumber}, position {LinePosition}."));
     }
-    public override bool ReadContentAsBoolean() { CheckEventValueOperation(); return base.ReadContentAsBoolean(); }
-    public override bool ReadElementContentAsBoolean() { CheckEventValueOperation(); return base.ReadElementContentAsBoolean(); }
-    public override DateTime ReadContentAsDateTime() { CheckEventValueOperation(); return base.ReadContentAsDateTime(); }
-    public override DateTime ReadElementContentAsDateTime() { CheckEventValueOperation(); return base.ReadElementContentAsDateTime(); }
-    public override DateTimeOffset ReadContentAsDateTimeOffset() { CheckEventValueOperation(); return base.ReadContentAsDateTimeOffset(); }
-    public override double ReadContentAsDouble() { CheckEventValueOperation(); return base.ReadContentAsDouble(); }
-    public override double ReadElementContentAsDouble() { CheckEventValueOperation(); return base.ReadElementContentAsDouble(); }
-    public override float ReadContentAsFloat() { CheckEventValueOperation(); return base.ReadContentAsFloat(); }
-    public override float ReadElementContentAsFloat() { CheckEventValueOperation(); return base.ReadElementContentAsFloat(); }
-    public override decimal ReadContentAsDecimal() { CheckEventValueOperation(); return base.ReadContentAsDecimal(); }
-    public override decimal ReadElementContentAsDecimal() { CheckEventValueOperation(); return base.ReadElementContentAsDecimal(); }
-    public override int ReadContentAsInt() { CheckEventValueOperation(); return base.ReadContentAsInt(); }
-    public override int ReadElementContentAsInt() { CheckEventValueOperation(); return base.ReadElementContentAsInt(); }
-    public override long ReadContentAsLong() { CheckEventValueOperation(); return base.ReadContentAsLong(); }
-    public override long ReadElementContentAsLong() { CheckEventValueOperation(); return base.ReadElementContentAsLong(); }
     public override object ReadElementContentAs(Type returnType, IXmlNamespaceResolver namespaceResolver)
     { CheckEventValueOperation(); return base.ReadElementContentAs(returnType, namespaceResolver); }
-    public override string ReadString() { CheckEventValueOperation(); return base.ReadString(); }
-    public override string ReadElementString() { CheckEventValueOperation(); return base.ReadElementString(); }
-    public override string ReadElementString(string name) { CheckEventValueOperation(); return base.ReadElementString(name); }
-    public override string ReadElementString(string localname, string ns) { CheckEventValueOperation(); return base.ReadElementString(localname, ns); }
     public override XmlReader ReadSubtree() { CheckEventValueOperation(); return base.ReadSubtree(); }
     public override Task<object> ReadContentAsObjectAsync() { CheckEventValueOperation(); return base.ReadContentAsObjectAsync(); }
     public override Task<string> ReadContentAsStringAsync() { CheckEventValueOperation(); return base.ReadContentAsStringAsync(); }
