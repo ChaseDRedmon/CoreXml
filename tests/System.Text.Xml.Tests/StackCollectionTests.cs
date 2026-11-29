@@ -41,7 +41,7 @@ public sealed class StackCollectionTests
         var references = Serializer.Deserialize<Stack<string?>>($"<Stack xmlns:xsi='{Xsi}'><Item xsi:nil='true'/><Item/><Item xsi:nil='true'/><Item>a&lt;&amp;</Item></Stack>")!;
         Assert.Equal(new string?[] { "a<&", null, "", null }, references.ToArray()); Assert.Contains("a&lt;&amp;", Serializer.Serialize(references));
         Assert.Equal(new int?[] { 2, null, 1, null }, Serializer.Deserialize<Stack<int?>>($"<Stack xmlns:xsi='{Xsi}'><Item xsi:nil='true'/><Item>1</Item><Item xsi:nil='true'/><Item>2</Item></Stack>")!.ToArray());
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Stack<int>>($"<Stack xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></Stack>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Stack<int>>($"<Stack xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></Stack>"));
         var existing = new GetterOnly(); var definition = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(GetterOnly))!;
         var info = new XmlTypeInfo(typeof(GetterOnly), "GetterOnly", () => existing, definition.Properties);
         Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<GetterOnly><Values><Item>1</Item></Values></GetterOnly>", new XmlSerializerOptions(), info));
@@ -55,7 +55,7 @@ public sealed class StackCollectionTests
         Assert.Equal(new[] { 2, 1, 1 }, Serializer.Deserialize<Stack<int>>("<Stack><Item>1</Item><Item>01</Item><Item>2</Item></Stack>", options)!.ToArray());
         Assert.Equal(3, converter.Reads);
         Assert.Throws<XmlException>(() => Serializer.Deserialize<Stack<int>>("<Stack><Item>1</Item><Item>bad</Item></Stack>", options)); Assert.Equal(5, converter.Reads);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Stack<int>>("<Stack><Item>3</Item></Stack><extra/>", options)); Assert.Equal(6, converter.Reads);
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Stack<int>>("<Stack><Item>3</Item></Stack><extra/>", options)); Assert.Equal(6, converter.Reads);
     }
 
     [Fact]
@@ -109,10 +109,10 @@ public sealed class StackCollectionTests
     {
         const string xml = "<Stack><Item>1</Item><Item>1</Item></Stack>";
         Assert.Equal(2, Serializer.Deserialize<Stack<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length })!.Count);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Stack<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Stack<List<int>>>("<Stack><Item><Item>1</Item></Item></Stack>", new XmlSerializerOptions { MaxDepth = 2 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Stack<int>>("<Stack><x:Item xmlns:x='urn:x'>1</x:Item></Stack>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Stack<int>>("<!DOCTYPE Stack [<!ENTITY x '1'>]><Stack><Item>&x;</Item></Stack>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Stack<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Stack<List<int>>>("<Stack><Item><Item>1</Item></Item></Stack>", new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Stack<int>>("<Stack><x:Item xmlns:x='urn:x'>1</x:Item></Stack>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Stack<int>>("<!DOCTYPE Stack [<!ENTITY x '1'>]><Stack><Item>&x;</Item></Stack>"));
     }
 
     [Theory]

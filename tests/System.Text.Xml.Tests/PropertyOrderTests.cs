@@ -5,7 +5,6 @@ using System.Text.Xml.Serialization.Metadata;
 using System.Xml.Linq;
 using Xunit;
 using S = System.Text.Xml.XmlSerializer;
-using NativeException = System.Xml.XmlException;
 
 namespace SystemTextXml.Tests;
 
@@ -57,7 +56,7 @@ public sealed class PropertyOrderTests
     public void Attribute_phase_and_required_null_failure_precede_even_minimum_content_order()
     {
         var value = new RequiredFailure(); var options = new XmlSerializerOptions(); using var output = new MemoryStream();
-        var error = Assert.Throws<NativeException>(() => S.Serialize(output, value, options));
+        var error = Assert.Throws<XmlProcessingException>(() => S.Serialize(output, value, options));
         Assert.Contains("Required attribute 'required' is null", error.Message); Assert.Equal(new[] { "early", "required" }, value.Trace);
         Assert.True(options.IsReadOnly); Assert.True(output.CanWrite); // partial output/effects are not rolled back
     }
@@ -83,7 +82,7 @@ public sealed class PropertyOrderTests
             "required" => "<ordered/>",
             _ => "<!DOCTYPE ordered [<!ENTITY n '2'>]><ordered><first>&n;</first></ordered>"
         };
-        var error = Assert.Throws<NativeException>(() => S.Deserialize<OrderedModel>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        var error = Assert.Throws<XmlProcessingException>(() => S.Deserialize<OrderedModel>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
         if (kind == "duplicate") Assert.Contains("Duplicate member", error.Message);
         else if (kind == "unknown") Assert.Contains("Unmapped XML member", error.Message);
         else if (kind == "required") Assert.Contains("Required member", error.Message);

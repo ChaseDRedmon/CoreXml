@@ -63,9 +63,9 @@ public sealed class TypedMetadataCharSpanTests
         const string nil = "<n xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>";
         Assert.Null(S.Deserialize<int?>(nil.AsSpan(), options, new XmlTypeInfo<int?>("n", null, [])));
         Assert.Null(S.Deserialize<string>(nil.AsSpan(), options, new XmlTypeInfo<string>("n", null, [])));
-        Assert.Throws<XmlException>(() => S.Deserialize<int>(nil.AsSpan(), options, integer));
-        Assert.Throws<XmlException>(() => S.Deserialize<int>(default(ReadOnlySpan<char>), options, integer));
-        Assert.Throws<XmlException>(() => S.Deserialize<int>(ReadOnlySpan<char>.Empty, options, integer));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<int>(nil.AsSpan(), options, integer));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<int>(default(ReadOnlySpan<char>), options, integer));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<int>(ReadOnlySpan<char>.Empty, options, integer));
     }
 
     [Fact]
@@ -109,7 +109,7 @@ public sealed class TypedMetadataCharSpanTests
         Assert.Equal(17, S.Deserialize<int>("<n>17</n>".AsSpan(), options, new XmlTypeInfo<int>("n", null, [])));
         Assert.Same(options, first.Seen); Assert.Equal(1, first.Reads); Assert.Equal(0, later.Reads); Assert.True(options.IsReadOnly);
         var partial = new XmlSerializerOptions(); partial.Converters.Add(new IntConverter { Consume = false });
-        Assert.Contains("Converter must consume exactly one complete element.", Assert.Throws<XmlException>(() => S.Deserialize<int>("<n>17</n>".AsSpan(), partial, new XmlTypeInfo<int>("n", null, []))).Message);
+        Assert.Contains("Converter must consume exactly one complete element.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<int>("<n>17</n>".AsSpan(), partial, new XmlTypeInfo<int>("n", null, []))).Message);
         foreach (bool callbacks in new[] { true, false }) {
             int effects = 0; var converter = new ModelConverter(); var policy = new XmlSerializerOptions(); policy.Converters.Add(converter);
             var info = new XmlTypeInfo<Model>("r", () => { effects++; return new Model(); }, [], "", null, null,
@@ -128,9 +128,9 @@ public sealed class TypedMetadataCharSpanTests
         var options = new XmlSerializerOptions { PropertyNameCaseInsensitive = true, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         Assert.Equal(17, S.Deserialize<Model>("<r xmlns='urn:r'><V>17</V></r>".AsSpan(), options, info)!.Value);
         Assert.Equal((1, 1, 1), (factories, before, after));
-        Assert.Throws<XmlException>(() => S.Deserialize<Model>("<r xmlns='wrong'/>".AsSpan(), options, info)); Assert.Equal((1, 1, 1), (factories, before, after));
-        Assert.Contains("Required member 'v' is missing.", Assert.Throws<XmlException>(() => S.Deserialize<Model>("<r xmlns='urn:r'/>".AsSpan(), options, info)).Message);
-        Assert.Contains("Unmapped XML member '{}v'.", Assert.Throws<XmlException>(() => S.Deserialize<Model>("<r xmlns='urn:r'><v xmlns=''>23</v></r>".AsSpan(), options, info)).Message);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<Model>("<r xmlns='wrong'/>".AsSpan(), options, info)); Assert.Equal((1, 1, 1), (factories, before, after));
+        Assert.Contains("Required member 'v' is missing.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<Model>("<r xmlns='urn:r'/>".AsSpan(), options, info)).Message);
+        Assert.Contains("Unmapped XML member '{}v'.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<Model>("<r xmlns='urn:r'><v xmlns=''>23</v></r>".AsSpan(), options, info)).Message);
         Assert.Equal((3, 3, 1), (factories, before, after)); Assert.Equal(17, model.Value);
     }
 
@@ -145,17 +145,17 @@ public sealed class TypedMetadataCharSpanTests
         foreach (string xml in new[] { "<?xml version='1.0' encoding='utf-16'?><s>Ω😀</s>", "<?xml version='1.0' encoding='iso-8859-1'?><s>é😀</s>" })
             Assert.Equal(S.Deserialize<string>(xml, new XmlSerializerOptions(), scalar), S.Deserialize<string>(xml.AsSpan(), new XmlSerializerOptions(), scalar));
         foreach (string bad in new[] { "\0", "\ud800", "\udc00", "\ufffe", "\u0001" })
-            Assert.Throws<XmlException>(() => S.Deserialize<string>(("<s>" + bad + "</s>").AsSpan(), new XmlSerializerOptions(), scalar));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(("<s>" + bad + "</s>").AsSpan(), new XmlSerializerOptions(), scalar));
     }
 
     [Fact]
     public void DTD_external_denial_and_UTF16_quotas_have_positive_controls()
     {
         var scalar = new XmlTypeInfo<string>("s", null, []); const string dtd = "<!DOCTYPE s [<!ENTITY e 'ok'>]><s>&e;</s>";
-        Assert.Throws<XmlException>(() => S.Deserialize<string>(dtd.AsSpan(), new XmlSerializerOptions(), scalar));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(dtd.AsSpan(), new XmlSerializerOptions(), scalar));
         Assert.Equal("ok", S.Deserialize<string>(dtd.AsSpan(), new XmlSerializerOptions { AllowDtd = true }, scalar));
         foreach (string xml in new[] { "<!DOCTYPE s SYSTEM 'urn:no'><s/>", "<!DOCTYPE s [<!ENTITY e SYSTEM 'urn:no'>]><s>&e;</s>" })
-            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize<string>(xml.AsSpan(), new XmlSerializerOptions { AllowDtd = true }, scalar)).ToString());
+            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(xml.AsSpan(), new XmlSerializerOptions { AllowDtd = true }, scalar)).ToString());
         const string text = "<s>😀</s>"; Assert.Equal(9, text.Length);
         Assert.Contains("MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize<string>(text.AsSpan(), new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = 8 }, scalar)).Message);
         Assert.Equal("😀", S.Deserialize<string>(text.AsSpan(), new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = 9 }, scalar));
@@ -185,7 +185,7 @@ public sealed class TypedMetadataCharSpanTests
             foreach (bool span in new[] { true, false }) {
                 int factories = 0, before = 0, after = 0;
                 var info = new XmlTypeInfo<Model>("r", () => { factories++; return new Model(); }, [], "", null, null, _ => before++, _ => after++);
-                Assert.Throws<XmlException>(() => { if (span) S.Deserialize<Model>(xml.AsSpan(), new XmlSerializerOptions(), info); else S.Deserialize<Model>(xml, new XmlSerializerOptions(), info); });
+                Assert.Throws<XmlProcessingException>(() => { if (span) S.Deserialize<Model>(xml.AsSpan(), new XmlSerializerOptions(), info); else S.Deserialize<Model>(xml, new XmlSerializerOptions(), info); });
                 Assert.Equal((1, 1, expectedAfter), (factories, before, after));
             }
             using var reader = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { CheckCharacters = true, IgnoreWhitespace = false, DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });

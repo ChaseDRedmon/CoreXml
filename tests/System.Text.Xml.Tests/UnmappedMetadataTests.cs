@@ -93,7 +93,7 @@ public sealed class UnmappedMetadataTests
         {
             int factories = 0; var info = Info(policy, () => { factories++; return new Model(); });
             var options = new XmlSerializerOptions { UnmappedMemberHandling = global };
-            if ((policy ?? global) == XmlUnmappedMemberHandling.Disallow) Assert.Contains("Unmapped XML member", Assert.Throws<XmlException>(() => Read(xml, options, info, route, typed)).Message);
+            if ((policy ?? global) == XmlUnmappedMemberHandling.Disallow) Assert.Contains("Unmapped XML member", Assert.Throws<XmlProcessingException>(() => Read(xml, options, info, route, typed)).Message);
             else { var result = Assert.IsType<Model>(Read(xml, options, info, route, typed)); Assert.Equal(11, result.A); Assert.Equal(17, result.V); Assert.Equal(2, result.Assignments); }
             Assert.Equal(1, factories); Assert.True(options.IsReadOnly); Assert.Equal(global, options.UnmappedMemberHandling);
         }
@@ -110,7 +110,7 @@ public sealed class UnmappedMetadataTests
         string nil = $"<r xmlns:xsi='{Xsi}' xsi:nil='true' a='11'/>";
         for (int route = 0; route < 3; route++) foreach (bool typed in new[] { false, true })
         {
-            if (global == XmlUnmappedMemberHandling.Disallow) Assert.Contains("{}a", Assert.Throws<XmlException>(() => Read(nil, options, info, route, typed)).Message);
+            if (global == XmlUnmappedMemberHandling.Disallow) Assert.Contains("{}a", Assert.Throws<XmlProcessingException>(() => Read(nil, options, info, route, typed)).Message);
             else Assert.Null(Read(nil, options, info, route, typed));
             Assert.Null(Read($"<r xmlns:xsi='{Xsi}' xsi:nil='true'/>", options, info, route, typed));
         }
@@ -124,7 +124,7 @@ public sealed class UnmappedMetadataTests
         XmlSerializerOptions Options(XmlUnmappedMemberHandling global, XmlUnmappedMemberHandling? childPolicy) => new() {
             UnmappedMemberHandling = global, TypeInfoResolver = new Resolver(t => { queries++; Assert.Equal(typeof(Other), t); return OtherInfo(childPolicy); }) };
         const string xml = "<r><Foreign><V>31</V><Noise/></Foreign></r>";
-        Assert.Throws<XmlException>(() => S.Deserialize(xml, Options(XmlUnmappedMemberHandling.Disallow, null), Info(XmlUnmappedMemberHandling.Skip)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, Options(XmlUnmappedMemberHandling.Disallow, null), Info(XmlUnmappedMemberHandling.Skip)));
         var copy = S.Deserialize(xml, Options(XmlUnmappedMemberHandling.Disallow, XmlUnmappedMemberHandling.Skip), Info(XmlUnmappedMemberHandling.Disallow));
         Assert.Equal(31, copy!.Foreign!.V); Assert.Equal(2, queries);
         int nilQueries = 0; var nilOptions = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => { nilQueries++; throw new Exception("unreached child"); }) };
@@ -155,15 +155,15 @@ public sealed class UnmappedMetadataTests
     public void Parent_skip_does_not_relax_collection_or_entry_hosts(string xml, bool relaxedGlobalAllows)
     {
         var info = Info(XmlUnmappedMemberHandling.Skip);
-        Assert.Throws<XmlException>(() => S.Deserialize(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, info));
         if (relaxedGlobalAllows) {
             var result = S.Deserialize(xml, new XmlSerializerOptions(), info)!;
             if (result.Map is not null) Assert.Equal(17, result.Map["k"].V);
             else Assert.Empty(result.Items!);
         }
-        else Assert.Contains("xsi:nil", Assert.Throws<XmlException>(() => S.Deserialize(xml, new XmlSerializerOptions(), info)).Message);
+        else Assert.Contains("xsi:nil", Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, new XmlSerializerOptions(), info)).Message);
         var scalar = new XmlTypeInfo<int>("i", null, []);
-        Assert.Throws<XmlException>(() => S.Deserialize("<i noise='x'>17</i>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, scalar));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<i noise='x'>17</i>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, scalar));
         Assert.Equal(17, S.Deserialize("<i noise='x'>17</i>", new XmlSerializerOptions(), scalar));
     }
 
@@ -180,7 +180,7 @@ public sealed class UnmappedMetadataTests
         if (policy == "document") strict.MaxCharactersInDocument = 32;
         if (policy == "entity") strict.MaxCharactersFromEntities = 1;
         var info = Info(XmlUnmappedMemberHandling.Skip);
-        Assert.Throws<XmlException>(() => Read(xml, strict, info, 1, false));
+        Assert.Throws<XmlProcessingException>(() => Read(xml, strict, info, 1, false));
         var copy = Read(xml, new XmlSerializerOptions { AllowDtd = true, MaxDepth = 8, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128 }, info, 1, false)!;
         Assert.Equal(17, copy.V);
     }
@@ -191,7 +191,7 @@ public sealed class UnmappedMetadataTests
     [InlineData("<!DOCTYPE r [<!ENTITY e SYSTEM 'file:///not-permitted'>]><r><Noise>&e;</Noise></r>")]
     public void Skip_cannot_legalize_namespace_duplicate_attribute_or_external_entity_failures(string xml)
     {
-        Assert.Throws<XmlException>(() => Read(xml, new XmlSerializerOptions { AllowDtd = true }, Info(XmlUnmappedMemberHandling.Skip), 2, true));
+        Assert.Throws<XmlProcessingException>(() => Read(xml, new XmlSerializerOptions { AllowDtd = true }, Info(XmlUnmappedMemberHandling.Skip), 2, true));
     }
 
     [Fact]
@@ -205,7 +205,7 @@ public sealed class UnmappedMetadataTests
         var copy = S.Deserialize("<r a='11' xmlns:q='urn:q'><V>17</V><v>not an int</v><q:V>not an int</q:V><Noise/></r>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, info)!;
         Assert.Equal(11, copy.A); Assert.Equal(17, copy.V); Assert.Equal(2, copy.Assignments); Assert.Equal(new[] { "factory", "before-read", "after-read" }, trace);
         foreach (var xml in new[] { "<r><Noise/></r>", "<r><V>17</V><V>18</V></r>", "<r>unexpected text<V>17</V></r>" }) {
-            trace.Clear(); Assert.Throws<XmlException>(() => S.Deserialize(xml, new XmlSerializerOptions(), info)); Assert.Equal(new[] { "factory", "before-read" }, trace);
+            trace.Clear(); Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, new XmlSerializerOptions(), info)); Assert.Equal(new[] { "factory", "before-read" }, trace);
         }
         var failure = new IOException("hook");
         var throwing = Info(XmlUnmappedMemberHandling.Skip, onDeserializing: _ => throw failure, onDeserialized: _ => throw new Exception("no finally hook"));
@@ -266,7 +266,7 @@ public sealed class UnmappedMetadataTests
         var right = new XmlSerializerOptions { TypeInfoResolver = resolver.WithAddedModifier(_ => { Interlocked.Increment(ref rightCalls); return Replace(XmlUnmappedMemberHandling.Disallow); }) };
         Parallel.For(0, 16, _ => {
             Assert.Equal(17, S.Deserialize<Model>("<r><Noise/><V>17</V></r>", left)!.V);
-            Assert.Throws<XmlException>(() => S.Deserialize<Model>("<r><Noise/><V>17</V></r>", right));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<Model>("<r><Noise/><V>17</V></r>", right));
         });
         Assert.Equal(2, sources); Assert.Equal(1, leftCalls); Assert.Equal(1, rightCalls); Assert.Null(source.UnmappedMemberHandling);
     }

@@ -46,7 +46,7 @@ public sealed class VersionScalarTests
         var absent = Serializer.Deserialize<VersionEnvelope>("<envelope/>", options)!;
         Assert.Null(absent.Attribute);
         Assert.Null(absent.Element);
-        Assert.Throws<XmlException>(() => Serializer.Serialize(new VersionTextModel(), options));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(new VersionTextModel(), options));
         Assert.Throws<ArgumentException>(() => Serializer.Deserialize<VersionTextModel>("<text/>", options));
         // Scalar members no longer cause nested ordinary-object metadata registration.
         Assert.Null(context.GetTypeInfo(typeof(Version)));
@@ -157,7 +157,7 @@ public sealed class VersionScalarTests
     public void Legacy_object_wire_and_object_only_policies_are_not_silently_reinterpreted()
     {
         Assert.Throws<XmlException>(() => Serializer.Deserialize<Version>("<Version><Major>1</Major><Minor>2</Minor></Version>"));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Version>("<Version q='x'>1.2</Version>",
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Version>("<Version q='x'>1.2</Version>",
             new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
         Assert.Throws<NotSupportedException>(() => new XmlTypeInfo<Version>("v", null, [], "", _ => { }, null, null, null));
         Assert.Throws<NotSupportedException>(() => new XmlTypeInfo<Version>("v", null, [], "", null, null, null, null, XmlUnmappedMemberHandling.Disallow));

@@ -185,14 +185,14 @@ public sealed class RuntimeTypeContextBytesTests
     {
         var value = new Record { Count = 17 };
         var shallow = new OptionsContext(new XmlSerializerOptions { MaxDepth = 1 });
-        Assert.Contains("depth", Assert.Throws<XmlException>(() => S.SerializeToUtf8Bytes(value, typeof(Record), shallow)).Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("depth", Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(value, typeof(Record), shallow)).Message, StringComparison.OrdinalIgnoreCase);
         Assert.NotEmpty(S.SerializeToUtf8Bytes(value, typeof(Record), new OptionsContext(new XmlSerializerOptions { MaxDepth = 64 })));
         var text = new OptionsContext();
         Assert.Throws<ArgumentException>(() => S.SerializeToUtf8Bytes("\ud800", typeof(string), text)); Assert.True(text.Options.IsReadOnly);
         var node = new Node(); node.Next = node;
         var info = new XmlTypeInfo(typeof(Node), "node", null, [new XmlPropertyInfo("Next", typeof(Node), o => ((Node)o).Next, null)]);
         var cycle = new SelectiveContext(_ => info);
-        Assert.Contains("cycle", Assert.Throws<XmlException>(() => S.SerializeToUtf8Bytes(node, typeof(Node), cycle)).Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("cycle", Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(node, typeof(Node), cycle)).Message, StringComparison.OrdinalIgnoreCase);
         Assert.True(cycle.Options.IsReadOnly);
     }
 

@@ -104,7 +104,7 @@ public sealed class SortedDictionaryCollectionTests
         Assert.Equal(new[] { "b", "a" }, reverse.Keys);
         var selected = new XmlTypeInfo<SortedDictionary<string, int>>("map", static () => new(), [], "urn:map");
         VerifyNumbers(S.Deserialize("<p:map xmlns:p='urn:map'>" + Entries + "</p:map>", new XmlSerializerOptions(), selected)!);
-        Assert.Throws<XmlException>(() => S.Deserialize("<map>" + Entries + "</map>", new XmlSerializerOptions(), selected));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<map>" + Entries + "</map>", new XmlSerializerOptions(), selected));
         foreach (var context in contexts)
         {
             Assert.Equal(9, S.Deserialize<SortedDictionaryEnvelope>("<Envelope xmlns='urn:envelope'/>", context)!.Values!["default"]);
@@ -113,7 +113,7 @@ public sealed class SortedDictionaryCollectionTests
         }
         Assert.Null(S.Deserialize<SortedDictionary<string, int>>("<SortedDictionary xmlns:xsi='" + Xsi + "' xsi:nil='true'/>"));
         Assert.Empty(Assert.IsType<SortedDictionary<string, int>>(S.Deserialize<SortedDictionary<string, int>>("<SortedDictionary/>")));
-        Assert.Throws<XmlException>(() => S.Deserialize<SortedDictionary<string, int>>("<SortedDictionary xmlns:xsi='" + Xsi + "'><Entry key='a'><Value xsi:nil='true'/></Entry></SortedDictionary>"));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedDictionary<string, int>>("<SortedDictionary xmlns:xsi='" + Xsi + "'><Entry key='a'><Value xsi:nil='true'/></Entry></SortedDictionary>"));
         Assert.Throws<NotSupportedException>(() => S.Deserialize<SortedDictionary<int, int>>("<SortedDictionary/>"));
 
         static void VerifyNumbers(SortedDictionary<string, int> value)
@@ -151,7 +151,7 @@ public sealed class SortedDictionaryCollectionTests
                 var converter = new CountingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
                 string duplicate = "<SortedDictionary><Entry key='" + first + "'><Value>1</Value></Entry><Entry key='" + second + "'><Value>intentionally-bad-not-read</Value></Entry></SortedDictionary>";
                 using var stream = new MemoryStream(Encoding.UTF8.GetBytes(duplicate));
-                Assert.Contains("Duplicate dictionary key '" + second + "'.", Assert.Throws<XmlException>(() => S.Deserialize<SortedDictionary<string, int>>(stream, options)).Message);
+                Assert.Contains("Duplicate dictionary key '" + second + "'.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedDictionary<string, int>>(stream, options)).Message);
                 Assert.Equal(1, converter.Reads); Assert.True(stream.CanRead);
             }
         }
@@ -165,7 +165,7 @@ public sealed class SortedDictionaryCollectionTests
         })
         {
             var converter = new CountingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
-            Assert.Throws<XmlException>(() => S.Deserialize<SortedDictionary<string, int>>("<SortedDictionary>" + entry + "</SortedDictionary>", options));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedDictionary<string, int>>("<SortedDictionary>" + entry + "</SortedDictionary>", options));
             Assert.Equal(reads, converter.Reads);
         }
         // Native Add is after value conversion; a conversion failure is not duplicate handling.
@@ -175,21 +175,21 @@ public sealed class SortedDictionaryCollectionTests
         Assert.Equal(2, bad.Reads);
         const string root = "<SortedDictionary>" + Entries + "</SortedDictionary>";
         const string dtd = "<!DOCTYPE SortedDictionary [<!ENTITY n '2'>]><SortedDictionary><Entry key='a'><Value>&n;</Value></Entry></SortedDictionary>";
-        Assert.Throws<XmlException>(() => S.Deserialize<SortedDictionary<string, int>>(dtd));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedDictionary<string, int>>(dtd));
         Assert.Equal(2, S.Deserialize<SortedDictionary<string, int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!["a"]);
-        Assert.Throws<XmlException>(() => S.Deserialize<SortedDictionary<string, int>>("<!DOCTYPE SortedDictionary SYSTEM 'urn:blocked'><SortedDictionary/>", new XmlSerializerOptions { AllowDtd = true }));
-        Assert.Throws<XmlException>(() => S.Deserialize<SortedDictionary<string, int>>(root, new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedDictionary<string, int>>("<!DOCTYPE SortedDictionary SYSTEM 'urn:blocked'><SortedDictionary/>", new XmlSerializerOptions { AllowDtd = true }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedDictionary<string, int>>(root, new XmlSerializerOptions { MaxDepth = 2 }));
         Assert.Equal(2, S.Deserialize<SortedDictionary<string, int>>(root, new XmlSerializerOptions { MaxCharactersInDocument = root.Length })!.Count);
-        Assert.Throws<XmlException>(() => S.Deserialize<SortedDictionary<string, int>>(root, new XmlSerializerOptions { MaxCharactersInDocument = root.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedDictionary<string, int>>(root, new XmlSerializerOptions { MaxCharactersInDocument = root.Length - 1 }));
         using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(root + "<extra/>")))
         {
-            Assert.Throws<XmlException>(() => S.Deserialize<SortedDictionary<string, int>>(stream)); Assert.True(stream.CanRead);
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedDictionary<string, int>>(stream)); Assert.True(stream.CanRead);
         }
         foreach (string xml in new[] {
             "<SortedDictionary xmlns='urn:wrong'/>",
             "<SortedDictionary><Entry xmlns='urn:wrong' key='a'><Value>1</Value></Entry></SortedDictionary>",
             "<SortedDictionary><Entry key='a'><Value xmlns='urn:wrong'>1</Value></Entry></SortedDictionary>"
-        }) Assert.Throws<XmlException>(() => S.Deserialize<SortedDictionary<string, int>>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        }) Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedDictionary<string, int>>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
 
         var host = new GetterOnly();
         var reflection = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(GetterOnly))!;

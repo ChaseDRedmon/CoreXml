@@ -53,7 +53,7 @@ public sealed class ObservableCollectionTests
             Assert.Null(Assert.IsType<ObservableEnvelope>(Serializer.Deserialize($"<ObservableEnvelope><Values xmlns:xsi='{Xsi}' xsi:nil='true'/></ObservableEnvelope>", new XmlSerializerOptions(), info)).Values);
             var empty = Assert.IsType<ObservableCollection<int>>(Assert.IsType<ObservableEnvelope>(Serializer.Deserialize("<ObservableEnvelope><Values/></ObservableEnvelope>", new XmlSerializerOptions(), info)).Values);
             Assert.Empty(empty); Assert.NotSame(copy.Values, empty); empty.Add(9);
-            Assert.Throws<XmlException>(() => Serializer.Deserialize($"<ObservableEnvelope><Values><Item xmlns:xsi='{Xsi}' xsi:nil='true'/></Values></ObservableEnvelope>", new XmlSerializerOptions(), info));
+            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize($"<ObservableEnvelope><Values><Item xmlns:xsi='{Xsi}' xsi:nil='true'/></Values></ObservableEnvelope>", new XmlSerializerOptions(), info));
         }
         foreach (var context in contexts)
         {
@@ -113,7 +113,7 @@ public sealed class ObservableCollectionTests
             Serializer.Serialize(copy, context); Assert.Equal(3, ints.Writes);
             Assert.Throws<XmlException>(() => Serializer.Deserialize<ObservableEnvelope>("<ObservableEnvelope><Values><Item>1</Item><Item>bad</Item></Values></ObservableEnvelope>", context));
             Assert.Equal(5, ints.Reads);
-            Assert.Throws<XmlException>(() => Serializer.Deserialize<ObservableEnvelope>(Literal + "<extra/>", context));
+            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>(Literal + "<extra/>", context));
             Assert.Equal(8, ints.Reads);
         }
         const string tracedXml = "<TraceObservable><Item>3</Item><Item>4</Item><Item>3</Item></TraceObservable>";
@@ -140,13 +140,13 @@ public sealed class ObservableCollectionTests
         Assert.Equal(new[] { "convert:3", "insert:0:3", "Count", "Item[]", "Add:0:3", "convert:4", "insert:1:4", "Count", "Item[]", "Add:1:4", "convert:3", "insert:2:3", "Count", "Item[]", "Add:2:3" }, success.Trace.ToArray());
         Assert.Equal(new[] { 3, 4, 3 }, Serializer.Deserialize<CustomList>("<CustomList><Item>3</Item><Item>4</Item><Item>3</Item></CustomList>")!.ToArray());
         Assert.Equal(new[] { 3, 4, 3 }, Serializer.Deserialize<ObservableEnvelope>(Literal, new XmlSerializerOptions { MaxCharactersInDocument = Literal.Length })!.Values!.ToArray());
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ObservableEnvelope>(Literal, new XmlSerializerOptions { MaxCharactersInDocument = Literal.Length - 1 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ObservableEnvelope>(Literal, new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>(Literal, new XmlSerializerOptions { MaxCharactersInDocument = Literal.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>(Literal, new XmlSerializerOptions { MaxDepth = 2 }));
         const string unknown = "<ObservableEnvelope><Values><x:Item xmlns:x='urn:x'>1</x:Item></Values></ObservableEnvelope>";
         Assert.Empty(Serializer.Deserialize<ObservableEnvelope>(unknown, ObservableEnvelopeContext.Default)!.Values!);
         var strict = new ObservableEnvelopeContext(new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow });
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ObservableEnvelope>(unknown, strict));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ObservableEnvelope>("<!DOCTYPE ObservableEnvelope [<!ENTITY x '1'>]><ObservableEnvelope><Values><Item>&x;</Item></Values></ObservableEnvelope>", ObservableEnvelopeContext.Default));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>(unknown, strict));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ObservableEnvelope>("<!DOCTYPE ObservableEnvelope [<!ENTITY x '1'>]><ObservableEnvelope><Values><Item>&x;</Item></Values></ObservableEnvelope>", ObservableEnvelopeContext.Default));
         var shared = new ObservableEnvelopeContext(new XmlSerializerOptions());
         var results = new ObservableEnvelope[16];
         Parallel.For(0, results.Length, i => results[i] = Serializer.Deserialize<ObservableEnvelope>(Literal, shared)!);

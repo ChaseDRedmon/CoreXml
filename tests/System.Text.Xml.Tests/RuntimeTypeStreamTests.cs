@@ -213,7 +213,7 @@ public sealed class RuntimeTypeStreamTests
     {
         var options = new XmlSerializerOptions { MaxDepth = 1 };
         using var depth = new Output(); using var character = new Output();
-        Assert.Throws<XmlException>(() => S.Serialize(depth, new Record { Id = 11 }, typeof(Record), options));
+        Assert.Throws<XmlProcessingException>(() => S.Serialize(depth, new Record { Id = 11 }, typeof(Record), options));
         Assert.True(options.IsReadOnly); Assert.False(depth.Closed);
         Assert.Throws<ArgumentException>(() => S.Serialize(character, "\ud800", typeof(string)));
         Assert.False(character.Closed);

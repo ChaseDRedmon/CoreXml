@@ -41,8 +41,8 @@ public sealed class RuntimeTypeContextCharSpanTests
     [Fact]
     public void Empty_default_slice_and_decoded_characters_use_string_engine()
     {
-        Assert.Throws<XmlException>(() => S.Deserialize(ReadOnlySpan<char>.Empty, typeof(string), new Context()));
-        Assert.Throws<XmlException>(() => S.Deserialize(default(ReadOnlySpan<char>), typeof(string), new Context()));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(ReadOnlySpan<char>.Empty, typeof(string), new Context()));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(default(ReadOnlySpan<char>), typeof(string), new Context()));
         char[] input = "noise<String>Ω😀é</String>tail".ToCharArray(), before = (char[])input.Clone();
         Assert.Equal("Ω😀é", S.Deserialize(input.AsSpan(5, 21), typeof(string), new Context()));
         Assert.Equal(before, input);
@@ -50,7 +50,7 @@ public sealed class RuntimeTypeContextCharSpanTests
             Assert.Equal(S.Deserialize(xml, typeof(string)), S.Deserialize(xml.AsSpan(), typeof(string), new Context()));
         Assert.Equal("\r\n", S.Deserialize("<String>&#xD;&#xA;</String>".AsSpan(), typeof(string), new Context()));
         foreach (string bad in new[] { "\0", "\ud800", "\udc00", "\ufffe", "\u0001" })
-            Assert.Throws<XmlException>(() => S.Deserialize(("<String>" + bad + "</String>").AsSpan(), typeof(string), new Context()));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize(("<String>" + bad + "</String>").AsSpan(), typeof(string), new Context()));
     }
 
     [Theory]
@@ -133,17 +133,17 @@ public sealed class RuntimeTypeContextCharSpanTests
         Assert.Equal(17, S.Deserialize("<Int32>17</Int32>".AsSpan(), typeof(int), context));
         Assert.Same(options, converter.Seen); Assert.Equal(1, converter.Reads); Assert.Equal(0, converter.Writes); Assert.Equal(0, context.Queries);
         var partial = new IntConverter { Consume = false }; var badOptions = new XmlSerializerOptions(); badOptions.Converters.Add(partial);
-        Assert.Throws<XmlException>(() => S.Deserialize("<Int32>17</Int32>".AsSpan(), typeof(int), new Context(badOptions)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<Int32>17</Int32>".AsSpan(), typeof(int), new Context(badOptions)));
     }
 
     [Fact]
     public void Dtd_and_character_quotas_retain_native_policy_and_utf16_units()
     {
         string dtd = "<!DOCTYPE String [<!ENTITY e 'ok'>]><String>&e;</String>";
-        Assert.Throws<XmlException>(() => S.Deserialize(dtd.AsSpan(), typeof(string), new Context()));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(dtd.AsSpan(), typeof(string), new Context()));
         Assert.Equal("ok", S.Deserialize(dtd.AsSpan(), typeof(string), new Context(new XmlSerializerOptions { AllowDtd = true })));
         foreach (string external in new[] { "<!DOCTYPE String SYSTEM 'urn:blocked'><String>x</String>", "<!DOCTYPE String [<!ENTITY e SYSTEM 'urn:blocked'>]><String>&e;</String>" })
-            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize(external.AsSpan(), typeof(string), new Context(new XmlSerializerOptions { AllowDtd = true }))).ToString());
+            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => S.Deserialize(external.AsSpan(), typeof(string), new Context(new XmlSerializerOptions { AllowDtd = true }))).ToString());
         const string xml = "<String>😀é</String>";
         var tight = new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = xml.Length - 1 };
         Assert.Contains("MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize(xml.AsSpan(), typeof(string), new Context(tight))).Message);
@@ -161,13 +161,13 @@ public sealed class RuntimeTypeContextCharSpanTests
         var context = new Context(resolver: _ => info);
         Assert.IsType<Model>(S.Deserialize("<r/>".AsSpan(), typeof(Model), context));
         Assert.Equal(1, factories); Assert.Equal(1, before); Assert.Equal(1, after);
-        Assert.Throws<XmlException>(() => S.Deserialize(("<r/>" + new string(' ', 200_000) + "<broken").AsSpan(), typeof(Model), context));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(("<r/>" + new string(' ', 200_000) + "<broken").AsSpan(), typeof(Model), context));
         Assert.Equal(2, factories); Assert.Equal(2, before); Assert.Equal(2, after);
         var depth = new Context(new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 2 }, _ => info);
         Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize("<r><missing><deeper/></missing></r>".AsSpan(), typeof(Model), depth)).Message, StringComparison.OrdinalIgnoreCase);
         Assert.IsType<Model>(S.Deserialize("<r><missing><deeper/></missing></r>".AsSpan(), typeof(Model), new Context(new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 8 }, _ => info)));
         var selected = new XmlTypeInfo(typeof(Model), "r", () => new Model(), [], "urn:selected");
-        Assert.Contains("Expected root '{urn:selected}r'.", Assert.Throws<XmlException>(() => S.Deserialize("<r xmlns='wrong'/>".AsSpan(), typeof(Model), new Context(resolver: _ => selected))).Message);
+        Assert.Contains("Expected root '{urn:selected}r'.", Assert.Throws<XmlProcessingException>(() => S.Deserialize("<r xmlns='wrong'/>".AsSpan(), typeof(Model), new Context(resolver: _ => selected))).Message);
     }
 
     [Theory]
@@ -195,7 +195,7 @@ public sealed class RuntimeTypeContextCharSpanTests
         Assert.Same(defaults, lazy.Options); Assert.True(defaults.IsReadOnly); Assert.Equal(1, lazy.FactoryCalls);
         var exact = new XmlSerializerOptions { PropertyNameCaseInsensitive = false, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow, MaxDepth = 9 };
         var supplied = new Context(exact, _ => info, () => throw new Exception("supplied options bypass factory"));
-        Assert.Contains("Unmapped XML member", Assert.Throws<XmlException>(() => S.Deserialize("<r><V>17</V></r>".AsSpan(), typeof(Model), supplied)).Message);
+        Assert.Contains("Unmapped XML member", Assert.Throws<XmlProcessingException>(() => S.Deserialize("<r><V>17</V></r>".AsSpan(), typeof(Model), supplied)).Message);
         Assert.Equal(17, Assert.IsType<Model>(S.Deserialize("<r><v>17</v></r>".AsSpan(), typeof(Model), supplied)).Value);
         Assert.Same(exact, supplied.Options); Assert.False(exact.PropertyNameCaseInsensitive); Assert.False(exact.AllowDtd);
         Assert.Equal(9, exact.MaxDepth); Assert.Equal(0, supplied.FactoryCalls);
@@ -236,7 +236,7 @@ public sealed class RuntimeTypeContextCharSpanTests
             [new XmlPropertyInfo("v", typeof(int), _ => null, (o,v) => { setters++; ((Model)o).Value = (int)v!; }, XmlMemberKind.Element, "", true)],
             "", null, null, _ => before++, _ => after++);
         var context = new Context(new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, _ => info);
-        Assert.Contains(message, Assert.Throws<XmlException>(() => S.Deserialize(xml.AsSpan(), typeof(Model), context)).Message);
+        Assert.Contains(message, Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml.AsSpan(), typeof(Model), context)).Message);
         Assert.Equal(1, factories); Assert.Equal(1, before); Assert.Equal(0, after); Assert.Equal(xml.Contains("<v>", StringComparison.Ordinal) ? 1 : 0, setters);
     }
 
