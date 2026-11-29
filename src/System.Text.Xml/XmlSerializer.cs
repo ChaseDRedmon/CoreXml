@@ -38,12 +38,24 @@ public static partial class XmlSerializer
     // and factories stay native. Do not probe metadata, converter callbacks or the object graph.
     // Candidate writer faults are terminal (no cleanup I/O); healthy model-failure cleanup still closes.
     private static XmlWriter CreateOwnedWriter(Stream output, XmlSerializerOptions options)
-        => options.Converters.Count == 0
-            ? options.CreateCandidateWriter(output) : XmlWriter.Create(output, options.WriterSettings());
+    {
+        if (options.Converters.Count == 0) return options.CreateCandidateWriter(output);
+        VerifyNativeWriterEdition(options);
+        return XmlWriter.Create(output, options.WriterSettings());
+    }
 
     private static XmlWriter CreateOwnedWriter(TextWriter output, XmlSerializerOptions options)
-        => options.Converters.Count == 0
-            ? options.CreateCandidateWriter(output) : XmlWriter.Create(output, options.WriterSettings());
+    {
+        if (options.Converters.Count == 0) return options.CreateCandidateWriter(output);
+        VerifyNativeWriterEdition(options);
+        return XmlWriter.Create(output, options.WriterSettings());
+    }
+
+    private static void VerifyNativeWriterEdition(XmlSerializerOptions options)
+    {
+        if (options.FourthEdition)
+            throw new NotSupportedException("XML 1.0 Fourth Edition requires an owned writer.");
+    }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
@@ -144,6 +156,8 @@ public static partial class XmlSerializer
             if (info.Type == type && info.SerializeHandler is { } handler &&
                 (!hasString || !options.RespectNullableAnnotations))
             {
+                VerifySelectedEditionName(info.RootName.Name, options);
+                VerifySelectedEditionMemberNames(info, options);
                 int maxNameLength = hasString ? Math.Max(info.RootName.Name.Length, "xmlns:xsi".Length) : info.RootName.Name.Length;
                 foreach (var property in info.Properties)
                     maxNameLength = Math.Max(maxNameLength, property.Name.Length);
@@ -151,7 +165,7 @@ public static partial class XmlSerializer
                 var writer = new Utf8XmlWriter(buffer, options.MaxDepth, maxNameLength,
                     maxAttributes: hasString ? 2 : 0, maxDocumentBytes: long.MaxValue,
                     namespaceMode: hasString, lexicalMode: false, maxPendingTagBytes: long.MaxValue,
-                    spaceBeforeEmptyClose: hasString);
+                    spaceBeforeEmptyClose: hasString, fourthEdition: options.FourthEdition);
                 handler(writer, value);
                 writer.Complete();
                 return buffer.WrittenSpan.ToArray();
@@ -538,7 +552,9 @@ public static partial class XmlSerializer
     private static XmlTypeInfo ResolveTypeInfo(Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
     {
         var info = rootInfo is not null && rootInfo.Type == type ? rootInfo : options.GetTypeInfoCore(type);
-        return info.PolymorphicBase ?? info;
+        info = info.PolymorphicBase ?? info;
+        VerifySelectedEditionMemberNames(info, options);
+        return info;
     }
 
     private static XmlQualifiedName RootName(Type type, XmlSerializerOptions options, ref XmlTypeInfo? rootInfo)
@@ -565,6 +581,7 @@ public static partial class XmlSerializer
         {
             ValidateRootContract(options, rootInfo);
             var name = RootName(type, options, ref rootInfo);
+            VerifySelectedEditionName(name.Name, options);
             if (writer is not Internal.Writer.FifthEditionXmlWriter) VerifyNativeName(name.Name);
             string? token = null;
             bool participating = rootInfo?.PolymorphicBase is not null;
@@ -599,7 +616,12 @@ public static partial class XmlSerializer
         var root = RootName(type, options, ref rootInfo);
         var guarded = (DepthLimitedXmlReader)reader;
         guarded.ThrowIfFailed();
-        if (!guarded.IsFactoryCandidateReader) VerifyNativeName(root.Name);
+        VerifySelectedEditionName(root.Name, options);
+        if (!guarded.IsFactoryCandidateReader)
+        {
+            options.VerifyNativeReaderEdition();
+            VerifyNativeName(root.Name);
+        }
         if (reader.MoveToContent() != XmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
             throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
         bool participating = rootInfo?.PolymorphicBase is not null;
@@ -664,10 +686,25 @@ public static partial class XmlSerializer
             if (property.Kind != XmlMemberKind.Text) VerifyNativeName(property.Name);
     }
 
+    // Definitions are edition-neutral. Validate only actually selected names/members
+    // under the frozen operation edition before model callbacks and member access.
+    private static void VerifySelectedEditionName(string name, XmlSerializerOptions options)
+    {
+        if (options.FourthEdition) Internal.XmlNameValidation.VerifyFourthEditionNCName(name);
+    }
+
+    private static void VerifySelectedEditionMemberNames(XmlTypeInfo info, XmlSerializerOptions options)
+    {
+        if (!options.FourthEdition) return;
+        foreach (var property in info.Properties)
+            if (property.Kind != XmlMemberKind.Text) Internal.XmlNameValidation.VerifyFourthEditionNCName(property.Name);
+    }
+
     private static void WriteElement(XmlWriter writer, string name, string ns, object? value, Type type,
         XmlSerializerOptions options, HashSet<object> active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator = null, bool participatingRoot = false)
     {
         if (depth >= options.MaxDepth) throw new XmlException($"XML depth exceeds the limit of {options.MaxDepth}.");
+        VerifySelectedEditionName(name, options);
         if (writer is not Internal.Writer.FifthEditionXmlWriter) VerifyNativeName(name);
         if (layoutBefore) WriteLayout(writer, depth, options);
         writer.WriteStartElement(name, ns);

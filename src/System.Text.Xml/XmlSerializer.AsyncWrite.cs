@@ -37,6 +37,7 @@ public static partial class XmlSerializer
 
     private static XmlTypeInfo PrepareAsyncWrite(Type type, XmlSerializerOptions options, XmlTypeInfo? info)
     {
+        if (options.Converters.Count != 0) VerifyNativeWriterEdition(options);
         if (!type.IsClass || type == typeof(object) || Scalar.IsSupported(type) ||
             typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ||
             options.FindConverter(type) is not null || options.GetCollection(type).ItemType is not null)
@@ -44,6 +45,8 @@ public static partial class XmlSerializer
         info ??= options.GetTypeInfoCore(type);
         if (info.Type != type || info.PolymorphicBase is not null)
             throw new NotSupportedException("Async writing does not support root polymorphism.");
+        VerifySelectedEditionName(info.RootName.Name, options);
+        VerifySelectedEditionMemberNames(info, options);
         foreach (var property in info.Properties)
         {
             var memberType = property.PropertyType;
@@ -64,7 +67,7 @@ public static partial class XmlSerializer
         // converters or stream capabilities. No value-dependent cap or candidate retry.
         maxAttributes = 2; // A nil root/child has xsi:nil and its explicit declaration.
         if (options.Converters.Count != 0 || info.RootName.Namespace.Length != 0 ||
-            !BoundedOrdinaryName(info.RootName.Name)) return false;
+            !BoundedOrdinaryName(info.RootName.Name, options.FourthEdition)) return false;
         int attributes = 0;
         int rootAttributes = 0;
         int nilAttributes = checked(4 + "xsi:nil".Length + "true".Length +
@@ -74,7 +77,7 @@ public static partial class XmlSerializer
             var scalar = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
             if (p.Kind is not (XmlMemberKind.Element or XmlMemberKind.Attribute) || p.NamespaceUri.Length != 0 ||
                 (scalar != typeof(string) && scalar != typeof(int) && scalar != typeof(bool)) ||
-                !BoundedOrdinaryName(p.Name))
+                !BoundedOrdinaryName(p.Name, options.FourthEdition))
                 return false;
             if (p.Kind == XmlMemberKind.Attribute)
             {
@@ -103,10 +106,10 @@ public static partial class XmlSerializer
         maxAttributes = Math.Max(attributes, 2);
         return true;
 
-        static bool BoundedOrdinaryName(string name)
+        static bool BoundedOrdinaryName(string name, bool fourthEdition)
         {
             return name.Length is > 0 and <= AsyncFlatMaxNameLength &&
-                Internal.XmlNameCharacters.IsNCName(name) &&
+                Internal.XmlNameCharacters.IsNCName(name, fourthEdition) &&
                 Encoding.UTF8.GetByteCount(name) <= AsyncFlatMaxNameLength;
         }
     }
@@ -130,12 +133,14 @@ public static partial class XmlSerializer
                 // This is not a document cap; residual contracts stay native.
                 candidate = new Utf8XmlStreamWriter(destination, options.MaxDepth, AsyncFlatMaxNameLength,
                     maxAttributes: maxAttributes, maxDocumentBytes: long.MaxValue, stagingBudget: AsyncFlatStagingBudget,
-                    namespaceMode: true, lexicalMode: options.WriteIndented, spaceBeforeEmptyClose: true);
+                    namespaceMode: true, lexicalMode: options.WriteIndented, spaceBeforeEmptyClose: true,
+                    fourthEdition: options.FourthEdition);
             }
             else
             {
                 // Residual namespaces/Text/string attributes or exceeded staging bounds stay native.
                 // Broader public metadata is not native name support; fail before output/model effects.
+                VerifyNativeWriterEdition(options);
                 VerifyNativeName(info.RootName.Name);
                 VerifyNativeMemberNames(info);
                 writer = XmlWriter.Create(output, settings);

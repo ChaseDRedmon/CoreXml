@@ -31,6 +31,38 @@ registry and retain applicable cases; their status never turns rejection into a 
 Execution scheduling must independently refuse unsupported runs and retain their
 applicable/not-executed records. `Classify` does not execute or report pass/fail.
 
+## Explicit owned XML edition selection (independence branch, source only)
+
+`XmlSerializerOptions.XmlEdition` selects `Xml10Edition.Fourth` or `Fifth` (default).
+The frozen operation options, rather than an XML declaration or a native backend,
+select the repertoire. Namespaces in XML 1.0 Third Edition remains the namespace
+policy for both: §3 production [4] derives NCName from the selected XML Name minus
+colon; §4 constrains QNames. Its Appendix D explicitly accommodates all XML 1.0
+editions. No independent namespace-edition switch is exposed.
+
+The selected repertoire reaches owned byte/decoded/event readers, internal DTD
+name and validity checks, UTF-8 token/stream APIs, owned synchronous and admitted
+async writing, and generated direct handlers. Metadata definitions still admit
+Fifth Edition names; reached root/member names are checked under the actual
+operation edition before model dispatch. Implicit CLR-name escaping retains the
+Fourth repertoire. Generated `XmlSourceGenerationOptionsAttribute.XmlEdition`
+sets defaults only; non-null supplied options win. New token/stream constructor
+overloads take `Xml10Edition` explicitly; old signatures retain their previous
+behavior, including the token VersionNum opt-in. Use typed arguments rather than
+an untyped `default` where the reader overloads would otherwise be ambiguous.
+
+Fourth's [26] admits exactly `1.0`; explicit Fifth admits `1.[0-9]+`, without
+XML 1.1 body semantics. Default writing emits `1.0`. Existing native reader
+selection and native-only writer paths are not a selected-edition implementation:
+Fourth refuses those paths rather than silently substituting an engine. Existing
+Fifth compatibility paths remain separately qualified. The external-resource
+denial and all bounded profile limitations remain unchanged. In particular the
+Fifth §4.3.3 external-entity leading-U+FEFF BOM obligation is not established by
+this bounded internal-entity mode. Char and end-of-line productions are shared;
+non-name edition differences and post-publication errata require independent
+adjudication. This source change does not certify either complete edition, and
+does not update the historical harness rows or their recorded results below.
+
 ## Machine-readable support and compatibility disposition (#149 / #150)
 
 `Profile.Status` is retained unchanged for compatibility. New serialized profile

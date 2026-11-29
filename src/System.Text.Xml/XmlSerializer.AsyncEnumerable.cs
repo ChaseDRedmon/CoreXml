@@ -29,6 +29,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(xml);
         cancellationToken.ThrowIfCancellationRequested();
         options = Prepare(options);
+        if (!useCandidate && options.UseNativeReader) options.VerifyNativeReaderEdition();
         var type = ValidateRootType(typeof(T));
         if (!Scalar.IsSupported(type) || options.FindConverter(type) is not null ||
             options.FindConverter(typeof(List<T>)) is not null)
@@ -37,7 +38,6 @@ public static partial class XmlSerializer
             throw new NotSupportedException("Asynchronous reading requires prohibited DTDs and finite character quotas.");
         XmlTypeInfo? info = null;
         var root = RootName(typeof(List<T>), options, ref info);
-        if (!useCandidate && options.UseNativeReader) options.VerifyNativeReaderEdition();
         return new ScalarAsyncEnumerable<T>(xml, options, type, root, cancellationToken, useCandidate);
     }
 
