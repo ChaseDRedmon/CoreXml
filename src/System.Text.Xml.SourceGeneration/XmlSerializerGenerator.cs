@@ -71,6 +71,12 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     $"Context '{type}' cannot emit formatting settings with the expected globally bound Core properties."));
                 continue;
             }
+            if (!CanEmitEditionSettings(coreAssembly, binding, settings))
+            {
+                context.ReportDiagnostic(Diagnostic.Create(InvalidContext, type.Locations.FirstOrDefault(),
+                    $"Context '{type}' cannot emit XmlEdition with the expected globally bound Core enum and properties."));
+                continue;
+            }
             var defaults = RuntimeSettings(settings, context);
             if (modes is null || defaults is null || registrations.Length == 0) continue;
             if (type.ContainingType is not null || type.TypeParameters.Length != 0 || type.DeclaredAccessibility != Accessibility.Public ||
@@ -227,10 +233,12 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var assignments = new List<string>();
         bool invalid = false;
         foreach (var attribute in settings)
-            foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling", "PropertyNameCaseInsensitive", "RespectRequiredConstructorParameters", "RespectNullableAnnotations", "DefaultIgnoreCondition", "DictionaryKeyPolicy", "IndentCharacter", "IndentSize", "NewLine" })
+            foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling", "PropertyNameCaseInsensitive", "RespectRequiredConstructorParameters", "RespectNullableAnnotations", "DefaultIgnoreCondition", "DictionaryKeyPolicy", "IndentCharacter", "IndentSize", "NewLine", "XmlEdition" })
             {
                 var argument = attribute.NamedArguments.FirstOrDefault(a => a.Key == name);
-                if (argument.Key is null) continue;
+                if (argument.Key is null && !(name == "XmlEdition" &&
+                    attribute.ApplicationSyntaxReference?.GetSyntax() is AttributeSyntax editionSyntax &&
+                    editionSyntax.ArgumentList?.Arguments.Any(a => a.NameEquals?.Name.Identifier.ValueText == name) == true)) continue;
                 object? value = argument.Value.Kind is TypedConstantKind.Primitive or TypedConstantKind.Enum ? argument.Value.Value : null;
                 string? literal = name switch
                 {
@@ -240,6 +248,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     "NewLine" => argument.Value.Kind == TypedConstantKind.Primitive && value is string newline && newline is "\n" or "\r\n" ? Literal(newline) : null,
                     "MaxDepth" => value is int depth && depth is >= 1 and <= 1024 ? depth.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
                     "MaxCharactersInDocument" or "MaxCharactersFromEntities" => value is long limit && limit > 0 ? limit.ToString(System.Globalization.CultureInfo.InvariantCulture) + "L" : null,
+                    "XmlEdition" => argument.Value.Kind == TypedConstantKind.Enum &&
+                        SymbolEqualityComparer.Default.Equals(argument.Value.Type, attribute.AttributeClass?.ContainingAssembly.GetTypeByMetadataName("System.Text.Xml.Xml10Edition")) &&
+                        value is int edition && edition is 4 or 5
+                        ? "global::System.Text.Xml.Xml10Edition." + (edition == 4 ? "Fourth" : "Fifth") : null,
                     "UnmappedMemberHandling" => value is int mode && mode is 0 or 1 ? "global::System.Text.Xml.XmlUnmappedMemberHandling." + (mode == 0 ? "Skip" : "Disallow") : null,
                     "DefaultIgnoreCondition" => argument.Value.Kind == TypedConstantKind.Enum &&
                         SymbolEqualityComparer.Default.Equals(argument.Value.Type, attribute.AttributeClass?.ContainingAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlIgnoreCondition")) &&
@@ -260,6 +272,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     "IndentSize" => "an integer constant from 0 through 127",
                     "NewLine" => "a non-null LF or CRLF string constant",
                     "MaxDepth" => "an integer constant from 1 through 1024",
+                    "XmlEdition" => "Fourth (4) or Fifth (5)",
                     "UnmappedMemberHandling" => "Skip (0) or Disallow (1)",
                     "DefaultIgnoreCondition" => "Never (0), WhenWritingDefault (2) or WhenWritingNull (3)",
                     "DictionaryKeyPolicy" => "Unspecified (0), CamelCase (1), SnakeCaseLower (2), SnakeCaseUpper (3), KebabCaseLower (4) or KebabCaseUpper (5)",
@@ -1049,6 +1062,63 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 if (!SymbolEqualityComparer.Default.Equals(property, binding.Model.GetSpeculativeSymbolInfo(
                     binding.Position, access, SpeculativeBindingOption.BindAsExpression).Symbol)) return false;
             }
+        }
+        return true;
+    }
+
+    private static bool CanEmitEditionSettings(IAssemblySymbol coreAssembly,
+        (SemanticModel Model, int Position) binding, AttributeData[] settings)
+    {
+        // Syntax also records explicit requests against an older Core without this property.
+        if (!settings.Any(attribute => attribute.NamedArguments.Any(argument => argument.Key == "XmlEdition") ||
+            attribute.ApplicationSyntaxReference?.GetSyntax() is AttributeSyntax syntax &&
+            syntax.ArgumentList?.Arguments.Any(argument => argument.NameEquals?.Name.Identifier.ValueText == "XmlEdition") == true))
+            return true;
+        var edition = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Xml10Edition");
+        if (edition is not { TypeKind: TypeKind.Enum, DeclaredAccessibility: Accessibility.Public,
+                EnumUnderlyingType.SpecialType: SpecialType.System_Int32 } ||
+            !SymbolEqualityComparer.Default.Equals(edition.ContainingAssembly, coreAssembly) ||
+            IsErrorObsolete(edition) || !CanEmitType(binding, edition)) return false;
+        foreach (string name in new[] { "Fourth", "Fifth" })
+        {
+            var fields = edition.GetMembers(name);
+            if (fields.Length != 1 || fields[0] is not IFieldSymbol
+                { DeclaredAccessibility: Accessibility.Public, IsStatic: true, IsConst: true, HasConstantValue: true } field ||
+                !SymbolEqualityComparer.Default.Equals(field.ContainingType, edition) ||
+                !SymbolEqualityComparer.Default.Equals(field.Type, edition) ||
+                field.ConstantValue is not int value || value != (name == "Fourth" ? 4 : 5) ||
+                IsErrorObsolete(field)) return false;
+            var access = SyntaxFactory.ParseExpression("global::System.Text.Xml.Xml10Edition." + name);
+            if (!SymbolEqualityComparer.Default.Equals(field, binding.Model.GetSpeculativeSymbolInfo(
+                binding.Position, access, SpeculativeBindingOption.BindAsExpression).Symbol)) return false;
+        }
+        foreach (string name in new[] { GenerationOptions, "System.Text.Xml.XmlSerializerOptions" })
+        {
+            var owner = coreAssembly.GetTypeByMetadataName(name);
+            if (owner is not { TypeKind: TypeKind.Class, DeclaredAccessibility: Accessibility.Public } ||
+                !SymbolEqualityComparer.Default.Equals(owner.ContainingAssembly, coreAssembly) ||
+                IsErrorObsolete(owner) || !CanEmitType(binding, owner)) return false;
+            var members = owner.GetMembers("XmlEdition");
+            if (members.Length != 1 || members[0] is not IPropertySymbol
+                { DeclaredAccessibility: Accessibility.Public, IsStatic: false, IsIndexer: false,
+                  ReturnsByRef: false, ReturnsByRefReadonly: false, Parameters.Length: 0,
+                  GetMethod: { Name: "get_XmlEdition", MethodKind: MethodKind.PropertyGet,
+                      DeclaredAccessibility: Accessibility.Public, IsStatic: false, Parameters.Length: 0,
+                      ReturnsByRef: false, ReturnsByRefReadonly: false } getter,
+                  SetMethod: { Name: "set_XmlEdition", MethodKind: MethodKind.PropertySet,
+                      DeclaredAccessibility: Accessibility.Public, IsStatic: false, IsInitOnly: false,
+                      ReturnsVoid: true, Parameters.Length: 1 } setter } property ||
+                !SymbolEqualityComparer.Default.Equals(property.ContainingType, owner) ||
+                !SymbolEqualityComparer.Default.Equals(property.Type, edition) ||
+                !SymbolEqualityComparer.Default.Equals(getter.ContainingType, owner) ||
+                !SymbolEqualityComparer.Default.Equals(getter.ReturnType, edition) ||
+                !SymbolEqualityComparer.Default.Equals(setter.ContainingType, owner) ||
+                setter.Parameters[0].RefKind != RefKind.None ||
+                !SymbolEqualityComparer.Default.Equals(setter.Parameters[0].Type, edition) ||
+                IsErrorObsolete(property) || IsErrorObsolete(getter) || IsErrorObsolete(setter)) return false;
+            var access = SyntaxFactory.ParseExpression("default(global::" + name + ")!.XmlEdition");
+            if (!SymbolEqualityComparer.Default.Equals(property, binding.Model.GetSpeculativeSymbolInfo(
+                binding.Position, access, SpeculativeBindingOption.BindAsExpression).Symbol)) return false;
         }
         return true;
     }
