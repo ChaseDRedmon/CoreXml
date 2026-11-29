@@ -152,7 +152,7 @@ internal static class NamespaceCopy
             return new(route, Convert.ToBase64String(output), matched,
                 matched ? "Independent source and output oracle matched through EOF." : "Independent semantic oracle mismatch.", source.ToArray(), emitted.ToArray(), streamed);
         }
-        catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException)
+        catch (Exception e) when (e is XmlProcessingException or XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException)
         {
             return new(route, output is null ? null : Convert.ToBase64String(output), false, e.Message, source.ToArray(), emitted.ToArray(), streamed);
         }
@@ -197,7 +197,7 @@ internal static class NamespaceCopy
             detail = matched ? "Independent stream output oracle and byte counters matched through EOF."
                 : "Independent stream output oracle or byte counter mismatch.";
         }
-        catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException or NotSupportedException or FormatException)
+        catch (Exception e) when (e is XmlProcessingException or XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException or NotSupportedException or FormatException)
         {
             detail = e.Message;
         }
@@ -220,7 +220,7 @@ internal static class NamespaceCopy
             while ((synchronous ? reader.Read() : await reader.ReadAsync()) is { } batch) tokens.AddRange(batch);
             eof = true; // Only the actual terminal null establishes successful EOF.
         }
-        catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException or NotSupportedException or FormatException)
+        catch (Exception e) when (e is XmlProcessingException or XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException or NotSupportedException or FormatException)
         {
             fault = e.Message;
         }

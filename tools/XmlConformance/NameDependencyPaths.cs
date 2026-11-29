@@ -141,12 +141,12 @@ internal static class NameDependencyPaths
         string? policy = Policy(error);
         string classification = stage == "dispose-reader" || policy == "reentrant-operation" ? "harness-error"
             : policy is not null ? "policy-excluded"
-            : error is XmlException ? "rejected" : "harness-error";
-        var xml = error as XmlException;
+            : error is XmlProcessingException or XmlException ? "rejected" : "harness-error";
+        var location = Selection.XmlLocation(error);
         return new(classification, stage, eof, root, policy,
             new(Bound(error.GetType().FullName ?? error.GetType().Name), Bound(error.Message),
-                xml is { LineNumber: > 0 } ? xml.LineNumber : null,
-                xml is { LinePosition: > 0 } ? xml.LinePosition : null));
+                location.Line is > 0 ? location.Line : null,
+                location.Position is > 0 ? location.Position : null));
     }
 
     private static string? Policy(Exception error)
@@ -167,7 +167,7 @@ internal static class NameDependencyPaths
             };
             if (reason is not null) return reason;
         }
-        if (error is XmlException xml && Selection.PolicyReason(xml) is { } policy) return policy;
+        if (Selection.PolicyReason(error) is { } policy) return policy;
         if (error is NotSupportedException) return "unsupported-profile-policy";
         return error.InnerException is { } inner ? Policy(inner) : null;
     }

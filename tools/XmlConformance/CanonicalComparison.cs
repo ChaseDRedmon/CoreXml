@@ -133,7 +133,7 @@ internal static class CanonicalComparison
                     detail = $"{e.Code}: {e.Message}";
                 }
                 catch (NotSupportedException e) { status = "unsupported"; detail = e.Message; }
-                catch (XmlException e) { status = IsResourceLimit(e) ? "resource-limit" : "parse-error"; detail = e.Message; }
+                catch (Exception e) when (e is XmlProcessingException or XmlException) { status = IsResourceLimit(e) ? "resource-limit" : "parse-error"; detail = e.Message; }
                 catch (FormatException e) { status = "parse-error"; detail = e.Message; }
                 catch (ArgumentException e) { status = "invalid-selection"; detail = e.Message; }
                 catch (JsonException e) { status = "invalid-input"; detail = e.Message; }
@@ -173,13 +173,13 @@ internal static class CanonicalComparison
         }
         catch (CanonicalResourceLimitException e)
         { Console.Error.WriteLine("Canonical resource-limit: " + e.Message); return 2; }
-        catch (XmlException e) when (IsResourceLimit(e))
+        catch (Exception e) when (e is (XmlProcessingException or XmlException) && IsResourceLimit(e))
         { Console.Error.WriteLine("Canonical resource-limit: " + e.Message); return 2; }
-        catch (Exception e) when (e is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or XmlException or JsonException)
+        catch (Exception e) when (e is ArgumentException or IOException or InvalidDataException or UnauthorizedAccessException or XmlProcessingException or XmlException or JsonException)
         { Console.Error.WriteLine("Canonical selection/input error: " + e.Message); return 2; }
     }
 
-    private static bool IsResourceLimit(XmlException error)
+    private static bool IsResourceLimit(Exception error)
     {
         if (Selection.PolicyReason(error) == "resource-limit-policy") return true;
         for (Exception? cause = error.InnerException; cause is not null; cause = cause.InnerException)

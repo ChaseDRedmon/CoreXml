@@ -34,6 +34,7 @@ internal static class MatrixEngineIdentity
         return new
         {
             Engine = engine ?? "none-inventory-only",
+            OwnedExceptionType = typeof(XmlProcessingException).FullName,
             BuildAssertion = new
             {
                 SourceRevisionId = Metadata(tool, "SourceRevisionId"),

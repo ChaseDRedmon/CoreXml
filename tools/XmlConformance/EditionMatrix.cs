@@ -571,7 +571,7 @@ internal static class EditionMatrix
                 return observations.Any(r => r.Status == "harness-error" || r.CoverageStatus == "harness-error") ? 2 : 1;
             return failed ? 1 : 0;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or XmlException or JsonException or InvalidDataException or UriFormatException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or XmlProcessingException or XmlException or JsonException or InvalidDataException or UriFormatException)
         { Console.Error.WriteLine("Edition matrix input/report error: " + e.Message); return 2; }
     }
 
@@ -677,9 +677,11 @@ internal static class EditionMatrix
         => EvaluateObserved(input, engine, kind, out _, simpleAttributes, contentModels, textEntities, tokenXml10VersionNumbers, productionShortRead);
 
     private static ProductionOutcome? ObserveProduction(bool enabled, string engine, string outcome, Exception? error = null)
-        => !enabled || engine != "production" ? null : new(outcome, error?.GetType().FullName,
-            (error as XmlException)?.LineNumber, (error as XmlException)?.LinePosition,
-            (error as XmlException)?.SourceUri);
+    {
+        if (!enabled || engine != "production") return null;
+        var location = Selection.XmlLocation(error);
+        return new(outcome, error?.GetType().FullName, location.Line, location.Position, location.SourceUri);
+    }
 
     private static (string, string) EvaluateObserved(byte[] input, string engine, string kind,
         out ProductionOutcome? outcome, bool simpleAttributes = false, bool contentModels = false,
@@ -739,7 +741,7 @@ internal static class EditionMatrix
                 }
             }
         }
-        catch (XmlException e)
+        catch (Exception e) when (e is XmlProcessingException or XmlException)
         {
             if (Selection.PolicyReason(e) is { } policy)
             {
@@ -833,7 +835,7 @@ internal static class EditionMatrix
                 detail += " " + attribution;
             }
         }
-        catch (XmlException e)
+        catch (Exception e) when (e is XmlProcessingException or XmlException)
         {
             string? policy = Selection.PolicyReason(e);
             status = policy is null ? "unverified" : "policy-excluded";
@@ -984,7 +986,7 @@ internal static class EditionMatrix
                 Evidence(e.Code + ": " + e.Message));
         }
         catch (NotSupportedException e) { return ("policy-excluded", Evidence(e.Message)); }
-        catch (XmlException e) { return ("unverified", Evidence("Unclassified XML failure: " + e.Message)); }
+        catch (Exception e) when (e is XmlProcessingException or XmlException) { return ("unverified", Evidence("Unclassified XML failure: " + e.Message)); }
     }
 
     // Content/attributes have completed DTD history. Before DTD publication only
