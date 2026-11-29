@@ -25,7 +25,7 @@ internal static class SelectedDiagnostics
         [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? ImmediateInnerExceptionType = null);
 
     private sealed record PublicError(string ExceptionType, int HResult, string Message,
-        int? Line, int? Column, string? SourceUri, PublicError? Cause);
+        int? Line, int? Column, string? SourceUri, string? ParserCode, PublicError? Cause);
 
     private sealed record PublicObservation(string Engine, string Outcome, string? PolicyReason,
         string? Category, string? DiagnosticBasis, PublicError? Error);
@@ -208,6 +208,7 @@ internal static class SelectedDiagnostics
             JsonSerializer.Serialize(buffer, new { Mode = publicCandidate ? "selected-original-diagnostics-with-public-candidate" : "selected-original-diagnostics", Manifest = manifest,
                 ManifestSha256 = Hash(manifestBytes), Overlay = overlay, OverlaySha256 = overlayHash,
                 Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+                OwnedExceptionType = typeof(XmlProcessingException).FullName,
                 ExtractedCorpusVerified = false, Results = results,
                 Limitations = "Finite original-byte observations; normative spans are oracle byte offsets, not parser coordinates. No certification, rewrite probes, validity checking or backend adoption." },
                 new JsonSerializerOptions { WriteIndented = true });
@@ -271,7 +272,7 @@ internal static class SelectedDiagnostics
                     return new(engine, "policy-excluded", "unresolved-entity-policy", null, null, null);
             return new(engine, "accepted-to-eof", null, null, null, null);
         }
-        catch (XmlException error)
+        catch (Exception error) when (error is XmlProcessingException or XmlException)
         {
             // Core's ParserFailure is private and distinct from the experimental type.
             // Retain actual public properties/cause chain; never cast it or infer its code.
@@ -292,7 +293,7 @@ internal static class SelectedDiagnostics
                     ("Generic UTF-16 requires a matching byte-order mark.", "encoding-declaration-byte-mismatch"),
                     ("XML encoding declaration contradicts the byte-order mark or signature.", "encoding-bom-conflict") })
                 {
-                    if (!ExactPublicDiagnostic(error, rule.Message)) continue;
+                    if (!Selection.MatchesXmlDiagnostic(error, rule.Message)) continue;
                     category = rule.Category;
                     basis = "exact-owned-public-diagnostic: " + rule.Message;
                     break;
@@ -309,22 +310,31 @@ internal static class SelectedDiagnostics
         }
     }
 
-    private static bool ExactPublicDiagnostic(XmlException error, string raw) =>
-        error.Message.Equals(raw, StringComparison.Ordinal)
-        || error.Message.Equals(new XmlException(raw, null, error.LineNumber, error.LinePosition).Message,
-            StringComparison.Ordinal);
-
-    private static PublicError CapturePublicError(Exception error) => new(error.GetType().FullName!,
-        error.HResult, error.Message, (error as XmlException)?.LineNumber,
-        (error as XmlException)?.LinePosition, (error as XmlException)?.SourceUri,
-        error.InnerException is { } cause ? CapturePublicError(cause) : null);
+    private static PublicError CapturePublicError(Exception error)
+    {
+        var location = Selection.XmlLocation(error);
+        var type = error.GetType();
+        string? code = null;
+        if (type.Assembly == typeof(XmlSerializerOptions).Assembly
+            && type.FullName == "System.Text.Xml.Internal.Reader.ParserFailure")
+        {
+            var value = type.GetProperty("Code", System.Reflection.BindingFlags.Instance
+                | System.Reflection.BindingFlags.NonPublic)?.GetValue(error);
+            if (value is not null && value.GetType().Assembly == type.Assembly
+                && value.GetType().FullName == "System.Text.Xml.Internal.Reader.ParserErrorCode")
+                code = value.ToString();
+        }
+        return new(type.FullName!, error.HResult, error.Message,
+            location.Line, location.Position, location.SourceUri, code,
+            error.InnerException is { } cause ? CapturePublicError(cause) : null);
+    }
 
     private static bool SamePublicError(PublicError? baseline, PublicError? actual, bool wording) =>
         baseline is null || actual is null ? baseline is null && actual is null
         : (wording ? baseline.Message == actual.Message
             : baseline.ExceptionType == actual.ExceptionType && baseline.HResult == actual.HResult
                 && baseline.Line == actual.Line && baseline.Column == actual.Column
-                && baseline.SourceUri == actual.SourceUri)
+                && baseline.SourceUri == actual.SourceUri && baseline.ParserCode == actual.ParserCode)
             && SamePublicError(baseline.Cause, actual.Cause, wording);
 
     private static bool HasUtf8Bom(byte[] bytes) => bytes.Length >= 3
@@ -361,7 +371,7 @@ internal static class SelectedDiagnostics
             return new(engine, declaration, root, eof,
                 declaration == ControlEncoding(id) && root == "x" && eof ? "accepted-decoded-control" : "decoded-control-mismatch");
         }
-        catch (Exception e) when (e is XmlException or IOException or ArgumentException or NotSupportedException or InvalidOperationException)
+        catch (Exception e) when (e is XmlProcessingException or XmlException or IOException or ArgumentException or NotSupportedException or InvalidOperationException)
         { return new(engine, declaration, root, eof, "decoded-control-error"); }
     }
 
@@ -396,9 +406,10 @@ internal static class SelectedDiagnostics
             }
             return new(engine, "accepted", null, null, null, null, null, null, null, null, null, published);
         }
-        catch (XmlException e)
+        catch (Exception e) when (e is XmlProcessingException or XmlException)
         {
             var failure = e as ParserFailure;
+            var location = Selection.XmlLocation(e);
             string? category = null;
             string? diagnosticBasis = null;
             string outcome = "rejection-unclassified";
@@ -468,10 +479,10 @@ internal static class SelectedDiagnostics
                 && published is not { Count: 1, LastName: "foo", RootNamespaceA: "urn:xyzzy", RootNamespaceB: "urn:xyzzy" })
                 outcome = "rejection-publication-mismatch";
             return new(engine, outcome, category, e.GetType().FullName, failure?.Code.ToString(), e.HResult,
-                e.Message, e.LineNumber, e.LinePosition, failure?.Location.BaseUri ?? e.SourceUri, failure?.Location.EntityId, published,
+                e.Message, location.Line, location.Position, failure?.Location.BaseUri ?? location.SourceUri, failure?.Location.EntityId, published,
                 oracle.Id == "not-wf-sa-074" ? failure?.IsInGeneralEntityReplacement : null,
                 !experimental && oracle.Id == "rmt-e2e-61" && e.GetType() == typeof(XmlException)
-                    && e.LineNumber == 0 && e.LinePosition == 0
+                    && location.Line == 0 && location.Position == 0
                     && e.Message == "There is no Unicode byte order mark. Cannot switch to Unicode."
                     ? "Xml_MissingByteOrderMark" : null,
                 diagnosticBasis,
@@ -494,10 +505,8 @@ internal static class SelectedDiagnostics
         && baseline.DiagnosticBasis == actual.DiagnosticBasis
         && baseline.ImmediateInnerExceptionType == actual.ImmediateInnerExceptionType;
 
-    // XmlException appends runtime/localized location text; only the owned phrase is matched.
-    private static bool HasGuardMessage(XmlException error, string phrase) =>
-        error.Message.Equals(phrase, StringComparison.Ordinal)
-        || error.Message.StartsWith(phrase + " ", StringComparison.Ordinal);
+    private static bool HasGuardMessage(Exception error, string phrase) =>
+        Selection.MatchesXmlDiagnostic(error, phrase);
 
     private static bool IsRawCharData(string id) =>
         id is "not-wf-sa-025" or "not-wf-sa-026" or "not-wf-sa-029";

@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Xml;
 using System.Text.Xml.Serialization.Metadata;
 using System.Text.Xml.Experimental.Reader;
 using System.Text.Xml.Experimental.Writer;
@@ -81,6 +82,7 @@ internal static class NameEventRoundtrip
             var report = new
             {
                 Schema = publicEvidence ? "name-event-roundtrip-public-v1" : streamWriter ? "name-event-roundtrip-utf8-writer-v2" : memberRoundtrip ? "name-event-roundtrip-member-v1" : scalarRoundtrip ? "name-event-roundtrip-scalar-v1" : utf8WriterRoundtrip ? "name-event-roundtrip-utf8-writer-v1" : textReader ? "name-event-roundtrip-production-output-v2" : productionOutputReread ? "name-event-roundtrip-production-output-v1" : rootMetadata ? "name-event-roundtrip-metadata-v2" : metadataPaths ? "name-event-roundtrip-metadata-v1" : dependencyTextReader ? "name-event-roundtrip-v4" : linqPaths ? "name-event-roundtrip-v3" : dependencyPaths ? "name-event-roundtrip-v2" : "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
+                OwnedExceptionType = typeof(XmlProcessingException).FullName,
                 Projection = "Actual root copied with experimental FifthEditionXmlWriter.WriteNode; internal-subset PIs lifted into prolog and document PIs emitted with structured WriteProcessingInstruction. No DTD copy, raw emission, or input rewriting.",
                 StatusSemantics = publicEvidence
                     ? "Current public evidence requires the unchanged experimental baseline plus actual public default Stream/TextReader literal admission and output projection through EOF, accepted root/member metadata and matched typed scalar/member roundtrips. NativeControls, NativeOutputReread and NativeNameControls are independently executed residual controls, never public pass credit. Framework tree routes are pipeline observations; rejection is not parser-only attribution. Missing evidence, harness errors or any current public rejection force exit 1. No execution provenance or backend readiness is implied."
@@ -89,8 +91,8 @@ internal static class NameEventRoundtrip
                     + (dependencyTextReader ? " Missing, harness-error or unequal direct stream/TextReader classifications force exit 1. Paired accepted requires exact Root and both EOF; paired policy-excluded requires equal nonnull policy reasons. Paired rejected is observational only." : "")
                     + (metadataPaths ? " Missing metadata evidence or a metadata harness-error forces exit 1. Metadata acceptance/rejection is observation only, not writer credit." : "")
                     + (rootMetadata ? " Missing root metadata evidence or a root metadata harness-error also forces exit 1." : "")
-                    + (memberRoundtrip ? " Missing member evidence or any failure after exact member construction forces exit 1; constructor XmlException/exact ArgumentException rejection is observational only." : "")
-                    + (scalarRoundtrip ? " ScalarRoundtrip requires both independent checks to match or an actual scalar metadata constructor XmlException/exact ArgumentException rejection; missing, not-reached and all subsequent failures force exit 1." : "")
+                    + (memberRoundtrip ? " Missing member evidence or any failure after exact member construction forces exit 1; constructor exact XmlProcessingException/exact ArgumentException rejection is observational only." : "")
+                    + (scalarRoundtrip ? " ScalarRoundtrip requires both independent checks to match or an actual scalar metadata constructor exact XmlProcessingException/exact ArgumentException rejection; missing, not-reached and all subsequent failures force exit 1." : "")
                     + (productionOutputReread ? " Missing, not-reached, projection-mismatch or harness-error output observations force exit 1. Native XmlException rejection is observation only, not pass/closure; exit 0 can include rejections." : "")
                     + (textReader ? " Paired mode also requires independent TextReader evidence classified matched or xml-exception-rejection and identical route classifications; disagreement forces exit 1 without suppressing baseline failures." : "")
                     + (streamWriter ? " StreamWriterRoundtrip requires completion, flush, both counters equal actual length, exact bytes and qualified baseline candidate semantics; missing, partial, mismatch or failed pairs force exit 1." : "")
@@ -240,8 +242,9 @@ internal static class NameEventRoundtrip
         return observations.ToArray();
     }
 
-    private static (string Classification, string? ExceptionType, string Detail) MetadataFailure(Exception e) =>
-        (e is XmlException ? "xml-exception-rejection" : e.GetType() == typeof(ArgumentException)
+    private static (string Classification, string? ExceptionType, string Detail) MetadataFailure(Exception e, bool native = false) =>
+        ((native ? e is XmlException : e.GetType() == typeof(XmlProcessingException))
+            ? "xml-exception-rejection" : e.GetType() == typeof(ArgumentException)
             ? "argument-exception-rejection" : "harness-error", e.GetType().FullName,
             e.Message.Length <= 512 ? e.Message : e.Message[..512]);
 
@@ -598,7 +601,8 @@ internal static class NameEventRoundtrip
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            classification = e is XmlException ? "xml-exception-rejection" : "harness-error";
+            classification = (native ? e is XmlException : e is XmlProcessingException or XmlException)
+                ? "xml-exception-rejection" : "harness-error";
             exceptionType = e.GetType().FullName;
             detail = e.Message.Length <= 512 ? e.Message : e.Message[..512];
         }
@@ -823,7 +827,7 @@ internal static class NameEventRoundtrip
                 source.ToArray(), emitted.ToArray(), Hash(outputBytes), Convert.ToBase64String(outputBytes))
                 { NativeNameControls = nativeNames, NativeOutputReread = nativeObservation, MemberRoundtrip = members, MetadataPaths = metadata, ScalarRoundtrip = scalar, RootMetadata = rootObservation, ProductionOutputReread = productionObservation, ProductionOutputTextReader = textObservation, Utf8WriterRoundtrip = shipping, StreamWriterRoundtrip = transport };
         }
-        catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException)
+        catch (Exception e) when (e is XmlProcessingException or XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException)
         {
             return new(pin.Id, pin.Path, pin.Sha256, "fail", e.Message, observed.ToArray(),
                 source.ToArray(), emitted.ToArray(), null, null)
@@ -898,7 +902,7 @@ internal static class NameEventRoundtrip
                 writer.Flush();
             }
             catch (Exception e) when (e is not OutOfMemoryException)
-            { (classification, exception, detail) = MetadataFailure(e); }
+            { (classification, exception, detail) = MetadataFailure(e, native: true); }
             return new NativeNameObservation(item.Kind, item.Name, NonNative(item.Name),
                 new(item.Kind, item.LocalName, item.Namespace, classification, exception, detail));
         }).ToArray();

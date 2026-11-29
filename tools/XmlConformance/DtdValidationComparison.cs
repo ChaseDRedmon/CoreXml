@@ -3,6 +3,7 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text;
+using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
 using System.Xml;
 using System.Xml.Schema;
@@ -374,9 +375,9 @@ internal static class DtdValidationComparison
                 && value.GetType().FullName == "System.Text.Xml.Internal.Reader.ParserErrorCode")
                 code = value.ToString();
         }
-        var xml = error as XmlException;
-        return new(type.FullName ?? type.Name, error.Message, error.HResult, xml?.SourceUri,
-            xml?.LineNumber, xml?.LinePosition, code, error.ToString(),
+        var location = Selection.XmlLocation(error);
+        return new(type.FullName ?? type.Name, error.Message, error.HResult, location.SourceUri,
+            location.Line, location.Position, code, error.ToString(),
             error.InnerException is { } inner ? CaptureProductionException(inner) : null);
     }
 
@@ -395,7 +396,7 @@ internal static class DtdValidationComparison
                 result.IsComplete, result.DocumentTypeName, result.Standalone, result.Rule,
                 result.Message, result.BaseUri, result.LineNumber, result.LinePosition), null);
         }
-        catch (Exception e) when (e is XmlException or IOException or ArgumentException
+        catch (Exception e) when (e is XmlProcessingException or XmlException or IOException or ArgumentException
             or InvalidOperationException or NotSupportedException)
         {
             return new("threw", null, CaptureProductionException(e));
@@ -411,7 +412,7 @@ internal static class DtdValidationComparison
 
     private static bool ProductionDenial(ProductionObservation observation)
         => observation is { Status: "threw", Validation: null,
-            Exception: { Type: "System.Xml.XmlException", Inner.ParserCode: "ExternalResource" } };
+            Exception: { Type: "System.Text.Xml.XmlProcessingException", Inner.ParserCode: "ExternalResource" } };
 
     private static bool QualifiedProductionVerdict(ProductionObservation observation, bool e13)
     {
@@ -543,7 +544,7 @@ internal static class DtdValidationComparison
                 external = reader.HasExternalSubset;
             }
         }
-        catch (Exception e) when (e is XmlException or IOException or ArgumentException or InvalidOperationException or NotSupportedException)
+        catch (Exception e) when (e is XmlProcessingException or XmlException or IOException or ArgumentException or InvalidOperationException or NotSupportedException)
         {
             incomplete = true;
             detail = Clip(e.Message);
@@ -639,7 +640,7 @@ internal static class DtdValidationComparison
                     violation = new(first.ParentName, first.ParentLocation, first.Location, first.Kind.ToString());
             }
         }
-        catch (Exception e) when (e is XmlException or IOException or ArgumentException or InvalidOperationException or NotSupportedException)
+        catch (Exception e) when (e is XmlProcessingException or XmlException or IOException or ArgumentException or InvalidOperationException or NotSupportedException)
         {
             detail = Clip(e.Message);
         }
@@ -1220,7 +1221,7 @@ internal static class DtdValidationComparison
         }
     }
 
-    private static bool HasPolicyCause(Exception e) => e is PolicyError || (e is XmlException x && Selection.PolicyReason(x) is not null) || (e.InnerException is not null && HasPolicyCause(e.InnerException));
+    private static bool HasPolicyCause(Exception e) => e is PolicyError || Selection.PolicyReason(e) is not null || (e.InnerException is not null && HasPolicyCause(e.InnerException));
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
     private static string Clip(string text) => text.Length <= TextLimit ? text : text[..TextLimit];
     private static void CheckPath(string path)
