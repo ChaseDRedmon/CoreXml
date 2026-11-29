@@ -60,20 +60,29 @@ internal static class Scalar
         return result;
     }
 
+    internal static bool ParseBoolean(string text) => text.AsSpan().Trim(" \t\r\n") switch
+    {
+        "true" or "1" => true,
+        "false" or "0" => false,
+        _ => throw new FormatException($"The string '{text}' is not a valid Boolean value.")
+    };
+
     internal static object Parse(string text, Type type)
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
         if (type == typeof(string)) return text;
         if (type == typeof(char)) return text.Length == 1 ? text[0] : throw new FormatException("A char requires one UTF-16 code unit.");
-        if (type == typeof(bool)) return XmlConvert.ToBoolean(text);
-        if (type == typeof(byte)) return XmlConvert.ToByte(text);
-        if (type == typeof(sbyte)) return XmlConvert.ToSByte(text);
-        if (type == typeof(short)) return XmlConvert.ToInt16(text);
-        if (type == typeof(ushort)) return XmlConvert.ToUInt16(text);
-        if (type == typeof(int)) return XmlConvert.ToInt32(text);
-        if (type == typeof(uint)) return XmlConvert.ToUInt32(text);
-        if (type == typeof(long)) return XmlConvert.ToInt64(text);
-        if (type == typeof(ulong)) return XmlConvert.ToUInt64(text);
+        if (type == typeof(bool)) return ParseBoolean(text);
+        // Preserve the existing fixed-width unsigned lexical contract (no leading sign).
+        const NumberStyles unsignedStyle = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
+        if (type == typeof(byte)) return byte.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
+        if (type == typeof(sbyte)) return sbyte.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+        if (type == typeof(short)) return short.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+        if (type == typeof(ushort)) return ushort.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
+        if (type == typeof(int)) return int.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+        if (type == typeof(uint)) return uint.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
+        if (type == typeof(long)) return long.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+        if (type == typeof(ulong)) return ulong.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
         if (type == typeof(Int128)) return Int128.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
         if (type == typeof(UInt128)) return UInt128.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
         if (type == typeof(Half))

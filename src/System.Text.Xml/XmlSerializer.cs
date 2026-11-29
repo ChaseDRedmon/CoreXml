@@ -607,7 +607,7 @@ public static partial class XmlSerializer
         {
             var token = reader.GetAttribute("type", XmlTypeInfo.DiscriminatorNamespace);
             var nil = reader.GetAttribute("nil", Xsi);
-            bool isNil = nil is not null && XmlConvert.ToBoolean(nil);
+            bool isNil = nil is not null && Scalar.ParseBoolean(nil);
             var selected = rootInfo!.PolymorphicBase!;
             if (token is not null)
             {
@@ -949,7 +949,7 @@ public static partial class XmlSerializer
     private static object? ReadElement(XmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false)
     {
         var nil = reader.GetAttribute("nil", Xsi);
-        if (nil is not null && XmlConvert.ToBoolean(nil))
+        if (nil is not null && Scalar.ParseBoolean(nil))
         {
             if (type.IsValueType && Nullable.GetUnderlyingType(type) is null) throw Error(reader, $"Null cannot represent '{type}'.");
             ValidateAttributes(reader, options, allowKey: false, allowNil: true);
@@ -1062,7 +1062,7 @@ public static partial class XmlSerializer
                         {
                             if (gathered is not null) throw new NotSupportedException("Populate cannot use gathered creation.");
                             var nil = reader.GetAttribute("nil", Xsi);
-                            if (nil is not null && XmlConvert.ToBoolean(nil)) throw Error(reader, "Populate does not accept nil.");
+                            if (nil is not null && Scalar.ParseBoolean(nil)) throw Error(reader, "Populate does not accept nil.");
                             var target = p.Get(value!);
                             if (target is null || target.GetType() != typeof(List<int>))
                                 throw new NotSupportedException("Populate requires an existing exact List<int>.");

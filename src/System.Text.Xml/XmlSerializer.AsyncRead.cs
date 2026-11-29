@@ -97,7 +97,7 @@ public static partial class XmlSerializer
         XmlSerializerOptions options, CancellationToken cancellationToken)
     {
         string? nil = reader.GetAttribute("nil", Xsi);
-        bool isNil = nil is not null && XmlConvert.ToBoolean(nil);
+        bool isNil = nil is not null && Scalar.ParseBoolean(nil);
         if (isNil && type.IsValueType && Nullable.GetUnderlyingType(type) is null)
             throw Error(reader, $"Null cannot represent '{type}'.");
         ValidateAttributes(reader, options, allowKey: false, allowNil: true);
