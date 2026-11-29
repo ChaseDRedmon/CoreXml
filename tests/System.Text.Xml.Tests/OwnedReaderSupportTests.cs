@@ -124,8 +124,8 @@ public sealed class OwnedReaderSupportTests
         void Compare(Func<XmlNameTable, string?> operation)
         {
             string? expected = null, result = null;
-            Exception? expectedError = Record.Exception(() => { expected = operation(native); });
-            Exception? actualError = Record.Exception(() => { result = operation(actual); });
+            Exception? expectedError = Xunit.Record.Exception(() => { expected = operation(native); });
+            Exception? actualError = Xunit.Record.Exception(() => { result = operation(actual); });
             Assert.Equal(expectedError?.GetType(), actualError?.GetType());
             Assert.Equal((expectedError as ArgumentException)?.ParamName,
                 (actualError as ArgumentException)?.ParamName);
