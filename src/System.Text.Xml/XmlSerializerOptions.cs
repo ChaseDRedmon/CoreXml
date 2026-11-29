@@ -15,6 +15,7 @@ public sealed class XmlSerializerOptions
     private volatile bool _isReadOnly;
     private bool _ignoreReferenceCycles;
     private bool _useNativeReader;
+    private Xml10Edition _xmlEdition = Xml10Edition.Fifth;
     private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters, _respectNullableAnnotations;
     private int _maxDepth = 64;
     private char _indentCharacter = ' ';
@@ -68,6 +69,7 @@ public sealed class XmlSerializerOptions
         _defaultIgnoreCondition = options._defaultIgnoreCondition;
         _allowDtd = options._allowDtd;
         _useNativeReader = options._useNativeReader;
+        _xmlEdition = options._xmlEdition;
         _propertyNameCaseInsensitive = options._propertyNameCaseInsensitive;
         _respectRequiredConstructorParameters = options._respectRequiredConstructorParameters;
         _respectNullableAnnotations = options._respectNullableAnnotations;
@@ -140,6 +142,19 @@ public sealed class XmlSerializerOptions
     /// reading its nil may fail a nonnullable input contract. Converters remain opaque and take precedence.</remarks>
     public bool IgnoreReferenceCycles { get => _ignoreReferenceCycles; set { VerifyMutable(); _ignoreReferenceCycles = value; } }
     public bool AllowDtd { get => _allowDtd; set { VerifyMutable(); _allowDtd = value; } }
+    /// <summary>Selects the XML 1.0 recommendation edition for owned processing; Fifth by default.</summary>
+    /// <remarks>Namespaces 1.0 Third Edition uses the selected XML name repertoire. This is not a declaration-version or native backend switch.</remarks>
+    public Xml10Edition XmlEdition
+    {
+        get => _xmlEdition;
+        set
+        {
+            VerifyMutable();
+            if (value is not (Xml10Edition.Fourth or Xml10Edition.Fifth)) throw new ArgumentOutOfRangeException(nameof(value));
+            _xmlEdition = value;
+        }
+    }
+    internal bool FourthEdition => _xmlEdition == Xml10Edition.Fourth;
     /// <summary>Selects the whole native XML parser for byte and decoded-text input before any input is read; defaults to false.</summary>
     /// <remarks>Compatibility option, not a decoder-only switch or a retry on candidate failure.
     /// The default byte reader accepts strict UTF-8 and UTF-16 only. AllowDtd enables the selected parser's

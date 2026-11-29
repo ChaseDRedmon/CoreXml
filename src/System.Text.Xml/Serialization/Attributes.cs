@@ -73,6 +73,8 @@ public enum XmlKnownNamingPolicy
 public sealed class XmlSourceGenerationOptionsAttribute : Attribute
 {
     public XmlSourceGenerationMode GenerationMode { get; set; }
+    /// <summary>Sets the default options' XML edition; supplied runtime options remain authoritative.</summary>
+    public Xml10Edition XmlEdition { get; set; } = Xml10Edition.Fifth;
     public XmlKnownNamingPolicy DictionaryKeyPolicy { get; set; }
     public bool WriteIndented { get; set; }
     public char IndentCharacter { get; set; } = ' ';
