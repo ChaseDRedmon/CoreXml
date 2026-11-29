@@ -36,7 +36,7 @@ class DiagnosticReaderRoutingTests(unittest.TestCase):
         current = provenance_fixture(True)
         legacy = {k: value for k, value in current.items()
                   if k not in ('RoutingContract', 'HistoricalReaderProvenance')}
-        for module in (historical, public):
+        for module, rejection in ((historical, RuntimeError), (public, ValueError)):
             def check(left, right):
                 if module is historical:
                     module.check_parity(RowBoundary(left), RowBoundary(right))
@@ -51,7 +51,7 @@ class DiagnosticReaderRoutingTests(unittest.TestCase):
                 definitions.reset_mock()
                 for left, right in ((legacy, current), (current, legacy)):
                     with self.subTest(module=module.__name__, generation='mixed'), \
-                            self.assertRaisesRegex(RuntimeError, 'routing generation'):
+                            self.assertRaisesRegex(rejection, 'routing generation'):
                         check(left, right)
                 # Individually valid identities still must be exactly equal across reports.
                 for key in ('Sha256', 'InformationalVersion', 'SourceRevisionBuildAssertion'):
@@ -60,7 +60,7 @@ class DiagnosticReaderRoutingTests(unittest.TestCase):
                     for component in (identity['Tool'], identity['Components'][0]):
                         component[key] = 'c' * 64 if key == 'Sha256' else 'other-synthetic-assertion'
                     with self.subTest(module=module.__name__, key=key), \
-                            self.assertRaisesRegex(RuntimeError, 'routing metadata: HistoricalReaderProvenance'):
+                            self.assertRaisesRegex(rejection, 'routing metadata: HistoricalReaderProvenance'):
                         check(current, changed)
                 definitions.assert_not_called()
                 read.assert_not_called()
