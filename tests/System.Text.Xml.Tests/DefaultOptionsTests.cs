@@ -30,6 +30,7 @@ public sealed class DefaultOptionsTests
         Assert.False(options.WriteIndented);
         Assert.False(options.IgnoreNullValues);
         Assert.False(options.UseNativeReader); Assert.False(options.IgnoreReferenceCycles);
+        Assert.Equal(Xml10Edition.Fifth, options.XmlEdition);
         Assert.False(options.AllowDtd);
         Assert.Equal(64, options.MaxDepth);
         Assert.Equal(16 * 1024 * 1024, options.MaxCharactersInDocument);
@@ -47,6 +48,7 @@ public sealed class DefaultOptionsTests
         Action[] mutations = [
             () => options.WriteIndented = true, () => options.IgnoreNullValues = true,
             () => options.UseNativeReader = true, () => options.AllowDtd = true, () => options.PropertyNameCaseInsensitive = true, () => options.MaxDepth = 1,
+            () => options.XmlEdition = Xml10Edition.Fourth,
             () => options.MaxCharactersInDocument = 1, () => options.MaxCharactersFromEntities = 1,
             () => options.UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow,
             () => options.DictionaryKeyPolicy = null,
@@ -70,6 +72,7 @@ public sealed class DefaultOptionsTests
         // Existing Collection<T> permits an absent-item no-op and reports IsReadOnly independently of the owner.
         Assert.False(converters.Remove(converter));
         Assert.Empty(converters);
+        Assert.Equal(Xml10Edition.Fifth, options.XmlEdition);
         Assert.False(options.AllowDtd);
         Assert.Equal(64, options.MaxDepth);
         Assert.Null(options.TypeInfoResolver);
