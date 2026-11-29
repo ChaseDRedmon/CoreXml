@@ -636,7 +636,68 @@ internal sealed partial class DepthLimitedXmlReader(XmlReader inner, int maxDept
         return new InvalidOperationException(message + FormattableString.Invariant($" Line {LineNumber}, position {LinePosition}."));
     }
     public override object ReadElementContentAs(Type returnType, IXmlNamespaceResolver namespaceResolver)
-    { CheckEventValueOperation(); return base.ReadElementContentAs(returnType, namespaceResolver); }
+    {
+        CheckEventValueOperation();
+        if (!_normalizeParserFailures || IsFrameworkContentTarget(returnType))
+            return base.ReadElementContentAs(returnType, namespaceResolver);
+
+        if (!StartDirectElementContent(nameof(ReadElementContentAs)))
+            return ParseDirectContent(string.Empty, returnType, namespaceResolver, emptyElement: true);
+
+        object content = ReadContentAs(returnType, namespaceResolver);
+        FinishDirectElementContent();
+        return content;
+    }
+
+    public override object ReadElementContentAs(Type returnType, IXmlNamespaceResolver namespaceResolver, string localName, string namespaceURI)
+    {
+        if (!_normalizeParserFailures)
+            return base.ReadElementContentAs(returnType, namespaceResolver, localName, namespaceURI);
+        CheckEventValueOperation();
+        CheckDirectElementName(localName, namespaceURI);
+        return ReadElementContentAs(returnType, namespaceResolver);
+    }
+
+    // Transitional framework XML value representations only, not an unsupported-BCL
+    // fallback. Runtime array metadata also preserves the prior non-vector rank behavior.
+    // Do not probe arbitrary caller-supplied Type wrappers before content collection.
+    private static bool IsFrameworkContentTarget(Type? returnType)
+    {
+        if (returnType is null || returnType.GetType() != typeof(string).GetType()) return false;
+        if (returnType == typeof(global::System.Xml.Schema.XmlAtomicValue) ||
+            returnType == typeof(global::System.Xml.XPath.XPathItem) ||
+            returnType == typeof(global::System.Xml.XPath.XPathNavigator)) return true;
+        if (!returnType.IsArray) return false;
+        Type? itemType = returnType.GetElementType();
+        return itemType == typeof(global::System.Xml.Schema.XmlAtomicValue) ||
+            itemType == typeof(global::System.Xml.XPath.XPathItem) ||
+            itemType == typeof(global::System.Xml.XPath.XPathNavigator) ||
+            (itemType == typeof(XmlQualifiedName) && returnType != typeof(XmlQualifiedName[]));
+    }
+
+    private object ReadDirectContent(Type returnType, IXmlNamespaceResolver? namespaceResolver)
+    {
+        // Collection failures retain their original identity and sticky reader state.
+        string content = ReadDirectContentString(nameof(ReadContentAs));
+        try
+        {
+            return ParseDirectContent(content, returnType, namespaceResolver);
+        }
+        catch (Exception error) when (error is FormatException or InvalidCastException)
+        {
+            throw new XmlProcessingException($"Content cannot be converted to the type {returnType.ToString()}.",
+                error, LineNumber, LinePosition);
+        }
+    }
+
+    private object ParseDirectContent(string content, Type returnType, IXmlNamespaceResolver? namespaceResolver, bool emptyElement = false)
+    {
+        if (returnType == typeof(XmlQualifiedName) || returnType == typeof(XmlQualifiedName[]))
+            return ((Internal.Reader.CandidateXmlReader)inner).ParseQNameContent(content, returnType,
+                ReferenceEquals(namespaceResolver, this) ? (Internal.Reader.CandidateXmlReader)inner : namespaceResolver,
+                emptyElement);
+        return ReaderContentConversion.ChangeType(content, returnType);
+    }
     public override XmlReader ReadSubtree() { CheckEventValueOperation(); return base.ReadSubtree(); }
     public override Task<object> ReadContentAsObjectAsync() { CheckEventValueOperation(); return base.ReadContentAsObjectAsync(); }
     public override Task<string> ReadContentAsStringAsync() { CheckEventValueOperation(); return base.ReadContentAsStringAsync(); }
@@ -660,11 +721,13 @@ internal sealed partial class DepthLimitedXmlReader(XmlReader inner, int maxDept
         try
         {
             candidate.CheckTypedContentConversion();
-            object result = returnType == typeof(XmlQualifiedName) || returnType == typeof(XmlQualifiedName[])
-                ? candidate.ReadQNameContentAs(returnType,
-                    ReferenceEquals(namespaceResolver, this) ? candidate : namespaceResolver,
-                    contentType => base.ReadContentAs(contentType, namespaceResolver))
-                : base.ReadContentAs(returnType, namespaceResolver);
+            object result = _normalizeParserFailures && !IsFrameworkContentTarget(returnType)
+                ? ReadDirectContent(returnType, namespaceResolver)
+                : returnType == typeof(XmlQualifiedName) || returnType == typeof(XmlQualifiedName[])
+                    ? candidate.ReadQNameContentAs(returnType,
+                        ReferenceEquals(namespaceResolver, this) ? candidate : namespaceResolver,
+                        contentType => base.ReadContentAs(contentType, namespaceResolver))
+                    : base.ReadContentAs(returnType, namespaceResolver);
             ThrowIfFailed();
             return result;
         }
