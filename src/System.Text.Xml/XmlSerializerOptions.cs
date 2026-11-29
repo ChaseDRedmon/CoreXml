@@ -338,11 +338,11 @@ public sealed class XmlSerializerOptions
         }
     }
 
-    /// <summary>Creates a bounded document reader implementing <see cref="IXmlNamespaceResolver"/>. Leaves input open; freezes these options.</summary>
+    /// <summary>Creates a bounded document reader implementing <see cref="ICoreXmlNamespaceResolver"/>. Leaves input open; freezes these options.</summary>
     /// <remarks>Defaults to strict UTF-8/UTF-16 and a bounded initial physical fill. DTDs are prohibited unless
     /// AllowDtd enables the bounded internal-DTD candidate. UseNativeReader selects the whole native reader
     /// before input; no retry or replay. Neither route permits external resources.</remarks>
-    public XmlReader CreateReader(Stream input)
+    public CoreXmlReader CreateReader(Stream input)
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
@@ -358,7 +358,7 @@ public sealed class XmlSerializerOptions
     /// text. Incomplete attribute Value/GetAttribute and composite content, fragment and subtree helpers are
     /// unsupported; use Read and ReadAttributeValue. UseNativeReader is rejected before reading input.
     /// This is not a validating reader or a complete-value serializer entry point.</remarks>
-    public XmlReader CreateEventReader(Stream input)
+    public CoreXmlReader CreateEventReader(Stream input)
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
@@ -372,7 +372,7 @@ public sealed class XmlSerializerOptions
     /// <remarks>Has the same event-only restrictions as CreateEventReader(Stream). Encoding declarations do
     /// not change TextReader decoding. Performs bounded initial fill; rejects UseNativeReader before input.
     /// AllowDtd does not permit external resources or establish normative internal-DTD validation.</remarks>
-    public XmlReader CreateEventReader(TextReader input)
+    public CoreXmlReader CreateEventReader(TextReader input)
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
@@ -433,23 +433,23 @@ public sealed class XmlSerializerOptions
             throw new NotSupportedException("The native XML reader does not support explicit XML 1.0 Fourth Edition selection.");
     }
 
-    private XmlReader CreateNativeReader(Stream input)
+    private CoreXmlReader CreateNativeReader(Stream input)
     {
         VerifyNativeReaderEdition();
         var transport = new BomObservingStream(input);
-        return new DepthLimitedXmlReader(XmlReader.Create(transport, ReaderSettings()), MaxDepth, transport, trustedDtdSubset: AllowDtd, factoryNativeReader: true);
+        return new FrameworkNativeReaderAdapter(new FrameworkNativeReaderGuard(XmlReader.Create(transport, ReaderSettings()), MaxDepth, transport, trustedDtdSubset: AllowDtd, factoryNativeReader: true));
     }
 
-    private XmlReader CreateNativeReader(TextReader input)
+    private CoreXmlReader CreateNativeReader(TextReader input)
     {
         VerifyNativeReaderEdition();
-        return new DepthLimitedXmlReader(XmlReader.Create(input, ReaderSettings()), MaxDepth, trustedDtdSubset: AllowDtd, factoryNativeReader: true);
+        return new FrameworkNativeReaderAdapter(new FrameworkNativeReaderGuard(XmlReader.Create(input, ReaderSettings()), MaxDepth, trustedDtdSubset: AllowDtd, factoryNativeReader: true));
     }
 
-    /// <summary>Creates a bounded decoded-text reader implementing <see cref="IXmlNamespaceResolver"/>; encoding declarations cannot change the TextReader's decoding. The default candidate performs an initial bounded physical read without parsing. Leaves input open; freezes these options.</summary>
+    /// <summary>Creates a bounded decoded-text reader implementing <see cref="ICoreXmlNamespaceResolver"/>; encoding declarations cannot change the TextReader's decoding. The default candidate performs an initial bounded physical read without parsing. Leaves input open; freezes these options.</summary>
     /// <remarks>AllowDtd enables the selected parser's internal-DTD profile. UseNativeReader selects the whole
     /// native parser before input; no retry or replay. Neither route permits external resources.</remarks>
-    public XmlReader CreateReader(TextReader input)
+    public CoreXmlReader CreateReader(TextReader input)
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
@@ -464,7 +464,7 @@ public sealed class XmlSerializerOptions
     private const int CandidateEntityDepthLimit = 64;
     private const int CandidateContentModelDepthLimit = 64;
 
-    internal XmlReader CreateCandidateReader(Stream input)
+    internal CoreXmlReader CreateCandidateReader(Stream input)
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
@@ -475,7 +475,7 @@ public sealed class XmlSerializerOptions
         return new DepthLimitedXmlReader(candidate, this);
     }
 
-    internal XmlReader CreateCandidateReader(TextReader input)
+    internal CoreXmlReader CreateCandidateReader(TextReader input)
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();

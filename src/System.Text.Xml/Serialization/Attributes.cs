@@ -223,7 +223,7 @@ public abstract class XmlConverter
 {
     /// <summary>Gets the exact converted type, or null for a converter factory.</summary>
     public abstract Type? Type { get; }
-    internal abstract object? ReadCore(global::System.Xml.XmlReader reader, XmlSerializerOptions options);
+    internal abstract object? ReadCore(CoreXmlReader reader, XmlSerializerOptions options);
     internal abstract void WriteCore(global::System.Xml.XmlWriter writer, object value, XmlSerializerOptions options);
     internal abstract bool IsDefaultValue(object value);
 }
@@ -249,7 +249,7 @@ public abstract class XmlConverterFactory : XmlConverter
     /// during concurrent resolution; only the published winner is used by successful lookups.</remarks>
     public abstract XmlConverter? CreateConverter(Type typeToConvert, XmlSerializerOptions options);
 
-    internal sealed override object? ReadCore(global::System.Xml.XmlReader reader, XmlSerializerOptions options) =>
+    internal sealed override object? ReadCore(CoreXmlReader reader, XmlSerializerOptions options) =>
         throw new InvalidOperationException("A converter factory cannot read elements directly.");
     internal sealed override void WriteCore(global::System.Xml.XmlWriter writer, object value, XmlSerializerOptions options) =>
         throw new InvalidOperationException("A converter factory cannot write elements directly.");
@@ -260,9 +260,9 @@ public abstract class XmlConverterFactory : XmlConverter
 public abstract class XmlConverter<T> : XmlConverter
 {
     public sealed override Type Type => typeof(T);
-    public abstract T? Read(global::System.Xml.XmlReader reader, XmlSerializerOptions options);
+    public abstract T? Read(CoreXmlReader reader, XmlSerializerOptions options);
     public abstract void Write(global::System.Xml.XmlWriter writer, T value, XmlSerializerOptions options);
-    internal sealed override object? ReadCore(global::System.Xml.XmlReader reader, XmlSerializerOptions options) => Read(reader, options);
+    internal sealed override object? ReadCore(CoreXmlReader reader, XmlSerializerOptions options) => Read(reader, options);
     internal sealed override void WriteCore(global::System.Xml.XmlWriter writer, object value, XmlSerializerOptions options) => Write(writer, (T)value, options);
     internal sealed override bool IsDefaultValue(object value) => EqualityComparer<T>.Default.Equals(default, (T)value);
 }
