@@ -16,21 +16,6 @@ public sealed class XmlSerializableAttribute(Type type) : Attribute
     public bool StructuralStruct { get; set; }
 }
 
-/// <summary>Opts an <see cref="XmlSerializerContext"/> into generated one-pass deserialization for its supported registered models.</summary>
-/// <remarks>When present, the source generator emits per-model deserializer methods backed by
-/// <see cref="System.Text.Xml.Internal.FastXmlReader"/> and overrides
-/// <see cref="XmlSerializerContext.TryDeserialize"/>. It is opt-in because emitting read methods changes the
-/// generated output and is not safe for every model; unsupported models are left to the reflection path.</remarks>
-[AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
-public sealed class XmlFastDeserializeAttribute : Attribute;
-
-/// <summary>Opts an <see cref="XmlSerializerContext"/> into generated one-pass serialization for its supported registered models.</summary>
-/// <remarks>When present, the source generator emits per-model serializer methods and overrides
-/// <see cref="XmlSerializerContext.TrySerialize"/>. It is opt-in because emitting write methods changes the
-/// generated output and is not safe for every model; unsupported models are left to the reflection path.</remarks>
-[AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
-public sealed class XmlFastSerializeAttribute : Attribute;
-
 /// <summary>Controls replacement or bounded existing-list population for a property.</summary>
 public enum XmlObjectCreationHandling { Replace = 0, Populate = 1 }
 
