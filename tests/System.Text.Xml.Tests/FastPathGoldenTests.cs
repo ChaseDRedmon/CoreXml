@@ -37,8 +37,6 @@ public class FastGoldenOrder
 }
 
 [XmlSerializable(typeof(FastGoldenOrder))]
-[XmlFastDeserialize]
-[XmlFastSerialize]
 public partial class FastGoldenContext : XmlSerializerContext;
 
 public sealed class FastPathGoldenTests
