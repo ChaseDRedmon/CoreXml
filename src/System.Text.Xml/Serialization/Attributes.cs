@@ -16,6 +16,14 @@ public sealed class XmlSerializableAttribute(Type type) : Attribute
     public bool StructuralStruct { get; set; }
 }
 
+/// <summary>Opts an <see cref="XmlSerializerContext"/> into generated one-pass deserialization for its supported registered models.</summary>
+/// <remarks>When present, the source generator emits per-model deserializer methods backed by
+/// <see cref="System.Text.Xml.Internal.FastXmlReader"/> and overrides
+/// <see cref="XmlSerializerContext.TryDeserialize"/>. It is opt-in because emitting read methods changes the
+/// generated output and is not safe for every model; unsupported models are left to the reflection path.</remarks>
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
+public sealed class XmlFastDeserializeAttribute : Attribute;
+
 /// <summary>Controls replacement or bounded existing-list population for a property.</summary>
 public enum XmlObjectCreationHandling { Replace = 0, Populate = 1 }
 
@@ -214,6 +222,17 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
     }
 
     public abstract Metadata.XmlTypeInfo? GetTypeInfo(Type type);
+
+    /// <summary>Attempts a fast one-pass deserialization of a UTF-8 document into the given type.</summary>
+    /// <remarks>Generated contexts override this to dispatch to emitted one-pass deserializers for supported
+    /// shapes (scalars, nested objects, arrays, collections). Returning false leaves the existing reflection-based
+    /// (general reader) path in charge; returning true must yield a result identical to that path for the accepted
+    /// input. The base implementation is always false, so contexts without generated deserializers never take the fast path.</remarks>
+    public virtual bool TryDeserialize(Type type, ReadOnlySpan<byte> xml, out object? value)
+    {
+        value = null;
+        return false;
+    }
 }
 
 /// <summary>Converts the contents of an XML element. Read must consume exactly that element.</summary>
