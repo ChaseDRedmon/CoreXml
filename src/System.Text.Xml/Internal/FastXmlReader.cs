@@ -19,6 +19,8 @@ public sealed class FastXmlReader
 {
     private readonly byte[] _bytes;
     private int _i;
+    private int _attrStart;
+    private int _attrEnd;
 
     /// <summary>True if the most recently read opening tag has attributes.</summary>
     public bool HasAttributes { get; private set; }
@@ -138,6 +140,36 @@ public sealed class FastXmlReader
         }
     }
 
+    /// <summary>Returns the value of the named attribute on the most recently read opening tag, unescaped, or <see langword="null"/> if absent.</summary>
+    /// <remarks>Attributes are read from the tag's attribute region captured by the last opening-tag read; the value may be quoted with either single or double quotes.</remarks>
+    public string? ReadAttribute(string name)
+    {
+        int i = _attrStart;
+        while (i < _attrEnd)
+        {
+            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            if (i >= _attrEnd) break;
+            int nameStart = i;
+            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
+            if (i < _attrEnd && _bytes[i] == (byte)'=' && IsName(_bytes.AsSpan(nameStart, i - nameStart), name))
+            {
+                int valStart = i + 1;
+                if (valStart < _attrEnd && (_bytes[valStart] == (byte)'\'' || _bytes[valStart] == (byte)'"'))
+                {
+                    byte quote = _bytes[valStart];
+                    int valEnd = IndexOf(quote, valStart + 1);
+                    if (valEnd < 0) return null;
+                    return Unescape(_bytes.AsSpan(valStart + 1, valEnd - valStart - 1).ToArray());
+                }
+            }
+            i++;
+        }
+        return null;
+    }
+
+    private static bool IsWhitespace(byte c) =>
+        c == 32 || c == 9 || c == 10 || c == 13;
+
     /// <summary>Returns true if <paramref name="name"/> equals <paramref name="expected"/> without allocating.</summary>
     public static bool IsName(ReadOnlySpan<byte> name, string expected)
     {
@@ -188,6 +220,8 @@ public sealed class FastXmlReader
             gt = IndexOf((byte)'>', pos);
             if (gt < 0) throw new InvalidOperationException("Malformed XML: missing end of tag.");
         }
+        _attrStart = pos;
+        _attrEnd = gt;
         _i = gt + 1;
         HasAttributes = hasAttrs;
         HasNamespacePrefix = hasNs;
