@@ -102,7 +102,9 @@ internal sealed class FifthEditionXmlWriter : XmlWriter
             maxDocumentBytes, namespaceMode: namespaceAware, lexicalMode: true);
 #else
         _literalLayout = literalLayout;
-        _settings = settings is null ? null : CloneSettings(settings);
+        // The caller creates fresh settings per operation and this writer never mutates
+        // _settings (only reads it), so store it directly instead of cloning on every call.
+        _settings = settings;
         _writer = new Utf8XmlWriter(new FencedSink(this, sink), maxDepth, maxNameLength, maxAttributes,
             maxDocumentBytes, namespaceMode: namespaceAware, lexicalMode: true,
             maxPendingTagBytes: long.MaxValue, spaceBeforeEmptyClose: spaceBeforeEmptyClose,

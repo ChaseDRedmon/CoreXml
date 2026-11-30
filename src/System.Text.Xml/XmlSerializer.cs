@@ -412,6 +412,7 @@ public static partial class XmlSerializer
     public static byte[] SerializeToUtf8Bytes<T>(T value, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        if (context.TrySerialize(typeof(T), value, out byte[]? bytes)) return bytes!;
         return SerializeToUtf8Bytes(value, context.Options);
     }
 
