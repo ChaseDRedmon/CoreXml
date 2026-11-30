@@ -24,6 +24,13 @@ public sealed class XmlSerializableAttribute(Type type) : Attribute
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
 public sealed class XmlFastDeserializeAttribute : Attribute;
 
+/// <summary>Opts an <see cref="XmlSerializerContext"/> into generated one-pass serialization for its supported registered models.</summary>
+/// <remarks>When present, the source generator emits per-model serializer methods and overrides
+/// <see cref="XmlSerializerContext.TrySerialize"/>. It is opt-in because emitting write methods changes the
+/// generated output and is not safe for every model; unsupported models are left to the reflection path.</remarks>
+[AttributeUsage(AttributeTargets.Class, AllowMultiple = false, Inherited = false)]
+public sealed class XmlFastSerializeAttribute : Attribute;
+
 /// <summary>Controls replacement or bounded existing-list population for a property.</summary>
 public enum XmlObjectCreationHandling { Replace = 0, Populate = 1 }
 
@@ -231,6 +238,17 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
     public virtual bool TryDeserialize(Type type, ReadOnlySpan<byte> xml, out object? value)
     {
         value = null;
+        return false;
+    }
+
+    /// <summary>Attempts a fast one-pass serialization of value into a UTF-8 byte array.</summary>
+    /// <remarks>Generated contexts override this to dispatch to emitted one-pass serializers for supported
+    /// shapes (scalars, nested objects, arrays, collections). Returning false leaves the existing reflection-based
+    /// (general writer) path in charge; returning true must yield output identical to that path for the accepted
+    /// input. The base implementation is always false, so contexts without generated serializers never take the fast path.</remarks>
+    public virtual bool TrySerialize(Type type, object? value, out byte[]? bytes)
+    {
+        bytes = null;
         return false;
     }
 }
