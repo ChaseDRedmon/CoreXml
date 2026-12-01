@@ -1534,8 +1534,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
 
     private static ITypeSymbol UnwrapNullable(IAssemblySymbol coreAssembly, ITypeSymbol type)
     {
-        if (type is INamedTypeSymbol nullable && nullable.IsGenericType && nullable.TypeArguments.Length == 1 &&
-            SymbolEqualityComparer.Default.Equals(nullable.OriginalDefinition, coreAssembly.GetTypeByMetadataName("System.Nullable`1")))
+        // Use the compiler-recognized SpecialType so only the real System.Nullable<T> is unwrapped;
+        // a name/namespace match would wrongly accept a user struct named Nullable (see NestedContainer).
+        if (IsNullableValueType(type) && type is INamedTypeSymbol nullable)
             return nullable.TypeArguments[0];
         return type;
     }
@@ -2061,6 +2062,64 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         return "type '" + type.ToDisplayString() + "' is not a supported scalar, collection, or registered model";
     }
 
+    private static void EmitRootOpenTag(StringBuilder b, IAssemblySymbol coreAssembly, INamedTypeSymbol m)
+    {
+        if (HasAttributeProperties(coreAssembly, m))
+        {
+            b.Append("sb.Append(").Append(Literal("<" + GetRoot(coreAssembly, m))).Append(");");
+            b.AppendLine();
+            b.Append("AppendAttributes").Append(FastMethodName(m)).Append("(sb, __v);");
+            b.AppendLine();
+            b.Append("sb.Append(").Append(Literal(">")).Append(");");
+            b.AppendLine();
+        }
+        else
+        {
+            b.Append("sb.Append(").Append(Literal("<" + GetRoot(coreAssembly, m) + ">")).Append(");");
+            b.AppendLine();
+        }
+    }
+
+    private static void EmitRootCloseTag(StringBuilder b, IAssemblySymbol coreAssembly, INamedTypeSymbol m)
+    {
+        b.Append("sb.Append(").Append(Literal("</" + GetRoot(coreAssembly, m) + ">")).Append(");");
+        b.AppendLine();
+    }
+
+    private static void EmitRootSelfCloseTag(StringBuilder b, IAssemblySymbol coreAssembly, INamedTypeSymbol m)
+    {
+        if (HasAttributeProperties(coreAssembly, m))
+        {
+            b.Append("sb.Append(").Append(Literal("<" + GetRoot(coreAssembly, m))).Append(");");
+            b.AppendLine();
+            b.Append("AppendAttributes").Append(FastMethodName(m)).Append("(sb, __v);");
+            b.AppendLine();
+            b.Append("sb.Append(").Append(Literal(" />")).Append(");");
+            b.AppendLine();
+        }
+        else
+        {
+            b.Append("sb.Append(").Append(Literal("<" + GetRoot(coreAssembly, m) + " />")).Append(");");
+            b.AppendLine();
+        }
+    }
+
+    private static void EmitNestedElementOpen(StringBuilder b, string xmlName, IAssemblySymbol coreAssembly, INamedTypeSymbol nested, string prop, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model, string? childNs, string indent)
+    {
+        b.Append(indent).Append("sb.Append(").Append(Literal("<" + xmlName)).Append(");");
+        b.AppendLine();
+        if (HasAttributeProperties(coreAssembly, nested))
+        {
+            b.Append(indent).Append("AppendAttributes").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(");");
+            b.AppendLine();
+        }
+        if (nsModels.Contains(model))
+        {
+            b.Append(indent).Append("if (").Append(NamespaceCondition(childNs)).Append(") sb.Append(").Append(NamespaceDeclLiteral(childNs)).Append(");");
+            b.AppendLine();
+        }
+    }
+
     private static void EmitWriteMethod(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
         List<INamedTypeSymbol> writeModels, HashSet<INamedTypeSymbol> nsModels)
     {
@@ -2194,7 +2253,56 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         else if (t is INamedTypeSymbol nested && nested.TypeKind == TypeKind.Class && writeModels.Contains(nested))
         {
             var childNs = PropertyNamespace(coreAssembly, p);
-            if (isNullable)
+            var childTextMember = GetTextMember(coreAssembly, nested);
+            if (childTextMember is not null && IsNullableValueType(childTextMember.Type))
+            {
+                // A text-only child with a nullable value-type text member: a null text writes no
+                // content, so the element must be self-closing to match the reflection writer.
+                var childTextProp = Escape(childTextMember.Name);
+                if (isNullable)
+                {
+                    b.Append("if (o.").Append(prop).Append(" is null) {");
+                    b.AppendLine();
+                    b.Append("    sb.Append(").Append(NilElementLiteral(xmlName)).Append(");");
+                    b.AppendLine();
+                    b.Append("} else if (o.").Append(prop).Append(".").Append(childTextProp).Append(" is not null) {");
+                    b.AppendLine();
+                    EmitNestedElementOpen(b, xmlName, coreAssembly, nested, prop, nsModels, model, childNs, "    ");
+                    b.Append("    sb.Append(").Append(Literal(">")).Append(");");
+                    b.AppendLine();
+                    b.Append("    Serialize").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(supportIndentation ? ", depth + 1" : "").Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
+                    b.AppendLine();
+                    b.Append("    sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
+                    b.AppendLine();
+                    b.Append("} else {");
+                    b.AppendLine();
+                    EmitNestedElementOpen(b, xmlName, coreAssembly, nested, prop, nsModels, model, childNs, "    ");
+                    b.Append("    sb.Append(").Append(Literal(" />")).Append(");");
+                    b.AppendLine();
+                    b.Append("}");
+                    b.AppendLine();
+                }
+                else
+                {
+                    b.Append("if (o.").Append(prop).Append(".").Append(childTextProp).Append(" is not null) {");
+                    b.AppendLine();
+                    EmitNestedElementOpen(b, xmlName, coreAssembly, nested, prop, nsModels, model, childNs, "");
+                    b.Append("sb.Append(").Append(Literal(">")).Append(");");
+                    b.AppendLine();
+                    b.Append("Serialize").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(supportIndentation ? ", depth + 1" : "").Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
+                    b.AppendLine();
+                    b.Append("sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
+                    b.AppendLine();
+                    b.Append("} else {");
+                    b.AppendLine();
+                    EmitNestedElementOpen(b, xmlName, coreAssembly, nested, prop, nsModels, model, childNs, "");
+                    b.Append("sb.Append(").Append(Literal(" />")).Append(");");
+                    b.AppendLine();
+                    b.Append("}");
+                    b.AppendLine();
+                }
+            }
+            else if (isNullable)
             {
                 b.Append("if (o.").Append(prop).Append(" is null) {");
                 b.AppendLine();
@@ -2575,24 +2683,31 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.AppendLine();
                 b.Append("var sb = new global::System.Text.StringBuilder(512);");
                 b.AppendLine();
-                if (HasAttributeProperties(coreAssembly, m))
+                var rootTextMember = GetTextMember(coreAssembly, m);
+                if (rootTextMember is not null && IsNullableValueType(rootTextMember.Type))
                 {
-                    b.Append("sb.Append(").Append(Literal("<" + GetRoot(coreAssembly, m))).Append(");");
+                    // Text-only model with a nullable value-type text member: a null value writes no
+                    // content, so the root element must be self-closing to match the reflection writer.
+                    var rootTextProp = Escape(rootTextMember.Name);
+                    b.Append("if (__v.").Append(rootTextProp).Append(" is not null) {");
                     b.AppendLine();
-                    b.Append("AppendAttributes").Append(FastMethodName(m)).Append("(sb, __v);");
+                    EmitRootOpenTag(b, coreAssembly, m);
+                    b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v").Append(supportIndentation ? ", 0" : "").Append(nsModels.Contains(m) ? ", null" : "").Append(");");
                     b.AppendLine();
-                    b.Append("sb.Append(").Append(Literal(">")).Append(");");
+                    EmitRootCloseTag(b, coreAssembly, m);
+                    b.Append("} else {");
+                    b.AppendLine();
+                    EmitRootSelfCloseTag(b, coreAssembly, m);
+                    b.Append("}");
                     b.AppendLine();
                 }
                 else
                 {
-                    b.Append("sb.Append(").Append(Literal("<" + GetRoot(coreAssembly, m) + ">")).Append(");");
+                    EmitRootOpenTag(b, coreAssembly, m);
+                    b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v").Append(supportIndentation ? ", 0" : "").Append(nsModels.Contains(m) ? ", null" : "").Append(");");
                     b.AppendLine();
+                    EmitRootCloseTag(b, coreAssembly, m);
                 }
-                b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v").Append(nsModels.Contains(m) ? ", null" : "").Append(");");
-                b.AppendLine();
-                b.Append("sb.Append(").Append(Literal("</" + GetRoot(coreAssembly, m) + ">")).Append(");");
-                b.AppendLine();
                 b.Append("bytes = global::System.Text.Encoding.UTF8.GetBytes(sb.ToString());");
                 b.AppendLine();
                 b.Append("return true;");
