@@ -1606,8 +1606,30 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         return "collection item type '" + itemType.ToDisplayString() + "' is not a supported scalar or registered model";
     }
 
-    /// <summary>C# string literal for a self-closing xsi:nil element, matching the reflection writer's byte-for-byte output.</summary>
-    private static string NilElementLiteral(string name) => Literal("<" + name + " xsi:nil=" + (char)34 + "true" + (char)34 + " xmlns:xsi=" + (char)34 + "http://www.w3.org/2001/XMLSchema-instance" + (char)34 + " />");
+    /// <summary>XML-escape the characters that are significant inside an attribute value (a namespace URI).</summary>
+    private static string EscapeXmlAttribute(string s) =>
+        s.Replace("&", "&amp;").Replace("\"", "&quot;").Replace("<", "&lt;").Replace(">", "&gt;");
+
+    /// <summary>C# string literal for a self-closing xsi:nil element, matching the reflection writer's byte-for-byte output.
+    /// When the element belongs to a namespace the default-namespace declaration is appended after the xsi declaration,
+    /// in the same order the reflection writer emits it.</summary>
+    private static string NilElementLiteral(string name, string? ns = null) =>
+        Literal("<" + name + " xsi:nil=" + (char)34 + "true" + (char)34 + " xmlns:xsi=" + (char)34 + "http://www.w3.org/2001/XMLSchema-instance" + (char)34 +
+            (ns is null ? "" : " xmlns=\"" + EscapeXmlAttribute(ns) + "\"") + " />");
+
+    /// <summary>Emit a self-closing xsi:nil element for a null member, declaring the element's namespace only when it
+    /// differs from the parent's, matching the reflection writer.</summary>
+    private static void EmitNilElement(StringBuilder b, string xmlName, string? childNs, INamedTypeSymbol model, HashSet<INamedTypeSymbol> nsModels)
+    {
+        if (nsModels.Contains(model) && childNs is not null)
+        {
+            b.Append("    if (").Append(NamespaceCondition(childNs)).Append(") sb.Append(").Append(NilElementLiteral(xmlName, childNs)).Append("); else sb.Append(").Append(NilElementLiteral(xmlName)).Append(");");
+        }
+        else
+        {
+            b.Append("    sb.Append(").Append(NilElementLiteral(xmlName)).Append(");");
+        }
+    }
 
     private static bool IsReadSupportedScalar(IAssemblySymbol coreAssembly, INamedTypeSymbol named)
     {
@@ -1654,7 +1676,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     }
 
     /// <summary>The C# literal for the xmlns attribute of an element whose namespace is <paramref name="ns"/> (empty string breaks the default namespace).</summary>
-    private static string NamespaceDeclLiteral(string? ns) => Literal(" xmlns=\"" + (ns ?? "") + "\"");
+    private static string NamespaceDeclLiteral(string? ns) => Literal(" xmlns=\"" + (ns is null ? "" : EscapeXmlAttribute(ns)) + "\"");
 
     /// <summary>A condition on the parent-namespace parameter that is true when an element in namespace <paramref name="ns"/> must declare its xmlns.</summary>
     private static string NamespaceCondition(string? ns) => ns is null ? "parentNs != null" : "parentNs != " + Literal(ns);
@@ -2216,13 +2238,14 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var xmlName = GetMemberName(coreAssembly, p);
         var t = UnwrapNullable(coreAssembly, p.Type);
         var isNullable = MemberNullable(p, p.Type, output: true);
+        var childNs = PropertyNamespace(coreAssembly, p);
         if (t is INamedTypeSymbol namedScalar && IsReadSupportedScalar(coreAssembly, namedScalar))
         {
             if (isNullable)
             {
                 b.Append("if (o.").Append(prop).Append(" is null) {");
                 b.AppendLine();
-                b.Append("    sb.Append(").Append(NilElementLiteral(xmlName)).Append(");");
+                EmitNilElement(b, xmlName, childNs, model, nsModels);
                 b.AppendLine();
                 b.Append("} else {");
                 b.AppendLine();
@@ -2252,7 +2275,6 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         }
         else if (t is INamedTypeSymbol nested && nested.TypeKind == TypeKind.Class && writeModels.Contains(nested))
         {
-            var childNs = PropertyNamespace(coreAssembly, p);
             var childTextMember = GetTextMember(coreAssembly, nested);
             if (childTextMember is not null && IsNullableValueType(childTextMember.Type))
             {
@@ -2263,14 +2285,14 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 {
                     b.Append("if (o.").Append(prop).Append(" is null) {");
                     b.AppendLine();
-                    b.Append("    sb.Append(").Append(NilElementLiteral(xmlName)).Append(");");
+                    EmitNilElement(b, xmlName, childNs, model, nsModels);
                     b.AppendLine();
                     b.Append("} else if (o.").Append(prop).Append(".").Append(childTextProp).Append(" is not null) {");
                     b.AppendLine();
                     EmitNestedElementOpen(b, xmlName, coreAssembly, nested, prop, nsModels, model, childNs, "    ");
                     b.Append("    sb.Append(").Append(Literal(">")).Append(");");
                     b.AppendLine();
-                    b.Append("    Serialize").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(supportIndentation ? ", depth + 1" : "").Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
+                    b.Append("    Serialize").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
                     b.AppendLine();
                     b.Append("    sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
                     b.AppendLine();
@@ -2289,7 +2311,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     EmitNestedElementOpen(b, xmlName, coreAssembly, nested, prop, nsModels, model, childNs, "");
                     b.Append("sb.Append(").Append(Literal(">")).Append(");");
                     b.AppendLine();
-                    b.Append("Serialize").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(supportIndentation ? ", depth + 1" : "").Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
+                    b.Append("Serialize").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
                     b.AppendLine();
                     b.Append("sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
                     b.AppendLine();
@@ -2306,7 +2328,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             {
                 b.Append("if (o.").Append(prop).Append(" is null) {");
                 b.AppendLine();
-                b.Append("    sb.Append(").Append(NilElementLiteral(xmlName)).Append(");");
+                EmitNilElement(b, xmlName, childNs, model, nsModels);
                 b.AppendLine();
                 b.Append("} else {");
                 b.AppendLine();
@@ -2359,7 +2381,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             {
                 b.Append("if (o.").Append(prop).Append(" is null) {");
                 b.AppendLine();
-                b.Append("    sb.Append(").Append(NilElementLiteral(xmlName)).Append(");");
+                EmitNilElement(b, xmlName, childNs, model, nsModels);
                 b.AppendLine();
                 b.Append("} else {");
                 b.AppendLine();
@@ -2692,7 +2714,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     b.Append("if (__v.").Append(rootTextProp).Append(" is not null) {");
                     b.AppendLine();
                     EmitRootOpenTag(b, coreAssembly, m);
-                    b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v").Append(supportIndentation ? ", 0" : "").Append(nsModels.Contains(m) ? ", null" : "").Append(");");
+                    b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v").Append(nsModels.Contains(m) ? ", null" : "").Append(");");
                     b.AppendLine();
                     EmitRootCloseTag(b, coreAssembly, m);
                     b.Append("} else {");
@@ -2704,7 +2726,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 else
                 {
                     EmitRootOpenTag(b, coreAssembly, m);
-                    b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v").Append(supportIndentation ? ", 0" : "").Append(nsModels.Contains(m) ? ", null" : "").Append(");");
+                    b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v").Append(nsModels.Contains(m) ? ", null" : "").Append(");");
                     b.AppendLine();
                     EmitRootCloseTag(b, coreAssembly, m);
                 }

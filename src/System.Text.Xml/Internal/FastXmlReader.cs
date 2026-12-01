@@ -250,13 +250,17 @@ public sealed class FastXmlReader
         _attrStart = pos;
         _attrEnd = gt;
         _i = gt + 1;
+        if (hasAttrs) hasAttrs = HasNonNamespaceAttribute();
         HasAttributes = hasAttrs;
         HasNamespacePrefix = hasNs;
         IsSelfClosing = selfClosing;
         // Resolve the element's namespace: its own default-namespace declaration (xmlns="uri"),
-        // or the inherited namespace of its parent element when it declares none.
+        // or the inherited namespace of its parent element when it declares none. An explicit empty
+        // declaration (xmlns="") means no namespace and overrides any inherited one.
         string? own = ReadOwnNamespace();
-        string? resolved = own ?? (_nsStack.Count > 0 ? _nsStack.Peek() : null);
+        string? resolved = own is null
+            ? (_nsStack.Count > 0 ? _nsStack.Peek() : null)
+            : (own.Length == 0 ? null : own);
         _nsStack.Push(resolved);
         NamespaceUri = resolved;
         return name;
@@ -296,6 +300,39 @@ public sealed class FastXmlReader
             i++;
         }
         return null;
+    }
+
+    /// <summary>True if the most recently read opening tag declares any attribute that is not a namespace
+    /// declaration (xmlns / xmlns:prefix). Namespace declarations are ignored so that namespaced elements
+    /// are not mistaken for having attributes, which would otherwise force a fallback to reflection.</summary>
+    private bool HasNonNamespaceAttribute()
+    {
+        int i = _attrStart;
+        while (i < _attrEnd)
+        {
+            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            if (i >= _attrEnd) break;
+            int nameStart = i;
+            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
+            if (!IsNamespaceDeclaration(_bytes.AsSpan(nameStart, i - nameStart))) return true;
+            // Skip past this namespace declaration's value to reach the next attribute.
+            if (i < _attrEnd && _bytes[i] == (byte)'=') i++;
+            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            if (i < _attrEnd && (_bytes[i] == (byte)39 || _bytes[i] == (byte)34))
+            {
+                byte quote = _bytes[i];
+                int valEnd = IndexOf(quote, i + 1);
+                i = valEnd < 0 ? _attrEnd : valEnd + 1;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsNamespaceDeclaration(ReadOnlySpan<byte> name)
+    {
+        if (IsName(name, "xmlns")) return true;
+        if (name.Length >= 6 && IsName(name.Slice(0, 6), "xmlns:")) return true;
+        return false;
     }
 
     private int IndexOf(byte b, int from)
