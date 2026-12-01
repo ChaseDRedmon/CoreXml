@@ -1435,6 +1435,12 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         new[] { "Serializing", "Serialized", "Deserializing", "Deserialized" }.Any(name => model.AllInterfaces.Any(i =>
             SymbolEqualityComparer.Default.Equals(i, coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.IXmlOn" + name))));
 
+    private static IPropertySymbol? GetTextMember(IAssemblySymbol coreAssembly, INamedTypeSymbol model) =>
+        Properties(model).FirstOrDefault(p => GetKind(coreAssembly, p) == "Text");
+
+    private static bool IsNullableValueType(ITypeSymbol type) =>
+        type is INamedTypeSymbol named && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+
     private static string? IsReadSupportedModel(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models,
         HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, INamedTypeSymbol model)
     {
@@ -1453,10 +1459,27 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             c.DeclaredAccessibility == Accessibility.Public && !c.IsVararg && !IsObsolete(c)) is null)
             return "no public parameterless constructor";
         if (HasXmlOnCallback(coreAssembly, model)) return "model implements an IXmlOn lifecycle callback";
+        var textMember = GetTextMember(coreAssembly, model);
+        if (textMember is not null)
+        {
+            if (Properties(model).Any(p => GetKind(coreAssembly, p) == "Element"))
+                return "a model with a text member cannot also have element members";
+            if (GetNamespace(coreAssembly, textMember).Length != 0) return $"property '{textMember.Name}' has a namespace";
+            if (textMember.IsRequired) return $"property '{textMember.Name}' is required";
+            if (textMember.SetMethod is null) return $"property '{textMember.Name}' has no setter";
+            if (IsObsolete(textMember) || (textMember.GetMethod is not null && IsObsolete(textMember.GetMethod)) || (textMember.SetMethod is not null && IsObsolete(textMember.SetMethod))) return $"property '{textMember.Name}' has an obsolete member";
+            if (textMember.SetMethod?.IsInitOnly == true) return $"property '{textMember.Name}' is init-only";
+            if (GetCreationHandling(coreAssembly, textMember) is not null) return $"property '{textMember.Name}' has creation handling";
+            if (GetIgnoreCondition(coreAssembly, textMember) is not (null or 0)) return $"property '{textMember.Name}' has an ignore condition";
+            var tt = UnwrapNullable(coreAssembly, textMember.Type);
+            if (!(tt is INamedTypeSymbol namedScalar && IsReadSupportedScalar(coreAssembly, namedScalar)))
+                return $"property '{textMember.Name}' type is unsupported: text members must be scalars";
+        }
         foreach (var p in Properties(model))
         {
             var kind = GetKind(coreAssembly, p);
             if (kind is null) continue; // ignored member: not part of the serialized shape
+            if (kind == "Text") continue; // text member validated above
             if (kind != "Element" && kind != "Attribute") return $"property '{p.Name}' is not an element or attribute member";
             if (GetNamespace(coreAssembly, p).Length != 0) return $"property '{p.Name}' has a namespace";
             if (p.IsRequired) return $"property '{p.Name}' is required";
@@ -1612,20 +1635,42 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.Append("    if (").Append(avar).Append(" is not null) m.").Append(prop).Append(" = ").Append(EmitScalarParse(coreAssembly, p.Type, avar)).Append(";");
             b.AppendLine();
         }
-        b.Append("while (true) {");
-        b.AppendLine();
-        b.Append("    if (!r.NextTag(out var __tag)) return m;");
-        b.AppendLine();
-        var props = Properties(model)
-            .Where(p => GetKind(coreAssembly, p) == "Element")
-            .OrderBy(p => Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0)
-            .ToArray();
-        foreach (var p in props)
-            EmitReadProperty(b, coreAssembly, module, p, readModels);
-        b.Append("    return null;");
-        b.AppendLine();
-        b.Append("}");
-        b.AppendLine();
+        var textMember = GetTextMember(coreAssembly, model);
+        if (textMember is not null)
+        {
+            var prop = Escape(textMember.Name);
+            if (IsNullableValueType(textMember.Type))
+            {
+                b.Append("    var __t = r.ReadText();");
+                b.AppendLine();
+                b.Append("    m.").Append(prop).Append(" = __t.Length == 0 ? null : ").Append(EmitScalarParse(coreAssembly, textMember.Type, "__t")).Append(";");
+                b.AppendLine();
+            }
+            else
+            {
+                b.Append("    m.").Append(prop).Append(" = ").Append(EmitScalarParse(coreAssembly, textMember.Type)).Append(";");
+                b.AppendLine();
+            }
+            b.Append("    return m;");
+            b.AppendLine();
+        }
+        else
+        {
+            b.Append("while (true) {");
+            b.AppendLine();
+            b.Append("    if (!r.NextTag(out var __tag)) return m;");
+            b.AppendLine();
+            var props = Properties(model)
+                .Where(p => GetKind(coreAssembly, p) == "Element")
+                .OrderBy(p => Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0)
+                .ToArray();
+            foreach (var p in props)
+                EmitReadProperty(b, coreAssembly, module, p, readModels);
+            b.Append("    return null;");
+            b.AppendLine();
+            b.Append("}");
+            b.AppendLine();
+        }
         b.Append("}");
         b.AppendLine();
     }
@@ -1731,10 +1776,25 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             c.DeclaredAccessibility == Accessibility.Public && !c.IsVararg && !IsObsolete(c)) is null)
             return "no public parameterless constructor";
         if (HasXmlOnCallback(coreAssembly, model)) return "model implements an IXmlOn lifecycle callback";
+        var textMember = GetTextMember(coreAssembly, model);
+        if (textMember is not null)
+        {
+            if (Properties(model).Any(p => GetKind(coreAssembly, p) == "Element"))
+                return "a model with a text member cannot also have element members";
+            if (GetNamespace(coreAssembly, textMember).Length != 0) return $"property '{textMember.Name}' has a namespace";
+            if (textMember.IsRequired) return $"property '{textMember.Name}' is required";
+            if (textMember.GetMethod is null) return $"property '{textMember.Name}' has no getter";
+            if (IsObsolete(textMember) || (textMember.GetMethod is not null && IsObsolete(textMember.GetMethod)) || (textMember.SetMethod is not null && IsObsolete(textMember.SetMethod))) return $"property '{textMember.Name}' has an obsolete member";
+            if (GetIgnoreCondition(coreAssembly, textMember) is not (null or 0)) return $"property '{textMember.Name}' has an ignore condition";
+            var tt = UnwrapNullable(coreAssembly, textMember.Type);
+            if (!(tt is INamedTypeSymbol namedScalar && IsReadSupportedScalar(coreAssembly, namedScalar)))
+                return $"property '{textMember.Name}' type is unsupported: text members must be scalars";
+        }
         foreach (var p in Properties(model))
         {
             var kind = GetKind(coreAssembly, p);
             if (kind is null) continue; // ignored member: not part of the serialized shape
+            if (kind == "Text") continue; // text member validated above
             if (kind != "Element" && kind != "Attribute") return $"property '{p.Name}' is not an element or attribute member";
             if (GetNamespace(coreAssembly, p).Length != 0) return $"property '{p.Name}' has a namespace";
             if (p.GetMethod is null) return $"property '{p.Name}' has no getter";
@@ -1790,8 +1850,41 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             .ToArray();
         foreach (var p in props)
             EmitWriteProperty(b, coreAssembly, module, p, writeModels);
+        var textMember = GetTextMember(coreAssembly, model);
+        if (textMember is not null)
+            EmitWriteText(b, coreAssembly, textMember);
         b.Append("}");
         b.AppendLine();
+    }
+
+    private static void EmitWriteText(StringBuilder b, IAssemblySymbol coreAssembly, IPropertySymbol p)
+    {
+        var prop = Escape(p.Name);
+        var t = UnwrapNullable(coreAssembly, p.Type);
+        var isNullable = MemberNullable(p, p.Type, output: true);
+        if (!isNullable)
+        {
+            if (t is INamedTypeSymbol namedScalar && namedScalar.SpecialType == SpecialType.System_String)
+                b.Append("AppendEscaped(sb, o.").Append(prop).Append(");");
+            else
+                b.Append("sb.Append(").Append(EmitScalarFormat(coreAssembly, p.Type, "o." + prop)).Append(");");
+            b.AppendLine();
+        }
+        else if (IsNullableValueType(p.Type))
+        {
+            b.Append("if (o.").Append(prop).Append(" is not null) sb.Append(").Append(EmitScalarFormat(coreAssembly, p.Type, "o." + prop)).Append(");");
+            b.AppendLine();
+        }
+        else
+        {
+            b.Append("if (o.").Append(prop).Append(" is null) throw new global::System.Xml.XmlException(").Append(Literal("Null text '" + p.Name + "' has no unambiguous XML representation; use an element member.")).Append(");");
+            b.AppendLine();
+            if (t is INamedTypeSymbol namedScalar && namedScalar.SpecialType == SpecialType.System_String)
+                b.Append("AppendEscaped(sb, o.").Append(prop).Append(");");
+            else
+                b.Append("sb.Append(").Append(EmitScalarFormat(coreAssembly, p.Type, "o." + prop)).Append(");");
+            b.AppendLine();
+        }
     }
 
     private static bool HasAttributeProperties(IAssemblySymbol coreAssembly, INamedTypeSymbol model) =>

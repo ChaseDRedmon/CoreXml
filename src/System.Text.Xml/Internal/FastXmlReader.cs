@@ -117,7 +117,22 @@ public sealed class FastXmlReader
             int gt = IndexOf((byte)'>', _i);
             if (gt >= 0) _i = gt + 1; // past '>' of the closing tag
         }
-        return Unescape(_bytes.AsSpan(start, end - start).ToArray());
+        string text = Unescape(_bytes.AsSpan(start, end - start).ToArray());
+        if (text.Contains('\r'))
+        {
+            var sb = new StringBuilder(text.Length);
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (text[i] == '\r')
+                {
+                    if (i + 1 < text.Length && text[i + 1] == '\n') i++;
+                    sb.Append('\n');
+                }
+                else sb.Append(text[i]);
+            }
+            text = sb.ToString();
+        }
+        return text;
     }
 
     /// <summary>Skips the current element entirely (cursor just past its opening tag).</summary>
