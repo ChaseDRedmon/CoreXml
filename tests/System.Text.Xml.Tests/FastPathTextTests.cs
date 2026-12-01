@@ -163,7 +163,7 @@ public sealed class FastPathTextTests
     }
 
     [Fact]
-    public void DispatchAssertions_SupportedModelsUseFastPath_NullableValueTypeModelsFallBack()
+    public void DispatchAssertions_SupportedModelsUseFastPath_IncludingNullableValueTypes()
     {
         // Supported scalar text models are handled by the generated fast path.
         Assert.True(Context.TrySerialize(typeof(StringTextModel), new StringTextModel { Text = "x" }, out var sb));
@@ -171,10 +171,10 @@ public sealed class FastPathTextTests
         Assert.True(Context.TrySerialize(typeof(IntTextModel), new IntTextModel { Value = 1 }, out var ib));
         Assert.True(Context.TryDeserialize(typeof(IntTextModel), ib!, out _));
 
-        // Nullable value-type models are not supported in this PR (#293 is handled separately):
-        // the fast path intentionally falls back to reflection rather than emit a wrong shape.
-        Assert.False(Context.TrySerialize(typeof(NullableIntTextModel), new NullableIntTextModel { Value = 1 }, out _));
-        Assert.False(Context.TryDeserialize(typeof(NullableIntTextModel), S.SerializeToUtf8Bytes(new NullableIntTextModel { Value = 1 }, Options), out _));
+        // Nullable value-type text models are handled by the fast path now that #293 is present:
+        // a null value self-closes the element, matching the reflection writer.
+        Assert.True(Context.TrySerialize(typeof(NullableIntTextModel), new NullableIntTextModel { Value = 1 }, out var nb));
+        Assert.True(Context.TryDeserialize(typeof(NullableIntTextModel), nb!, out _));
     }
 
     [Fact]

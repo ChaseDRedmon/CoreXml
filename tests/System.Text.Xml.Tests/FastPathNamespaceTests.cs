@@ -42,10 +42,46 @@ public class NsAttrModel
     [XmlElement("Inner", Namespace = "http://example.com")] public NsAttrInner? Inner { get; set; }
 }
 
+public class NsNullScalarModel
+{
+    [XmlElement("Value", Namespace = "http://example.com")] public string? Value { get; set; }
+}
+
+public class NsResetChild
+{
+    [XmlElement("Plain")] public string Plain { get; set; } = "";
+}
+
+public class NsResetModel
+{
+    [XmlElement("Child", Namespace = "http://example.com")] public NsResetChild? Child { get; set; }
+}
+
+public class NsDeepChild
+{
+    [XmlElement("Leaf", Namespace = "http://example.com")] public string? Leaf { get; set; }
+}
+
+public class NsDeepModel
+{
+    [XmlElement("Mid", Namespace = "http://example.com")] public NsDeepChild? Mid { get; set; }
+}
+
+public class NsNullableValueTypeModel
+{
+    [XmlElement("Count", Namespace = "http://example.com")] public int? Count { get; set; }
+}
+
 [XmlSerializable(typeof(NsScalarModel))]
 [XmlSerializable(typeof(NsNestedModel))]
 [XmlSerializable(typeof(NsCollectionModel))]
 [XmlSerializable(typeof(NsAttrModel))]
+[XmlSerializable(typeof(NsNullScalarModel))]
+[XmlSerializable(typeof(NsResetModel))]
+[XmlSerializable(typeof(NsResetChild))]
+[XmlSerializable(typeof(NsDeepModel))]
+[XmlSerializable(typeof(NsDeepChild))]
+[XmlSerializable(typeof(NsNullableValueTypeModel))]
 public partial class NsContext : XmlSerializerContext;
 
 public sealed class FastPathNamespaceTests
@@ -149,5 +185,50 @@ public sealed class FastPathNamespaceTests
         Assert.Equal(m.Items, back.Items);
         Assert.Equal(m.Models[0].Street, back.Models[0].Street);
         Assert.Equal(m.Models[1].Street, back.Models[1].Street);
+    }
+
+    [Fact]
+    public void NullNamespacedNested_Serialize_IsByteIdenticalToReflection()
+    {
+        var m = new NsNestedModel { Name = "n", Address = null };
+        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+    }
+
+    [Fact]
+    public void NullNamespacedScalar_Serialize_IsByteIdenticalToReflection()
+    {
+        var m = new NsNullScalarModel { Value = null };
+        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+    }
+
+    [Fact]
+    public void NamespaceReset_Serialize_IsByteIdenticalToReflection()
+    {
+        var m = new NsResetModel { Child = new NsResetChild { Plain = "p" } };
+        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+    }
+
+    [Fact]
+    public void NamespaceInheritance_Serialize_IsByteIdenticalToReflection()
+    {
+        var m = new NsDeepModel { Mid = new NsDeepChild { Leaf = null } };
+        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+    }
+
+    [Fact]
+    public void DispatchAssertions_NamespacedModelsUseFastPath()
+    {
+        Assert.True(Context.TrySerialize(typeof(NsScalarModel), new NsScalarModel(), out var sb));
+        Assert.True(Context.TryDeserialize(typeof(NsScalarModel), sb!, out _));
+        Assert.True(Context.TrySerialize(typeof(NsNestedModel), new NsNestedModel(), out var nb));
+        Assert.True(Context.TryDeserialize(typeof(NsNestedModel), nb!, out _));
+    }
+
+    [Fact]
+    public void DispatchAssertions_NullableValueTypeModelsUseFastPath()
+    {
+        // #293: nullable value-type members are handled by the fast path (a null value self-closes).
+        Assert.True(Context.TrySerialize(typeof(NsNullableValueTypeModel), new NsNullableValueTypeModel { Count = 7 }, out var sb));
+        Assert.True(Context.TryDeserialize(typeof(NsNullableValueTypeModel), S.SerializeToUtf8Bytes(new NsNullableValueTypeModel { Count = 7 }, Options), out _));
     }
 }
