@@ -32,11 +32,23 @@ public class TextWithAttrModel
     [XmlText] public string Text { get; set; } = string.Empty;
 }
 
+public class NestedTextChild
+{
+    [XmlText] public int? Value { get; set; }
+}
+
+public class NestedTextParent
+{
+    [XmlElement("Child")] public NestedTextChild Child { get; set; } = new();
+}
+
 [XmlSerializable(typeof(StringTextModel))]
 [XmlSerializable(typeof(NullableStringTextModel))]
 [XmlSerializable(typeof(IntTextModel))]
 [XmlSerializable(typeof(NullableIntTextModel))]
 [XmlSerializable(typeof(TextWithAttrModel))]
+[XmlSerializable(typeof(NestedTextChild))]
+[XmlSerializable(typeof(NestedTextParent))]
 public partial class TextContext : XmlSerializerContext;
 
 public sealed class FastPathTextTests
@@ -163,5 +175,30 @@ public sealed class FastPathTextTests
         // the fast path intentionally falls back to reflection rather than emit a wrong shape.
         Assert.False(Context.TrySerialize(typeof(NullableIntTextModel), new NullableIntTextModel { Value = 1 }, out _));
         Assert.False(Context.TryDeserialize(typeof(NullableIntTextModel), S.SerializeToUtf8Bytes(new NullableIntTextModel { Value = 1 }, Options), out _));
+    }
+
+    [Fact]
+    public void NestedTextNonNullSerialize_IsByteIdenticalToReflection()
+    {
+        var m = new NestedTextParent { Child = new NestedTextChild { Value = 5 } };
+        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+    }
+
+    [Fact]
+    public void NestedTextNullSerialize_IsByteIdenticalToReflection()
+    {
+        // A null nullable value-type text member writes no content, so the nested element must self-close.
+        var m = new NestedTextParent { Child = new NestedTextChild { Value = null } };
+        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+    }
+
+    [Fact]
+    public void NestedTextNullDeserialize_MatchesReflection()
+    {
+        var m = new NestedTextParent { Child = new NestedTextChild { Value = null } };
+        var xml = S.SerializeToUtf8Bytes(m, Options);
+        var fast = S.Deserialize<NestedTextParent>(xml, Context)!;
+        var reflection = S.Deserialize<NestedTextParent>(new MemoryStream(xml), Options)!;
+        Assert.Equal(reflection.Child.Value, fast.Child.Value);
     }
 }
