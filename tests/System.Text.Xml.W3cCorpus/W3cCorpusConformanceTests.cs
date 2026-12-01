@@ -1,5 +1,5 @@
+using System.IO;
 using System.Xml;
-using System.Text.Xml;
 using Xunit;
 
 namespace System.Text.Xml.W3cCorpus;
@@ -8,7 +8,7 @@ namespace System.Text.Xml.W3cCorpus;
 // Generated from corpus/w3c-20130923/xmlconf/xmlconf.xml by the stx_dump tool.
 // Skip policy mirrors tools/XmlConformance: XML 1.1, non-edition-5, namespace-disabled,
 // external-entity, and error cases are excluded from the per-file tests.
-public sealed class W3cCorpusTests
+public abstract class W3cCorpusConformanceTests
 {
     [Theory]
     [InlineData("not-wf-sa-001", "not-wf", "xmltest/not-wf/sa/001.xml")]
@@ -1726,19 +1726,28 @@ public sealed class W3cCorpusTests
             ?? throw new InvalidOperationException("STX_XML5_CORPUS_ROOT must point at the xmlconf directory.");
         string full = Path.Combine(corpusRoot, path);
         bool expected = kind is "valid" or "invalid";
+        using var input = File.OpenRead(full);
         bool accepted;
         try
         {
-            using var input = File.OpenRead(full);
-            using var r = new XmlSerializerOptions { AllowDtd = true, MaxDepth = 1024 }.CreateReader(input);
+            using var r = CreateReader(input);
             while (r.Read()) { }
             accepted = true;
         }
-        catch (XmlException)
+        catch (Exception)
         {
+            // Any error while reading the document counts as rejection, so the same corpus can be
+            // run against any reader implementation regardless of the type of exception it throws.
             accepted = false;
         }
         Assert.True(accepted == expected,
             $"{id} [{kind}]: expected {(expected ? "accept" : "reject")}, actual {(accepted ? "accept" : "reject")}");
     }
+
+    /// <summary>
+    /// Creates the reader under test. Override in each concrete reader class to inject a specific
+    /// reader implementation and run the same corpus against it (e.g. the P4 reader, the byte
+    /// reader, or any other XmlReader).
+    /// </summary>
+    protected abstract XmlReader CreateReader(Stream input);
 }
