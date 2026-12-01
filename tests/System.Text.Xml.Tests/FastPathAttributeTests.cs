@@ -93,4 +93,16 @@ public sealed class FastPathAttributeTests
             Assert.Equal(order.Items[i].Name, back.Items[i].Name);
         }
     }
+
+    [Fact]
+    public void DispatchAssertions_SupportedModelsUseFastPath()
+    {
+        var item = new AttrItem { Id = "i", Count = 1, Name = "n" };
+        Assert.True(Context.TrySerialize(typeof(AttrItem), item, out var sb));
+        Assert.True(Context.TryDeserialize(typeof(AttrItem), sb!, out var v));
+        var back = (AttrItem)v!;
+        Assert.Equal(item.Id, back.Id);
+        Assert.Equal(item.Count, back.Count);
+        Assert.Equal(item.Name, back.Name);
+    }
 }

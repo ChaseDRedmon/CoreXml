@@ -1467,6 +1467,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (GetNamespace(coreAssembly, textMember).Length != 0) return $"property '{textMember.Name}' has a namespace";
             if (textMember.IsRequired) return $"property '{textMember.Name}' is required";
             if (textMember.SetMethod is null) return $"property '{textMember.Name}' has no setter";
+            if (textMember.SetMethod!.DeclaredAccessibility == Accessibility.Private) return $"property '{textMember.Name}' has a private setter";
             if (IsObsolete(textMember) || (textMember.GetMethod is not null && IsObsolete(textMember.GetMethod)) || (textMember.SetMethod is not null && IsObsolete(textMember.SetMethod))) return $"property '{textMember.Name}' has an obsolete member";
             if (textMember.SetMethod?.IsInitOnly == true) return $"property '{textMember.Name}' is init-only";
             if (GetCreationHandling(coreAssembly, textMember) is not null) return $"property '{textMember.Name}' has creation handling";
@@ -1484,6 +1485,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (GetNamespace(coreAssembly, p).Length != 0) return $"property '{p.Name}' has a namespace";
             if (p.IsRequired) return $"property '{p.Name}' is required";
             if (p.SetMethod is null) return $"property '{p.Name}' has no setter";
+            if (p.SetMethod!.DeclaredAccessibility == Accessibility.Private) return $"property '{p.Name}' has a private setter";
             if (IsObsolete(p) || (p.GetMethod is not null && IsObsolete(p.GetMethod)) || (p.SetMethod is not null && IsObsolete(p.SetMethod))) return $"property '{p.Name}' has an obsolete member";
             if (p.SetMethod?.IsInitOnly == true) return $"property '{p.Name}' is init-only";
             if (GetCreationHandling(coreAssembly, p) is not null) return $"property '{p.Name}' has creation handling";
@@ -1506,7 +1508,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     {
         type = UnwrapNullable(coreAssembly, type);
         if (type is IArrayTypeSymbol array)
+        {
+            if (array.Rank == 1 && array.ElementType.SpecialType == SpecialType.System_Byte)
+                return "byte[] is serialized as base64 by the reflection path; not supported by the fast path";
             return IsReadSupportedCollectionItem(coreAssembly, module, models, supported, inProgress, array.ElementType);
+        }
         if (type is INamedTypeSymbol named)
         {
             if (IsReadSupportedScalar(coreAssembly, named)) return null;
@@ -1658,7 +1664,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         {
             b.Append("while (true) {");
             b.AppendLine();
-            b.Append("    if (!r.NextTag(out var __tag)) return m;");
+            b.Append("    if (!r.NextTag(out var __tag)) return __tag.Length == 0 ? null : m;");
             b.AppendLine();
             var props = Properties(model)
                 .Where(p => GetKind(coreAssembly, p) == "Element")
@@ -1817,7 +1823,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     {
         type = UnwrapNullable(coreAssembly, type);
         if (type is IArrayTypeSymbol array)
+        {
+            if (array.Rank == 1 && array.ElementType.SpecialType == SpecialType.System_Byte)
+                return "byte[] is serialized as base64 by the reflection path; not supported by the fast path";
             return IsWriteSupportedCollectionItem(coreAssembly, module, models, supported, inProgress, array.ElementType);
+        }
         if (type is INamedTypeSymbol named)
         {
             if (IsReadSupportedScalar(coreAssembly, named)) return null;
@@ -2248,7 +2258,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             foreach (var m in readModels)
                 EmitReadMethod(b, m, coreAssembly, module, readModels);
             b.AppendLine("public override bool TryDeserialize(global::System.Type type, global::System.ReadOnlySpan<byte> xml, out object? value) {");
-            b.AppendLine("if (Options.WriteIndented || Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never) { value = null; return false; }");
+            b.AppendLine("if (Options.WriteIndented || Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations) { value = null; return false; }");
             foreach (var m in readModels)
             {
                 b.Append("if (type == typeof(").Append(m.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(")) {");
@@ -2312,7 +2322,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 EmitWriteMethod(b, m, coreAssembly, module, writeModels);
             }
             b.AppendLine("public override bool TrySerialize(global::System.Type type, global::System.Object? value, out byte[]? bytes) {");
-            b.AppendLine("if (Options.WriteIndented || Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never) { bytes = null; return false; }");
+            b.AppendLine("if (Options.WriteIndented || Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null) { bytes = null; return false; }");
             foreach (var m in writeModels)
             {
                 var full = m.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
