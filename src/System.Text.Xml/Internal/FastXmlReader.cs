@@ -1,5 +1,6 @@
 namespace System.Text.Xml.Internal;
 
+using System.Collections.Generic;
 using System.Text;
 
 /// <summary>Fast, non-owning XML element reader over a UTF-8 byte array.</summary>
@@ -26,12 +27,16 @@ public sealed class FastXmlReader
     private int _i;
     private int _attrStart;
     private int _attrEnd;
+    private readonly Stack<string?> _nsStack = new();
 
     /// <summary>True if the most recently read opening tag has attributes.</summary>
     public bool HasAttributes { get; private set; }
 
     /// <summary>True if the most recently read tag name contains a namespace prefix.</summary>
     public bool HasNamespacePrefix { get; private set; }
+
+    /// <summary>The namespace URI of the most recently read opening tag: its own default-namespace declaration (xmlns="uri"), or the inherited namespace of its parent element when it declares none.</summary>
+    public string? NamespaceUri { get; private set; }
 
     /// <summary>True if the most recently read opening tag is self-closing (<c><Name/></c>).</summary>
     public bool IsSelfClosing { get; private set; }
@@ -97,6 +102,7 @@ public sealed class FastXmlReader
             name = _bytes.AsSpan(_i + 2, gt - (_i + 2));
             _i = gt + 1;
             HasAttributes = false; HasNamespacePrefix = false; IsSelfClosing = false;
+            PopNamespace();
             return false;
         }
         if (c2 == (byte)'?' || c2 == (byte)'!')
@@ -121,6 +127,7 @@ public sealed class FastXmlReader
         {
             int gt = IndexOf((byte)'>', _i);
             if (gt >= 0) _i = gt + 1; // past '>' of the closing tag
+            PopNamespace(); // this leaf element's closing tag was consumed
         }
         string text = Unescape(_bytes.AsSpan(start, end - start).ToArray());
         if (text.Contains('\r'))
@@ -246,7 +253,49 @@ public sealed class FastXmlReader
         HasAttributes = hasAttrs;
         HasNamespacePrefix = hasNs;
         IsSelfClosing = selfClosing;
+        // Resolve the element's namespace: its own default-namespace declaration (xmlns="uri"),
+        // or the inherited namespace of its parent element when it declares none.
+        string? own = ReadOwnNamespace();
+        string? resolved = own ?? (_nsStack.Count > 0 ? _nsStack.Peek() : null);
+        _nsStack.Push(resolved);
+        NamespaceUri = resolved;
         return name;
+    }
+
+    /// <summary>Removes the namespace scope for a completed (closing) tag and exposes the parent's namespace.</summary>
+    private void PopNamespace()
+    {
+        if (_nsStack.Count > 0)
+        {
+            _nsStack.Pop();
+            NamespaceUri = _nsStack.Count > 0 ? _nsStack.Peek() : null;
+        }
+    }
+
+    /// <summary>Reads the element's own default-namespace declaration (xmlns="uri") from the attribute region, or <see langword="null"/> if absent.</summary>
+    private string? ReadOwnNamespace()
+    {
+        int i = _attrStart;
+        while (i < _attrEnd)
+        {
+            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            if (i >= _attrEnd) break;
+            int nameStart = i;
+            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
+            if (i < _attrEnd && _bytes[i] == (byte)'=' && IsName(_bytes.AsSpan(nameStart, i - nameStart), "xmlns"))
+            {
+                int valStart = i + 1;
+                if (valStart < _attrEnd && (_bytes[valStart] == (byte)39 || _bytes[valStart] == (byte)34))
+                {
+                    byte quote = _bytes[valStart];
+                    int valEnd = IndexOf(quote, valStart + 1);
+                    if (valEnd < 0) return null;
+                    return Encoding.UTF8.GetString(_bytes.AsSpan(valStart + 1, valEnd - valStart - 1).ToArray());
+                }
+            }
+            i++;
+        }
+        return null;
     }
 
     private int IndexOf(byte b, int from)
