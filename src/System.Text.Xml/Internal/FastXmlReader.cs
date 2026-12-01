@@ -14,6 +14,11 @@ using System.Text;
 /// reports that through <see cref="HasAttributes"/> / <see cref="HasNamespacePrefix"/> /
 /// <see cref="IsSelfClosing"/> or returns <c>false</c> from <see cref="NextTag"/>, so the
 /// deserializer falls back to the reflection-based path.
+///
+/// The generated deserializer builds the model and assigns members while reading, so it assumes
+/// side-effect-free constructors and property setters (as System.Text.Json does). When a document
+/// falls back to reflection after a partial fast-path read, such side effects run once in the
+/// discarded fast-path read and again during reflection.
 /// </remarks>
 public sealed class FastXmlReader
 {
@@ -255,26 +260,76 @@ public sealed class FastXmlReader
     {
         if (!text.AsSpan().Contains((byte)'&')) return Encoding.UTF8.GetString(text);
         var sb = new StringBuilder(text.Length);
-        for (int i = 0; i < text.Length; i++)
+        int i = 0, n = text.Length;
+        while (i < n)
         {
-            if (text[i] == (byte)'&')
+            if (text[i] != (byte)'&')
             {
-                int j = i + 1;
-                while (j < text.Length && text[j] != (byte)';') j++;
-                string entity = Encoding.UTF8.GetString(text, i + 1, j - i - 1);
-                sb.Append(entity switch
-                {
-                    "amp" => "&",
-                    "lt" => "<",
-                    "gt" => ">",
-                    "quot" => "\"",
-                    "apos" => "'",
-                    _ => entity,
-                });
-                i = j;
+                // Decode the run of non-entity bytes as UTF-8 so multi-byte characters are preserved.
+                int start = i;
+                while (i < n && text[i] != (byte)'&') i++;
+                sb.Append(Encoding.UTF8.GetString(text, start, i - start));
+                continue;
             }
-            else sb.Append((char)text[i]);
+            int j = i + 1;
+            while (j < n && text[j] != (byte)';') j++;
+            if (j >= n) throw new System.Xml.XmlException("Malformed XML: unterminated character reference.");
+            sb.Append(DecodeCharReference(Encoding.UTF8.GetString(text, i + 1, j - i - 1)));
+            i = j + 1;
         }
         return sb.ToString();
+    }
+
+    /// <summary>Decodes a character reference body (the text between '&amp;' and ';') per the XML specification.</summary>
+    private static string DecodeCharReference(string entity)
+    {
+        switch (entity)
+        {
+            case "amp": return "&";
+            case "lt": return "<";
+            case "gt": return ">";
+            case "quot": return "\"";
+            case "apos": return "'";
+        }
+        if (entity.Length > 1 && entity[0] == '#')
+        {
+            bool hex = entity[1] == 'x' || entity[1] == 'X';
+            if (!TryParseCodePoint(entity.Substring(hex ? 2 : 1), hex, out int value))
+                throw new System.Xml.XmlException($"Malformed XML: invalid numeric character reference '&#{entity};'.");
+            if (value == 0 || (value >= 0xD800 && value <= 0xDFFF) || value > 0x10FFFF)
+                throw new System.Xml.XmlException("Malformed XML: invalid character reference code point " + value + ".");
+            if (value < 0x10000) return ((char)value).ToString();
+            int high = 0xD800 + ((value - 0x10000) >> 10);
+            int low = 0xDC00 + ((value - 0x10000) & 0x3FF);
+            return new string((char)high, (char)low);
+        }
+        throw new System.Xml.XmlException($"Malformed XML: undefined entity '&{entity};'.");
+    }
+
+    private static bool TryParseCodePoint(string s, bool hex, out int value)
+    {
+        if (s.Length == 0) { value = 0; return false; }
+        int radix = hex ? 16 : 10;
+        long acc = 0;
+        for (int i = 0; i < s.Length; i++)
+        {
+            char c = s[i];
+            int d;
+            if (hex)
+            {
+                if (c >= '0' && c <= '9') d = c - '0';
+                else if (c >= 'a' && c <= 'f') d = c - 'a' + 10;
+                else if (c >= 'A' && c <= 'F') d = c - 'A' + 10;
+                else { value = 0; return false; }
+            }
+            else
+            {
+                if (c >= '0' && c <= '9') d = c - '0';
+                else { value = 0; return false; }
+            }
+            acc = acc * radix + d;
+        }
+        value = (int)acc;
+        return true;
     }
 }
