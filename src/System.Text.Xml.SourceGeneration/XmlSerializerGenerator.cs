@@ -2510,7 +2510,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     {
         var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var simple = FastMethodName(model);
-        b.Append("private static void Serialize").Append(simple).Append("(System.Text.StringBuilder sb, ").Append(full).Append(" o");
+        b.Append("private void Serialize").Append(simple).Append("(System.Text.StringBuilder sb, ").Append(full).Append(" o");
         if (nsModels.Contains(model)) b.Append(", string? parentNs");
         b.Append(") {");
         b.AppendLine();
@@ -2604,6 +2604,18 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         b.AppendLine();
     }
 
+    /// <summary>Emits the generated "should write" guard for a property, replicating the reflection path's
+    /// IgnoreNullValues and DefaultIgnoreCondition handling. Required properties are always written (guard is null).</summary>
+    private static string? WriteCondition(IAssemblySymbol coreAssembly, IPropertySymbol p, string prop)
+    {
+        if (p.IsRequired) return null;
+        const string W = "global::System.Text.Xml.Serialization.XmlIgnoreCondition";
+        bool canBeNull = !p.Type.IsValueType || UnwrapNullable(coreAssembly, p.Type) != p.Type;
+        if (canBeNull)
+            return "(Options.DefaultIgnoreCondition != " + W + ".WhenWriting && !((Options.DefaultIgnoreCondition == " + W + ".WhenWritingDefault || Options.DefaultIgnoreCondition == " + W + ".WhenWritingNull) && o." + prop + " is null) && !(Options.IgnoreNullValues && o." + prop + " is null))";
+        return "(Options.DefaultIgnoreCondition != " + W + ".WhenWriting && !(Options.DefaultIgnoreCondition == " + W + ".WhenWritingDefault && o." + prop + " == default))";
+    }
+
     private static void EmitWriteProperty(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
         List<INamedTypeSymbol> writeModels, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model, int memberIndex)
     {
@@ -2612,6 +2624,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var t = UnwrapNullable(coreAssembly, p.Type);
         var isNullable = MemberNullable(p, p.Type, output: true);
         var childNs = PropertyNamespace(coreAssembly, p);
+        var condition = WriteCondition(coreAssembly, p, prop);
+        if (condition is not null) b.Append("if (" + condition + ") {");
         if (t is INamedTypeSymbol namedScalar && IsReadSupportedScalar(coreAssembly, namedScalar))
         {
             if (isNullable)
@@ -2778,6 +2792,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.AppendLine();
             }
         }
+        if (condition is not null) b.Append("}");
     }
 
     private static void EmitWriteCollection(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
