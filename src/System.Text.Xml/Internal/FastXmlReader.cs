@@ -194,6 +194,16 @@ public sealed class FastXmlReader
         return null;
     }
 
+    /// <summary>Returns true if the most recently read opening tag carries the xsi:nil attribute with the value
+    /// "true" — the self-closing form the generated writer emits for null members. The attribute is matched by
+    /// literal name so that non-standard prefixes fall back to the reflection reader, matching how the writer
+    /// always prefixes nil with xsi.</summary>
+    public bool IsNilElement()
+    {
+        string? nil = ReadAttribute("xsi:nil");
+        return nil is not null && System.Xml.XmlConvert.ToBoolean(nil);
+    }
+
     private static bool IsWhitespace(byte c) =>
         c == 32 || c == 9 || c == 10 || c == 13;
 
@@ -229,26 +239,27 @@ public sealed class FastXmlReader
         {
             throw new InvalidOperationException("Malformed XML: missing end of tag.");
         }
-        else if (_bytes[pos] == (byte)'/')
-        {
-            // Self-closing tag (<Name/>).
-            selfClosing = _bytes[pos + 1] == (byte)'>';
-            hasAttrs = !selfClosing;
-            gt = IndexOf((byte)'>', pos);
-            if (gt < 0) throw new InvalidOperationException("Malformed XML: missing end of tag.");
-        }
         else if (_bytes[pos] == (byte)'>')
         {
             gt = pos;
         }
-        else
+        else if (_bytes[pos] == (byte)'/')
         {
-            hasAttrs = true;
+            // Self-closing tag with no attributes (<Name/>).
+            selfClosing = _bytes[pos + 1] == (byte)'>';
             gt = IndexOf((byte)'>', pos);
             if (gt < 0) throw new InvalidOperationException("Malformed XML: missing end of tag.");
         }
+        else
+        {
+            // Attributes present; the element may still be self-closing (<Name attr="..." />).
+            hasAttrs = true;
+            gt = IndexOf((byte)'>', pos);
+            if (gt < 0) throw new InvalidOperationException("Malformed XML: missing end of tag.");
+            selfClosing = _bytes[gt - 1] == (byte)'/';
+        }
         _attrStart = pos;
-        _attrEnd = gt;
+        _attrEnd = selfClosing ? gt - 1 : gt;
         _i = gt + 1;
         if (hasAttrs) hasAttrs = HasNonNamespaceAttribute();
         HasAttributes = hasAttrs;
