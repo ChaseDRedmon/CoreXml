@@ -23,6 +23,7 @@
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="System.Text.Xml.Tests" />
+    <InternalsVisibleTo Include="System.Text.Xml.W3cCorpus" />
     <None Include="../../README.md" Pack="true" PackagePath="/" />
     <None Update="DOTNET-LICENSE.txt" Pack="true" PackagePath="/" />
   </ItemGroup>

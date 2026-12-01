@@ -1,6 +1,6 @@
 using System.IO;
-using System.Xml;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 
 namespace System.Text.Xml.W3cCorpus;
 
@@ -8,6 +8,6 @@ namespace System.Text.Xml.W3cCorpus;
 // (XmlSerializerOptions.CreateReader). This is the baseline reader for the conformance harness.
 public sealed class P4ReaderW3cCorpusTests : W3cCorpusConformanceTests
 {
-    protected override XmlReader CreateReader(Stream input)
-        => new XmlSerializerOptions { AllowDtd = true, MaxDepth = 1024 }.CreateReader(input);
+    internal override IXmlReader CreateReader(Stream input)
+        => new XmlReaderAdapter(new XmlSerializerOptions { AllowDtd = true, MaxDepth = 1024 }.CreateReader(input));
 }

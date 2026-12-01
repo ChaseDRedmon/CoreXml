@@ -1,5 +1,5 @@
 using System.IO;
-using System.Xml;
+using System.Text.Xml.Internal.Reader;
 using Xunit;
 
 namespace System.Text.Xml.W3cCorpus;
@@ -1749,5 +1749,5 @@ public abstract class W3cCorpusConformanceTests
     /// reader implementation and run the same corpus against it (e.g. the P4 reader, the byte
     /// reader, or any other XmlReader).
     /// </summary>
-    protected abstract XmlReader CreateReader(Stream input);
+    internal abstract IXmlReader CreateReader(Stream input);
 }
