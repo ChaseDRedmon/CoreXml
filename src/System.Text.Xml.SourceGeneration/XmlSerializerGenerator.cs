@@ -1921,6 +1921,26 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var xmlName = GetMemberName(coreAssembly, p);
         var ns = PropertyNamespace(coreAssembly, p);
         var nsCheck = nsModels.Contains(model) ? " && r.NamespaceUri == " + (ns is null ? "null" : Literal(ns)) : "";
+        // A null member is written as a self-closing xsi:nil element; match it so the fast path reads null
+        // scalars, nested objects, and collections at every depth (issue #294). The branch is emitted only for
+        // members whose setter accepts null (matching the metadata's IsSetNullable); other members fall back to the
+        // reflection reader, which decides whether a nil element is an error per the nullability annotations. The
+        // null-forgiving assignment mirrors the generated setter and avoids a CS8625 warning. Non-self-closing nil
+        // elements are also left to the reflection reader, which validates that their content is whitespace-only.
+        if (MemberNullable(p, p.Type, output: false))
+        {
+            b.Append("    if (System.Text.Xml.Internal.FastXmlReader.IsName(__tag, ").Append(Literal(xmlName))
+                .Append(")")
+                .Append(nsCheck)
+                .Append(" && r.IsNilElement() && r.IsSelfClosing) {");
+            b.AppendLine();
+            b.Append("        m.").Append(prop).Append(" = null!;");
+            b.AppendLine();
+            b.Append("        continue;");
+            b.AppendLine();
+            b.Append("    }");
+            b.AppendLine();
+        }
         b.Append("    if (System.Text.Xml.Internal.FastXmlReader.IsName(__tag, ").Append(Literal(xmlName))
             .Append(")")
             .Append(nsCheck)
