@@ -5,6 +5,7 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.W3cCorpus/System.Text.Xml.W3cCorpus.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">
     <Project Path="benchmarks/System.Text.Xml.Benchmarks/System.Text.Xml.Benchmarks.csproj" />
