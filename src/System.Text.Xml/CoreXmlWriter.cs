@@ -87,7 +87,12 @@ public abstract class CoreXmlWriter : IDisposable
     public virtual void WriteValue(object value)
     {
         ArgumentNullException.ThrowIfNull(value);
-        // Deliberately finite untyped scalar conversion: no QName, atomic, XPath or list fallback.
+        if (value is XmlExpandedName name)
+        {
+            WriteQualifiedName(name.Name, name.Namespace);
+            return;
+        }
+        // Deliberately finite untyped conversion: no framework QName, atomic, XPath or list fallback.
         if (value is not (bool or byte or sbyte or short or ushort or int or uint or long or ulong
             or string or byte[] or DateTime or DateTimeOffset or decimal or float or double or TimeSpan or Uri))
             throw new NotSupportedException($"'{value.GetType()}' is not a supported untyped XML writer value.");
