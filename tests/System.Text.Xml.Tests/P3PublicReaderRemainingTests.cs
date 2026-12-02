@@ -189,6 +189,61 @@ public sealed class P3PublicReaderRemainingTests
     }
 
     [Theory]
+    [InlineData("<!ENTITY unused \"&#38;missing;\">", "&#38;missing;", nameof(Code.UnsupportedDtdProfile),
+        "Undeclared raw entity references within parameter entities are outside the supported standalone profile.")]
+    [InlineData("<!ENTITY unused \"&missing;\">", "&missing;", nameof(Code.MalformedSubset),
+        "EntityValue references undeclared entity 'missing'.")]
+    [InlineData("<!ATTLIST r a CDATA \"&#38;missing;\">", "&#38;missing;", nameof(Code.MalformedSubset),
+        "Undefined attribute-value entity 'missing'.")]
+    public async Task Standalone_missing_raw_names_use_saved_PE_occurrence_policy(string declaration, string spelling, string code, string message)
+    {
+        // An ampersand from a character reference is not a raw occurrence in the
+        // root PE owner's literal. Only the recognized token in the included PE is.
+        string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [<!ENTITY % p '<!ELEMENT r EMPTY>" +
+            declaration + "'>%p;]><r/>";
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+        foreach (bool bytes in new[] { false, true })
+        {
+            foreach (bool events in new[] { false, true })
+            foreach (bool asynchronous in new[] { false, true })
+            {
+                using var text = new ObservedText(xml);
+                using var stream = new ObservedStream(xml);
+                var options = new XmlSerializerOptions { AllowDtd = true, XmlEdition = edition };
+                using var reader = bytes
+                    ? events ? options.CreateEventReader(stream) : options.CreateReader(stream)
+                    : events ? options.CreateEventReader(text) : options.CreateReader(text);
+                Task<bool> ReadNode() => asynchronous ? reader.ReadAsync() : Task.FromResult(reader.Read());
+                Assert.True(await ReadNode()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
+                var error = await Assert.ThrowsAsync<XmlProcessingException>(async () => { await ReadNode(); });
+                Check(error);
+                Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(await ReadNode());
+                reader.Close(); Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.Disposals); Assert.True(stream.CanRead);
+            }
+            foreach (int chunk in new[] { int.MaxValue, 1 })
+            {
+                using var text = new P3InternalDtdValidationTests.BorrowedText(xml, chunk);
+                using var stream = new P3InternalDtdValidationTests.BorrowedStream(Encoding.UTF8.GetBytes(xml), chunk);
+                var options = new XmlSerializerOptions { AllowDtd = true, XmlEdition = edition };
+                var error = Assert.Throws<XmlProcessingException>(() =>
+                    bytes ? options.ValidateInternalDtd(stream) : options.ValidateInternalDtd(text));
+                Check(error);
+                Assert.True(options.IsReadOnly);
+                Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.Disposals); Assert.True(stream.CanRead);
+            }
+        }
+
+        void Check(XmlProcessingException error)
+        {
+            Assert.Equal(code, Assert.IsType<Failure>(error.InnerException).Code.ToString());
+            Assert.Equal(1, error.LineNumber); Assert.Equal(xml.IndexOf(spelling, StringComparison.Ordinal) + 1, error.LinePosition);
+            Assert.Equal(new XmlProcessingException(message, null, error.LineNumber, error.LinePosition).Message, error.Message);
+            Assert.Equal(code == nameof(Code.UnsupportedDtdProfile) ? "unsupported-dtd-profile-policy" : null,
+                XmlConformance.Selection.PolicyReason(error));
+        }
+    }
+
+    [Theory]
     [InlineData("yes", "<!ENTITY word 'first'>", "first")]
     [InlineData("no", "", "hello")]
     public void PE_origin_checks_use_the_effective_first_binding_and_selected_standalone(string standalone, string before, string expected)
