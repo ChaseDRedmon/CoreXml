@@ -581,7 +581,7 @@ public static partial class Program
         public override PackageLayoutPayload? Read(CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         public override void Write(CoreXmlWriter writer, PackageLayoutPayload value, XmlSerializerOptions options)
         {
-            Check(writer.Settings is { Indent: false } && ReferenceEquals(options, expectedOptions), "actual native writer/settings/options");
+            Check(writer.Settings is { Indent: false } && ReferenceEquals(options, expectedOptions), "actual owned writer/settings/options");
             if (value.Space is not null) writer.WriteAttributeString("xml", "space", "http://www.w3.org/XML/1998/namespace", value.Space);
             switch (value.Value)
             {

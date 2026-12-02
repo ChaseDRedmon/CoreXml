@@ -169,17 +169,59 @@ public sealed class WarningConsumerBindingTests
             serializer, reflection, fakeSource, resolverRoot));
         Assert.StartsWith("chain: unbound or lookalike call:", fakeError.Message);
 
+        // Registration-count selection now excludes generated handlers, not owned writers.
         foreach (var (before, after) in new[] {
             ("options.Converters.Count == 0", "options.Converters.Count != 0"),
-            ("CreateCandidateWriter(output)", "CreateCandidateWriter(Stream.Null)"),
-            ("if (writer is not Internal.Writer.FifthEditionXmlWriter)", "if (writer is Internal.Writer.FifthEditionXmlWriter)") })
+            ("VerifySelectedEditionName(name.Name, options)", "VerifySelectedEditionName(name.Name, DefaultOptions)") })
         {
+            Assert.Equal(1, sourceTree.GetText().ToString().Split(before, StringSplitOptions.None).Length - 1);
             var changed = CSharpSyntaxTree.ParseText(sourceTree.GetText().ToString().Replace(before, after),
                 (CSharpParseOptions)sourceTree.Options, sourceTree.FilePath);
             Assert.NotEqual(sourceTree.GetText().ToString(), changed.GetText().ToString());
             var error = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
                 serializer, reflection, new RouteSource(compilation, new[] { changed }.Concat(partialTrees).ToArray()), resolverRoot));
             Assert.StartsWith("chain:", error.Message);
+        }
+        foreach (var sink in new[] { "Stream", "TextWriter" })
+        {
+            var writerRoot = sourceTree.GetRoot();
+            var helper = writerRoot.DescendantNodes().OfType<MethodDeclarationSyntax>()
+                .Single(m => MethodKey(m) == $"CreateOwnedWriter({sink},XmlSerializerOptions)");
+            var factoryCall = (InvocationExpressionSyntax)helper.ExpressionBody!.Expression;
+            var wrongSink = sourceTree.WithRootAndOptions(writerRoot.ReplaceNode(factoryCall,
+                SyntaxFactory.ParseExpression($"options.CreateCandidateWriter({sink}.Null)").WithTriviaFrom(factoryCall)),
+                sourceTree.Options);
+            var sinkError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
+                serializer, reflection, new RouteSource(compilation, new[] { wrongSink }.Concat(partialTrees).ToArray()), resolverRoot));
+            Assert.StartsWith("chain:", sinkError.Message);
+
+            var writerClass = helper.Ancestors().OfType<ClassDeclarationSyntax>().Single();
+            var fakeWriter = SyntaxFactory.ParseMemberDeclaration(
+                $"private sealed class FakeWriterOptions {{ internal CoreXmlWriter CreateCandidateWriter({sink} output) => default!; }}")!;
+            var fakeWriterRoot = writerRoot.ReplaceNode(writerClass, writerClass.ReplaceNode(factoryCall,
+                SyntaxFactory.ParseExpression("((FakeWriterOptions)(object)options).CreateCandidateWriter(output)"))
+                .AddMembers(fakeWriter));
+            var fakeWriterTree = sourceTree.WithRootAndOptions(fakeWriterRoot, sourceTree.Options);
+            var fakeWriterSource = new RouteSource(compilation, new[] { fakeWriterTree }.Concat(partialTrees).ToArray());
+            var fakeWriterCall = fakeWriterTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
+                .Single(m => MethodKey(m) == $"CreateOwnedWriter({sink},XmlSerializerOptions)")
+                .DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
+            var fakeWriterSymbol = Assert.IsAssignableFrom<IMethodSymbol>(
+                fakeWriterSource.GetModel(fakeWriterCall).GetSymbolInfo(fakeWriterCall).Symbol);
+            Assert.Equal("System.Text.Xml.XmlSerializer.FakeWriterOptions", fakeWriterSymbol.ContainingType.ToDisplayString());
+            Assert.Equal("CreateCandidateWriter", fakeWriterSymbol.Name);
+            Assert.False(fakeWriterSymbol.IsStatic);
+            Assert.Equal(0, fakeWriterSymbol.Arity);
+            Assert.Equal(Accessibility.Internal, fakeWriterSymbol.DeclaredAccessibility);
+            var fakeParameter = Assert.Single(fakeWriterSymbol.Parameters);
+            Assert.Equal("System.IO." + sink, fakeParameter.Type.ToDisplayString());
+            Assert.Equal(RefKind.None, fakeParameter.RefKind);
+            Assert.False(fakeParameter.IsOptional);
+            Assert.Equal("System.Text.Xml.CoreXmlWriter", fakeWriterSymbol.ReturnType.ToDisplayString());
+            Assert.Contains(fakeWriterSymbol.DeclaringSyntaxReferences, r => r.SyntaxTree == fakeWriterTree);
+            var fakeWriterError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
+                serializer, reflection, fakeWriterSource, resolverRoot));
+            Assert.StartsWith("chain: unbound or lookalike call:", fakeWriterError.Message);
         }
         var missingPartial = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
             serializer, reflection, new RouteSource(compilation, sourceTree), resolverRoot));
@@ -390,7 +432,7 @@ public sealed class WarningConsumerBindingTests
                     "Prepare" or "ValidateRootType" or "RootName" or "ReadAsyncNode" or "ReadAsyncScalar" or "IsAsyncNilValueWhitespace" or
                     "DeserializeAsyncCore" or "DeserializeAsyncEnumerableCore" or "PrepareAsyncWrite" or
                     "WriteFlatRootAsync" or "CanWriteFlatCandidate" or "CreateOwnedWriter" or "WriteRoot" or
-                    "ValidateRootContract" or "WriteElement" or "VerifyNativeName" or "VerifyNativeMemberNames" or
+                    "ValidateRootContract" or "WriteElement" or "VerifySelectedEditionName" or "VerifyNativeName" or "VerifyNativeMemberNames" or
                     "ValidatePolymorphicConverter" => "System.Text.Xml.XmlSerializer",
                     "WriterSettings" or "CreateCandidateReader" or "CreatePublicByteReader" or
                     "CreateCandidateWriter" or "FindConverter" or "GetTypeInfoCore" or "GetCollection" =>
@@ -415,6 +457,24 @@ public sealed class WarningConsumerBindingTests
                         boundCall.ReturnType.ToDisplayString() == (name == "CreatePublicByteReader"
                             ? "System.Text.Xml.DepthLimitedXmlReader" : "System.Text.Xml.CoreXmlReader"),
                         "chain", "wrong owned reader factory signature: " + call);
+                if (name == "CreateCandidateWriter")
+                {
+                    var helper = (IMethodSymbol)model.GetDeclaredSymbol(method)!;
+                    Require(SymbolEqualityComparer.Default.Equals(boundCall.ContainingType,
+                            Compilation.GetTypeByMetadataName("System.Text.Xml.XmlSerializerOptions")) &&
+                        boundCall.DeclaredAccessibility == Accessibility.Internal &&
+                        !boundCall.IsStatic && boundCall.Arity == 0 &&
+                        boundCall.Parameters is [{ RefKind: RefKind.None, IsOptional: false }] &&
+                        SymbolEqualityComparer.Default.Equals(boundCall.Parameters[0].Type, helper.Parameters[0].Type) &&
+                        boundCall.Parameters[0].Type.ToDisplayString() is "System.IO.Stream" or "System.IO.TextWriter" &&
+                        boundCall.ReturnType.ToDisplayString() == "System.Text.Xml.CoreXmlWriter",
+                        "chain", "wrong owned writer factory signature: " + call);
+                    Require(call.Expression is MemberAccessExpressionSyntax member &&
+                        SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(member.Expression).Symbol, helper.Parameters[1]) &&
+                        call.ArgumentList.Arguments is [var argument] &&
+                        SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(argument.Expression).Symbol, helper.Parameters[0]),
+                        "chain", "wrong owned writer options or output parameter: " + call);
+                }
                 if (name == "ReadAsync" && method.Identifier.ValueText == "ReadAsyncNode")
                     Require(!boundCall.IsStatic && boundCall.Arity == 0 && boundCall.Parameters.Length == 1 &&
                         boundCall.Parameters[0].RefKind == RefKind.None &&
@@ -438,11 +498,10 @@ public sealed class WarningConsumerBindingTests
             }
             foreach (var creation in body.DescendantNodesAndSelf().OfType<ObjectCreationExpressionSyntax>()
                 .Where(c => c.Type.ToString().StartsWith("ScalarAsync", StringComparison.Ordinal) ||
-                    c.Type.ToString() is "AsyncWriteStream" or "Utf8XmlStreamWriter" or "FrameworkNativeWriterAdapter"))
+                    c.Type.ToString() is "AsyncWriteStream" or "Utf8XmlStreamWriter"))
             {
                 var owner = creation.Type.ToString() switch {
                     "Utf8XmlStreamWriter" => "System.Text.Xml.Utf8XmlStreamWriter",
-                    "FrameworkNativeWriterAdapter" => "System.Text.Xml.FrameworkNativeWriterAdapter",
                     _ => null
                 };
                 Require(model.GetSymbolInfo(creation).Symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } ctor &&
