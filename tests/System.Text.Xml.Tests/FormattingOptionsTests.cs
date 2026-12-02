@@ -439,8 +439,7 @@ public sealed class FormattingOptionsTests
         {
             var primary = new ApplicationException(scenario); var secondary = new IOException("cleanup"); var trace = new List<string>();
             using var sink = new ObservedStream(secondary, failFlush: true, trace: trace);
-            // Preserve the historical buffered native trace without dispatching this unrelated converter.
-            var options = P3PublicWriterProfileTests.NativeOptions(new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented });
+            var options = new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented };
             Exception? observed;
             if (scenario == "enumerator")
                 observed = global::Xunit.Record.Exception(() => S.Serialize(sink, new OnePass(trace, primary), options, new XmlTypeInfo<OnePass>("r", null, [])));
@@ -455,23 +454,29 @@ public sealed class FormattingOptionsTests
                     _ => { trace.Add("before"); if (scenario == "before") throw primary; }, _ => { trace.Add("after"); throw primary; }, null, null);
                 observed = global::Xunit.Record.Exception(() => S.Serialize(sink, new SafeLayoutEmpty(), options, info));
             }
-            Assert.Same(primary, observed); Assert.Equal(1, sink.Writes); Assert.Equal(2, sink.Flushes); Assert.Equal(0, sink.Closes); Assert.Equal(0, sink.Seeks);
+            Assert.Same(primary, observed);
+            Assert.Equal(1, sink.Flushes); Assert.Equal(0, sink.Closes); Assert.Equal(0, sink.Seeks);
+            // Utf8XmlWriter commits each delimiter/name/value run separately (1024-char chunks).
+            var expectedTrace = new List<string>();
+            if (scenario == "after") expectedTrace.AddRange(["before", "get"]);
+            else if (scenario == "enumerator") expectedTrace.AddRange(["enumerator", "move:0", "current"]);
+            else expectedTrace.Add(scenario == "before" ? "before" : "key:k");
+            if (scenario is "after" or "enumerator")
+            {
+                expectedTrace.AddRange(Enumerable.Repeat("write", 10 + (indented ? 1 : 0)));
+                if (scenario == "after") expectedTrace.Add("after");
+                else expectedTrace.AddRange(["move:1", "dispose"]);
+            }
+            expectedTrace.AddRange(["write", "write", "write", "flush"]);
+            Assert.Equal(expectedTrace, trace);
+            Assert.Equal(scenario is "after" or "enumerator" ? 13 + (indented ? 1 : 0) : 3, sink.Writes);
             string prefix = Encoding.UTF8.GetString(sink.ToArray());
-            if (scenario == "after")
+            Assert.Equal(scenario switch
             {
-                Assert.Equal(new[] { "before", "get", "after", "write", "flush", "flush" }, trace);
-                Assert.Equal("<r>" + (indented ? N + Pad(1) : "") + "<v>1</v></r>", prefix);
-            }
-            else if (scenario == "enumerator")
-            {
-                Assert.Equal(new[] { "enumerator", "move:0", "current", "move:1", "dispose", "write", "flush", "flush" }, trace);
-                Assert.Equal("<r>" + (indented ? N + Pad(1) : "") + "<Item>5</Item></r>", prefix);
-            }
-            else
-            {
-                Assert.Equal(new[] { scenario == "before" ? "before" : "key:k", "write", "flush", "flush" }, trace);
-                Assert.Equal("<r />", prefix);
-            }
+                "after" => "<r>" + (indented ? N + Pad(1) : "") + "<v>1</v></r>",
+                "enumerator" => "<r>" + (indented ? N + Pad(1) : "") + "<Item>5</Item></r>",
+                _ => "<r />"
+            }, prefix);
         }
     }
 
@@ -528,19 +533,35 @@ public sealed class FormattingOptionsTests
                 if (failureMode.StartsWith("primary", StringComparison.Ordinal)) Assert.Same(primary, failure);
                 else if (failureMode != "none") Assert.Same(io, failure);
                 else Assert.Null(failure);
-                Assert.Equal(1, payload.Writes); Assert.Equal(CoreXmlWriteState.Closed, payload.Writer!.WriteState);
+                bool terminalWrite = failureMode is "write" or "late-write";
+                Assert.Equal(terminalWrite ? 0 : 1, payload.Writes);
+                if (terminalWrite) Assert.Null(payload.Writer);
+                else Assert.Equal(CoreXmlWriteState.Closed, payload.Writer!.WriteState);
                 Assert.Equal(0, sink.Closes); Assert.Equal(0, sink.Seeks); Assert.True(sink.CanWrite);
-                if (failureMode is "none" or "flush")
+                if (terminalWrite)
                 {
-                    Assert.Equal(new[] { "before", "converter", "after", "write", "flush", "flush" }, trace);
-                    Assert.Equal(1, sink.Writes); Assert.Equal(2, sink.Flushes);
-                    Assert.Equal("<r>" + (indented ? N + Pad(1) : "") + "<C><e />tail</C>" + (indented ? N : "") + "</r>", Encoding.UTF8.GetString(sink.ToArray()));
+                    Assert.Equal(failureMode == "write" ? new[] { "before", "write" } : new[] { "before", "write", "write" }, trace);
+                    Assert.Equal(failureMode == "write" ? "" : "<", Encoding.UTF8.GetString(sink.ToArray()));
+                    Assert.Equal(failureMode == "write" ? 1 : 2, sink.Writes);
+                    Assert.Equal(0, sink.Flushes);
                 }
-                if (failureMode == "late-write") { Assert.NotEmpty(sink.ToArray()); Assert.DoesNotContain("after", trace); }
-                if (failureMode.StartsWith("primary", StringComparison.Ordinal)) Assert.DoesNotContain("after", trace);
-                if (failureMode.Contains("prefix", StringComparison.Ordinal)) { Assert.NotEmpty(sink.ToArray()); Assert.True(sink.Writes > 1); }
-                else Assert.True(sink.Writes <= (failureMode == "late-write" ? 2 : 1), "No retry of destination writes");
-                Assert.Equal(failureMode == "write" ? 1 : 2, sink.Flushes);
+                else
+                {
+                    bool modelFailure = failureMode.StartsWith("primary", StringComparison.Ordinal);
+                    bool prefix = failureMode.Contains("prefix", StringComparison.Ordinal);
+                    var expectedTrace = new List<string> { "before" };
+                    expectedTrace.AddRange(Enumerable.Repeat("write", 3 + (indented ? 1 : 0)));
+                    expectedTrace.Add("converter");
+                    expectedTrace.AddRange(Enumerable.Repeat("write", 10 + (prefix ? 40 : 0)));
+                    if (!modelFailure) expectedTrace.Add("after");
+                    expectedTrace.AddRange(Enumerable.Repeat("write", 3 + (!modelFailure && indented ? 1 : 0)));
+                    expectedTrace.Add("flush");
+                    Assert.Equal(expectedTrace, trace);
+                    Assert.Equal(16 + (prefix ? 40 : 0) + (indented ? modelFailure ? 1 : 2 : 0), sink.Writes);
+                    Assert.Equal(1, sink.Flushes);
+                    Assert.Equal("<r>" + (indented ? N + Pad(1) : "") + "<C>" + (prefix ? new string('x', 40000) : "")
+                        + "<e />tail</C>" + (!modelFailure && indented ? N : "") + "</r>", Encoding.UTF8.GetString(sink.ToArray()));
+                }
             }
         }
         // Owned facade failures also preserve the exact primary; no partial result is returned.

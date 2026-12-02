@@ -260,7 +260,10 @@ public sealed class P3CoreWriterContractTests
         using var sink = new Destination(text);
         using var writer = sink.Create();
         writer.WriteStartElement("r");
-        Assert.Throws<NotSupportedException>(() => writer.WriteBase64([1, 2, 3], 0, 3));
+        // Retained historical refusal ID: the ordinary factory now admits literal Base64.
+        writer.WriteBase64([1, 2, 3], 0, 3);
+        writer.WriteEndDocument();
+        sink.AssertOutput("<r>AQID</r>");
     }
 
     [Theory]
@@ -587,6 +590,161 @@ public sealed class P3CoreWriterContractTests
         writer.Dispose();
         Assert.Equal(WriteState.Closed, writer.WriteState);
         Assert.Equal(before, (sink.Writes, sink.Flushes, sink.Disposals, sink.Output));
+    }
+
+    [Fact]
+    public void Ordinary_raw_fragments_preserve_actual_literal_wire_in_both_editions_and_transports()
+    {
+        string[] fragments = ["<e/>tail", "<!--c--><?pi v?><e />", "<e /><![CDATA[tail]]>", "<d xml:space=\"default\"><e /><f /></d>"];
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+        foreach (bool text in new[] { false, true })
+        foreach (bool characters in new[] { false, true })
+        foreach (string fragment in fragments)
+        {
+            using var sink = new Destination(text);
+            var writer = sink.Create(new XmlSerializerOptions { XmlEdition = edition });
+            writer.WriteStartElement("r");
+            if (characters)
+            {
+                char[] buffer = ("x" + fragment + "y").ToCharArray();
+                writer.WriteRaw(buffer, 1, fragment.Length);
+            }
+            else writer.WriteRaw(fragment);
+            Assert.Equal(WriteState.Content, writer.WriteState);
+            sink.AssertOutput("<r>" + fragment);
+            writer.Close(); writer.Close();
+            sink.AssertOutput("<r>" + fragment + "</r>");
+            Assert.Equal(1, sink.Flushes); Assert.Equal(0, sink.Disposals);
+            Assert.Equal(WriteState.Closed, writer.WriteState);
+        }
+    }
+
+    [Fact]
+    public void Ordinary_QName_objects_share_attribute_binding_and_element_value_context()
+    {
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+        foreach (bool text in new[] { false, true })
+        {
+            using var sink = new Destination(text);
+            using var writer = sink.Create(new XmlSerializerOptions { XmlEdition = edition });
+            writer.WriteStartElement("p", "r", "urn:r");
+            writer.WriteStartAttribute("value");
+            writer.WriteValue((object)new XmlExpandedName("item", "urn:value"));
+            Assert.Equal(WriteState.Attribute, writer.WriteState);
+            Assert.Equal("p1", writer.LookupPrefix("urn:value"));
+            writer.WriteString(" ");
+            writer.WriteValue((object)new XmlExpandedName("plain", ""));
+            writer.WriteEndAttribute();
+            writer.WriteQualifiedName("item", "urn:value");
+            writer.WriteString(" ");
+            writer.WriteValue((object)new XmlExpandedName("plain", ""));
+            writer.WriteEndDocument();
+            sink.AssertOutput("<p:r value=\"p1:item plain\" xmlns:p1=\"urn:value\" xmlns:p=\"urn:r\">p1:item plain</p:r>");
+        }
+    }
+
+    [Fact]
+    public void Ordinary_Base64_carry_splits_and_empty_slices_have_one_literal_value()
+    {
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+        foreach (bool text in new[] { false, true })
+        foreach (int split in Enumerable.Range(0, 6))
+        {
+            using var sink = new Destination(text);
+            using var writer = sink.Create(new XmlSerializerOptions { XmlEdition = edition });
+            byte[] bytes = [0, 1, 2, 3, 4];
+            writer.WriteStartElement("r");
+            writer.WriteBase64(bytes, 0, split);
+            writer.WriteBase64(bytes, split, 0);
+            writer.WriteBase64(bytes, split, bytes.Length - split);
+            Assert.Equal(WriteState.Content, writer.WriteState);
+            sink.AssertOutput("<r>AAEC"); // Two bytes remain carried, not padded yet.
+            writer.WriteEndDocument();
+            sink.AssertOutput("<r>AAECAwQ=</r>");
+        }
+    }
+
+    [Fact]
+    public void Ordinary_Base64_flush_preserves_carry_until_transition_attribute_end_or_close()
+    {
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+        foreach (bool text in new[] { false, true })
+        foreach (string transition in new[] { "text", "raw", "element", "attribute", "end", "close", "attribute-close" })
+        {
+            using var sink = new Destination(text);
+            var writer = sink.Create(new XmlSerializerOptions { XmlEdition = edition });
+            bool attribute = transition.StartsWith("attribute", StringComparison.Ordinal);
+            writer.WriteStartElement("r");
+            if (attribute) writer.WriteStartAttribute("a");
+            writer.WriteBase64([1], 0, 1);
+            writer.Flush();
+            writer.WriteBase64([2], 0, 1);
+            writer.Flush();
+            sink.AssertOutput(attribute ? "" : "<r>");
+            Assert.Equal(attribute ? WriteState.Attribute : WriteState.Content, writer.WriteState);
+            switch (transition)
+            {
+                case "text": writer.WriteString("tail"); break;
+                case "raw": writer.WriteRaw("<e/>tail"); break;
+                case "element": writer.WriteStartElement("e"); writer.WriteEndElement(); break;
+                case "attribute": writer.WriteEndAttribute(); writer.WriteValue("after"); break;
+                case "end": writer.WriteEndDocument(); break;
+            }
+            writer.Close(); writer.Close();
+            sink.AssertOutput(transition switch
+            {
+                "text" => "<r>AQI=tail</r>",
+                "raw" => "<r>AQI=<e/>tail</r>",
+                "element" => "<r>AQI=<e /></r>",
+                "attribute" => "<r a=\"AQI=\">after</r>",
+                "attribute-close" => "<r a=\"AQI=\" />",
+                _ => "<r>AQI=</r>"
+            });
+            Assert.Equal(3, sink.Flushes); Assert.Equal(0, sink.Disposals);
+            Assert.Equal(WriteState.Closed, writer.WriteState);
+        }
+    }
+
+    [Fact]
+    public void Ordinary_raw_XML_S_at_the_finite_content_bound_remains_literal()
+    {
+        const int contentBound = 1024 * 1024; // RawXmlFragmentValidator.MaxContentLength.
+        string fragment = new(' ', contentBound);
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+        foreach (bool text in new[] { false, true })
+        {
+            using var sink = new Destination(text);
+            var writer = sink.Create(new XmlSerializerOptions { XmlEdition = edition });
+            writer.WriteStartElement("r");
+            writer.WriteRaw(fragment);
+            writer.Close();
+            sink.AssertOutput("<r>" + fragment + "</r>");
+            Assert.Equal(1030, sink.Writes); // Three start runs + 1024 bounded content runs + three end runs.
+            Assert.Equal(1, sink.Flushes); Assert.Equal(0, sink.Disposals);
+        }
+    }
+
+    [Fact]
+    public void Ordinary_raw_transport_failure_is_terminal_without_cleanup_or_retry()
+    {
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+        foreach (bool text in new[] { false, true })
+        {
+            using var sink = new Destination(text);
+            var writer = sink.Create(new XmlSerializerOptions { XmlEdition = edition });
+            writer.WriteStartElement("r"); writer.WriteString("before");
+            var failure = new IOException("ordinary raw destination failure");
+            sink.Failure = failure;
+            Assert.Same(failure, Xunit.Record.Exception(() => writer.WriteRaw("<e/>tail")));
+            Assert.Equal(WriteState.Error, writer.WriteState);
+            var effects = (sink.Writes, sink.Flushes, sink.Disposals, sink.Output);
+            Assert.Throws<InvalidOperationException>(() => writer.WriteString("later"));
+            Assert.Throws<InvalidOperationException>(() => writer.Flush());
+            writer.Close(); writer.Close();
+            Assert.Equal(effects, (sink.Writes, sink.Flushes, sink.Disposals, sink.Output));
+            sink.AssertOutput("<r>before");
+            Assert.Equal(WriteState.Closed, writer.WriteState);
+        }
     }
 
     private sealed class Destination : IDisposable
