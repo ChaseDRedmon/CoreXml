@@ -2,7 +2,8 @@ using System.Xml;
 
 namespace System.Text.Xml;
 
-/// <summary>Explicit transitional native lane, removed when framework writer compatibility is retired.</summary>
+/// <summary>Historical direct-only framework control for tests, never a shipping serializer selection.</summary>
+/// <remarks>Delegates to the supplied independent System.Xml writer; preserves native behavior, not owned-writer parity.</remarks>
 internal sealed class FrameworkNativeWriterAdapter(XmlWriter writer, Xml10Edition xmlEdition) : CoreXmlWriter
 {
     public override CoreXmlWriterSettings? Settings

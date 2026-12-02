@@ -34,22 +34,13 @@ public static partial class XmlSerializer
         return options;
     }
 
-    // Select from the actual frozen registrations before writer creation: even unrelated converters
-    // and factories stay native. Do not probe metadata, converter callbacks or the object graph.
-    // Candidate writer faults are terminal (no cleanup I/O); healthy model-failure cleanup still closes.
+    // All synchronous registrations use the actual owned writer without probing collaborators.
+    // Writer faults are terminal (no cleanup I/O); healthy model-failure cleanup still closes.
     private static CoreXmlWriter CreateOwnedWriter(Stream output, XmlSerializerOptions options)
-    {
-        if (options.Converters.Count == 0) return options.CreateCandidateWriter(output);
-        VerifyNativeWriterEdition(options);
-        return new FrameworkNativeWriterAdapter(XmlWriter.Create(output, options.WriterSettings()), options.XmlEdition);
-    }
+        => options.CreateCandidateWriter(output);
 
     private static CoreXmlWriter CreateOwnedWriter(TextWriter output, XmlSerializerOptions options)
-    {
-        if (options.Converters.Count == 0) return options.CreateCandidateWriter(output);
-        VerifyNativeWriterEdition(options);
-        return new FrameworkNativeWriterAdapter(XmlWriter.Create(output, options.WriterSettings()), options.XmlEdition);
-    }
+        => options.CreateCandidateWriter(output);
 
     private static void VerifyNativeWriterEdition(XmlSerializerOptions options)
     {
@@ -582,7 +573,6 @@ public static partial class XmlSerializer
             ValidateRootContract(options, rootInfo);
             var name = RootName(type, options, ref rootInfo);
             VerifySelectedEditionName(name.Name, options);
-            if (writer is not Internal.Writer.FifthEditionXmlWriter) VerifyNativeName(name.Name);
             string? token = null;
             bool participating = rootInfo?.PolymorphicBase is not null;
             if (rootInfo?.PolymorphicBase is { } baseInfo)
@@ -711,7 +701,6 @@ public static partial class XmlSerializer
     {
         if (depth >= options.MaxDepth) throw new XmlProcessingException($"XML depth exceeds the limit of {options.MaxDepth}.");
         VerifySelectedEditionName(name, options);
-        if (writer is not Internal.Writer.FifthEditionXmlWriter) VerifyNativeName(name);
         if (layoutBefore) WriteLayout(writer, depth, options);
         writer.WriteStartElement(name, ns);
         if (discriminator is not null) writer.WriteAttributeString("type", XmlTypeInfo.DiscriminatorNamespace, discriminator);
@@ -787,7 +776,6 @@ public static partial class XmlSerializer
                 else
                 {
                     var info = ResolveTypeInfo(type, options, rootInfo);
-                    if (writer is not Internal.Writer.FifthEditionXmlWriter) VerifyNativeMemberNames(info);
                     if (participatingRoot) rootInfo = null;
                     layoutContent = options.WriteIndented && info.TextIndex < 0;
                     info.OnSerializing?.Invoke(value);
