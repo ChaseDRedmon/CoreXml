@@ -150,7 +150,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         new(sink, maxDepth, int.MaxValue, int.MaxValue, long.MaxValue,
             namespaceAware: true, autoAttributePrefixes: true, documentOperations: true,
             scalarRawText: false, explicitNamespaceDeclarations: true,
-            // Finite bound-QName content; missing-binding declarations remain unsupported.
+            // Finite QName content; only ordinary attribute values may synthesize bindings.
             qualifiedNameContent: true, base64Content: true, binHexContent: true,
             nmTokenContent: true, nameContent: true, characterReferenceContent: true,
             predefinedEntityReferenceContent: true, splitCDataSections: true,
@@ -865,9 +865,25 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     {
         if (!_predefinedEntityReferenceContent)
             throw new NotSupportedException("Predefined-entity-reference content is not enabled.");
-        NoAttribute();
-        if (_depth == 0)
-            throw new InvalidOperationException("Predefined-entity-reference content requires an active element.");
+        RequireNameContentContext("Predefined-entity-reference");
+#if !XML_EXPERIMENTAL_WRITER
+        if (_settings is not null && _attribute is not null)
+        {
+            ArgumentNullException.ThrowIfNull(name);
+            // The same five bare names admitted by Core's literal content operation.
+            string value = name.Length switch
+            {
+                2 when name == "lt" => "<",
+                2 when name == "gt" => ">",
+                3 when name == "amp" => "&",
+                4 when name == "apos" => "'",
+                4 when name == "quot" => "\"",
+                _ => throw new ArgumentException("An XML predefined bare entity name is required.", nameof(name))
+            };
+            Text(value); // Logical attribute value, escaped normally on attribute completion.
+            return;
+        }
+#endif
         // Core validates the exact predefined bare name before committing a pending tag.
         _writer.PredefinedEntityReference(name);
         _startOpen = false;
@@ -877,9 +893,16 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     {
         if (!_characterReferenceContent)
             throw new NotSupportedException("Character-reference content is not enabled.");
-        NoAttribute();
-        if (_depth == 0)
-            throw new InvalidOperationException("Character-reference content requires an active element.");
+        RequireNameContentContext("Character-reference");
+#if !XML_EXPERIMENTAL_WRITER
+        if (_settings is not null && _attribute is not null)
+        {
+            string value = ch.ToString();
+            Utf8XmlWriter.ValidateCharacters(value.AsSpan());
+            Text(value);
+            return;
+        }
+#endif
         _writer.CharacterReference(ch); // Core validates XML legality, including lone surrogates.
         _startOpen = false;
         _state = CoreXmlWriteState.Content;
@@ -888,14 +911,20 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     {
         if (!_characterReferenceContent)
             throw new NotSupportedException("Character-reference content is not enabled.");
-        NoAttribute();
-        if (_depth == 0)
-            throw new InvalidOperationException("Character-reference content requires an active element.");
+        RequireNameContentContext("Character-reference");
         // XmlWriter takes low first; validate both operands before Core can commit the tag.
         if (!char.IsHighSurrogate(highChar))
             throw new ArgumentException("A high surrogate is required.", nameof(highChar));
         if (!char.IsLowSurrogate(lowChar))
             throw new ArgumentException("A low surrogate is required.", nameof(lowChar));
+#if !XML_EXPERIMENTAL_WRITER
+        if (_settings is not null && _attribute is not null)
+        {
+            // Every well-formed surrogate pair denotes a legal XML 1.0 scalar.
+            Text(char.ConvertFromUtf32(char.ConvertToUtf32(highChar, lowChar)));
+            return;
+        }
+#endif
         _writer.CharacterReference(char.ConvertToUtf32(highChar, lowChar));
         _startOpen = false;
         _state = CoreXmlWriteState.Content;
@@ -1163,18 +1192,32 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         CheckUri(ns);
         if (ns == XmlnsNamespace)
             throw new ArgumentException("The namespace-declaration URI cannot qualify content.", nameof(ns));
-        string prefix =
+        string? prefix =
 #if !XML_EXPERIMENTAL_WRITER
             // Native no-namespace calls emit the local name, even under a nonempty default.
             _settings is not null && ns.Length == 0 ? string.Empty :
 #endif
-            LookupPrefixCore(ns, chargeVisits: true)
-                ?? throw new ArgumentException("No visible namespace binding qualifies the value.", nameof(ns));
+            LookupPrefixCore(ns, chargeVisits: true);
+        int declarationCharacters = 0;
+#if !XML_EXPERIMENTAL_WRITER
+        if (prefix is null && _settings is not null && _attribute is not null && ns.Length != 0)
+        {
+            prefix = GenerateNativePrefix();
+            if (QNameLength("xmlns", prefix) > _maxNameLength)
+                throw new ArgumentException("Namespace declaration name exceeds the name quota.");
+            declarationCharacters = ns.Length;
+        }
+#endif
+        if (prefix is null)
+            throw new ArgumentException("No visible namespace binding qualifies the value.", nameof(ns));
+        if (prefix.Length != 0) NcName(prefix);
         long length = QNameLength(prefix, localName);
         if (length > _maxNameLength || length > _maxDocumentBytes)
             throw new ArgumentException("Qualified-name content exceeds the name or document quota.");
+        // Check the complete value and any synthesized URI before mutating pending scope.
+        if (_attribute is not null && length + declarationCharacters > _maxDocumentBytes - _stagedCharacters)
+            throw new InvalidOperationException("Attribute staging quota exceeded.");
         // Attribute content does not commit the tag: retain its binding against later rebinding.
-        // Lookup already found a visible binding, so Bind records a use without declaring one.
         if (_attribute is not null && ns.Length != 0) Bind(prefix, ns);
         Text(QName(prefix, localName));
     });
