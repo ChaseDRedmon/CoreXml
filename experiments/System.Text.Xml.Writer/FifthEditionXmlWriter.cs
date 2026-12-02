@@ -150,8 +150,8 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         new(sink, maxDepth, int.MaxValue, int.MaxValue, long.MaxValue,
             namespaceAware: true, autoAttributePrefixes: true, documentOperations: true,
             scalarRawText: false, explicitNamespaceDeclarations: true,
-            // Finite bound-QName content; missing-binding declarations and modal Base64 remain unsupported.
-            qualifiedNameContent: true, base64Content: false, binHexContent: true,
+            // Finite bound-QName content; missing-binding declarations remain unsupported.
+            qualifiedNameContent: true, base64Content: true, binHexContent: true,
             nmTokenContent: true, nameContent: true, characterReferenceContent: true,
             predefinedEntityReferenceContent: true, splitCDataSections: true,
             flush: sink.Flush, spaceBeforeEmptyClose: true, literalLayout: true, settings: settings,
@@ -199,7 +199,15 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             if (_completed && !allowCompleted)
                 throw new InvalidOperationException("The document is complete.");
             if (_base64Active && !allowBase64)
-                throw new InvalidOperationException("Only base64 slices or the element end are allowed during base64 content.");
+            {
+#if !XML_EXPERIMENTAL_WRITER
+                // Settle before the next mutating operation, including its argument checks.
+                // Observations and contiguous slices opt out; experimental mode stays modal.
+                if (_settings is not null) SettleBase64();
+                else
+#endif
+                    throw new InvalidOperationException("Only base64 slices or the element end are allowed during base64 content.");
+            }
             action();
             if (_failed) throw new InvalidOperationException("A sink callback attempted to reenter the writer.");
         }
@@ -432,16 +440,19 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         _state = CoreXmlWriteState.Element;
     });
 
-    private void End(bool full) => Run(() => EndCore(full), allowBase64: true);
+    private void End(bool full) => Run(() =>
+    {
+#if !XML_EXPERIMENTAL_WRITER
+        if (_settings is not null) SettleBase64();
+#endif
+        EndCore(full);
+    }, allowBase64: true);
 
     // Called only inside Run; finalization must not reenter the public operations.
     private void EndCore(bool full)
     {
         NoAttribute();
-        if (_base64Active && _base64CarryCount != 0)
-            _writer.Base64Value(_base64Carry.AsSpan(0, _base64CarryCount));
-        _base64CarryCount = 0;
-        _base64Active = false;
+        SettleBase64();
         if (full) _writer.FullEndElement();
         else _writer.EndElement();
         _depth--;
@@ -986,6 +997,33 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         if (count > MaxScalarTokenLength) throw new ArgumentOutOfRangeException(nameof(count));
         WriteScalarToken(new string(buffer, index, count));
     });
+    private void SettleBase64()
+    {
+        if (!_base64Active) return;
+        if (_base64CarryCount != 0)
+            WriteBase64Value(_base64Carry.AsSpan(0, _base64CarryCount));
+        _base64CarryCount = 0;
+        _base64Active = false;
+    }
+
+    private void WriteBase64Value(ReadOnlySpan<byte> value)
+    {
+#if !XML_EXPERIMENTAL_WRITER
+        if (_settings is not null && _attribute is not null)
+        {
+            // Aligned full chunks; only the final carry may require padding.
+            while (!value.IsEmpty)
+            {
+                int length = Math.Min(value.Length, 768);
+                Text(Convert.ToBase64String(value[..length]));
+                value = value[length..];
+            }
+            return;
+        }
+#endif
+        _writer.Base64Value(value);
+    }
+
     public override void WriteBase64(byte[] buffer, int index, int count) => Run(() =>
     {
         if (!_base64Content)
@@ -994,14 +1032,15 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         if (index > buffer.Length - count) throw new ArgumentOutOfRangeException(nameof(count));
-        NoAttribute();
+#if !XML_EXPERIMENTAL_WRITER
+        if (_settings is null || _declarationPrefix is not null)
+#endif
+            NoAttribute();
         if (_depth == 0)
             throw new InvalidOperationException("Base64 content requires an active element.");
 
-        // Even an empty slice commits the tag and seals attributes. Earlier content is allowed.
-        _writer.Text(string.Empty);
-        _startOpen = false;
-        _state = CoreXmlWriteState.Content;
+        // Empty content commits the tag; ordinary attribute slices retain Attribute state.
+        Text(string.Empty);
         _base64Active = true;
         if (_base64CarryCount != 0)
         {
@@ -1012,7 +1051,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             }
             if (_base64CarryCount == 3)
             {
-                _writer.Base64Value(_base64Carry);
+                WriteBase64Value(_base64Carry);
                 _base64CarryCount = 0;
             }
         }
@@ -1020,7 +1059,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         int aligned = count - count % 3;
         if (aligned != 0)
         {
-            _writer.Base64Value(buffer.AsSpan(index, aligned));
+            WriteBase64Value(buffer.AsSpan(index, aligned));
             index += aligned;
             count -= aligned;
         }
@@ -1034,11 +1073,26 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         if (index > buffer.Length - count) throw new ArgumentOutOfRangeException(nameof(count));
-        NoAttribute();
+#if !XML_EXPERIMENTAL_WRITER
+        if (_settings is null || _declarationPrefix is not null)
+#endif
+            NoAttribute();
         if (_depth == 0)
             throw new InvalidOperationException("BinHex content requires an active element.");
 
 #if !XML_EXPERIMENTAL_WRITER
+        if (_settings is not null && _attribute is not null)
+        {
+            // Bounded temporary strings feed the existing shared attribute staging budget.
+            while (count != 0)
+            {
+                int length = Math.Min(count, 512);
+                Text(Convert.ToHexString(buffer.AsSpan(index, length)));
+                index += length;
+                count -= length;
+            }
+            return; // Empty attribute input leaves its value and state unchanged.
+        }
         if (_settings is not null && count == 0)
         {
             // Native empty BinHex enters Content but can still abbreviate an empty element.
