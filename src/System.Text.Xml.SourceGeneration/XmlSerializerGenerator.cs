@@ -1441,6 +1441,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private static bool IsNullableValueType(ITypeSymbol type) =>
         type is INamedTypeSymbol named && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
 
+    // Buffer for a staged member value; the initial value is never read because assignments are gated on the seen flag.
+    private static string BufferType(ITypeSymbol type) => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+
+    private static string BufferDefault(ITypeSymbol type) => type.IsReferenceType ? "null!" : "default";
+
     private static string? IsReadSupportedModel(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models,
         HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, INamedTypeSymbol model)
     {
@@ -1628,50 +1633,83 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var simple = FastMethodName(model);
         b.Append("private static ").Append(full).Append("? Read").Append(simple).Append("(System.Text.Xml.Internal.FastXmlReader r) {");
         b.AppendLine();
-        b.Append("var m = new ").Append(full).Append("();");
-        b.AppendLine();
-        var attrIndex = 0;
-        foreach (var p in Properties(model).Where(p => GetKind(coreAssembly, p) == "Attribute"))
+        // Attribute values are read up front into buffers: a pure byte read with no model side effects.
+        var attrProps = Properties(model).Where(p => GetKind(coreAssembly, p) == "Attribute").ToArray();
+        for (int i = 0; i < attrProps.Length; i++)
         {
-            var prop = Escape(p.Name);
-            var xmlName = GetMemberName(coreAssembly, p);
-            var avar = "__a" + (++attrIndex);
-            b.Append("    var ").Append(avar).Append(" = r.ReadAttribute(").Append(Literal(xmlName)).Append(");");
-            b.AppendLine();
-            b.Append("    if (").Append(avar).Append(" is not null) m.").Append(prop).Append(" = ").Append(EmitScalarParse(coreAssembly, p.Type, avar)).Append(";");
+            var avar = "__a" + (i + 1);
+            b.Append("var ").Append(avar).Append(" = r.ReadAttribute(").Append(Literal(GetMemberName(coreAssembly, attrProps[i]))).Append(");");
             b.AppendLine();
         }
         var textMember = GetTextMember(coreAssembly, model);
         if (textMember is not null)
         {
+            // A text-only model has no element loop and cannot fall back, so materialize eagerly.
+            b.Append("var m = new ").Append(full).Append("();");
+            b.AppendLine();
+            for (int i = 0; i < attrProps.Length; i++)
+            {
+                var p = attrProps[i];
+                b.Append("if (__a").Append(i + 1).Append(" is not null) m.").Append(Escape(p.Name)).Append(" = ").Append(EmitScalarParse(coreAssembly, p.Type, "__a" + (i + 1))).Append(";");
+                b.AppendLine();
+            }
             var prop = Escape(textMember.Name);
             if (IsNullableValueType(textMember.Type))
             {
-                b.Append("    var __t = r.ReadText();");
+                b.Append("var __t = r.ReadText();");
                 b.AppendLine();
-                b.Append("    m.").Append(prop).Append(" = __t.Length == 0 ? null : ").Append(EmitScalarParse(coreAssembly, textMember.Type, "__t")).Append(";");
+                b.Append("m.").Append(prop).Append(" = __t.Length == 0 ? null : ").Append(EmitScalarParse(coreAssembly, textMember.Type, "__t")).Append(";");
                 b.AppendLine();
             }
             else
             {
-                b.Append("    m.").Append(prop).Append(" = ").Append(EmitScalarParse(coreAssembly, textMember.Type)).Append(";");
+                b.Append("m.").Append(prop).Append(" = ").Append(EmitScalarParse(coreAssembly, textMember.Type)).Append(";");
                 b.AppendLine();
             }
-            b.Append("    return m;");
+            b.Append("return m;");
             b.AppendLine();
         }
         else
         {
-            b.Append("while (true) {");
-            b.AppendLine();
-            b.Append("    if (!r.NextTag(out var __tag)) return __tag.Length == 0 ? null : m;");
-            b.AppendLine();
+            // Stage parsed values in buffers and materialize the object only when the read reaches the
+            // element's closing tag. On fallback no constructor or setter runs, so the reflection reader's
+            // construction is the only one that occurs (issue #296).
             var props = Properties(model)
                 .Where(p => GetKind(coreAssembly, p) == "Element")
                 .OrderBy(p => Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0)
                 .ToArray();
-            foreach (var p in props)
-                EmitReadProperty(b, coreAssembly, module, p, readModels);
+            for (int i = 0; i < props.Length; i++)
+            {
+                b.Append(BufferType(props[i].Type)).Append(" __b").Append(i + 1).Append(" = ").Append(BufferDefault(props[i].Type)).Append(";");
+                b.AppendLine();
+                b.Append("bool __b").Append(i + 1).Append("Seen = false;");
+                b.AppendLine();
+            }
+            b.Append("while (true) {");
+            b.AppendLine();
+            b.Append("    if (!r.NextTag(out var __tag)) {");
+            b.AppendLine();
+            b.Append("        if (__tag.Length == 0) return null;");
+            b.AppendLine();
+            b.Append("        var m = new ").Append(full).Append("();");
+            b.AppendLine();
+            for (int i = 0; i < attrProps.Length; i++)
+            {
+                var p = attrProps[i];
+                b.Append("        if (__a").Append(i + 1).Append(" is not null) m.").Append(Escape(p.Name)).Append(" = ").Append(EmitScalarParse(coreAssembly, p.Type, "__a" + (i + 1))).Append(";");
+                b.AppendLine();
+            }
+            for (int i = 0; i < props.Length; i++)
+            {
+                b.Append("        if (__b").Append(i + 1).Append("Seen) m.").Append(Escape(props[i].Name)).Append(" = __b").Append(i + 1).Append(";");
+                b.AppendLine();
+            }
+            b.Append("        return m;");
+            b.AppendLine();
+            b.Append("    }");
+            b.AppendLine();
+            for (int i = 0; i < props.Length; i++)
+                EmitReadProperty(b, coreAssembly, module, props[i], readModels, "__b" + (i + 1));
             b.Append("    return null;");
             b.AppendLine();
             b.Append("}");
@@ -1682,7 +1720,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     }
 
     private static void EmitReadProperty(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
-        List<INamedTypeSymbol> readModels)
+        List<INamedTypeSymbol> readModels, string bufferVar)
     {
         var prop = Escape(p.Name);
         var xmlName = GetMemberName(coreAssembly, p);
@@ -1692,7 +1730,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var t = UnwrapNullable(coreAssembly, p.Type);
         if (t is INamedTypeSymbol namedScalar && IsReadSupportedScalar(coreAssembly, namedScalar))
         {
-            b.Append("        m.").Append(prop).Append(" = ").Append(EmitScalarParse(coreAssembly, p.Type)).Append(";");
+            b.Append("        ").Append(bufferVar).Append(" = ").Append(EmitScalarParse(coreAssembly, p.Type)).Append(";");
             b.AppendLine();
         }
         else if (t is INamedTypeSymbol nested && nested.TypeKind == TypeKind.Class && readModels.Contains(nested))
@@ -1701,13 +1739,15 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.AppendLine();
             b.Append("        if (__v is null) return null;");
             b.AppendLine();
-            b.Append("        m.").Append(prop).Append(" = __v;");
+            b.Append("        ").Append(bufferVar).Append(" = __v;");
             b.AppendLine();
         }
         else if (t is IArrayTypeSymbol || (t is INamedTypeSymbol listed && IsSupportedCollectionType(module, listed)))
         {
-            EmitReadCollection(b, coreAssembly, module, p, readModels);
+            EmitReadCollection(b, coreAssembly, module, p, readModels, bufferVar);
         }
+        b.Append("        ").Append(bufferVar).Append("Seen = true;");
+        b.AppendLine();
         b.Append("        continue;");
         b.AppendLine();
         b.Append("    }");
@@ -1715,9 +1755,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     }
 
     private static void EmitReadCollection(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
-        List<INamedTypeSymbol> readModels)
+        List<INamedTypeSymbol> readModels, string bufferVar)
     {
-        var prop = Escape(p.Name);
         var t = UnwrapNullable(coreAssembly, p.Type);
         var itemType = t is IArrayTypeSymbol array ? array.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
         var isList = t is INamedTypeSymbol listed && listed.IsGenericType;
@@ -1745,7 +1784,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         }
         b.Append("}");
         b.AppendLine();
-        b.Append("m.").Append(prop).Append(" = ").Append(isList ? "__list" : "__list.ToArray()").Append(";");
+        b.Append(bufferVar).Append(" = ").Append(isList ? "__list" : "__list.ToArray()").Append(";");
         b.AppendLine();
     }
 
