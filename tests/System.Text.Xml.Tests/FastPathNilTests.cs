@@ -1,4 +1,6 @@
 using System.Collections.Generic;
+using System.IO;
+using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Serialization;
 using Xunit;
@@ -36,16 +38,26 @@ public class NilCollectionModel
     [XmlElement("Name")] public string? Name { get; set; }
 }
 
-// Tracks object initialization for the exactly-once check.
+// Tracks object initialization and property assignment for the exactly-once check.
 public static class NilInitTracker
 {
-    public static int Count;
+    public static int Ctor;
+    public static int Set;
 }
 
 public class NilInitModel
 {
-    public NilInitModel() => NilInitTracker.Count++;
-    [XmlElement("Value")] public string? Value { get; set; }
+    private string? _value;
+    public NilInitModel() => NilInitTracker.Ctor++;
+    [XmlElement("Value")] public string? Value
+    {
+        get => _value;
+        set
+        {
+            _value = value;
+            NilInitTracker.Set++;
+        }
+    }
 }
 
 [XmlSerializable(typeof(NilScalarModel))]
@@ -194,10 +206,40 @@ public sealed class FastPathNilTests
     {
         var m = new NilInitModel { Value = null };
         var xml = S.SerializeToUtf8Bytes(m, Options);
-        NilInitTracker.Count = 0;
+        NilInitTracker.Ctor = 0;
+        NilInitTracker.Set = 0;
         var fast = S.Deserialize<NilInitModel>(xml, Context)!;
-        // The fast path handles the nil element, so no reflection fallback: the object is created exactly once.
-        Assert.Equal(1, NilInitTracker.Count);
+        // The fast path handles the nil element, so no reflection fallback: the object is created exactly once
+        // and its property is assigned exactly once.
+        Assert.Equal(1, NilInitTracker.Ctor);
+        Assert.Equal(1, NilInitTracker.Set);
         Assert.Null(fast.Value);
+    }
+
+    [Fact]
+    public void NonSelfClosingNilWithWhitespace_Deserialize_MatchesReflection()
+    {
+        // A nil element that is not self-closing (whitespace content) is not handled by the fast path; it falls
+        // back to reflection, which accepts whitespace nil content and produces a null member. Both paths agree.
+        var bytes = Encoding.UTF8.GetBytes(
+            "<NilInitModel><Value xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">   </Value></NilInitModel>");
+        var fast = S.Deserialize<NilInitModel>(bytes, Context)!;
+        var reflection = S.Deserialize<NilInitModel>(new MemoryStream(bytes), Options)!;
+        Assert.Null(fast.Value);
+        Assert.Null(reflection.Value);
+    }
+
+    [Fact]
+    public void NilWithCustomPrefixBoundToXsi_Deserialize_MatchesReflection()
+    {
+        // Nil recognition follows XML namespace semantics, not a literal \"xsi\" prefix: a custom prefix bound to
+        // the xsi namespace must be recognized by both the fast path and the reflection reader.
+        var bytes = Encoding.UTF8.GetBytes(
+            "<NilInitModel xmlns:inst=\"http://www.w3.org/2001/XMLSchema-instance\"><Value inst:nil=\"true\"/></NilInitModel>");
+        var fast = S.Deserialize<NilInitModel>(bytes, Context)!;
+        var reflection = S.Deserialize<NilInitModel>(new MemoryStream(bytes), Options)!;
+        Assert.Null(fast.Value);
+        Assert.Null(reflection.Value);
+        Assert.True(Context.TryDeserialize(typeof(NilInitModel), bytes, out _));
     }
 }
