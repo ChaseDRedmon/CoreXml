@@ -136,10 +136,11 @@ public sealed class ContextSerializerOverloadsTests
     [Fact]
     public void Stream_failures_leave_callers_open_and_writer_may_leave_partial_output()
     {
-        var context = new OwnedOptionsContext(P3PublicWriterProfileTests.NativeOptions(new XmlSerializerOptions { MaxDepth = 1 }));
+        var context = new OwnedOptionsContext(new XmlSerializerOptions { MaxDepth = 1 });
         using var output = new MemoryStream();
         Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Serialize(output, new ContextOptionsModel { Value = 1 }, context));
-        Assert.True(output.CanWrite); Assert.NotEmpty(output.ToArray());
+        // WriteElement rejects child depth before layout/start; healthy disposal closes the pending root.
+        Assert.True(output.CanWrite); Assert.Equal(Encoding.UTF8.GetBytes("<wire />"), output.ToArray());
         using var input = new MemoryStream(Encoding.UTF8.GetBytes("<wrong/>"));
         Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize<ContextOptionsModel>(input, context)); Assert.True(input.CanRead);
     }
