@@ -10,8 +10,8 @@ namespace SystemTextXml.Tests;
 
 public sealed class P3PublicWriterProfileTests
 {
-    // Historical helper name: registration selects native async residual output only.
-    // Synchronous output is owned; this unrelated converter must never execute.
+    // Historical helper name: both synchronous and asynchronous output are now owned.
+    // This unrelated converter must never execute.
     internal static XmlSerializerOptions NativeOptions(XmlSerializerOptions? options = null)
     {
         options ??= new();

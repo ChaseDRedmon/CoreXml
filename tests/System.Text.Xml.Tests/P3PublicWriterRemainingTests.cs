@@ -69,6 +69,68 @@ public sealed class P3PublicWriterRemainingTests
         Assert.Equal(0, sink.Disposals); Assert.True(sink.CanWrite);
     }
 
+    [Theory]
+    [InlineData(Xml10Edition.Fourth)]
+    [InlineData(Xml10Edition.Fifth)]
+    public async Task Public_extended_attribute_namespace_text_and_space_are_awaited_and_bounded(Xml10Edition edition)
+    {
+        string attribute = new('a', 6000); // Ordinary legal value, above one slice and below the pending-tag cap.
+        var calls = new List<string>();
+        var info = new XmlTypeInfo<Payload>("root", null, [
+            new XmlPropertyInfo("id", typeof(string), _ => { calls.Add("id"); return attribute; }, null,
+                XmlMemberKind.Attribute, "urn:id"),
+            new XmlPropertyInfo("space", typeof(string), _ => { calls.Add("space"); return " preserve "; }, null,
+                XmlMemberKind.Attribute, "http://www.w3.org/XML/1998/namespace"),
+            new XmlPropertyInfo("text", typeof(string), _ => { calls.Add("text"); return "é & <"; }, null, XmlMemberKind.Text)],
+            "urn:root", _ => calls.Add("before"), _ => calls.Add("after"), null, null);
+        var options = new XmlSerializerOptions { XmlEdition = edition, WriteIndented = true, NewLine = "\n" };
+        using var sink = new Sink(asyncOnly: true);
+        Task writing = S.SerializeAsync(sink, new Payload(), options, info);
+        try
+        {
+            await sink.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.False(writing.IsCompleted);
+            Assert.Equal(new[] { "before", "id", "space", "text" }, calls);
+            Assert.Equal(1, sink.Active);
+            Assert.Empty(sink.Text);
+        }
+        finally
+        {
+            sink.Release.TrySetResult();
+            await writing;
+        }
+        Assert.Equal("<root p1:id=\"" + attribute + "\" xml:space=\"preserve\" xmlns:p1=\"urn:id\" xmlns=\"urn:root\">é &amp; &lt;</root>", sink.Text);
+        Assert.Equal(new[] { "before", "id", "space", "text", "after" }, calls);
+        // The Text operation emits a pending tag in two physical slices, then End emits one.
+        Assert.Equal(3, sink.AsyncWrites); Assert.Equal(4096, sink.MaxWrite);
+        Assert.Equal(0, sink.SyncWrites); Assert.Equal(0, sink.SyncFlushes);
+        Assert.Equal(1, sink.AsyncFlushes); Assert.Equal(0, sink.Active);
+        Assert.Equal(0, sink.Disposals); Assert.True(sink.CanWrite);
+        Assert.True(options.IsReadOnly); Assert.Equal(edition, options.XmlEdition);
+    }
+
+    [Theory]
+    [InlineData(Xml10Edition.Fourth)]
+    [InlineData(Xml10Edition.Fifth)]
+    public async Task Public_extended_ordinary_attribute_limit_rejects_before_affected_tag(Xml10Edition edition)
+    {
+        int attributes = 0, later = 0, before = 0, after = 0;
+        var info = new XmlTypeInfo<Payload>("root", null, [
+            new XmlPropertyInfo("id", typeof(string), _ => { attributes++; return new string('a', 1024 * 1024 + 1); }, null, XmlMemberKind.Attribute),
+            new XmlPropertyInfo("later", typeof(int), _ => { later++; return 1; }, null)], "",
+            _ => before++, _ => after++, null, null);
+        var options = new XmlSerializerOptions { XmlEdition = edition };
+        using var sink = new Sink(asyncOnly: true);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => S.SerializeAsync(sink, new Payload(), options, info));
+        Assert.Equal("Attribute staging quota exceeded.", error.Message);
+        Assert.Equal((1, 0, 1, 0), (attributes, later, before, after));
+        Assert.Empty(sink.Text);
+        Assert.Equal(0, sink.AsyncWrites); Assert.Equal(0, sink.AsyncFlushes);
+        Assert.Equal(0, sink.SyncWrites); Assert.Equal(0, sink.SyncFlushes);
+        Assert.Equal(0, sink.Active); Assert.Equal(0, sink.Disposals); Assert.True(sink.CanWrite);
+        Assert.True(options.IsReadOnly); Assert.Equal(edition, options.XmlEdition);
+    }
+
     private sealed class Payload;
 
     private sealed class Sink(bool asyncOnly = false) : Stream
