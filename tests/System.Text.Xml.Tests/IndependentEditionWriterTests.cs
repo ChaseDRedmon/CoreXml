@@ -274,15 +274,33 @@ public sealed class IndependentEditionWriterTests
         {
             var options = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
             options.Converters.Add(converter);
+            Assert.Same(converter, Assert.Single(options.Converters));
             using var output = new ObservedStream();
             var value = new IndependentEditionWireModel();
-            if (route == 0) Assert.Throws<NotSupportedException>(() => S.Serialize(value, options, info));
-            else if (route == 1) Assert.Throws<NotSupportedException>(() => S.SerializeToUtf8Bytes(value, options, info));
-            else if (route == 2) Assert.Throws<NotSupportedException>(() => S.Serialize(output, value, options, info));
-            else await Assert.ThrowsAsync<NotSupportedException>(() => S.SerializeAsync(output, value, options, info));
-            Assert.Equal((0, 0, 0), (getters, callbacks, converter.Calls));
-            Assert.Equal((0, 0), (output.Writes, output.Flushes));
-            Assert.Empty(output.ToArray()); Assert.True(output.CanWrite);
+            getters = callbacks = 0;
+            converter.Probes.Clear();
+            const string wire = "<wire><value>7</value></wire>";
+            // Historical identity retained: only async registration selection still refuses Fourth.
+            if (route == 0) Assert.Equal(wire, S.Serialize(value, options, info));
+            else if (route == 1) Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, options, info));
+            else if (route == 2)
+            {
+                S.Serialize(output, value, options, info);
+                Assert.Equal(Encoding.UTF8.GetBytes(wire), output.ToArray());
+            }
+            else
+            {
+                var error = await Assert.ThrowsAsync<NotSupportedException>(() => S.SerializeAsync(output, value, options, info));
+                Assert.Equal("XML 1.0 Fourth Edition requires an owned writer.", error.Message);
+            }
+            Assert.Equal(route == 3 ? (0, 0) : (1, 2), (getters, callbacks));
+            Assert.Equal(0, converter.Calls);
+            // Ordinary resolution may query the factory, once per type in these fresh options;
+            // no CreateConverter call is permitted for the unrelated registration.
+            Assert.Equal(route == 3 ? Array.Empty<Type>() : new[] { typeof(IndependentEditionWireModel), typeof(int) }, converter.Probes);
+            Assert.Equal(route == 2 ? (1, 1) : (0, 0), (output.Writes, output.Flushes));
+            if (route != 2) Assert.Empty(output.ToArray());
+            Assert.True(output.CanWrite);
             AssertFrozen(options, Xml10Edition.Fourth);
         }
     }
@@ -370,7 +388,8 @@ public sealed class IndependentEditionWriterTests
     private sealed class UnrelatedConverter : XmlConverterFactory
     {
         internal int Calls;
-        public override bool CanConvert(Type type) { Calls++; return false; }
+        internal readonly List<Type> Probes = [];
+        public override bool CanConvert(Type type) { Probes.Add(type); return false; }
         public override XmlConverter CreateConverter(Type type, XmlSerializerOptions options) { Calls++; throw new InvalidOperationException("Unrelated factory called."); }
     }
 

@@ -77,13 +77,13 @@ public sealed class CoreXmlWriterAbiTests
     public void Converter_dispatch_distinguishes_direct_candidate_from_registered_native_adapter(bool registered)
     {
         var options = new XmlSerializerOptions { MaxDepth = 17 };
-        Type expectedWriter = registered ? typeof(FrameworkNativeWriterAdapter) : typeof(CoreWriter);
+        Type expectedWriter = typeof(CoreWriter);
         var converter = new IntConverter(options, expectedWriter);
         options.Converters.Add(converter);
         string xml;
         if (registered)
         {
-            // Registrations deliberately select native processing behind the owned ABI.
+            // Historical method identity retained: registrations now select the actual owned writer.
             xml = Serializer.Serialize(42, options);
             Assert.Equal("<Int32>42</Int32>", xml);
         }
@@ -101,6 +101,7 @@ public sealed class CoreXmlWriterAbiTests
             Assert.Equal("<r>42</r>", xml);
         }
         Assert.Equal(1, converter.Calls); Assert.True(converter.Completed);
+        Assert.Same(converter, Assert.Single(options.Converters));
         Assert.True(options.IsReadOnly);
         using var input = new StringReader(xml);
         using var control = XmlReader.Create(input);
