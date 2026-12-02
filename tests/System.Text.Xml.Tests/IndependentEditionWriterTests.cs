@@ -275,12 +275,12 @@ public sealed class IndependentEditionWriterTests
             var options = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
             options.Converters.Add(converter);
             Assert.Same(converter, Assert.Single(options.Converters));
-            using var output = new ObservedStream();
+            using var output = new ObservedStream(asyncOnly: route == 3);
             var value = new IndependentEditionWireModel();
             getters = callbacks = 0;
             converter.Probes.Clear();
             const string wire = "<wire><value>7</value></wire>";
-            // Historical identity retained: only async registration selection still refuses Fourth.
+            // Historical identity retained; all four routes now use owned output.
             if (route == 0) Assert.Equal(wire, S.Serialize(value, options, info));
             else if (route == 1) Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, options, info));
             else if (route == 2)
@@ -290,20 +290,21 @@ public sealed class IndependentEditionWriterTests
             }
             else
             {
-                var error = await Assert.ThrowsAsync<NotSupportedException>(() => S.SerializeAsync(output, value, options, info));
-                Assert.Equal("XML 1.0 Fourth Edition requires an owned writer.", error.Message);
+                await S.SerializeAsync(output, value, options, info);
+                Assert.Equal(Encoding.UTF8.GetBytes(wire), output.ToArray());
+                Assert.Equal((4, 1), (output.Writes, output.Flushes));
             }
-            Assert.Equal(route == 3 ? (0, 0) : (1, 2), (getters, callbacks));
+            Assert.Equal((1, 2), (getters, callbacks));
             Assert.Equal(0, converter.Calls);
             // Ordinary resolution may query the factory, once per type in these fresh options;
             // no CreateConverter call is permitted for the unrelated registration.
-            Assert.Equal(route == 3 ? Array.Empty<Type>() : new[] { typeof(IndependentEditionWireModel), typeof(int) }, converter.Probes);
+            Assert.Equal(new[] { typeof(IndependentEditionWireModel), typeof(int) }, converter.Probes);
             if (route == 2)
             {
                 Assert.True(output.Writes > 0);
                 Assert.Equal(1, output.Flushes);
             }
-            else
+            else if (route < 2)
             {
                 Assert.Equal((0, 0), (output.Writes, output.Flushes));
                 Assert.Empty(output.ToArray());
@@ -323,11 +324,17 @@ public sealed class IndependentEditionWriterTests
         var info = new XmlTypeInfo<IndependentEditionWireModel>("wire", null, [property], residual == 2 ? "urn:wire" : "",
             _ => callbacks++, _ => callbacks++, null, null);
         var options = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
-        using var output = new ObservedStream();
-        await Assert.ThrowsAsync<NotSupportedException>(() => S.SerializeAsync(output, new IndependentEditionWireModel(), options, info));
-        Assert.Equal((0, 0), (getters, callbacks));
-        Assert.Equal((0, 0), (output.Writes, output.Flushes));
-        Assert.Empty(output.ToArray()); Assert.True(output.CanWrite);
+        using var output = new ObservedStream(asyncOnly: true);
+        await S.SerializeAsync(output, new IndependentEditionWireModel(), options, info);
+        Assert.Equal((1, 2), (getters, callbacks));
+        string wire = residual switch {
+            0 => "<wire>ordinary</wire>",
+            1 => "<wire text=\"ordinary\" />",
+            _ => "<wire xmlns=\"urn:wire\"><text xmlns=\"\">ordinary</text></wire>"
+        };
+        Assert.Equal(Encoding.UTF8.GetBytes(wire), output.ToArray());
+        Assert.Equal((residual == 0 ? 2 : residual == 1 ? 1 : 4, 1), (output.Writes, output.Flushes));
+        Assert.True(output.CanWrite);
         AssertFrozen(options, Xml10Edition.Fourth);
     }
 
@@ -401,14 +408,38 @@ public sealed class IndependentEditionWriterTests
         public override XmlConverter CreateConverter(Type type, XmlSerializerOptions options) { Calls++; throw new InvalidOperationException("Unrelated factory called."); }
     }
 
-    private sealed class ObservedStream : MemoryStream
+    private sealed class ObservedStream(bool asyncOnly = false) : MemoryStream
     {
         internal int Writes, Flushes;
-        public override void Write(byte[] buffer, int offset, int count) { Writes++; base.Write(buffer, offset, count); }
-        public override void Write(ReadOnlySpan<byte> buffer) { Writes++; base.Write(buffer); }
-        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default) { Writes++; return base.WriteAsync(buffer, token); }
-        public override void Flush() { Flushes++; base.Flush(); }
-        public override Task FlushAsync(CancellationToken token) { Flushes++; return base.FlushAsync(token); }
+        public override void Write(byte[] buffer, int offset, int count)
+        {
+            if (asyncOnly) throw new InvalidOperationException("Synchronous write is excluded.");
+            Writes++; base.Write(buffer, offset, count);
+        }
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            if (asyncOnly) throw new InvalidOperationException("Synchronous write is excluded.");
+            Writes++; base.Write(buffer);
+        }
+        public override ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
+        {
+            token.ThrowIfCancellationRequested();
+            Writes++;
+            // Call the non-virtual base byte[] implementation, not MemoryStream's
+            // async/span bridge back into this stream's sync-rejection overrides.
+            byte[] bytes = buffer.ToArray();
+            base.Write(bytes, 0, bytes.Length);
+            return ValueTask.CompletedTask;
+        }
+        public override void Flush()
+        {
+            if (asyncOnly) throw new InvalidOperationException("Synchronous flush is excluded.");
+            Flushes++; base.Flush();
+        }
+        public override Task FlushAsync(CancellationToken token)
+        {
+            token.ThrowIfCancellationRequested(); Flushes++; return Task.CompletedTask;
+        }
     }
 }
 
