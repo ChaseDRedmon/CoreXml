@@ -134,6 +134,27 @@ public sealed class P3InternalDtdValidationTests
     }
 
     [Theory]
+    [InlineData("<!ENTITY % empty ''>%empty;", "<r><item id='target'/></r>", null)]
+    [InlineData("<!ENTITY % unused '<!ELEMENT other EMPTY>'><!ENTITY % empty ''>%empty;", "<r><item id='target'/></r>", null)]
+    [InlineData("<!ENTITY % empty ''><!ENTITY % empty '<!ELEMENT other EMPTY>'>%empty;", "<r><item id='target'/></r>", null)]
+    [InlineData("<!ENTITY % empty ''>%empty;", "<r><item/></r>", "RequiredAttribute")]
+    [InlineData("<!ENTITY % empty ''>%empty;", "<r ref='target'><item id='target'/></r>", null)]
+    [InlineData("<!ENTITY % empty ''>%empty;", "<r ref='missing'><item id='target'/></r>", "IDREF")]
+    public void Standalone_empty_PE_inclusions_preserve_complete_attribute_validity(string parameters, string body, string? rule)
+    {
+        string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [" + parameters +
+            "<!ELEMENT r (item)><!ELEMENT item EMPTY><!ATTLIST r ref IDREF #IMPLIED><!ATTLIST item id ID #REQUIRED>]>" + body;
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+            foreach (bool bytes in new[] { false, true })
+                foreach (int chunk in new[] { int.MaxValue, 1 })
+                {
+                    var result = Validate(xml, bytes, chunk, edition);
+                    AssertVerdict(result, rule);
+                    Assert.True(result.Standalone);
+                }
+    }
+
+    [Theory]
     [InlineData(false)] [InlineData(true)]
     public void Definite_validity_diagnostic_retains_the_actual_root_location_and_still_reaches_EOF(bool bytes)
     {
@@ -219,11 +240,11 @@ public sealed class P3InternalDtdValidationTests
         }
     }
 
-    private static XmlDtdValidationResult Validate(string xml, bool bytes, int chunk = int.MaxValue)
+    private static XmlDtdValidationResult Validate(string xml, bool bytes, int chunk = int.MaxValue, Xml10Edition edition = Xml10Edition.Fifth)
     {
         using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(xml), chunk);
         using var text = new BorrowedText(xml, chunk);
-        var options = new XmlSerializerOptions { AllowDtd = true };
+        var options = new XmlSerializerOptions { AllowDtd = true, XmlEdition = edition };
         try { return bytes ? options.ValidateInternalDtd(stream) : options.ValidateInternalDtd(text); }
         finally
         {
