@@ -124,11 +124,14 @@ Bytes, modes and tree membership remain checked at the existing stage and termin
 The same source fence retains `experiments/System.Text.Xml.Writer` as
 `writer-source-pins.json`, excluding only its immediate generated `bin`/`obj` directories.
 The exact linked `FifthEditionXmlWriter.cs` and `System.Text.Xml.Writer.csproj` are required
-regular, non-symlink files. Core explicitly links that single adapter source privately;
-the experimental writer project remains nonpackable. This is physical source closure,
-not behavior adoption or source-to-PE proof. Fixture migration is deferred; existing
-experimental references and friends remain. No new package dependency, extra DLL or
-notice requirement is introduced.
+regular, non-symlink files. The original closure recorded a privately linked adapter;
+that adapter description is historical. Core now links the owned writer source privately,
+and synchronous serializer output uses the owned writer even with registered converters.
+The experimental writer project remains nonpackable. Physical source closure is not
+source-to-PE or behavioral proof. The package fixture changes only its converter assertion
+label from native to owned wording; all byte oracles, 22 markers and negative line counts
+remain unchanged. Existing experimental references and friends remain. No new package
+dependency, extra DLL or notice requirement is introduced.
 
 Core must contain exactly one root `DOTNET-LICENSE.txt`, byte-equal to **both** source notices.
 A nested notice is not a substitute. Existing unique-ZIP-member, DLL/layout, nuspec identity,
