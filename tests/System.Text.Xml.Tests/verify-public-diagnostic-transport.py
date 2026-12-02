@@ -143,7 +143,8 @@ def public_policy(value):
         'dtd-prohibited-policy': ('DTD processing is prohibited.',),
         'unresolved-entity-policy': ('Unexpanded XML entity references cannot be consumed as complete values.',),
         'unsupported-dtd-profile-policy': ('Unresolved references in namespace or XML context attributes are unsupported.',
-                                           'Standalone entity reference origin is outside the supported profile.'),
+                                           'Standalone entity reference origin is outside the supported profile.',
+                                           'Undeclared raw entity references within parameter entities are outside the supported standalone profile.'),
         'encoding-profile-policy': ('The public byte reader supports only UTF-8 and UTF-16 encoding declarations.',
                                     'Unsupported XML byte signature/order.'),
         'resource-limit-policy': tuple('XML ' + tail for tail in (
@@ -382,11 +383,14 @@ def self_test():
             return
         raise ValueError('Self-test accepted invalid owned diagnostic metadata')
 
-    origin_policy = 'Standalone entity reference origin is outside the supported profile.'
-    require(public_policy(dict(Message=origin_policy + ' Line 2, position 3.', Line=2, Column=3)) ==
-            'unsupported-dtd-profile-policy', 'standalone origin policy control')
-    require(public_policy(dict(Message='Standalone entity reference origin is outside the supported profile. Line 2, position 4.', Line=2, Column=3)) is None,
-            'standalone origin policy requires exact coordinates')
+    for raw_policy in ('Standalone entity reference origin is outside the supported profile.',
+                       'Undeclared raw entity references within parameter entities are outside the supported standalone profile.'):
+        require(public_policy(dict(Message=raw_policy + ' Line 2, position 3.', Line=2, Column=3)) ==
+                'unsupported-dtd-profile-policy', 'standalone origin policy control')
+        require(public_policy(dict(Message=raw_policy + ' Line 2, position 4.', Line=2, Column=3)) is None,
+                'standalone origin policy requires exact coordinates')
+        require(public_policy(dict(Message=raw_policy + ' extra', Line=2, Column=3)) is None,
+                'standalone origin policy requires exact wording')
     require(public_policy(dict(Message="Standalone entity reference 'word' requires a declaration outside a parameter entity.", Line=1, Column=2)) is None,
             'standalone origin WFC is not a policy exclusion')
     require(not owned_contract({}), 'legacy marker control')

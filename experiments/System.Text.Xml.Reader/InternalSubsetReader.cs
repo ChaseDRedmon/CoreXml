@@ -139,8 +139,15 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             {
                 if (PredefinedCharacter(reference.Name) is not null) continue;
                 if (!_entities.TryGetValue((reference.Name, false), out var target))
+                {
+                    // §4.1's standalone Entity Declared WFC is expressly outside-PE.
+                    // Retain the eager refusal inside a PE as a profile limit, not syntax evidence.
+                    if (EnforceStandaloneEntityOrigins && reference.InParameterEntity)
+                        _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
+                            "Undeclared raw entity references within parameter entities are outside the supported standalone profile.", reference.Location);
                     _input.Throw(ParserErrorCode.MalformedSubset,
                         $"EntityValue references undeclared entity '{reference.Name}'.", reference.Location);
+                }
                 if (EnforceStandaloneEntityOrigins && target!.Origin is not { IsFromParameterEntity: false })
                     RejectStandaloneEntityOrigin(target, reference.Location, reference.InParameterEntity);
             }
