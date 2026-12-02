@@ -492,6 +492,19 @@ public sealed class AsyncStreamContractTests
         Assert.Equal(1, stream.Flushes);
         Assert.Equal(0, stream.Active);
         Assert.False(stream.Closed);
+
+        // The former native one-write flush observation remains an independent control.
+        using var native = new Transport { FlushFault = fault };
+        var writer = XmlWriter.Create(native, new XmlWriterSettings {
+            Async = true, Encoding = new UTF8Encoding(false, true), OmitXmlDeclaration = true, CloseOutput = false });
+        await writer.WriteStartElementAsync(null, "root", "");
+        await writer.WriteElementStringAsync(null, "value", "", "1");
+        await writer.WriteEndElementAsync();
+        Assert.Same(fault, await Assert.ThrowsAsync<IOException>(() => Bounded(writer.FlushAsync())));
+        Assert.Equal("<root><value>1</value></root>", native.Text);
+        Assert.Equal(1, native.Writes); Assert.Equal(1, native.Flushes);
+        Assert.Equal(0, native.Active); Assert.False(native.Closed);
+        // No retry or disposal output after an intentionally failed flush.
     }
 
     [Theory]
@@ -550,7 +563,7 @@ public sealed class AsyncStreamContractTests
         string escaped = value.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\r", "&#xD;");
         string expected = "<root minimum=\"-2147483648\" flag=\"false\">" + layout + "<text>" + escaped + "</text>" + layout + "<empty></empty>" + (indented ? newline : "") + "</root>";
         // Historical 'native' label now exercises an unrelated registration on the
-        // same compact owned route, not an independent framework comparison.
+        // same compact owned route. The actual independent framework control follows.
         foreach (bool native in new[] { false, true })
         {
             var options = new XmlSerializerOptions { WriteIndented = indented, NewLine = newline, IndentSize = width };
@@ -562,6 +575,24 @@ public sealed class AsyncStreamContractTests
             Assert.Equal(0, stream.Active);
             Assert.False(stream.Closed);
         }
+        using var nativeOutput = new MemoryStream();
+        using var writer = XmlWriter.Create(nativeOutput, new XmlWriterSettings {
+            Async = true, Encoding = new UTF8Encoding(false, true), OmitXmlDeclaration = true,
+            CloseOutput = false, NewLineHandling = NewLineHandling.Entitize });
+        await writer.WriteStartElementAsync(null, "root", "");
+        await writer.WriteAttributeStringAsync(null, "minimum", "", "-2147483648");
+        await writer.WriteAttributeStringAsync(null, "flag", "", "false");
+        if (indented) await writer.WriteRawAsync(layout);
+        await writer.WriteElementStringAsync(null, "text", "", value);
+        if (indented) await writer.WriteRawAsync(layout);
+        await writer.WriteStartElementAsync(null, "empty", "");
+        await writer.WriteStringAsync("");
+        await writer.WriteEndElementAsync();
+        if (indented) await writer.WriteRawAsync(newline);
+        await writer.WriteEndElementAsync();
+        await Bounded(writer.FlushAsync());
+        Assert.Equal(expected, Encoding.UTF8.GetString(nativeOutput.ToArray()));
+        Assert.True(nativeOutput.CanWrite);
     }
 
     [Theory]
