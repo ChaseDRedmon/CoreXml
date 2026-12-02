@@ -3,7 +3,6 @@ using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
-using System.Xml;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 
@@ -41,12 +40,6 @@ public static partial class XmlSerializer
 
     private static CoreXmlWriter CreateOwnedWriter(TextWriter output, XmlSerializerOptions options)
         => options.CreateCandidateWriter(output);
-
-    private static void VerifyNativeWriterEdition(XmlSerializerOptions options)
-    {
-        if (options.FourthEdition)
-            throw new NotSupportedException("XML 1.0 Fourth Edition requires an owned writer.");
-    }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
@@ -664,22 +657,6 @@ public static partial class XmlSerializer
         if (rootInfo.HasCallbacks)
             throw new NotSupportedException("Lifecycle callbacks cannot be combined with an opaque converter.");
         throw new NotSupportedException("Unmapped-member handling cannot be combined with an opaque converter.");
-    }
-
-    // Check only the actual reached native name/contract, never dependencies or opaque metadata.
-    private static void VerifyNativeName(string name)
-    {
-        try { Internal.XmlNameValidation.VerifyFourthEditionNCName(name); }
-        catch (XmlProcessingException error)
-        {
-            throw new NotSupportedException("The selected native XML backend does not support this XML 1.0 Fifth Edition name.", error);
-        }
-    }
-
-    private static void VerifyNativeMemberNames(XmlTypeInfo info)
-    {
-        foreach (var property in info.Properties)
-            if (property.Kind != XmlMemberKind.Text) VerifyNativeName(property.Name);
     }
 
     // Definitions are edition-neutral. Validate only actually selected names/members

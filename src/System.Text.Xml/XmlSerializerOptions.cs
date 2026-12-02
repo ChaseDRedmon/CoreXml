@@ -1,6 +1,5 @@
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
-using System.Xml;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 
@@ -471,17 +470,6 @@ public sealed class XmlSerializerOptions
         MakeReadOnly();
         return Internal.Writer.FifthEditionXmlWriter.Create(output, this);
     }
-
-    internal XmlWriterSettings WriterSettings() => new()
-    {
-        Encoding = new UTF8Encoding(false, true),
-        OmitXmlDeclaration = true,
-        Indent = false, // The serializer owns layout only within known element-only content.
-        CheckCharacters = true,
-        CloseOutput = false,
-        NewLineHandling = NewLineHandling.Entitize,
-        ConformanceLevel = ConformanceLevel.Document
-    };
 
     private sealed class ConverterCollection(XmlSerializerOptions owner) : Collection<XmlConverter>
     {
