@@ -56,13 +56,13 @@ public sealed class P3PublicWriterProfileTests
                 CloseOutput = false, NewLineHandling = NewLineHandling.Entitize
             };
             using var nativeHealthy = new Sink();
-            Assert.Same(primary, Xunit.Record.Exception(() =>
+            Assert.Same(primary, Xunit.Record.Exception((Action)(() =>
             {
                 using var writer = XmlWriter.Create(nativeHealthy, settings);
                 writer.WriteStartElement("root");
                 writer.WriteElementString("first", "buffered");
                 throw primary;
-            }));
+            })));
             Assert.Equal("<root><first>buffered</first></root>", nativeHealthy.Text);
             Assert.Equal(2, nativeHealthy.Flushes);
             Assert.False(nativeHealthy.Closed); Assert.True(nativeHealthy.CanWrite);
