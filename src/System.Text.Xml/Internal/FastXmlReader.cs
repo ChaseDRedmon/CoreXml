@@ -79,6 +79,9 @@ public sealed class FastXmlReader
             if (c == (byte)' ' || c == (byte)'\t' || c == (byte)'\n' || c == (byte)'\r') { _i++; continue; }
             break;
         }
+        // A self-closing opening tag pushed a namespace scope that has no matching closing tag to pop it;
+        // pop it here so the element's prefix declarations do not leak into subsequent siblings.
+        if (IsSelfClosing) PopNamespace();
         if (_i >= _bytes.Length)
         {
             name = default; HasAttributes = false; HasNamespacePrefix = false; IsSelfClosing = false;
@@ -192,7 +195,26 @@ public sealed class FastXmlReader
                     return Unescape(_bytes.AsSpan(valStart + 1, valEnd - valStart - 1).ToArray());
                 }
             }
-            i++;
+            // Skip past this attribute's value so the target name is never matched inside a quoted value
+            // (e.g. note='inst:nil="true"').
+            if (i < _attrEnd && _bytes[i] == (byte)'=')
+            {
+                i++;
+                if (i < _attrEnd && (_bytes[i] == (byte)'\'' || _bytes[i] == (byte)'"'))
+                {
+                    byte quote = _bytes[i];
+                    int valEnd = IndexOf(quote, i + 1);
+                    i = valEnd < 0 ? _attrEnd : valEnd + 1;
+                }
+                else
+                {
+                    while (i < _attrEnd && !IsWhitespace(_bytes[i])) i++;
+                }
+            }
+            else
+            {
+                i++;
+            }
         }
         return null;
     }
@@ -328,7 +350,7 @@ public sealed class FastXmlReader
         {
             // Attributes present; the element may still be self-closing (<Name attr="..." />).
             hasAttrs = true;
-            gt = IndexOf((byte)'>', pos);
+            gt = IndexOfOutsideQuotes((byte)'>', pos);
             if (gt < 0) throw new InvalidOperationException("Malformed XML: missing end of tag.");
             selfClosing = _bytes[gt - 1] == (byte)'/';
         }
@@ -426,6 +448,25 @@ public sealed class FastXmlReader
     {
         for (int i = from; i < _bytes.Length; i++)
             if (_bytes[i] == b) return i;
+        return -1;
+    }
+
+    /// <summary>Finds <paramref name="b"/> at or after <paramref name="from"/>, skipping over quoted string values so a byte
+    /// inside an attribute value is not mistaken for the tag terminator (e.g. the "&gt;" in note="a&gt;b").</summary>
+    private int IndexOfOutsideQuotes(byte b, int from)
+    {
+        for (int i = from; i < _bytes.Length; i++)
+        {
+            byte c = _bytes[i];
+            if (c == (byte)'\'' || c == (byte)'"')
+            {
+                int end = IndexOf(c, i + 1);
+                if (end < 0) return -1;
+                i = end;
+                continue;
+            }
+            if (c == b) return i;
+        }
         return -1;
     }
 
