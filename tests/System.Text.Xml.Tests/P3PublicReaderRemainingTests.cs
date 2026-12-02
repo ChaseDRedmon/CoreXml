@@ -82,6 +82,56 @@ public sealed class P3PublicReaderRemainingTests
         }
     }
 
+    [Fact]
+    public async Task Standalone_PE_attribute_declarations_share_normalized_public_reader_routes()
+    {
+        const string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [<!ELEMENT r EMPTY><!ENTITY % p '<!ATTLIST r a NMTOKENS #IMPLIED>'>%p;]><r a=' one  two '/>";
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+        foreach (bool bytes in new[] { false, true })
+        foreach (bool events in new[] { false, true })
+        foreach (bool asynchronous in new[] { false, true })
+        {
+            using var text = new ObservedText(xml);
+            using var stream = new ObservedStream(xml);
+            var options = new XmlSerializerOptions { AllowDtd = true, XmlEdition = edition };
+            using var reader = bytes
+                ? events ? options.CreateEventReader(stream) : options.CreateReader(stream)
+                : events ? options.CreateEventReader(text) : options.CreateReader(text);
+            Task<bool> ReadNode() => asynchronous ? reader.ReadAsync() : Task.FromResult(reader.Read());
+            Assert.True(await ReadNode()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
+            Assert.True(await ReadNode()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
+            Assert.True(await ReadNode()); Assert.Equal("r", reader.Name);
+            Assert.Equal("one two", reader.GetAttribute("a"));
+            Assert.True(reader.MoveToAttribute("a")); Assert.False(reader.IsDefault);
+            Assert.True(reader.ReadAttributeValue()); Assert.Equal("one two", reader.Value);
+            Assert.False(reader.ReadAttributeValue()); Assert.True(reader.MoveToElement());
+            Assert.False(await ReadNode()); Assert.True(reader.EOF);
+            reader.Close();
+            Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.Disposals); Assert.True(stream.CanRead);
+        }
+    }
+
+    [Fact]
+    public void Standalone_PE_entity_origins_remain_excluded_before_DTD_publication()
+    {
+        const string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [<!ENTITY % p '<!ELEMENT r EMPTY><!ENTITY word \"hello\">'>%p;]><r/>";
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+        foreach (bool bytes in new[] { false, true })
+        {
+            using var text = new ObservedText(xml);
+            using var stream = new ObservedStream(xml);
+            var options = new XmlSerializerOptions { AllowDtd = true, XmlEdition = edition };
+            using var reader = bytes ? options.CreateEventReader(stream) : options.CreateEventReader(text);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
+            var error = Assert.Throws<XmlProcessingException>(() => reader.Read());
+            Assert.Equal(Code.UnsupportedDtdProfile, Assert.IsType<Failure>(error.InnerException).Code);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+            Assert.False(reader.Read());
+            reader.Close();
+            Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.Disposals); Assert.True(stream.CanRead);
+        }
+    }
+
     [Theory]
     [InlineData(false)] [InlineData(true)]
     public void Ordinary_initial_transport_fill_is_bounded_and_does_not_publish_a_node(bool bytes)

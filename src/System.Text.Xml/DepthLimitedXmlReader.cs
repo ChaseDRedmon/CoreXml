@@ -71,8 +71,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
                 documentTypeName = Name;
                 var model = candidate.Dtd!; // Published together with the actual DOCTYPE event.
                 content = new(model, documentTypeName, candidate.Standalone == true);
-                attributes = new(model, candidate.Standalone == true, candidate.HasNonemptyParameterEntityInclusion,
-                    fourthEdition: candidate.Input.FourthEdition);
+                attributes = new(model, candidate.Standalone == true, fourthEdition: candidate.Input.FourthEdition);
             }
             else if (NodeType == CoreXmlNodeType.EntityReference)
             {
@@ -92,7 +91,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
                         content.ObserveElement(Name, IsEmptyElement, location);
                         // Empty starts close themselves in the content helper. Attributes
                         // use actual event navigation/default flags, never GetAttribute/Value.
-                        attributes.ObserveElement(this);
+                        attributes.ObserveElement(this, candidate);
                         break;
                     case CoreXmlNodeType.EndElement:
                         content.ObserveEndElement(Name, location);
