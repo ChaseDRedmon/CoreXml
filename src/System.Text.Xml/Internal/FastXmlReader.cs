@@ -187,6 +187,7 @@ public sealed class FastXmlReader
             if (i < _attrEnd && _bytes[i] == (byte)'=' && IsName(_bytes.AsSpan(nameStart, i - nameStart), name))
             {
                 int valStart = i + 1;
+                while (valStart < _attrEnd && IsWhitespace(_bytes[valStart])) valStart++;
                 if (valStart < _attrEnd && (_bytes[valStart] == (byte)'\'' || _bytes[valStart] == (byte)'"'))
                 {
                     byte quote = _bytes[valStart];
@@ -200,6 +201,7 @@ public sealed class FastXmlReader
             if (i < _attrEnd && _bytes[i] == (byte)'=')
             {
                 i++;
+                while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
                 if (i < _attrEnd && (_bytes[i] == (byte)'\'' || _bytes[i] == (byte)'"'))
                 {
                     byte quote = _bytes[i];
