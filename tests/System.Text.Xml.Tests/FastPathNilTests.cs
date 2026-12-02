@@ -38,6 +38,21 @@ public class NilCollectionModel
     [XmlElement("Name")] public string? Name { get; set; }
 }
 
+// Two nullable string members, to test that a self-closing nil element's prefix declaration does not leak
+// into subsequent siblings.
+public class NilLeakModel
+{
+    [XmlElement("First")] public string? First { get; set; }
+    [XmlElement("Second")] public string? Second { get; set; }
+}
+
+// A nullable string element that carries a non-model attribute whose value can contain nil-like text, to
+// test that the reader never matches the nil attribute inside a quoted attribute value.
+public class NilAttrModel
+{
+    [XmlElement("Value")] public string? Value { get; set; }
+}
+
 // Tracks object initialization and property assignment for the exactly-once check.
 public static class NilInitTracker
 {
@@ -65,6 +80,8 @@ public class NilInitModel
 [XmlSerializable(typeof(NilNestedModel))]
 [XmlSerializable(typeof(NilCollectionModel))]
 [XmlSerializable(typeof(NilInitModel))]
+[XmlSerializable(typeof(NilLeakModel))]
+[XmlSerializable(typeof(NilAttrModel))]
 public partial class NilContext : XmlSerializerContext;
 
 public sealed class FastPathNilTests
@@ -241,5 +258,53 @@ public sealed class FastPathNilTests
         Assert.Null(fast.Value);
         Assert.Null(reflection.Value);
         Assert.True(Context.TryDeserialize(typeof(NilInitModel), bytes, out _));
+    }
+
+    [Fact]
+    public void NilSelfClosingPrefixDoesNotLeakToSibling_MatchesReflection()
+    {
+        // The first element rebinds the prefix to the xsi namespace and is nil; the second inherits the prefix
+        // (bound to a non-xsi namespace) from the root, so it must NOT be treated as nil. A self-closing scope that
+        // is not popped would leak the first element's xsi binding into the second.
+        var bytes = Encoding.UTF8.GetBytes(
+            "<NilLeakModel xmlns:inst=\"urn:other\">" +
+            "<First xmlns:inst=\"http://www.w3.org/2001/XMLSchema-instance\" inst:nil=\"true\"/>" +
+            "<Second inst:nil=\"true\"/>" +
+            "</NilLeakModel>");
+        var fast = S.Deserialize<NilLeakModel>(bytes, Context)!;
+        var reflection = S.Deserialize<NilLeakModel>(new MemoryStream(bytes), Options)!;
+        Assert.Null(fast.First);
+        Assert.Equal(reflection.Second, fast.Second);
+        Assert.NotNull(fast.Second); // Second is not nil in either path.
+    }
+
+    [Fact]
+    public void NilLikeTextInAttributeValue_IsNotTreatedAsNil_MatchesReflection()
+    {
+        // A nil-like attribute value inside a quoted attribute must not be recognized as an xsi:nil marker.
+        var bytes = Encoding.UTF8.GetBytes(
+            "<NilAttrModel xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">" +
+            "<Value note='xsi:nil=\"true\"'/>" +
+            "</NilAttrModel>");
+        var fast = S.Deserialize<NilAttrModel>(bytes, Context)!;
+        var reflection = S.Deserialize<NilAttrModel>(new MemoryStream(bytes), Options)!;
+        // The nil-like text is inside a quoted attribute value, so Value is not nil; both paths must agree.
+        Assert.Equal(reflection.Value, fast.Value);
+        Assert.NotNull(fast.Value);
+    }
+
+    [Fact]
+    public void SelfClosingNilWithGreaterThanInAttributeValue_MatchesReflection()
+    {
+        // A '>' inside an attribute value must not be mistaken for the end of the tag, so the element is still
+        // recognized as self-closing and read through the fast path.
+        var bytes = Encoding.UTF8.GetBytes(
+            "<NilInitModel xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">" +
+            "<Value note=\"a>b\" xsi:nil=\"true\"/>" +
+            "</NilInitModel>");
+        var fast = S.Deserialize<NilInitModel>(bytes, Context)!;
+        var reflection = S.Deserialize<NilInitModel>(new MemoryStream(bytes), Options)!;
+        Assert.Null(fast.Value);
+        Assert.Null(reflection.Value);
     }
 }
