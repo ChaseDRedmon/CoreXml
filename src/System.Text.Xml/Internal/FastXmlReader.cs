@@ -28,6 +28,9 @@ public sealed class FastXmlReader
     private int _attrStart;
     private int _attrEnd;
     private readonly Stack<string?> _nsStack = new();
+    private readonly Stack<HashSet<string>?> _xsiPrefixes = new();
+
+    private const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
 
     /// <summary>True if the most recently read opening tag has attributes.</summary>
     public bool HasAttributes { get; private set; }
@@ -194,14 +197,85 @@ public sealed class FastXmlReader
         return null;
     }
 
-    /// <summary>Returns true if the most recently read opening tag carries the xsi:nil attribute with the value
-    /// "true" — the self-closing form the generated writer emits for null members. The attribute is matched by
-    /// literal name so that non-standard prefixes fall back to the reflection reader, matching how the writer
-    /// always prefixes nil with xsi.</summary>
+    /// <summary>Returns true if the most recently read opening tag carries a nil attribute in the xsi namespace
+    /// (http://www.w3.org/2001/XMLSchema-instance) with the value "true" — the self-closing form the generated
+    /// writer emits for null members. The attribute is resolved by its bound prefix, so any prefix bound to the
+    /// xsi namespace is recognized (matching the reflection reader's GetAttribute("nil", Xsi)), rather than only
+    /// a literal "xsi" prefix. When no prefix in scope is bound to the xsi namespace, it returns false so the
+    /// deserializer falls back to reflection.</summary>
     public bool IsNilElement()
     {
-        string? nil = ReadAttribute("xsi:nil");
-        return nil is not null && System.Xml.XmlConvert.ToBoolean(nil);
+        if (_xsiPrefixes.Count == 0) return false;
+        var prefixes = _xsiPrefixes.Peek();
+        if (prefixes is null || prefixes.Count == 0) return false;
+        foreach (var prefix in prefixes)
+        {
+            if (ReadAttribute(prefix + ":nil") is string nil && System.Xml.XmlConvert.ToBoolean(nil)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Pushes the set of prefixes bound to the xsi namespace in the current scope onto the stack. The parent's
+    /// set is shared (no allocation) when this element declares no prefixed namespace; otherwise a new set is built
+    /// from the parent's, adding prefixes bound to the xsi namespace and removing any that are rebound to other
+    /// namespaces.</summary>
+    private void PushXsiPrefixes()
+    {
+        var parent = _xsiPrefixes.Count > 0 ? _xsiPrefixes.Peek() : null;
+        if (_attrEnd <= _attrStart)
+        {
+            _xsiPrefixes.Push(parent);
+            return;
+        }
+        int i = _attrStart;
+        bool any = false;
+        while (i < _attrEnd)
+        {
+            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            if (i >= _attrEnd) break;
+            int nameStart = i;
+            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
+            if (IsPrefixedNamespaceDeclaration(_bytes.AsSpan(nameStart, i - nameStart))) { any = true; break; }
+            i++;
+        }
+        if (!any)
+        {
+            _xsiPrefixes.Push(parent);
+            return;
+        }
+        var merged = parent is null ? new HashSet<string>(StringComparer.Ordinal) : new HashSet<string>(parent, StringComparer.Ordinal);
+        i = _attrStart;
+        while (i < _attrEnd)
+        {
+            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            if (i >= _attrEnd) break;
+            int nameStart = i;
+            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
+            var prefixName = _bytes.AsSpan(nameStart, i - nameStart);
+            if (IsPrefixedNamespaceDeclaration(prefixName))
+            {
+                string prefix = Encoding.UTF8.GetString(prefixName.Slice(6));
+                if (i < _attrEnd && _bytes[i] == (byte)'=') i++;
+                if (i < _attrEnd && (_bytes[i] == (byte)39 || _bytes[i] == (byte)34))
+                {
+                    byte quote = _bytes[i];
+                    int valEnd = IndexOf(quote, i + 1);
+                    if (valEnd >= 0)
+                    {
+                        string uri = Encoding.UTF8.GetString(_bytes.AsSpan(i + 1, valEnd - i - 1));
+                        if (uri == XsiNamespace) merged.Add(prefix);
+                        else merged.Remove(prefix);
+                    }
+                }
+            }
+            i++;
+        }
+        _xsiPrefixes.Push(merged);
+    }
+
+    private static bool IsPrefixedNamespaceDeclaration(ReadOnlySpan<byte> name)
+    {
+        return name.Length > 6 && IsName(name.Slice(0, 6), "xmlns:");
     }
 
     private static bool IsWhitespace(byte c) =>
@@ -274,6 +348,7 @@ public sealed class FastXmlReader
             : (own.Length == 0 ? null : own);
         _nsStack.Push(resolved);
         NamespaceUri = resolved;
+        PushXsiPrefixes();
         return name;
     }
 
@@ -284,6 +359,7 @@ public sealed class FastXmlReader
         {
             _nsStack.Pop();
             NamespaceUri = _nsStack.Count > 0 ? _nsStack.Peek() : null;
+            _xsiPrefixes.Pop();
         }
     }
 
