@@ -81,7 +81,12 @@ public sealed class IndependentNameValidationTests
         Assert.Equal(rootLiteral, S.Serialize(7, new XmlSerializerOptions(), root));
         Assert.Equal(7, S.Deserialize(rootLiteral, new XmlSerializerOptions(), root));
         AssertXmlError(() => Verify(name), 1, message);
-        AssertNativeRefusal(() => S.Serialize(7, P3PublicWriterProfileTests.NativeOptions(), root), message);
+        Assert.Equal(rootLiteral, S.Serialize(7, P3PublicWriterProfileTests.NativeOptions(), root));
+        AssertXmlError(() => S.Serialize(7, new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth }, root), 1, message);
+        // Direct independent framework validation remains narrower than owned Fifth output.
+        Assert.Throws<XmlException>(() => XmlConvert.VerifyNCName(name));
+        using (var native = XmlWriter.Create(new StringWriter(), new XmlWriterSettings { OmitXmlDeclaration = true }))
+            Assert.ThrowsAny<ArgumentException>(() => native.WriteStartElement(name));
         // Retired native reader refusal: explicit Fourth selection now rejects the selected root name.
         AssertXmlError(() => S.Deserialize(rootLiteral, new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth }, root), 1, message);
 
@@ -97,7 +102,14 @@ public sealed class IndependentNameValidationTests
                 ? $"<dog><{name}>7</{name}></dog>" : $"<dog {name}=\"7\" />";
             Assert.Equal(literal, S.Serialize(value, new XmlSerializerOptions(), info));
             Assert.Equal(7, Assert.IsType<EverydayTypedContractsTests.Dog>(S.Deserialize(literal, new XmlSerializerOptions(), info)).Age);
-            AssertNativeRefusal(() => S.Serialize(value, P3PublicWriterProfileTests.NativeOptions(), info), message);
+            Assert.Equal(literal, S.Serialize(value, P3PublicWriterProfileTests.NativeOptions(), info));
+            AssertXmlError(() => S.Serialize(value, new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth }, info), 1, message);
+            using var native = XmlWriter.Create(new StringWriter(), new XmlWriterSettings { OmitXmlDeclaration = true });
+            native.WriteStartElement("dog");
+            if (member.Kind == XmlMemberKind.Element)
+                Assert.ThrowsAny<ArgumentException>(() => native.WriteStartElement(name));
+            else
+                Assert.ThrowsAny<ArgumentException>(() => native.WriteStartAttribute(name));
         }
     }
 
@@ -128,14 +140,6 @@ public sealed class IndependentNameValidationTests
             : Assert.Throws<ArgumentException>(action);
         Assert.Equal("name", error.ParamName);
     }
-
-    private static void AssertNativeRefusal(Action action, string message) =>
-        AssertXmlError(() =>
-        {
-            var error = Assert.Throws<NotSupportedException>(action);
-            Assert.Equal("The selected native XML backend does not support this XML 1.0 Fifth Edition name.", error.Message);
-            throw Assert.IsType<XmlProcessingException>(error.InnerException);
-        }, 1, message);
 
     private static void AssertXmlError(Action action, int position, string message)
     {

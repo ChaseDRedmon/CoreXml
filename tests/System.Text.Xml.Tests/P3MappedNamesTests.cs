@@ -79,11 +79,16 @@ public sealed class P3MappedNamesTests
             assertValue((T)S.Deserialize(input, options, info)!);
             Assert.True(input.CanRead);
             Assert.Equal(Xml10Edition.Fifth, options.XmlEdition);
-            // Broader public metadata does not authorize native output or native name validation.
-            var native = P3PublicWriterProfileTests.NativeOptions();
-            var error = Assert.Throws<NotSupportedException>(() => S.Serialize(value, native, info));
-            Assert.Equal("The selected native XML backend does not support this XML 1.0 Fifth Edition name.", error.Message);
-            Assert.IsType<XmlProcessingException>(error.InnerException);
+            // Registration now uses owned Fifth output; independent native controls remain below.
+            var registered = P3PublicWriterProfileTests.NativeOptions();
+            Assert.Equal(literal, S.Serialize(value, registered, info));
+            Assert.Equal(Encoding.UTF8.GetBytes(literal), S.SerializeToUtf8Bytes(value, registered, info));
+            using var registeredSink = new MemoryStream();
+            S.Serialize(registeredSink, value, registered, info);
+            Assert.Equal(Encoding.UTF8.GetBytes(literal), registeredSink.ToArray());
+            Assert.True(registeredSink.CanWrite);
+            Assert.True(registered.IsReadOnly);
+            Assert.Equal(Xml10Edition.Fifth, registered.XmlEdition);
         }
         Assert.Equal(literal, S.Serialize(value, context));
         Assert.Equal(Encoding.UTF8.GetBytes(literal), S.SerializeToUtf8Bytes(value, context));
