@@ -703,7 +703,9 @@ public sealed class AsyncStreamContractTests
             string prefix = failure < 5 ? "" : failure < 9
                 ? "<root id=\"id\"><first>first</first>"
                 : "<root id=\"id\"><first>first</first><later>later</later>";
-            Assert.Equal(failure < 5 ? 0 : failure < 9 ? 3 : 6, stream.Writes);
+            // The root is already committed when the second child starts; its
+            // start operation stages no bytes until its text is written.
+            Assert.Equal(failure < 5 ? 0 : failure < 9 ? 3 : 5, stream.Writes);
             Assert.Equal(0, stream.Flushes);
             Assert.Equal(prefix, stream.Text);
         }
