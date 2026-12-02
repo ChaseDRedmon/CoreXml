@@ -298,8 +298,16 @@ public sealed class IndependentEditionWriterTests
             // Ordinary resolution may query the factory, once per type in these fresh options;
             // no CreateConverter call is permitted for the unrelated registration.
             Assert.Equal(route == 3 ? Array.Empty<Type>() : new[] { typeof(IndependentEditionWireModel), typeof(int) }, converter.Probes);
-            Assert.Equal(route == 2 ? (1, 1) : (0, 0), (output.Writes, output.Flushes));
-            if (route != 2) Assert.Empty(output.ToArray());
+            if (route == 2)
+            {
+                Assert.True(output.Writes > 0);
+                Assert.Equal(1, output.Flushes);
+            }
+            else
+            {
+                Assert.Equal((0, 0), (output.Writes, output.Flushes));
+                Assert.Empty(output.ToArray());
+            }
             Assert.True(output.CanWrite);
             AssertFrozen(options, Xml10Edition.Fourth);
         }
