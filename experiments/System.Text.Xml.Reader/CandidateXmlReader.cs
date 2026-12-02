@@ -49,6 +49,8 @@ internal sealed partial class CandidateXmlReader
     // Read while the validator has selected the explicit attribute, before its value events.
     internal bool? CurrentAttributeTokenizedNormalizationChanged =>
         _attributeIndex >= 0 && !_attributeValue ? CurrentAttribute.TokenizedNormalizationChanged : null;
+    // The same scanner enforces this before subset defaults and later document references.
+    internal bool StandaloneEntityOriginChecks => _lexer.EnforceStandaloneEntityOrigins;
 
     // Whole-document validator only; does not alter expansion or event-reader policy.
     internal void EnableDtdValidationObservation()
@@ -560,6 +562,9 @@ internal sealed partial class CandidateXmlReader
         if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '[')
         {
             _lexer.AllowUnresolvedReferences = Standalone != true;
+#if !XML_EXPERIMENTAL_READER
+            _lexer.EnforceStandaloneEntityOrigins = Standalone == true;
+#endif
             await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             _input.BeginCapture();
             model = asynchronous
@@ -571,16 +576,19 @@ internal sealed partial class CandidateXmlReader
         await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         // Whole-document boundary only; preloading Input is trusted test instrumentation, not this profile.
 #if !XML_EXPERIMENTAL_READER
-        // §2.9 includes INTERNAL PE markup declarations. Admit the finite element/attribute
-        // binding profile only: effective entity origins must all be root declarations, so
-        // the existing entity-reference checks do not acquire PE-origin targets. Preserve
-        // external PE metadata denial and the original refusal for other nonempty profiles.
+        // §2.9 includes INTERNAL PE markup declarations. The declaration-only profile
+        // also permits unused PE-origin internal general bindings: the scanner checks
+        // raw and actual references and forbids their expansion. PE-origin parameter or
+        // external/unparsed bindings, unknown origins, PE-origin notations and the
+        // other nonempty profiles retain their existing refusal.
         bool parameterDeclarationProfile = Standalone == true && model?.HasParameterEntityReferences == true &&
             _lexer.HasNonemptyParameterEntityInclusion &&
-            model.Entities.Values.All(e => e.Origin is { IsFromParameterEntity: false }) &&
+            model.Entities.Values.All(e => e.Origin is { IsFromParameterEntity: false } ||
+                e.Origin is { IsFromParameterEntity: true } && !e.IsParameter && !e.IsExternal && !e.IsUnparsed) &&
             model.Notations.Values.All(n => !n.Origin.IsExternalMarkupDeclaration) &&
             (model.Elements.Values.Any(e => e.Origin.IsExternalMarkupDeclaration) ||
-                model.Attributes.Values.Any(a => a.Origin.IsExternalMarkupDeclaration));
+                model.Attributes.Values.Any(a => a.Origin.IsExternalMarkupDeclaration) ||
+                model.Entities.Values.Any(e => e.Origin is { IsFromParameterEntity: true }));
 #endif
         if (Standalone == true && model?.HasParameterEntityReferences == true &&
             model.Entities.Values.FirstOrDefault(e => e.IsParameter && (e.IsExternal || e.Text.Length != 0

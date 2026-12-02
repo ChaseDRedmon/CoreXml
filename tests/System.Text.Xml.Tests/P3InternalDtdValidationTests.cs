@@ -192,6 +192,24 @@ public sealed class P3InternalDtdValidationTests
     }
 
     [Theory]
+    [InlineData("<!ELEMENT r EMPTY><!ENTITY % p '<!ENTITY word \"hello\">'>%p;", "<r/>", null)]
+    [InlineData("<!ENTITY word 'first'><!ENTITY % p '<!ELEMENT r (#PCDATA)><!ENTITY word \"later\">'>%p;", "<r>&word;</r>", null)]
+    [InlineData("<!ELEMENT r (item)><!ELEMENT item EMPTY><!ATTLIST r ref IDREF #IMPLIED><!ATTLIST item id ID #REQUIRED><!ENTITY % p '<!ENTITY word \"hello\">'>%p;", "<r ref='target'><item id='target'/></r>", null)]
+    [InlineData("<!ELEMENT r (item)><!ELEMENT item EMPTY><!ATTLIST r ref IDREF #IMPLIED><!ATTLIST item id ID #REQUIRED><!ENTITY % p '<!ENTITY word \"hello\">'>%p;", "<r ref='missing'><item id='target'/></r>", "IDREF")]
+    public void Standalone_unused_PE_origin_general_bindings_preserve_complete_validity(string subset, string body, string? rule)
+    {
+        string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [" + subset + "]>" + body;
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+            foreach (bool bytes in new[] { false, true })
+                foreach (int chunk in new[] { int.MaxValue, 1 })
+                {
+                    var result = Validate(xml, bytes, chunk, edition);
+                    AssertVerdict(result, rule);
+                    Assert.True(result.Standalone);
+                }
+    }
+
+    [Theory]
     [InlineData(false)] [InlineData(true)]
     public void Definite_validity_diagnostic_retains_the_actual_root_location_and_still_reaches_EOF(bool bytes)
     {
