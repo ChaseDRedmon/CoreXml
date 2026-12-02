@@ -23,7 +23,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     private readonly Dictionary<(string ElementName, string Name), DtdAttributeDefinition> _attributes = new();
     private readonly Dictionary<string, DtdElementDefinition> _elements = new();
     private readonly Dictionary<string, DtdNotationDefinition> _notations = new();
-    private readonly List<(string Name, SourceLocation Location)> _entityValueReferences = new();
+    private readonly List<(string Name, SourceLocation Location, bool InParameterEntity)> _entityValueReferences = new();
     private readonly int _contentModelDepthLimit = contentModelDepthLimit is >= 1 and <= 1024
         ? contentModelDepthLimit : throw new ArgumentOutOfRangeException(nameof(contentModelDepthLimit));
     private readonly bool _xml11ElementDeclarations = xml11ElementDeclarations;
@@ -53,6 +53,8 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
 
     // Only the whole-document reader can establish the supported non-standalone profile.
     internal bool AllowUnresolvedReferences { get; set; }
+    // Core whole-document standalone policy, established before any subset/default read.
+    internal bool EnforceStandaloneEntityOrigins { get; set; }
 
     // Identity, not record equality: copied/preloaded definitions have no validation proof.
     internal bool IsValidatedTextEntity(ParserInput input, EntityDefinition entity) =>
@@ -134,9 +136,14 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         try
         {
             foreach (var reference in _entityValueReferences)
-                if (PredefinedCharacter(reference.Name) is null && !_entities.ContainsKey((reference.Name, false)))
+            {
+                if (PredefinedCharacter(reference.Name) is not null) continue;
+                if (!_entities.TryGetValue((reference.Name, false), out var target))
                     _input.Throw(ParserErrorCode.MalformedSubset,
                         $"EntityValue references undeclared entity '{reference.Name}'.", reference.Location);
+                if (EnforceStandaloneEntityOrigins && target!.Origin is not { IsFromParameterEntity: false })
+                    RejectStandaloneEntityOrigin(target, reference.Location, reference.InParameterEntity);
+            }
         }
         finally { _entityValueReferences.Clear(); }
     }
@@ -253,6 +260,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         EntityReferenceContext context, bool asynchronous, CancellationToken cancellationToken)
     {
         var location = _input.Location;
+        bool inParameterEntity = _input.InParameterEntity;
         await ExpectAsync('&', asynchronous, cancellationToken).ConfigureAwait(false);
         if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) != '#')
         {
@@ -261,7 +269,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             await ExpectAsync(';', asynchronous, cancellationToken).ConfigureAwait(false);
             if (context == EntityReferenceContext.EntityValue)
             {
-                _entityValueReferences.Add((name, location));
+                _entityValueReferences.Add((name, location, inParameterEntity));
                 value?.Append('&').Append(name).Append(';');
             }
             else if (PredefinedCharacter(name) is char character) value?.Append(character);
@@ -292,6 +300,9 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
                     context is EntityReferenceContext.AttributeValue or EntityReferenceContext.AttributeDefault)
                     _input.Throw(ParserErrorCode.ExternalParsedEntityInAttributeValue,
                         $"Attribute values cannot reference external parsed entity '{name}'.", location);
+                if (EnforceStandaloneEntityOrigins && !entity.IsExternal &&
+                    entity.Origin is not { IsFromParameterEntity: false })
+                    RejectStandaloneEntityOrigin(entity, location, _input.InParameterEntityExpansion);
                 _input.PushEntity(entity, _xml11TextEntities ? this : null);
             }
             return null;
@@ -322,6 +333,19 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         // This character is not rescanned as syntax or subjected to source EOL normalization.
         value?.Append(char.ConvertFromUtf32(scalar));
         return null;
+    }
+
+    private void RejectStandaloneEntityOrigin(EntityDefinition entity, SourceLocation location, bool inParameterExpansion)
+    {
+        // §4.1 WFC applies to recognized outside-PE occurrences with a known PE-origin
+        // first binding. Within a PE (including relayed GE frames), and for unknown
+        // origins, retain a policy refusal, not a normative diagnosis. Raw bypassed
+        // references are checked but not expanded; their wider §2.9 effect is unassessed.
+        if (inParameterExpansion || entity.Origin is null)
+            _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
+                "Standalone entity reference origin is outside the supported profile.", location);
+        _input.Throw(ParserErrorCode.MalformedSubset,
+            $"Standalone entity reference '{entity.Name}' requires a declaration outside a parameter entity.", location);
     }
 
     private static char? PredefinedCharacter(string name) => name switch

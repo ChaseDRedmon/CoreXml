@@ -131,7 +131,8 @@ namespace XmlConformance
             if (KnownDiagnostic("DTD processing is prohibited.")) return "dtd-prohibited-policy";
             if (KnownDiagnostic("Unexpanded XML entity references cannot be consumed as complete values."))
                 return "unresolved-entity-policy";
-            if (KnownDiagnostic("Unresolved references in namespace or XML context attributes are unsupported."))
+            if (KnownDiagnostic("Unresolved references in namespace or XML context attributes are unsupported.") ||
+                KnownDiagnostic("Standalone entity reference origin is outside the supported profile."))
                 return "unsupported-dtd-profile-policy";
             // Only the XML 1.0 candidate's known standalone/PE profile diagnostic.
             // Binding labels are bounded by Core; compare the whole raw/rendered diagnostic,

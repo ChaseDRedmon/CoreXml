@@ -114,7 +114,64 @@ public sealed class P3PublicReaderRemainingTests
     [Fact]
     public void Standalone_PE_entity_origins_remain_excluded_before_DTD_publication()
     {
+        // Retain the historical test identity and literal; unused internal general
+        // declarations now admit publication because all references are guarded.
         const string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [<!ENTITY % p '<!ELEMENT r EMPTY><!ENTITY word \"hello\">'>%p;]><r/>";
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+        foreach (bool bytes in new[] { false, true })
+        {
+            using var text = new ObservedText(xml);
+            using var stream = new ObservedStream(xml);
+            var options = new XmlSerializerOptions { AllowDtd = true, XmlEdition = edition };
+            using var reader = bytes ? options.CreateEventReader(stream) : options.CreateEventReader(text);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal("r", reader.Name); Assert.True(reader.IsEmptyElement);
+            Assert.False(reader.Read()); Assert.True(reader.EOF);
+            reader.Close();
+            Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.Disposals); Assert.True(stream.CanRead);
+        }
+    }
+
+    [Theory]
+    [InlineData("", "", "<r>&word;</r>", true)]
+    [InlineData("", "", "<r a='&word;'/>", true)]
+    [InlineData("", "<!ATTLIST r a CDATA '&word;'>", "<r/>", false)]
+    [InlineData("<!ENTITY owner '&word;'>", "", "<r/>", false)]
+    [InlineData("<!ENTITY owner 'first'>", "<!ENTITY owner '&word;'>", "<r/>", false)]
+    [InlineData("", "<!ENTITY word 'later'>", "<r>&word;</r>", true)]
+    public async Task Standalone_PE_origin_references_outside_PE_fail_at_the_occurrence(string before, string after, string body, bool published)
+    {
+        string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [" + before +
+            "<!ENTITY % p '<!ELEMENT r ANY><!ENTITY word \"hello\">'>%p;" + after + "]>" + body;
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+        foreach (bool bytes in new[] { false, true })
+        foreach (bool asynchronous in new[] { false, true })
+        {
+            using var text = new ObservedText(xml);
+            using var stream = new ObservedStream(xml);
+            var options = new XmlSerializerOptions { AllowDtd = true, XmlEdition = edition };
+            using var reader = bytes ? options.CreateEventReader(stream) : options.CreateEventReader(text);
+            Task<bool> ReadNode() => asynchronous ? reader.ReadAsync() : Task.FromResult(reader.Read());
+            Assert.True(await ReadNode()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
+            if (published) { Assert.True(await ReadNode()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType); }
+            var error = await Assert.ThrowsAsync<XmlProcessingException>(async () => { while (await ReadNode()) { } });
+            Assert.Equal(Code.MalformedSubset, Assert.IsType<Failure>(error.InnerException).Code);
+            Assert.Contains("Standalone entity reference 'word' requires a declaration outside a parameter entity.", error.Message);
+            Assert.Equal(1, error.LineNumber); Assert.Equal(xml.IndexOf("&word;", StringComparison.Ordinal) + 1, error.LinePosition);
+            Assert.Null(XmlConformance.Selection.PolicyReason(error));
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(await ReadNode());
+            reader.Close(); Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.Disposals); Assert.True(stream.CanRead);
+        }
+    }
+
+    [Theory]
+    [InlineData("<!ATTLIST r a CDATA \"&word;\">")]
+    [InlineData("<!ENTITY unused \"&#38;word;\">")]
+    public void Standalone_PE_origin_references_inside_PE_remain_explicit_policy(string declaration)
+    {
+        string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [<!ENTITY % p '<!ELEMENT r EMPTY><!ENTITY word \"hello\">" +
+            declaration + "'>%p;]><r/>";
         foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
         foreach (bool bytes in new[] { false, true })
         {
@@ -125,10 +182,32 @@ public sealed class P3PublicReaderRemainingTests
             Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
             var error = Assert.Throws<XmlProcessingException>(() => reader.Read());
             Assert.Equal(Code.UnsupportedDtdProfile, Assert.IsType<Failure>(error.InnerException).Code);
-            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
-            Assert.False(reader.Read());
-            reader.Close();
-            Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.Disposals); Assert.True(stream.CanRead);
+            Assert.Equal("unsupported-dtd-profile-policy", XmlConformance.Selection.PolicyReason(error));
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
+            reader.Close(); Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.Disposals); Assert.True(stream.CanRead);
+        }
+    }
+
+    [Theory]
+    [InlineData("yes", "<!ENTITY word 'first'>", "first")]
+    [InlineData("no", "", "hello")]
+    public void PE_origin_checks_use_the_effective_first_binding_and_selected_standalone(string standalone, string before, string expected)
+    {
+        string xml = "<?xml version='1.0' standalone='" + standalone + "'?><!DOCTYPE r [" + before +
+            "<!ENTITY % p '<!ELEMENT r (#PCDATA)><!ENTITY word \"hello\">'>%p;]><r>&word;</r>";
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+        foreach (bool bytes in new[] { false, true })
+        {
+            using var text = new ObservedText(xml);
+            using var stream = new ObservedStream(xml);
+            var options = new XmlSerializerOptions { AllowDtd = true, XmlEdition = edition };
+            using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal("r", reader.Name);
+            Assert.Equal(expected, reader.ReadElementContentAsString());
+            Assert.True(reader.EOF); Assert.False(reader.Read());
+            reader.Close(); Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.Disposals); Assert.True(stream.CanRead);
         }
     }
 

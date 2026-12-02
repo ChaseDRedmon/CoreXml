@@ -28,7 +28,7 @@ internal sealed class DtdAttributeValidator
     internal (string Rule, string Message, SourceLocation Location)? FirstDiagnostic { get; private set; }
     internal bool IsComplete { get; private set; } = true;
 
-    internal DtdAttributeValidator(DtdModel model, bool standalone, bool fourthEdition = false)
+    internal DtdAttributeValidator(DtdModel model, bool standalone, bool standaloneEntityOriginChecks, bool fourthEdition = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         _model = model;
@@ -122,7 +122,9 @@ internal sealed class DtdAttributeValidator
         foreach (var entity in model.Entities.Values)
         {
             if (!Work(1)) return;
-            if (standalone && entity.Origin is not { IsFromParameterEntity: false })
+            if (standalone && entity.Origin is not { IsFromParameterEntity: false } &&
+                !(standaloneEntityOriginChecks && entity.Origin is { IsFromParameterEntity: true } &&
+                    !entity.IsParameter && !entity.IsExternal && !entity.IsUnparsed))
                 _standaloneEntityProvenanceIncomplete = true;
             if (!entity.IsParameter && entity.NotationName is { } notation && !model.Notations.ContainsKey(notation))
                 Report("Notation Declared", "An unparsed entity names an undeclared notation.",
@@ -227,9 +229,10 @@ internal sealed class DtdAttributeValidator
                     // synthesizing a default here would hide a missing observation.
                     IsComplete = false;
             }
-        // Expanded attribute text cannot prove which general entities supplied it.
-        // Only root-origin effective entity bindings establish this part of the admitted
-        // standalone declaration profile. Unknown/PE origins remain incomplete.
+        // Expanded attribute text cannot itself prove general-entity origins. The actual
+        // standalone scanner refuses raw references and actual expansion of PE-origin
+        // general bindings; unused, known internal general bindings have no effect.
+        // Unknown or other unsupported origins remain incomplete.
         if (_standaloneEntityProvenanceIncomplete) IsComplete = false;
     }
 
