@@ -281,16 +281,22 @@ public sealed class FastPathNilTests
     [Fact]
     public void NilLikeTextInAttributeValue_IsNotTreatedAsNil_MatchesReflection()
     {
-        // A nil-like attribute value inside a quoted attribute must not be recognized as an xsi:nil marker.
-        var bytes = Encoding.UTF8.GetBytes(
-            "<NilAttrModel xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">" +
-            "<Value note='xsi:nil=\"true\"'/>" +
-            "</NilAttrModel>");
-        var fast = S.Deserialize<NilAttrModel>(bytes, Context)!;
-        var reflection = S.Deserialize<NilAttrModel>(new MemoryStream(bytes), Options)!;
-        // The nil-like text is inside a quoted attribute value, so Value is not nil; both paths must agree.
-        Assert.Equal(reflection.Value, fast.Value);
-        Assert.NotNull(fast.Value);
+        // A nil-like attribute value inside a quoted attribute must not be recognized as an xsi:nil marker. The
+        // embedded "xsi:nil" is preceded by whitespace so the reader lands on it while scanning the value.
+        CheckNilLikeAttributeValue("<Value note='prefix xsi:nil=\"true\"'/>");
+        CheckNilLikeAttributeValue("<Value note= 'prefix xsi:nil=\"true\"'/>");
+
+        void CheckNilLikeAttributeValue(string element)
+        {
+            var bytes = Encoding.UTF8.GetBytes("<NilAttrModel xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">" +
+                element +
+                "</NilAttrModel>");
+            var fast = S.Deserialize<NilAttrModel>(bytes, Context)!;
+            var reflection = S.Deserialize<NilAttrModel>(new MemoryStream(bytes), Options)!;
+            // The nil-like text is inside a quoted attribute value, so Value is not nil; both paths must agree.
+            Assert.Equal(reflection.Value, fast.Value);
+            Assert.NotNull(fast.Value);
+        }
     }
 
     [Fact]
@@ -306,5 +312,7 @@ public sealed class FastPathNilTests
         var reflection = S.Deserialize<NilInitModel>(new MemoryStream(bytes), Options)!;
         Assert.Null(fast.Value);
         Assert.Null(reflection.Value);
+        // The element must be recognized as self-closing by the fast path, not merely fall back to reflection.
+        Assert.True(Context.TryDeserialize(typeof(NilInitModel), bytes, out _));
     }
 }
