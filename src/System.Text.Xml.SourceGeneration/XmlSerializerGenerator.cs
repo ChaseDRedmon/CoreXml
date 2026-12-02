@@ -1441,11 +1441,6 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private static bool IsNullableValueType(ITypeSymbol type) =>
         type is INamedTypeSymbol named && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
 
-    // Buffer for a staged member value; the initial value is never read because assignments are gated on the seen flag.
-    private static string BufferType(ITypeSymbol type) => type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-
-    private static string BufferDefault(ITypeSymbol type) => type.IsReferenceType ? "null!" : "default";
-
     private static string? IsReadSupportedModel(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models,
         HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, INamedTypeSymbol model)
     {
@@ -1626,90 +1621,104 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 SymbolEqualityComparer.Default.Equals(named, a.GetTypeByMetadataName(name) ?? a.ResolveForwardedType(name)));
     }
 
-    private static void EmitReadMethod(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
+    private static void EmitPendingClass(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
         List<INamedTypeSymbol> readModels)
     {
-        var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var simple = FastMethodName(model);
-        b.Append("private static ").Append(full).Append("? Read").Append(simple).Append("(System.Text.Xml.Internal.FastXmlReader r) {");
+        var pending = "Pending" + simple;
+        b.Append("private sealed class ").Append(pending).Append(" {");
         b.AppendLine();
-        // Attribute values are read up front into buffers: a pure byte read with no model side effects.
         var attrProps = Properties(model).Where(p => GetKind(coreAssembly, p) == "Attribute").ToArray();
         for (int i = 0; i < attrProps.Length; i++)
         {
-            var avar = "__a" + (i + 1);
-            b.Append("var ").Append(avar).Append(" = r.ReadAttribute(").Append(Literal(GetMemberName(coreAssembly, attrProps[i]))).Append(");");
+            b.Append("    public string? A").Append(i).Append(";");
             b.AppendLine();
         }
         var textMember = GetTextMember(coreAssembly, model);
         if (textMember is not null)
         {
-            // A text-only model has no element loop and cannot fall back, so materialize eagerly.
-            b.Append("var m = new ").Append(full).Append("();");
-            b.AppendLine();
-            for (int i = 0; i < attrProps.Length; i++)
-            {
-                var p = attrProps[i];
-                b.Append("if (__a").Append(i + 1).Append(" is not null) m.").Append(Escape(p.Name)).Append(" = ").Append(EmitScalarParse(coreAssembly, p.Type, "__a" + (i + 1))).Append(";");
-                b.AppendLine();
-            }
-            var prop = Escape(textMember.Name);
-            if (IsNullableValueType(textMember.Type))
-            {
-                b.Append("var __t = r.ReadText();");
-                b.AppendLine();
-                b.Append("m.").Append(prop).Append(" = __t.Length == 0 ? null : ").Append(EmitScalarParse(coreAssembly, textMember.Type, "__t")).Append(";");
-                b.AppendLine();
-            }
-            else
-            {
-                b.Append("m.").Append(prop).Append(" = ").Append(EmitScalarParse(coreAssembly, textMember.Type)).Append(";");
-                b.AppendLine();
-            }
-            b.Append("return m;");
+            b.Append("    public string B0 = null!;");
             b.AppendLine();
         }
         else
         {
-            // Stage parsed values in buffers and materialize the object only when the read reaches the
-            // element's closing tag. On fallback no constructor or setter runs, so the reflection reader's
-            // construction is the only one that occurs (issue #296).
             var props = Properties(model)
                 .Where(p => GetKind(coreAssembly, p) == "Element")
                 .OrderBy(p => Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0)
                 .ToArray();
             for (int i = 0; i < props.Length; i++)
             {
-                b.Append(BufferType(props[i].Type)).Append(" __b").Append(i + 1).Append(" = ").Append(BufferDefault(props[i].Type)).Append(";");
+                b.Append("    public ").Append(PendingType(coreAssembly, module, props[i].Type, readModels)).Append(" B").Append(i).Append(" = ").Append(props[i].Type.IsReferenceType ? "null!" : "default").Append(";");
                 b.AppendLine();
-                b.Append("bool __b").Append(i + 1).Append("Seen = false;");
+                b.Append("    public bool B").Append(i).Append("Seen;");
                 b.AppendLine();
             }
+        }
+        b.Append("}");
+        b.AppendLine();
+    }
+
+    private static string PendingType(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol type, List<INamedTypeSymbol> readModels)
+    {
+        var t = UnwrapNullable(coreAssembly, type);
+        if (t is INamedTypeSymbol named)
+        {
+            if (IsReadSupportedScalar(coreAssembly, named)) return type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            if (named.TypeKind == TypeKind.Class && readModels.Contains(named)) return "Pending" + FastMethodName(named);
+        }
+        if (t is IArrayTypeSymbol array)
+            return "System.Collections.Generic.List<" + PendingType(coreAssembly, module, array.ElementType, readModels) + ">";
+        if (t is INamedTypeSymbol listed && IsSupportedCollectionType(module, listed))
+            return "System.Collections.Generic.List<" + PendingType(coreAssembly, module, listed.TypeArguments[0], readModels) + ">";
+        return type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+    }
+
+    private static void EmitReadMethod(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
+        List<INamedTypeSymbol> readModels)
+    {
+        var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var simple = FastMethodName(model);
+        var pending = "Pending" + simple;
+        b.Append("private static ").Append(pending).Append("? Read").Append(simple).Append("(System.Text.Xml.Internal.FastXmlReader r) {");
+        b.AppendLine();
+        // Staged values are held in a pending object; the model (and any nested objects or collection items) is
+        // not constructed until the read is known to reach its closing tag, so nothing is materialized on fallback.
+        var attrProps = Properties(model).Where(p => GetKind(coreAssembly, p) == "Attribute").ToArray();
+        var textMember = GetTextMember(coreAssembly, model);
+        if (textMember is not null)
+        {
+            // A text-only model has no element loop, so it cannot fall back; still stage into the pending object.
+            b.Append("var p = new ").Append(pending).Append("();");
+            b.AppendLine();
+            for (int i = 0; i < attrProps.Length; i++)
+                b.Append("p.A").Append(i).Append(" = r.ReadAttribute(").Append(Literal(GetMemberName(coreAssembly, attrProps[i]))).Append(");").AppendLine();
+            b.Append("p.B0 = r.ReadText();");
+            b.AppendLine();
+            b.Append("return p;");
+            b.AppendLine();
+        }
+        else
+        {
+            var props = Properties(model)
+                .Where(p => GetKind(coreAssembly, p) == "Element")
+                .OrderBy(p => Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0)
+                .ToArray();
+            b.Append("var p = new ").Append(pending).Append("();");
+            b.AppendLine();
+            for (int i = 0; i < attrProps.Length; i++)
+                b.Append("p.A").Append(i).Append(" = r.ReadAttribute(").Append(Literal(GetMemberName(coreAssembly, attrProps[i]))).Append(");").AppendLine();
             b.Append("while (true) {");
             b.AppendLine();
             b.Append("    if (!r.NextTag(out var __tag)) {");
             b.AppendLine();
             b.Append("        if (__tag.Length == 0) return null;");
             b.AppendLine();
-            b.Append("        var m = new ").Append(full).Append("();");
-            b.AppendLine();
-            for (int i = 0; i < attrProps.Length; i++)
-            {
-                var p = attrProps[i];
-                b.Append("        if (__a").Append(i + 1).Append(" is not null) m.").Append(Escape(p.Name)).Append(" = ").Append(EmitScalarParse(coreAssembly, p.Type, "__a" + (i + 1))).Append(";");
-                b.AppendLine();
-            }
-            for (int i = 0; i < props.Length; i++)
-            {
-                b.Append("        if (__b").Append(i + 1).Append("Seen) m.").Append(Escape(props[i].Name)).Append(" = __b").Append(i + 1).Append(";");
-                b.AppendLine();
-            }
-            b.Append("        return m;");
+            b.Append("        return p;");
             b.AppendLine();
             b.Append("    }");
             b.AppendLine();
             for (int i = 0; i < props.Length; i++)
-                EmitReadProperty(b, coreAssembly, module, props[i], readModels, "__b" + (i + 1));
+                EmitReadProperty(b, coreAssembly, module, props[i], readModels, "p.B" + i);
             b.Append("    return null;");
             b.AppendLine();
             b.Append("}");
@@ -1717,6 +1726,105 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         }
         b.Append("}");
         b.AppendLine();
+    }
+
+    private static void EmitMaterialize(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
+        List<INamedTypeSymbol> readModels)
+    {
+        var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var simple = FastMethodName(model);
+        var pending = "Pending" + simple;
+        b.Append("private static ").Append(full).Append(" Materialize").Append(simple).Append("(").Append(pending).Append(" p) {");
+        b.AppendLine();
+        b.Append("    var m = new ").Append(full).Append("();");
+        b.AppendLine();
+        var attrProps = Properties(model).Where(p => GetKind(coreAssembly, p) == "Attribute").ToArray();
+        for (int i = 0; i < attrProps.Length; i++)
+        {
+            var p = attrProps[i];
+            b.Append("    if (p.A").Append(i).Append(" is not null) m.").Append(Escape(p.Name)).Append(" = ").Append(EmitScalarParse(coreAssembly, p.Type, "p.A" + i)).Append(";");
+            b.AppendLine();
+        }
+        var textMember = GetTextMember(coreAssembly, model);
+        if (textMember is not null)
+        {
+            var prop = Escape(textMember.Name);
+            if (IsNullableValueType(textMember.Type))
+            {
+                b.Append("    m.").Append(prop).Append(" = p.B0.Length == 0 ? null : ").Append(EmitScalarParse(coreAssembly, textMember.Type, "p.B0")).Append(";");
+                b.AppendLine();
+            }
+            else
+            {
+                b.Append("    m.").Append(prop).Append(" = ").Append(EmitScalarParse(coreAssembly, textMember.Type, "p.B0")).Append(";");
+                b.AppendLine();
+            }
+            b.Append("    return m;");
+            b.AppendLine();
+        }
+        else
+        {
+            var props = Properties(model)
+                .Where(p => GetKind(coreAssembly, p) == "Element")
+                .OrderBy(p => Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0)
+                .ToArray();
+            for (int i = 0; i < props.Length; i++)
+                EmitMaterializeProperty(b, coreAssembly, module, props[i], readModels, i);
+            b.Append("    return m;");
+            b.AppendLine();
+        }
+        b.Append("}");
+        b.AppendLine();
+    }
+
+    private static void EmitMaterializeProperty(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
+        List<INamedTypeSymbol> readModels, int i)
+    {
+        var prop = Escape(p.Name);
+        var t = UnwrapNullable(coreAssembly, p.Type);
+        if (t is INamedTypeSymbol named && IsReadSupportedScalar(coreAssembly, named))
+        {
+            b.Append("    if (p.B").Append(i).Append("Seen) m.").Append(prop).Append(" = p.B").Append(i).Append(";");
+            b.AppendLine();
+        }
+        else if (t is INamedTypeSymbol nested && nested.TypeKind == TypeKind.Class && readModels.Contains(nested))
+        {
+            b.Append("    if (p.B").Append(i).Append("Seen) m.").Append(prop).Append(" = Materialize").Append(FastMethodName(nested)).Append("(p.B").Append(i).Append(");");
+            b.AppendLine();
+        }
+        else if (t is IArrayTypeSymbol || (t is INamedTypeSymbol listed && IsSupportedCollectionType(module, listed)))
+        {
+            EmitMaterializeCollection(b, coreAssembly, module, p, readModels, i);
+        }
+    }
+
+    private static void EmitMaterializeCollection(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
+        List<INamedTypeSymbol> readModels, int i)
+    {
+        var prop = Escape(p.Name);
+        var t = UnwrapNullable(coreAssembly, p.Type);
+        var itemType = t is IArrayTypeSymbol array ? array.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
+        var isList = t is INamedTypeSymbol listed && listed.IsGenericType;
+        var itemNamed = UnwrapNullable(coreAssembly, itemType);
+        var isNested = itemNamed is INamedTypeSymbol nn && nn.TypeKind == TypeKind.Class && readModels.Contains(nn);
+        if (isNested)
+        {
+            b.Append("    if (p.B").Append(i).Append("Seen) {");
+            b.AppendLine();
+            b.Append("        var __items = new System.Collections.Generic.List<").Append(itemType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(">();");
+            b.AppendLine();
+            b.Append("        foreach (var __it in p.B").Append(i).Append(") __items.Add(Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(__it));");
+            b.AppendLine();
+            b.Append("        m.").Append(prop).Append(" = ").Append(isList ? "__items" : "__items.ToArray()").Append(";");
+            b.AppendLine();
+            b.Append("    }");
+            b.AppendLine();
+        }
+        else
+        {
+            b.Append("    if (p.B").Append(i).Append("Seen) m.").Append(prop).Append(" = ").Append(isList ? "p.B" + i : "p.B" + i + ".ToArray()").Append(";");
+            b.AppendLine();
+        }
     }
 
     private static void EmitReadProperty(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
@@ -1759,15 +1867,16 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     {
         var t = UnwrapNullable(coreAssembly, p.Type);
         var itemType = t is IArrayTypeSymbol array ? array.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
-        var isList = t is INamedTypeSymbol listed && listed.IsGenericType;
-        var itemDisplay = itemType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var itemNamed = UnwrapNullable(coreAssembly, itemType);
+        var itemDisplay = (itemNamed is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class && readModels.Contains(nm))
+            ? "Pending" + FastMethodName((INamedTypeSymbol)itemNamed)
+            : itemType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         b.Append("var __list = new System.Collections.Generic.List<").Append(itemDisplay).Append(">();");
         b.AppendLine();
         b.Append("while (r.NextTag(out var __it)) {");
         b.AppendLine();
         b.Append("    if (!System.Text.Xml.Internal.FastXmlReader.IsName(__it, \"Item\") || r.HasAttributes || r.HasNamespacePrefix || r.IsSelfClosing) return null;");
         b.AppendLine();
-        var itemNamed = UnwrapNullable(coreAssembly, itemType);
         if (itemNamed is INamedTypeSymbol n && IsReadSupportedScalar(coreAssembly, n))
         {
             b.Append("    __list.Add(").Append(EmitScalarParse(coreAssembly, itemType)).Append(");");
@@ -1784,7 +1893,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         }
         b.Append("}");
         b.AppendLine();
-        b.Append(bufferVar).Append(" = ").Append(isList ? "__list" : "__list.ToArray()").Append(";");
+        b.Append(bufferVar).Append(" = __list;");
         b.AppendLine();
     }
 
@@ -2295,7 +2404,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (readModels.Count > 0)
         {
             foreach (var m in readModels)
+            {
+                EmitPendingClass(b, m, coreAssembly, module, readModels);
                 EmitReadMethod(b, m, coreAssembly, module, readModels);
+                EmitMaterialize(b, m, coreAssembly, module, readModels);
+            }
             b.AppendLine("public override bool TryDeserialize(global::System.Type type, global::System.ReadOnlySpan<byte> xml, out object? value) {");
             b.AppendLine("if (Options.WriteIndented || Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations) { value = null; return false; }");
             foreach (var m in readModels)
@@ -2310,9 +2423,13 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 if (!HasAttributeProperties(coreAssembly, m)) b.Append("r.HasAttributes || ");
                 b.Append("r.HasNamespacePrefix || r.IsSelfClosing) { value = null; return false; }");
                 b.AppendLine();
-                b.Append("value = Read").Append(FastMethodName(m)).Append("(r);");
+                b.Append("var __p = Read").Append(FastMethodName(m)).Append("(r);");
                 b.AppendLine();
-                b.Append("return value is not null;");
+                b.Append("if (__p is null) { value = null; return false; }");
+                b.AppendLine();
+                b.Append("value = Materialize").Append(FastMethodName(m)).Append("(__p);");
+                b.AppendLine();
+                b.Append("return true;");
                 b.AppendLine();
                 b.Append("}");
                 b.AppendLine();
