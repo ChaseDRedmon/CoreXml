@@ -1868,7 +1868,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var t = UnwrapNullable(coreAssembly, p.Type);
         if (t is INamedTypeSymbol named && IsReadSupportedScalar(coreAssembly, named))
         {
-            b.Append("    if (p.B").Append(i).Append("Seen) m.").Append(prop).Append(" = p.B").Append(i).Append(";");
+            // A nullable value type stages as T?; the model property may be marked non-nullable (e.g. [DisallowNull]),
+            // so the assignment needs the null-forgiving operator to keep the generated code warning-free.
+            var force = IsNullableValueType(p.Type) ? "!" : "";
+            b.Append("    if (p.B").Append(i).Append("Seen) m.").Append(prop).Append(" = p.B").Append(i).Append(force).Append(";");
             b.AppendLine();
         }
         else if (t is INamedTypeSymbol nested && nested.TypeKind == TypeKind.Class && readModels.Contains(nested))
