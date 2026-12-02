@@ -57,6 +57,100 @@ public class CallbackModel : IXmlOnDeserialized
 [XmlSerializable(typeof(CallbackModel))]
 public partial class CallbackContext : XmlSerializerContext;
 
+public static class NestedTracker
+{
+    public static int Ctor;
+    public static int Set;
+}
+
+public class NestedInner
+{
+    private string? _name;
+    public NestedInner() => NestedTracker.Ctor++;
+    [XmlElement("Name")] public string? Name
+    {
+        get => _name;
+        set
+        {
+            _name = value;
+            NestedTracker.Set++;
+        }
+    }
+}
+
+public class NestedOuter
+{
+    [XmlElement("Inner")] public NestedInner? Inner { get; set; }
+    [XmlElement("Value")] public int Value { get; set; }
+}
+
+[XmlSerializable(typeof(NestedOuter))]
+public partial class NestedContext : XmlSerializerContext;
+
+public class CollOuter
+{
+    [XmlElement("Items")] public List<NestedInner>? Items { get; set; }
+    [XmlElement("Value")] public int Value { get; set; }
+}
+
+[XmlSerializable(typeof(CollOuter))]
+public partial class CollContext : XmlSerializerContext;
+
+public static class OrderTracker
+{
+    public static List<string> Ops = new();
+    public static void Reset() => Ops.Clear();
+    public static int Count(string op)
+    {
+        int n = 0;
+        foreach (var o in Ops) if (o == op) n++;
+        return n;
+    }
+}
+
+public class OrderInner
+{
+    private string? _name;
+    public OrderInner() => OrderTracker.Ops.Add("inner.ctor");
+    [XmlElement("Name")] public string? Name
+    {
+        get => _name;
+        set
+        {
+            _name = value;
+            OrderTracker.Ops.Add("inner.name");
+        }
+    }
+}
+
+public class OrderOuter
+{
+    private int _value;
+    private OrderInner? _inner;
+    public OrderOuter() => OrderTracker.Ops.Add("outer.ctor");
+    [XmlElement("Inner")] public OrderInner? Inner
+    {
+        get => _inner;
+        set
+        {
+            _inner = value;
+            OrderTracker.Ops.Add("outer.inner");
+        }
+    }
+    [XmlElement("Value")] public int Value
+    {
+        get => _value;
+        set
+        {
+            _value = value;
+            OrderTracker.Ops.Add("outer.value");
+        }
+    }
+}
+
+[XmlSerializable(typeof(OrderOuter))]
+public partial class OrderContext : XmlSerializerContext;
+
 public sealed class FastPathExactlyOnceTests
 {
     private static readonly XmlSerializerOptions Options = new();
@@ -119,6 +213,105 @@ public sealed class FastPathExactlyOnceTests
         var reflection = S.Deserialize<ExactlyOnceModel>(new System.IO.MemoryStream(xml), Options)!;
         Assert.Equal(reflection.Value, fast.Value);
         Assert.Equal(reflection.Count, fast.Count);
+    }
+
+    [Fact]
+    public void Fallback_NestedObject_NotConstructedUntilCommit()
+    {
+        // A nested object that is itself valid must not be constructed by the fast path before the document is
+        // known to be fully valid. With an unknown trailing element the whole read falls back, so the nested
+        // object's constructor and setter should run exactly once (by reflection only).
+        var xml = Encoding.UTF8.GetBytes(
+            "<NestedOuter><Inner><Name>hi</Name></Inner><Value>5</Value><Bogus/></NestedOuter>");
+        NestedTracker.Ctor = 0;
+        NestedTracker.Set = 0;
+        var result = S.Deserialize<NestedOuter>(xml, new NestedContext())!;
+        Assert.Equal(1, NestedTracker.Ctor); // reflection only
+        Assert.Equal(1, NestedTracker.Set);  // Inner.Name, reflection only
+        Assert.Equal("hi", result.Inner!.Name);
+        Assert.Equal(5, result.Value);
+    }
+
+    [Fact]
+    public void Success_NestedObject_ConstructorAndSettersExactlyOnce()
+    {
+        // On the success path the nested object is constructed and its setter invoked exactly once, matching
+        // reflection. The staged pending value is materialized only when the read reaches the closing tag.
+        var xml = Encoding.UTF8.GetBytes("<NestedOuter><Inner><Name>hi</Name></Inner><Value>5</Value></NestedOuter>");
+        Assert.True(new NestedContext().TryDeserialize(typeof(NestedOuter), xml, out _));
+        NestedTracker.Ctor = 0;
+        NestedTracker.Set = 0;
+        var result = S.Deserialize<NestedOuter>(xml, new NestedContext())!;
+        Assert.Equal(1, NestedTracker.Ctor);
+        Assert.Equal(1, NestedTracker.Set);
+        Assert.Equal("hi", result.Inner!.Name);
+        Assert.Equal(5, result.Value);
+    }
+
+    [Fact]
+    public void Fallback_CollectionItems_NotConstructedUntilCommit()
+    {
+        // Collection items that are individually valid must not be constructed by the fast path before the
+        // document is known to be fully valid. With an unknown trailing element the whole read falls back,
+        // so each item's constructor should run exactly once (by reflection only).
+        var xml = Encoding.UTF8.GetBytes(
+            "<CollOuter><Items><Item><Name>hi</Name></Item><Item><Name>yo</Name></Item></Items><Value>5</Value><Bogus/></CollOuter>");
+        // Confirm the model is fast-path eligible (a valid document is handled by the fast path).
+        Assert.True(new CollContext().TryDeserialize(typeof(CollOuter),
+            Encoding.UTF8.GetBytes("<CollOuter><Items><Item><Name>hi</Name></Item></Items><Value>5</Value></CollOuter>"), out _));
+        NestedTracker.Ctor = 0;
+        NestedTracker.Set = 0;
+        var result = S.Deserialize<CollOuter>(xml, new CollContext())!;
+        Assert.Equal(2, NestedTracker.Ctor); // reflection only (two items)
+        Assert.Equal(2, NestedTracker.Set);
+        Assert.Equal(2, result.Items!.Count);
+        Assert.Equal("hi", result.Items![0].Name);
+        Assert.Equal(5, result.Value);
+    }
+
+    [Fact]
+    public void Materialize_NestedObject_FullyConstructedBeforeAssignment()
+    {
+        // On the success path the nested object must be fully constructed (constructor and its own setters)
+        // before it is assigned to the parent, and each property setter runs exactly once. The whole graph is
+        // materialized only after the read reaches the document's closing tag.
+        var xml = Encoding.UTF8.GetBytes("<OrderOuter><Inner><Name>hi</Name></Inner><Value>5</Value></OrderOuter>");
+        Assert.True(new OrderContext().TryDeserialize(typeof(OrderOuter), xml, out _));
+        OrderTracker.Reset();
+        var result = S.Deserialize<OrderOuter>(xml, new OrderContext())!;
+        Assert.Equal("hi", result.Inner!.Name);
+        Assert.Equal(5, result.Value);
+        // Root constructor is the first operation.
+        Assert.Equal("outer.ctor", OrderTracker.Ops[0]);
+        // Nested object fully constructed before it is assigned to the parent.
+        int innerCtor = OrderTracker.Ops.IndexOf("inner.ctor");
+        int innerName = OrderTracker.Ops.IndexOf("inner.name");
+        int outerInner = OrderTracker.Ops.IndexOf("outer.inner");
+        Assert.True(innerCtor >= 0 && innerName >= 0 && outerInner >= 0,
+            "expected nested operations, got: " + string.Join(",", OrderTracker.Ops));
+        Assert.True(innerCtor < innerName, "inner ctor must precede inner name setter: " + string.Join(",", OrderTracker.Ops));
+        Assert.True(outerInner > innerName, "parent assignment must happen after nested object is fully constructed: " + string.Join(",", OrderTracker.Ops));
+        // Each setter exactly once.
+        Assert.Equal(1, OrderTracker.Count("outer.value"));
+        Assert.Equal(1, OrderTracker.Count("inner.name"));
+        Assert.Equal(1, OrderTracker.Count("outer.inner"));
+    }
+
+    [Fact]
+    public void Materialize_CommitOnlyAtDocumentLevel()
+    {
+        // Document-level commit: a document that is valid everywhere except one trailing unknown element must not
+        // construct any object (root or nested) via the fast path; only reflection materializes the result.
+        var xml = Encoding.UTF8.GetBytes("<OrderOuter><Inner><Name>hi</Name></Inner><Value>5</Value><Bogus/></OrderOuter>");
+        Assert.False(new OrderContext().TryDeserialize(typeof(OrderOuter), xml, out _));
+        OrderTracker.Reset();
+        var result = S.Deserialize<OrderOuter>(xml, new OrderContext())!;
+        Assert.Equal("outer.ctor", OrderTracker.Ops[0]);
+        Assert.Equal(1, OrderTracker.Count("outer.value"));
+        Assert.Equal(1, OrderTracker.Count("inner.name"));
+        Assert.Equal(1, OrderTracker.Count("outer.inner"));
+        Assert.Equal("hi", result.Inner!.Name);
+        Assert.Equal(5, result.Value);
     }
 
     [Fact]
