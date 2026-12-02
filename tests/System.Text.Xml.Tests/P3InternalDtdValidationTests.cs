@@ -154,6 +154,43 @@ public sealed class P3InternalDtdValidationTests
                 }
     }
 
+    // §2.9: internal PE declarations count as external markup; validity turns on
+    // their actual effect, not just the presence of a nonempty PE replacement.
+    [Theory]
+    [InlineData("", "<!ELEMENT r EMPTY>", "", "<r/>", null)]
+    [InlineData("<!ELEMENT item EMPTY>", "<!ELEMENT r (item)>", "", "<r><item/></r>", null)]
+    [InlineData("<!ELEMENT item EMPTY>", "<!ELEMENT r (item)>", "", "<r> <item/></r>", "StandaloneDocumentDeclaration")]
+    [InlineData("<!ELEMENT r (item)>", "<!ELEMENT item EMPTY>", "", "<r> <item/></r>", null)]
+    [InlineData("<!ELEMENT r EMPTY>", "<!ATTLIST r a NMTOKENS #IMPLIED>", "", "<r a='one two'/>", null)]
+    [InlineData("<!ELEMENT r EMPTY>", "<!ATTLIST r a NMTOKENS #IMPLIED>", "", "<r a=' one  two '/>", "StandaloneDocumentDeclaration")]
+    [InlineData("<!ELEMENT r EMPTY>", "<!ATTLIST r a NMTOKENS #IMPLIED>", "", "<r a='one\ttwo'/>", null)]
+    [InlineData("<!ELEMENT r EMPTY>", "<!ATTLIST r a NMTOKENS #IMPLIED>", "", "<r a='one&#x20;two'/>", null)]
+    [InlineData("<!ELEMENT r EMPTY>", "<!ATTLIST r a NMTOKENS #IMPLIED>", "", "<r a='one&#x20;&#x20;two'/>", "StandaloneDocumentDeclaration")]
+    [InlineData("<!ELEMENT r EMPTY><!ENTITY words 'one two'>", "<!ATTLIST r a NMTOKENS #IMPLIED>", "", "<r a='&words;'/>", null)]
+    [InlineData("<!ELEMENT r EMPTY><!ENTITY words ' one two '>", "<!ATTLIST r a NMTOKENS #IMPLIED>", "", "<r a='&words;'/>", "StandaloneDocumentDeclaration")]
+    [InlineData("<!ELEMENT r EMPTY>", "<!ATTLIST r a CDATA \"value\">", "", "<r/>", "StandaloneDocumentDeclaration")]
+    [InlineData("<!ELEMENT r EMPTY>", "<!ATTLIST r a CDATA \"value\">", "", "<r a='value'/>", null)]
+    [InlineData("<!ELEMENT r EMPTY>", "<!ATTLIST r a CDATA #IMPLIED>", "", "<r a=' one  two '/>", null)]
+    [InlineData("<!ELEMENT r EMPTY><!ATTLIST r a CDATA #IMPLIED>", "<!ATTLIST r a NMTOKENS #IMPLIED b CDATA #IMPLIED>", "", "<r a=' one  two '/>", null)]
+    [InlineData("<!ELEMENT r EMPTY>", "<!ATTLIST r a NMTOKENS #IMPLIED>", "<!ATTLIST r a CDATA #IMPLIED>", "<r a=' one  two '/>", "StandaloneDocumentDeclaration")]
+    [InlineData("<!ELEMENT r EMPTY><!ELEMENT unused EMPTY>", "<!ATTLIST unused a CDATA \"value\">", "", "<r/>", null)]
+    public void Standalone_PE_declarations_observe_actual_validity_effects(string before, string replacement, string after, string body, string? rule)
+    {
+        foreach (bool standalone in new[] { true, false })
+        {
+            string xml = "<?xml version='1.0' standalone='" + (standalone ? "yes" : "no") + "'?><!DOCTYPE r [" +
+                before + "<!ENTITY % declarations '" + replacement + "'>%declarations;" + after + "]>" + body;
+            foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+                foreach (bool bytes in new[] { false, true })
+                    foreach (int chunk in new[] { int.MaxValue, 1 })
+                    {
+                        var result = Validate(xml, bytes, chunk, edition);
+                        AssertVerdict(result, standalone ? rule : null);
+                        Assert.Equal(standalone, result.Standalone);
+                    }
+        }
+    }
+
     [Theory]
     [InlineData(false)] [InlineData(true)]
     public void Definite_validity_diagnostic_retains_the_actual_root_location_and_still_reaches_EOF(bool bytes)

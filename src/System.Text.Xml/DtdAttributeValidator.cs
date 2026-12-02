@@ -16,7 +16,7 @@ internal sealed class DtdAttributeValidator
     private const int ValueLimit = 4096;
     private readonly DtdModel _model;
     private readonly bool _standalone;
-    private readonly bool _hasNonemptyParameterEntityInclusion;
+    private readonly bool _standaloneEntityProvenanceIncomplete;
     private readonly bool _fourthEdition;
     private readonly Dictionary<string, List<DtdAttributeDefinition>> _attributes = new(StringComparer.Ordinal);
     private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
@@ -28,12 +28,11 @@ internal sealed class DtdAttributeValidator
     internal (string Rule, string Message, SourceLocation Location)? FirstDiagnostic { get; private set; }
     internal bool IsComplete { get; private set; } = true;
 
-    internal DtdAttributeValidator(DtdModel model, bool standalone, bool hasNonemptyParameterEntityInclusion, bool fourthEdition = false)
+    internal DtdAttributeValidator(DtdModel model, bool standalone, bool fourthEdition = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         _model = model;
         _standalone = standalone;
-        _hasNonemptyParameterEntityInclusion = hasNonemptyParameterEntityInclusion;
         _fourthEdition = fourthEdition;
         if (model.ValidationEvidence is not { IsComplete: true } evidence)
         {
@@ -123,13 +122,15 @@ internal sealed class DtdAttributeValidator
         foreach (var entity in model.Entities.Values)
         {
             if (!Work(1)) return;
+            if (standalone && entity.Origin is not { IsFromParameterEntity: false })
+                _standaloneEntityProvenanceIncomplete = true;
             if (!entity.IsParameter && entity.NotationName is { } notation && !model.Notations.ContainsKey(notation))
                 Report("Notation Declared", "An unparsed entity names an undeclared notation.",
                     entity.Origin?.Location ?? new SourceLocation(entity.BaseUri, entity.Line, entity.Column, 0));
         }
     }
 
-    internal void ObserveElement(CoreXmlReader reader)
+    internal void ObserveElement(CoreXmlReader reader, CandidateXmlReader candidate)
     {
         ArgumentNullException.ThrowIfNull(reader);
         if (_finished) throw new InvalidOperationException("Validation has already finished.");
@@ -154,6 +155,7 @@ internal sealed class DtdAttributeValidator
                 seenUnits += name.Length + 1;
                 seen.Add(name);
                 bool isDefault = reader.IsDefault;
+                bool? tokenizedNormalizationChanged = candidate.CurrentAttributeTokenizedNormalizationChanged;
                 _model.Attributes.TryGetValue((elementName, name), out var binding);
                 SourceLocation location = isDefault && binding is not null ? binding.Origin.Location : Location(reader);
                 if (binding is null)
@@ -202,9 +204,12 @@ internal sealed class DtdAttributeValidator
                     if (isDefault)
                         Report("Standalone Document Declaration", "An external markup declaration supplied an attribute default.", location);
                     else if (binding.Type != DtdAttributeType.CData)
-                        // The reader exposes the normalized value, not the pre-tokenization
-                        // value. A difference caused by external normalization is not observable.
-                        IsComplete = false;
+                    {
+                        if (tokenizedNormalizationChanged == true)
+                            Report("Standalone Document Declaration", "An external markup declaration changed an explicit attribute's normalized value.", location);
+                        else if (tokenizedNormalizationChanged is null)
+                            IsComplete = false;
+                    }
                 }
                 ValidateValue(binding.Type, binding.AllowedValues, normalized, location, effective: true);
             }
@@ -222,11 +227,10 @@ internal sealed class DtdAttributeValidator
                     // synthesizing a default here would hide a missing observation.
                     IsComplete = false;
             }
-        // Expanded attribute text does not retain which general entities supplied it.
-        // But actual empty-only PE inclusions cannot introduce external markup declarations
-        // (§2.9), even when unused nonempty PE bindings exist. Only nonempty inclusion
-        // leaves this provenance question open; the whole-document admission guard remains.
-        if (_standalone && _hasNonemptyParameterEntityInclusion) IsComplete = false;
+        // Expanded attribute text cannot prove which general entities supplied it.
+        // Only root-origin effective entity bindings establish this part of the admitted
+        // standalone declaration profile. Unknown/PE origins remain incomplete.
+        if (_standaloneEntityProvenanceIncomplete) IsComplete = false;
     }
 
     internal void Finish()

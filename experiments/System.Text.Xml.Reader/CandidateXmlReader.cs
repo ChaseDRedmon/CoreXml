@@ -23,6 +23,7 @@ internal sealed partial class CandidateXmlReader
         string Value, bool Default, char Quote, SourceLocation Location)
     {
         internal IReadOnlyList<AttributeValuePart>? ValueParts { get; init; }
+        internal bool? TokenizedNormalizationChanged { get; init; }
     }
     private sealed record ElementFrame(Node Start, long EntityId, string Lang, CoreXmlSpace Space);
 
@@ -45,10 +46,9 @@ internal sealed partial class CandidateXmlReader
 
     private bool _observeDtdValidation;
     internal SourceLocation ValidationLocation => CurrentLocation;
-#if !XML_EXPERIMENTAL_READER
-    // Read only after the DOCTYPE event has published the actual scanner's model.
-    internal bool HasNonemptyParameterEntityInclusion => _lexer.HasNonemptyParameterEntityInclusion;
-#endif
+    // Read while the validator has selected the explicit attribute, before its value events.
+    internal bool? CurrentAttributeTokenizedNormalizationChanged =>
+        _attributeIndex >= 0 && !_attributeValue ? CurrentAttribute.TokenizedNormalizationChanged : null;
 
     // Whole-document validator only; does not alter expansion or event-reader policy.
     internal void EnableDtdValidationObservation()
@@ -427,10 +427,12 @@ internal sealed partial class CandidateXmlReader
                 declaration.Type != DtdAttributeType.CData;
             string value;
             IReadOnlyList<AttributeValuePart>? parts;
+            bool? normalizationChanged;
             if (asynchronous)
-                (value, parts) = await _lexer.ReadAttributeLiteralAsync(tokenized, EntityReferenceContext.AttributeValue, cancellationToken: cancellationToken).ConfigureAwait(false);
-            else value = _lexer.ReadAttributeLiteral(tokenized, EntityReferenceContext.AttributeValue, out parts);
-            attributes.Add(Attribute(attributeName, value, false, quote, location) with { ValueParts = parts });
+                (value, parts, normalizationChanged) = await _lexer.ReadAttributeLiteralAsync(tokenized, EntityReferenceContext.AttributeValue, cancellationToken: cancellationToken).ConfigureAwait(false);
+            else value = _lexer.ReadAttributeLiteral(tokenized, EntityReferenceContext.AttributeValue, out parts, out normalizationChanged);
+            attributes.Add(Attribute(attributeName, value, false, quote, location) with
+                { ValueParts = parts, TokenizedNormalizationChanged = normalizationChanged });
         }
         if (_defaults is not null)
             foreach (var declaration in _defaults[name])
@@ -568,12 +570,22 @@ internal sealed partial class CandidateXmlReader
         }
         await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         // Whole-document boundary only; preloading Input is trusted test instrumentation, not this profile.
-        // Core permits unused internal bindings only when every admitted PE replacement was empty.
-        // Keep external metadata exclusion and the original binding diagnostic for nonempty inclusion.
+#if !XML_EXPERIMENTAL_READER
+        // §2.9 includes INTERNAL PE markup declarations. Admit the finite element/attribute
+        // binding profile only: effective entity origins must all be root declarations, so
+        // the existing entity-reference checks do not acquire PE-origin targets. Preserve
+        // external PE metadata denial and the original refusal for other nonempty profiles.
+        bool parameterDeclarationProfile = Standalone == true && model?.HasParameterEntityReferences == true &&
+            _lexer.HasNonemptyParameterEntityInclusion &&
+            model.Entities.Values.All(e => e.Origin is { IsFromParameterEntity: false }) &&
+            model.Notations.Values.All(n => !n.Origin.IsExternalMarkupDeclaration) &&
+            (model.Elements.Values.Any(e => e.Origin.IsExternalMarkupDeclaration) ||
+                model.Attributes.Values.Any(a => a.Origin.IsExternalMarkupDeclaration));
+#endif
         if (Standalone == true && model?.HasParameterEntityReferences == true &&
             model.Entities.Values.FirstOrDefault(e => e.IsParameter && (e.IsExternal || e.Text.Length != 0
 #if !XML_EXPERIMENTAL_READER
-                && _lexer.HasNonemptyParameterEntityInclusion
+                && _lexer.HasNonemptyParameterEntityInclusion && !parameterDeclarationProfile
 #endif
                 )) is { } binding)
         {

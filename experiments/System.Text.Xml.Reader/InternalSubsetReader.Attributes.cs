@@ -52,13 +52,13 @@ internal sealed partial class InternalSubsetReader
                 if (kind == DtdDefaultKind.Fixed)
                 {
                     await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-                    (value, parts) = await ReadAttributeLiteralCoreAsync(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, firstBinding, asynchronous, cancellationToken, observeDefault: observedAllowed is not null).ConfigureAwait(false);
+                    (value, parts, _) = await ReadAttributeLiteralCoreAsync(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, firstBinding, asynchronous, cancellationToken, observeDefault: observedAllowed is not null).ConfigureAwait(false);
                 }
             }
             else
             {
                 kind = DtdDefaultKind.Default;
-                (value, parts) = await ReadAttributeLiteralCoreAsync(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, firstBinding, asynchronous, cancellationToken, observeDefault: observedAllowed is not null).ConfigureAwait(false);
+                (value, parts, _) = await ReadAttributeLiteralCoreAsync(type != DtdAttributeType.CData, EntityReferenceContext.AttributeDefault, firstBinding, asynchronous, cancellationToken, observeDefault: observedAllowed is not null).ConfigureAwait(false);
             }
             if (firstBinding)
                 _attributes.Add(key, new DtdAttributeDefinition(
@@ -146,15 +146,16 @@ internal sealed partial class InternalSubsetReader
         return name;
     }
 
-    internal string ReadAttributeLiteral(bool tokenized, EntityReferenceContext context, out IReadOnlyList<AttributeValuePart>? parts, bool retain = true)
+    internal string ReadAttributeLiteral(bool tokenized, EntityReferenceContext context, out IReadOnlyList<AttributeValuePart>? parts,
+        out bool? tokenizedNormalizationChanged, bool retain = true)
     {
-        parts = null;
         var result = ParserInput.Complete(ReadAttributeLiteralCoreAsync(tokenized, context, retain, false, default));
         parts = result.Parts;
+        tokenizedNormalizationChanged = result.TokenizedNormalizationChanged;
         return result.Value;
     }
 
-    internal async ValueTask<(string Value, IReadOnlyList<AttributeValuePart>? Parts)> ReadAttributeLiteralAsync(
+    internal async ValueTask<(string Value, IReadOnlyList<AttributeValuePart>? Parts, bool? TokenizedNormalizationChanged)> ReadAttributeLiteralAsync(
         bool tokenized, EntityReferenceContext context, bool retain = true, CancellationToken cancellationToken = default)
     {
         cancellationToken.ThrowIfCancellationRequested();
@@ -162,7 +163,7 @@ internal sealed partial class InternalSubsetReader
         catch { _input.Fault(); throw; }
     }
 
-    private async ValueTask<(string Value, IReadOnlyList<AttributeValuePart>? Parts)> ReadAttributeLiteralCoreAsync(
+    private async ValueTask<(string Value, IReadOnlyList<AttributeValuePart>? Parts, bool? TokenizedNormalizationChanged)> ReadAttributeLiteralCoreAsync(
         bool tokenized, EntityReferenceContext context, bool retain, bool asynchronous, CancellationToken cancellationToken,
         bool observeDefault = false)
     {
@@ -196,7 +197,7 @@ internal sealed partial class InternalSubsetReader
             if (_input.Location.EntityId == openingId && ch == quote)
             {
                 await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-                if (value is null) return (string.Empty, null);
+                if (value is null) return (string.Empty, null, null);
                 string result = tokenized ? NormalizeTokenized(value, references) : value.ToString();
                 if (references is not null)
                 {
@@ -212,7 +213,10 @@ internal sealed partial class InternalSubsetReader
                     if (start < result.Length) segments.Add(new(result[start..]));
                     parts = segments.AsReadOnly();
                 }
-                return (result, parts);
+                // §3.3.3: tokenization only removes U+0020 characters from the already
+                // CDATA-normalized value. No second value buffer or inferred replacement is needed.
+                bool? changed = tokenized && references is null ? result.Length != value.Length : null;
+                return (result, parts, changed);
             }
             if (ch == '<') _input.Throw(ParserErrorCode.MalformedSubset, "'<' is not permitted in an attribute value.");
             if (ch == '&')
