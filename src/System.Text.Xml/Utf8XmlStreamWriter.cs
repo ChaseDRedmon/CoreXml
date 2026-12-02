@@ -208,8 +208,8 @@ public sealed class Utf8XmlStreamWriter
     private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference, PredefinedEntityReference, CDataSections, DocumentWhitespace, FullEnd, Xml10Declaration, Preamble, TextRange, BinHex, Base64Value, TextUtf8, AttributeUtf8, LiteralElementWhitespace }
 
     // A real fixed-capacity sink: neither GetMemory/GetSpan nor Advance can grow it.
-    // Only this private sink is supplied to the model; callers cannot bypass validation.
-    private sealed class Stage : IBufferWriter<byte>
+    // Shared only with private serializer staging; public callers cannot bypass validation.
+    internal sealed class Stage : IBufferWriter<byte>
     {
         private readonly byte[] _bytes;
         public Stage(int capacity) => _bytes = new byte[capacity];
