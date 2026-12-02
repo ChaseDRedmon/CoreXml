@@ -17,6 +17,10 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     private readonly bool _fourthEdition;
     private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations, _scalarRawText;
 #if !XML_EXPERIMENTAL_WRITER
+    internal const int AsyncPendingTagBudget = 1024 * 1024;
+    internal const int AsyncMaxNameLength = 65536; // UTF-16 code units.
+    internal const int AsyncMaxAttributes = 4096;
+    internal const int AsyncNamespaceWorkBudget = 16 * 1024 * 1024;
     private readonly bool _literalLayout;
     private readonly CoreXmlWriterSettings? _settings;
     private bool _nativeSpecialAttribute, _rootStarted;
@@ -38,6 +42,8 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     private readonly List<(string Lang, CoreXmlSpace Space)> _contexts = new();
     private readonly int _maxNameLength, _maxAttributes;
     private readonly long _maxDocumentBytes;
+    private readonly long _maxStagedCharacters, _maxNamespaceUriLength, _maxNamespaceWork;
+    private readonly bool _asyncStage = false;
     private readonly Action? _flush;
     private readonly HashSet<string> _attributes = new(StringComparer.Ordinal);
     private StringBuilder? _value;
@@ -73,6 +79,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         Action? flush, bool spaceBeforeEmptyClose, bool literalLayout = false,
         CoreXmlWriterSettings? settings = null, bool fourthEdition = false)
     {
+        _maxStagedCharacters = _maxNamespaceUriLength = _maxNamespaceWork = maxDocumentBytes;
         _fourthEdition = fourthEdition;
         _flush = flush;
         _splitCDataSections = splitCDataSections;
@@ -104,9 +111,16 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
 #else
         _literalLayout = literalLayout;
         _settings = settings;
+        _asyncStage = settings?.Async == true;
+        if (_asyncStage)
+        {
+            _maxStagedCharacters = _maxNamespaceUriLength = AsyncPendingTagBudget;
+            _maxNamespaceWork = AsyncNamespaceWorkBudget;
+        }
         _writer = new Utf8XmlWriter(new FencedSink(this, sink), maxDepth, maxNameLength, maxAttributes,
             maxDocumentBytes, namespaceMode: namespaceAware, lexicalMode: true,
-            maxPendingTagBytes: long.MaxValue, spaceBeforeEmptyClose: spaceBeforeEmptyClose,
+            maxPendingTagBytes: _asyncStage ? AsyncPendingTagBudget : long.MaxValue,
+            spaceBeforeEmptyClose: spaceBeforeEmptyClose,
             deferAutomaticDeclarations: settings is not null, fourthEdition: fourthEdition);
 #endif
         _namespaceAware = namespaceAware;
@@ -136,25 +150,39 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             CreateSettings(output.Encoding, options), options.FourthEdition);
     }
 
-    private static CoreXmlWriterSettings CreateSettings(Encoding encoding, XmlSerializerOptions options) =>
+    // Encoding only: the caller owns the fixed stage and all awaited transport.
+    internal static FifthEditionXmlWriter CreateAsyncStage(IBufferWriter<byte> sink, XmlSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(sink);
+        ArgumentNullException.ThrowIfNull(options);
+        if (!options.IsReadOnly) throw new InvalidOperationException("Writer qualification requires frozen options.");
+        return Create(sink, options.MaxDepth,
+            CreateSettings(new UTF8Encoding(false, true), options, async: true), options.FourthEdition, flush: null);
+    }
+
+    private static CoreXmlWriterSettings CreateSettings(Encoding encoding, XmlSerializerOptions options, bool async = false) =>
         new(encoding, options.XmlEdition, omitXmlDeclaration: true,
             indent: false, // The serializer owns layout only within known element-only content.
             checkCharacters: true, closeOutput: false,
             newLineHandling: CoreXmlNewLineHandling.Entitize,
-            conformanceLevel: CoreXmlConformanceLevel.Document, async: false);
+            conformanceLevel: CoreXmlConformanceLevel.Document, async: async);
 
     public override CoreXmlWriterSettings? Settings => _settings;
 
     private static FifthEditionXmlWriter Create(BorrowedSink sink, int maxDepth, CoreXmlWriterSettings settings,
-        bool fourthEdition) =>
-        new(sink, maxDepth, int.MaxValue, int.MaxValue, long.MaxValue,
+        bool fourthEdition) => Create(sink, maxDepth, settings, fourthEdition, sink.Flush);
+
+    private static FifthEditionXmlWriter Create(IBufferWriter<byte> sink, int maxDepth, CoreXmlWriterSettings settings,
+        bool fourthEdition, Action? flush) =>
+        new(sink, maxDepth, settings.Async ? AsyncMaxNameLength : int.MaxValue,
+            settings.Async ? AsyncMaxAttributes : int.MaxValue, long.MaxValue,
             namespaceAware: true, autoAttributePrefixes: true, documentOperations: true,
             scalarRawText: false, explicitNamespaceDeclarations: true,
             // Finite QName content; only ordinary attribute values may synthesize bindings.
             qualifiedNameContent: true, base64Content: true, binHexContent: true,
             nmTokenContent: true, nameContent: true, characterReferenceContent: true,
             predefinedEntityReferenceContent: true, splitCDataSections: true,
-            flush: sink.Flush, spaceBeforeEmptyClose: true, literalLayout: true, settings: settings,
+            flush: flush, spaceBeforeEmptyClose: true, literalLayout: true, settings: settings,
             fourthEdition: fourthEdition);
 
     private sealed class BorrowedSink(Stream? stream, TextWriter? text) : IBufferWriter<byte>
@@ -296,7 +324,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
 
     private void CheckUri(string uri)
     {
-        if (uri.Length > _maxDocumentBytes)
+        if (uri.Length > _maxNamespaceUriLength)
             throw new ArgumentException("Namespace URI exceeds the document bound.", nameof(uri));
     }
 
@@ -310,7 +338,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     private void ChargeUriWork(int count)
     {
         // Shared cumulative UTF-16 work policy, independent of emitted-byte accounting.
-        if (count > _maxDocumentBytes - _uriWorkCharacters)
+        if (count > _maxNamespaceWork - _uriWorkCharacters)
             throw new InvalidOperationException("Namespace work quota exceeded.");
         _uriWorkCharacters += count;
     }
@@ -348,6 +376,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     private void Bind(string prefix, string uri)
     {
         var current = _scopes[^1];
+        if (_asyncStage) ChargeUriWork(checked(prefix.Length + 1));
         if (current.TryGetValue(prefix, out string? used))
         {
             if (!SameUri(used, uri)) throw new ArgumentException("Conflicting prefix use on one start tag.");
@@ -355,13 +384,20 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         }
         string? inherited = prefix == "xml" ? XmlNamespace : prefix.Length == 0 ? string.Empty : null;
         for (int i = _scopes.Count - 2; i >= 0; i--)
+        {
+            if (_asyncStage) ChargeUriWork(checked(prefix.Length + 1));
             if (_scopes[i].TryGetValue(prefix, out string? binding)) { inherited = binding; break; }
+        }
         current.Add(prefix, uri); // Record inherited uses too: they cannot be rebound on this tag.
 #if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null) _namespaceHistory.Add((prefix, uri));
 #endif
         if (inherited is not null && SameUri(inherited, uri)) return;
-        Reserve(uri.Length);
+        long declarationNameLength = prefix.Length == 0 ? 5L : 6L + prefix.Length;
+        if (_asyncStage && declarationNameLength > _maxNameLength)
+            throw new ArgumentException("Namespace declaration name exceeds the name quota.");
+        Reserve((long)uri.Length + (_asyncStage ? declarationNameLength : 0L));
+        if (_asyncStage) ChargeUriWork(uri.Length); // Core's retained declaration hashes this URI too.
         string name = prefix.Length == 0 ? "xmlns" : "xmlns:" + prefix;
 #if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null) _writer.AutomaticNamespaceDeclaration(name, uri);
@@ -396,6 +432,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             (prefix.Length != 0 && uri.Length == 0))
             throw new ArgumentException("Illegal reserved namespace binding.");
         var current = _scopes[^1];
+        if (_asyncStage) ChargeUriWork(checked(prefix.Length + 1));
         if (current.TryGetValue(prefix, out string? used) && !SameUri(used, uri))
             throw new ArgumentException("Conflicting prefix use on one start tag.");
         // An automatic declaration is already pending in Core. An inherited use is not:
@@ -419,6 +456,11 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         }
 #endif
         Name(prefix, localName, ns, false);
+        if (_asyncStage)
+        {
+            _stagedCharacters = 0;
+            Reserve(QNameLength(prefix, localName)); // Before allocating a prefixed name.
+        }
         _writer.StartElement(QName(prefix, localName));
 #if !XML_EXPERIMENTAL_WRITER
         _rootStarted = true;
@@ -426,7 +468,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         _depth++;
         _attributes.Clear();
         if (_explicitNamespaceDeclarations) _generatedDeclarations.Clear();
-        _stagedCharacters = 0;
+        if (!_asyncStage) _stagedCharacters = 0;
         if (_namespaceAware)
         {
             _scopes.Add(new Dictionary<string, string>(StringComparer.Ordinal));
@@ -577,10 +619,11 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             prefix = AttributePrefix(ns);
             Name(prefix, localName, ns, true); // Enforce the complete inferred QName quota too.
         }
+        if (_asyncStage) Reserve(QNameLength(prefix, localName));
         string name = QName(prefix, localName);
         if (_attributes.Count == _maxAttributes || !_attributes.Add(name))
             throw new ArgumentException("Duplicate attribute or attribute quota exceeded.", nameof(localName));
-        Reserve(name.Length);
+        if (!_asyncStage) Reserve(name.Length);
         if (!declaration && _namespaceAware && !string.IsNullOrEmpty(prefix))
         {
             // Core hashes every ordinary attribute's resolved URI on tag commit,
@@ -597,12 +640,17 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         _state = CoreXmlWriteState.Attribute;
     });
 
-    private void Reserve(int count)
+    private void Reserve(long count)
     {
-        // One shared UTF-16 staging budget per tag, not one document budget per attribute.
-        if (count > _maxDocumentBytes - _stagedCharacters)
+        // One shared UTF-16 staging budget per tag, independent of emitted bytes.
+        CheckStaging(count);
+        _stagedCharacters += count; // The subtraction check bounds this sum.
+    }
+
+    private void CheckStaging(long count)
+    {
+        if (count > _maxStagedCharacters - _stagedCharacters)
             throw new InvalidOperationException("Attribute staging quota exceeded.");
-        _stagedCharacters += count;
     }
 
     public override void WriteEndAttribute() => Run(EndAttributeCore);
@@ -610,6 +658,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     private void EndAttributeCore()
     {
         if (_attribute is null) throw new InvalidOperationException("No attribute is open.");
+        if (_asyncStage && _declarationPrefix is not null) ChargeUriWork(_value!.Length);
         string value = _value!.ToString();
         if (_declarationPrefix is not null)
         {
@@ -657,6 +706,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         if (_attribute is not null)
         {
             Reserve(text.Length);
+            if (_asyncStage && _declarationPrefix is not null) ChargeUriWork(text.Length);
             _value!.Append(text);
         }
         else
@@ -673,7 +723,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         if (index > buffer.Length - count) throw new ArgumentOutOfRangeException(nameof(count));
-        if (count > _maxDocumentBytes || (_attribute is not null && count > _maxDocumentBytes - _stagedCharacters))
+        if (count > _maxDocumentBytes || (_attribute is not null && count > _maxStagedCharacters - _stagedCharacters))
             throw new InvalidOperationException("Character buffer exceeds the document or staging quota.");
         Text(new string(buffer, index, count));
     });
@@ -691,6 +741,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             AfterLexical();
             return;
         }
+        if (_asyncStage && _attribute is not null) CheckStaging(ws.Length);
         foreach (char c in ws)
             if (c is not (' ' or '\t' or '\r' or '\n')) throw new ArgumentException("XML whitespace required.", nameof(ws));
         Text(ws);
@@ -781,6 +832,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         if (!_namespaceAware) throw new NotSupportedException("Namespace lookup is not supported.");
         ArgumentNullException.ThrowIfNull(ns);
         CheckUri(ns);
+        chargeVisits |= _asyncStage; // Async queries must not bypass cumulative scan accounting.
 #if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null)
         {
@@ -1040,6 +1092,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
 #if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null && _attribute is not null)
         {
+            if (_asyncStage) CheckStaging(((long)value.Length + 2) / 3 * 4);
             // Aligned full chunks; only the final carry may require padding.
             while (!value.IsEmpty)
             {
@@ -1112,6 +1165,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
 #if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null && _attribute is not null)
         {
+            if (_asyncStage) CheckStaging(2L * count);
             // Bounded temporary strings feed the existing shared attribute staging budget.
             while (count != 0)
             {
@@ -1205,7 +1259,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             prefix = GenerateNativePrefix();
             if (QNameLength("xmlns", prefix) > _maxNameLength)
                 throw new ArgumentException("Namespace declaration name exceeds the name quota.");
-            declarationCharacters = ns.Length;
+            declarationCharacters = checked(ns.Length + (_asyncStage ? 6 + prefix.Length : 0));
         }
 #endif
         if (prefix is null)
@@ -1215,7 +1269,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         if (length > _maxNameLength || length > _maxDocumentBytes)
             throw new ArgumentException("Qualified-name content exceeds the name or document quota.");
         // Check the complete value and any synthesized URI before mutating pending scope.
-        if (_attribute is not null && length + declarationCharacters > _maxDocumentBytes - _stagedCharacters)
+        if (_attribute is not null && length + declarationCharacters > _maxStagedCharacters - _stagedCharacters)
             throw new InvalidOperationException("Attribute staging quota exceeded.");
         // Attribute content does not commit the tag: retain its binding against later rebinding.
         if (_attribute is not null && ns.Length != 0) Bind(prefix, ns);
