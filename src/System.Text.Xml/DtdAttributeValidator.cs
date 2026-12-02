@@ -16,6 +16,7 @@ internal sealed class DtdAttributeValidator
     private const int ValueLimit = 4096;
     private readonly DtdModel _model;
     private readonly bool _standalone;
+    private readonly bool _hasNonemptyParameterEntityInclusion;
     private readonly bool _fourthEdition;
     private readonly Dictionary<string, List<DtdAttributeDefinition>> _attributes = new(StringComparer.Ordinal);
     private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
@@ -27,11 +28,12 @@ internal sealed class DtdAttributeValidator
     internal (string Rule, string Message, SourceLocation Location)? FirstDiagnostic { get; private set; }
     internal bool IsComplete { get; private set; } = true;
 
-    internal DtdAttributeValidator(DtdModel model, bool standalone, bool fourthEdition = false)
+    internal DtdAttributeValidator(DtdModel model, bool standalone, bool hasNonemptyParameterEntityInclusion, bool fourthEdition = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         _model = model;
         _standalone = standalone;
+        _hasNonemptyParameterEntityInclusion = hasNonemptyParameterEntityInclusion;
         _fourthEdition = fourthEdition;
         if (model.ValidationEvidence is not { IsComplete: true } evidence)
         {
@@ -221,9 +223,10 @@ internal sealed class DtdAttributeValidator
                     IsComplete = false;
             }
         // Expanded attribute text does not retain which general entities supplied it.
-        // With PEs, even a locally declared attribute can use an externally originated
-        // entity. Declaration origins alone cannot establish standalone compliance.
-        if (_standalone && _model.HasParameterEntityReferences) IsComplete = false;
+        // But actual empty-only PE inclusions cannot introduce external markup declarations
+        // (§2.9), even when unused nonempty PE bindings exist. Only nonempty inclusion
+        // leaves this provenance question open; the whole-document admission guard remains.
+        if (_standalone && _hasNonemptyParameterEntityInclusion) IsComplete = false;
     }
 
     internal void Finish()

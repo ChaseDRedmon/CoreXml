@@ -45,6 +45,10 @@ internal sealed partial class CandidateXmlReader
 
     private bool _observeDtdValidation;
     internal SourceLocation ValidationLocation => CurrentLocation;
+#if !XML_EXPERIMENTAL_READER
+    // Read only after the DOCTYPE event has published the actual scanner's model.
+    internal bool HasNonemptyParameterEntityInclusion => _lexer.HasNonemptyParameterEntityInclusion;
+#endif
 
     // Whole-document validator only; does not alter expansion or event-reader policy.
     internal void EnableDtdValidationObservation()

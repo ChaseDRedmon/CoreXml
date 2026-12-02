@@ -71,7 +71,8 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
                 documentTypeName = Name;
                 var model = candidate.Dtd!; // Published together with the actual DOCTYPE event.
                 content = new(model, documentTypeName, candidate.Standalone == true);
-                attributes = new(model, candidate.Standalone == true, fourthEdition: candidate.Input.FourthEdition);
+                attributes = new(model, candidate.Standalone == true, candidate.HasNonemptyParameterEntityInclusion,
+                    fourthEdition: candidate.Input.FourthEdition);
             }
             else if (NodeType == CoreXmlNodeType.EntityReference)
             {
