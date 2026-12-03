@@ -110,6 +110,15 @@ without replay or transferring qualification to current source. Of 192 matches,
 146 are byte inputs and 46 are decoded controls; none establishes a complete
 processor class.
 
+## Remaining Fourth named identities
+
+The [remaining-disposition ledger](fourth-remaining-dispositions.md) accounts for
+all 12 unlinked Fourth productions and 12 WFCs without converting structural
+relevance, exclusions, historical contract-only observations or unassessed
+rules into passes. Together with the 72 linked production rules and 26 named
+VC dispositions, all 122 Fourth identities have traceable locations. Coverage
+and qualification counts are unchanged; the broader obligations remain open.
+
 ## Pinned recommendations
 
 | Profile | Dated W3C Recommendation | Productions | WFC | VC | NSC |
