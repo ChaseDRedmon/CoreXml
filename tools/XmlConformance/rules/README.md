@@ -100,6 +100,16 @@ This compares the regenerated metadata projection to the tracked artifact. An
 optional `--output` creates a new file exclusively. Prior processor and PE-nesting
 adjudication identities are retained as decision digests, not package observations.
 
+## Bounded processor obligations
+
+The separate [processor-obligation ledger](processor-obligations-453d668.md)
+identifies 120 closure and 72 mandatory encoding observations at the qualified
+historical implementation revision. It retains exact report/receipt identities,
+fixture offsets, carrier distinctions and bounded normative clause relevance,
+without replay or transferring qualification to current source. Of 192 matches,
+146 are byte inputs and 46 are decoded controls; none establishes a complete
+processor class.
+
 ## Pinned recommendations
 
 | Profile | Dated W3C Recommendation | Productions | WFC | VC | NSC |
