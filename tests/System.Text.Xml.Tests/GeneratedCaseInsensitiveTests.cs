@@ -84,7 +84,7 @@ public sealed class GeneratedCaseInsensitiveTests
             var context = new CaseInsensitiveGeneratedContext(new XmlSerializerOptions { PropertyNameCaseInsensitive = true, AllowDtd = allowDtd });
             const string external = "<!DOCTYPE wire [<!ENTITY e SYSTEM 'urn:stx:blocked'>]><wire iD='11'><vALuE>&e;</vALuE></wire>";
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(external));
-            var error = Assert.Throws<XmlException>(() => Serializer.Deserialize<GeneratedCaseInsensitivePair>(input, context));
+            var error = Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<GeneratedCaseInsensitivePair>(input, context));
             Assert.Contains(allowDtd ? "External XML entities and DTDs are not permitted." : "DTD", error.Message);
             Assert.True(input.CanRead);
             if (allowDtd)
@@ -96,7 +96,7 @@ public sealed class GeneratedCaseInsensitiveTests
     public void Roots_namespaces_and_structural_names_remain_exact_with_safe_parallel_readers()
     {
         var context = new CaseInsensitiveGeneratedContext();
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<GeneratedCaseInsensitivePair>("<Wire/>", context));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<GeneratedCaseInsensitivePair>("<Wire/>", context));
         Check(Serializer.Deserialize<GeneratedCaseInsensitivePair>("<wire iD='11'><vALuE xmlns='urn:wrong'>17</vALuE></wire>", context), 11, 0, 1);
         Assert.Empty(Serializer.Deserialize<List<int>>("<List><item>17</item></List>", context)!);
         Assert.Equal(17, Assert.Single(Serializer.Deserialize<List<int>>("<List><Item>17</Item></List>", context)!));

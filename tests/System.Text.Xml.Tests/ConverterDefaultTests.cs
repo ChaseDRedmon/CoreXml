@@ -111,7 +111,7 @@ public sealed class ConverterDefaultTests
         var get = Info<FTricky>(new("v", typeof(FTricky), _ => { FEffects.Gets++; throw FEffects.Fault; }, null)); FEffects.Reset(); Assert.Same(FEffects.Fault, Assert.Throws<ApplicationException>(() => S.Serialize(value, o, get))); Assert.Equal(1, FEffects.Gets); Assert.Equal(0, FEffects.Typed + FEffects.Writes);
         var predicate = Info<FTricky>(Member<FTricky>(predicate: (_, _) => { FEffects.Predicates++; throw FEffects.Fault; })); FEffects.Reset(); Assert.Same(FEffects.Fault, Assert.Throws<ApplicationException>(() => S.Serialize(value, o, predicate))); Assert.Equal(1, FEffects.Gets); Assert.Equal(1, FEffects.Predicates); Assert.Equal(0, FEffects.Typed + FEffects.Writes);
         var throwing = new FBox<FThrowing>(); var t = Options<FThrowing>(XmlIgnoreCondition.WhenWritingDefault, v => v.N, n => new() { N = n }); FEffects.Reset(); Assert.Equal("<n />", S.Serialize(throwing, t, Info<FThrowing>(Member<FThrowing>(predicate: (_, _) => false)))); Assert.Equal(0, FEffects.Typed + FEffects.Writes);
-        Assert.Throws<XmlException>(() => S.Serialize(throwing, t, Info<FThrowing>(Member<FThrowing>(true, (_, _) => false)))); Assert.Equal(0, FEffects.Typed + FEffects.Writes);
+        Assert.Throws<XmlProcessingException>(() => S.Serialize(throwing, t, Info<FThrowing>(Member<FThrowing>(true, (_, _) => false)))); Assert.Equal(0, FEffects.Typed + FEffects.Writes);
         var c = new FConverter<FTricky>(v => v.N, n => new() { N = n }) { Failure = FEffects.Fault }; var failing = Options(); failing.Converters.Add(c); value.Value = default; FEffects.Reset();
         Assert.Same(FEffects.Fault, Assert.Throws<ApplicationException>(() => S.Serialize(value, failing, Info<FTricky>(Member<FTricky>())))); Assert.Equal(1, FEffects.Typed); Assert.Equal(1, FEffects.Writes);
     }
@@ -130,15 +130,15 @@ public sealed class ConverterDefaultTests
         Assert.Contains("7", S.Serialize(new FTricky { N = 7 }, o)); Assert.Contains("<Item>7</Item>", S.Serialize(new List<FTricky> { new() { N = 7 } }, o)); Assert.Equal(0, FEffects.Typed);
         FEffects.Reset(); Assert.Equal(7, S.Deserialize("<n><v>7</v></n>", o, Info<FTricky>(Member<FTricky>()))!.Value.N); Assert.Equal(1, FEffects.Reads); Assert.Equal(1, FEffects.Sets); Assert.Equal(1, FEffects.Gets); Assert.Equal(0, FEffects.Typed + FEffects.Writes);
         int created = 0; var slot = new XmlPropertyInfo("v", typeof(int), x => ((FSlot)x).Value, null); var ctor = new XmlTypeInfo<FSlot>("n", null, [slot], "", null, null, null, null, null, a => { created++; return new() { Value = (int)a[0]! }; }, [slot], [0], [slot]); var strict = Options(); strict.RespectRequiredConstructorParameters = true;
-        Assert.Throws<XmlException>(() => S.Deserialize("<n/>", strict, ctor)); Assert.Equal(0, created); Assert.Equal(0, S.Deserialize("<n><v>0</v></n>", strict, ctor)!.Value); Assert.Equal(1, created);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<n/>", strict, ctor)); Assert.Equal(0, created); Assert.Equal(0, S.Deserialize("<n><v>0</v></n>", strict, ctor)!.Value); Assert.Equal(1, created);
     }
 
     [Fact]
     public void DTD_duplicates_quotas_and_borrowed_stream_faults_keep_security_and_ownership()
     {
         var info = Info<FTricky>(Member<FTricky>()); var o = Options<FTricky>(XmlIgnoreCondition.WhenWritingDefault, v => v.N, n => new() { N = n });
-        foreach (string wire in new[] { "<!DOCTYPE n [<!ENTITY x 'x'>]><n/>", "<n><v>7</v><v>9</v></n>" }) { FEffects.Reset(); Assert.Throws<XmlException>(() => S.Deserialize(wire, o, info)); Assert.Equal(0, FEffects.Typed); }
-        var quota = Options(); quota.MaxCharactersInDocument = 3; Assert.Throws<XmlException>(() => S.Deserialize("<n/>", quota, info));
+        foreach (string wire in new[] { "<!DOCTYPE n [<!ENTITY x 'x'>]><n/>", "<n><v>7</v><v>9</v></n>" }) { FEffects.Reset(); Assert.Throws<XmlProcessingException>(() => S.Deserialize(wire, o, info)); Assert.Equal(0, FEffects.Typed); }
+        var quota = Options(); quota.MaxCharactersInDocument = 3; Assert.Throws<XmlProcessingException>(() => S.Deserialize("<n/>", quota, info));
         using var source = new MemoryStream(Encoding.UTF8.GetBytes("<n><v>9</v></n>")); Assert.Equal(9, S.Deserialize(source, o, info)!.Value.N); Assert.True(source.CanRead);
         using var sink = new FFailingStream(); Assert.Same(sink.Failure, Assert.Throws<IOException>(() => S.Serialize(sink, new FBox<FTricky>(), o, info))); Assert.False(sink.Disposed);
     }
@@ -169,8 +169,8 @@ public sealed class FConverter<T>(Func<T, int> format, Func<int, T> parse) : Xml
 {
     public string? Label; public Exception? Failure; public int Writes;
     public new bool IsDefaultValue(object value) { FEffects.Collisions++; return true; }
-    public override T Read(XmlReader r, XmlSerializerOptions o) { FEffects.Reads++; return parse(r.ReadElementContentAsInt()); }
-    public override void Write(XmlWriter w, T v, XmlSerializerOptions o) { Interlocked.Increment(ref Writes); Interlocked.Increment(ref FEffects.Writes); if (Failure is not null) throw Failure; w.WriteString(Label ?? format(v).ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+    public override T Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { FEffects.Reads++; return parse(r.ReadElementContentAsInt()); }
+    public override void Write(global::System.Text.Xml.CoreXmlWriter w, T v, XmlSerializerOptions o) { Interlocked.Increment(ref Writes); Interlocked.Increment(ref FEffects.Writes); if (Failure is not null) throw Failure; w.WriteString(Label ?? format(v).ToString(System.Globalization.CultureInfo.InvariantCulture)); }
 }
-public sealed class FNullableConverter : XmlConverter<FTricky?> { public override FTricky? Read(XmlReader r, XmlSerializerOptions o) => new() { N = r.ReadElementContentAsInt() }; public override void Write(XmlWriter w, FTricky? v, XmlSerializerOptions o) => w.WriteString(v!.Value.N.ToString()); }
-public sealed class FObjectConverter : XmlConverter<object> { public override object? Read(XmlReader r, XmlSerializerOptions o) { r.Skip(); return null; } public override void Write(XmlWriter w, object v, XmlSerializerOptions o) => w.WriteString("object"); }
+public sealed class FNullableConverter : XmlConverter<FTricky?> { public override FTricky? Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) => new() { N = r.ReadElementContentAsInt() }; public override void Write(global::System.Text.Xml.CoreXmlWriter w, FTricky? v, XmlSerializerOptions o) => w.WriteString(v!.Value.N.ToString()); }
+public sealed class FObjectConverter : XmlConverter<object> { public override object? Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { r.Skip(); return null; } public override void Write(global::System.Text.Xml.CoreXmlWriter w, object v, XmlSerializerOptions o) => w.WriteString("object"); }

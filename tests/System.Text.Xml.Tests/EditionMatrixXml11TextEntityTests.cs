@@ -1,5 +1,5 @@
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using XmlConformance;
 using Xunit;
 

@@ -15,12 +15,133 @@ environment discovery, directory search or network request is performed.
 Components follow the actual EditionMatrix branches:
 
 - production (default): System.Text.Xml public candidate reader assembly plus System.Xml support assembly;
-- production with `--production-native-reader`: System.Text.Xml secure wrapper assembly plus System.Xml parser (retained historical native profile);
+- production with `--production-native-reader`: the nonshipping historical guard in XmlConformance, the actual System.Xml parser assembly, and the System.Text.Xml owned reader base (retained historical native profile);
 - production with `--production-decoded-text-reader`: System.Text.Xml public decoded candidate reader assembly plus System.Xml support assembly (observation only);
 - experimental: public Utf8XmlReader assembly (not the decoded candidate);
-- decoded: CandidateXmlReader assembly plus System.Xml support assembly (not a
-  claim that the production parser evaluated the document);
+- decoded: CandidateXmlReader assembly, the shipping assembly supplying its owned
+  `CoreXmlReader` base (`decoded-owned-reader-base`), and System.Xml support
+  assembly (not a claim that the production parser evaluated the document);
 - decoded-xml11: the same assemblies, with role `decoded-xml11-experimental`.
+
+Current decoded reports identify the actual base contract in
+`DecodedPolicy.ReaderContract = "System.Text.Xml.CoreXmlReader"`. The XML 1.1
+verifier requires the corresponding three component roles and Core assembly
+identity for marked reports; unmarked archived reports retain the exact previous
+two-component contract. Neither contract establishes source-to-binary provenance.
+
+## Current historical source routing contract (#7, source only)
+
+Current ordinary corpus, edition-matrix, name-event-roundtrip (all existing schema
+keys), namespace-copy (both schemas), selected-diagnostics (both modes), and
+production internal-DTD-validation reports carry the exact top-level
+`RoutingContract: "historical-native-reader-source-v1"`. The marker distinguishes
+current routing from retained unmarked reports; it is not execution approval.
+No old arrays, logical row keys, counts, selection, diagnostic coordinates or
+literal wire expectations are migrated by this marker.
+
+XmlConformance links `tools/Shared/HistoricalNativeReader/*.cs`. Since Writer
+consolidation it calls the unchanged finite `EncodingDeclarationPolicy` predicate
+from Core through friend access, instead of compiling a linked duplicate. Earlier
+retained receipts describe that historical linked membership. Tests use the existing
+friend access to the tool's internal types; do not compile another copy there.
+Former true controls call `HistoricalNativeReaderFactory.CreateReader` with the
+same options, including DTD/quotas/depth. Former false paths call owned public
+factories. Both selected diagnostic controls are plain reader loops (original
+Stream and decoded TextReader), not serializer binding. Direct System.Xml,
+experimental candidate/token and owned routes remain distinct. No historical
+binder or native async pipeline is reconstructed.
+
+Exact current identity/field deltas:
+
+- Historical `Capture("production", true)` retains logical `Engine: production`
+  but replaces `production-secure-wrapper` with
+  `nonshipping-historical-native-reader-guard`, measured from
+  `FrameworkNativeReaderGuard` in **XmlConformance**. Next is the unchanged
+  `System.Xml-parser` role measured from `System.Xml.XmlReader` (the actual BCL
+  assembly, not an assumed assembly filename). The third role is
+  `historical-owned-reader-base`, measured from `CoreXmlReader` in
+  **System.Text.Xml**. There is no pretend shipping native wrapper. Tool and
+  guard assembly observations refer to the same assembly.
+- Existing owned candidate/event/decoded roles are preserved. Public decoded
+  identity now starts from owned `Capture("production")`, changing only the
+  candidate role to `production-public-decoded-reader`; it never constructs and
+  relabels a native identity. Experimental/decoded component contracts stay as
+  before.
+- Ordinary corpus reports add `ReaderBackend` and `EngineIdentity` on the
+  historical branch; owned reports retain their existing identity/policy and
+  additionally carry `ReaderBackend`. Namespace-copy adds `ReaderBackend` and
+  `EngineIdentity` to both schemas. Backend values are exactly
+  `nonshipping-historical-native-reader` or `owned-core-reader`.
+- Edition-matrix adds `EngineLabelSemantics`: `Engine` is a logical selection
+  key; `--production-native-reader` selects the nonshipping historical control.
+  The old CLI flag is retained, not a removed options property.
+- `CandidateProductionPolicy.ReaderBackend` and production DTD
+  `Policy.ReaderBackend` are `owned-core-reader`, replacing (not fabricating)
+  `UseNativeReader: false`. Retained unmarked reports still have that old key.
+- Selected diagnostics adds `HistoricalReaderProvenance` with
+  `LegacyEngineKey: production-secure`, `ReaderBackend`, `Scope`, and `Identity`.
+  `Observations`, `TransportParity` and `DecodedControls` keep their raw arrays
+  and engine strings; `production-secure` now explicitly means the historical
+  nonshipping reader. Public candidate and decoded-experimental rows are not
+  relabeled.
+- Name-event reports add `HistoricalReaderProvenance` with `ReaderBackend`,
+  `Identity`, and `LegacyLogicalKeys`. When present in legacy schemas,
+  `DependencyPaths.ProductionReader`, `ProductionTextReader`,
+  `DomViaProductionReader`, `LinqViaProductionReader`, `ProductionOutputReread`,
+  and `ProductionOutputTextReader` remain historical control keys. In the public
+  schema these selected-profile routes are owned; nested `NativeControls` and
+  `NativeOutputReread` retain historical controls. Separately,
+  `Utf8WriterRoundtrip.ProductionOutputReread` is historical in **every** schema.
+  `ViaCandidateReader` is experimental even inside
+  `NativeControls`. Native name controls remain direct BCL name/writer calls;
+  scalar/member binder roundtrips remain owned, not historical binding.
+  Provenance describes available routing, not evidence that every optional
+  route was requested or reached.
+
+### Strict verifier migration (source implementation; execution pending)
+
+The shared offline `reader-routing.py` contract and its verifier callers preserve
+strict **unmarked legacy** schemas/oracles and add an explicit exact
+**marked current** branch; reject unknown/malformed markers, mismatched backend,
+old/new policy mixtures, shipping-wrapper claims and incorrect role/assembly
+combinations. Do not normalize current reports into legacy provenance or loosen
+checks to accept arbitrary fields/roles. Retain independent wire/event/value,
+input authentication, exception/location, selection and count checks.
+
+1. `rule-index.py` identity/policy consumers and `test_rule_index.py`: retain
+   old native two-role identity, require current historical three-role identity
+   and guard/tool assembly agreement; preserve owned exception and decoded roles.
+2. `compare-production-transports.py`, `test_compare_production_transports.py`
+   and `verify-ci.py`: recognize marker/label metadata, current historical role
+   order and actual assemblies; accept `ReaderBackend` only in the marked owned
+   policy. Preserve exact old `UseNativeReader` policies for unmarked inputs.
+3. `verify-fourth-edition.py`, `test_verify_fourth_edition.py`,
+   `verify-production-dtd-validation.py`, and
+   `test_verify_production_dtd_validation.py`: migrate exact current top-level
+   fields and owned policy key, without changing old fixtures/oracles or the
+   event/validator identity comparison. Ordinary corpus consumers also require
+   the newly explicit historical identity/backend.
+4. `verify-name-events.py` / `test_verify_name_events.py` and
+   `verify-namespace-copy.py` / `test_verify_namespace_copy.py`: branch strict
+   top-level shapes for the marker and exact provenance fields (including old
+   schema names emitted by current code). Preserve every raw row/route/token
+   shape, optional omission, independent wire oracle and public/native split.
+5. The dedicated `tests/System.Text.Xml.Tests/verify-diagnostic-transport.py`
+   and `verify-public-diagnostic-transport.py` validate the exact historical
+   provenance and cross-report routing generation/metadata while keeping
+   `production-secure` as the legacy logical key in original, capped and
+   decoded-control arrays. Never treat it as owned/binder evidence. Keep public
+   candidate, decoded and experimental observations intact.
+6. `verify-xml11-matrix.py` requires the existing owned reader-base contract in
+   marked reports and validates additive matrix routing/label metadata while
+   preserving all decoded/experimental component roles and policy/oracle checks.
+   `verify-canonical-corpus.py` checks the marked reference inventory identity and
+   absence of ordinary or supplementary execution evidence before selection.
+
+Fresh independent source review, current verifier metadata fixtures, all other
+consumer migrations, and coordinator-authorized compilation/runtime gates are
+still required. No build, regression, runtime probe, or actual report execution
+evidence accompanies these source changes.
 
 ## Archive-required XML 1.1 subset
 
@@ -189,10 +310,35 @@ Runtime framework/version are runtime observations, not the build SDK version.
 ## Coordinator gate checks (not executed here)
 
 After authorized compilation, serialize Capture(null), Capture("production"),
-Capture("experimental") and Capture("decoded"); assert zero/two/one/two component
-roles respectively and the false verification flag. Assert an unknown engine
+Capture("experimental") and Capture("decoded"); assert zero/two/one/three component
+roles respectively and the false verification flag. Separately assert three
+historical components for Capture("production", true), in the exact current
+order and assemblies above (unmarked retained reports keep their old contract). Check the exact marked and
+unmarked decoded component contracts, including rejection of mismatched roles. Assert an unknown engine
 throws. Compare available hashes with independently captured binaries and inspect
 the generated AssemblyInfo for both metadata keys. Exercise missing metadata,
 bundled/no-location, unreadable and oversized-file scenarios before making any
 stronger availability claim. Preserve old report oracles. Build metadata alone
 must never satisfy exact-source/binary provenance acceptance.
+
+## Consolidated Core source contract (v2; execution pending)
+
+New reports emit `RoutingContract: "consolidated-core-reader-source-v2"`.
+The v1/unmarked descriptions above remain historical contracts, not aliases for v2.
+Logical engine keys and non-decoded component roles are unchanged. Decoded components
+are now `decoded-historical-profile` / `decoded-xml11-historical-profile`, followed
+by `decoded-owned-reader-base`: both describe the same actual `System.Text.Xml`
+assembly, followed by the unchanged System.Xml support component.
+`DecodedPolicy.Reader` is `System.Text.Xml.Internal.Reader.CandidateXmlReader` and
+`HistoricalExperimentalSemantics` is the boolean `true`; `ReaderContract` is unchanged.
+All nine raw tool constructor sites explicitly select that historical profile;
+public Core factories retain their unchanged default profile.
+
+Raw parser failures now have exact type `System.Text.Xml.Internal.Reader.ParserFailure`.
+Cause chains, diagnostic codes/messages, coordinates, row order and logical keys
+are not normalized or rewritten. The two exception captures use the same sealed
+Core parser type directly instead of reflecting its code. Offline verifiers select
+v2 identities only under the exact v2 marker, retain genuine v1/unmarked schemas,
+and reject mixed generations. Hashes/build assertions remain unauthenticated.
+No report rows, XML inputs, normative outcomes or historical artifacts are migrated.
+Source authorship and metadata controls are not build, execution or readiness evidence.

@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml.Internal.Reader;
+using System.Text.Xml;
 using Xunit;
 
 namespace SystemTextXml.Tests;
@@ -35,19 +35,19 @@ public sealed class CandidateXml11ContentModelTests
                 var text = new StringBuilder();
                 while (reader.Read())
                 {
-                    if (reader.NodeType == XmlNodeType.DocumentType)
+                    if (reader.NodeType == CoreXmlNodeType.DocumentType)
                     {
                         dtd = true;
                         Assert.Equal(DtdContentKind.Children, reader.Dtd!.Elements["foo"].ContentKind);
                         Assert.Equal("(foo*)", reader.Dtd.Elements["foo"].ContentModel);
                     }
-                    if (reader.NodeType == XmlNodeType.Element) { Assert.Equal("foo", reader.Name); inside = true; }
-                    else if (reader.NodeType == XmlNodeType.EndElement) inside = false;
+                    if (reader.NodeType == CoreXmlNodeType.Element) { Assert.Equal("foo", reader.Name); inside = true; }
+                    else if (reader.NodeType == CoreXmlNodeType.EndElement) inside = false;
                     else if (inside) text.Append(reader.Value);
                 }
                 Assert.True(dtd);
                 Assert.Equal("\n", text.ToString()); // Excludes prolog and trailing document whitespace.
-                Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+                Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
             }
         }
     }
@@ -71,15 +71,15 @@ public sealed class CandidateXml11ContentModelTests
             bool child = false;
             while (reader.Read())
             {
-                if (reader.NodeType == XmlNodeType.DocumentType)
+                if (reader.NodeType == CoreXmlNodeType.DocumentType)
                 {
                     Assert.Equal(kind, reader.Dtd!.Elements["r"].ContentKind.ToString());
                     Assert.Equal(model, reader.Dtd.Elements["r"].ContentModel);
                 }
-                if (reader.NodeType == XmlNodeType.Text) text.Append(reader.Value);
-                if (reader.NodeType == XmlNodeType.Element && reader.Name == "r")
+                if (reader.NodeType == CoreXmlNodeType.Text) text.Append(reader.Value);
+                if (reader.NodeType == CoreXmlNodeType.Element && reader.Name == "r")
                     Assert.Equal(attributes ? "default" : null, reader.GetAttribute("a"));
-                child |= reader.NodeType == XmlNodeType.Element && reader.Name == "unexpected";
+                child |= reader.NodeType == CoreXmlNodeType.Element && reader.Name == "unexpected";
             }
             Assert.Equal("retained", text.ToString());
             Assert.True(child);
@@ -120,10 +120,10 @@ public sealed class CandidateXml11ContentModelTests
             using var reader = Open(Declaration + "<!DOCTYPE r SYSTEM 'urn:never-opened'><r/>", bytes);
             Assert.Equal(ParserErrorCode.ExternalResource, Assert.Throws<ParserFailure>(() =>
             {
-                while (reader.Read()) Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
+                while (reader.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
             }).Code);
             Assert.Null(reader.Dtd);
-            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         }
     }
 
@@ -146,9 +146,9 @@ public sealed class CandidateXml11ContentModelTests
         using var stream = new UnreadStream();
         using var text = new UnreadText();
         Assert.Throws<ArgumentException>(() => new CandidateXmlReader(stream, xml11: xml11,
-            xml11ElementDeclarations: elements, allowDtd: allowDtd, xml11ContentModels: true));
+            xml11ElementDeclarations: elements, allowDtd: allowDtd, xml11ContentModels: true, historicalExperimentalSemantics: true));
         Assert.Throws<ArgumentException>(() => new CandidateXmlReader(text, xml11: xml11,
-            xml11ElementDeclarations: elements, allowDtd: allowDtd, xml11ContentModels: true));
+            xml11ElementDeclarations: elements, allowDtd: allowDtd, xml11ContentModels: true, historicalExperimentalSemantics: true));
         Assert.Equal(0, stream.Reads);
         Assert.Equal(0, text.Reads);
     }
@@ -179,11 +179,11 @@ public sealed class CandidateXml11ContentModelTests
             using var reader = Open(Declaration + "<!DOCTYPE r [<!ELEMENT before ANY>" + subset + "]><r/>", bytes, buffer, depth);
             var error = Assert.Throws<ParserFailure>(() =>
             {
-                while (reader.Read()) Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
+                while (reader.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
             });
             Assert.Equal(code, error.Code);
             Assert.Null(reader.Dtd);
-            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         }
     }
 
@@ -192,8 +192,8 @@ public sealed class CandidateXml11ContentModelTests
         => bytes
             ? new CandidateXmlReader(new MemoryStream(original ?? Encoding.UTF8.GetBytes(xml)), allowDtd: false,
                 xml11: true, xml11ElementDeclarations: true, xml11ContentModels: models,
-                xml11SimpleAttributes: attributes, bufferSize: buffer, contentModelDepthLimit: depth)
+                xml11SimpleAttributes: attributes, bufferSize: buffer, contentModelDepthLimit: depth, historicalExperimentalSemantics: true)
             : new CandidateXmlReader(new StringReader(xml), allowDtd: false,
                 xml11: true, xml11ElementDeclarations: true, xml11ContentModels: models,
-                xml11SimpleAttributes: attributes, bufferSize: buffer, contentModelDepthLimit: depth);
+                xml11SimpleAttributes: attributes, bufferSize: buffer, contentModelDepthLimit: depth, historicalExperimentalSemantics: true);
 }

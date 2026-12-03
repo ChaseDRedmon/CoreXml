@@ -2,9 +2,10 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;
+using XmlTools.Shared.HistoricalNativeReader;
 
 namespace XmlConformance;
 
@@ -55,9 +56,14 @@ internal static class EditionMatrix
             bool allApplicable = false, historicalEditions = false, simpleAttributes = false, contentModels = false, textEntities = false;
             bool tokenXml10VersionNumbers = false, probeOptionalEncodings = false, probeInternalDtdValidity = false;
             bool productionShortRead = false, productionStructuredOutcomes = false, productionDecodedTextReader = false;
-            bool productionNativeReader = false, productionEventReader = false;
+            bool productionNativeReader = false, productionEventReader = false, productionFourthEdition = false;
             for (int i = 3; i < args.Length; i++)
             {
+                if (args[i] == "--production-fourth-edition")
+                {
+                    if (productionFourthEdition) throw new ArgumentException("Duplicate --production-fourth-edition.");
+                    productionFourthEdition = true; continue;
+                }
                 if (args[i] == "--production-event-reader")
                 {
                     if (productionEventReader) throw new ArgumentException("Duplicate --production-event-reader.");
@@ -119,6 +125,12 @@ internal static class EditionMatrix
             if ((allApplicable && selected.Count != 0)
                 || (engine is null) != (!allApplicable && selected.Count == 0))
                 throw new ArgumentException("Behavior requires --engine and either --all-applicable or 1–32 unique --case IDs, never both.");
+            if (productionFourthEdition && (engine != "production" || archivePath is null
+                || (!allApplicable && selected.Count == 0) || productionNativeReader || productionDecodedTextReader
+                || productionEventReader || baselinePath is not null || probeOptionalEncodings || probeInternalDtdValidity
+                || tokenXml10VersionNumbers || simpleAttributes || contentModels || textEntities))
+                throw new ArgumentException("--production-fourth-edition requires --engine production, pinned --archive and --case or --all-applicable; native, decoded, event, baseline, probes and other-engine switches are incompatible; only the canonical misc overlay is admitted.");
+            if (productionFourthEdition) productionStructuredOutcomes = true;
             if (productionEventReader && (engine != "production" || archivePath is null
                 || selected.Count == 0 || allApplicable || productionNativeReader || productionDecodedTextReader
                 || baselinePath is not null || historicalEditions
@@ -139,7 +151,7 @@ internal static class EditionMatrix
                 throw new ArgumentException("--production-structured-outcomes requires --engine production and --case or --all-applicable.");
             if (productionShortRead && (engine != "production" || archivePath is null
                 || (!allApplicable && selected.Count == 0) || probeOptionalEncodings || probeInternalDtdValidity
-                || historicalEditions || baselinePath is not null))
+                || (historicalEditions && !productionFourthEdition) || baselinePath is not null))
                 throw new ArgumentException("--production-short-read requires --engine production, pinned --archive and --case or --all-applicable; probes, historical editions and --baseline-report are incompatible (the legacy transition ledger is not comparable).");
             if (tokenXml10VersionNumbers && (engine != "experimental" || (!allApplicable && selected.Count == 0)
                 || simpleAttributes || contentModels || textEntities))
@@ -221,7 +233,7 @@ internal static class EditionMatrix
                 snapshot.Charge(checked((int)size));
             }
             var overlay = overlayPath is null ? null : CatalogOverlay.Apply(document, manifest, overlayPath);
-            if (probeInternalDtdValidity || productionEventReader)
+            if (probeInternalDtdValidity || productionEventReader || productionFourthEdition)
             {
                 const string canonicalManifest = "a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52";
                 string[] canonicalIds = { "hst-bh-001", "hst-bh-002", "hst-bh-003", "hst-bh-004", "hst-bh-005", "hst-bh-006", "hst-lhs-007", "hst-lhs-008", "hst-lhs-009" };
@@ -230,8 +242,10 @@ internal static class EditionMatrix
                         || overlay.Correction.FromBaseUri != "eduni/namespaces/misc/"
                         || overlay.Correction.ToBaseUri != "eduni/misc/"
                         || !overlay.CaseIds.SequenceEqual(canonicalIds, StringComparer.Ordinal)
-                        || (productionEventReader && overlay.Correction.Reason != "The 20130923 root catalog points its misc TESTCASES at eduni/namespaces/misc/, but the eduni-misc entity and all nine inputs reside in eduni/misc/. Change only xml:base in memory."))))
-                    throw new InvalidDataException("Validity probes and event observations require the pinned consumed manifest and only the canonical misc correction/ordered IDs (or no overlay).");
+                        || ((productionEventReader || productionFourthEdition) && overlay.Correction.Reason != "The 20130923 root catalog points its misc TESTCASES at eduni/namespaces/misc/, but the eduni-misc entity and all nine inputs reside in eduni/misc/. Change only xml:base in memory."))))
+                    throw new InvalidDataException(productionFourthEdition
+                        ? "Fourth processing requires the pinned consumed manifest and only the canonical misc correction/ordered IDs (or no overlay)."
+                        : "Validity probes and event observations require the pinned consumed manifest and only the canonical misc correction/ordered IDs (or no overlay).");
                 var profile = EditionProfiles.All.Single(p => p.Id == "XML10-ed5");
                 foreach (var test in cases.Where(t => probeInternalDtdValidity && selected.Contains((string)t.Attribute("ID")!)))
                     if (EditionProfiles.Classify(profile, test).Status != "applicable"
@@ -256,7 +270,7 @@ internal static class EditionMatrix
             string? archiveHash = archiveVerification?.Sha256;
             var duplicateIds = cases.GroupBy(t => (string?)t.Attribute("ID"), StringComparer.Ordinal)
                 .Where(g => g.Count() > 1).Select(g => g.Key!).ToHashSet(StringComparer.Ordinal);
-            // Both supported rows use exactly the same namespace-aware XML10 Fifth / NS10 Third parser.
+            // Each invocation's two execution targets share one actual selected XML edition / NS10 Third parser.
             // Cache by catalog ordinal (not URI): separate cases retain their independent expectations.
             var evaluated = new Dictionary<int, (string Status, string Reason, string Hash, ProductionOutcome? Outcome)>();
             var eventOutcomes = new Dictionary<int, EventOutcome>();
@@ -321,11 +335,18 @@ internal static class EditionMatrix
                             // assuming another worker's profile IDs. Other recommendations remain inventory.
                             string? skip = Selection.SkipReason(Get("TYPE"), Get("RECOMMENDATION"), Get("VERSION"),
                                 Get("EDITION"), Get("NAMESPACE"), Get("ENTITIES"));
+                            if (productionFourthEdition)
+                                skip = Selection.FourthSkipReason(Get("TYPE"), Get("RECOMMENDATION"), Get("VERSION"),
+                                    Get("EDITION"), Get("NAMESPACE"), Get("ENTITIES"), adjudicated);
                             if (engine == "decoded-xml11") skip = EditionProfiles.Xml11SkipReason(test);
-                            bool implementedTarget = engine == "decoded-xml11"
+                            bool implementedTarget = productionFourthEdition
+                                ? profile.Id is "XML10-ed4" or "NS10-ed3"
+                                : engine == "decoded-xml11"
                                 ? profile.Id is "XML11-ed2" or "NS11-ed2"
                                 : profile.ExecutionPolicy != "inventory-only";
-                            if (!implementedTarget) { status = "not-evaluated"; reason = engine == "decoded-xml11"
+                            if (!implementedTarget) { status = "not-evaluated"; reason = productionFourthEdition
+                                ? "Selected Fourth mode targets only XML10-ed4/NS10-ed3; other rows remain inventory-only."
+                                : engine == "decoded-xml11"
                                 ? "Selected engine targets only XML11-ed2/NS11-ed2; no historical or XML 1.0 execution."
                                 : profile.AvailabilityReason; }
                             else if (skip is not null) { status = "not-evaluated"; reason = skip; }
@@ -359,7 +380,7 @@ internal static class EditionMatrix
                                     }
                                     else
                                         (status, reason) = EvaluateObserved(input, engine!, Get("TYPE"), out productionOutcome,
-                                            simpleAttributes, contentModels, textEntities, tokenXml10VersionNumbers, productionShortRead, productionStructuredOutcomes, productionDecodedTextReader, productionNativeReader);
+                                            simpleAttributes, contentModels, textEntities, tokenXml10VersionNumbers, productionShortRead, productionStructuredOutcomes, productionDecodedTextReader, productionNativeReader, productionFourthEdition);
                                     evaluated.Add(ordinal, (status, reason, inputHash, productionOutcome));
                                 }
                             }
@@ -380,7 +401,8 @@ internal static class EditionMatrix
                 }
                 observations.AddRange(results);
                 if (profile.Id is "XML10-ed5" or "NS10-ed3") currentTargets.Add(profile.Id, results);
-                rows.Add(new { Profile = engine == "decoded-xml11" && profile.Id is ("XML11-ed2" or "NS11-ed2")
+                rows.Add(new { Profile = productionFourthEdition ? profile.ForFourthExecution()
+                    : engine == "decoded-xml11" && profile.Id is ("XML11-ed2" or "NS11-ed2")
                         ? profile with { Status = "experimental", Xml11EngineSelected = true } : profile,
                     Total = results.Count,
                     ReportAcceptance = Summarize(results, engine is not null),
@@ -444,6 +466,12 @@ internal static class EditionMatrix
                     for (int i = info.Properties.Count - 1; i >= 0; i--)
                         if (info.Properties[i].Name == "ProductionPolicy") info.Properties.RemoveAt(i);
                 });
+            if (!productionFourthEdition)
+                reportResolver.Modifiers.Add(info =>
+                {
+                    for (int i = info.Properties.Count - 1; i >= 0; i--)
+                        if (info.Properties[i].Name == "ProductionFourthEdition") info.Properties.RemoveAt(i);
+                });
             using var boundedReport = new MatrixSnapshot.BoundedReport();
             JsonSerializer.Serialize(boundedReport, new
             {
@@ -458,9 +486,12 @@ internal static class EditionMatrix
                     ReplacementText = "not supplied", Validity = "unverified", EncodingConformance = "unverified",
                     IncompleteObservations = "unverified; policy exclusions remain exclusions"
                 },
+                RoutingContract = MatrixEngineIdentity.RoutingContract,
+                EngineLabelSemantics = "Engine is a logical selection key. production with --production-native-reader is the nonshipping historical native control, not the shipping owned factory; EngineIdentity.Components records the actual route. Other engines retain their existing meaning.",
+                ProductionFourthEdition = productionFourthEdition,
                 ProductionStructuredOutcomes = productionStructuredOutcomes,
                 EngineIdentity = productionEventReader ? ProductionEventIdentity() : productionDecodedTextReader ? ProductionDecodedIdentity() : MatrixEngineIdentity.Capture(engine, productionNativeReader),
-                ProductionPolicy = productionCandidate && !productionEventReader ? CandidateProductionPolicy() : null,
+                ProductionPolicy = productionCandidate && !productionEventReader ? CandidateProductionPolicy(productionFourthEdition) : null,
                 ProductionDecodedPolicy = !productionDecodedTextReader ? null : new {
                     Reader = "XmlSerializerOptions.CreateReader(TextReader)", AllowDtd = false,
                     Parser = "Core decoded candidate behind public production facade; not System.Xml byte parser",
@@ -472,7 +503,7 @@ internal static class EditionMatrix
                     EntityDepthLimit = 64, ContentModelDepthLimit = 64, BufferSize = 4096
                 },
                 ProcessingAxes = new {
-                    Xml = engine == "decoded-xml11" ? "XML11-ed2" : "XML10-ed5", Namespaces = engine == "decoded-xml11" ? "NS11-ed2" : "NS10-ed3",
+                    Xml = productionFourthEdition ? "XML10-ed4" : engine == "decoded-xml11" ? "XML11-ed2" : "XML10-ed5", Namespaces = engine == "decoded-xml11" ? "NS11-ed2" : "NS10-ed3",
                     PairingAuthority = "harness-choice-not-w3c-required",
                     NamespaceProcessing = "aware", NamespaceDisabled = "not-implemented",
                     Validation = "nonvalidating", Validating = "not-implemented",
@@ -512,8 +543,10 @@ internal static class EditionMatrix
                 SelectedCases = selected.OrderBy(id => id, StringComparer.Ordinal),
                 CaseCharacters, ExecutionLimit, WorkLimit, Executions = executions + validityExecutions, ReservedWork = reservedWork,
                 MatrixSnapshot.FileLimit, MatrixSnapshot.TotalLimit, MatrixSnapshot.AttributeLimit, MatrixSnapshot.ReportLimit, SnapshotBytes = snapshot.Total,
-                Limitations = (productionEventReader ? "Public event-only original-byte observations, not complete-value acceptance. References retain public name, navigation context and coordinates only; no replacement text, validity or encoding conformance credit. " : "") + (productionDecodedTextReader ? "Selected public DTD-prohibited decoded TextReader observations only; original catalog TYPE is not scored. No expected matching, stream encoding credit, transport equivalence, historical comparison or whole-matrix acceptance; report-only exit 1, errors exit 2. " : "") + (productionShortRead ? "Production short-read transport observations only; no equivalence or performance claim. " : "") + (engine == "decoded-xml11"
+                Limitations = (productionFourthEdition ? "Explicit public complete-value XML10 Fourth/NS10 Third original-byte observations only. Historical authentication changes applicability only, not the actual mode. Unresolved complete values, including E13, remain policy exclusions; no replacement text or event-only credit. " : "") + (productionEventReader ? "Public event-only original-byte observations, not complete-value acceptance. References retain public name, navigation context and coordinates only; no replacement text, validity or encoding conformance credit. " : "") + (productionDecodedTextReader ? "Selected public DTD-prohibited decoded TextReader observations only; original catalog TYPE is not scored. No expected matching, stream encoding credit, transport equivalence, historical comparison or whole-matrix acceptance; report-only exit 1, errors exit 2. " : "") + (productionShortRead ? "Production short-read transport observations only; no equivalence or performance claim. " : "") + (engine == "decoded-xml11"
                     ? "Experimental bounded XML11-ed2/NS11-ed2 subset only, nonvalidating; not edition1, XML10, validity, complete namespace support or certification evidence. Profile availability describes this opt-in engine only; shared originals are not exclusively attributed to edition2. No complete validated 1.1 declaration means no syntax verdict."
+                    : productionFourthEdition
+                    ? "Applicability is not pass. Behavior is syntax accept/reject only, nonvalidating XML10 Fourth/NS10 Third target; not canonical, validity, diagnostic or certification evidence. Stable trusted files required, not a race-proof sandbox."
                     : "Applicability is not pass. Behavior is syntax accept/reject only, nonvalidating XML10 Fifth/NS10 Third target; not canonical, validity, diagnostic or certification evidence. Experimental engine is not production adoption. Stable trusted files required, not a race-proof sandbox."),
                 OptionalEncodingProbe = optionalObservations is null ? null : new {
                     Scope = "Supplementary first-Read original-byte transport observations only; not syntax passes, row coverage, or historical acceptance. No external resolver or encoding provider IO; AllowDtd=false.",
@@ -541,7 +574,7 @@ internal static class EditionMatrix
                 return observations.Any(r => r.Status == "harness-error" || r.CoverageStatus == "harness-error") ? 2 : 1;
             return failed ? 1 : 0;
         }
-        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or XmlException or JsonException or InvalidDataException or UriFormatException)
+        catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or XmlProcessingException or XmlException or JsonException or InvalidDataException or UriFormatException)
         { Console.Error.WriteLine("Edition matrix input/report error: " + e.Message); return 2; }
     }
 
@@ -619,7 +652,9 @@ internal static class EditionMatrix
     {
         if (engine is not ("decoded" or "decoded-xml11")) return null;
         var policy = new Dictionary<string, object> {
-            ["Reader"] = "System.Text.Xml.Experimental.Reader.CandidateXmlReader",
+            ["Reader"] = "System.Text.Xml.Internal.Reader.CandidateXmlReader",
+            ["HistoricalExperimentalSemantics"] = true,
+            ["ReaderContract"] = typeof(CoreXmlReader).FullName!,
             ["Input"] = "Unmodified snapshot bytes including BOM and encoding declaration",
             ["AllowDtd"] = !probeOptionalEncodings && engine != "decoded-xml11", ["Resolver"] = "none", ["DocumentCharacters"] = CaseCharacters,
             ["EntityCharacters"] = 1024 * 1024, ["ElementDepth"] = 64, ["EntityDepth"] = 64,
@@ -647,14 +682,17 @@ internal static class EditionMatrix
         => EvaluateObserved(input, engine, kind, out _, simpleAttributes, contentModels, textEntities, tokenXml10VersionNumbers, productionShortRead);
 
     private static ProductionOutcome? ObserveProduction(bool enabled, string engine, string outcome, Exception? error = null)
-        => !enabled || engine != "production" ? null : new(outcome, error?.GetType().FullName,
-            (error as XmlException)?.LineNumber, (error as XmlException)?.LinePosition,
-            (error as XmlException)?.SourceUri);
+    {
+        if (!enabled || engine != "production") return null;
+        var location = Selection.XmlLocation(error);
+        return new(outcome, error?.GetType().FullName, location.Line, location.Position, location.SourceUri);
+    }
 
     private static (string, string) EvaluateObserved(byte[] input, string engine, string kind,
         out ProductionOutcome? outcome, bool simpleAttributes = false, bool contentModels = false,
         bool textEntities = false, bool tokenXml10VersionNumbers = false, bool productionShortRead = false,
-        bool productionStructuredOutcomes = false, bool productionDecodedTextReader = false, bool productionNativeReader = false)
+        bool productionStructuredOutcomes = false, bool productionDecodedTextReader = false, bool productionNativeReader = false,
+        bool productionFourthEdition = false)
     {
         outcome = null;
         if (engine is "decoded" or "decoded-xml11") return EvaluateDecoded(input, kind, engine == "decoded-xml11", simpleAttributes, contentModels, textEntities);
@@ -678,8 +716,9 @@ internal static class EditionMatrix
             else
             {
                 var options = new XmlSerializerOptions { AllowDtd = !productionDecodedTextReader,
-                    UseNativeReader = productionNativeReader, MaxDepth = 1024,
+                    MaxDepth = 1024,
                     MaxCharactersInDocument = CaseCharacters, MaxCharactersFromEntities = 1024 * 1024 };
+                if (productionFourthEdition) options.XmlEdition = Xml10Edition.Fourth;
                 if (productionDecodedTextReader)
                 {
                     string text;
@@ -697,12 +736,17 @@ internal static class EditionMatrix
                 else
                 {
                     using Stream stream = productionShortRead ? new ShortReadStream(input, 3) : new MemoryStream(input, false);
-                    using var parser = options.CreateReader(stream);
+                    using var parser = productionNativeReader ? HistoricalNativeReaderFactory.CreateReader(stream, options) : options.CreateReader(stream);
                     while (parser.Read()) { }
+                    if (productionFourthEdition && (!parser.EOF || parser.ReadState != CoreXmlReadState.EndOfFile))
+                    {
+                        outcome = ObserveProduction(productionStructuredOutcomes, engine, "incomplete");
+                        return ("unverified", "Read returned false without both EOF and EndOfFile; Fourth observation incomplete.");
+                    }
                 }
             }
         }
-        catch (XmlException e)
+        catch (Exception e) when (e is XmlProcessingException or XmlException)
         {
             if (Selection.PolicyReason(e) is { } policy)
             {
@@ -735,26 +779,25 @@ internal static class EditionMatrix
         string state = "not-created", status = "unverified";
         string attribution = "No normative syntax attribution; catalog TYPE alone is not evidence.";
         string detail = "Public event reader observation incomplete.";
-        XmlReader? parser = null;
+        CoreXmlReader? parser = null;
         outcome = null;
         void ObserveNode(string context, string? attributeName)
         {
-            bool reference = parser!.NodeType == XmlNodeType.EntityReference;
+            bool reference = parser!.NodeType == CoreXmlNodeType.EntityReference;
             if (!reference && attributeName is null) return;
             if ((reference && references.Count == referenceLimit)
                 || (attributeName is not null && attributeSegments.Count == referenceLimit)
                 || parser.Name.Length > nameLimit || attributeName?.Length > nameLimit)
                 throw new NotSupportedException("Event report reference/attribute-segment/name retention limit exceeded.");
-            var line = parser as IXmlLineInfo;
-            bool hasLine = line?.HasLineInfo() == true;
+            bool hasLine = parser.HasLineInfo();
             var node = new ReferenceObservation(parser.NodeType.ToString(), parser.Name, context, attributeName,
-                hasLine ? line!.LineNumber : null, hasLine ? line!.LinePosition : null);
+                hasLine ? parser.LineNumber : null, hasLine ? parser.LinePosition : null);
             if (reference) references.Add(node);
             if (attributeName is not null) attributeSegments.Add(node);
         }
         try
         {
-            var options = new XmlSerializerOptions { AllowDtd = true, UseNativeReader = false,
+            var options = new XmlSerializerOptions { AllowDtd = true,
                 MaxDepth = 1024, MaxCharactersInDocument = CaseCharacters,
                 MaxCharactersFromEntities = 1024 * 1024 };
             using Stream stream = shortRead ? new ShortReadStream(input, 3) : new MemoryStream(input, false);
@@ -777,7 +820,7 @@ internal static class EditionMatrix
                         reader.MoveToElement();
                     }
                 }
-                eof = reader.EOF && reader.ReadState == ReadState.EndOfFile;
+                eof = reader.EOF && reader.ReadState == CoreXmlReadState.EndOfFile;
             }
             finally { state = reader.ReadState.ToString(); }
             outcome = ObserveProduction(true, "production", eof ? "accepted-to-eof" : "incomplete");
@@ -796,7 +839,7 @@ internal static class EditionMatrix
                 detail += " " + attribution;
             }
         }
-        catch (XmlException e)
+        catch (Exception e) when (e is XmlProcessingException or XmlException)
         {
             string? policy = Selection.PolicyReason(e);
             status = policy is null ? "unverified" : "policy-excluded";
@@ -823,7 +866,7 @@ internal static class EditionMatrix
     internal static (string Status, string Reason) EvaluateDecoded(byte[] input, string kind, bool xml11 = false, bool simpleAttributes = false, bool contentModels = false, bool textEntities = false)
     {
         using var stream = new MemoryStream(input, false);
-        using var parser = new CandidateXmlReader(stream, allowDtd: !xml11,
+        using var parser = new CandidateXmlReader(stream, historicalExperimentalSemantics: true, allowDtd: !xml11,
             documentLimit: CaseCharacters, entityLimit: 1024 * 1024,
             elementDepthLimit: 64, entityDepthLimit: 64, bufferSize: 4096,
             contentModelDepthLimit: 64, xml11: xml11, xml11ElementDeclarations: xml11,
@@ -833,10 +876,10 @@ internal static class EditionMatrix
         bool onlyE13Occurrence = true;
         void ObserveReference(bool content)
         {
-            if (parser.UnresolvedReference is null && parser.NodeType != XmlNodeType.EntityReference) return;
+            if (parser.UnresolvedReference is null && parser.NodeType != CoreXmlNodeType.EntityReference) return;
             unresolved = true;
             unresolvedOccurrences++;
-            onlyE13Occurrence &= content && parser.NodeType == XmlNodeType.EntityReference && parser.Name == "ent2"
+            onlyE13Occurrence &= content && parser.NodeType == CoreXmlNodeType.EntityReference && parser.Name == "ent2"
                 && parser.UnresolvedReference is
                 {
                     Name: "ent2", Context: EntityReferenceContext.Content,
@@ -870,7 +913,7 @@ internal static class EditionMatrix
                 && Hash(input) == "40470ff5f2281476ed4521e066d85122e9cc240f1fa916f97bd095644540fa14")
             {
                 if (unresolvedOccurrences == 1 && onlyE13Occurrence
-                    && parser.EOF && parser.ReadState == ReadState.EndOfFile
+                    && parser.EOF && parser.ReadState == CoreXmlReadState.EndOfFile
                     && parser.Dtd?.HasParameterEntityReferences == true
                     && parser.HasExternalSubset == false && parser.Standalone is null)
                     return ("pass", Evidence("Original E13 consumed to EOF with exactly one retained content EntityReference ent2; "
@@ -947,7 +990,7 @@ internal static class EditionMatrix
                 Evidence(e.Code + ": " + e.Message));
         }
         catch (NotSupportedException e) { return ("policy-excluded", Evidence(e.Message)); }
-        catch (XmlException e) { return ("unverified", Evidence("Unclassified XML failure: " + e.Message)); }
+        catch (Exception e) when (e is XmlProcessingException or XmlException) { return ("unverified", Evidence("Unclassified XML failure: " + e.Message)); }
     }
 
     // Content/attributes have completed DTD history. Before DTD publication only
@@ -965,15 +1008,24 @@ internal static class EditionMatrix
             && (reference.Context is EntityReferenceContext.Content or EntityReferenceContext.AttributeValue
                 || reference.Context == EntityReferenceContext.AttributeDefault && failure.IsInGeneralEntityReplacement == false);
 
-    internal static object CandidateProductionPolicy() => new
+    internal static object CandidateProductionPolicy(bool fourthEdition = false)
     {
-        Reader = "XmlSerializerOptions.CreateReader(Stream)", UseNativeReader = false, AllowDtd = true,
-        Parser = "Core candidate behind public production facade; not System.Xml byte parser",
-        Encoding = "strict-utf8-utf16-bom-and-declaration",
-        Dtd = "bounded-internal-only", ExternalResolution = "denied", UnresolvedValues = "denied",
-        EntityDepthLimit = 64, ContentModelDepthLimit = 64, BufferSize = 4096,
-        CompleteProfile = false
-    };
+        var policy = new
+        {
+            Reader = "XmlSerializerOptions.CreateReader(Stream)", ReaderBackend = MatrixEngineIdentity.OwnedBackend, AllowDtd = true,
+            Parser = "Core candidate behind public production facade; not System.Xml byte parser",
+            Encoding = "strict-utf8-utf16-bom-and-declaration",
+            Dtd = "bounded-internal-only", ExternalResolution = "denied", UnresolvedValues = "denied",
+            EntityDepthLimit = 64, ContentModelDepthLimit = 64, BufferSize = 4096,
+            CompleteProfile = false
+        };
+        if (!fourthEdition) return policy;
+        var selected = JsonSerializer.SerializeToNode(policy)!;
+        selected["XmlEdition"] = "Fourth";
+        selected["ProcessingCombination"] = "XML10-ed4/NS10-ed3";
+        selected["Scope"] = "Public complete-value original-byte route; unresolved values including E13 remain policy-excluded";
+        return selected;
+    }
 
     private static object ProductionEventIdentity()
     {
@@ -986,14 +1038,14 @@ internal static class EditionMatrix
 
     private static object ProductionDecodedIdentity()
     {
-        // Same observed assemblies, but System.Xml is support, not this route's parser.
-        var identity = JsonSerializer.SerializeToNode(MatrixEngineIdentity.Capture("production", productionNativeReader: true))!;
-        var components = identity["Components"]!.AsArray();
-        components.Single(c => c?["Role"]?.GetValue<string>() == "production-secure-wrapper")!["Role"] = "production-public-decoded-reader";
-        components.Single(c => c?["Role"]?.GetValue<string>() == "System.Xml-parser")!["Role"] = "System.Xml-support-not-production-parser";
+        // Derive from the owned route; this path never constructs a historical native reader.
+        var identity = JsonSerializer.SerializeToNode(MatrixEngineIdentity.Capture("production"))!;
+        identity["Components"]!.AsArray()
+            .Single(c => c?["Role"]?.GetValue<string>() == "production-public-candidate-reader")!["Role"]
+            = "production-public-decoded-reader";
         return identity;
     }
 
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--authenticated-historical-editions] [--probe-optional-encodings (decoded, pinned archive, Japanese optional --case IDs only)] [--probe-internal-dtd-validity (production, pinned archive, explicit eligible --case IDs only)] [--baseline-report <file>] [--production-event-reader (production, pinned archive, 1–32 explicit original --case IDs; event-only, optional short-read)] [--production-native-reader (production only; whole native reader, retained historical profile)] [--production-decoded-text-reader (production, pinned archive, 1–32 explicit --case IDs only; DTD prohibited, fixed strict UTF8, no stream encoding credit or transport comparison)] [--production-short-read (production, pinned archive, --case or --all-applicable; no probes, historical editions or baseline report)] [--production-structured-outcomes (production behavior only; additive actual outcome/exception/location evidence)] [--token-xml10-version-numbers (experimental only)] [--xml11-simple-attributes (decoded-xml11 only)] [--xml11-content-models (decoded-xml11 only)] [--xml11-text-entities (decoded-xml11 only)] [--engine production|experimental|decoded|decoded-xml11 (--all-applicable | --case <exact-id> (maximum 32))]";
+    private const string Usage = "--edition-matrix <manifest> <new-report.json> [--overlay <json>] [--archive <archive>] [--authenticated-historical-editions] [--probe-optional-encodings (decoded, pinned archive, Japanese optional --case IDs only)] [--probe-internal-dtd-validity (production, pinned archive, explicit eligible --case IDs only)] [--baseline-report <file>] [--production-fourth-edition (production, pinned archive, --case or --all-applicable; public complete values, canonical overlay only; optional authenticated historical cohort and short-read)] [--production-event-reader (production, pinned archive, 1–32 explicit original --case IDs; event-only, optional short-read)] [--production-native-reader (production only; whole native reader, retained historical profile)] [--production-decoded-text-reader (production, pinned archive, 1–32 explicit --case IDs only; DTD prohibited, fixed strict UTF8, no stream encoding credit or transport comparison)] [--production-short-read (production, pinned archive, --case or --all-applicable; no probes, historical editions or baseline report)] [--production-structured-outcomes (production behavior only; additive actual outcome/exception/location evidence)] [--token-xml10-version-numbers (experimental only)] [--xml11-simple-attributes (decoded-xml11 only)] [--xml11-content-models (decoded-xml11 only)] [--xml11-text-entities (decoded-xml11 only)] [--engine production|experimental|decoded|decoded-xml11 (--all-applicable | --case <exact-id> (maximum 32))]";
 }

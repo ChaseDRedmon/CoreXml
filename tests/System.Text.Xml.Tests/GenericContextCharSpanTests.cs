@@ -1,12 +1,14 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using Xunit;
+using static SystemTextXml.Tests.OwnedReaderFailureAssertions;
 using S = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
@@ -44,8 +46,8 @@ public sealed class GenericContextCharSpanTests
         Assert.Equal(new[] { 11, 17 }, S.Deserialize<int[]>("<Array><Item>11</Item><Item>17</Item></Array>".AsSpan(), context));
         char[] selected = "noise<Int32>17</Int32>tail".ToCharArray(), before = (char[])selected.Clone();
         Assert.Equal(17, S.Deserialize<int>(selected.AsSpan(5, 17), context)); Assert.Equal(before, selected);
-        Assert.Throws<XmlException>(() => S.Deserialize<int>(ReadOnlySpan<char>.Empty, context));
-        Assert.Throws<XmlException>(() => S.Deserialize<int>(default(ReadOnlySpan<char>), context));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<int>(ReadOnlySpan<char>.Empty, context));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<int>(default(ReadOnlySpan<char>), context));
     }
 
     [Fact]
@@ -85,7 +87,7 @@ public sealed class GenericContextCharSpanTests
         Assert.Equal(17, S.Deserialize<int>("<Int32>17</Int32>".AsSpan(), context));
         Assert.Same(options, converter.Seen); Assert.Equal(1, converter.Reads); Assert.Equal(0, context.Queries);
         var partial = new XmlSerializerOptions(); partial.Converters.Add(new IntConverter { Consume = false });
-        Assert.Throws<XmlException>(() => S.Deserialize<int>("<Int32>17</Int32>".AsSpan(), new Context(_ => null, options: partial)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<int>("<Int32>17</Int32>".AsSpan(), new Context(_ => null, options: partial)));
     }
 
     [Fact]
@@ -101,21 +103,22 @@ public sealed class GenericContextCharSpanTests
     }
 
     [Fact]
+    // Former native-selected coverage now uses the owned shipping reader.
     public void Compact_document_controls_keep_malformed_trailing_dtd_external_depth_and_utf16_limits()
     {
         var context = new Context(_ => null);
         foreach (string xml in new[] { "<String>", "<String/>tail", "<String/>" + new string(' ', 200_000) + "<" })
-            Assert.Throws<XmlException>(() => S.Deserialize<string>(xml.AsSpan(), context));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(xml.AsSpan(), context));
         const string dtd = "<!DOCTYPE String [<!ENTITY e 'ok'>]><String>&e;</String>";
-        Assert.Throws<XmlException>(() => S.Deserialize<string>(dtd.AsSpan(), context));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(dtd.AsSpan(), context));
         Assert.Equal("ok", S.Deserialize<string>(dtd.AsSpan(), new Context(_ => null, options: new XmlSerializerOptions { AllowDtd = true })));
-        Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize<string>("<!DOCTYPE String SYSTEM 'urn:no'><String/>".AsSpan(), new Context(_ => null, options: new XmlSerializerOptions { AllowDtd = true }))).ToString());
+        AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>("<!DOCTYPE String SYSTEM 'urn:no'><String/>".AsSpan(), new Context(_ => null, options: new XmlSerializerOptions { AllowDtd = true }))), ParserErrorCode.ExternalResource, "External XML entities and DTDs are not permitted.");
         const string unicode = "<String>😀é</String>";
-        Assert.Contains("MaxCharactersInDocument", Assert.Throws<XmlException>(() => S.Deserialize<string>(unicode.AsSpan(), new Context(_ => null, options: new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = unicode.Length - 1 }))).Message);
-        Assert.Equal("😀é", S.Deserialize<string>(unicode.AsSpan(), new Context(_ => null, options: new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = unicode.Length })));
+        AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(unicode.AsSpan(), new Context(_ => null, options: new XmlSerializerOptions { MaxCharactersInDocument = unicode.Length - 1 }))), ParserErrorCode.DocumentLimit, "XML document character limit exceeded.");
+        Assert.Equal("😀é", S.Deserialize<string>(unicode.AsSpan(), new Context(_ => null, options: new XmlSerializerOptions { MaxCharactersInDocument = unicode.Length })));
         var info = new XmlTypeInfo(typeof(Model), "r", () => new Model(), []);
-        Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize<Model>("<r><unknown><deeper/></unknown></r>".AsSpan(), new Context(_ => info, options: new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 2 }))).Message, StringComparison.OrdinalIgnoreCase);
-        Assert.IsType<Model>(S.Deserialize<Model>("<r><unknown><deeper/></unknown></r>".AsSpan(), new Context(_ => info, options: new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 8 })));
+        AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize<Model>("<r><unknown><deeper/></unknown></r>".AsSpan(), new Context(_ => info, options: new XmlSerializerOptions { MaxDepth = 2 }))), ParserErrorCode.ElementNestingLimit, "XML element nesting limit exceeded.");
+        Assert.IsType<Model>(S.Deserialize<Model>("<r><unknown><deeper/></unknown></r>".AsSpan(), new Context(_ => info, options: new XmlSerializerOptions { MaxDepth = 8 })));
     }
 
     [Fact]
@@ -161,7 +164,7 @@ public sealed class GenericContextCharSpanTests
     private sealed class IntConverter : XmlConverter<int>
     {
         internal int Reads; internal bool Consume = true; internal XmlSerializerOptions? Seen;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Seen = options; return Consume ? XmlConvert.ToInt32(reader.ReadElementContentAsString()) : 0; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => throw new Exception("no writes");
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Seen = options; return Consume ? XmlConvert.ToInt32(reader.ReadElementContentAsString()) : 0; }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => throw new Exception("no writes");
     }
 }

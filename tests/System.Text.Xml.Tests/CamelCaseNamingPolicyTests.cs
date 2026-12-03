@@ -115,7 +115,7 @@ public sealed class CamelCaseNamingPolicyTests
     {
         var map = new Dictionary<string, int> { ["URLValue"] = 1, ["urlValue"] = 2 };
         var options = new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase };
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Serialize(map, options));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Serialize(map, options));
         Assert.Equal(new[] { "URLValue", "urlValue" }, map.Keys);
     }
 

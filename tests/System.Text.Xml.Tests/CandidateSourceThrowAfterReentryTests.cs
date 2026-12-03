@@ -1,5 +1,5 @@
-using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml.Internal.Reader;
+using System.Text.Xml;
 using Xunit;
 
 namespace SystemTextXml.Tests;
@@ -16,8 +16,8 @@ public sealed class CandidateSourceThrowAfterReentryTests
         {
             using var stream = new CallbackStream();
             using var text = new CallbackReader();
-            using var reader = byteSource ? new CandidateXmlReader(stream, bufferSize: buffer)
-                : new CandidateXmlReader(text, bufferSize: buffer);
+            using var reader = byteSource ? new CandidateXmlReader(stream, bufferSize: buffer, historicalExperimentalSemantics: true)
+                : new CandidateXmlReader(text, bufferSize: buffer, historicalExperimentalSemantics: true);
             int calls = 0;
             Exception sourceFailure = decoderException ? new System.Text.DecoderFallbackException("source after reentry")
                 : new IOException("source after reentry");
@@ -40,11 +40,11 @@ public sealed class CandidateSourceThrowAfterReentryTests
             Assert.Equal(0, calls);
             Assert.Same(sourceFailure, Xunit.Record.Exception(() => { reader.Read(); }));
             Assert.Equal(1, calls); Assert.Equal(0, reader.Input.Budget.DocumentCharacters);
-            Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.EOF);
-            Assert.Equal(XmlNodeType.None, reader.NodeType); Assert.Empty(reader.Value); Assert.Equal(0, reader.AttributeCount);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.EOF);
+            Assert.Equal(CoreXmlNodeType.None, reader.NodeType); Assert.Empty(reader.Value); Assert.Equal(0, reader.AttributeCount);
             Assert.Equal(0, reader.Input.EntityDepth);
             Assert.False(reader.Read()); Assert.False(reader.Read()); reader.Close(); reader.Close();
-            Assert.Equal(ReadState.Closed, reader.ReadState); Assert.False(reader.Read()); Assert.Equal(1, calls);
+            Assert.Equal(CoreXmlReadState.Closed, reader.ReadState); Assert.False(reader.Read()); Assert.Equal(1, calls);
             Assert.True(stream.CanRead); Assert.False(text.IsDisposed);
         }
     }

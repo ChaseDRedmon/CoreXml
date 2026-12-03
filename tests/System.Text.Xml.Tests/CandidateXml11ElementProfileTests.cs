@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml.Internal.Reader;
+using System.Text.Xml;
 using System.Xml.Linq;
 using Xunit;
 
@@ -51,30 +51,30 @@ public sealed class CandidateXml11ElementProfileTests
                 using var stream = new MemoryStream(original, writable: false);
                 using var text = new StringReader(decoded);
                 using var reader = bytes
-                    ? new CandidateXmlReader(stream, allowDtd: false, xml11: true, xml11ElementDeclarations: true, bufferSize: buffer)
-                    : new CandidateXmlReader(text, allowDtd: false, xml11: true, xml11ElementDeclarations: true, bufferSize: buffer);
+                    ? new CandidateXmlReader(stream, allowDtd: false, xml11: true, xml11ElementDeclarations: true, bufferSize: buffer, historicalExperimentalSemantics: true)
+                    : new CandidateXmlReader(text, allowDtd: false, xml11: true, xml11ElementDeclarations: true, bufferSize: buffer, historicalExperimentalSemantics: true);
                 bool doctype = false, element = false;
                 var value = new StringBuilder();
                 void ReadAll()
                 {
                     while (reader.Read())
                     {
-                        if (reader.NodeType == XmlNodeType.DocumentType)
+                        if (reader.NodeType == CoreXmlNodeType.DocumentType)
                         {
                             Assert.Equal("foo", reader.Name);
                             Assert.NotNull(reader.Dtd);
                             doctype = true;
                         }
-                        if (reader.NodeType == XmlNodeType.Element)
+                        if (reader.NodeType == CoreXmlNodeType.Element)
                         {
                             Assert.True(doctype);
                             Assert.Equal("foo", reader.Name);
                             element = true;
                             if (reader.IsEmptyElement) break; // Trailing document whitespace is not root content.
                         }
-                        if (element && reader.NodeType is (XmlNodeType.Text or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace))
+                        if (element && reader.NodeType is (CoreXmlNodeType.Text or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace))
                             value.Append(reader.Value);
-                        if (reader.NodeType == XmlNodeType.EndElement) break;
+                        if (reader.NodeType == CoreXmlNodeType.EndElement) break;
                     }
                 }
                 if (pin.Value is null)
@@ -83,7 +83,7 @@ public sealed class CandidateXml11ElementProfileTests
                     Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); // Shared character lexer, here reading body text.
                     Assert.StartsWith("Invalid XML character.", error.Message);
                     Assert.True(doctype); Assert.True(element); // Body, not DTD policy or decoding rejection.
-                    Assert.Equal(ReadState.Error, reader.ReadState);
+                    Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
                 }
                 else
                 {
@@ -91,7 +91,7 @@ public sealed class CandidateXml11ElementProfileTests
                     Assert.True(doctype); Assert.True(element);
                     Assert.Equal(pin.Value, value.ToString());
                     Drain(reader);
-                    Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+                    Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
                 }
                 reader.Dispose();
                 Assert.True(stream.CanRead);
@@ -107,14 +107,14 @@ public sealed class CandidateXml11ElementProfileTests
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         using var text = new StringReader(xml);
         var reader = bytes
-            ? new CandidateXmlReader(stream, xml11: true, xml11ElementDeclarations: true)
-            : new CandidateXmlReader(text, xml11: true, xml11ElementDeclarations: true);
+            ? new CandidateXmlReader(stream, xml11: true, xml11ElementDeclarations: true, historicalExperimentalSemantics: true)
+            : new CandidateXmlReader(text, xml11: true, xml11ElementDeclarations: true, historicalExperimentalSemantics: true);
         var names = new List<string>();
         var values = new List<string>();
         while (reader.Read())
         {
-            if (reader.NodeType == XmlNodeType.Element) names.Add(reader.Name);
-            if (reader.NodeType == XmlNodeType.Text) values.Add(reader.Value);
+            if (reader.NodeType == CoreXmlNodeType.Element) names.Add(reader.Name);
+            if (reader.NodeType == CoreXmlNodeType.Text) values.Add(reader.Value);
         }
         Assert.Equal(new[] { "r", "c" }, names);
         Assert.Equal(new[] { "text" }, values);
@@ -139,7 +139,7 @@ public sealed class CandidateXml11ElementProfileTests
             var error = Assert.Throws<ParserFailure>(() => Drain(reader));
             Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code);
             Assert.Null(reader.Dtd);
-            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         }
     }
 
@@ -154,10 +154,10 @@ public sealed class CandidateXml11ElementProfileTests
             var instructions = new List<(string, string)>();
             reader.InternalSubsetProcessingInstruction = (target, value) => instructions.Add((target, value));
             while (reader.Read())
-                Assert.DoesNotContain(reader.NodeType, new[] { XmlNodeType.Comment, XmlNodeType.ProcessingInstruction });
+                Assert.DoesNotContain(reader.NodeType, new[] { CoreXmlNodeType.Comment, CoreXmlNodeType.ProcessingInstruction });
             Assert.NotNull(reader.Dtd);
             Assert.Equal(new[] { ("note", "a\nb\n&#12;"), ("empty", "") }, instructions);
-            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
         }
     }
 
@@ -176,7 +176,7 @@ public sealed class CandidateXml11ElementProfileTests
             Assert.Equal(subset == "<?a:b data?>" ? ParserErrorCode.ColonInProcessingInstructionTarget : ParserErrorCode.MalformedSubset,
                 Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
             Assert.Null(reader.Dtd);
-            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         }
     }
 
@@ -198,8 +198,8 @@ public sealed class CandidateXml11ElementProfileTests
         string xml = Declaration + "<!DOCTYPE r [<!ELEMENT r ANY>]><r/>";
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         using var text = new StringReader(xml);
-        using var reader = bytes ? new CandidateXmlReader(stream, xml11: true)
-            : new CandidateXmlReader(text, xml11: true);
+        using var reader = bytes ? new CandidateXmlReader(stream, xml11: true, historicalExperimentalSemantics: true)
+            : new CandidateXmlReader(text, xml11: true, historicalExperimentalSemantics: true);
         Assert.Equal(ParserErrorCode.DtdProhibited, Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
         Assert.Null(reader.Dtd);
         using var limited = Open(xml, bytes, 24);
@@ -213,9 +213,9 @@ public sealed class CandidateXml11ElementProfileTests
         using var text = new UnreadText();
         using var stream = new UnreadStream();
         Assert.Throws<ArgumentException>(() => new CandidateXmlReader(text, xml11: xml11,
-            allowDtd: allowDtd, xml11ElementDeclarations: true));
+            allowDtd: allowDtd, xml11ElementDeclarations: true, historicalExperimentalSemantics: true));
         Assert.Throws<ArgumentException>(() => new CandidateXmlReader(stream, xml11: xml11,
-            allowDtd: allowDtd, xml11ElementDeclarations: true));
+            allowDtd: allowDtd, xml11ElementDeclarations: true, historicalExperimentalSemantics: true));
         Assert.Equal(0, text.Reads); Assert.Equal(0, stream.Reads);
     }
 
@@ -236,9 +236,9 @@ public sealed class CandidateXml11ElementProfileTests
     }
     private static CandidateXmlReader Open(string xml, bool bytes, long limit = 4096) => bytes
         ? new CandidateXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), documentLimit: limit,
-            allowDtd: false, xml11: true, xml11ElementDeclarations: true, bufferSize: 1)
+            allowDtd: false, xml11: true, xml11ElementDeclarations: true, bufferSize: 1, historicalExperimentalSemantics: true)
         : new CandidateXmlReader(new StringReader(xml), documentLimit: limit,
-            allowDtd: false, xml11: true, xml11ElementDeclarations: true, bufferSize: 1);
+            allowDtd: false, xml11: true, xml11ElementDeclarations: true, bufferSize: 1, historicalExperimentalSemantics: true);
     private static byte[] Pinned(string root, string name, int length, string hash)
     {
         byte[] data = File.ReadAllBytes(Path.Combine(root, "eduni/xml-1.1", name));
@@ -246,5 +246,5 @@ public sealed class CandidateXml11ElementProfileTests
         Assert.Equal(hash, Convert.ToHexString(SHA256.HashData(data)).ToLowerInvariant());
         return data;
     }
-    private static void Drain(XmlReader reader) { while (reader.Read()) { } }
+    private static void Drain(CoreXmlReader reader) { while (reader.Read()) { } }
 }

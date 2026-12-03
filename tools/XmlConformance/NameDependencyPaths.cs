@@ -1,9 +1,11 @@
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;
+using XmlTools.Shared;
+using XmlTools.Shared.HistoricalNativeReader;
 
 namespace XmlConformance;
 
@@ -64,13 +66,15 @@ internal static class NameDependencyPaths
             using var input = textReader ? null : new MemoryStream(original, writable: false);
             var options = candidate ? null : new XmlSerializerOptions
             {
-                UseNativeReader = native, AllowDtd = true, MaxDepth = 128, MaxCharactersInDocument = FileLimit,
+                AllowDtd = true, MaxDepth = 128, MaxCharactersInDocument = FileLimit,
                 MaxCharactersFromEntities = FileLimit
             };
-            using XmlReader reader = candidate
-                ? new CandidateXmlReader(input!, allowDtd: true, documentLimit: FileLimit,
+            using CoreXmlReader reader = candidate
+                ? new CandidateXmlReader(input!, historicalExperimentalSemantics: true, allowDtd: true, documentLimit: FileLimit,
                     entityLimit: FileLimit, elementDepthLimit: 128, entityDepthLimit: 32)
-                : text is not null ? options!.CreateReader(text) : options!.CreateReader(input!);
+                : native
+                    ? text is not null ? HistoricalNativeReaderFactory.CreateReader(text, options!) : HistoricalNativeReaderFactory.CreateReader(input!, options!)
+                    : text is not null ? options!.CreateReader(text) : options!.CreateReader(input!);
             readerCreated = true;
             // Core exposes no entity-nesting setting. Its character/depth limits and
             // rejecting resolver remain in force; CandidateXmlReader never resolves externally.
@@ -83,22 +87,24 @@ internal static class NameDependencyPaths
                 {
                     // Never offer a DocumentType to a tree loader: an internal-subset reparse
                     // would not inherit the source reader's expansion budget.
-                    if (reader.MoveToContent() != XmlNodeType.Element || reader.Depth != 0)
+                    if (reader.MoveToContent() != CoreXmlNodeType.Element || reader.Depth != 0)
                         return new("harness-error", stage, reader.EOF, null, null, null);
                     stage = tree == Tree.Linq ? "load-root-subtree-linq-pipeline" : "load-root-subtree-dom-pipeline";
                     if (tree == Tree.Dom) document = new XmlDocument { XmlResolver = null, PreserveWhitespace = true };
                     using (var subtree = reader.ReadSubtree())
                     {
+                        // Framework loaders consume the actual Core subtree; its using owns disposal.
+                        var frameworkReader = new CoreXmlFrameworkReader(subtree);
                         if (tree == Tree.Linq)
                         {
-                            var loaded = XDocument.Load(subtree, LoadOptions.PreserveWhitespace);
+                            var loaded = XDocument.Load(frameworkReader, LoadOptions.PreserveWhitespace);
                             // XName retains expanded names, not lexical QNames or prefixes.
                             if (loaded.Root is { } element)
                                 root = new(null, element.Name.LocalName, null, element.Name.NamespaceName);
                         }
                         else
                         {
-                            document!.Load(subtree);
+                            document!.Load(frameworkReader);
                             root = ObserveRoot(document.DocumentElement);
                         }
                         if (!subtree.EOF || root is null)
@@ -106,13 +112,13 @@ internal static class NameDependencyPaths
                     }
                     stage = "read-after-root-subtree";
                     while (reader.Read())
-                        if (reader.NodeType == XmlNodeType.Element)
+                        if (reader.NodeType == CoreXmlNodeType.Element)
                             return new("harness-error", stage, reader.EOF, root, null, null);
                 }
                 else
                 {
                     while (reader.Read())
-                        if (root is null && reader.NodeType == XmlNodeType.Element && reader.Depth == 0)
+                        if (root is null && reader.NodeType == CoreXmlNodeType.Element && reader.Depth == 0)
                             root = new(reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI);
                 }
                 // Tree subtree completion and source-document EOF are separate requirements.
@@ -141,12 +147,12 @@ internal static class NameDependencyPaths
         string? policy = Policy(error);
         string classification = stage == "dispose-reader" || policy == "reentrant-operation" ? "harness-error"
             : policy is not null ? "policy-excluded"
-            : error is XmlException ? "rejected" : "harness-error";
-        var xml = error as XmlException;
+            : error is XmlProcessingException or XmlException ? "rejected" : "harness-error";
+        var location = Selection.XmlLocation(error);
         return new(classification, stage, eof, root, policy,
             new(Bound(error.GetType().FullName ?? error.GetType().Name), Bound(error.Message),
-                xml is { LineNumber: > 0 } ? xml.LineNumber : null,
-                xml is { LinePosition: > 0 } ? xml.LinePosition : null));
+                location.Line is > 0 ? location.Line : null,
+                location.Position is > 0 ? location.Position : null));
     }
 
     private static string? Policy(Exception error)
@@ -167,7 +173,7 @@ internal static class NameDependencyPaths
             };
             if (reason is not null) return reason;
         }
-        if (error is XmlException xml && Selection.PolicyReason(xml) is { } policy) return policy;
+        if (Selection.PolicyReason(error) is { } policy) return policy;
         if (error is NotSupportedException) return "unsupported-profile-policy";
         return error.InnerException is { } inner ? Policy(inner) : null;
     }

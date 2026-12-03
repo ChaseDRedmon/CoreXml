@@ -92,7 +92,7 @@ public sealed class ImmutableArrayCollectionTests
     public void Presence_converters_staging_effects_and_security_are_not_simplified(bool nullable)
     {
         Type type = Target(nullable); string nil = $"<{Root} xmlns:i='{Xsi}' i:nil='true'/>";
-        if (nullable) Assert.Null(S.Deserialize(nil, type)); else Assert.Throws<XmlException>(() => S.Deserialize(nil, type));
+        if (nullable) Assert.Null(S.Deserialize(nil, type)); else Assert.Throws<XmlProcessingException>(() => S.Deserialize(nil, type));
         Assert.Throws<InvalidOperationException>(() => S.Serialize(default(ImmutableArray<int>), type));
         if (nullable) Assert.True(XElement.Parse(S.Serialize((object?)null, type)).Attribute(XName.Get("nil", Xsi))!.Value == "true");
         else Assert.Throws<InvalidOperationException>(() => S.Serialize((object?)null, type));
@@ -115,8 +115,8 @@ public sealed class ImmutableArrayCollectionTests
         S.Deserialize(prefix + $"</{member}></Envelope>", itemOptions, info); Assert.Equal(new[] { 1, 2, 1 }, Values(Assert.Single(assigned)).ToArray());
         assigned.Clear(); child.Reads = 0; child.FailAt = 2;
         Assert.Same(child.Failure, Assert.Throws<InvalidOperationException>(() => S.Deserialize(prefix + $"</{member}></Envelope>", itemOptions, info))); Assert.Empty(assigned);
-        child.FailAt = 0; child.Reads = 0; Assert.Throws<XmlException>(() => S.Deserialize(prefix, itemOptions, info)); Assert.Empty(assigned);
-        child.Reads = 0; Assert.Throws<XmlException>(() => S.Deserialize(prefix + $"</{member}></Envelope><extra/>", itemOptions, info)); Assert.Single(assigned);
+        child.FailAt = 0; child.Reads = 0; Assert.Throws<XmlProcessingException>(() => S.Deserialize(prefix, itemOptions, info)); Assert.Empty(assigned);
+        child.Reads = 0; Assert.Throws<XmlProcessingException>(() => S.Deserialize(prefix + $"</{member}></Envelope><extra/>", itemOptions, info)); Assert.Single(assigned);
         var getter = new ImmutableArrayEnvelope();
         var getterInfo = new XmlTypeInfo<ImmutableArrayEnvelope>("Envelope", () => getter, [new XmlPropertyInfo(member, type, o => getter.Values, null)]);
         Assert.Throws<NotSupportedException>(() => S.Deserialize(prefix + $"</{member}></Envelope>", new XmlSerializerOptions(), getterInfo)); Assert.Equal(new[] { 42 }, getter.Values.ToArray());
@@ -128,17 +128,17 @@ public sealed class ImmutableArrayCollectionTests
         Assert.Equal(new[] { 1, 2 }, XElement.Parse(S.Serialize(source, changingOptions)).Elements("Item").Select(e => (int)e)); Assert.Equal(new[] { 99 }, source.ToArray()); Assert.Equal(new[] { 1, 2 }, original.ToArray());
         string wire = $"<{Root}><Item>1</Item></{Root}>";
         Assert.Equal(new[] { 1 }, Values(S.Deserialize(wire, type, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length })).ToArray());
-        Assert.Throws<XmlException>(() => S.Deserialize(wire, type, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
-        Assert.Throws<XmlException>(() => S.Deserialize($"<{Root}><Item><Item>1</Item></Item></{Root}>", typeof(ImmutableArray<ImmutableArray<int>>), new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(wire, type, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize($"<{Root}><Item><Item>1</Item></Item></{Root}>", typeof(ImmutableArray<ImmutableArray<int>>), new XmlSerializerOptions { MaxDepth = 2 }));
         foreach (string bad in new[] { $"<{Root} xmlns='urn:wrong'/>", $"<{Root} bad='1'/>", $"<{Root}><x:Item xmlns:x='urn:wrong'>1</x:Item></{Root}>", $"<{Root}><Item>&#0;</Item></{Root}>", wire + "<extra/>", $"<{Root}><Item>1</Item>", $"<{Root} xmlns:i='{Xsi}' i:nil='true'>bad</{Root}>" })
         {
-            using var input = new MemoryStream(Encoding.UTF8.GetBytes(bad)); Assert.Throws<XmlException>(() => S.Deserialize(input, type, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
+            using var input = new MemoryStream(Encoding.UTF8.GetBytes(bad)); Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, type, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
         }
         string dtd = $"<!DOCTYPE {Root} [<!ENTITY e '3'>]><{Root}><Item>&e;</Item></{Root}>";
-        Assert.Throws<XmlException>(() => S.Deserialize(dtd, type)); Assert.Equal(new[] { 3 }, Values(S.Deserialize(dtd, type, new XmlSerializerOptions { AllowDtd = true })).ToArray());
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(dtd, type)); Assert.Equal(new[] { 3 }, Values(S.Deserialize(dtd, type, new XmlSerializerOptions { AllowDtd = true })).ToArray());
         foreach (string external in new[] { $"<!DOCTYPE {Root} SYSTEM 'urn:blocked'><{Root}/>", $"<!DOCTYPE {Root} [<!ENTITY e SYSTEM 'urn:blocked'>]><{Root}><Item>&e;</Item></{Root}>" })
-            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize(external, type, new XmlSerializerOptions { AllowDtd = true })).ToString());
-        Assert.Throws<XmlException>(() => S.Deserialize($"<!DOCTYPE {Root} [<!ENTITY e 'abc'>]><{Root}><Item>&e;</Item></{Root}>", typeof(ImmutableArray<string>), new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
+            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => S.Deserialize(external, type, new XmlSerializerOptions { AllowDtd = true })).ToString());
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize($"<!DOCTYPE {Root} [<!ENTITY e 'abc'>]><{Root}><Item>&e;</Item></{Root}>", typeof(ImmutableArray<string>), new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
         // Inspect owned stage/finalization for nullable and nonnullable closed roots, without publishing the stage.
         var inspect = typeof(S).Assembly.GetType("System.Text.Xml.CollectionShape", true)!.GetMethod("Inspect", BindingFlags.Static | BindingFlags.NonPublic)!;
         var shape = inspect.Invoke(null, [type])!;
@@ -151,19 +151,19 @@ public sealed class ImmutableArrayCollectionTests
     private sealed class IntConverter : XmlConverter<int>
     {
         internal int Reads, FailAt; internal Action? OnWrite; internal readonly InvalidOperationException Failure = new("child conversion");
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; if (Reads == FailAt) throw Failure; return reader.ReadElementContentAsInt(); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { OnWrite?.Invoke(); writer.WriteValue(value); }
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; if (Reads == FailAt) throw Failure; return reader.ReadElementContentAsInt(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { OnWrite?.Invoke(); writer.WriteValue(value); }
     }
     private sealed class WholeConverter<T>(T result) : XmlConverter<T>
     {
         internal int Reads;
-        public override T Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return result; }
-        public override void Write(XmlWriter writer, T value, XmlSerializerOptions options) => writer.WriteString("opaque");
+        public override T Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return result; }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, T value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
     private sealed class LeafConverter(Action mutate) : XmlConverter<ImmutableArrayLeaf>
     {
-        public override ImmutableArrayLeaf Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, ImmutableArrayLeaf value, XmlSerializerOptions options) { writer.WriteElementString("N", value.N.ToString(System.Globalization.CultureInfo.InvariantCulture)); mutate(); }
+        public override ImmutableArrayLeaf Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, ImmutableArrayLeaf value, XmlSerializerOptions options) { writer.WriteElementString("N", value.N.ToString(System.Globalization.CultureInfo.InvariantCulture)); mutate(); }
     }
 }
 

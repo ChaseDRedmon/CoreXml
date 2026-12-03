@@ -1,6 +1,5 @@
 using System.Collections.Generic;
 using System.Text;
-using System.Xml;
 
 namespace System.Text.Xml.Internal.Reader;
 
@@ -15,8 +14,17 @@ internal sealed class DtdAttributeValidator
     private const int WorkLimit = 1024 * 1024;
     private const int StorageLimit = 64 * 1024;
     private const int ValueLimit = 4096;
+    // Notification retention is separate from validity evidence: exhausting it does not
+    // turn a complete validity verdict into an incomplete one.
+    private const int EntityUseLimit = 4096;
+    private readonly List<XmlDtdEntityUse> _entityUses = new();
+    private int _entityUseUnits;
+    internal bool IsEntityUseComplete { get; private set; } = true;
+    internal IReadOnlyList<XmlDtdEntityUse> EntityUses => _entityUses.AsReadOnly();
     private readonly DtdModel _model;
     private readonly bool _standalone;
+    private readonly bool _standaloneEntityProvenanceIncomplete;
+    private readonly bool _fourthEdition;
     private readonly Dictionary<string, List<DtdAttributeDefinition>> _attributes = new(StringComparer.Ordinal);
     private readonly HashSet<string> _ids = new(StringComparer.Ordinal);
     private readonly Dictionary<string, SourceLocation> _references = new(StringComparer.Ordinal);
@@ -27,11 +35,12 @@ internal sealed class DtdAttributeValidator
     internal (string Rule, string Message, SourceLocation Location)? FirstDiagnostic { get; private set; }
     internal bool IsComplete { get; private set; } = true;
 
-    internal DtdAttributeValidator(DtdModel model, bool standalone)
+    internal DtdAttributeValidator(DtdModel model, bool standalone, bool standaloneEntityOriginChecks, bool fourthEdition = false)
     {
         ArgumentNullException.ThrowIfNull(model);
         _model = model;
         _standalone = standalone;
+        _fourthEdition = fourthEdition;
         if (model.ValidationEvidence is not { IsComplete: true } evidence)
         {
             IsComplete = false;
@@ -120,17 +129,29 @@ internal sealed class DtdAttributeValidator
         foreach (var entity in model.Entities.Values)
         {
             if (!Work(1)) return;
+            if (standalone && entity.Origin is not { IsFromParameterEntity: false } &&
+                !(standaloneEntityOriginChecks && entity.Origin is { IsFromParameterEntity: true } &&
+                    !entity.IsParameter && !entity.IsExternal && !entity.IsUnparsed))
+                _standaloneEntityProvenanceIncomplete = true;
             if (!entity.IsParameter && entity.NotationName is { } notation && !model.Notations.ContainsKey(notation))
                 Report("Notation Declared", "An unparsed entity names an undeclared notation.",
                     entity.Origin?.Location ?? new SourceLocation(entity.BaseUri, entity.Line, entity.Column, 0));
         }
+        // Preserve existing effective-binding diagnostic priority; inspect losing
+        // NDataDecl observations against the completed notation table separately.
+        foreach (var (name, location) in evidence.LosingNotationReferences)
+        {
+            if (!Work(1 + name.Length)) return;
+            if (!model.Notations.ContainsKey(name))
+                Report("Notation Declared", "An unparsed entity names an undeclared notation.", location);
+        }
     }
 
-    internal void ObserveElement(global::System.Xml.XmlReader reader)
+    internal void ObserveElement(CoreXmlReader reader, CandidateXmlReader candidate)
     {
         ArgumentNullException.ThrowIfNull(reader);
         if (_finished) throw new InvalidOperationException("Validation has already finished.");
-        if (reader.NodeType != XmlNodeType.Element)
+        if (reader.NodeType != CoreXmlNodeType.Element)
             throw new InvalidOperationException("ObserveElement requires the current Element node.");
         if (!IsComplete) return;
         string elementName = reader.Name;
@@ -151,6 +172,7 @@ internal sealed class DtdAttributeValidator
                 seenUnits += name.Length + 1;
                 seen.Add(name);
                 bool isDefault = reader.IsDefault;
+                bool? tokenizedNormalizationChanged = candidate.CurrentAttributeTokenizedNormalizationChanged;
                 _model.Attributes.TryGetValue((elementName, name), out var binding);
                 SourceLocation location = isDefault && binding is not null ? binding.Origin.Location : Location(reader);
                 if (binding is null)
@@ -162,7 +184,7 @@ internal sealed class DtdAttributeValidator
                 while (reader.ReadAttributeValue())
                 {
                     if (!Work(1)) return;
-                    if (reader.NodeType == XmlNodeType.EntityReference)
+                    if (reader.NodeType == CoreXmlNodeType.EntityReference)
                     {
                         missing = true;
                         var reference = (reader as CandidateXmlReader)?.UnresolvedReference;
@@ -173,7 +195,7 @@ internal sealed class DtdAttributeValidator
                         // definitive undeclared-entity diagnostic without reconciling IDs.
                         IsComplete = false;
                     }
-                    else if (reader.NodeType == XmlNodeType.Text)
+                    else if (reader.NodeType == CoreXmlNodeType.Text)
                     {
                         string text = reader.Value;
                         if (!Work(text.Length)) return;
@@ -199,11 +221,15 @@ internal sealed class DtdAttributeValidator
                     if (isDefault)
                         Report("Standalone Document Declaration", "An external markup declaration supplied an attribute default.", location);
                     else if (binding.Type != DtdAttributeType.CData)
-                        // The reader exposes the normalized value, not the pre-tokenization
-                        // value. A difference caused by external normalization is not observable.
-                        IsComplete = false;
+                    {
+                        if (tokenizedNormalizationChanged == true)
+                            Report("Standalone Document Declaration", "An external markup declaration changed an explicit attribute's normalized value.", location);
+                        else if (tokenizedNormalizationChanged is null)
+                            IsComplete = false;
+                    }
                 }
-                ValidateValue(binding.Type, binding.AllowedValues, normalized, location, effective: true);
+                ValidateValue(binding.Type, binding.AllowedValues, normalized, location, effective: true,
+                    (elementName, name, isDefault));
             }
         }
         finally { reader.MoveToElement(); }
@@ -219,10 +245,11 @@ internal sealed class DtdAttributeValidator
                     // synthesizing a default here would hide a missing observation.
                     IsComplete = false;
             }
-        // Expanded attribute text does not retain which general entities supplied it.
-        // With PEs, even a locally declared attribute can use an externally originated
-        // entity. Declaration origins alone cannot establish standalone compliance.
-        if (_standalone && _model.HasParameterEntityReferences) IsComplete = false;
+        // Expanded attribute text cannot itself prove general-entity origins. The actual
+        // standalone scanner refuses raw references and actual expansion of PE-origin
+        // general bindings; unused, known internal general bindings have no effect.
+        // Unknown or other unsupported origins remain incomplete.
+        if (_standaloneEntityProvenanceIncomplete) IsComplete = false;
     }
 
     internal void Finish()
@@ -259,7 +286,8 @@ internal sealed class DtdAttributeValidator
     }
 
     private void ValidateValue(DtdAttributeType type, IReadOnlyList<string> allowed, string value,
-        SourceLocation location, bool effective)
+        SourceLocation location, bool effective,
+        (string ElementName, string AttributeName, bool IsDefault)? entityUse = null)
     {
         if (!Work(1 + value.Length)) return;
         if (type == DtdAttributeType.CData) return;
@@ -309,6 +337,18 @@ internal sealed class DtdAttributeValidator
                     if (token.Length > ValueLimit) { IsComplete = false; return; }
                     if (!_model.Entities.TryGetValue((token.ToString(), false), out var entity) || !entity.IsUnparsed)
                         Report("Entity Name", "An ENTITY value must name a declared unparsed entity.", location);
+                    else if (entityUse is { } use && IsEntityUseComplete)
+                    {
+                        // Only actual effective attribute tokens reach this point, never unused
+                        // declarations or unmaterialized replacement text. Names are already retained.
+                        long units = 1L + use.ElementName.Length + use.AttributeName.Length + entity.Name.Length;
+                        if (units > EntityUseLimit - _entityUseUnits) IsEntityUseComplete = false;
+                        else
+                        {
+                            _entityUseUnits += (int)units;
+                            _entityUses.Add(new(use.ElementName, use.AttributeName, entity.Name, use.IsDefault));
+                        }
+                    }
                 }
             }
             if (end < 0) break;
@@ -323,7 +363,7 @@ internal sealed class DtdAttributeValidator
             Report("Attribute Value Type", "The declared attribute type requires a nonempty token value.", location);
     }
 
-    private static bool Name(ReadOnlySpan<char> token, bool nmtoken)
+    private bool Name(ReadOnlySpan<char> token, bool nmtoken)
     {
         if (token.IsEmpty) return false;
         for (int i = 0; i < token.Length; i++)
@@ -336,7 +376,8 @@ internal sealed class DtdAttributeValidator
                 scalar = char.ConvertToUtf32(token[i], token[++i]);
             }
             else if (char.IsLowSurrogate(token[i])) return false;
-            if (!(first && !nmtoken ? XmlNameCharacters.IsStart(scalar) : XmlNameCharacters.IsCharacter(scalar))) return false;
+            if (!(first && !nmtoken ? XmlNameCharacters.IsStart(scalar, _fourthEdition)
+                : XmlNameCharacters.IsCharacter(scalar, _fourthEdition))) return false;
         }
         return true;
     }
@@ -358,7 +399,7 @@ internal sealed class DtdAttributeValidator
     private void Report(string rule, string message, SourceLocation location) =>
         FirstDiagnostic ??= (rule, message, location);
 
-    private static SourceLocation Location(global::System.Xml.XmlReader reader) =>
-        new(reader.BaseURI, reader is IXmlLineInfo info && info.HasLineInfo() ? info.LineNumber : 0,
-            reader is IXmlLineInfo column && column.HasLineInfo() ? column.LinePosition : 0, 0);
+    private static SourceLocation Location(CoreXmlReader reader) =>
+        new(reader.BaseURI, reader.HasLineInfo() ? reader.LineNumber : 0,
+            reader.HasLineInfo() ? reader.LinePosition : 0, 0);
 }

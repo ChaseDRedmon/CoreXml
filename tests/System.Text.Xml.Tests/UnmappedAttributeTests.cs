@@ -53,10 +53,10 @@ public sealed class UnmappedAttributeTests
             var tracked = new XmlTypeInfo(type, "m", () => { factories++; return created = info.CreateObject!(); }, info.Properties, "", info.OnSerializing, info.OnSerialized, info.OnDeserializing, info.OnDeserialized, info.UnmappedMemberHandling);
             var options = new XmlSerializerOptions { TypeInfoResolver = source, UnmappedMemberHandling = global };
             bool disallow = (info.UnmappedMemberHandling ?? global) == XmlUnmappedMemberHandling.Disallow;
-            if (disallow) Assert.Contains("Unmapped XML member", Assert.Throws<XmlException>(() => Read(xml, options, tracked, route)).Message);
+            if (disallow) Assert.Contains("Unmapped XML member", Assert.Throws<XmlProcessingException>(() => Read(xml, options, tracked, route)).Message);
             else { var copy = Assert.IsAssignableFrom<UnmappedAttributePlain>(Read(xml, options, tracked, route)); Assert.Same(created, copy); Bound(copy); }
             Assert.Equal(1, factories); Assert.Equal(global, options.UnmappedMemberHandling);
-            if (route == 0) { if (disallow) Assert.Throws<XmlException>(() => S.Deserialize(xml, type, options)); else Bound(Assert.IsAssignableFrom<UnmappedAttributePlain>(S.Deserialize(xml, type, options))); }
+            if (route == 0) { if (disallow) Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, type, options)); else Bound(Assert.IsAssignableFrom<UnmappedAttributePlain>(S.Deserialize(xml, type, options))); }
         }
     }
 
@@ -88,7 +88,7 @@ public sealed class UnmappedAttributeTests
         int queries = 0; var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => { queries++; throw new Exception("unselected object metadata"); }) };
         var value = new UnmappedAttributeList { 17 }; string wire = S.Serialize(value, options); Assert.Equal(nameof(UnmappedAttributeList), XElement.Parse(wire).Name.LocalName);
         var copy = S.Deserialize<UnmappedAttributeList>("<UnmappedAttributeList extra='x'><Item>17</Item><Noise/></UnmappedAttributeList>", options)!; Assert.Equal(17, Assert.Single(copy)); Assert.Equal(0, queries);
-        Assert.Throws<XmlException>(() => S.Deserialize<UnmappedAttributeList>("<UnmappedAttributeList extra='x'><Item>17</Item></UnmappedAttributeList>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<UnmappedAttributeList>("<UnmappedAttributeList extra='x'><Item>17</Item></UnmappedAttributeList>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
     }
 
     [Theory]
@@ -98,7 +98,7 @@ public sealed class UnmappedAttributeTests
         var source = Source(generated); var original = source.GetTypeInfo(typeof(UnmappedAttributeStrict))!;
         const string xml = "<m a='11'><V>17</V><Noise/></m>";
         var options = new XmlSerializerOptions { TypeInfoResolver = source };
-        Assert.Throws<XmlException>(() => S.Deserialize<UnmappedAttributeStrict>(xml, options));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<UnmappedAttributeStrict>(xml, options));
         var legacy = new XmlTypeInfo(original.Type, "m", original.CreateObject, original.Properties);
         Bound(Assert.IsAssignableFrom<UnmappedAttributePlain>(S.Deserialize(xml, options, legacy)));
         var skip = new XmlTypeInfo(original.Type, "m", original.CreateObject, original.Properties, "", original.OnSerializing, original.OnSerialized, original.OnDeserializing, original.OnDeserialized, XmlUnmappedMemberHandling.Skip);
@@ -106,7 +106,7 @@ public sealed class UnmappedAttributeTests
         int calls = 0; var modified = new XmlSerializerOptions { TypeInfoResolver = source.WithAddedModifier(i => { calls++; return new XmlTypeInfo(i.Type, i.RootName.Name, i.CreateObject, i.Properties, i.RootName.Namespace, i.OnSerializing, i.OnSerialized, i.OnDeserializing, i.OnDeserialized, null); }) };
         for (int i = 0; i < 2; i++) Bound(S.Deserialize<UnmappedAttributeStrict>(xml, modified)!);
         Assert.Equal(1, calls); Assert.Equal(XmlUnmappedMemberHandling.Disallow, original.UnmappedMemberHandling);
-        Assert.Throws<XmlException>(() => S.Deserialize<UnmappedAttributeStrict>(xml, options));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<UnmappedAttributeStrict>(xml, options));
     }
 
     [Theory]
@@ -115,8 +115,8 @@ public sealed class UnmappedAttributeTests
     {
         var options = new XmlSerializerOptions { TypeInfoResolver = Source(generated), UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         var copy = S.Deserialize<UnmappedAttributeEnvelope>("<e><Noise/><Skip a='11' extra='x'><V>17</V><Noise/></Skip></e>", options)!; Bound(copy.Skip!);
-        Assert.Throws<XmlException>(() => S.Deserialize<UnmappedAttributeEnvelope>("<e><Strict><Noise/></Strict></e>", options));
-        Assert.Throws<XmlException>(() => S.Deserialize<UnmappedAttributeEnvelope>("<e><Plain><Noise/></Plain></e>", options));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<UnmappedAttributeEnvelope>("<e><Strict><Noise/></Strict></e>", options));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<UnmappedAttributeEnvelope>("<e><Plain><Noise/></Plain></e>", options));
     }
 
     [Theory]
@@ -129,7 +129,7 @@ public sealed class UnmappedAttributeTests
             var tracked = new XmlTypeInfo(type, "m", () => { factories++; return info.CreateObject!(); }, info.Properties, "", _ => hooks++, _ => hooks++, _ => hooks++, _ => hooks++, info.UnmappedMemberHandling);
             const string xml = "<m xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true' a='11'/>";
             Assert.Null(Read(xml, new XmlSerializerOptions(), tracked, 1));
-            Assert.Throws<XmlException>(() => Read(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, tracked, 2));
+            Assert.Throws<XmlProcessingException>(() => Read(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, tracked, 2));
             Assert.Equal(0, factories); Assert.Equal(0, hooks);
         }
     }
@@ -158,7 +158,7 @@ public sealed class UnmappedAttributeTests
         string xml = policy switch { "depth" => "<m><Noise><x><y/></x></Noise><V>17</V></m>", "document" => "<m><Noise>" + new string('x', 200) + "</Noise><V>17</V></m>", _ => "<!DOCTYPE m [<!ENTITY e 'abcdefghij'>]><m><Noise>&e;</Noise><V>17</V></m>" };
         var strict = new XmlSerializerOptions { AllowDtd = policy != "dtd", UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         if (policy == "depth") strict.MaxDepth = 2; if (policy == "document") strict.MaxCharactersInDocument = 32; if (policy == "entity") strict.MaxCharactersFromEntities = 1;
-        Assert.Throws<XmlException>(() => S.Deserialize<UnmappedAttributeSkip>(xml, strict));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<UnmappedAttributeSkip>(xml, strict));
         var copy = S.Deserialize<UnmappedAttributeSkip>(xml, new XmlSerializerOptions { AllowDtd = true, MaxDepth = 8, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })!;
         Assert.Equal(17, copy.V); Assert.Equal(1, copy.Assignments); Assert.Equal(1, copy.Hooks);
     }
@@ -175,8 +175,8 @@ public sealed class UnmappedAttributeTests
     private sealed class Converter<T> : XmlConverter<T> where T : UnmappedAttributePlain, new()
     {
         public int Reads, Writes;
-        public override T Read(XmlReader reader, XmlSerializerOptions options) { Reads++; reader.Skip(); return new T { V = 22 }; }
-        public override void Write(XmlWriter writer, T value, XmlSerializerOptions options) { Writes++; writer.WriteAttributeString("converted", "yes"); }
+        public override T Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; reader.Skip(); return new T { V = 22 }; }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, T value, XmlSerializerOptions options) { Writes++; writer.WriteAttributeString("converted", "yes"); }
     }
 }
 

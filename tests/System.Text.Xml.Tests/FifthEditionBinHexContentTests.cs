@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Text;
-using System.Text.Xml.Experimental.Writer;
+using System.Text.Xml;
+using System.Text.Xml.Internal.Writer;
 using System.Xml;
 using Xunit;
 
@@ -92,8 +93,8 @@ public sealed class FifthEditionBinHexContentTests
         writer.WriteStartElement("r"); native.WriteStartElement("r");
         writer.WriteBinHex(Array.Empty<byte>(), 0, 0);
         native.WriteBinHex(Array.Empty<byte>(), 0, 0);
-        Assert.Equal(WriteState.Content, writer.WriteState);
-        Assert.Equal(native.WriteState, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Content, writer.WriteState);
+        Assert.Equal((int)native.WriteState, (int)writer.WriteState);
         AssertWire(sink, "<r>");
         if (fullEnd) { writer.WriteFullEndElement(); native.WriteFullEndElement(); }
         else { writer.WriteEndElement(); native.WriteEndElement(); }
@@ -280,13 +281,13 @@ public sealed class FifthEditionBinHexContentTests
 
     private static void AssertFaulted(FifthEditionXmlWriter writer, Sink sink)
     {
-        Assert.Equal(WriteState.Error, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
         Assert.Throws<InvalidOperationException>(() => writer.WriteBinHex(Array.Empty<byte>(), 0, 0));
         Assert.Throws<InvalidOperationException>(() => writer.WriteString("later"));
         Assert.Throws<InvalidOperationException>(() => writer.Flush());
         writer.Close(); writer.Close();
-        Assert.Equal(WriteState.Closed, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
         Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray()); Assert.Equal(calls, sink.Calls);
         Assert.False(sink.Disposed);
         sink.Callback = null; sink.GetSpan(1)[0] = 42; sink.Advance(1);
@@ -296,7 +297,7 @@ public sealed class FifthEditionBinHexContentTests
     {
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
         writer.Flush(); writer.Close(); writer.Close();
-        Assert.Equal(WriteState.Closed, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
         Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray()); Assert.Equal(calls, sink.Calls);
         Assert.False(sink.Disposed);
         sink.GetSpan(1)[0] = 42; sink.Advance(1);

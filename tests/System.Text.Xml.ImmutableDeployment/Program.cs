@@ -21,7 +21,7 @@ internal static class Program
     private static void Check(bool value, string name) { checks++; if (!value) throw new InvalidOperationException("check " + checks + ": " + name); }
     private static T Throws<T>(Action action) where T : Exception
     {
-        try { action(); } catch (T error) { checks++; return error; }
+        try { action(); } catch (T error) when (typeof(T) != typeof(XmlProcessingException) || error.GetType() == typeof(XmlProcessingException)) { checks++; return error; }
         throw new InvalidOperationException("Expected " + typeof(T).Name);
     }
     private sealed record Spec(int Family, int Shape, Type Declared, string Payload, string[] Expected)
@@ -91,10 +91,10 @@ internal static class Program
         var empty = S.Deserialize<Graph>(Host(spec, ""), context)!; object a = Values(empty)[spec.Family * 5 + spec.Shape]!; Contents(a, spec, []);
         string full = "<packet><" + spec.Property + (spec.Namespace.Length == 0 ? "" : " xmlns='" + spec.Namespace + "'") + "></" + spec.Property + "></packet>";
         object b = Values(S.Deserialize<Graph>(full, context)!)[spec.Family * 5 + spec.Shape]!; Contents(b, spec, []); Check(ReferenceEquals(a, b), "native empty result may share identity");
-        Throws<XmlException>(() => S.Deserialize<Graph>(input[..^9], context));
-        Throws<XmlException>(() => S.Deserialize<Graph>("<!DOCTYPE packet [<!ENTITY e '1'>]>" + input, context));
+        Throws<XmlProcessingException>(() => S.Deserialize<Graph>(input[..^9], context));
+        Throws<XmlProcessingException>(() => S.Deserialize<Graph>("<!DOCTYPE packet [<!ENTITY e '1'>]>" + input, context));
         string wrong = spec.Family == 4 ? "<w:Entry xmlns:w='urn:wrong' key='a'><Value>1</Value></w:Entry>" : "<w:Item xmlns:w='urn:wrong'>1</w:Item>";
-        Throws<XmlException>(() => S.Deserialize<Graph>(Host(spec, wrong), context));
+        Throws<XmlProcessingException>(() => S.Deserialize<Graph>(Host(spec, wrong), context));
         if (spec.Shape == 0)
         {
             var owned = new IOException("owned source read"); using var source = new FailedRead(owned);
@@ -103,7 +103,7 @@ internal static class Program
         if (spec.Family == 4 && spec.Shape == 0)
         {
             var counter = new IntReader(); var options = new XmlSerializerOptions(); options.Converters.Add(counter); XmlSerializerContext custom = metadata ? new MetadataContext(options) : new DefaultContext(options);
-            var duplicate = Throws<XmlException>(() => S.Deserialize<Graph>(Host(spec, "<Entry key='a'><Value>1</Value></Entry><Entry key='a'><Value>bad</Value></Entry>"), custom));
+            var duplicate = Throws<XmlProcessingException>(() => S.Deserialize<Graph>(Host(spec, "<Entry key='a'><Value>1</Value></Entry><Entry key='a'><Value>bad</Value></Entry>"), custom));
             Check(duplicate.Message.Contains("Duplicate dictionary key", StringComparison.Ordinal) && counter.Reads == 1, "duplicate before second Value conversion");
         }
         if (spec.Family == 0 && spec.Shape == 0)
@@ -191,8 +191,8 @@ internal static class Program
         Spec Typed<T>() => new(family, shape, family switch { 0 => typeof(IImmutableList<T>), 1 => typeof(IImmutableQueue<T>), 2 => typeof(IImmutableStack<T>), 3 => typeof(IImmutableSet<T>), _ => typeof(IImmutableDictionary<string, T>) }, payload, expected);
     }
     private static object?[] Values(Graph g) => [g.ListNumbers, g.ListText, g.ListNullable, g.ListLeaves, g.ListNested, g.QueueNumbers, g.QueueText, g.QueueNullable, g.QueueLeaves, g.QueueNested, g.StackNumbers, g.StackText, g.StackNullable, g.StackLeaves, g.StackNested, g.SetNumbers, g.SetText, g.SetNullable, g.SetLeaves, g.SetNested, g.MapNumbers, g.MapText, g.MapNullable, g.MapLeaves, g.MapNested];
-    private sealed class IntReader : XmlConverter<int> { internal int Reads; public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); } public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => throw new NotSupportedException(); }
-    private sealed class Opaque : XmlConverter<IImmutableList<int>> { internal int Reads; internal readonly InvalidOperationException Primary = new("owned opaque converter"); public override IImmutableList<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; throw Primary; } public override void Write(XmlWriter writer, IImmutableList<int> value, XmlSerializerOptions options) => throw new NotSupportedException(); }
+    private sealed class IntReader : XmlConverter<int> { internal int Reads; public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); } public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => throw new NotSupportedException(); }
+    private sealed class Opaque : XmlConverter<IImmutableList<int>> { internal int Reads; internal readonly InvalidOperationException Primary = new("owned opaque converter"); public override IImmutableList<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; throw Primary; } public override void Write(global::System.Text.Xml.CoreXmlWriter writer, IImmutableList<int> value, XmlSerializerOptions options) => throw new NotSupportedException(); }
     private sealed class FailedRead(IOException failure) : Stream
     {
         private bool disposed;

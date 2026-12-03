@@ -9,6 +9,7 @@ python3 -I verify-diagnostic-transport.py --host /absolute/dotnet \
 Run only at the coordinator-authorized gate against a trusted compiled CLI.
 """
 import argparse
+import importlib.util
 import copy
 from contextlib import contextmanager
 import hashlib
@@ -19,6 +20,11 @@ import subprocess
 import sys
 import zipfile
 import xml.parsers.expat
+
+# Load only the trusted repository helper, including under Python -I -S -B.
+_routing_spec = importlib.util.spec_from_file_location('reader_routing', Path(__file__).resolve().parents[2] / 'tools/XmlConformance/reader-routing.py')
+routing = importlib.util.module_from_spec(_routing_spec)
+_routing_spec.loader.exec_module(routing)
 
 PINS = {
     'not-wf-sa-102': ('xmltest/not-wf/sa/102.xml', 38, 'fb4b62a170914a0971cc71cb7a75a25d26880705fe07002472c77610b4222d72'),
@@ -171,9 +177,23 @@ def check_decoded(row):
                 BOM + ': complete accepted decoded control')
 
 
-def check_observation(identity, observation):
+def owned_contract(report):
+    if 'OwnedExceptionType' not in report:
+        return False
+    require(report['OwnedExceptionType'] == 'System.Text.Xml.XmlProcessingException', 'owned exception marker')
+    return True
+
+
+def check_observation(identity, observation, owned=False, consolidated=False):
+    if owned:
+        # The logical decoded label is retained; only v2 moves its raw parser
+        # identity into Core. Historical v1/unmarked identities stay exact.
+        expected_type = ('System.Xml.XmlException' if observation['Engine'] == 'production-secure'
+                         else ('System.Text.Xml.Internal.Reader.ParserFailure' if consolidated
+                               else 'System.Text.Xml.Experimental.Reader.ParserFailure'))
+        require(observation['ExceptionType'] == expected_type, identity + ': exact historical exception type')
     if identity in EXTRA_PINS:
-        check_extra_observation(identity, observation)
+        check_extra_observation(identity, observation, consolidated)
         return
     fields = FIELDS | {'PublishedElements'} if identity == EXPANDED else FIELDS
     require(set(observation) == fields, identity + ': observation fields')
@@ -207,7 +227,7 @@ def check_observation(identity, observation):
             require(observation['Code'] == 'ColonInDtdDeclarationName', identity + ': precise namespace constraint code')
 
 
-def check_extra_observation(identity, observation):
+def check_extra_observation(identity, observation, consolidated=False):
     extra = {'NativeResourceTextMatch'} if identity == 'rmt-e2e-61' else (
         {'DiagnosticBasis', 'ImmediateInnerExceptionType'} if identity == 'rmt-e2e-27' else set())
     require(FIELDS <= set(observation) <= FIELDS | extra, identity + ': precise observation fields')
@@ -221,7 +241,8 @@ def check_extra_observation(identity, observation):
             ('InvalidEncoding', 'Generic UTF-16 requires a matching byte-order mark.'))
         require(observation['Outcome'] == 'normative-rejection-corroborated' and
                 observation['Category'] == CATEGORIES[identity] and observation['Code'] == code and
-                observation['ExceptionType'] == 'System.Text.Xml.Experimental.Reader.ParserFailure' and
+                observation['ExceptionType'] == ('System.Text.Xml.Internal.Reader.ParserFailure' if consolidated
+                                                 else 'System.Text.Xml.Experimental.Reader.ParserFailure') and
                 (observation['Message'] == phrase or observation['Message'].startswith(phrase + ' ')),
                 identity + ': owned candidate code/guard/category')
         if identity == 'rmt-e2e-27':
@@ -304,6 +325,13 @@ def check_oracle(row):
 
 
 def check_parity(baseline, report):
+    require(routing.provenance(baseline, diagnostic=True) == routing.provenance(report, diagnostic=True),
+            'same reader routing generation')
+    for key in ('RoutingContract', 'HistoricalReaderProvenance'):
+        require(baseline.get(key) == report.get(key), 'same reader routing metadata: ' + key)
+    consolidated = baseline.get('RoutingContract') == 'consolidated-core-reader-source-v2'
+    owned = owned_contract(baseline)
+    require(owned_contract(report) == owned, 'same owned exception contract')
     require(bool(baseline['Results']), 'Nonempty selection required')
     require(len(report['Results']) == len(baseline['Results']), 'Selected result count')
     # Only the opt-in per-case TransportParity property may change the baseline.
@@ -322,7 +350,7 @@ def check_parity(baseline, report):
         require(set(observations) == ENGINES and len(row['Observations']) == 2,
                 identity + ': baseline engines')
         for observation in observations.values():
-            check_observation(identity, observation)
+            check_observation(identity, observation, owned, consolidated)
         parity = row['TransportParity']
         require(len(parity) == 4, identity + ': four extra rows')
         require({(p['Engine'], p['MaxReadSize']) for p in parity} ==
@@ -339,7 +367,7 @@ def check_parity(baseline, report):
                 require(p['BytesDelivered'] > 1 and p['ReadCalls'] >= p['BytesDelivered'],
                         identity + ': physical one-byte evidence')
             actual = p['Observation']
-            check_observation(identity, actual)
+            check_observation(identity, actual, owned, consolidated)
             expected = observations[p['Engine']]
             require(actual['Engine'] == p['Engine'],
                     identity + ': same observation schema/engine')
@@ -594,6 +622,15 @@ def self_test():
         if identity == 'rmt-e2e-27':
             candidate.update(DiagnosticBasis=E27_BASIS, ImmediateInnerExceptionType='System.Text.DecoderFallbackException')
         check_extra_observation(identity, candidate)
+        consolidated_candidate = dict(candidate, ExceptionType='System.Text.Xml.Internal.Reader.ParserFailure')
+        check_extra_observation(identity, consolidated_candidate, consolidated=True)
+        for wrong_generation, consolidated in ((candidate, True), (consolidated_candidate, False)):
+            try:
+                check_extra_observation(identity, wrong_generation, consolidated)
+            except RuntimeError:
+                pass
+            else:
+                raise RuntimeError('Self-test accepted a parser identity from the wrong routing generation')
         for key, wrong in (('Code', 'MalformedSubset'), ('Outcome', 'rejection-unclassified'),
                            ('Category', None), ('Message', 'Unrelated rejection')):
             try:
@@ -615,6 +652,47 @@ def self_test():
             pass
         else:
             raise RuntimeError('Self-test accepted false native resource/category credit')
+    # Marker-gated historical routes remain native/experimental, never owned.
+    require(not owned_contract({}), 'legacy exception marker control')
+    require(owned_contract({'OwnedExceptionType': 'System.Text.Xml.XmlProcessingException'}),
+            'owned exception marker control')
+    for wrong in (None, 'System.Xml.XmlException', 'OtherException'):
+        try:
+            owned_contract({'OwnedExceptionType': wrong})
+        except RuntimeError:
+            pass
+        else:
+            raise RuntimeError('Self-test accepted wrong owned exception marker')
+    for original in baseline['Results'][0]['Observations']:
+        observed = copy.deepcopy(original)
+        observed['ExceptionType'] = ('System.Xml.XmlException' if observed['Engine'] == 'production-secure'
+                                     else 'System.Text.Xml.Experimental.Reader.ParserFailure')
+        check_observation(baseline['Results'][0]['Oracle']['Id'], observed, True)
+        # The unmarked legacy assertion above remains unchanged, including its synthetic type.
+        for wrong in ('System.Text.Xml.XmlProcessingException', 'OtherException'):
+            altered = dict(observed, ExceptionType=wrong)
+            try:
+                check_observation(baseline['Results'][0]['Oracle']['Id'], altered, True)
+            except RuntimeError:
+                pass
+            else:
+                raise RuntimeError('Self-test translated a historical exception type')
+    # v2 changes only raw decoded parser identity, never the retained v1/unmarked oracle.
+    for original in baseline['Results'][0]['Observations']:
+        observed = dict(original, ExceptionType=(
+            'System.Xml.XmlException' if original['Engine'] == 'production-secure'
+            else 'System.Text.Xml.Internal.Reader.ParserFailure'))
+        check_observation(baseline['Results'][0]['Oracle']['Id'], observed, True, consolidated=True)
+        if original['Engine'] == 'decoded-experimental':
+            for wrong in ('System.Text.Xml.Experimental.Reader.ParserFailure',
+                          'System.Text.Xml.XmlProcessingException', 'OtherException'):
+                try:
+                    check_observation(baseline['Results'][0]['Oracle']['Id'],
+                                      dict(observed, ExceptionType=wrong), True, consolidated=True)
+                except RuntimeError:
+                    pass
+                else:
+                    raise RuntimeError('Self-test accepted wrong consolidated raw parser identity')
     print('PASS: synthetic diagnostic verifier controls (not parser execution)')
 
 

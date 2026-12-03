@@ -33,7 +33,7 @@ public sealed class ImmutableSortedSetCollectionTests
         Assert.Equal(new[] { 1, 2, 3 }, S.Deserialize<ImmutableSortedSet<int>>(descending)!.ToArray()); // comparer not transported
         foreach (string empty in new[] { $"<{Root}/>", $"<{Root}></{Root}>" }) Assert.Same(ImmutableSortedSet<int>.Empty, S.Deserialize<ImmutableSortedSet<int>>(empty));
         Assert.Null(S.Deserialize<ImmutableSortedSet<int>>($"<{Root} xmlns:i='{Xsi}' i:nil='true'/>"));
-        Assert.Throws<XmlException>(() => S.Deserialize<ImmutableSortedSet<int>>($"<{Root} xmlns:i='{Xsi}'><Item i:nil='true'/></{Root}>"));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableSortedSet<int>>($"<{Root} xmlns:i='{Xsi}'><Item i:nil='true'/></{Root}>"));
         var reflection = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(ImmutableSortedSetEnvelope))!;
         var manual = new XmlTypeInfo<ImmutableSortedSetEnvelope>("Envelope", static () => new(), reflection.Properties);
         string wrapper = "<Envelope><Values>" + items + "</Values></Envelope>";
@@ -95,7 +95,7 @@ public sealed class ImmutableSortedSetCollectionTests
         Assert.Same(converter.BadPayload, Assert.Throws<FormatException>(() => S.Deserialize(prefix.Replace("1:right", "1:bad", StringComparison.Ordinal) + "</Ranked></Envelope>", options, info)));
         Assert.Equal(3, converter.Reads); Assert.Equal(0, converter.Compares); Assert.Empty(assigned); // duplicate payload not skipped
         converter.Reads = converter.Compares = 0;
-        Assert.Throws<XmlException>(() => S.Deserialize(prefix, options, info)); Assert.Equal(0, converter.Compares); Assert.Empty(assigned);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(prefix, options, info)); Assert.Equal(0, converter.Compares); Assert.Empty(assigned);
         converter.Reads = converter.Compares = 0; converter.ThrowComparison = true;
         var sortedFailure = Assert.Throws<InvalidOperationException>(() => S.Deserialize(prefix + "</Ranked></Envelope>", options, info));
         Assert.Same(converter.ComparisonFailure, sortedFailure.InnerException); Assert.True(converter.Compares > 0); Assert.Empty(assigned);
@@ -103,7 +103,7 @@ public sealed class ImmutableSortedSetCollectionTests
         var seed = ImmutableSortedSet.Create(new Ranked { Rank = 1 });
         Assert.Same(converter.ComparisonFailure, Assert.Throws<InvalidOperationException>(() => seed.Add(new Ranked { Rank = 2, OnCompare = () => throw converter.ComparisonFailure })));
         converter.ThrowComparison = false; converter.Reads = converter.Compares = 0;
-        Assert.Throws<XmlException>(() => S.Deserialize(prefix + "</Ranked></Envelope><extra/>", options, info)); Assert.Single(assigned);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(prefix + "</Ranked></Envelope><extra/>", options, info)); Assert.Single(assigned);
         var getter = new ImmutableSortedSetEnvelope();
         var getterInfo = new XmlTypeInfo<ImmutableSortedSetEnvelope>("Envelope", () => getter, [new XmlPropertyInfo("Values", typeof(ImmutableSortedSet<int>), o => getter.Values, null)]);
         Assert.Throws<NotSupportedException>(() => S.Deserialize("<Envelope><Values><Item>1</Item></Values></Envelope>", new XmlSerializerOptions(), getterInfo)); Assert.Equal(new[] { 42 }, getter.Values!.ToArray());
@@ -121,17 +121,17 @@ public sealed class ImmutableSortedSetCollectionTests
         Assert.Equal(new[] { "before", "after" }, XElement.Parse(S.Serialize(leaves, leafOptions)).Elements("Item").Select(e => e.Value)); // comparison-relevant Rank remains stable
         string wire = $"<{Root}><Item>1</Item></{Root}>";
         Assert.Equal(new[] { 1 }, S.Deserialize<ImmutableSortedSet<int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length })!.ToArray());
-        Assert.Throws<XmlException>(() => S.Deserialize<ImmutableSortedSet<int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
-        Assert.Throws<XmlException>(() => S.Deserialize<ImmutableSortedSet<ImmutableSortedSet<int>>>($"<{Root}><Item><Item>1</Item></Item></{Root}>", new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableSortedSet<int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableSortedSet<ImmutableSortedSet<int>>>($"<{Root}><Item><Item>1</Item></Item></{Root}>", new XmlSerializerOptions { MaxDepth = 2 }));
         foreach (string bad in new[] { $"<{Root} xmlns='urn:wrong'/>", $"<{Root} bad='1'/>", $"<{Root}><x:Item xmlns:x='urn:wrong'>1</x:Item></{Root}>", $"<{Root}><Item>&#0;</Item></{Root}>", wire + "<extra/>", $"<{Root}><Item>1</Item>", $"<{Root} xmlns:i='{Xsi}' i:nil='true'>bad</{Root}>" })
         {
-            using var input = new MemoryStream(Encoding.UTF8.GetBytes(bad)); Assert.Throws<XmlException>(() => S.Deserialize<ImmutableSortedSet<int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
+            using var input = new MemoryStream(Encoding.UTF8.GetBytes(bad)); Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableSortedSet<int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
         }
         string dtd = $"<!DOCTYPE {Root} [<!ENTITY e '3'>]><{Root}><Item>&e;</Item></{Root}>";
-        Assert.Throws<XmlException>(() => S.Deserialize<ImmutableSortedSet<int>>(dtd)); Assert.Equal(new[] { 3 }, S.Deserialize<ImmutableSortedSet<int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!.ToArray());
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableSortedSet<int>>(dtd)); Assert.Equal(new[] { 3 }, S.Deserialize<ImmutableSortedSet<int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!.ToArray());
         foreach (string external in new[] { $"<!DOCTYPE {Root} SYSTEM 'urn:blocked'><{Root}/>", $"<!DOCTYPE {Root} [<!ENTITY e SYSTEM 'urn:blocked'>]><{Root}><Item>&e;</Item></{Root}>" })
-            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize<ImmutableSortedSet<int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
-        Assert.Throws<XmlException>(() => S.Deserialize<ImmutableSortedSet<string>>($"<!DOCTYPE {Root} [<!ENTITY e 'abc'>]><{Root}><Item>&e;</Item></{Root}>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
+            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableSortedSet<int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ImmutableSortedSet<string>>($"<!DOCTYPE {Root} [<!ENTITY e 'abc'>]><{Root}><Item>&e;</Item></{Root}>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
         var inspect = typeof(S).Assembly.GetType("System.Text.Xml.CollectionShape", true)!.GetMethod("Inspect", BindingFlags.Static | BindingFlags.NonPublic)!;
         var shape = inspect.Invoke(null, [typeof(ImmutableSortedSet<int>)])!;
         var create = (Func<object>)shape.GetType().GetProperty("Create", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(shape)!;
@@ -145,13 +145,13 @@ public sealed class ImmutableSortedSetCollectionTests
         internal int Reads, Compares; internal bool ThrowComparison; internal Action? OnCompare;
         internal readonly FormatException BadPayload = new("bad ranked payload");
         internal readonly InvalidOperationException ComparisonFailure = new("native comparison");
-        public override Ranked Read(XmlReader reader, XmlSerializerOptions options)
+        public override Ranked Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         {
             Reads++; var parts = reader.ReadElementContentAsString().Split(':'); int rank = int.Parse(parts[0], CultureInfo.InvariantCulture);
             if (parts.Length != 2 || parts[1] == "bad") throw BadPayload;
             return new Ranked { Rank = rank, Label = parts[1], OnCompare = () => { OnCompare?.Invoke(); if (ThrowComparison) throw ComparisonFailure; } };
         }
-        public override void Write(XmlWriter writer, Ranked value, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Ranked value, XmlSerializerOptions options) => throw new NotSupportedException();
     }
     public sealed class Ranked : IComparable<Ranked>
     {
@@ -164,18 +164,18 @@ public sealed class ImmutableSortedSetCollectionTests
     private sealed class WholeConverter : XmlConverter<ImmutableSortedSet<int>>
     {
         internal int Reads;
-        public override ImmutableSortedSet<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableSortedSet.Create(99); }
-        public override void Write(XmlWriter writer, ImmutableSortedSet<int> value, XmlSerializerOptions options) => writer.WriteString("opaque");
+        public override ImmutableSortedSet<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableSortedSet.Create(99); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, ImmutableSortedSet<int> value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
     private sealed class WriteIntConverter(Action mutate) : XmlConverter<int>
     {
-        public override int Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { writer.WriteValue(value); mutate(); }
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { writer.WriteValue(value); mutate(); }
     }
     private sealed class WriteRankedConverter(Action mutate) : XmlConverter<Ranked>
     {
-        public override Ranked Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, Ranked value, XmlSerializerOptions options) { writer.WriteString(value.Label); mutate(); }
+        public override Ranked Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Ranked value, XmlSerializerOptions options) { writer.WriteString(value.Label); mutate(); }
     }
 }
 

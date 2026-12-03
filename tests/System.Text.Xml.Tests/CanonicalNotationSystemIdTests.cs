@@ -70,8 +70,8 @@ public sealed class CanonicalNotationSystemIdTests
     public void Fragment_is_rejected_by_the_subset_reader_before_rendering(string systemId)
     {
         var error = Assert.Throws<TargetInvocationException>(() => Render(Document(systemId)));
-        var failure = Assert.IsType<System.Text.Xml.Experimental.Reader.ParserFailure>(error.InnerException);
-        Assert.Equal(System.Text.Xml.Experimental.Reader.ParserErrorCode.SystemIdentifierFragment, failure.Code);
+        var failure = Assert.IsType<System.Text.Xml.Internal.Reader.ParserFailure>(error.InnerException);
+        Assert.Equal(System.Text.Xml.Internal.Reader.ParserErrorCode.SystemIdentifierFragment, failure.Code);
     }
 
     [Fact]

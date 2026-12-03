@@ -1,8 +1,8 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml.Internal.Reader;
+using System.Text.Xml;
 using XmlConformance;
 using Xunit;
 
@@ -34,10 +34,10 @@ public sealed class CandidateXml11TokenizedNameTests
             {
                 using var reader = bytes
                     ? new CandidateXmlReader(new MemoryStream(data), xml11: true, xml11ElementDeclarations: true,
-                        xml11SimpleAttributes: true, bufferSize: buffer)
+                        xml11SimpleAttributes: true, bufferSize: buffer, historicalExperimentalSemantics: true)
                     : new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(data)), xml11: true,
-                        xml11ElementDeclarations: true, xml11SimpleAttributes: true, bufferSize: buffer);
-                while (reader.Read() && reader.NodeType != XmlNodeType.Element) { }
+                        xml11ElementDeclarations: true, xml11SimpleAttributes: true, bufferSize: buffer, historicalExperimentalSemantics: true);
+                while (reader.Read() && reader.NodeType != CoreXmlNodeType.Element) { }
                 Assert.Equal(pin.Name, reader.Name);
                 if (pin.Name == "LegalName")
                 {
@@ -45,7 +45,7 @@ public sealed class CandidateXml11TokenizedNameTests
                     Assert.Equal(0, reader.AttributeCount);
                     var text = new StringBuilder();
                     while (reader.Read())
-                        if (reader.NodeType is XmlNodeType.Text or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
+                        if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
                             text.Append(reader.Value);
                     Assert.Contains("attr0=\":\" attr00=\":\"", text.ToString());
                     Assert.Contains("attr47=\"nullnullnull\u2040\"", text.ToString());
@@ -67,7 +67,7 @@ public sealed class CandidateXml11TokenizedNameTests
                     }
                     while (reader.Read()) { }
                 }
-                Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+                Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
             }
         }
     }

@@ -352,14 +352,14 @@ public sealed class ZeroPrefixInitGenerationTests
             Assert.Equal(3, legacy.Value); Assert.Equal(new[] { "ctor", "before", "set", "after" }, legacy.Trace);
             Assert.Equal(99, S.Deserialize<ZeroInitLegacy>("<ZeroInitLegacy/>", context)!.Value);
             DirectionalIgnoreTests.AssertReadRoutes<ZeroInitPacket>(ZeroPrefixInitTests.Wire, context.Options, info, context, ZeroPrefixInitTests.Packet);
-            Assert.Throws<XmlException>(() => S.Deserialize<ZeroInitRequiredXml>("<ZeroInitRequiredXml/>", context));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroInitRequiredXml>("<ZeroInitRequiredXml/>", context));
             Assert.Equal(24, scope.Constructors); // only the 24 successful shared read routes activated Packet
             Assert.Null(S.Deserialize<ZeroInitRequiredXml>("<ZeroInitRequiredXml><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroInitRequiredXml>", context)!.Value);
             var actual = new XmlSerializerOptions { RespectNullableAnnotations = true, RespectRequiredConstructorParameters = true,
                 WriteIndented = true, IndentCharacter = '\t', IndentSize = 2, NewLine = "\r\n" };
             var nn = context.GetTypeInfo(typeof(ZeroInitNonNullable))!;
             Assert.Null(((ZeroInitNonNullable)S.Deserialize("<ZeroInitNonNullable/>", actual, nn)!).Value);
-            Assert.Throws<XmlException>(() => S.Deserialize("<ZeroInitNonNullable><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroInitNonNullable>", actual, nn));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize("<ZeroInitNonNullable><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroInitNonNullable>", actual, nn));
             Assert.Equal(0, ((InitOnlyZero)S.Deserialize("<InitOnlyZero/>", actual, context.GetTypeInfo(typeof(InitOnlyZero))!)!).Value);
             Assert.Equal(5, S.Deserialize<ZeroInitWriteIgnored>("<ZeroInitWriteIgnored><Value>5</Value></ZeroInitWriteIgnored>", context)!.Value);
             Assert.Equal("<ZeroInitWriteIgnored />", S.Serialize(new ZeroInitWriteIgnored { Value = 5 }, context));
@@ -426,7 +426,7 @@ public sealed class ZeroPrefixInitGenerationTests
             var (output, run) = Generate(Input([body, Registration(mode)])); Assert.Empty(run.Diagnostics);
             ExecuteScalar(output, 1, "<Model><Value>0</Value></Model>", "Value", 0);
             RequiredZero(output, (type, context, info) => {
-                Assert.Throws<XmlException>(() => S.Deserialize("<Model/>", type, context));
+                Assert.Throws<XmlProcessingException>(() => S.Deserialize("<Model/>", type, context));
                 Assert.Throws<NotSupportedException>(() => S.Deserialize("<Model/>", type));
                 Assert.Null(info.CreateObject); Assert.NotNull(info.CreateObjectWithArgs); Assert.Empty(info.RequiredConstructorParameters);
                 Assert.Same(Assert.Single(info.Properties), Assert.Single(info.ConstructorParameters)); Assert.True(info.Properties[0].IsRequired); Assert.Null(info.Properties[0].Set);
@@ -516,12 +516,12 @@ public sealed class ZeroPrefixInitGenerationTests
             RequiredZero(output, (type, context, info) => {
                 var actual = new XmlSerializerOptions { RespectRequiredConstructorParameters = true, IgnoreNullValues = true };
                 var supplied = (XmlSerializerContext)Activator.CreateInstance(context.GetType(), [actual])!;
-                if (mapping != "[XmlText]") Assert.Throws<XmlException>(() => S.Deserialize("<Model/>", actual, info));
+                if (mapping != "[XmlText]") Assert.Throws<XmlProcessingException>(() => S.Deserialize("<Model/>", actual, info));
                 else Assert.Equal("", type.GetProperty("Value")!.GetValue(S.Deserialize("<Model/>", actual, info)));
                 if (mapping.Length != 0)
                 {
                     object nullValue = info.CreateObjectWithArgs!([null]);
-                    Assert.Throws<XmlException>(() => S.Serialize(nullValue, actual, info));
+                    Assert.Throws<XmlProcessingException>(() => S.Serialize(nullValue, actual, info));
                     string wire = mapping == "[XmlAttribute(\"Value\")]" ? "<Model Value=\"A&amp;B\" />" : "<Model>A&amp;B</Model>";
                     object present = S.Deserialize(wire, actual, info)!;
                     Assert.Equal("A&B", type.GetProperty("Value")!.GetValue(present));
@@ -555,7 +555,7 @@ public sealed class ZeroPrefixInitGenerationTests
             RequiredZero(nn, (type, context, info) => {
                 const string nil = "<Model><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></Model>";
                 Assert.Null(type.GetProperty("Value")!.GetValue(S.Deserialize(nil, new XmlSerializerOptions(), info)));
-                Assert.Throws<XmlException>(() => S.Deserialize(nil, new XmlSerializerOptions { RespectNullableAnnotations = true }, info));
+                Assert.Throws<XmlProcessingException>(() => S.Deserialize(nil, new XmlSerializerOptions { RespectNullableAnnotations = true }, info));
             });
             var (scalar, scalarRun) = Generate(Input(["public class Model{public required int Value{get;init;}}", Registration(mode)])); Assert.Empty(scalarRun.Diagnostics);
             RequiredZero(scalar, (type, context, info) => {
@@ -577,12 +577,12 @@ public sealed class ZeroPrefixInitGenerationTests
         foreach (string mode in new[] { "Default", "Metadata" })
         {
             var (opaque, opaqueRun) = Generate(Input([
-                "public class Model{public required string? Value{get;init;}}public class Opaque:XmlConverter<Model>{public static readonly Model Value=new(){Value=\"opaque\"};public override Model Read(System.Xml.XmlReader r,XmlSerializerOptions o){r.Skip();return Value;}public override void Write(System.Xml.XmlWriter w,Model v,XmlSerializerOptions o)=>throw new NotSupportedException();}public static class Consumer{public static bool Run(XmlSerializerContext c){var o=new XmlSerializerOptions{TypeInfoResolver=c};o.Converters.Add(new Opaque());return ReferenceEquals(Opaque.Value,XmlSerializer.Deserialize<Model>(\"<Model><opaque/></Model>\",o));}}", Registration(mode)]));
+                "public class Model{public required string? Value{get;init;}}public class Opaque:XmlConverter<Model>{public static readonly Model Value=new(){Value=\"opaque\"};public override Model Read(CoreXmlReader r,XmlSerializerOptions o){r.Skip();return Value;}public override void Write(CoreXmlWriter w,Model v,XmlSerializerOptions o)=>throw new NotSupportedException();}public static class Consumer{public static bool Run(XmlSerializerContext c){var o=new XmlSerializerOptions{TypeInfoResolver=c};o.Converters.Add(new Opaque());return ReferenceEquals(Opaque.Value,XmlSerializer.Deserialize<Model>(\"<Model><opaque/></Model>\",o));}}", Registration(mode)]));
             Assert.Empty(opaqueRun.Diagnostics); RequiredZero(opaque, (type, context, info) => Assert.Equal(true, type.Assembly.GetType("Consumer", true)!.GetMethod("Run")!.Invoke(null, [context])));
         }
         var suppressed = new XmlPropertyInfo("Value", typeof(string), _ => "x", null, XmlMemberKind.Element, "", true, 0, (_, _) => false);
         var manual = new XmlTypeInfo<object>("manual", () => new(), [suppressed]);
-        Assert.Throws<XmlException>(() => S.Serialize(new object(), new XmlSerializerOptions(), manual));
+        Assert.Throws<XmlProcessingException>(() => S.Serialize(new object(), new XmlSerializerOptions(), manual));
     }
 
     [Fact]
@@ -605,7 +605,7 @@ public sealed class ZeroPrefixInitGenerationTests
                 string[] order={"ctor","Alpha","Zeta","before","tail","ordinary","after"};
                 foreach(string phase in order){Probe.Phase=phase;try{XmlSerializer.Deserialize<Model>(wire,c);throw new Exception("missing failure");}catch(ApplicationException e){if(!ReferenceEquals(e,Probe.Failure)||Probe.Last!.Disposed||!Probe.Last.Trace.SequenceEqual(order.Take(Array.IndexOf(order,phase)+1)))throw new Exception("terminal");if(phase=="Zeta"&&(Probe.Last.Alpha!=1||Probe.Last.Zeta!=99))throw new Exception("prior init");if(phase=="ordinary"&&Probe.Last.Tail!=3)throw new Exception("prior ordinary");}}
                 Probe.Phase=null;var p=XmlSerializer.Deserialize<Model>(wire,c)!;if(!p.Trace.SequenceEqual(order)||p.Ordinary!=2)throw new Exception("replay/order");
-                var last=Probe.Last;foreach(var (bad,expected) in new[]{("<Model/>",typeof(System.Xml.XmlException)),("<Model><Zeta>bad</Zeta></Model>",typeof(FormatException)),("<Model><Zeta>1</Zeta><Zeta>2</Zeta></Model>",typeof(System.Xml.XmlException))}){try{XmlSerializer.Deserialize<Model>(bad,c);throw new Exception("gather accepted");}catch(System.Xml.XmlException e)when(e.GetType()==expected){}catch(FormatException e)when(e.GetType()==expected){}if(!ReferenceEquals(last,Probe.Last))throw new Exception("early creator");}
+                var last=Probe.Last;foreach(var (bad,expected) in new[]{("<Model/>",typeof(System.Text.Xml.XmlProcessingException)),("<Model><Zeta>bad</Zeta></Model>",typeof(FormatException)),("<Model><Zeta>1</Zeta><Zeta>2</Zeta></Model>",typeof(System.Text.Xml.XmlProcessingException))}){try{XmlSerializer.Deserialize<Model>(bad,c);throw new Exception("gather accepted");}catch(System.Text.Xml.XmlProcessingException e)when(e.GetType()==expected){}catch(FormatException e)when(e.GetType()==expected){}if(!ReferenceEquals(last,Probe.Last))throw new Exception("early creator");}
                 if(XmlSerializer.Deserialize<Model>("<Model xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>",c)!=null||!ReferenceEquals(last,Probe.Last))throw new Exception("nil authority");
                 var arrays=new System.Collections.Concurrent.ConcurrentBag<object?[]>();var replacement=new System.Text.Xml.Serialization.Metadata.XmlTypeInfo<Model>(info.RootName.Name,null,info.Properties,info.RootName.Namespace,info.OnSerializing,info.OnSerialized,info.OnDeserializing,info.OnDeserialized,info.UnmappedMemberHandling,a=>{arrays.Add(a);return (Model)info.CreateObjectWithArgs!(a);},info.ConstructorParameters,info.ConstructorParameterDefaults,info.RequiredConstructorParameters);
                 var options=new XmlSerializerOptions();options.MakeReadOnly();System.Threading.Tasks.Parallel.For(0,16,_=>{var m=XmlSerializer.Deserialize(wire,options,replacement)!;if(m.Alpha!=1||m.Zeta!=4)throw new Exception("concurrent values");});if(arrays.Count!=16||arrays.Distinct(ReferenceEqualityComparer.Instance).Count()!=16||arrays.Any(a=>!a.SequenceEqual(new object?[]{1,4})))throw new Exception("ownership");
@@ -631,7 +631,7 @@ public sealed class ZeroPrefixInitGenerationTests
             RequiredZero(output, (type, context, info) => {
                 Assert.Null(info.CreateObject); Assert.NotNull(info.CreateObjectWithArgs);
                 Assert.Empty(info.RequiredConstructorParameters);
-                Assert.Throws<XmlException>(() => S.Deserialize("<Model/>", type, context));
+                Assert.Throws<XmlProcessingException>(() => S.Deserialize("<Model/>", type, context));
                 var value = S.Deserialize("<Model><Value>6</Value></Model>", type, context)!;
                 Assert.Equal(6, type.GetProperty("Value")!.GetValue(value));
                 var required = info.Properties.Single(p => p.Name == "Value");
@@ -661,7 +661,7 @@ public sealed class ZeroPrefixInitGenerationTests
         {
             var (output, run) = Generate(Input([body, Registration(mode)])); Assert.Empty(run.Diagnostics);
             RequiredZero(output, (type, context, info) => {
-                Assert.Throws<XmlException>(() => S.Deserialize("<Model/>", type, context));
+                Assert.Throws<XmlProcessingException>(() => S.Deserialize("<Model/>", type, context));
                 Assert.Equal(0, type.GetField("Constructors")!.GetValue(null));
                 Assert.Empty((IEnumerable<string>)type.GetField("Trace")!.GetValue(null)!);
                 var value = S.Deserialize("<Model><Value>6</Value></Model>", type, context)!;
@@ -867,14 +867,14 @@ public sealed class ZeroPrefixInitGenerationTests
 
     private sealed class Offset : XmlConverter<int>
     {
-        public override int Read(XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
+        public override void Write(CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
     }
     private sealed class RootConverter : XmlConverter<ZeroInitPacket>
     {
         internal readonly ZeroInitPacket Value = new(); internal int Reads;
-        public override ZeroInitPacket Read(XmlReader reader, XmlSerializerOptions options) { Reads++; reader.Skip(); return Value; }
-        public override void Write(XmlWriter writer, ZeroInitPacket value, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override ZeroInitPacket Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; reader.Skip(); return Value; }
+        public override void Write(CoreXmlWriter writer, ZeroInitPacket value, XmlSerializerOptions options) => throw new NotSupportedException();
     }
 
     private static void ExecuteScalar(Compilation output, int slots, string xml, string property, int expected, string? modelPath = null)

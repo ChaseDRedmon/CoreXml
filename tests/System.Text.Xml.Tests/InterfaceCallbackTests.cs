@@ -104,7 +104,7 @@ public sealed class InterfaceCallbackTests
     public void Callback_initializers_do_not_satisfy_required_presence(bool generated)
     {
         var (_, source) = Owner(generated); var value = new InterfaceLifecycleModel(); value.Trace.Clear(); var info = new XmlTypeInfo(source.Type, "m", () => value, source.Properties, "", source.OnSerializing, source.OnSerialized, source.OnDeserializing, source.OnDeserialized);
-        Assert.Throws<XmlException>(() => S.Deserialize("<m a='12'/>", new XmlSerializerOptions(), info)); Assert.Equal(100, value.RawV); Assert.Contains("before-read", value.Trace); Assert.DoesNotContain("after-read", value.Trace);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<m a='12'/>", new XmlSerializerOptions(), info)); Assert.Equal(100, value.RawV); Assert.Contains("before-read", value.Trace); Assert.DoesNotContain("after-read", value.Trace);
     }
 
     [Theory]
@@ -158,7 +158,7 @@ public sealed class InterfaceCallbackTests
     public sealed class ListHook : List<int>, IXmlOnSerializing { public void OnSerializing() => throw new Exception("collection callback"); }
     public struct StructHook : IXmlOnSerializing { public void OnSerializing() => throw new Exception("struct callback"); }
     private sealed class FixedResolver(XmlTypeInfo info) : IXmlTypeInfoResolver { public int Calls; public XmlTypeInfo? GetTypeInfo(Type type) { Calls++; return type == info.Type ? info : null; } }
-    private sealed class Converter : XmlConverter<InterfaceLifecycleModel> { public int Reads, Writes; public override InterfaceLifecycleModel Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new(); } public override void Write(XmlWriter writer, InterfaceLifecycleModel value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); } }
+    private sealed class Converter : XmlConverter<InterfaceLifecycleModel> { public int Reads, Writes; public override InterfaceLifecycleModel Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new(); } public override void Write(global::System.Text.Xml.CoreXmlWriter writer, InterfaceLifecycleModel value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); } }
 }
 
 [XmlRoot("m")]

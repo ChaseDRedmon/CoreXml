@@ -4,6 +4,9 @@ using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
 using Xunit;
+using XmlTools.Shared.HistoricalNativeReader;
+using System.Text.Xml.Internal.Reader;
+using static SystemTextXml.Tests.OwnedReaderFailureAssertions;
 using Serializer = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
@@ -22,10 +25,10 @@ public class ConverterTerminalFailureTests
                 "<Int32>text<child></Int32>", "<Int32/><tail", "<Int32>text</Int32>junk" })
             {
                 var options = Options(mode);
-                Assert.Throws<XmlException>(() => Read(xml, options, route));
+                Assert.Throws<XmlProcessingException>(() => Read(xml, options, route));
                 if (xml == "<Int32>") AssertCallback(options, mode);
             }
-            Assert.Throws<XmlException>(() => Read("<Int32/><tail/>", Options(mode), route));
+            Assert.Throws<XmlProcessingException>(() => Read("<Int32/><tail/>", Options(mode), route));
         }
 
         foreach (string mode in new[] { "close", "dispose", "consume" })
@@ -38,43 +41,44 @@ public class ConverterTerminalFailureTests
             Assert.Equal(new[] { 42, 42 }, Serializer.Deserialize<List<int>>("<List><Item/><Item><child/></Item></List>", Options(mode)));
             var map = Serializer.Deserialize<Dictionary<string, int>>("<Dictionary><Entry key='a'><Value/></Entry><Entry key='b'><Value><child/></Value></Entry></Dictionary>", Options(mode))!;
             Assert.Equal(42, map["a"]); Assert.Equal(42, map["b"]);
-            Assert.Throws<XmlException>(() => Serializer.Deserialize<ConverterFailureEnvelope>("<ConverterFailureEnvelope><Value>", Options(mode)));
-            Assert.Throws<XmlException>(() => Serializer.Deserialize<List<int>>("<List><Item>", Options(mode)));
-            Assert.Throws<XmlException>(() => Serializer.Deserialize<Dictionary<string, int>>("<Dictionary><Entry key='a'><Value>", Options(mode)));
+            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ConverterFailureEnvelope>("<ConverterFailureEnvelope><Value>", Options(mode)));
+            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<List<int>>("<List><Item>", Options(mode)));
+            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Dictionary<string, int>>("<Dictionary><Entry key='a'><Value>", Options(mode)));
 
             var depth = Options(mode); depth.MaxDepth = 1;
-            Assert.Contains("depth", Assert.Throws<XmlException>(() => Read("<Int32><child/></Int32>", depth, "string")).Message, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("reserved 'xmlns' prefix", Assert.Throws<XmlException>(() => Read("<Int32><xmlns:x/></Int32>", Options(mode), "string")).Message);
+            AssertOwnedFailure(Assert.Throws<XmlProcessingException>(() => Read("<Int32><child/></Int32>", depth, "string")), ParserErrorCode.ElementNestingLimit);
+            AssertParserFailure(Assert.Throws<XmlProcessingException>(() => Read("<Int32><xmlns:x/></Int32>", Options(mode), "string")),
+                ParserErrorCode.MalformedDocument, "The xmlns prefix cannot name an element.");
             var document = Options(mode); document.MaxCharactersInDocument = 8;
-            Assert.Throws<XmlException>(() => Read("<Int32>too much text</Int32>", document, "stream"));
+            AssertOwnedFailure(Assert.Throws<XmlProcessingException>(() => Read("<Int32>too much text</Int32>", document, "stream")), ParserErrorCode.DocumentLimit);
             AssertCallback(document, mode);
             var entity = Options(mode); entity.AllowDtd = true; entity.MaxCharactersFromEntities = 3;
-            Assert.Throws<XmlException>(() => Read("<!DOCTYPE Int32 [<!ENTITY e 'long replacement'>]><Int32>&e;</Int32>", entity, "string"));
+            AssertOwnedFailure(Assert.Throws<XmlProcessingException>(() => Read("<!DOCTYPE Int32 [<!ENTITY e 'long replacement'>]><Int32>&e;</Int32>", entity, "string")), ParserErrorCode.EntityLimit);
             AssertCallback(entity, mode);
             var external = Options(mode); external.AllowDtd = true;
-            Assert.Contains("External XML", Assert.Throws<XmlException>(() => Read("<!DOCTYPE Int32 [<!ENTITY e SYSTEM 'file:///stx-no-external-resource'>]><Int32>&e;</Int32>", external, "stream")).Message);
-            Assert.Throws<XmlException>(() => Read("<!DOCTYPE Int32><Int32/>", Options(mode), "string"));
+            AssertOwnedFailure(Assert.Throws<XmlProcessingException>(() => Read("<!DOCTYPE Int32 [<!ENTITY e SYSTEM 'file:///stx-no-external-resource'>]><Int32>&e;</Int32>", external, "stream")), ParserErrorCode.ExternalResource);
+            AssertOwnedFailure(Assert.Throws<XmlProcessingException>(() => Read("<!DOCTYPE Int32><Int32/>", Options(mode), "string")), ParserErrorCode.DtdProhibited);
         }
 
-        var underread = new XmlSerializerOptions { UseNativeReader = true }; underread.Converters.Add(new ReadConverter(_ => { }));
-        Assert.Contains("consume exactly one", Assert.Throws<XmlException>(() => Read("<Int32><child/></Int32>", underread, "string")).Message);
-        var malformedUnderread = new XmlSerializerOptions { UseNativeReader = true }; malformedUnderread.Converters.Add(new ReadConverter(_ => { }));
-        Assert.Contains("consume exactly one", Assert.Throws<XmlException>(() => Read("<Int32>", malformedUnderread, "string")).Message);
+        var underread = new XmlSerializerOptions(); underread.Converters.Add(new ReadConverter(_ => { }));
+        Assert.Contains("consume exactly one", Assert.Throws<XmlProcessingException>(() => Read("<Int32><child/></Int32>", underread, "string")).Message);
+        var malformedUnderread = new XmlSerializerOptions(); malformedUnderread.Converters.Add(new ReadConverter(_ => { }));
+        Assert.Contains("consume exactly one", Assert.Throws<XmlProcessingException>(() => Read("<Int32>", malformedUnderread, "string")).Message);
 
-        XmlException? first = null;
-        var swallowed = new XmlSerializerOptions { UseNativeReader = true }; swallowed.Converters.Add(new ReadConverter(reader =>
+        XmlProcessingException? first = null;
+        var swallowed = new XmlSerializerOptions(); swallowed.Converters.Add(new ReadConverter(reader =>
         {
-            first = Assert.Throws<XmlException>(() => { while (reader.Read()) { } });
+            first = Assert.Throws<XmlProcessingException>(() => { while (reader.Read()) { } });
             reader.Close();
         }));
-        var reported = Assert.Throws<XmlException>(() => Read("<Int32><child></wrong></Int32>", swallowed, "string"));
+        var reported = Assert.Throws<XmlProcessingException>(() => Read("<Int32><child></wrong></Int32>", swallowed, "string"));
         Assert.Same(first, reported); Assert.True(reported.LineNumber > 0); Assert.True(reported.LinePosition > 0);
-        var nestedOptions = new XmlSerializerOptions { UseNativeReader = true }; nestedOptions.Converters.Add(new ReadConverter(reader =>
+        var nestedOptions = new XmlSerializerOptions(); nestedOptions.Converters.Add(new ReadConverter(reader =>
         {
             using (var nested = reader.ReadSubtree()) { Assert.True(nested.Read()); nested.Close(); }
             reader.Close();
         }));
-        Assert.Throws<XmlException>(() => Read("<Int32>", nestedOptions, "string"));
+        Assert.Throws<XmlProcessingException>(() => Read("<Int32>", nestedOptions, "string"));
         AssertCallback(nestedOptions, "close");
 
         foreach (string xml in new[] { "<Int32/>", "<Int32>" })
@@ -82,7 +86,7 @@ public class ConverterTerminalFailureTests
         {
             var primary = new InvalidOperationException("converter primary");
             var converter = new ReadConverter(reader => { if (closeFirst) reader.Close(); throw primary; });
-            var options = new XmlSerializerOptions { UseNativeReader = true }; options.Converters.Add(converter);
+            var options = new XmlSerializerOptions(); options.Converters.Add(converter);
             Assert.Same(primary, Assert.Throws<InvalidOperationException>(() => Read(xml, options, "stream")));
             Assert.Equal(1, converter.Calls); Assert.Equal(0, converter.Returns);
         }
@@ -98,18 +102,18 @@ public class ConverterTerminalFailureTests
         foreach (string xml in new[] { "<Int32>", "<Int32><xmlns:x/></Int32>", "<Int32><child/></Int32>" })
         {
             using var input = new ObservedStream(xml);
-            using var reader = new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 1 }.CreateReader(input);
+            using var reader = HistoricalNativeReaderFactory.CreateReader(input, new XmlSerializerOptions { MaxDepth = 1 });
             Assert.True(reader.Read());
             using (var subtree = reader.ReadSubtree()) { Assert.True(subtree.Read()); subtree.Close(); }
-            Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
             int reads = input.Reads;
             Assert.False(reader.Read()); Assert.False(reader.Read()); Assert.Equal(reads, input.Reads);
-            reader.Close(); Assert.Equal(ReadState.Closed, reader.ReadState);
+            reader.Close(); Assert.Equal(CoreXmlReadState.Closed, reader.ReadState);
             Assert.False(reader.Read()); Assert.Equal(reads, input.Reads);
             Assert.True(input.CanRead); Assert.Equal(0, input.Disposals);
         }
         using (var input = new ObservedStream("<Int32><child></wrong></Int32>"))
-        using (var reader = new XmlSerializerOptions { UseNativeReader = true }.CreateReader(input))
+        using (var reader = HistoricalNativeReaderFactory.CreateReader(input, new XmlSerializerOptions()))
         {
             Assert.Throws<XmlException>(() => { while (reader.Read()) { } });
             int reads = input.Reads; Assert.False(reader.Read()); Assert.Equal(reads, input.Reads);
@@ -124,7 +128,7 @@ public class ConverterTerminalFailureTests
 
     private static XmlSerializerOptions Options(string mode)
     {
-        var options = new XmlSerializerOptions { UseNativeReader = true };
+        var options = new XmlSerializerOptions();
         options.Converters.Add(new ReadConverter(reader =>
         {
             if (mode == "close") reader.Close();
@@ -156,12 +160,12 @@ public class ConverterTerminalFailureTests
         finally { Assert.True(input.CanRead); Assert.Equal(0, input.Disposals); }
     }
 
-    private sealed class ReadConverter(Action<XmlReader> read) : XmlConverter<int>
+    private sealed class ReadConverter(Action<CoreXmlReader> read) : XmlConverter<int>
     {
         public int Calls { get; private set; }
         public int Returns { get; private set; }
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Calls++; read(reader); Returns++; return 42; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Calls++; read(reader); Returns++; return 42; }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
 
     private sealed class ObservedStream(string xml, long failAt = long.MaxValue, Exception? failure = null)

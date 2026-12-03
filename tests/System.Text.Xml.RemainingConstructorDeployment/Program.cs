@@ -15,7 +15,7 @@ internal static class Program
     private static int assertions, passed; private static readonly List<(string Name, string Error)> failures = [];
     private static void Check(bool value) { if (!value) throw new Exception("Assertion " + (assertions + 1)); assertions++; }
     private static void Case(string name, Action action) { try { action(); passed++; } catch (Exception e) { failures.Add((name, e.ToString())); } }
-    private static T Throws<T>(Action action) where T : Exception { try { action(); } catch (T e) { assertions++; return e; } throw new Exception("Expected " + typeof(T)); }
+    private static T Throws<T>(Action action) where T : Exception { try { action(); } catch (T e) when (typeof(T) != typeof(XmlProcessingException) || e.GetType() == typeof(XmlProcessingException)) { assertions++; return e; } throw new Exception("Expected " + typeof(T)); }
     private static void Value(Packet? p) { Check(p is not null && p.Number == 7 && p.Label == "A&B" && p.Enabled && p.Optional is null && p.State == PacketState.Ready && p.Bytes.Span.SequenceEqual(new byte[] { 0, 1, 2 })); Check(p!.Before == 1 && p.After == 1); Check(decimal.GetBits(p.Money).SequenceEqual(new[] { 0, 0, 0, unchecked((int)0x80020000) })); Check(BitConverter.DoubleToInt64Bits(p.Fraction) == long.MinValue); Check(float.IsNaN(p.Single)); }
     private static void Inspect(string xml)
     {
@@ -55,16 +55,16 @@ internal static class Program
             Case(mode + "-nil-required-and-defaults", () =>
             {
                 int before = Packet.Created; Check(S.Deserialize<Packet>("<packet xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>", context) is null); Check(before == Packet.Created);
-                Throws<XmlException>(() => S.Deserialize<Packet>("<packet/>", context)); Check(before == Packet.Created);
+                Throws<XmlProcessingException>(() => S.Deserialize<Packet>("<packet/>", context)); Check(before == Packet.Created);
                 var p = S.Deserialize<Packet>("<packet n='0'/>", context)!; Check(p.Number == 0 && p.Label == "fallback" && p.Enabled && p.Optional == 17 && p.State == PacketState.Ready && p.Bytes.IsEmpty);
             });
             Case(mode + "-malformed-security-and-duplicate", () =>
             {
                 int before = Packet.Created;
-                foreach (var xml in new[] { "<packet n='7'><state>Ready", "<!DOCTYPE packet [<!ENTITY x 'x'>]><packet n='7'/>" }) Throws<XmlException>(() => S.Deserialize<Packet>(xml, context)); Check(before == Packet.Created);
+                foreach (var xml in new[] { "<packet n='7'><state>Ready", "<!DOCTYPE packet [<!ENTITY x 'x'>]><packet n='7'/>" }) Throws<XmlProcessingException>(() => S.Deserialize<Packet>(xml, context)); Check(before == Packet.Created);
                 var converter = new TextConverter(); var options = new XmlSerializerOptions { TypeInfoResolver = context, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }; options.Converters.Add(converter);
-                Throws<XmlException>(() => S.Deserialize<Packet>("<packet n='7'><label xmlns='urn:label'>a</label><label xmlns='urn:label'>b</label></packet>", options)); Check(converter.Reads == 1 && before == Packet.Created);
-                Throws<XmlException>(() => S.Deserialize<Packet>("<packet n='7'><unknown/></packet>", options)); Check(before == Packet.Created);
+                Throws<XmlProcessingException>(() => S.Deserialize<Packet>("<packet n='7'><label xmlns='urn:label'>a</label><label xmlns='urn:label'>b</label></packet>", options)); Check(converter.Reads == 1 && before == Packet.Created);
+                Throws<XmlProcessingException>(() => S.Deserialize<Packet>("<packet n='7'><unknown/></packet>", options)); Check(before == Packet.Created);
             });
             Case(mode + "-owned-faults", () =>
             {
@@ -82,7 +82,7 @@ internal static class Program
         using var file = File.Create(args[4]); using var json = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = true });
         json.WriteStartObject(); json.WriteString("verdict", failures.Count == 0 ? "PASS" : "FAIL"); json.WriteString("profile", args[0]); json.WriteString("runtime", Environment.Version.ToString()); json.WriteString("inputCoreSha256", args[2]); json.WriteString("linkedCoreInformationalVersion", version); json.WriteBoolean("dynamicCodeSupported", RuntimeFeature.IsDynamicCodeSupported); json.WriteBoolean("dynamicCodeCompiled", RuntimeFeature.IsDynamicCodeCompiled); json.WriteNumber("passedCases", passed); json.WriteNumber("failedCases", failures.Count); json.WriteNumber("completedAssertions", assertions); json.WriteStartArray("failures"); foreach (var f in failures) { json.WriteStartObject(); json.WriteString("name", f.Name); json.WriteString("error", f.Error); json.WriteEndObject(); } json.WriteEndArray(); json.WriteEndObject(); json.Flush(); return failures.Count == 0 ? 0 : 1;
     }
-    private sealed class TextConverter : XmlConverter<string> { public int Reads; public override string Read(XmlReader r, XmlSerializerOptions o) { Reads++; return r.ReadElementContentAsString(); } public override void Write(XmlWriter w, string v, XmlSerializerOptions o) => w.WriteString(v); }
+    private sealed class TextConverter : XmlConverter<string> { public int Reads; public override string Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { Reads++; return r.ReadElementContentAsString(); } public override void Write(global::System.Text.Xml.CoreXmlWriter w, string v, XmlSerializerOptions o) => w.WriteString(v); }
     private sealed class FailedRead : Stream
     {
         public readonly IOException Failure = new("owned source"); public bool Disposed; public override bool CanRead => !Disposed; public override bool CanSeek => false; public override bool CanWrite => false;

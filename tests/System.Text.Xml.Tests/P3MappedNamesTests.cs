@@ -52,7 +52,7 @@ public sealed class P3MappedNamesTests
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(literal), writable: false);
             Assert.Equal(7, S.Deserialize<P3HandlerMappedName>(input, context)!.Value);
             Assert.True(input.CanRead);
-            Assert.False(context.Options.UseNativeReader);
+            Assert.Equal(Xml10Edition.Fifth, context.Options.XmlEdition);
         }
     }
 
@@ -78,12 +78,17 @@ public sealed class P3MappedNamesTests
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(literal), writable: false);
             assertValue((T)S.Deserialize(input, options, info)!);
             Assert.True(input.CanRead);
-            Assert.False(options.UseNativeReader);
-            // Broader public metadata does not authorize native output or native name validation.
-            var native = P3PublicWriterProfileTests.NativeOptions();
-            var error = Assert.Throws<NotSupportedException>(() => S.Serialize(value, native, info));
-            Assert.Equal("The selected native XML backend does not support this XML 1.0 Fifth Edition name.", error.Message);
-            Assert.IsType<XmlException>(error.InnerException);
+            Assert.Equal(Xml10Edition.Fifth, options.XmlEdition);
+            // Registration now uses owned Fifth output; independent native controls remain below.
+            var registered = P3PublicWriterProfileTests.NativeOptions();
+            Assert.Equal(literal, S.Serialize(value, registered, info));
+            Assert.Equal(Encoding.UTF8.GetBytes(literal), S.SerializeToUtf8Bytes(value, registered, info));
+            using var registeredSink = new MemoryStream();
+            S.Serialize(registeredSink, value, registered, info);
+            Assert.Equal(Encoding.UTF8.GetBytes(literal), registeredSink.ToArray());
+            Assert.True(registeredSink.CanWrite);
+            Assert.True(registered.IsReadOnly);
+            Assert.Equal(Xml10Edition.Fifth, registered.XmlEdition);
         }
         Assert.Equal(literal, S.Serialize(value, context));
         Assert.Equal(Encoding.UTF8.GetBytes(literal), S.SerializeToUtf8Bytes(value, context));
@@ -93,7 +98,7 @@ public sealed class P3MappedNamesTests
         using var contextInput = new MemoryStream(Encoding.UTF8.GetBytes(literal), writable: false);
         assertValue(S.Deserialize<T>(contextInput, context)!);
         Assert.True(contextInput.CanRead);
-        Assert.False(context.Options.UseNativeReader);
+        Assert.Equal(Xml10Edition.Fifth, context.Options.XmlEdition);
         Assert.Throws<XmlException>(() => XmlConvert.VerifyNCName(name));
         using (var native = XmlWriter.Create(new StringBuilder(), new XmlWriterSettings { OmitXmlDeclaration = true }))
             Assert.ThrowsAny<ArgumentException>(() => native.WriteStartElement(name));

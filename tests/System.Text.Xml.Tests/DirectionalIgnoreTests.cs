@@ -98,21 +98,21 @@ public sealed class DirectionalIgnoreTests
                 S.Serialize(new DirectionalBox(), new XmlSerializerOptions(), Info(member)));
             var blocked = Member(typeof(string), XmlIgnoreCondition.WhenWriting, kind, required: true, nullable: false, predicate: (_, _) => false);
             Assert.Equal("Required member 'v' cannot be suppressed by ShouldSerialize.",
-                Assert.Throws<XmlException>(() => S.Serialize(new DirectionalBox(), new XmlSerializerOptions { RespectNullableAnnotations = true }, Info(blocked))).Message);
-            Assert.Throws<XmlException>(() => S.Serialize(new DirectionalBox(), new XmlSerializerOptions { RespectNullableAnnotations = true },
+                Assert.Throws<XmlProcessingException>(() => S.Serialize(new DirectionalBox(), new XmlSerializerOptions { RespectNullableAnnotations = true }, Info(blocked))).Message);
+            Assert.Throws<XmlProcessingException>(() => S.Serialize(new DirectionalBox(), new XmlSerializerOptions { RespectNullableAnnotations = true },
                 Info(Member(typeof(string), XmlIgnoreCondition.WhenWriting, kind, required: true, nullable: false))));
         }
         Assert.Equal(Nil, S.Serialize(new DirectionalBox(), new XmlSerializerOptions { IgnoreNullValues = true },
             Info(Member(typeof(string), XmlIgnoreCondition.WhenWriting, required: true))));
-        Assert.Throws<XmlException>(() => S.Serialize(new DirectionalBox(), new XmlSerializerOptions(),
+        Assert.Throws<XmlProcessingException>(() => S.Serialize(new DirectionalBox(), new XmlSerializerOptions(),
             Info(Member(typeof(string), XmlIgnoreCondition.WhenWriting, XmlMemberKind.Attribute, required: true))));
-        Assert.Throws<XmlException>(() => S.Deserialize("<r/>", new XmlSerializerOptions(),
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<r/>", new XmlSerializerOptions(),
             Info(Member(typeof(int), XmlIgnoreCondition.WhenWriting, required: true, nullable: false))));
         Assert.Equal(9, S.Deserialize("<r><v>9</v></r>", new XmlSerializerOptions(),
             Info(Member(typeof(int), XmlIgnoreCondition.WhenWriting, nullable: false)))!.Value);
         Assert.Throws<FormatException>(() => S.Deserialize("<r><v>not-an-int</v></r>", new XmlSerializerOptions(),
             Info(Member(typeof(int), XmlIgnoreCondition.WhenWriting, nullable: false))));
-        Assert.Throws<XmlException>(() => S.Deserialize(Nil, new XmlSerializerOptions { RespectNullableAnnotations = true },
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(Nil, new XmlSerializerOptions { RespectNullableAnnotations = true },
             Info(Member(typeof(string), XmlIgnoreCondition.WhenWriting, nullable: false))));
     }
 
@@ -131,7 +131,7 @@ public sealed class DirectionalIgnoreTests
             Assert.Equal("<r />", S.Serialize(new DirectionalBox { Value = "x" }, options,
                 Info(Member(typeof(string), XmlIgnoreCondition.WhenReading, predicate: (_, _) => false))));
             var nrt = new XmlSerializerOptions(options) { RespectNullableAnnotations = true };
-            Assert.Throws<XmlException>(() => S.Serialize(new DirectionalBox(), nrt, Info(Member(typeof(string), XmlIgnoreCondition.WhenReading, nullable: false))));
+            Assert.Throws<XmlProcessingException>(() => S.Serialize(new DirectionalBox(), nrt, Info(Member(typeof(string), XmlIgnoreCondition.WhenReading, nullable: false))));
         }
     }
 
@@ -179,27 +179,27 @@ public sealed class DirectionalIgnoreTests
             "<!DOCTYPE r [<!ENTITY x 'x'>]><r><v>&x;</v></r>",
             "<!DOCTYPE r [<!ENTITY x SYSTEM 'file:///must-not-be-opened'>]><r><v>&x;</v></r>"
         ];
-        foreach (string input in invalid) Assert.Throws<XmlException>(() => S.Deserialize(input, strict, info));
-        Assert.Throws<XmlException>(() => S.Deserialize("<r><v><a><b/></a></v></r>", new XmlSerializerOptions { MaxDepth = 2 }, info));
-        Assert.Throws<XmlException>(() => S.Deserialize("<r><v>long ignored payload</v></r>", new XmlSerializerOptions { MaxCharactersInDocument = 12 }, info));
+        foreach (string input in invalid) Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, strict, info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<r><v><a><b/></a></v></r>", new XmlSerializerOptions { MaxDepth = 2 }, info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<r><v>long ignored payload</v></r>", new XmlSerializerOptions { MaxCharactersInDocument = 12 }, info));
         // Entity policy is not relaxed by a high expansion allowance: DTD remains prohibited.
-        Assert.Throws<XmlException>(() => S.Deserialize("<!DOCTYPE r [<!ENTITY x 'expanded'>]><r><v>&x;</v></r>",
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<!DOCTYPE r [<!ENTITY x 'expanded'>]><r><v>&x;</v></r>",
             new XmlSerializerOptions { MaxCharactersFromEntities = 100 }, info));
         const string entities = "<!DOCTYPE r [<!ENTITY x 'expanded'>]><r><v>&x;&x;</v></r>";
         Assert.NotNull(S.Deserialize(entities, new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 100 }, info));
-        Assert.Throws<XmlException>(() => S.Deserialize(entities, new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 5 }, info));
-        Assert.Throws<XmlException>(() => S.Deserialize("<!DOCTYPE r [<!ENTITY x SYSTEM 'file:///must-not-be-opened'>]><r><v>&x;</v></r>",
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(entities, new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 5 }, info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<!DOCTYPE r [<!ENTITY x SYSTEM 'file:///must-not-be-opened'>]><r><v>&x;</v></r>",
             new XmlSerializerOptions { AllowDtd = true }, info));
         using var good = new MemoryStream(Encoding.UTF8.GetBytes("<r><v><a/></v></r>"));
         Assert.NotNull(S.Deserialize(good, strict, info)); Assert.True(good.CanRead);
         using var bad = new MemoryStream(Encoding.UTF8.GetBytes("<r><v/></r><r/>"));
-        Assert.Throws<XmlException>(() => S.Deserialize(bad, strict, info)); Assert.True(bad.CanRead);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(bad, strict, info)); Assert.True(bad.CanRead);
         using var utf8 = new MemoryStream([.. Encoding.UTF8.GetBytes("<r><v>"), 0xff, .. Encoding.UTF8.GetBytes("</v></r>")]);
-        Assert.Throws<XmlException>(() => S.Deserialize(utf8, strict, info)); Assert.True(utf8.CanRead);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(utf8, strict, info)); Assert.True(utf8.CanRead);
         var attribute = Info(Member(typeof(int), XmlIgnoreCondition.WhenReading, XmlMemberKind.Attribute, nullable: false));
         Assert.NotNull(S.Deserialize("<r v='not-an-int'/>", strict, attribute));
         foreach (string input in new[] { "<r v='1' V='2'/>", "<r v='1' v='2'/>", "<r v='1' unknown='2'/>" })
-            Assert.Throws<XmlException>(() => S.Deserialize(input, strict, attribute));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, strict, attribute));
     }
 
     [Fact]
@@ -226,7 +226,7 @@ public sealed class DirectionalIgnoreTests
         var result = S.Deserialize("<r><skip>not-an-int</skip><keep>8</keep><id>9</id></r>", options, info)!;
         Assert.Equal(9, result.Id); Assert.Equal(37, result.Skip); Assert.Equal(8, result.Keep); Assert.Equal(0, sets); Assert.Equal(1, calls);
         Assert.Equal(new[] { "creator", "before", "set", "after" }, trace);
-        Assert.Throws<XmlException>(() => S.Deserialize("<r><skip/></r>", options, info)); Assert.Equal(1, calls);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<r><skip/></r>", options, info)); Assert.Equal(1, calls);
     }
 
     [Fact]
@@ -244,7 +244,7 @@ public sealed class DirectionalIgnoreTests
         {
             Assert.Single(info.ConstructorParameters); Assert.Single(info.RequiredConstructorParameters);
             var options = new XmlSerializerOptions { RespectRequiredConstructorParameters = true };
-            Assert.Throws<XmlException>(() => S.Deserialize("<DirectionalArgumentWrite/>", options, info));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize("<DirectionalArgumentWrite/>", options, info));
             var value = Assert.IsType<DirectionalArgumentWrite>(S.Deserialize("<DirectionalArgumentWrite><Id>9</Id></DirectionalArgumentWrite>", options, info));
             Assert.Equal(9, value.Id); Assert.Equal("<DirectionalArgumentWrite />", S.Serialize(value, options, info));
         }
@@ -363,8 +363,8 @@ public sealed class DirectionalIgnoreTests
     { public int Calls; public XmlTypeInfo? GetTypeInfo(Type type) { Calls++; throw new Exception("ignored child resolver"); } }
     private sealed class FragmentConverter(Action wrote) : XmlConverter<DirectionalChild>
     {
-        public override DirectionalChild Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, DirectionalChild value, XmlSerializerOptions options)
+        public override DirectionalChild Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, DirectionalChild value, XmlSerializerOptions options)
         { wrote(); Assert.False(writer.Settings!.Indent); writer.WriteStartElement("e"); writer.WriteEndElement(); writer.WriteString("tail"); }
     }
     private sealed class ObservedConverter(Type type) : XmlConverter
@@ -372,8 +372,8 @@ public sealed class DirectionalIgnoreTests
         public int Reads, Writes, Comparisons, TypeProbes;
         public override Type Type { get { TypeProbes++; return type; } }
         internal override bool IsDefaultValue(object value) { Comparisons++; throw new Exception("ignored equality"); }
-        internal override object? ReadCore(XmlReader reader, XmlSerializerOptions options) { Reads++; throw new Exception("ignored converter read"); }
-        internal override void WriteCore(XmlWriter writer, object value, XmlSerializerOptions options) { Writes++; throw new Exception("ignored converter write"); }
+        internal override object? ReadCore(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; throw new Exception("ignored converter read"); }
+        internal override void WriteCore(global::System.Text.Xml.CoreXmlWriter writer, object value, XmlSerializerOptions options) { Writes++; throw new Exception("ignored converter write"); }
     }
 }
 

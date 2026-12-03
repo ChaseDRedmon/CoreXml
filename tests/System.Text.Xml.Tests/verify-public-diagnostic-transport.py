@@ -12,6 +12,7 @@ NOT normative acceptance, authentic execution, source/binary provenance or closu
 The historical verify-diagnostic-transport.py remains a separate normative gate.
 """
 import argparse
+import importlib.util
 import hashlib
 import io
 import json
@@ -19,6 +20,11 @@ from pathlib import Path
 import re
 import sys
 import zipfile
+
+# Load only the trusted repository helper, including under Python -I -S -B.
+_routing_spec = importlib.util.spec_from_file_location('reader_routing', Path(__file__).resolve().parents[2] / 'tools/XmlConformance/reader-routing.py')
+routing = importlib.util.module_from_spec(_routing_spec)
+_routing_spec.loader.exec_module(routing)
 
 ARCHIVE = 'f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb'
 MANIFEST = 'a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52'
@@ -78,10 +84,18 @@ def definitions():
     return pins, digest(raw)
 
 
-def error(value, depth=0):
+def owned_contract(report):
+    if 'OwnedExceptionType' not in report:
+        return False
+    require(report['OwnedExceptionType'] == 'System.Text.Xml.XmlProcessingException', 'owned exception marker')
+    return True
+
+
+def error(value, depth=0, owned=False):
     if value is None:
         return
-    require(depth < 32 and isinstance(value, dict) and set(value) == ERROR_FIELDS, 'public error schema/depth')
+    fields = ERROR_FIELDS | {'ParserCode'} if owned else ERROR_FIELDS
+    require(depth < 32 and isinstance(value, dict) and set(value) == fields, 'public error schema/depth')
     require(isinstance(value['ExceptionType'], str) and value['ExceptionType'], 'exception type')
     require(type(value['HResult']) is int and -2147483648 <= value['HResult'] <= 2147483647, 'HResult')
     require(isinstance(value['Message'], str), 'raw message')
@@ -90,7 +104,13 @@ def error(value, depth=0):
                 'coordinate: ' + key)
     require((value['Line'] is None) == (value['Column'] is None), 'partial coordinates')
     require(value['SourceUri'] is None or isinstance(value['SourceUri'], str), 'source URI')
-    error(value['Cause'], depth + 1)
+    if owned:
+        code = value['ParserCode']
+        private = value['ExceptionType'] == 'System.Text.Xml.Internal.Reader.ParserFailure'
+        require((isinstance(code, str) and bool(code)) if private else code is None, 'private parser code')
+        if private:
+            require(depth > 0 and value['Line'] is not None, 'private parser cause/location')
+    error(value['Cause'], depth + 1, owned)
 
 
 # ObservePublic's ordered, owned diagnostic table; never infer rules from a
@@ -122,7 +142,9 @@ def public_policy(value):
     policies = {
         'dtd-prohibited-policy': ('DTD processing is prohibited.',),
         'unresolved-entity-policy': ('Unexpanded XML entity references cannot be consumed as complete values.',),
-        'unsupported-dtd-profile-policy': ('Unresolved references in namespace or XML context attributes are unsupported.',),
+        'unsupported-dtd-profile-policy': ('Unresolved references in namespace or XML context attributes are unsupported.',
+                                           'Standalone entity reference origin is outside the supported profile.',
+                                           'Undeclared raw entity references within parameter entities are outside the supported standalone profile.'),
         'encoding-profile-policy': ('The public byte reader supports only UTF-8 and UTF-16 encoding declarations.',
                                     'Unsupported XML byte signature/order.'),
         'resource-limit-policy': tuple('XML ' + tail for tail in (
@@ -150,7 +172,7 @@ def public_policy(value):
     return None
 
 
-def observation(value):
+def observation(value, owned=False):
     require(isinstance(value, dict) and set(value) == OBSERVATION_FIELDS, 'public observation schema')
     require(value['Engine'] == ENGINE, 'public byte engine (not decoded observer)')
     require(value['Outcome'] in ('accepted-to-eof', 'rejected', 'policy-excluded', 'harness-error'), 'raw outcome')
@@ -162,16 +184,20 @@ def observation(value):
         require(all(value[k] is None for k in ('Error', 'Category', 'DiagnosticBasis')), 'EOF with error/rule')
     if value['Outcome'] in ('rejected', 'harness-error'):
         require(value['Error'] is not None, 'missing raw error')
-    error(value['Error'])
+    error(value['Error'], owned=owned)
     raw = value['Error']
     category = basis = policy = None
     if raw is None:
         require(value['Outcome'] in ('accepted-to-eof', 'policy-excluded'), 'error-free outcome')
         policy = 'unresolved-entity-policy' if value['Outcome'] == 'policy-excluded' else None
-    elif raw['ExceptionType'] == 'System.Xml.XmlException':
+    elif raw['ExceptionType'] == ('System.Text.Xml.XmlProcessingException' if owned else 'System.Xml.XmlException'):
         # Base-less XML errors can have a null actual SourceUri; retain it as-is.
         # error() already requires paired, bounded coordinates and a null/string URI.
-        require(raw['Line'] is not None, 'XmlException properties')
+        require(raw['Line'] is not None, 'XML exception properties')
+        if owned and raw['Cause'] is not None:
+            cause = raw['Cause']
+            require(cause['ExceptionType'] == 'System.Text.Xml.Internal.Reader.ParserFailure' and
+                    all(raw[k] == cause[k] for k in ('Line', 'Column')), 'owned parser cause/location')
         policy = public_policy(raw)
         require(value['Outcome'] == ('policy-excluded' if policy else 'rejected'), 'XmlException outcome')
         if policy is None:
@@ -194,18 +220,19 @@ def observation(value):
     require((value['Category'], value['DiagnosticBasis']) == (category, basis), 'producer rule evidence')
 
 
-def same_error(left, right, wording=False):
+def same_error(left, right, wording=False, owned=False):
     if left is None or right is None:
         return left is None and right is None
-    fields = ('Message',) if wording else ('ExceptionType', 'HResult', 'Line', 'Column', 'SourceUri')
-    return all(left[k] == right[k] for k in fields) and same_error(left['Cause'], right['Cause'], wording)
+    fields = ('Message',) if wording else ('ExceptionType', 'HResult', 'Line', 'Column', 'SourceUri') + (
+        ('ParserCode',) if owned else ())
+    return all(left[k] == right[k] for k in fields) and same_error(left['Cause'], right['Cause'], wording, owned)
 
 
-def candidate(value, pin, capped):
+def candidate(value, pin, capped, owned=False):
     require(isinstance(value, dict) and set(value) == {'Observation', 'Transports', 'Gate', 'MissingEvidence'},
             'candidate schema')
     base = value['Observation']
-    observation(base)
+    observation(base, owned)
     missing = ['Fresh independent review and coordinator-authorized runtime qualification.']
     if base['Category'] is None:
         missing.append('No accessible exact rule diagnostic evidence; expected category is not observation evidence.')
@@ -231,11 +258,11 @@ def candidate(value, pin, capped):
             require(type(delivered) is int and 0 <= delivered <= pin['Length'] and
                     type(calls) is int and calls >= 0 and delivered <= calls * cap, 'actual transport counters')
             actual = route['Observation']
-            observation(actual)
+            observation(actual, owned)
             require(actual['Outcome'] != 'accepted-to-eof' or delivered == pin['Length'], 'EOF byte accounting')
             located = (base['Outcome'] == actual['Outcome'] and base['PolicyReason'] == actual['PolicyReason']
-                       and same_error(base['Error'], actual['Error']))
-            wording = same_error(base['Error'], actual['Error'], True)
+                       and same_error(base['Error'], actual['Error'], owned=owned))
+            wording = same_error(base['Error'], actual['Error'], True, owned)
             require(route['MatchesOutcomeLocation'] is located and route['MatchesWording'] is wording,
                     'reported match flags disagree with raw observations')
         if any(not route['MatchesOutcomeLocation'] for route in routes):
@@ -272,6 +299,8 @@ def historical(values):
 
 
 def validate(report, pins, source, capped):
+    routing.provenance(report, diagnostic=True)
+    owned = owned_contract(report)
     require(report['Mode'] == 'selected-original-diagnostics-with-public-candidate', 'diagnostic mode')
     require(report['ManifestSha256'] == MANIFEST and report['ExtractedCorpusVerified'] is False, 'manifest/verification assertion')
     require(isinstance(report['Runtime'], str) and report['Runtime'], 'runtime assertion')
@@ -303,11 +332,16 @@ def validate(report, pins, source, capped):
         require(source.namelist().count(member) == 1, 'unique original member')
         info = source.getinfo(member)
         require(info.file_size == pin['Length'] and digest(source.read(info)) == pin['Sha256'], 'original member hash/length')
-        candidate(row['PublicCandidate'], pin, capped)
+        candidate(row['PublicCandidate'], pin, capped, owned)
     return ids
 
 
 def verify(ordinary, capped, archive):
+    require(routing.provenance(ordinary, diagnostic=True) == routing.provenance(capped, diagnostic=True),
+            'cross-report reader routing generation')
+    for key in ('RoutingContract', 'HistoricalReaderProvenance'):
+        require(ordinary.get(key) == capped.get(key), 'cross-report routing metadata: ' + key)
+    require(owned_contract(ordinary) == owned_contract(capped), 'cross-report owned exception contract')
     pins, definition_sha = definitions()
     raw = read(archive)
     require(digest(raw) == ARCHIVE, 'archive pin')
@@ -338,6 +372,60 @@ def verify(ordinary, capped, archive):
                 ArchiveSha256=ARCHIVE, ManifestSha256=MANIFEST, SelectedDefinitionsSha256=definition_sha,
                 Claim='Raw report observations only; equal rejection, rule labels and match flags are not normative acceptance or proof of execution.',
                 Results=records)
+
+
+def self_test():
+    # Ordinary synthetic report metadata only; no XML inputs or parser execution.
+    def rejected(action):
+        try:
+            action()
+        except ValueError:
+            return
+        raise ValueError('Self-test accepted invalid owned diagnostic metadata')
+
+    for raw_policy in ('Standalone entity reference origin is outside the supported profile.',
+                       'Undeclared raw entity references within parameter entities are outside the supported standalone profile.'):
+        require(public_policy(dict(Message=raw_policy + ' Line 2, position 3.', Line=2, Column=3)) ==
+                'unsupported-dtd-profile-policy', 'standalone origin policy control')
+        require(public_policy(dict(Message=raw_policy + ' Line 2, position 4.', Line=2, Column=3)) is None,
+                'standalone origin policy requires exact coordinates')
+        require(public_policy(dict(Message=raw_policy + ' extra', Line=2, Column=3)) is None,
+                'standalone origin policy requires exact wording')
+    require(public_policy(dict(Message="Standalone entity reference 'word' requires a declaration outside a parameter entity.", Line=1, Column=2)) is None,
+            'standalone origin WFC is not a policy exclusion')
+    require(not owned_contract({}), 'legacy marker control')
+    require(owned_contract({'OwnedExceptionType': 'System.Text.Xml.XmlProcessingException'}), 'owned marker control')
+    for wrong in (None, 'System.Xml.XmlException', 'OtherException'):
+        rejected(lambda: owned_contract({'OwnedExceptionType': wrong}))
+    for owned, selected in ((False, 'System.Xml.XmlException'),
+                            (True, 'System.Text.Xml.XmlProcessingException')):
+        raw = dict(ExceptionType=selected, HResult=-2146232000, Message='ordinary diagnostic',
+                   Line=2, Column=3, SourceUri='ordinary-source', Cause=None)
+        if owned:
+            raw['ParserCode'] = None
+        value = dict(Engine=ENGINE, Outcome='rejected', PolicyReason=None,
+                     Category=None, DiagnosticBasis=None, Error=raw)
+        observation(value, owned)
+        wrong = dict(raw, ExceptionType='System.Xml.XmlException' if owned else
+                     'System.Text.Xml.XmlProcessingException')
+        rejected(lambda: observation(dict(value, Error=wrong), owned))
+        caller = dict(raw, ExceptionType='System.IO.IOException', Line=None, Column=None, SourceUri=None)
+        observation(dict(value, Outcome='harness-error', Error=caller), owned)
+        rejected(lambda: observation(dict(value, Outcome='harness-error',
+                                         Error=dict(caller, ExceptionType='OtherDerivedIOException')), owned))
+        if owned:
+            cause = dict(raw, ExceptionType='System.Text.Xml.Internal.Reader.ParserFailure',
+                         ParserCode='OrdinaryCode', Cause=None)
+            outer = dict(raw, Cause=cause)
+            observation(dict(value, Error=outer), True)
+            for changed in (dict(cause, Line=4), dict(cause, ParserCode=None),
+                            dict(cause, ExceptionType='OtherException', ParserCode=None)):
+                rejected(lambda: observation(dict(value, Error=dict(raw, Cause=changed)), True))
+            rejected(lambda: observation(dict(value, Error=dict(raw, ParserCode='OrdinaryCode')), True))
+            require(same_error(outer, dict(outer), owned=True), 'raw identity control')
+            require(not same_error(outer, dict(outer, SourceUri='other-source'), owned=True), 'raw URI comparison')
+            require(not same_error(outer, dict(outer, Message='other diagnostic'), wording=True, owned=True),
+                    'display wording comparison')
 
 
 def main():

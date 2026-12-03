@@ -15,6 +15,53 @@ spec = importlib.util.spec_from_file_location('rule_index', Path(__file__).with_
 index = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(index)
 
+routing_spec = importlib.util.spec_from_file_location(
+    'rule_routing_fixtures', Path(__file__).with_name('test_reader_routing.py'))
+routing_fixtures = importlib.util.module_from_spec(routing_spec)
+routing_spec.loader.exec_module(routing_fixtures)
+
+
+class OwnedExceptionMetadataTests(unittest.TestCase):
+    def test_marker_selects_candidate_but_not_native_type(self):
+        for candidate in (False, True):
+            roles = (['production-public-candidate-reader', 'System.Xml-support-not-production-parser']
+                     if candidate else ['production-secure-wrapper', 'System.Xml-parser'])
+            identity = dict(Engine='production', Tool=dict(Role='XmlConformance'),
+                Components=[dict(Role=role) for role in roles])
+            self.assertEqual(index.processing_exception_type(identity, candidate), 'System.Xml.XmlException')
+            identity['OwnedExceptionType'] = 'System.Text.Xml.XmlProcessingException'
+            expected = identity['OwnedExceptionType'] if candidate else 'System.Xml.XmlException'
+            self.assertEqual(index.processing_exception_type(identity, candidate), expected)
+            for field, wrong in (('OwnedExceptionType', None), ('OwnedExceptionType', 'System.Xml.XmlException'),
+                                 ('Engine', 'native')):
+                with self.subTest(candidate=candidate, field=field, wrong=wrong), self.assertRaises(ValueError):
+                    index.processing_exception_type(dict(identity, **{field: wrong}), candidate)
+            for position in range(3):
+                changed = copy.deepcopy(identity)
+                [changed['Tool'], *changed['Components']][position]['Role'] = 'other-role'
+                with self.subTest(candidate=candidate, position=position), self.assertRaisesRegex(ValueError, 'roles'):
+                    index.processing_exception_type(changed, candidate)
+
+    def test_processing_categories_and_locations_remain_exact(self):
+        for selected in ('System.Xml.XmlException', 'System.Text.Xml.XmlProcessingException'):
+            evidence = dict(Outcome='rejected', ExceptionType=selected,
+                            LineNumber=2, LinePosition=3, SourceUri='ordinary-source')
+            index.validate_processing_exception(evidence, selected)
+            for wrong in ('System.ArgumentException', 'OtherException',
+                          'System.Xml.XmlException' if selected != 'System.Xml.XmlException'
+                          else 'System.Text.Xml.XmlProcessingException'):
+                with self.subTest(selected=selected, wrong=wrong), self.assertRaises(ValueError):
+                    index.validate_processing_exception(dict(evidence, ExceptionType=wrong), selected)
+            with self.assertRaises(ValueError):
+                index.validate_processing_exception(dict(evidence, LineNumber=None), selected)
+            for outcome, allowed in (('rejected', 'System.FormatException'),
+                                     ('policy-excluded', 'System.NotSupportedException')):
+                ordinary = dict(Outcome=outcome, ExceptionType=allowed,
+                                LineNumber=None, LinePosition=None, SourceUri=None)
+                index.validate_processing_exception(ordinary, selected)
+                with self.assertRaises(ValueError):
+                    index.validate_processing_exception(dict(ordinary, LineNumber=2), selected)
+
 
 # Independent fixture oracle: reviewed original ZIP bytes, not CURATED_NAMED.
 VC_FIXTURES = {
@@ -545,6 +592,82 @@ class RuleIndexTests(unittest.TestCase):
             self.assertEqual(actual.pop('Inputs'), dict(MatrixSha256=hashlib.sha256(paths[0].read_bytes()).hexdigest(),
                 RegistrySha256=hashlib.sha256(paths[1].read_bytes()).hexdigest()))
             self.assertEqual(actual, report)
+
+    def test_marked_owned_index_preserves_routing_and_requires_current_policy(self):
+        # MatrixEngineIdentity.Capture("production") and CandidateProductionPolicy:
+        # actual assembly names, not role-as-name placeholders or verifier constants.
+        archive, matrix, registry = self.candidate_fixture()
+        matrix.update(routing_fixtures.matrix_fixture('owned'))
+        matrix['ProductionPolicy'].pop('UseNativeReader')
+        matrix['ProductionPolicy']['ReaderBackend'] = 'owned-core-reader'
+        for row in matrix['Rows']:
+            for case in row['Results']:
+                evidence = case['ProductionEvaluation']
+                if evidence is not None and evidence['Outcome'] == 'rejected':
+                    evidence['ExceptionType'] = 'System.Text.Xml.XmlProcessingException'
+        before = copy.deepcopy(matrix)
+        report = index.build(matrix, registry, archive=archive)
+        self.assertEqual(matrix, before)
+        for key in ('RoutingContract', 'EngineLabelSemantics', 'EngineIdentity', 'ProductionPolicy'):
+            self.assertEqual(report[key], matrix[key])
+        rejected = next(c for c in report['Profiles'][0]['Cases'] if c['Id'] == 'id05')
+        self.assertEqual(rejected['ProductionEvaluation']['ExceptionType'],
+                         'System.Text.Xml.XmlProcessingException')
+        for legacy, backend in ((False, None), (True, 'owned-core-reader'),
+                                (True, None), (False, 'nonshipping-historical-native-reader')):
+            changed = copy.deepcopy(matrix)
+            policy = changed['ProductionPolicy']
+            policy.pop('ReaderBackend')
+            if backend is not None:
+                policy['ReaderBackend'] = backend
+            if legacy:
+                policy['UseNativeReader'] = False
+            with self.subTest(legacy=legacy, backend=backend), self.assertRaisesRegex(ValueError, 'candidate policy'):
+                index.build(changed, registry, archive=archive)
+        for path, wrong in ((('EngineIdentity', 'Components', 0, 'Name'), 'production-public-candidate-reader'),
+                            (('EngineIdentity', 'Components', 0, 'Role'), 'production-public-event-reader'),
+                            (('EngineIdentity', 'Engine'), 'native')):
+            changed = copy.deepcopy(matrix)
+            owner = changed
+            for key in path[:-1]:
+                owner = owner[key]
+            owner[path[-1]] = wrong
+            with self.subTest(path=path), self.assertRaises(ValueError):
+                index.build(changed, registry, archive=archive)
+        changed = copy.deepcopy(matrix)
+        changed.pop('RoutingContract')
+        with self.assertRaisesRegex(ValueError, 'without routing contract'):
+            index.build(changed, registry, archive=archive)
+
+    def test_marked_historical_index_and_archived_unmarked_distinction(self):
+        matrix, registry, fingerprint = self.synthetic_fixture()
+        with patch.object(index, 'FINGERPRINT', fingerprint):
+            archived = index.build(matrix, registry)
+            self.assertNotIn('RoutingContract', archived)
+            self.assertNotIn('EngineLabelSemantics', archived)
+            self.assertEqual(archived['EngineIdentity'], matrix['EngineIdentity'])
+            matrix.update(routing_fixtures.matrix_fixture('historical'))
+            before = copy.deepcopy(matrix)
+            report = index.build(matrix, registry)
+            self.assertEqual(matrix, before)
+            for key in ('RoutingContract', 'EngineLabelSemantics', 'EngineIdentity'):
+                self.assertEqual(report[key], matrix[key])
+            self.assertNotIn('ProductionPolicy', report)
+            self.assertEqual(report['Profiles'], archived['Profiles'])
+            for route in ('owned', 'event'):
+                changed = copy.deepcopy(matrix)
+                changed['EngineIdentity'] = routing_fixtures.identity_fixture(route)
+                with self.subTest(route=route), self.assertRaises(ValueError):
+                    index.build(changed, registry)
+            changed = copy.deepcopy(matrix)
+            changed.pop('RoutingContract')
+            changed.pop('EngineLabelSemantics')
+            with self.assertRaisesRegex(ValueError, 'historical component without routing contract'):
+                index.build(changed, registry)
+            changed = copy.deepcopy(matrix)
+            changed['EngineIdentity']['Components'][0]['Sha256'] = 'a' * 64
+            with self.assertRaisesRegex(ValueError, 'guard/tool identity mismatch'):
+                index.build(changed, registry)
 
     def test_candidate_requires_archive_without_output(self):
         matrix = dict(ProductionPolicy={})

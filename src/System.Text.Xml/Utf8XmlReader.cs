@@ -6,7 +6,7 @@ using System.Text.Xml.Internal;
 
 namespace System.Text.Xml;
 
-/// <summary>Bounded XML 1.0 Fifth Edition UTF-8 push reader; namespace-free by default.
+/// <summary>Bounded XML 1.0 UTF-8 push reader; Fifth Edition and namespace-free by default.
 /// Not a replacement serializer backend, general XML parser, or conformance claim.
 /// Feed consumes each byte once, retaining only owned decoder/grammar state. Only an initial
 /// UTF-8 BOM at byte zero is consumed; UTF-16/32 are rejected. Otherwise U+FEFF is
@@ -69,6 +69,7 @@ public sealed partial class Utf8XmlReader
         BeforeValue, Value, AfterValue, EmptyClose, EndName, EndClose, Reference }
     private readonly Limits limits;
     private readonly bool preserveDocumentWhitespace;
+    private readonly bool fourthEdition;
     private readonly Utf8XmlNamespaceScope? namespaces;
     private readonly List<KeyValuePair<string, string>> stagedAttributes = new();
     private int stagedCharacters;
@@ -107,6 +108,13 @@ public sealed partial class Utf8XmlReader
 
     internal long RemainingDocumentBytes => limits.MaxDocumentBytes - bytes;
 
+    /// <summary>Captures the XML 1.0 edition. In lexical mode Fifth admits VersionNum
+    /// 1.[0-9]+; Fourth requires exactly 1.0. Neither enables XML 1.1 semantics.</summary>
+    public Utf8XmlReader(Xml10Edition edition, Limits? limits, bool namespaceAware = false,
+        bool lexicalMode = false, bool preserveDocumentWhitespace = false)
+        : this(limits, namespaceAware, lexicalMode, lexicalMode, preserveDocumentWhitespace,
+            XmlEditionPolicy.IsFourth(edition)) { }
+
     public Utf8XmlReader(Limits? limits = null, bool namespaceAware = false, bool lexicalMode = false)
         : this(limits, namespaceAware, lexicalMode, false) { }
 
@@ -119,15 +127,20 @@ public sealed partial class Utf8XmlReader
     /// DocumentWhitespace tokens. Preservation requires lexicalMode; all arguments are required.</summary>
     public Utf8XmlReader(Limits? limits, bool namespaceAware, bool lexicalMode,
         bool allowXml10VersionNumbers, bool preserveDocumentWhitespace)
+        : this(limits, namespaceAware, lexicalMode, allowXml10VersionNumbers, preserveDocumentWhitespace, false) { }
+
+    internal Utf8XmlReader(Limits? limits, bool namespaceAware, bool lexicalMode,
+        bool allowXml10VersionNumbers, bool preserveDocumentWhitespace, bool fourthEdition)
     {
         if (allowXml10VersionNumbers && !lexicalMode)
             throw new ArgumentException("XML version-number opt-in requires lexical mode.", nameof(allowXml10VersionNumbers));
         if (preserveDocumentWhitespace && !lexicalMode)
             throw new ArgumentException("Document whitespace preservation requires lexical mode.", nameof(preserveDocumentWhitespace));
         this.preserveDocumentWhitespace = preserveDocumentWhitespace;
-        this.allowXml10VersionNumbers = allowXml10VersionNumbers;
+        this.fourthEdition = fourthEdition;
+        this.allowXml10VersionNumbers = allowXml10VersionNumbers && !fourthEdition;
         this.lexicalMode = lexicalMode;
-        namespaces = namespaceAware ? new Utf8XmlNamespaceScope() : null;
+        namespaces = namespaceAware ? new Utf8XmlNamespaceScope(fourthEdition) : null;
         this.limits = limits ?? new Limits();
         if (this.limits.MaxDepth <= 0 || this.limits.MaxAttributes <= 0 ||
             this.limits.MaxNameCharacters <= 0 || this.limits.MaxTokenScalars <= 0 ||
@@ -264,7 +277,7 @@ public sealed partial class Utf8XmlReader
         c >= 0xE000 && c <= 0xFFFD || c >= 0x10000 && c <= 0x10FFFF;
     private static bool Space(int c) => c is 9 or 10 or 13 or 32;
     private bool Name(int c, bool start) => (c == ':' && namespaces != null) || c != ':' &&
-        (start ? XmlNameCharacters.IsStart(c) : XmlNameCharacters.IsCharacter(c));
+        (start ? XmlNameCharacters.IsStart(c, fourthEdition) : XmlNameCharacters.IsCharacter(c, fourthEdition));
     /// <summary>Structured policy failures remain compatible with existing FormatException callers.</summary>
     public enum FailureKind { ResourceLimit, Unsupported }
     public sealed class PolicyException : FormatException

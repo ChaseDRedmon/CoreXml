@@ -49,9 +49,9 @@ public sealed class AsyncStreamContractTests
     {
         using var stream = new Transport(xml);
         if (xml.StartsWith("<String", StringComparison.Ordinal))
-            await Assert.ThrowsAsync<XmlException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(stream).AsTask()));
+            await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(stream).AsTask()));
         else
-            await Assert.ThrowsAsync<XmlException>(() => Bounded(XmlSerializer.DeserializeAsync<int>(stream).AsTask()));
+            await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(XmlSerializer.DeserializeAsync<int>(stream).AsTask()));
         Assert.False(stream.Closed);
     }
 
@@ -68,13 +68,13 @@ public sealed class AsyncStreamContractTests
         using var depth = new Transport(valid, chunk: 1);
         await using var denied = XmlSerializer.DeserializeAsyncEnumerable<string>(depth,
             new XmlSerializerOptions { MaxDepth = 1 }).GetAsyncEnumerator();
-        await Assert.ThrowsAsync<XmlException>(() => Bounded(denied.MoveNextAsync().AsTask()));
+        await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(denied.MoveNextAsync().AsTask()));
         // Child-element rejection is a separate scalar-shape oracle, not proof of depth enforcement.
         using var child = new Transport("<String><child/></String>");
-        await Assert.ThrowsAsync<XmlException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(child,
+        await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(child,
             new XmlSerializerOptions { MaxDepth = 1 }).AsTask()));
         using var quota = new Transport("<String>" + new string('x', 64) + "</String>", chunk: 1);
-        await Assert.ThrowsAsync<XmlException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(quota,
+        await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(XmlSerializer.DeserializeAsync<string>(quota,
             new XmlSerializerOptions { MaxCharactersInDocument = 32 }).AsTask()));
     }
 
@@ -193,7 +193,7 @@ public sealed class AsyncStreamContractTests
         Assert.False(await Bounded(iterator.MoveNextAsync().AsTask()));
         using var trailing = new Transport("<List/><extra/>", chunk: 1);
         await using var empty = XmlSerializer.DeserializeAsyncEnumerable<int>(trailing).GetAsyncEnumerator();
-        await Assert.ThrowsAsync<XmlException>(() => Bounded(empty.MoveNextAsync().AsTask()));
+        await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(empty.MoveNextAsync().AsTask()));
     }
 
     [Fact]
@@ -319,6 +319,49 @@ public sealed class AsyncStreamContractTests
         else Assert.Equal(1, stream.Flushes);
     }
 
+    [Theory]
+    [InlineData(Xml10Edition.Fourth, false)]
+    [InlineData(Xml10Edition.Fourth, true)]
+    [InlineData(Xml10Edition.Fifth, false)]
+    [InlineData(Xml10Edition.Fifth, true)]
+    public async Task Extended_attribute_cancellation_settles_noncooperative_slice_and_preserves_late_fault(Xml10Edition edition, bool lateFault)
+    {
+        using var cts = new CancellationTokenSource();
+        string attribute = new('a', 6000);
+        int later = 0;
+        var info = new XmlTypeInfo<Flat>("root", null, [
+            new XmlPropertyInfo("id", typeof(string), _ => attribute, null, XmlMemberKind.Attribute),
+            new XmlPropertyInfo("text", typeof(string), _ => "ordinary", null),
+            new XmlPropertyInfo("later", typeof(int), _ => { later++; return 1; }, null)]);
+        var options = new XmlSerializerOptions { XmlEdition = edition };
+        var fault = new IOException("late extended write");
+        using var stream = new Transport { BlockWrite = true };
+        var pending = XmlSerializer.SerializeAsync(stream, new Flat(), options, info, cts.Token);
+        await AtGate(stream, pending, () =>
+        {
+            cts.Cancel();
+            Assert.False(pending.IsCompleted);
+            Assert.Equal(1, stream.Active);
+            Assert.Equal(0, later);
+            Assert.Empty(stream.Text);
+            Assert.True(stream.LastToken.CanBeCanceled);
+            Assert.True(stream.LastToken.IsCancellationRequested);
+            Assert.Equal(4096, stream.MaxWrite);
+            if (lateFault) stream.Fault = fault;
+        });
+        if (lateFault)
+            Assert.Same(fault, await Assert.ThrowsAsync<IOException>(() => Bounded(pending)));
+        else
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => Bounded(pending));
+        // A noncooperative successful slice commits before cancellation is observed;
+        // no subsequent slice, getter, flush or cleanup is allowed.
+        Assert.Equal(lateFault ? "" : ("<root id=\"" + attribute)[..4096], stream.Text);
+        Assert.Equal(1, stream.Writes); Assert.Equal(0, stream.Flushes);
+        Assert.Equal(0, later); Assert.Equal(0, stream.Active);
+        Assert.False(stream.Closed); Assert.True(stream.CanWrite);
+        Assert.True(options.IsReadOnly); Assert.Equal(edition, options.XmlEdition);
+    }
+
     [Fact]
     public async Task Precanceled_operations_have_no_transport_effects()
     {
@@ -342,7 +385,7 @@ public sealed class AsyncStreamContractTests
     {
         using var stream = new Transport(xml, chunk: 1);
         await using var iterator = XmlSerializer.DeserializeAsyncEnumerable<int>(stream).GetAsyncEnumerator();
-        await Assert.ThrowsAsync<XmlException>(() => Bounded(iterator.MoveNextAsync().AsTask()));
+        await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(iterator.MoveNextAsync().AsTask()));
         Assert.False(stream.Closed);
     }
 
@@ -355,7 +398,7 @@ public sealed class AsyncStreamContractTests
         {
             using var stream = new Transport("<List><Item>" + new string('x', 64) + "</Item></List>", chunk: 1);
             await using var iterator = XmlSerializer.DeserializeAsyncEnumerable<string>(stream, options).GetAsyncEnumerator();
-            await Assert.ThrowsAsync<XmlException>(() => Bounded(iterator.MoveNextAsync().AsTask()));
+            await Assert.ThrowsAsync<XmlProcessingException>(() => Bounded(iterator.MoveNextAsync().AsTask()));
         }
     }
 
@@ -384,9 +427,36 @@ public sealed class AsyncStreamContractTests
         using var stream = new Transport();
         Assert.Same(primary, await Assert.ThrowsAsync<InvalidOperationException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), P3PublicWriterProfileTests.NativeOptions(), info))));
         Assert.Equal(0, later);
+        // The unrelated registration no longer selects a buffered framework writer.
+        Assert.Equal(3, stream.Writes);
+        Assert.Equal(0, stream.Flushes);
+        Assert.Equal("<root><first>buffered</first>", stream.Text);
+        Assert.Equal(0, stream.Active);
+        Assert.False(stream.Closed);
+    }
+
+    [Fact]
+    public async Task Direct_framework_writer_retains_unflushed_prefix_on_primary_failure()
+    {
+        var primary = new InvalidOperationException("getter primary");
+        using var stream = new Transport();
+        // Independent framework control, not a serializer route or a second binder.
+        var writer = XmlWriter.Create(stream, new XmlWriterSettings {
+            Async = true, Encoding = new UTF8Encoding(false), OmitXmlDeclaration = true, CloseOutput = false });
+        async Task WriteThenFail()
+        {
+            await writer.WriteStartElementAsync(null, "root", "");
+            await writer.WriteStartElementAsync(null, "first", "");
+            await writer.WriteStringAsync("buffered");
+            await writer.WriteEndElementAsync();
+            throw primary;
+        }
+        Assert.Same(primary, await Assert.ThrowsAsync<InvalidOperationException>(() => Bounded(WriteThenFail())));
+        // Deliberately do not dispose/flush the healthy writer: that would commit its buffer.
         Assert.Equal(0, stream.Writes);
         Assert.Equal(0, stream.Flushes);
         Assert.Empty(stream.Text);
+        Assert.Equal(0, stream.Active);
         Assert.False(stream.Closed);
     }
 
@@ -418,10 +488,23 @@ public sealed class AsyncStreamContractTests
             new XmlPropertyInfo("value", typeof(int), _ => 1, null) });
         Assert.Same(fault, await Assert.ThrowsAsync<IOException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), P3PublicWriterProfileTests.NativeOptions(), info))));
         Assert.Equal("<root><value>1</value></root>", stream.Text);
-        Assert.Equal(1, stream.Writes);
+        Assert.Equal(4, stream.Writes);
         Assert.Equal(1, stream.Flushes);
         Assert.Equal(0, stream.Active);
         Assert.False(stream.Closed);
+
+        // The former native one-write flush observation remains an independent control.
+        using var native = new Transport { FlushFault = fault };
+        var writer = XmlWriter.Create(native, new XmlWriterSettings {
+            Async = true, Encoding = new UTF8Encoding(false, true), OmitXmlDeclaration = true, CloseOutput = false });
+        await writer.WriteStartElementAsync(null, "root", "");
+        await writer.WriteElementStringAsync(null, "value", "", "1");
+        await writer.WriteEndElementAsync();
+        Assert.Same(fault, await Assert.ThrowsAsync<IOException>(() => Bounded(writer.FlushAsync())));
+        Assert.Equal("<root><value>1</value></root>", native.Text);
+        Assert.Equal(1, native.Writes); Assert.Equal(1, native.Flushes);
+        Assert.Equal(0, native.Active); Assert.False(native.Closed);
+        // No retry or disposal output after an intentionally failed flush.
     }
 
     [Theory]
@@ -479,6 +562,8 @@ public sealed class AsyncStreamContractTests
         string layout = indented ? newline + new string(' ', width) : "";
         string escaped = value.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\r", "&#xD;");
         string expected = "<root minimum=\"-2147483648\" flag=\"false\">" + layout + "<text>" + escaped + "</text>" + layout + "<empty></empty>" + (indented ? newline : "") + "</root>";
+        // Historical 'native' label now exercises an unrelated registration on the
+        // same compact owned route. The actual independent framework control follows.
         foreach (bool native in new[] { false, true })
         {
             var options = new XmlSerializerOptions { WriteIndented = indented, NewLine = newline, IndentSize = width };
@@ -490,6 +575,24 @@ public sealed class AsyncStreamContractTests
             Assert.Equal(0, stream.Active);
             Assert.False(stream.Closed);
         }
+        using var nativeOutput = new MemoryStream();
+        using var writer = XmlWriter.Create(nativeOutput, new XmlWriterSettings {
+            Async = true, Encoding = new UTF8Encoding(false, true), OmitXmlDeclaration = true,
+            CloseOutput = false, NewLineHandling = NewLineHandling.Entitize });
+        await writer.WriteStartElementAsync(null, "root", "");
+        await writer.WriteAttributeStringAsync(null, "minimum", "", "-2147483648");
+        await writer.WriteAttributeStringAsync(null, "flag", "", "false");
+        if (indented) await writer.WriteRawAsync(layout);
+        await writer.WriteElementStringAsync(null, "text", "", value);
+        if (indented) await writer.WriteRawAsync(layout);
+        await writer.WriteStartElementAsync(null, "empty", "");
+        await writer.WriteStringAsync("");
+        await writer.WriteEndElementAsync();
+        if (indented) await writer.WriteRawAsync(newline);
+        await writer.WriteEndElementAsync();
+        await Bounded(writer.FlushAsync());
+        Assert.Equal(expected, Encoding.UTF8.GetString(nativeOutput.ToArray()));
+        Assert.True(nativeOutput.CanWrite);
     }
 
     [Theory]
@@ -513,7 +616,10 @@ public sealed class AsyncStreamContractTests
         using var stream = new Transport();
         await Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info));
         Assert.Equal("<" + root + (mapping == "attribute" ? " " + name + "=\"4\"" : "") + "><" + member + ">1</" + member + "></" + root + ">", stream.Text);
-        Assert.Equal(native ? 1 : 4, stream.Writes);
+        // Historical bool labels identify compact versus extended owned staging.
+        Assert.Equal(bytes > 1024, native);
+        Assert.Equal(4, stream.Writes);
+        Assert.InRange(stream.MaxWrite, 1, 4096);
         Assert.Equal(1, gets);
         Assert.Equal(1, stream.Flushes);
         Assert.Equal(0, stream.Active);
@@ -544,8 +650,11 @@ public sealed class AsyncStreamContractTests
         await Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), options, info));
         Assert.Equal("<root" + attributes + ">\n" + new string(' ', width) + "<value>1</value>\n</root>", stream.Text);
         Assert.Equal(members.Select(p => p.Name), effects);
-        // The closing layout is submitted separately from the end tag.
-        Assert.Equal(native ? 1 : 5, stream.Writes);
+        // Both owned routes submit layout separately. Actual '<root...>' is two
+        // bytes shorter than selection's conservative spaced-close bound, so even
+        // the extended row's root plus layout fits one physical <=4096-byte slice.
+        Assert.Equal(5, stream.Writes);
+        Assert.InRange(stream.MaxWrite, 1, 4096);
         Assert.Equal(1, stream.Flushes); Assert.Equal(0, stream.Active); Assert.False(stream.Closed);
         Assert.True(options.IsReadOnly);
     }
@@ -576,7 +685,7 @@ public sealed class AsyncStreamContractTests
             Member("skip", XmlMemberKind.Element, 0, false),
             Member("first", XmlMemberKind.Element, -1) }, "",
             _ => Step("before"), _ => Step("after"), null, null);
-        using var stream = new Transport() { Fault = failAt is null ? null : new IOException("cleanup must not mask model") };
+        using var stream = new Transport();
         var pending = XmlSerializer.SerializeAsync(stream, new Flat(), new(), info);
         string[] expected = { "before", "get:id", "predicate:id", "get:first", "predicate:first",
             "get:skip", "predicate:skip", "get:later", "predicate:later", "after" };
@@ -590,10 +699,47 @@ public sealed class AsyncStreamContractTests
         {
             Assert.Same(fault, await Assert.ThrowsAsync<InvalidOperationException>(() => Bounded(pending)));
             Assert.Equal(expected.Take(Array.IndexOf(expected, failAt) + 1), calls);
-            Assert.Equal(0, stream.Writes);
+            int failure = Array.IndexOf(expected, failAt);
+            string prefix = failure < 5 ? "" : failure < 9
+                ? "<root id=\"id\"><first>first</first>"
+                : "<root id=\"id\"><first>first</first><later>later</later>";
+            // The root is already committed when the second child starts; its
+            // start operation stages no bytes until its text is written.
+            Assert.Equal(failure < 5 ? 0 : failure < 9 ? 3 : 5, stream.Writes);
             Assert.Equal(0, stream.Flushes);
-            Assert.Empty(stream.Text);
+            Assert.Equal(prefix, stream.Text);
         }
+        Assert.Equal(0, stream.Active);
+        Assert.False(stream.Closed);
+    }
+
+    [Fact]
+    public async Task Residual_attribute_transport_failure_precedes_later_model_failure()
+    {
+        var calls = new List<string>();
+        var primary = new InvalidOperationException("model primary");
+        var transport = new IOException("cleanup must not mask model");
+        XmlPropertyInfo Member(string name, XmlMemberKind kind, int order, bool include = true) =>
+            new(name, typeof(string), _ =>
+            {
+                calls.Add("get:" + name);
+                if (name == "later") throw primary;
+                return name;
+            }, null, kind, "", false, order,
+                (_, value) => { Assert.Equal(name, value); calls.Add("predicate:" + name); return include; });
+        var info = new XmlTypeInfo<Flat>("root", null, [
+            Member("later", XmlMemberKind.Element, 2),
+            Member("id", XmlMemberKind.Attribute, 99),
+            Member("skip", XmlMemberKind.Element, 0, false),
+            Member("first", XmlMemberKind.Element, -1)], "",
+            _ => calls.Add("before"), _ => calls.Add("after"), null, null);
+        using var stream = new Transport { Fault = transport };
+        Assert.Same(transport, await Assert.ThrowsAsync<IOException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info))));
+        Assert.Equal(new[] { "before", "get:id", "predicate:id", "get:first", "predicate:first" }, calls);
+        Assert.Equal(1, stream.Writes);
+        Assert.Equal(0, stream.Flushes);
+        Assert.Empty(stream.Text);
+        Assert.Equal(0, stream.Active);
         Assert.False(stream.Closed);
     }
 
@@ -644,8 +790,8 @@ public sealed class AsyncStreamContractTests
     public sealed class Flat { public int Value { get; set; } }
     private sealed class IntConverter : XmlConverter<int>
     {
-        public override int Read(XmlReader reader, XmlSerializerOptions options) => throw new InvalidOperationException("converter ran");
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => throw new InvalidOperationException("converter ran");
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new InvalidOperationException("converter ran");
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => throw new InvalidOperationException("converter ran");
     }
 
     // The gates deliberately ignore cancellation: completion must await transport settlement.
@@ -658,7 +804,7 @@ public sealed class AsyncStreamContractTests
         public readonly TaskCompletionSource Release = Gate();
         public bool BlockRead, BlockWrite, BlockFlush, Closed, EofObserved;
         public Exception? Fault, FlushFault;
-        public int Reads, Writes, Flushes, Offset, Active;
+        public int Reads, Writes, Flushes, Offset, Active, MaxWrite;
         public CancellationToken LastToken { get; private set; }
         public string Text => Encoding.UTF8.GetString(output.ToArray());
         public override bool CanRead => true;
@@ -691,6 +837,7 @@ public sealed class AsyncStreamContractTests
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken token = default)
         {
             Writes++; Active++; LastToken = token;
+            MaxWrite = Math.Max(MaxWrite, buffer.Length);
             try
             {
                 if (BlockWrite) { Entered.TrySetResult(); await Release.Task.WaitAsync(Limit); }
