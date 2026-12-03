@@ -20,8 +20,11 @@ and five XML declaration originals linked to `XMLDecl` [23], `VersionInfo` [24],
 `Eq` [25] and `VersionNum` [26]. The latter witness both quote styles and all four
 presence/absence combinations of ASCII spaces around `=`, with literal version `1.0`.
 The actual input spelling, not the inconsistent P25 catalog description, determines
-spacing relevance. There are 23 fixture-rule links across seven rules; 115 rules
-have none. The exact input hashes, full original attributes,
+spacing relevance. The existing P01 document also witnesses the two `element` [39]
+alternatives, `STag` [40], actual `Attribute` [41], `ETag` [42], nested/text `content` [43]
+and zero-attribute `EmptyElemTag` [44]. This is not evidence of every optional tag
+form or content alternative. There are 29 fixture-rule links across 13 rules; 109
+rules have none. The exact input hashes, full original attributes,
 archive member bytes/hash and processing policy remain separate from curated relevance.
 No original `SECTIONS` citation is elevated to exact Fourth attribution; the historical
 309-case applicability cohort is not citation-edition evidence. `TYPE=valid` is catalog
