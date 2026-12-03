@@ -41,8 +41,14 @@ ROUTES = {
 }
 
 
-def identity_fixture(route):
+CONSOLIDATED_CONTRACT = 'consolidated-core-reader-source-v2'
+
+
+def identity_fixture(route, consolidated=False):
     engine, roles = ROUTES[route]
+    if consolidated and route in ('decoded', 'decoded-xml11'):
+        roles = [('decoded-xml11-historical-profile' if route == 'decoded-xml11'
+                  else 'decoded-historical-profile', 'System.Text.Xml'), *roles[1:]]
     def component(role, name):
         return dict(Role=role, Name=name, AssemblyVersion='1.0', InformationalVersion='synthetic-info',
                     FileVersion='1.0', SourceRevisionBuildAssertion='synthetic-source', Sha256='b' * 64,
@@ -57,10 +63,15 @@ def identity_fixture(route):
                 Limitations='Invented report metadata; no execution or authenticated binary provenance.')
 
 
-def matrix_fixture(route):
-    return dict(RoutingContract=CONTRACT, EngineLabelSemantics=MATRIX_LABEL,
-                Mode='edition-matrix', Engine=ROUTES[route][0], Runtime='synthetic-runtime',
-                EngineIdentity=identity_fixture(route))
+def matrix_fixture(route, consolidated=False):
+    value = dict(RoutingContract=CONSOLIDATED_CONTRACT if consolidated else CONTRACT,
+                 EngineLabelSemantics=MATRIX_LABEL, Mode='edition-matrix',
+                 Engine=ROUTES[route][0], Runtime='synthetic-runtime',
+                 EngineIdentity=identity_fixture(route, consolidated))
+    if consolidated and route in ('decoded', 'decoded-xml11'):
+        value['DecodedPolicy'] = dict(Reader='System.Text.Xml.Internal.Reader.CandidateXmlReader',
+            ReaderContract='System.Text.Xml.CoreXmlReader', HistoricalExperimentalSemantics=True)
+    return value
 
 
 def provenance_fixture(diagnostic):
@@ -177,6 +188,52 @@ class ReaderRoutingMetadataTests(unittest.TestCase):
         for role in ('nonshipping-historical-native-reader-guard', 'historical-owned-reader-base'):
             with self.subTest(role=role), self.assertRaises(ValueError):
                 routing.matrix(dict(EngineIdentity=dict(Components=[dict(Role=role)])), 'historical')
+
+    def test_consolidated_routes_and_mixed_generation_controls(self):
+        for route in ROUTES:
+            value = matrix_fixture(route, consolidated=True)
+            self.assertEqual(routing.matrix(value, route), 'consolidated-core-reader-source-v2')
+            self.assertEqual(routing.matrix(matrix_fixture(route), route), 'historical-native-reader-source-v1')
+            if route not in ('decoded', 'decoded-xml11'):
+                continue
+            for change in ('old-marker', 'unmarked', 'old-role', 'old-assembly', 'old-reader',
+                           'missing-profile', 'false-profile', 'integer-profile', 'different-core'):
+                changed = copy.deepcopy(value)
+                if change == 'old-marker':
+                    changed['RoutingContract'] = CONTRACT
+                elif change == 'unmarked':
+                    for key in ('RoutingContract', 'EngineLabelSemantics'):
+                        changed.pop(key)
+                elif change == 'old-role':
+                    changed['EngineIdentity']['Components'][0]['Role'] = ROUTES[route][1][0][0]
+                elif change == 'old-assembly':
+                    changed['EngineIdentity']['Components'][0]['Name'] = 'System.Text.Xml.Reader.Experimental'
+                elif change == 'old-reader':
+                    changed['DecodedPolicy']['Reader'] = 'System.Text.Xml.Experimental.Reader.CandidateXmlReader'
+                elif change == 'missing-profile':
+                    changed['DecodedPolicy'].pop('HistoricalExperimentalSemantics')
+                elif change in ('false-profile', 'integer-profile'):
+                    changed['DecodedPolicy']['HistoricalExperimentalSemantics'] = False if change == 'false-profile' else 1
+                else:
+                    changed['EngineIdentity']['Components'][1]['Sha256'] = 'c' * 64
+                with self.subTest(route=route, change=change), self.assertRaises(ValueError):
+                    routing.matrix(changed, route)
+            for marked in (False, True):
+                legacy = matrix_fixture(route)
+                if not marked:
+                    for key in ('RoutingContract', 'EngineLabelSemantics'):
+                        legacy.pop(key)
+                legacy['DecodedPolicy'] = copy.deepcopy(value['DecodedPolicy'])
+                with self.subTest(route=route, marked=marked), self.assertRaises(ValueError):
+                    routing.matrix(legacy, route)
+                legacy.pop('DecodedPolicy')
+                legacy['EngineIdentity']['Components'][0]['Name'] = 'System.Text.Xml'
+                with self.subTest(route=route, mixed_assembly=True), self.assertRaises(ValueError):
+                    routing.matrix(legacy, route)
+            legacy = matrix_fixture(route)
+            legacy['RoutingContract'] = CONSOLIDATED_CONTRACT
+            with self.assertRaises(ValueError):
+                routing.matrix(legacy, route)
 
     def test_current_and_legacy_policy_literals(self):
         self.assertEqual(routing.policy(True), {'ReaderBackend': 'owned-core-reader'})

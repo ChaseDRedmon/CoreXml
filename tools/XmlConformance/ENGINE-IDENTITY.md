@@ -320,3 +320,25 @@ the generated AssemblyInfo for both metadata keys. Exercise missing metadata,
 bundled/no-location, unreadable and oversized-file scenarios before making any
 stronger availability claim. Preserve old report oracles. Build metadata alone
 must never satisfy exact-source/binary provenance acceptance.
+
+## Consolidated Core source contract (v2; execution pending)
+
+New reports emit `RoutingContract: "consolidated-core-reader-source-v2"`.
+The v1/unmarked descriptions above remain historical contracts, not aliases for v2.
+Logical engine keys and non-decoded component roles are unchanged. Decoded components
+are now `decoded-historical-profile` / `decoded-xml11-historical-profile`, followed
+by `decoded-owned-reader-base`: both describe the same actual `System.Text.Xml`
+assembly, followed by the unchanged System.Xml support component.
+`DecodedPolicy.Reader` is `System.Text.Xml.Internal.Reader.CandidateXmlReader` and
+`HistoricalExperimentalSemantics` is the boolean `true`; `ReaderContract` is unchanged.
+All nine raw tool constructor sites explicitly select that historical profile;
+public Core factories retain their unchanged default profile.
+
+Raw parser failures now have exact type `System.Text.Xml.Internal.Reader.ParserFailure`.
+Cause chains, diagnostic codes/messages, coordinates, row order and logical keys
+are not normalized or rewritten. The two exception captures use the same sealed
+Core parser type directly instead of reflecting its code. Offline verifiers select
+v2 identities only under the exact v2 marker, retain genuine v1/unmarked schemas,
+and reject mixed generations. Hashes/build assertions remain unauthenticated.
+No report rows, XML inputs, normative outcomes or historical artifacts are migrated.
+Source authorship and metadata controls are not build, execution or readiness evidence.

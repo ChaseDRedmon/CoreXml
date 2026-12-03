@@ -4,7 +4,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using System.Xml.Schema;
 
@@ -363,19 +363,10 @@ internal static class DtdValidationComparison
 
     private static ProductionException CaptureProductionException(Exception error)
     {
-        // The production parser type is internal, and distinct from the experimental assembly.
+        // Production and historical controls now share the internal parser type.
         // Inspect only its actual code, never infer policy from a localized message or case ID.
         var type = error.GetType();
-        string? code = null;
-        if (type.Assembly == typeof(System.Text.Xml.XmlSerializerOptions).Assembly
-            && type.FullName == "System.Text.Xml.Internal.Reader.ParserFailure")
-        {
-            var value = type.GetProperty("Code", System.Reflection.BindingFlags.Instance
-                | System.Reflection.BindingFlags.NonPublic)?.GetValue(error);
-            if (value is not null && value.GetType().Assembly == type.Assembly
-                && value.GetType().FullName == "System.Text.Xml.Internal.Reader.ParserErrorCode")
-                code = value.ToString();
-        }
+        string? code = error is ParserFailure failure ? failure.Code.ToString() : null;
         var location = Selection.XmlLocation(error);
         return new(type.FullName ?? type.Name, error.Message, error.HResult, location.SourceUri,
             location.Line, location.Position, code, error.ToString(),
@@ -491,7 +482,7 @@ internal static class DtdValidationComparison
         try
         {
             using var input = new MemoryStream(fixture.Files[fixture.Pin.Input.Path], false);
-            using var reader = new CandidateXmlReader(input, allowDtd: true,
+            using var reader = new CandidateXmlReader(input, historicalExperimentalSemantics: true, allowDtd: true,
                 documentLimit: DocumentLimit, entityLimit: EntityLimit, elementDepthLimit: DepthLimit);
             try
             {
@@ -608,7 +599,7 @@ internal static class DtdValidationComparison
         try
         {
             using var input = new MemoryStream(fixture.Files[fixture.Pin.Input.Path], false);
-            using var reader = new CandidateXmlReader(input, allowDtd: true,
+            using var reader = new CandidateXmlReader(input, historicalExperimentalSemantics: true, allowDtd: true,
                 documentLimit: DocumentLimit, entityLimit: EntityLimit, elementDepthLimit: DepthLimit);
             try
             {

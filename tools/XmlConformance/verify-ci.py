@@ -74,8 +74,8 @@ def main():
         require(result.returncode in (0, 1), f'{name}: input/process failure {result.returncode}')
         report = json.loads(path.read_text())
         # This smoke runs the current binary, not an archived unmarked report.
-        require(routing.matrix(report, 'historical' if execute else 'inventory'),
-                'Current smoke requires marked routing metadata')
+        require(routing.matrix(report, 'historical' if execute else 'inventory') == routing.ROUTING,
+                'Current smoke requires consolidated v2 routing metadata')
         require([r['Profile']['Id'] for r in report['Rows']] == PROFILES, 'Exact profile registry')
         require([r['Profile']['RecommendationUri'] for r in report['Rows']] ==
                 ['https://www.w3.org/TR/' + uri for uri in RECOMMENDATIONS], 'Exact dated recommendations')

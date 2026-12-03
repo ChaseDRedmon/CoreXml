@@ -4,7 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;
 using XmlTools.Shared.HistoricalNativeReader;
@@ -281,8 +281,7 @@ internal static class SelectedDiagnostics
         }
         catch (Exception error) when (error is XmlProcessingException or XmlException)
         {
-            // Core's ParserFailure is private and distinct from the experimental type.
-            // Retain actual public properties/cause chain; never cast it or infer its code.
+            // Retain actual public properties/cause chain and the shared parser's actual code.
             string? policy = Selection.PolicyReason(error);
             string? category = null, basis = null;
             if (policy is null)
@@ -321,16 +320,7 @@ internal static class SelectedDiagnostics
     {
         var location = Selection.XmlLocation(error);
         var type = error.GetType();
-        string? code = null;
-        if (type.Assembly == typeof(XmlSerializerOptions).Assembly
-            && type.FullName == "System.Text.Xml.Internal.Reader.ParserFailure")
-        {
-            var value = type.GetProperty("Code", System.Reflection.BindingFlags.Instance
-                | System.Reflection.BindingFlags.NonPublic)?.GetValue(error);
-            if (value is not null && value.GetType().Assembly == type.Assembly
-                && value.GetType().FullName == "System.Text.Xml.Internal.Reader.ParserErrorCode")
-                code = value.ToString();
-        }
+        string? code = error is ParserFailure failure ? failure.Code.ToString() : null;
         return new(type.FullName!, error.HResult, error.Message,
             location.Line, location.Position, location.SourceUri, code,
             error.InnerException is { } cause ? CapturePublicError(cause) : null);
@@ -366,7 +356,7 @@ internal static class SelectedDiagnostics
             int skip = wide ? 2 : 3;
             using var input = new StringReader(encoding.GetString(bytes, skip, bytes.Length - skip));
             using CoreXmlReader reader = experimental
-                ? new CandidateXmlReader(input, allowDtd: true)
+                ? new CandidateXmlReader(input, historicalExperimentalSemantics: true, allowDtd: true)
                 : HistoricalNativeReaderFactory.CreateReader(input, new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64,
                     MaxCharactersInDocument = 16 * 1024 * 1024, MaxCharactersFromEntities = 1024 * 1024 });
             while (reader.Read())
@@ -395,7 +385,7 @@ internal static class SelectedDiagnostics
         try
         {
             using CoreXmlReader reader = experimental
-                ? new CandidateXmlReader(input, allowDtd: true)
+                ? new CandidateXmlReader(input, historicalExperimentalSemantics: true, allowDtd: true)
                 : HistoricalNativeReaderFactory.CreateReader(input, new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64,
                     MaxCharactersInDocument = 16 * 1024 * 1024, MaxCharactersFromEntities = 1024 * 1024 });
             while (reader.Read())

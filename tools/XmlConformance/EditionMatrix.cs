@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization.Metadata;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;
 using XmlTools.Shared.HistoricalNativeReader;
@@ -652,7 +652,8 @@ internal static class EditionMatrix
     {
         if (engine is not ("decoded" or "decoded-xml11")) return null;
         var policy = new Dictionary<string, object> {
-            ["Reader"] = "System.Text.Xml.Experimental.Reader.CandidateXmlReader",
+            ["Reader"] = "System.Text.Xml.Internal.Reader.CandidateXmlReader",
+            ["HistoricalExperimentalSemantics"] = true,
             ["ReaderContract"] = typeof(CoreXmlReader).FullName!,
             ["Input"] = "Unmodified snapshot bytes including BOM and encoding declaration",
             ["AllowDtd"] = !probeOptionalEncodings && engine != "decoded-xml11", ["Resolver"] = "none", ["DocumentCharacters"] = CaseCharacters,
@@ -865,7 +866,7 @@ internal static class EditionMatrix
     internal static (string Status, string Reason) EvaluateDecoded(byte[] input, string kind, bool xml11 = false, bool simpleAttributes = false, bool contentModels = false, bool textEntities = false)
     {
         using var stream = new MemoryStream(input, false);
-        using var parser = new CandidateXmlReader(stream, allowDtd: !xml11,
+        using var parser = new CandidateXmlReader(stream, historicalExperimentalSemantics: true, allowDtd: !xml11,
             documentLimit: CaseCharacters, entityLimit: 1024 * 1024,
             elementDepthLimit: 64, entityDepthLimit: 64, bufferSize: 4096,
             contentModelDepthLimit: 64, xml11: xml11, xml11ElementDeclarations: xml11,

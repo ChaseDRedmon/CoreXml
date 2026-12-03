@@ -5,7 +5,12 @@ reported identities; disk-hash assertions do not authenticate loaded images.
 """
 import re
 
-ROUTING = 'historical-native-reader-source-v1'
+LEGACY_ROUTING = 'historical-native-reader-source-v1'
+ROUTING = 'consolidated-core-reader-source-v2'
+RAW_READER = 'System.Text.Xml.Internal.Reader.CandidateXmlReader'
+LEGACY_RAW_READER = 'System.Text.Xml.Experimental.Reader.CandidateXmlReader'
+RAW_EXCEPTION = 'System.Text.Xml.Internal.Reader.ParserFailure'
+LEGACY_RAW_EXCEPTION = 'System.Text.Xml.Experimental.Reader.ParserFailure'
 OWNED = 'owned-core-reader'
 HISTORICAL = 'nonshipping-historical-native-reader'
 EXCEPTION = 'System.Text.Xml.XmlProcessingException'
@@ -31,16 +36,17 @@ def marked(report, *fields):
     if 'RoutingContract' not in report:
         require(not present, 'routing metadata without routing contract')
         return False
-    require(report['RoutingContract'] == ROUTING and present == {'RoutingContract', *fields},
+    require(report['RoutingContract'] in (LEGACY_ROUTING, ROUTING) and present == {'RoutingContract', *fields},
             'unknown or inconsistent reader routing contract')
-    return True
+    # Preserve the exact generation for cross-report parity, not just marked/unmarked.
+    return report['RoutingContract']
 
 
 def policy(current):
     return {'ReaderBackend': OWNED} if current else {'UseNativeReader': False}
 
 
-def identity(value, route, runtime=None):
+def identity(value, route, runtime=None, contract=LEGACY_ROUTING):
     support = ('System.Xml-support-not-production-parser', 'System.Private.Xml')
     routes = {
         'owned': ('production', [('production-public-candidate-reader', 'System.Text.Xml'), support]),
@@ -56,6 +62,12 @@ def identity(value, route, runtime=None):
                                            ('decoded-owned-reader-base', 'System.Text.Xml'), support]),
         'inventory': ('none-inventory-only', []),
     }
+    require(contract in (LEGACY_ROUTING, ROUTING), 'unknown identity routing contract')
+    if contract == ROUTING:
+        routes['decoded'] = ('decoded', [('decoded-historical-profile', 'System.Text.Xml'),
+                                         ('decoded-owned-reader-base', 'System.Text.Xml'), support])
+        routes['decoded-xml11'] = ('decoded-xml11', [('decoded-xml11-historical-profile', 'System.Text.Xml'),
+                                                    ('decoded-owned-reader-base', 'System.Text.Xml'), support])
     engine, roles = routes[route]
     require(isinstance(value, dict) and set(value) == {'Engine', 'OwnedExceptionType', 'BuildAssertion',
             'VerifiedSourceBinaryProvenance', 'Runtime', 'Tool', 'Components', 'Limitations'}, 'routing identity shape')
@@ -84,6 +96,10 @@ def identity(value, route, runtime=None):
                 'routing component metadata')
         require(isinstance(component['Sha256'], str) and re.fullmatch('[0-9a-f]{64}', component['Sha256']) and
                 component['HashStatus'] == 'observed-on-disk-file-not-verified-loaded-image', 'routing component hash')
+    if contract == ROUTING and route in ('decoded', 'decoded-xml11'):
+        require({k: v for k, v in value['Components'][0].items() if k != 'Role'} ==
+                {k: v for k, v in value['Components'][1].items() if k != 'Role'},
+                'decoded profile/base identity mismatch')
     if route == 'historical':
         require({k: v for k, v in components[0].items() if k != 'Role'} ==
                 {k: v for k, v in components[1].items() if k != 'Role'}, 'historical guard/tool identity mismatch')
@@ -93,7 +109,7 @@ def matrix(report, route):
     current = marked(report, 'EngineLabelSemantics')
     if current:
         require(report['EngineLabelSemantics'] == MATRIX_LABEL, 'matrix engine label semantics')
-        identity(report['EngineIdentity'], route, report['Runtime'])
+        identity(report['EngineIdentity'], route, report['Runtime'], current)
         require(report.get('Mode') == 'edition-matrix' and report.get('Engine') == report['EngineIdentity']['Engine'],
                 'matrix routing engine label mismatch')
     else:
@@ -102,8 +118,23 @@ def matrix(report, route):
         value = report.get('EngineIdentity')
         if isinstance(value, dict) and isinstance(value.get('Components'), list):
             require(not any(isinstance(c, dict) and c.get('Role') in
-                            ('nonshipping-historical-native-reader-guard', 'historical-owned-reader-base')
+                            ('nonshipping-historical-native-reader-guard', 'historical-owned-reader-base',
+                             'decoded-historical-profile', 'decoded-xml11-historical-profile')
                             for c in value['Components']), 'historical component without routing contract')
+            if route in ('decoded', 'decoded-xml11'):
+                require(not any(isinstance(c, dict) and c.get('Role') in
+                                ('decoded-experimental', 'decoded-xml11-experimental') and
+                                c.get('Name') == 'System.Text.Xml' for c in value['Components']),
+                        'consolidated decoded assembly without v2 routing contract')
+    decoded = report.get('DecodedPolicy')
+    if route in ('decoded', 'decoded-xml11') and current == ROUTING:
+        require(isinstance(decoded, dict) and decoded.get('Reader') == RAW_READER and
+                decoded.get('HistoricalExperimentalSemantics') is True and
+                decoded.get('ReaderContract') == 'System.Text.Xml.CoreXmlReader', 'consolidated decoded policy')
+    elif isinstance(decoded, dict):
+        require('HistoricalExperimentalSemantics' not in decoded and
+                decoded.get('Reader', LEGACY_RAW_READER) == LEGACY_RAW_READER,
+                'consolidated decoded policy without v2 routing contract')
     return current
 
 
@@ -117,7 +148,7 @@ def provenance(report, diagnostic=False):
         expected['ReaderBackend'] = HISTORICAL
         require(isinstance(value, dict) and set(value) == {*expected, 'Identity'} and
                 all(value[k] == v for k, v in expected.items()), 'historical reader provenance')
-        identity(value['Identity'], 'historical', report['Runtime'] if diagnostic else None)
+        identity(value['Identity'], 'historical', report['Runtime'] if diagnostic else None, current)
     return current
 
 
@@ -125,5 +156,5 @@ def backend(report, historical):
     current = marked(report, 'ReaderBackend')
     if current:
         require(report['ReaderBackend'] == (HISTORICAL if historical else OWNED), 'reader backend')
-        identity(report['EngineIdentity'], 'historical' if historical else 'owned', report.get('Runtime'))
+        identity(report['EngineIdentity'], 'historical' if historical else 'owned', report.get('Runtime'), current)
     return current

@@ -207,3 +207,9 @@ execution success; independent source review and coordinator-authorized runtime
 verification remain separate gates. The thirty specified route comparisons
 have not been run for this extension; tests and Python verifier updates are
 deferred. No parser change or new conformance/readiness claim is made.
+
+Current source emits `RoutingContract: "consolidated-core-reader-source-v2"`;
+the v1 marker above describes retained historical reports. Namespace-copy backend
+roles, logical keys, rows and result oracles are unchanged. The shared routing
+verifier distinguishes the exact markers; neither marker establishes execution
+or binary provenance. See [the v2 distinction](ENGINE-IDENTITY.md#consolidated-core-source-contract-v2-execution-pending).

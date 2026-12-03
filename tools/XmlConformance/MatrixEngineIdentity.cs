@@ -2,7 +2,7 @@ using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using XmlTools.Shared.HistoricalNativeReader;
 
@@ -10,7 +10,7 @@ namespace XmlConformance;
 
 internal static class MatrixEngineIdentity
 {
-    internal const string RoutingContract = "historical-native-reader-source-v1";
+    internal const string RoutingContract = "consolidated-core-reader-source-v2";
     internal const string HistoricalBackend = "nonshipping-historical-native-reader";
     internal const string OwnedBackend = "owned-core-reader";
 
@@ -36,7 +36,7 @@ internal static class MatrixEngineIdentity
             "experimental" => new[] { Describe("public-experimental-UTF8-token", typeof(Utf8XmlReader).Assembly) },
             "decoded" or "decoded-xml11" => new[]
             {
-                Describe(engine == "decoded-xml11" ? "decoded-xml11-experimental" : "decoded-experimental", typeof(CandidateXmlReader).Assembly),
+                Describe(engine == "decoded-xml11" ? "decoded-xml11-historical-profile" : "decoded-historical-profile", typeof(CandidateXmlReader).Assembly),
                 Describe("decoded-owned-reader-base", typeof(CoreXmlReader).Assembly),
                 Describe("System.Xml-support-not-production-parser", typeof(XmlReader).Assembly)
             },

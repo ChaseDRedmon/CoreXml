@@ -4,7 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Xml;
 using System.Text.Xml.Serialization.Metadata;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Internal.Writer;
 using System.Xml;
 using XmlTools.Shared.HistoricalNativeReader;
@@ -845,7 +845,7 @@ internal static class NameEventRoundtrip
         }
     }
 
-    private static CandidateXmlReader Reader(Stream stream, bool allowDtd) => new(stream, allowDtd: allowDtd,
+    private static CandidateXmlReader Reader(Stream stream, bool allowDtd) => new(stream, historicalExperimentalSemantics: true, allowDtd: allowDtd,
         documentLimit: FileLimit, entityLimit: FileLimit, elementDepthLimit: 128, entityDepthLimit: 32);
 
     private static void Capture(CoreXmlReader reader, List<Event> events, List<Witness>? witnesses)
