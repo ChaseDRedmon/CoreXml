@@ -141,10 +141,7 @@ public sealed class PositiveNCNameDeliveryTests
             yield return [edition, eventReader, decoded];
     }
 
-    [Theory]
-    [MemberData(nameof(Routes))]
-    public void Every_admitted_NCName_scalar_is_delivered_in_positive_name_positions(
-        Xml10Edition edition, bool eventReader, bool decoded)
+    internal static IEnumerable<string[]> NameBlocks(Xml10Edition edition)
     {
         // Use sets, not summed interval lengths; the oracle is independent of the parser.
         bool fourth = edition == Xml10Edition.Fourth;
@@ -173,8 +170,7 @@ public sealed class PositiveNCNameDeliveryTests
 
         const int maxNames = 4096;
         var names = new List<string>(maxNames);
-        int startCount = 0, continuationOnlyCount = 0, documents = 0, children = 0;
-        var options = new XmlSerializerOptions { XmlEdition = edition, MaxDepth = 2, MaxCharactersInDocument = 32768 };
+        int startCount = 0, continuationOnlyCount = 0;
         for (int scalar = 0; scalar < characters.Length; scalar++)
         {
             if (starts[scalar]) Assert.True(characters[scalar]);
@@ -192,20 +188,31 @@ public sealed class PositiveNCNameDeliveryTests
                 continuationOnlyCount++;
                 names.Add("n" + symbol);
             }
-            if (names.Count == maxNames) CheckBlock();
+            if (names.Count == maxNames)
+            {
+                yield return names.ToArray();
+                names.Clear();
+            }
         }
-        if (names.Count != 0) CheckBlock();
+        if (names.Count != 0) yield return names.ToArray();
         Assert.Equal(fourth ? 34515 : 971505, startCount);
         Assert.Equal(fourth ? 606 : 127, continuationOnlyCount);
-        Assert.Equal(fourth ? 35121 : 971632, children);
-        Assert.Equal(fourth ? 9 : 238, documents);
+    }
 
-        void CheckBlock()
+    [Theory]
+    [MemberData(nameof(Routes))]
+    public void Every_admitted_NCName_scalar_is_delivered_in_positive_name_positions(
+        Xml10Edition edition, bool eventReader, bool decoded)
+    {
+        bool fourth = edition == Xml10Edition.Fourth;
+        int documents = 0, children = 0;
+        var options = new XmlSerializerOptions { XmlEdition = edition, MaxDepth = 2, MaxCharactersInDocument = 32768 };
+        foreach (string[] names in NameBlocks(edition))
         {
             var xml = new StringBuilder(32768).Append("<r>");
             foreach (string name in names) xml.Append('<').Append(name).Append("/>");
             xml.Append("</r>");
-            Assert.InRange(names.Count, 1, maxNames);
+            Assert.InRange(names.Length, 1, 4096);
             Assert.True(xml.Length <= 28679);
             string document = xml.ToString();
             byte[] bytes = new UTF8Encoding(false, true).GetBytes(document);
@@ -246,10 +253,11 @@ public sealed class PositiveNCNameDeliveryTests
                 Assert.Equal(0, text.Reads);
                 Assert.Equal(-1, input.ReadByte());
             }
-            children += names.Count;
+            children += names.Length;
             documents++;
-            names.Clear();
         }
+        Assert.Equal(fourth ? 35121 : 971632, children);
+        Assert.Equal(fourth ? 9 : 238, documents);
     }
 
     private static void Add(bool[] set, (int First, int Last)[] ranges)
