@@ -70,6 +70,36 @@ metadata, not a validation observation. No output is created for invalid inputs 
 mismatch/harness/transport disagreement. Existing default verifier and Fifth/NS report
 contracts remain unchanged.
 
+## Separate historical internal validity evidence
+
+[`sealed-validity-453d668.json`](sealed-validity-453d668.json) projects the sealed
+package witness at revision `453d668a43e9bfb4a02110a83d2447814c0f5a92`, not a
+new runtime run or a corpus citation index. It retains 984 metadata-only records
+(123 fixtures, eight axes); row offsets refer to the raw `observations` array.
+Per edition there are 264 complete Valid, 212 complete Invalid, 12 Incomplete
+and four syntax-exception observations. All 26 dated named VCs have dispositions:
+22 representative complete-invalid targets, two bounded structural dispositions
+(one with a directly linked positive package fixture), one conditional-section
+exclusion and one separate incomplete-invalid E13 disposition with no package row.
+Deterministic content models are separately linked to normative §3.2.1 prose,
+not counted as a named VC. Shared `AttributeValueType` rows are counted only once
+as observations; fixture-specific links to ID, Name Token and default-value
+constraints overlap. An accompanying citation alone does not establish a rule
+outcome. Controls, exclusions, structural dispositions and E13 do not become
+complete validity passes. No XML payloads are included. TextReader axes are
+already decoded, not original-byte evidence. The positive Fourth syntax index
+and Fifth/NS corpus indexes are unchanged.
+
+Verify with the exact retained witness report and receipt (both SHA-256 pinned):
+
+```sh
+python3 -I -S -B tools/XmlConformance/verify-sealed-validity.py observations.json receipt.json
+```
+
+This compares the regenerated metadata projection to the tracked artifact. An
+optional `--output` creates a new file exclusively. Prior processor and PE-nesting
+adjudication identities are retained as decision digests, not package observations.
+
 ## Pinned recommendations
 
 | Profile | Dated W3C Recommendation | Productions | WFC | VC | NSC |
