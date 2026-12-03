@@ -128,11 +128,11 @@ class FourthMetadataTests(unittest.TestCase):
         ids = [c['Id'] for c in cases]
         expected_rules = [('23', 'XMLDecl'), ('24', 'VersionInfo'), ('25', 'Eq'), ('26', 'VersionNum')]
         linked = [r for r in profile['Rules'] if r['CuratedFixtureIds']]
-        self.assertEqual(len(linked), 21)
+        self.assertEqual(len(linked), 28)
         version_rules = [r for r in linked if r['Key'] in ('23', '24', '25', '26')]
         self.assertEqual([(r['Key'], r['Name']) for r in version_rules], expected_rules)
         self.assertTrue(all(r['CuratedFixtureIds'] == ids for r in version_rules))
-        self.assertEqual(sum(len(c['CuratedFixtureEvidence']) for c in profile['Cases']), 39)
+        self.assertEqual(sum(len(c['CuratedFixtureEvidence']) for c in profile['Cases']), 58)
         spacing = ['no whitespace before or after', 'no whitespace before or after',
                    'one ASCII space before and none after', 'no whitespace before and one ASCII space after',
                    'one ASCII space before and after']
@@ -202,6 +202,38 @@ class FourthMetadataTests(unittest.TestCase):
                                 for e in c['CuratedFixtureEvidence']))
         self.assertIn('NAME_09- ends at the tab', next(e['Rationale'] for e in cases[1665]['CuratedFixtureEvidence'] if e['Key'] == '17'))
         self.assertIn('angle brackets are literal text', next(e['Rationale'] for e in cases[1700]['CuratedFixtureEvidence'] if e['Key'] == '20'))
+
+    def test_internal_prolog_links_reuse_three_cases_without_external_credit(self):
+        args = self.index_fixture()
+        before = copy.deepcopy(args)
+        profile, = verifier.fourth_rule_index(*args)['Profiles']
+        self.assertEqual(args, before)
+        cases = {c['Ordinal']: c for c in profile['Cases']}
+        records = {c['Ordinal']: c for c in args[0]['Rows'][0]['Results']}
+        expected = [('22', 'prolog'), ('27', 'Misc'), ('28', 'doctypedecl'),
+                    ('28a', 'DeclSep'), ('28b', 'intSubset'), ('29', 'markupdecl'), ('32', 'SDDecl')]
+        keys = {key for key, _ in expected}
+        rules = [r for r in profile['Rules'] if r['Kind'] == 'production' and r['Key'] in keys]
+        self.assertEqual([(r['Key'], r['Name']) for r in rules], expected)
+        for rule in rules:
+            ordinals = [1664] if rule['Key'] == '32' else [1664, 1665, 1700]
+            self.assertEqual(rule['CuratedFixtureIds'], [cases[o]['Id'] for o in ordinals])
+            self.assertEqual([c['Ordinal'] for c in profile['Cases'] if any(
+                e['Key'] == rule['Key'] for e in c['CuratedFixtureEvidence'])], ordinals)
+        for ordinal in (1664, 1665, 1700):
+            c = cases[ordinal]
+            self.assertEqual(c['OrdinaryObservation'], records[ordinal])
+            self.assertEqual(c['CappedObservation'], records[ordinal])
+            self.assertEqual(c['Citation']['ExactRuleKeys'], [])
+            self.assertEqual(c['Citation']['Qualification'], 'section-only')
+            links = {e['Key']: e for e in c['CuratedFixtureEvidence'] if e['Key'] in keys}
+            self.assertEqual(list(links), [key for key, _ in expected if key != '32' or ordinal == 1664])
+            self.assertTrue(all(e['Expectation'] == 'production-satisfied' and not e['RequiresValidation'] for e in links.values()))
+            self.assertIn('no ExternalID', links['28']['Rationale'])
+            self.assertIn('not PEReference', links['28a']['Rationale'])
+        self.assertTrue(all(not r['CuratedFixtureIds'] for r in profile['Rules'] if r['Kind'] == 'production' and r['Key'] in ('30', '31')))
+        self.assertIn('subset Comment and PI are not Misc', next(e['Rationale'] for e in cases[1665]['CuratedFixtureEvidence'] if e['Key'] == '27'))
+        self.assertIn('double-quoted standalone=yes', next(e['Rationale'] for e in cases[1664]['CuratedFixtureEvidence'] if e['Key'] == '32'))
 
     def test_fourth_index_rejects_unbound_curated_metadata(self):
         for label, mutate in (
