@@ -1,8 +1,11 @@
 # Normative rule reference inventory
 
 Issue #4 / #148. This is a reference inventory, not an implementation, coverage,
-conformance or certification claim. It neither changes the System.Xml backend
-nor admits XML 1.1.
+conformance or certification claim. It does not select a backend or admit XML 1.1.
+The 262-entry inventory includes Fourth Edition identities, but `rule-index.py`
+still indexes only the original Fifth Edition and Namespaces Third Edition targets
+(140 rules). Adding the profile changes the registry input digest, not those reports'
+rule/evidence mappings. Fourth matrix rule attribution is a separate task.
 
 ## Pinned recommendations
 
@@ -10,6 +13,7 @@ nor admits XML 1.1.
 | --- | --- | ---: | ---: | ---: | ---: |
 | XML10-ed5 | [XML 1.0 Fifth Edition, 26 November 2008](https://www.w3.org/TR/2008/REC-xml-20081126/) | 79 | 12 | 26 | 0 |
 | NS10-ed3 | [Namespaces in XML 1.0 Third Edition, 8 December 2009](https://www.w3.org/TR/2009/REC-xml-names-20091208/) | 19 | 0 | 0 | 4 |
+| XML10-ed4 | [XML 1.0 Fourth Edition, 16 August 2006](https://www.w3.org/TR/2006/REC-xml-20060816/) | 84 | 12 | 26 | 0 |
 
 `registry.json` contains only `Profiles`; each profile contains `Id`,
 `RecommendationUri`, `SourceSha256` and `Rules`. Each rule contains
@@ -27,19 +31,21 @@ against that profile's `RecommendationUri`. Identity is profile + kind + key.
 Every retained anchor identifies exactly one source element (matching `id`
 and `name` on the same element count once). Rules follow source order.
 
-XML and namespace production numbers are independent: XML [4] is
-`NameStartChar`, XML [4a] is `NameChar`, and NS [4] is `NCName`.
+XML editions and namespace production numbers are independent: Fourth XML [4]
+is `NameChar`; Fifth XML [4] is `NameStartChar` and [4a] is `NameChar`;
+NS [4] is `NCName`. Fourth Appendix B [84–89] is normative and retained.
 NS productions that revise XML grammar remain NS rules, not replacements in
 the XML profile. Both Entity Declared constraints remain separate (WFC
 `wf-entdeclared` and VC `vc-entdeclared`).
 
 ## Deliberate omissions and limits
 
-- XML appendix B, Character Classes, explicitly says its productions are
+- Fifth Edition XML appendix B, Character Classes, explicitly says its productions are
   orphaned and no longer used to determine name characters. Omit [84] Letter,
   [85] BaseChar, [86] Ideographic, [87] CombiningChar, [88] Digit and [89]
   Extender. Appendix B explicitly states that it is non-normative; these
-  historical productions are not current name-character rules.
+  historical productions are not current Fifth Edition name-character rules. The
+  Fourth profile retains the independently extracted original six definitions.
 - NS appendix F, Orphaned Productions (Non-Normative), retains historical [5]
   NCNameChar and [6] NCNameStartChar solely for old cross-references. Omit both.
 - Do not fill XML numbering gaps [33]–[38] or [79], or reuse old-edition
