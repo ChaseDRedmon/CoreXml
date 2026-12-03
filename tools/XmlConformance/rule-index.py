@@ -11,6 +11,12 @@ import re
 import stat
 import zipfile
 
+# Fixed trusted sibling; report metadata never selects executable code.
+_routing_spec = importlib.util.spec_from_file_location(
+    'rule_reader_routing', Path(__file__).with_name('reader-routing.py'))
+routing = importlib.util.module_from_spec(_routing_spec)
+_routing_spec.loader.exec_module(routing)
+
 LIMIT = 128 * 1024 * 1024
 OUTPUT_LIMIT = 32 * 1024 * 1024
 FINGERPRINT = '453325fe5af7eb5bc53498a75b1c7d77655cf22bccfd2455196f73ecbd7fdf77'
@@ -25,6 +31,39 @@ HISTORICAL = dict(zip(map(str, range(84, 90)),
 def require(ok, message):
     if not ok:
         raise ValueError(message)
+
+
+def processing_exception_type(identity, candidate, current=False):
+    """Keep the legacy direct API; marked callers validate the actual route."""
+    if current:
+        routing.identity(identity, 'owned' if candidate else 'historical')
+        return identity['OwnedExceptionType'] if candidate else 'System.Xml.XmlException'
+    if 'OwnedExceptionType' not in identity:
+        return 'System.Xml.XmlException'
+    require(identity['OwnedExceptionType'] == 'System.Text.Xml.XmlProcessingException',
+            'owned exception marker')
+    require(identity['Engine'] == 'production', 'owned exception report engine')
+    roles = ['XmlConformance', 'production-public-candidate-reader',
+             'System.Xml-support-not-production-parser'] if candidate else [
+             'XmlConformance', 'production-secure-wrapper', 'System.Xml-parser']
+    require([c['Role'] for c in [identity['Tool'], *identity['Components']]] == roles,
+            'owned exception report roles')
+    return identity['OwnedExceptionType'] if candidate else 'System.Xml.XmlException'
+
+
+def validate_processing_exception(evidence, xml_exception_type):
+    """Raw byte-route categories only; no translation of native/owned failures."""
+    allowed = ((xml_exception_type, 'System.NotSupportedException')
+               if evidence['Outcome'] == 'policy-excluded' else
+               (xml_exception_type, 'System.FormatException'))
+    require(evidence['ExceptionType'] in allowed, 'candidate exception type/outcome')
+    if evidence['ExceptionType'] == xml_exception_type:
+        require(evidence['LineNumber'] is not None,
+                'candidate XmlException coordinates missing' if xml_exception_type == 'System.Xml.XmlException'
+                else 'candidate XmlProcessingException coordinates missing')
+    else:
+        require(all(evidence[k] is None for k in ('LineNumber', 'LinePosition', 'SourceUri')),
+                'candidate non-XML exception location')
 
 
 def validate_case_status(case, target):
@@ -7188,13 +7227,14 @@ def validate_candidate(matrix):
     def exact(actual, expected, label):
         require(encode(actual) == encode(expected), label)
 
+    current = routing.matrix(matrix, 'owned')
     require(matrix['Mode'] == 'edition-matrix' and matrix['Engine'] == 'production' and
             matrix['Transport'] == 'Public candidate original-byte Stream; strict UTF8/UTF16',
             'unsupported candidate engine/transport')
     require('ProductionDecodedPolicy' not in matrix and matrix['ProductionStructuredOutcomes'] is True,
             'candidate requires byte transport and opted-in structured outcomes')
     exact(matrix['ProductionPolicy'], dict(
-        Reader='XmlSerializerOptions.CreateReader(Stream)', UseNativeReader=False, AllowDtd=True,
+        Reader='XmlSerializerOptions.CreateReader(Stream)', **routing.policy(current), AllowDtd=True,
         Parser='Core candidate behind public production facade; not System.Xml byte parser',
         Encoding='strict-utf8-utf16-bom-and-declaration', Dtd='bounded-internal-only',
         ExternalResolution='denied', UnresolvedValues='denied', EntityDepthLimit=64,
@@ -7218,6 +7258,7 @@ def validate_candidate(matrix):
                            IdentityVerified=False, HistoricalIdentity=None, TransitionLedger=None).items():
         exact(matrix['Baseline'][key], value, 'candidate baseline: ' + key)
     identity = matrix['EngineIdentity']
+    xml_exception_type = processing_exception_type(identity, True, current)
     require(identity['Engine'] == 'production' and identity['VerifiedSourceBinaryProvenance'] is False and
             identity['BuildAssertion']['Status'] == 'unverified-build-assertion', 'candidate identity assertion')
     require(identity['Runtime']['Framework'] == matrix['Runtime'] and
@@ -7310,10 +7351,7 @@ def validate_candidate(matrix):
                     require(all(evidence[k] is None for k in
                             ('ExceptionType', 'LineNumber', 'LinePosition', 'SourceUri')), 'candidate EOF evidence')
                 else:
-                    require(evidence['ExceptionType'] in (
-                            ('System.Xml.XmlException', 'System.NotSupportedException')
-                            if outcome == 'policy-excluded' else ('System.Xml.XmlException', 'System.FormatException')),
-                            'candidate exception type/outcome')
+                    validate_processing_exception(evidence, xml_exception_type)
                     for key in ('LineNumber', 'LinePosition'):
                         require(evidence[key] is None or (type(evidence[key]) is int and
                                 0 <= evidence[key] <= 2147483647), 'candidate exception coordinate')
@@ -7321,11 +7359,6 @@ def validate_candidate(matrix):
                             'candidate partial coordinates')
                     require(evidence['SourceUri'] is None or (isinstance(evidence['SourceUri'], str) and
                             len(evidence['SourceUri']) <= 65536), 'candidate source URI')
-                    if evidence['ExceptionType'] == 'System.Xml.XmlException':
-                        require(evidence['LineNumber'] is not None, 'candidate XmlException coordinates missing')
-                    else:
-                        require(all(evidence[k] is None for k in ('LineNumber', 'LinePosition', 'SourceUri')),
-                                'candidate non-XML exception location')
                 expected = 'policy-excluded' if outcome == 'policy-excluded' else (
                     'pass' if (outcome == 'accepted-to-eof') == (case['Attributes']['TYPE'] in ('valid', 'invalid'))
                     else 'fail')
@@ -7343,6 +7376,7 @@ def validate_candidate(matrix):
 
 def build(matrix, registry, *, archive=None, fixture_outputs=False):
     candidate = 'ProductionPolicy' in matrix
+    current = routing.matrix(matrix, 'owned' if candidate else 'historical')
     binding = None
     if candidate:
         require(archive is not None, 'candidate index requires a real pinned archive')
@@ -7365,6 +7399,7 @@ def build(matrix, registry, *, archive=None, fixture_outputs=False):
             (candidate or matrix['Baseline']['IdentityVerified'] is True), 'unverified matrix provenance assertions')
     identity = matrix['EngineIdentity']
     require(identity['Engine'] == 'production' and isinstance(identity['Components'], list), 'engine identity shape')
+    processing_exception_type(identity, candidate, current)
     for component in [identity['Tool'], *identity['Components']]:
         require(re.fullmatch('[0-9a-f]{64}', component['Sha256']) and
                 component['HashStatus'] == 'observed-on-disk-file-not-verified-loaded-image',
@@ -7440,6 +7475,8 @@ def build(matrix, registry, *, archive=None, fixture_outputs=False):
             'Production citations do not establish WFC/VC/NSC evidence. Provenance flags are input assertions, '
             'not independent source/binary authentication. Shared execution is not independent rule testing.',
             'EngineIdentity': identity, 'ProcessingAxes': axes, 'Profiles': output,
+            **({'RoutingContract': matrix['RoutingContract'],
+                'EngineLabelSemantics': matrix['EngineLabelSemantics']} if current else {}),
             **({'ProductionPolicy': matrix['ProductionPolicy'],
                 'ProductionStructuredOutcomes': matrix['ProductionStructuredOutcomes'],
                 'Baseline': matrix['Baseline'], 'ArchiveBinding': binding} if candidate else {})}

@@ -38,9 +38,19 @@ public sealed class Utf8XmlStreamWriter
     {
     }
 
+    /// <summary>Selects an immutable XML 1.0 name and declaration repertoire.</summary>
+    public Utf8XmlStreamWriter(Stream destination, Xml10Edition edition, int maxDepth, int maxNameLength,
+        int maxAttributes, long maxDocumentBytes, int stagingBudget,
+        bool namespaceMode = false, bool lexicalMode = false)
+        : this(destination, maxDepth, maxNameLength, maxAttributes, maxDocumentBytes,
+            stagingBudget, namespaceMode, lexicalMode, spaceBeforeEmptyClose: false,
+            fourthEdition: XmlEditionPolicy.IsFourth(edition))
+    {
+    }
+
     internal Utf8XmlStreamWriter(Stream destination, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, int stagingBudget,
-        bool namespaceMode, bool lexicalMode, bool spaceBeforeEmptyClose)
+        bool namespaceMode, bool lexicalMode, bool spaceBeforeEmptyClose, bool fourthEdition = false)
     {
         ArgumentNullException.ThrowIfNull(destination);
         if (stagingBudget is < 1 or > 1024 * 1024)
@@ -48,7 +58,8 @@ public sealed class Utf8XmlStreamWriter
         _destination = destination;
         _stage = new Stage(stagingBudget);
         _writer = new Utf8XmlWriter(_stage, maxDepth, maxNameLength, maxAttributes,
-            maxDocumentBytes, namespaceMode, lexicalMode, stagingBudget, spaceBeforeEmptyClose);
+            maxDocumentBytes, namespaceMode, lexicalMode, stagingBudget, spaceBeforeEmptyClose,
+            fourthEdition: fourthEdition);
     }
 
     // Counts bytes staged by the model, not acknowledged transport bytes. After a fault
@@ -93,7 +104,7 @@ public sealed class Utf8XmlStreamWriter
         ExecuteAsync(Operation.Preamble, null, null, false, null, cancellationToken);
     public ValueTask XmlDeclarationAsync(bool includeEncoding, bool? standalone, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.Declaration, null, null, includeEncoding, standalone, cancellationToken);
-    /// <summary>Writes an exact XML 1.0 Fifth Edition VersionNum (1.[0-9]+) as one
+    /// <summary>Writes an XML 1.0 VersionNum (Fourth: exactly 1.0; Fifth: 1.[0-9]+) as one
     /// bounded staged operation; requires lexical mode and does not enable XML 1.1.</summary>
     public ValueTask Xml10DeclarationAsync(string version, bool includeEncoding, bool? standalone,
         CancellationToken cancellationToken = default) =>
@@ -197,8 +208,8 @@ public sealed class Utf8XmlStreamWriter
     private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference, PredefinedEntityReference, CDataSections, DocumentWhitespace, FullEnd, Xml10Declaration, Preamble, TextRange, BinHex, Base64Value, TextUtf8, AttributeUtf8, LiteralElementWhitespace }
 
     // A real fixed-capacity sink: neither GetMemory/GetSpan nor Advance can grow it.
-    // Only this private sink is supplied to the model; callers cannot bypass validation.
-    private sealed class Stage : IBufferWriter<byte>
+    // Shared only with private serializer staging; public callers cannot bypass validation.
+    internal sealed class Stage : IBufferWriter<byte>
     {
         private readonly byte[] _bytes;
         public Stage(int capacity) => _bytes = new byte[capacity];

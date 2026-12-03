@@ -6,7 +6,7 @@ using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
 using Serializer = System.Text.Xml.XmlSerializer;
 
-public static class Program
+public static partial class Program
 {
     public static void Main()
     {
@@ -49,15 +49,15 @@ public static class Program
         Values(Serializer.Deserialize<Record>(input, context));
         Check(input.CanRead, "borrowed read stream");
         Trace("deserializing:0:0", "deserialized:11:17");
-        Reject(() => Serializer.Deserialize<Record>(wire.Replace("<later>", "<extra/><later>"), context), "Unmapped XML member '{}extra'.");
-        var native = new PackageContext(new XmlSerializerOptions(supplied) { TypeInfoResolver = null, UseNativeReader = true });
-        Reject(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'x'>]>" + wire, native), "DTD is prohibited");
+        Reject<XmlProcessingException>(() => Serializer.Deserialize<Record>(wire.Replace("<later>", "<extra/><later>"), context), "Unmapped XML member '{}extra'.");
+        var fourth = new PackageContext(new XmlSerializerOptions(supplied) { TypeInfoResolver = null, XmlEdition = Xml10Edition.Fourth });
+        RejectFourthEditionDtd(wire, fourth);
         var dtd = new PackageContext(new XmlSerializerOptions { AllowDtd = true });
         Record.Events.Clear();
         Values(Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'tea &amp; coffee 😀'>]>" +
             wire.Replace("tea &amp; coffee 😀", "&e;"), dtd));
         Trace("deserializing:0:0", "deserialized:11:17");
-        Reject(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e SYSTEM 'urn:stx:blocked'>]>" +
+        Reject<XmlProcessingException>(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e SYSTEM 'urn:stx:blocked'>]>" +
             wire.Replace("tea &amp; coffee 😀", "&e;"), dtd), "External XML entities and DTDs are not permitted.");
         // The failed external read above may leave its before-read callback; start a new phase.
         Record.Events.Clear();
@@ -84,9 +84,9 @@ public static class Program
             Trace("deserializing:0:0", "deserialized:11:17");
         }
         Check(aliasInput.CanRead, "borrowed alias stream");
-        Reject(() => Serializer.Deserialize<Record>(alias, context), "Unmapped XML member '{}iD'.");
+        Reject<XmlProcessingException>(() => Serializer.Deserialize<Record>(alias, context), "Unmapped XML member '{}iD'.");
         Trace("deserializing:0:0");
-        Reject(() => Serializer.Deserialize<Record>(alias, context.Options, info), "Unmapped XML member '{}iD'.");
+        Reject<XmlProcessingException>(() => Serializer.Deserialize<Record>(alias, context.Options, info), "Unmapped XML member '{}iD'.");
         Trace("deserializing:0:0");
         before = Record.Constructed;
         Values(Serializer.Deserialize<Record>(alias, new XmlSerializerOptions { PropertyNameCaseInsensitive = true }, info));
@@ -94,23 +94,23 @@ public static class Program
         Trace("deserializing:0:0", "deserialized:11:17");
         Check(Serializer.Serialize(value, generated) == wire, "case setting leaves write names/order unchanged");
         Trace("serializing:11:17", "serialized:11:17");
-        var nativeGenerated = new PackageContext(new XmlSerializerOptions(generated.Options) { TypeInfoResolver = null, UseNativeReader = true });
-        Reject(() => Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'x'>]>" + wire, nativeGenerated), "DTD is prohibited");
+        var fourthGenerated = new PackageContext(new XmlSerializerOptions(generated.Options) { TypeInfoResolver = null, XmlEdition = Xml10Edition.Fourth });
+        RejectFourthEditionDtd(wire, fourthGenerated);
         Check(Record.Events.Count == 0, "generated DTD denial precedes model hooks");
         foreach (var candidate in new[] { context, generated })
         {
-            Check(!candidate.Options.UseNativeReader, "original options retain default candidate");
+            Check(candidate.Options.XmlEdition == Xml10Edition.Fifth, "original options retain default Fifth edition");
             before = Record.Constructed;
             try
             {
                 Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'x'>]>" + wire, candidate);
                 throw new InvalidOperationException("Expected candidate DTD rejection");
             }
-            catch (XmlException error)
+            catch (XmlProcessingException error)
             {
-                Check(error.GetType() == typeof(XmlException) && error.LineNumber == 1 && error.LinePosition == 10 &&
-                      error.Message == new XmlException("DTD processing is prohibited.", null, 1, 10).Message &&
-                      error.InnerException is XmlException cause &&
+                Check(error.GetType() == typeof(XmlProcessingException) && error.LineNumber == 1 && error.LinePosition == 10 &&
+                      error.Message == new XmlProcessingException("DTD processing is prohibited.", null, 1, 10).Message &&
+                      error.InnerException is XmlProcessingException cause &&
                       cause.GetType().FullName == "System.Text.Xml.Internal.Reader.ParserFailure" &&
                       cause.LineNumber == 1 && cause.LinePosition == 10 && cause.Message == error.Message,
                       "exact normalized candidate DTD rejection and preserved cause");
@@ -578,10 +578,10 @@ public static class Program
     }
     private sealed class LayoutPayloadConverter(XmlSerializerOptions expectedOptions) : XmlConverter<PackageLayoutPayload>
     {
-        public override PackageLayoutPayload? Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, PackageLayoutPayload value, XmlSerializerOptions options)
+        public override PackageLayoutPayload? Read(CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override void Write(CoreXmlWriter writer, PackageLayoutPayload value, XmlSerializerOptions options)
         {
-            Check(writer.Settings is { Indent: false } && ReferenceEquals(options, expectedOptions), "actual native writer/settings/options");
+            Check(writer.Settings is { Indent: false } && ReferenceEquals(options, expectedOptions), "actual owned writer/settings/options");
             if (value.Space is not null) writer.WriteAttributeString("xml", "space", "http://www.w3.org/XML/1998/namespace", value.Space);
             switch (value.Value)
             {
@@ -602,10 +602,10 @@ public static class Program
     private static void Values(object? value) => Check(value is Record { Id: 11, Later: 17, Name: "tea & coffee 😀" }, "actual read values");
     private static void Trace(params string[] expected)
     { Check(Record.Events.SequenceEqual(expected), "callback order/values"); Record.Events.Clear(); }
-    private static void Reject(Action action, string reason)
+    private static void Reject<T>(Action action, string reason) where T : Exception
     {
         try { action(); }
-        catch (XmlException error)
+        catch (T error) when (error.GetType() == typeof(T))
         { Check(error.ToString().Contains(reason, StringComparison.Ordinal), "Wrong XML rejection: " + error); return; }
         throw new InvalidOperationException("Expected XML rejection: " + reason);
     }
@@ -670,3 +670,30 @@ public partial class PackageFormatDefaultContext : XmlSerializerContext;
 [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata, WriteIndented = true, IndentCharacter = '\t', IndentSize = 1, NewLine = "\r\n")]
 [XmlSerializable(typeof(PackageLayoutRecord))]
 public partial class PackageFormatMetadataContext : XmlSerializerContext;
+
+public static partial class Program
+{
+    private static void RejectFourthEditionDtd(string wire, PackageContext context)
+    {
+        Check(context.Options.XmlEdition == Xml10Edition.Fourth && context.Options.IsReadOnly &&
+              ReferenceEquals(context, context.Options.TypeInfoResolver) &&
+              ReferenceEquals(context.RecordInfo, PackageContext.Default.RecordInfo), "copied Fourth edition context identity/freeze");
+        int before = Record.Constructed;
+        var priorEvents = Record.Events.ToArray();
+        try
+        {
+            Serializer.Deserialize<Record>("<!DOCTYPE record [<!ENTITY e 'x'>]>" + wire, context);
+            throw new InvalidOperationException("Expected Fourth edition DTD rejection");
+        }
+        catch (XmlProcessingException error)
+        {
+            Check(error.GetType() == typeof(XmlProcessingException) && error.LineNumber == 1 && error.LinePosition == 10 &&
+                  error.Message == new XmlProcessingException("DTD processing is prohibited.", null, 1, 10).Message &&
+                  error.InnerException is XmlProcessingException cause &&
+                  cause.GetType().FullName == "System.Text.Xml.Internal.Reader.ParserFailure" &&
+                  cause.LineNumber == 1 && cause.LinePosition == 10 && cause.Message == error.Message,
+                  "exact owned Fourth edition DTD rejection and preserved cause");
+        }
+        Check(Record.Constructed == before && Record.Events.SequenceEqual(priorEvents), "Fourth edition DTD denial precedes factory/model hooks");
+    }
+}

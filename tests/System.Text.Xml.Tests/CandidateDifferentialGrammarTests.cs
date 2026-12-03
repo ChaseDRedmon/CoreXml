@@ -1,5 +1,6 @@
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using Xunit;
 
@@ -33,8 +34,8 @@ public sealed class CandidateDifferentialGrammarTests
                     IgnoreWhitespace = false, IgnoreComments = false, IgnoreProcessingInstructions = false
                 });
                 using var candidateInput = new Chunks(bytes, schedule);
-                using var candidate = new CandidateXmlReader(candidateInput, bufferSize: 7);
-                using var decoded = new CandidateXmlReader(new StringReader(Utf8.GetString(bytes)), bufferSize: 1);
+                using var candidate = new CandidateXmlReader(candidateInput, bufferSize: 7, historicalExperimentalSemantics: true);
+                using var decoded = new CandidateXmlReader(new StringReader(Utf8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
                 Check(expected, native, repro + ", native");
                 Check(expected, candidate, repro + ", candidate-stream");
                 Check(expected, decoded, repro + ", candidate-decoded");
@@ -169,9 +170,9 @@ public sealed class CandidateDifferentialGrammarTests
                     { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
                 Assert.True(Xunit.Record.Exception(() => ReadEvents(native)) is XmlException, repro + ", native must reject");
                 using var input = new Chunks(bytes, schedule);
-                using var candidate = new CandidateXmlReader(input, bufferSize: 7);
-                using var decoded = new CandidateXmlReader(new StringReader(Utf8.GetString(bytes)), bufferSize: 1);
-                foreach (XmlReader reader in new XmlReader[] { candidate, decoded })
+                using var candidate = new CandidateXmlReader(input, bufferSize: 7, historicalExperimentalSemantics: true);
+                using var decoded = new CandidateXmlReader(new StringReader(Utf8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
+                foreach (CoreXmlReader reader in new CoreXmlReader[] { candidate, decoded })
                 {
                     Exception? error = Xunit.Record.Exception(() => ReadEvents(reader));
                     Assert.True(error is ParserFailure failure && failure.Code is
@@ -183,6 +184,15 @@ public sealed class CandidateDifferentialGrammarTests
         Assert.Equal(10, mutations.Select(x => x.Reason).Distinct().Count());
     }
 
+    private static void Check(List<string> expected, CoreXmlReader reader, string repro)
+    {
+        List<string>? actual = null;
+        Exception? error = Xunit.Record.Exception(() => actual = ReadEvents(reader));
+        Assert.True(error is null, repro + $", unexpected error={error}");
+        Assert.True(expected.SequenceEqual(actual!), repro + "\nexpected=" + string.Join("\n", expected) +
+            "\nactual=" + string.Join("\n", actual!));
+    }
+
     private static void Check(List<string> expected, XmlReader reader, string repro)
     {
         List<string>? actual = null;
@@ -190,6 +200,48 @@ public sealed class CandidateDifferentialGrammarTests
         Assert.True(error is null, repro + $", unexpected error={error}");
         Assert.True(expected.SequenceEqual(actual!), repro + "\nexpected=" + string.Join("\n", expected) +
             "\nactual=" + string.Join("\n", actual!));
+    }
+
+    private static List<string> ReadEvents(CoreXmlReader reader)
+    {
+        var events = new List<string>();
+        var text = new StringBuilder();
+        int textDepth = -1;
+        while (reader.Read())
+        {
+            if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
+            {
+                if (textDepth != reader.Depth) Flush();
+                textDepth = reader.Depth;
+                text.Append(reader.Value);
+                continue;
+            }
+            Flush();
+            if (reader.NodeType == CoreXmlNodeType.Element)
+            {
+                string local = reader.LocalName, ns = reader.NamespaceURI;
+                int depth = reader.Depth;
+                bool empty = reader.IsEmptyElement;
+                var attributes = new List<string>();
+                if (reader.MoveToFirstAttribute())
+                {
+                    do { attributes.Add(Event("attribute", 0, reader.LocalName, reader.NamespaceURI, reader.Value)); }
+                    while (reader.MoveToNextAttribute());
+                    reader.MoveToElement();
+                }
+                attributes.Sort(StringComparer.Ordinal);
+                events.Add(Start(depth, local, ns, empty, attributes));
+            }
+            else events.Add(Event(reader.NodeType.ToString(), reader.Depth, reader.LocalName, reader.NamespaceURI, reader.Value));
+        }
+        Flush();
+        return events;
+        void Flush()
+        {
+            if (textDepth < 0) return;
+            events.Add(Event("text", textDepth, "", "", text.ToString()));
+            text.Clear(); textDepth = -1;
+        }
     }
 
     private static List<string> ReadEvents(XmlReader reader)

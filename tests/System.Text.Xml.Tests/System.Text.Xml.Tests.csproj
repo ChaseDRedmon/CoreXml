@@ -8,8 +8,6 @@
     <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" />
     <ProjectReference Include="../../tools/XmlConformance/XmlConformance.csproj" />
     <ProjectReference Include="../../tools/XmlParserAudit/XmlParserAudit.csproj" />
-    <ProjectReference Include="../../experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj" />
-    <ProjectReference Include="../../experiments/System.Text.Xml.Writer/System.Text.Xml.Writer.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />
     <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll" Private="true" />
     <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" Private="true" />
@@ -19,7 +17,6 @@
     <EmbeddedResource Include="../../src/System.Text.Xml/XmlSerializer.cs" LogicalName="WarningConsumers.XmlSerializer.cs" />
     <EmbeddedResource Include="../../src/System.Text.Xml/XmlSerializer.Candidate.cs" LogicalName="WarningConsumers.XmlSerializer.Candidate.cs" />
     <EmbeddedResource Include="../../src/System.Text.Xml/XmlSerializer.AsyncRead.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncRead.cs" />
-    <EmbeddedResource Include="../../src/System.Text.Xml/BomObservingStream.cs" LogicalName="WarningConsumers.BomObservingStream.cs" />
     <EmbeddedResource Include="../../src/System.Text.Xml/XmlSerializer.AsyncEnumerable.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncEnumerable.cs" />
     <EmbeddedResource Include="../../src/System.Text.Xml/XmlSerializer.AsyncWrite.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncWrite.cs" />
     <EmbeddedResource Include="../../src/System.Text.Xml/Serialization/Metadata/ReflectionXmlTypeInfoResolver.cs" LogicalName="WarningConsumers.ReflectionXmlTypeInfoResolver.cs" />

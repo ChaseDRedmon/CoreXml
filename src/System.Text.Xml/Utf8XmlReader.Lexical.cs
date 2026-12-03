@@ -40,7 +40,7 @@ public sealed partial class Utf8XmlReader
                 Unsupported("Unsupported declaration.");
                 break;
             case LexicalState.Target:
-                if (c != ':' && (buffer.Length == 0 ? XmlNameCharacters.IsStart(c) : XmlNameCharacters.IsCharacter(c)))
+                if (c != ':' && (buffer.Length == 0 ? XmlNameCharacters.IsStart(c, fourthEdition) : XmlNameCharacters.IsCharacter(c, fourthEdition)))
                     AppendName(c);
                 else
                 {
@@ -166,7 +166,7 @@ public sealed partial class Utf8XmlReader
                     unsupported ??= "Only UTF-8 declarations are supported.";
                 // EncName has already been restricted to ASCII; recognize only this finite family.
                 if (HasUtf8Preamble == true && admittedVersion)
-                    incompatibleEncoding = BomObservingStream.ConflictsWithUtf8(encoding);
+                    incompatibleEncoding = EncodingDeclarationPolicy.ConflictsWithUtf8(encoding);
                 stage = 1;
             }
             else if (body[i] == 's' && stage < 2)

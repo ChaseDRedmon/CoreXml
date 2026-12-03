@@ -7,7 +7,7 @@ using System.Text.Xml.Internal;
 namespace System.Text.Xml;
 
 /// <summary>
-/// Synchronous XML 1.0 Fifth Edition document writer. Names are namespace-free
+/// Synchronous XML 1.0 document writer (Fifth Edition by default). Names are namespace-free
 /// NCNames by default; opt-in namespace mode accepts explicit lexical QNames and declarations.
 /// Independent opt-in lexical mode permits validated comments, PIs, CDATA and a typed XML declaration.
 /// The sink is borrowed, never flushed or disposed. Concurrent use is not supported.
@@ -20,6 +20,7 @@ public sealed class Utf8XmlWriter
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private readonly IBufferWriter<byte> _sink;
     private readonly bool _lexicalMode;
+    private readonly bool _fourthEdition;
     private readonly bool _spaceBeforeEmptyClose;
     private bool _operationStarted;
     private readonly int _maxDepth;
@@ -41,6 +42,9 @@ public sealed class Utf8XmlWriter
     private bool _completed;
     private bool _faulted;
     private bool _inSinkCallback;
+    private RawXmlFragmentValidator? _rawValidator;
+    // Actual emitted literal suffix, including escaped text and lexical operations.
+    private int _bracketSuffix;
 
     /// <param name="maxNameLength">Maximum name length in UTF-16 code units.</param>
     /// <param name="maxAttributes">Maximum attributes on each element (zero is allowed).</param>
@@ -70,9 +74,18 @@ public sealed class Utf8XmlWriter
     {
     }
 
+    /// <summary>Selects an immutable XML 1.0 name and declaration repertoire.</summary>
+    public Utf8XmlWriter(IBufferWriter<byte> sink, Xml10Edition edition, int maxDepth, int maxNameLength,
+        int maxAttributes, long maxDocumentBytes, bool namespaceMode = false, bool lexicalMode = false)
+        : this(sink, maxDepth, maxNameLength, maxAttributes, maxDocumentBytes, namespaceMode,
+            lexicalMode, long.MaxValue, fourthEdition: XmlEditionPolicy.IsFourth(edition))
+    {
+    }
+
     internal Utf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, bool namespaceMode, bool lexicalMode,
-        long maxPendingTagBytes, bool spaceBeforeEmptyClose = false, bool deferAutomaticDeclarations = false)
+        long maxPendingTagBytes, bool spaceBeforeEmptyClose = false, bool deferAutomaticDeclarations = false,
+        bool fourthEdition = false)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPendingTagBytes);
         ArgumentNullException.ThrowIfNull(sink);
@@ -82,13 +95,14 @@ public sealed class Utf8XmlWriter
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxDocumentBytes);
         _sink = sink;
         _lexicalMode = lexicalMode;
+        _fourthEdition = fourthEdition;
         _spaceBeforeEmptyClose = spaceBeforeEmptyClose;
         _maxDepth = maxDepth;
         _maxNameLength = maxNameLength;
         _maxAttributes = maxAttributes;
         _maxDocumentBytes = maxDocumentBytes;
         _maxPendingTagBytes = maxPendingTagBytes;
-        _namespaceScope = namespaceMode ? new Utf8XmlNamespaceScope() : null;
+        _namespaceScope = namespaceMode ? new Utf8XmlNamespaceScope(fourthEdition) : null;
         if (deferAutomaticDeclarations)
         {
             if (!namespaceMode) throw new ArgumentException("Deferred declarations require namespace mode.", nameof(namespaceMode));
@@ -321,6 +335,7 @@ public sealed class Utf8XmlWriter
                     scratch[..bytes].CopyTo(destination);
                     _sink.Advance(bytes);
                     _bytesWritten += bytes;
+                    _bracketSuffix = 0; // Both binary alphabets end outside the bracket suffix.
                 }
                 finally { _inSinkCallback = false; }
                 value = value[length..];
@@ -423,6 +438,57 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
+    // Only the shipping owned adapter calls this; experimental scalar raw stays escaped.
+    internal void ElementContentFragment(string value)
+    {
+        EnsureActive();
+        try { ValidateAndWriteRaw(value); }
+        catch { _faulted = true; throw; }
+    }
+
+    private void ValidateAndWriteRaw(string value)
+    {
+        EnsureLexicalMode();
+        if (_elements.Count == 0 || _namespaceScope is null)
+            throw new InvalidOperationException("Raw XML requires an active namespace-aware element.");
+        ArgumentNullException.ThrowIfNull(value);
+        if (value.Length == 0 || value.Length > RawXmlFragmentValidator.MaxContentLength)
+            throw new ArgumentException("A bounded nonempty raw XML fragment is required.", nameof(value));
+        if (_pendingTagBytes > RawXmlFragmentValidator.MaxContextLength ||
+            _pendingAttributes.Count > RawXmlFragmentValidator.MaxBindings)
+            throw new InvalidOperationException("Raw XML pending tag quota exceeded.");
+        long depthLimit = 1L + _maxDepth - _elements.Count;
+        if (depthLimit is < 1 or > 1024)
+            throw new InvalidOperationException("Raw XML combined depth must be between 1 and 1024.");
+        var validator = _rawValidator ??= new RawXmlFragmentValidator();
+        validator.Charge(value.Length);
+        // Strict UTF-16 and exact remaining wire bytes are checked before committing the tag.
+        int bytes = Utf8.GetByteCount(value);
+        long pendingBytes = _startOpen ? _pendingTagBytes - 1 : 0; // reserved /> becomes >
+        if (bytes > _maxDocumentBytes - _bytesWritten - pendingBytes)
+            throw new InvalidOperationException("Raw XML document byte quota exceeded.");
+        // Charge both tentative and final pending-tag inspections before namespace validation.
+        validator.Charge(2L * (_pendingTagBytes + _pendingAttributes.Count));
+        validator.InspectScope(_namespaceScope);
+        bool tentative = false;
+        try
+        {
+            if (_startOpen)
+            {
+                _namespaceScope.Push(_elements[^1], _pendingAttributes);
+                tentative = true;
+            }
+            validator.Validate(value, _namespaceScope, _startOpen ? 0 : _bracketSuffix,
+                (int)depthLimit, _maxNameLength, _maxAttributes, _fourthEdition);
+        }
+        finally
+        {
+            if (tentative) _namespaceScope.Pop();
+        }
+        CloseStart();
+        Write(value);
+    }
+
     public void Comment(string value)
     {
         EnsureActive();
@@ -515,8 +581,8 @@ public sealed class Utf8XmlWriter
         WriteDeclaration("1.0", includeEncoding, standalone);
 
     /// <summary>
-    /// Writes an XML 1.0 Fifth Edition declaration with the exact VersionNum spelling
-    /// 1.[0-9]+. Requires lexical mode and the first grammar operation (after any preamble); does not enable XML 1.1.
+    /// Writes an XML 1.0 declaration: Fourth Edition requires exactly 1.0; Fifth permits 1.[0-9]+.
+    /// Requires lexical mode and the first grammar operation (after any preamble); does not enable XML 1.1.
     /// </summary>
     public void Xml10Declaration(string version, bool includeEncoding, bool? standalone) =>
         WriteDeclaration(version, includeEncoding, standalone);
@@ -530,9 +596,12 @@ public sealed class Utf8XmlWriter
             if (_operationStarted)
                 throw new InvalidOperationException("The declaration must be the first operation.");
             ArgumentNullException.ThrowIfNull(version);
-            if (version.Length < 3 || version[0] != '1' || version[1] != '.' ||
+            if (_fourthEdition ? version != "1.0" :
+                version.Length < 3 || version[0] != '1' || version[1] != '.' ||
                 version.AsSpan(2).ContainsAnyExceptInRange('0', '9'))
-                throw new ArgumentException("An XML 1.0 Fifth Edition VersionNum (1.[0-9]+) is required.", nameof(version));
+                throw new ArgumentException(_fourthEdition
+                    ? "An XML 1.0 Fourth Edition VersionNum (1.0) is required."
+                    : "An XML 1.0 Fifth Edition VersionNum (1.[0-9]+) is required.", nameof(version));
             _operationStarted = true;
             // Preserve the legacy declaration's callback chunks and quota boundaries.
             if (version == "1.0") Write("<?xml version=\"1.0\"");
@@ -704,8 +773,10 @@ public sealed class Utf8XmlWriter
             bool first = i == 0;
             int scalar = ReadScalar(name, ref i);
             if (scalar == ':' && allowQName && _namespaceScope is not null) continue; // Full QName validation at commit.
-            if (scalar == ':' || !(first ? XmlNameCharacters.IsStart(scalar) : XmlNameCharacters.IsCharacter(scalar)))
-                throw new ArgumentException("An XML 1.0 Fifth Edition NCName is required.", nameof(name));
+            if (scalar == ':' || !(first ? XmlNameCharacters.IsStart(scalar, _fourthEdition) : XmlNameCharacters.IsCharacter(scalar, _fourthEdition)))
+                throw new ArgumentException(_fourthEdition
+                    ? "An XML 1.0 Fourth Edition NCName is required."
+                    : "An XML 1.0 Fifth Edition NCName is required.", nameof(name));
         }
     }
 
@@ -732,22 +803,24 @@ public sealed class Utf8XmlWriter
         return char.ConvertToUtf32(first, value[index++]);
     }
 
+    internal static string? CharacterEscape(char value, bool attribute) => value switch
+    {
+        '&' => "&amp;",
+        '<' => "&lt;",
+        '>' => "&gt;", // Also prevents a literal ]]> across successive Text calls.
+        '"' when attribute => "&quot;",
+        '\r' => "&#xD;",
+        '\n' when attribute => "&#xA;",
+        '\t' when attribute => "&#x9;",
+        _ => null
+    };
+
     private void WriteEscaped(ReadOnlySpan<char> value, bool attribute)
     {
         int start = 0;
         for (int i = 0; i < value.Length; i++)
         {
-            string? escape = value[i] switch
-            {
-                '&' => "&amp;",
-                '<' => "&lt;",
-                '>' => "&gt;", // Also prevents a literal ]]> across successive Text calls.
-                '"' when attribute => "&quot;",
-                '\r' => "&#xD;",
-                '\n' when attribute => "&#xA;",
-                '\t' when attribute => "&#x9;",
-                _ => null
-            };
+            string? escape = CharacterEscape(value[i], attribute);
             if (escape is null) continue;
             Write(value.Slice(start, i - start));
             Write(escape);
@@ -776,6 +849,8 @@ public sealed class Utf8XmlWriter
                 int written = Utf8.GetBytes(run, destination);
                 _sink.Advance(written);
                 _bytesWritten += written;
+                _bracketSuffix = run[^1] != ']' ? 0 : run.Length == 1
+                    ? Math.Min(2, _bracketSuffix + 1) : run[^2] == ']' ? 2 : 1;
             }
             finally { _inSinkCallback = false; }
             value = value[length..];

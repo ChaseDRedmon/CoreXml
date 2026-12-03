@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Xml;
 using System.Xml;
+using XmlTools.Shared.HistoricalNativeReader;
 using Xunit;
 
 namespace SystemTextXml.Tests;
@@ -89,17 +90,22 @@ public sealed class NativeDtdExternalNameTests
     [InlineData("<!ENTITY good 'literal' NDATA missing:name>")]
     public void Malformed_external_entity_syntax_is_rejected_by_native_grammar_not_the_name_guard(string subset)
     {
+        // Historical "production" denotes the nonshipping guarded native reader.
         foreach (int route in new[] { 0, 1, 2 })
         foreach (bool production in new[] { false, true })
         {
             using var source = new Source(Document(subset), route);
-            using var reader = source.Create(production);
+            using var reader = production ? source.Create() : null;
+            using var native = production ? null : source.CreateNative();
             var error = Assert.Throws<XmlException>(() =>
             {
-                while (reader.Read()) Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
+                if (production)
+                    while (reader!.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
+                else
+                    while (native!.Read()) Assert.NotEqual(XmlNodeType.DocumentType, native.NodeType);
             });
             Assert.False(error.Message.StartsWith(ColonError, StringComparison.Ordinal));
-            if (production) AssertTerminal(reader, source);
+            if (production) AssertTerminal(reader!, source);
         }
     }
 
@@ -113,14 +119,14 @@ public sealed class NativeDtdExternalNameTests
             string xml = Document($"<!ENTITY good {identifier}>", "<r>&good;</r>");
             // Null native resolver skips external expansion and cannot perform I/O.
             using (var control = new Source(xml, route))
-            using (var native = control.Create(production: false))
+            using (var native = control.CreateNative())
                 while (native.Read()) { }
             using var source = new Source(xml, route);
-            using var reader = source.Create(production: true);
+            using var reader = source.Create();
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.Element, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
             var error = Assert.Throws<XmlException>(() => { while (reader.Read()) { } });
             Assert.Contains("External XML entities and DTDs are not permitted.", error.Message);
             AssertTerminal(reader, source);
@@ -135,11 +141,11 @@ public sealed class NativeDtdExternalNameTests
         foreach (int route in new[] { 0, 1, 2 })
         {
             using (var control = new Source(Document(subset), route))
-            using (var native = control.Create(production: false))
+            using (var native = control.CreateNative())
                 AssertSubset(native, subset);
             using var source = new Source(Document(subset), route);
-            using var reader = source.Create(production: true);
-            Assert.Equal(ReadState.Initial, reader.ReadState);
+            using var reader = source.Create();
+            Assert.Equal(CoreXmlReadState.Initial, reader.ReadState);
             if (refused)
             {
                 // First Read must throw: no DocumentType or root was returned.
@@ -170,16 +176,27 @@ public sealed class NativeDtdExternalNameTests
         Assert.False(reader.Read());
     }
 
-    private static void AssertTerminal(XmlReader reader, Source source)
+    private static void AssertSubset(CoreXmlReader reader, string subset)
     {
-        Assert.Equal(ReadState.Error, reader.ReadState);
+        Assert.True(reader.Read());
+        Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
+        Assert.Equal(subset.Replace("\r\n", "\n").Replace('\r', '\n'), reader.Value); // XML EOL normalization; not structured declarations.
+        Assert.True(reader.Read());
+        Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
+        Assert.Equal("r", reader.Name);
+        Assert.False(reader.Read());
+    }
+
+    private static void AssertTerminal(CoreXmlReader reader, Source source)
+    {
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         int calls = source.Calls;
         Assert.False(reader.Read());
         Assert.False(reader.Read());
         reader.Close();
         reader.Close();
         Assert.Equal(calls, source.Calls);
-        Assert.Equal(ReadState.Closed, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Closed, reader.ReadState);
         Assert.False(source.Disposed);
     }
 
@@ -190,13 +207,13 @@ public sealed class NativeDtdExternalNameTests
         private readonly TrackedStream stream = new(Encoding.UTF8.GetBytes(xml), route == 2);
         internal int Calls => route == 0 ? text.Calls : stream.Calls;
         internal bool Disposed => text.Disposed || stream.Disposed;
-        internal XmlReader Create(bool production)
+        internal CoreXmlReader Create()
         {
-            if (production)
-            {
-                var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128, MaxDepth = 8 };
-                return route == 0 ? options.CreateReader(text) : options.CreateReader(stream);
-            }
+            var options = new XmlSerializerOptions { AllowDtd = true, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128, MaxDepth = 8 };
+            return route == 0 ? HistoricalNativeReaderFactory.CreateReader(text, options) : HistoricalNativeReaderFactory.CreateReader(stream, options);
+        }
+        internal XmlReader CreateNative()
+        {
             var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = null, CloseInput = false, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128 };
             return route == 0 ? XmlReader.Create(text, settings) : XmlReader.Create(stream, settings);
         }

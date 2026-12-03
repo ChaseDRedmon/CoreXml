@@ -3,7 +3,8 @@ using System.Net;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using System.Xml.Schema;
 
@@ -302,9 +303,10 @@ internal static class DtdValidationComparison
                 Failure = failure, FailureClassification = failureClassification,
                 Scope = "Finite original-byte public internal-DTD validation only. Dependency-bearing originals are policy-excluded, not normative passes or implementation failures; actual denial is scored separately. E13 must retain explicit incomplete evidence with definite EntityDeclared invalidity and EOF. No certification, external support or native validity substitution.",
                 Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
+                RoutingContract = MatrixEngineIdentity.RoutingContract,
                 EngineIdentity = MatrixEngineIdentity.Capture("production"),
                 Route = "System.Text.Xml.XmlSerializerOptions.ValidateInternalDtd(Stream)",
-                Policy = new { AllowDtd = true, UseNativeReader = false, ExternalResolution = "denied",
+                Policy = new { AllowDtd = true, ReaderBackend = MatrixEngineIdentity.OwnedBackend, ExternalResolution = "denied",
                     SuppliedDependencies = 0, SuppliedResolver = false,
                     OrdinaryTransport = "original-byte-readonly-MemoryStream",
                     CappedTransport = "original-byte-nonseekable-ShortReadStream", MaximumBytesPerRead = 3 },
@@ -361,22 +363,13 @@ internal static class DtdValidationComparison
 
     private static ProductionException CaptureProductionException(Exception error)
     {
-        // The production parser type is internal, and distinct from the experimental assembly.
+        // Production and historical controls now share the internal parser type.
         // Inspect only its actual code, never infer policy from a localized message or case ID.
         var type = error.GetType();
-        string? code = null;
-        if (type.Assembly == typeof(System.Text.Xml.XmlSerializerOptions).Assembly
-            && type.FullName == "System.Text.Xml.Internal.Reader.ParserFailure")
-        {
-            var value = type.GetProperty("Code", System.Reflection.BindingFlags.Instance
-                | System.Reflection.BindingFlags.NonPublic)?.GetValue(error);
-            if (value is not null && value.GetType().Assembly == type.Assembly
-                && value.GetType().FullName == "System.Text.Xml.Internal.Reader.ParserErrorCode")
-                code = value.ToString();
-        }
-        var xml = error as XmlException;
-        return new(type.FullName ?? type.Name, error.Message, error.HResult, xml?.SourceUri,
-            xml?.LineNumber, xml?.LinePosition, code, error.ToString(),
+        string? code = error is ParserFailure failure ? failure.Code.ToString() : null;
+        var location = Selection.XmlLocation(error);
+        return new(type.FullName ?? type.Name, error.Message, error.HResult, location.SourceUri,
+            location.Line, location.Position, code, error.ToString(),
             error.InnerException is { } inner ? CaptureProductionException(inner) : null);
     }
 
@@ -387,7 +380,7 @@ internal static class DtdValidationComparison
             using Stream input = capped ? new ShortReadStream(bytes, 3) : new MemoryStream(bytes, false);
             var options = new System.Text.Xml.XmlSerializerOptions
             {
-                AllowDtd = true, UseNativeReader = false, MaxDepth = DepthLimit,
+                AllowDtd = true, MaxDepth = DepthLimit,
                 MaxCharactersInDocument = DocumentLimit, MaxCharactersFromEntities = EntityLimit
             };
             var result = options.ValidateInternalDtd(input);
@@ -395,7 +388,7 @@ internal static class DtdValidationComparison
                 result.IsComplete, result.DocumentTypeName, result.Standalone, result.Rule,
                 result.Message, result.BaseUri, result.LineNumber, result.LinePosition), null);
         }
-        catch (Exception e) when (e is XmlException or IOException or ArgumentException
+        catch (Exception e) when (e is XmlProcessingException or XmlException or IOException or ArgumentException
             or InvalidOperationException or NotSupportedException)
         {
             return new("threw", null, CaptureProductionException(e));
@@ -411,7 +404,7 @@ internal static class DtdValidationComparison
 
     private static bool ProductionDenial(ProductionObservation observation)
         => observation is { Status: "threw", Validation: null,
-            Exception: { Type: "System.Xml.XmlException", Inner.ParserCode: "ExternalResource" } };
+            Exception: { Type: "System.Text.Xml.XmlProcessingException", Inner.ParserCode: "ExternalResource" } };
 
     private static bool QualifiedProductionVerdict(ProductionObservation observation, bool e13)
     {
@@ -489,7 +482,7 @@ internal static class DtdValidationComparison
         try
         {
             using var input = new MemoryStream(fixture.Files[fixture.Pin.Input.Path], false);
-            using var reader = new CandidateXmlReader(input, allowDtd: true,
+            using var reader = new CandidateXmlReader(input, historicalExperimentalSemantics: true, allowDtd: true,
                 documentLimit: DocumentLimit, entityLimit: EntityLimit, elementDepthLimit: DepthLimit);
             try
             {
@@ -497,8 +490,8 @@ internal static class DtdValidationComparison
                 bool missingDeclaration = false;
                 while (reader.Read())
                 {
-                    unresolved |= reader.UnresolvedReference is not null || reader.NodeType == XmlNodeType.EntityReference;
-                    if (reader.NodeType != XmlNodeType.Element) continue;
+                    unresolved |= reader.UnresolvedReference is not null || reader.NodeType == CoreXmlNodeType.EntityReference;
+                    if (reader.NodeType != CoreXmlNodeType.Element) continue;
                     if (elements.Count == 3) throw new PolicyError("Finite Required Attribute element limit.");
                     string name = reader.Name;
                     elements.Add(name);
@@ -512,7 +505,7 @@ internal static class DtdValidationComparison
                         // XML DTD names are lexical QNames, NOT namespace URI/local-name pairs.
                         attributes.Add(reader.Name, reader.IsDefault);
                         while (reader.ReadAttributeValue())
-                            unresolved |= reader.UnresolvedReference is not null || reader.NodeType == XmlNodeType.EntityReference;
+                            unresolved |= reader.UnresolvedReference is not null || reader.NodeType == CoreXmlNodeType.EntityReference;
                     }
                     reader.MoveToElement();
                     if (reader.Dtd is not { } dtd) continue;
@@ -529,7 +522,7 @@ internal static class DtdValidationComparison
                         if (present && isDefault) missingDeclaration = true;
                     }
                 }
-                eof = reader.EOF && reader.ReadState == ReadState.EndOfFile;
+                eof = reader.EOF && reader.ReadState == CoreXmlReadState.EndOfFile;
                 declarationsComplete = CompleteRequiredAttributeModel(reader.Dtd);
                 incomplete = missingDeclaration || !declarationsComplete
                     || !elements.SequenceEqual(new[] { "Java", "one", "two" }, StringComparer.Ordinal)
@@ -543,7 +536,7 @@ internal static class DtdValidationComparison
                 external = reader.HasExternalSubset;
             }
         }
-        catch (Exception e) when (e is XmlException or IOException or ArgumentException or InvalidOperationException or NotSupportedException)
+        catch (Exception e) when (e is XmlProcessingException or XmlException or IOException or ArgumentException or InvalidOperationException or NotSupportedException)
         {
             incomplete = true;
             detail = Clip(e.Message);
@@ -606,7 +599,7 @@ internal static class DtdValidationComparison
         try
         {
             using var input = new MemoryStream(fixture.Files[fixture.Pin.Input.Path], false);
-            using var reader = new CandidateXmlReader(input, allowDtd: true,
+            using var reader = new CandidateXmlReader(input, historicalExperimentalSemantics: true, allowDtd: true,
                 documentLimit: DocumentLimit, entityLimit: EntityLimit, elementDepthLimit: DepthLimit);
             try
             {
@@ -614,8 +607,8 @@ internal static class DtdValidationComparison
                 stage = "read-to-eof";
                 while (reader.Read())
                 {
-                    unresolved |= reader.UnresolvedReference is not null || reader.NodeType == XmlNodeType.EntityReference;
-                    if (reader.NodeType == XmlNodeType.Element && reader.Depth == 0)
+                    unresolved |= reader.UnresolvedReference is not null || reader.NodeType == CoreXmlNodeType.EntityReference;
+                    if (reader.NodeType == CoreXmlNodeType.Element && reader.Depth == 0)
                     {
                         roots++;
                         rootName = reader.Name;
@@ -627,7 +620,7 @@ internal static class DtdValidationComparison
                     }
                 }
                 // Capture successful completion before disposal; Error/Closed returning false is not EOF.
-                eof = reader.EOF && reader.ReadState == ReadState.EndOfFile;
+                eof = reader.EOF && reader.ReadState == CoreXmlReadState.EndOfFile;
                 stage = "complete";
             }
             finally
@@ -639,7 +632,7 @@ internal static class DtdValidationComparison
                     violation = new(first.ParentName, first.ParentLocation, first.Location, first.Kind.ToString());
             }
         }
-        catch (Exception e) when (e is XmlException or IOException or ArgumentException or InvalidOperationException or NotSupportedException)
+        catch (Exception e) when (e is XmlProcessingException or XmlException or IOException or ArgumentException or InvalidOperationException or NotSupportedException)
         {
             detail = Clip(e.Message);
         }
@@ -1220,7 +1213,7 @@ internal static class DtdValidationComparison
         }
     }
 
-    private static bool HasPolicyCause(Exception e) => e is PolicyError || (e is XmlException x && Selection.PolicyReason(x) is not null) || (e.InnerException is not null && HasPolicyCause(e.InnerException));
+    private static bool HasPolicyCause(Exception e) => e is PolicyError || Selection.PolicyReason(e) is not null || (e.InnerException is not null && HasPolicyCause(e.InnerException));
     private static string Hash(byte[] bytes) => Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
     private static string Clip(string text) => text.Length <= TextLimit ? text : text[..TextLimit];
     private static void CheckPath(string path)

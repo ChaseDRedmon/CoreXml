@@ -1,7 +1,8 @@
 using System.Buffers;
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
-using System.Text.Xml.Experimental.Writer;
+using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
+using System.Text.Xml.Internal.Writer;
 using System.Xml;
 using Xunit;
 
@@ -65,13 +66,13 @@ public sealed class FifthEditionQualifiedNameContentTests
         w.WriteStartElement("\u037F", "r", "urn:n");
         w.WriteQualifiedName("\U00010000", "urn:n"); w.WriteEndElement();
         Wire(sink, "<\u037F:r xmlns:\u037F=\"urn:n\">\u037F:\U00010000</\u037F:r>");
-        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1);
+        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1, historicalExperimentalSemantics: true);
         Assert.True(reader.Read());
         Assert.Equal("urn:n", reader.LookupNamespace("\u037F"));
-        Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Text, reader.NodeType);
+        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
         Assert.Equal("\u037F:\U00010000", reader.Value);
         Assert.Equal("urn:n", reader.LookupNamespace("\u037F"));
-        Assert.True(reader.Read()); Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
         Assert.False(reader.Read());
     }
 
@@ -152,7 +153,7 @@ public sealed class FifthEditionQualifiedNameContentTests
             w.WriteStartElement("r");
             byte[] before = sink.WrittenSpan.ToArray();
             Assert.Throws<NotSupportedException>(() => w.WriteQualifiedName("Value", ""));
-            Assert.Equal(WriteState.Error, w.WriteState);
+            Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
             Assert.Equal(before, sink.WrittenSpan.ToArray());
         }
     }
@@ -171,7 +172,7 @@ public sealed class FifthEditionQualifiedNameContentTests
                 Assert.Throws<InvalidOperationException>(() => w.WriteQualifiedName("Nested", "u"));
         };
         Assert.Throws<InvalidOperationException>(() => w.WriteQualifiedName("Value", "u"));
-        Assert.Equal(WriteState.Error, w.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
         int calls = sink.Calls;
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         Assert.Throws<InvalidOperationException>(() => w.WriteQualifiedName("Late", "u"));
@@ -194,7 +195,7 @@ public sealed class FifthEditionQualifiedNameContentTests
         var primary = new IOException("QName sink failure");
         sink.Callback = onAdvance => { if (onAdvance == advance) throw primary; };
         Assert.Same(primary, Xunit.Record.Exception(() => w.WriteQualifiedName("Value", "")));
-        Assert.Equal(WriteState.Error, w.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
         int calls = sink.Calls;
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         Assert.Throws<InvalidOperationException>(() => w.WriteQualifiedName("Late", ""));
@@ -221,7 +222,7 @@ public sealed class FifthEditionQualifiedNameContentTests
             namespaceAware: true, qualifiedNameContent: true);
         rejected.WriteStartElement("r");
         Assert.Throws<InvalidOperationException>(() => rejected.WriteQualifiedName(new string('x', 8), ""));
-        Assert.Equal(WriteState.Error, rejected.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, rejected.WriteState);
         byte[] before = limited.WrittenSpan.ToArray();
         Assert.Throws<InvalidOperationException>(() => rejected.WriteQualifiedName("Late", ""));
         rejected.Close(); Assert.Equal(before, limited.WrittenSpan.ToArray());
@@ -246,7 +247,7 @@ public sealed class FifthEditionQualifiedNameContentTests
         });
         Assert.Contains("Namespace work quota", failure.Message);
         Assert.True(sink.WrittenCount < 128);
-        Assert.Equal(WriteState.Error, w.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
     }
 
     [Fact]
@@ -276,10 +277,10 @@ public sealed class FifthEditionQualifiedNameContentTests
         Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException,
             error?.ToString() ?? "Expected rejection");
         Assert.Equal(before, sink.WrittenSpan.ToArray());
-        Assert.Equal(WriteState.Error, w.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
         Assert.Throws<InvalidOperationException>(() => w.WriteQualifiedName("Late", ""));
         Assert.Throws<InvalidOperationException>(() => w.Flush());
-        w.Close(); w.Close(); Assert.Equal(WriteState.Closed, w.WriteState);
+        w.Close(); w.Close(); Assert.Equal(CoreXmlWriteState.Closed, w.WriteState);
         Assert.Equal(before, sink.WrittenSpan.ToArray());
     }
 

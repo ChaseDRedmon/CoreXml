@@ -1,11 +1,79 @@
 """Offline metadata controls; no SDK or corpus execution."""
+import copy
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest import mock
 
 spec = importlib.util.spec_from_file_location('driver', Path(__file__).with_name('verify-canonical-corpus.py'))
 driver = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(driver)
+
+
+class ReferenceInventoryRoutingTests(unittest.TestCase):
+    def test_actual_main_refuses_supplementary_execution_but_accepts_absent_or_null(self):
+        from test_reader_routing import matrix_fixture
+
+        class SelectionPhase(Exception):
+            pass
+
+        # Metadata placeholders only: catalog and archive access are mocked, not XML inputs.
+        manifest = b'synthetic manifest metadata'
+        overlay = b'{}'
+        correction = dict(Correction={}, CaseIds=['hst-bh-%03d' % i for i in range(1, 7)] +
+                          ['hst-lhs-%03d' % i for i in range(7, 10)])
+        reference = dict(matrix_fixture('inventory'), Manifest='/synthetic/manifest', AppliedOverlay=correction,
+                         Transport='none', BehaviorSelection='inventory', SelectedCases=[], Executions=0,
+                         ProcessingAxes=dict(Dtd='not-run', Transport='none'),
+                         ManifestSha256=driver.digest(manifest),
+                         Baseline=dict(HistoricalIdentity=dict(ReportSha256=driver.OVERLAY_BASELINE), IdentityVerified=True),
+                         Provenance=dict(SelectedSnapshotVerified=True, ArchiveSha256=driver.ARCHIVE),
+                         Rows=[dict(Profile=dict(Id='XML10-ed5', ProcessingCombination='XML10-ed5/NS10-ed3'), Results=[])])
+        original_digest = driver.digest
+        pins = {b'archive metadata': driver.ARCHIVE, b'baseline metadata': driver.OVERLAY_BASELINE,
+                overlay: 'c541968b9b80dbc2619cfc2daf6bb550b0d0fecfe7e11d9db136fe25f97df53f'}
+        archive = mock.MagicMock()
+        archive.infolist.return_value = [None] * 3697
+        archive.read.return_value = manifest
+        argv = ['verifier']
+        for option in ('archive', 'baseline-report', 'overlay', 'manifest', 'tool', 'output'):
+            argv.extend(['--' + option, '/synthetic/' + option])
+        variants = [('absent', {})]
+        variants.append(('null', dict(OptionalEncodingProbe=None, InternalDtdValidityProbe=None)))
+        for field in ('OptionalEncodingProbe', 'InternalDtdValidityProbe'):
+            for value in ({}, [], False, dict(Status='not-run')):
+                variants.append((field, {field: value}))
+        for label, patch in variants:
+            report = dict(copy.deepcopy(reference), **patch)
+            def read(path):
+                return {'archive': b'archive metadata', 'baseline-report': b'baseline metadata',
+                        'overlay': overlay, 'manifest': manifest,
+                        'reference.json': driver.json.dumps(report).encode()}[Path(path).name]
+
+            with self.subTest(label=label, patch=patch), \
+                    mock.patch.object(driver.sys, 'argv', argv), mock.patch.object(driver.sys, 'platform', 'linux'), \
+                    mock.patch.object(driver, 'read', side_effect=read), \
+                    mock.patch.object(driver, 'digest', side_effect=lambda raw: pins.get(raw, original_digest(raw))), \
+                    mock.patch.object(driver.zipfile, 'ZipFile', return_value=archive), \
+                    mock.patch.object(driver, 'catalog', return_value=[]), \
+                    mock.patch.object(driver, 'validate_selection', side_effect=SelectionPhase) as selection, \
+                    mock.patch.object(Path, 'resolve', lambda path: path), \
+                    mock.patch.object(Path, 'mkdir'), mock.patch.object(Path, 'write_text'), \
+                    mock.patch.object(Path, 'open', mock.mock_open()), mock.patch.object(Path, 'exists', return_value=False), \
+                    mock.patch.object(driver.subprocess, 'Popen') as popen, \
+                    mock.patch.object(driver.os, 'killpg'):
+                popen.return_value.wait.return_value = 0
+                if label in ('absent', 'null'):
+                    with self.assertRaises(SelectionPhase):
+                        driver.main()
+                    selection.assert_called_once_with([], [])
+                else:
+                    with self.assertRaisesRegex(RuntimeError, 'reference inventory contains supplementary execution evidence'):
+                        driver.main()
+                    selection.assert_not_called()
+                # Only the simulated inventory child; no canonical target is dispatched.
+                self.assertEqual(popen.call_count, 1)
+                self.assertIn('--edition-matrix', popen.call_args.args[0])
 
 
 class MetadataControls(unittest.TestCase):

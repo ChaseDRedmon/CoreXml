@@ -83,15 +83,15 @@ public sealed class ReadOnlyDictionaryInterfaceTests
             string root = type.Name.Split('`')[0];
             var converter = new CountingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
             string xml = $"<{root}><Entry key='x'><Value>1</Value></Entry><Entry key='x'>{child}</Entry></{root}>";
-            Assert.Contains("Duplicate dictionary key 'x'.", Assert.Throws<XmlException>(() => S.Deserialize(xml, type, options)).Message);
+            Assert.Contains("Duplicate dictionary key 'x'.", Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, type, options)).Message);
             Assert.Equal(1, converter.Reads);
         }
         var first = new CountingIntConverter(); var strict = new XmlSerializerOptions(); strict.Converters.Add(first);
         const string invalidAttribute = "<IReadOnlyDictionary xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'><Entry key='x'><Value>1</Value></Entry><Entry key='x' xsi:nil='false'><Value>2</Value></Entry></IReadOnlyDictionary>";
-        Assert.Contains("xsi:nil attribute is not supported", Assert.Throws<XmlException>(() => S.Deserialize<IReadOnlyDictionary<string, int>>(invalidAttribute, strict)).Message);
+        Assert.Contains("xsi:nil attribute is not supported", Assert.Throws<XmlProcessingException>(() => S.Deserialize<IReadOnlyDictionary<string, int>>(invalidAttribute, strict)).Message);
         Assert.Equal(1, first.Reads);
         var comparerValue = new CountingIntConverter(); var comparerOptions = new XmlSerializerOptions(); comparerOptions.Converters.Add(comparerValue);
-        Assert.Contains("Duplicate dictionary key 'A'.", Assert.Throws<XmlException>(() => S.Deserialize<CaseInsensitiveDictionary>("<CaseInsensitiveDictionary><Entry key='a'><Value>1</Value></Entry><Entry key='A'><Value>2</Value></Entry></CaseInsensitiveDictionary>", comparerOptions)).Message);
+        Assert.Contains("Duplicate dictionary key 'A'.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<CaseInsensitiveDictionary>("<CaseInsensitiveDictionary><Entry key='a'><Value>1</Value></Entry><Entry key='A'><Value>2</Value></Entry></CaseInsensitiveDictionary>", comparerOptions)).Message);
         Assert.Equal(1, comparerValue.Reads);
     }
 
@@ -106,7 +106,7 @@ public sealed class ReadOnlyDictionaryInterfaceTests
             [new XmlPropertyInfo("Values", typeof(IReadOnlyDictionary<string, ReadOnlyDictionaryValue>), _ => null, (o, v) => { memberSets++; ((GeneratedReadOnlyDictionaryModel)o).Values = (IReadOnlyDictionary<string, ReadOnlyDictionaryValue>)v!; })]);
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(type => type == typeof(GeneratedReadOnlyDictionaryModel) ? hostInfo : type == typeof(ReadOnlyDictionaryValue) ? valueInfo : null) };
         const string xml = "<host><Values><Entry key='x'><Value><Number>17</Number></Value></Entry><Entry key='x'><Value><Number>23</Number></Value></Entry></Values></host>";
-        Assert.Contains("Duplicate dictionary key 'x'.", Assert.Throws<XmlException>(() => S.Deserialize<GeneratedReadOnlyDictionaryModel>(xml, options)).Message);
+        Assert.Contains("Duplicate dictionary key 'x'.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<GeneratedReadOnlyDictionaryModel>(xml, options)).Message);
         Assert.Equal(1, factories); Assert.Equal(1, setters); Assert.Equal(1, before); Assert.Equal(1, after);
         Assert.Equal(17, reached!.Number); Assert.Equal(0, memberSets); Assert.Empty(host.Values);
     }
@@ -116,18 +116,18 @@ public sealed class ReadOnlyDictionaryInterfaceTests
     [InlineData("<IReadOnlyDictionary xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'><Entry key='x'><Value>1</Value></Entry></IReadOnlyDictionary>")]
     [InlineData("<IReadOnlyDictionary xmlns='urn:wrong'><Entry key='x'><Value>1</Value></Entry></IReadOnlyDictionary>")]
     public void Malformed_value_nil_structure_and_unknown_namespace_fail_in_strict_mode(string xml) =>
-        Assert.Throws<XmlException>(() => S.Deserialize<IReadOnlyDictionary<string, int>>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IReadOnlyDictionary<string, int>>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
 
     [Fact]
     public void Dtd_external_entity_depth_quota_and_trailing_input_remain_rejected()
     {
         const string dtd = "<!DOCTYPE IReadOnlyDictionary [<!ENTITY x '17'>]><IReadOnlyDictionary><Entry key='k'><Value>&x;</Value></Entry></IReadOnlyDictionary>";
-        Assert.Throws<XmlException>(() => S.Deserialize<IReadOnlyDictionary<string, int>>(dtd));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IReadOnlyDictionary<string, int>>(dtd));
         Assert.Equal(17, S.Deserialize<IReadOnlyDictionary<string, int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!["k"]);
-        Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize<IReadOnlyDictionary<string, int>>("<!DOCTYPE IReadOnlyDictionary SYSTEM 'urn:blocked'><IReadOnlyDictionary/>", new XmlSerializerOptions { AllowDtd = true })).ToString());
-        Assert.Throws<XmlException>(() => S.Deserialize<IReadOnlyDictionary<string, int>>("<IReadOnlyDictionary><Entry key='k'><Value>1</Value></Entry></IReadOnlyDictionary><extra/>"));
-        Assert.Throws<XmlException>(() => S.Deserialize<IReadOnlyDictionary<string, int>>("<IReadOnlyDictionary><Entry key='k'><Value>1</Value></Entry></IReadOnlyDictionary>", new XmlSerializerOptions { MaxDepth = 2 }));
-        Assert.Throws<XmlException>(() => S.Deserialize<IReadOnlyDictionary<string, string>>("<IReadOnlyDictionary><Entry key='k'><Value>" + new string('x', 100) + "</Value></Entry></IReadOnlyDictionary>", new XmlSerializerOptions { MaxCharactersInDocument = 100 }));
+        Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<IReadOnlyDictionary<string, int>>("<!DOCTYPE IReadOnlyDictionary SYSTEM 'urn:blocked'><IReadOnlyDictionary/>", new XmlSerializerOptions { AllowDtd = true })).ToString());
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IReadOnlyDictionary<string, int>>("<IReadOnlyDictionary><Entry key='k'><Value>1</Value></Entry></IReadOnlyDictionary><extra/>"));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IReadOnlyDictionary<string, int>>("<IReadOnlyDictionary><Entry key='k'><Value>1</Value></Entry></IReadOnlyDictionary>", new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IReadOnlyDictionary<string, string>>("<IReadOnlyDictionary><Entry key='k'><Value>" + new string('x', 100) + "</Value></Entry></IReadOnlyDictionary>", new XmlSerializerOptions { MaxCharactersInDocument = 100 }));
     }
 
     [Fact]
@@ -172,8 +172,8 @@ public sealed class ReadOnlyDictionaryInterfaceTests
     private sealed class CountingIntConverter : XmlConverter<int>
     {
         public int Reads;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; return XmlConvert.ToInt32(reader.ReadElementContentAsString()); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteString(XmlConvert.ToString(value));
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return XmlConvert.ToInt32(reader.ReadElementContentAsString()); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteString(XmlConvert.ToString(value));
     }
     private sealed class CountingPolicy : XmlNamingPolicy
     { public int Calls; public override string ConvertName(string name) { Calls++; return "mapped-" + name; } }

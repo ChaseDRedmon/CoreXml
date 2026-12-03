@@ -1,6 +1,7 @@
 using System.Reflection;
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using Xunit;
@@ -33,7 +34,7 @@ public sealed class OptionsCopyTests
         var copy = new XmlSerializerOptions(source);
         Assert.NotSame(source, copy); Assert.NotSame(source.Converters, copy.Converters);
         Assert.Equal(source.WriteIndented, copy.WriteIndented); Assert.Equal(source.IgnoreNullValues, copy.IgnoreNullValues);
-        Assert.Equal(source.UseNativeReader, copy.UseNativeReader); Assert.Equal(source.AllowDtd, copy.AllowDtd); Assert.Equal(source.MaxDepth, copy.MaxDepth);
+        Assert.Equal(source.XmlEdition, copy.XmlEdition); Assert.Equal(source.AllowDtd, copy.AllowDtd); Assert.Equal(source.MaxDepth, copy.MaxDepth);
         Assert.Equal(source.MaxCharactersInDocument, copy.MaxCharactersInDocument);
         Assert.Equal(source.MaxCharactersFromEntities, copy.MaxCharactersFromEntities);
         Assert.Equal(source.UnmappedMemberHandling, copy.UnmappedMemberHandling); Assert.Same(source.TypeInfoResolver, copy.TypeInfoResolver);
@@ -48,7 +49,7 @@ public sealed class OptionsCopyTests
         var defaults = XmlSerializerOptions.Default;
         var copy = new XmlSerializerOptions(defaults); var plain = new XmlSerializerOptions(new XmlSerializerOptions());
         Assert.False(copy.IsReadOnly); Assert.False(plain.IsReadOnly); Assert.True(defaults.IsReadOnly);
-        Assert.False(copy.UseNativeReader); Assert.False(plain.UseNativeReader); Assert.False(copy.WriteIndented); Assert.False(copy.IgnoreNullValues); Assert.False(copy.AllowDtd);
+        Assert.Equal(Xml10Edition.Fifth, copy.XmlEdition); Assert.Equal(Xml10Edition.Fifth, plain.XmlEdition); Assert.False(copy.WriteIndented); Assert.False(copy.IgnoreNullValues); Assert.False(copy.AllowDtd);
         Assert.Equal(64, copy.MaxDepth); Assert.Equal(16 * 1024 * 1024, copy.MaxCharactersInDocument);
         Assert.Equal(1024 * 1024, copy.MaxCharactersFromEntities); Assert.Equal(XmlUnmappedMemberHandling.Skip, copy.UnmappedMemberHandling);
         Assert.Null(copy.TypeInfoResolver); Assert.Empty(copy.Converters); Assert.NotSame(defaults.Converters, copy.Converters);
@@ -108,7 +109,7 @@ public sealed class OptionsCopyTests
         mutable.MaxDepth = 2; mutable.Converters.Add(new CountingConverter()); Assert.False(mutable.IsReadOnly);
         Assert.Equal(64, frozen.MaxDepth); Assert.Single(frozen.Converters);
         Action[] attempts = [() => frozen.WriteIndented = true, () => frozen.IgnoreNullValues = true,
-            () => frozen.UseNativeReader = true, () => frozen.AllowDtd = true, () => frozen.MaxDepth = 2, () => frozen.MaxCharactersInDocument = 2,
+            () => frozen.XmlEdition = Xml10Edition.Fourth, () => frozen.AllowDtd = true, () => frozen.MaxDepth = 2, () => frozen.MaxCharactersInDocument = 2,
             () => frozen.MaxCharactersFromEntities = 2, () => frozen.UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow,
             () => frozen.TypeInfoResolver = null, () => held.Add(converter), () => held.Insert(0, converter),
             () => held[0] = converter, () => held.Remove(converter), () => held.RemoveAt(0), () => held.Clear()];
@@ -256,15 +257,29 @@ public sealed class OptionsCopyTests
     [InlineData("external-subset", "<!DOCTYPE r SYSTEM 'urn:copy:blocked'><r/>", "External XML entities and DTDs are not permitted.")]
     public void Copied_readers_preserve_security_reasons_and_relaxed_controls(string policy, string xml, string reason)
     {
+        // The legacy reason argument is retained unchanged for InlineData identity.
+        string ownedReason = policy switch
+        {
+            "depth" => "XML element nesting limit exceeded.",
+            "document" => "XML document character limit exceeded.",
+            "entity" => "XML expanded entity character limit exceeded.",
+            _ => reason
+        };
         foreach (bool stream in new[] { false, true })
         {
-            var source = new XmlSerializerOptions { UseNativeReader = true };
+            var source = new XmlSerializerOptions();
             if (policy is "entity" or "external" or "external-subset") source.AllowDtd = true;
             if (policy == "depth") source.MaxDepth = 1;
             if (policy == "document") source.MaxCharactersInDocument = 16;
             if (policy == "entity") source.MaxCharactersFromEntities = 4;
             var copy = new XmlSerializerOptions(source);
-            var error = Assert.Throws<System.Xml.XmlException>(() => ReadAll(copy, xml, stream)); Assert.Contains(reason, error.ToString());
+            var error = Assert.Throws<XmlProcessingException>(() => ReadAll(copy, xml, stream)); Assert.Contains(ownedReason, error.ToString());
+            ParserErrorCode? code = policy switch { "depth" => ParserErrorCode.ElementNestingLimit, "document" => ParserErrorCode.DocumentLimit, "entity" => ParserErrorCode.EntityLimit, _ => null };
+            if (code is { } quota)
+            {
+                var failure = Assert.IsType<ParserFailure>(error.InnerException);
+                Assert.Equal(quota, failure.Code); Assert.Equal(ownedReason, failure.RawMessage);
+            }
             Assert.False(source.IsReadOnly);
             switch (policy)
             {
@@ -280,12 +295,12 @@ public sealed class OptionsCopyTests
     [Fact]
     public void Copied_native_reader_decodes_utf16_and_leaves_borrowed_inputs_open_on_failure()
     {
-        var copy = new XmlSerializerOptions(new XmlSerializerOptions { UseNativeReader = true });
+        var copy = new XmlSerializerOptions(new XmlSerializerOptions());
         byte[] bytes = Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes("<r>é🙂</r>")).ToArray();
         using var stream = new MemoryStream(bytes); Assert.Equal("é🙂", ReadAll(copy, stream)); Assert.True(stream.CanRead);
         using var failed = new MemoryStream(Encoding.UTF8.GetBytes("<r>"));
-        Assert.Throws<System.Xml.XmlException>(() => ReadAll(copy, failed)); Assert.True(failed.CanRead);
-        Assert.Throws<System.Xml.XmlException>(() => ReadAll(copy, "<r>"));
+        Assert.Throws<XmlProcessingException>(() => ReadAll(copy, failed)); Assert.True(failed.CanRead);
+        Assert.Throws<XmlProcessingException>(() => ReadAll(copy, "<r>"));
     }
 
     [Fact]
@@ -329,9 +344,9 @@ public sealed class OptionsCopyTests
         finally { Assert.True(input.CanRead); _ = text.Peek(); }
     }
     private static string ReadAll(XmlSerializerOptions options, Stream stream) => Read(options.CreateReader(stream));
-    private static string Read(System.Xml.XmlReader reader)
+    private static string Read(CoreXmlReader reader)
     {
-        using (reader) { var value = new StringBuilder(); while (reader.Read()) if (reader.NodeType == System.Xml.XmlNodeType.Text) value.Append(reader.Value); return value.ToString(); }
+        using (reader) { var value = new StringBuilder(); while (reader.Read()) if (reader.NodeType == CoreXmlNodeType.Text) value.Append(reader.Value); return value.ToString(); }
     }
     private sealed class CountingResolver(Func<Type, XmlTypeInfo?> resolve) : IXmlTypeInfoResolver
     { public XmlTypeInfo? GetTypeInfo(Type type) => resolve(type); }
@@ -342,12 +357,12 @@ public sealed class OptionsCopyTests
     }
     private sealed class CountingConverter : XmlConverter<int>
     {
-        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options) { Interlocked.Increment(ref _converterCalls); return reader.ReadElementContentAsInt(); }
-        public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options) { Interlocked.Increment(ref _converterCalls); writer.WriteValue(value); }
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Interlocked.Increment(ref _converterCalls); return reader.ReadElementContentAsInt(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { Interlocked.Increment(ref _converterCalls); writer.WriteValue(value); }
     }
     private sealed class OffsetConverter : XmlConverter<int>
     {
-        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
-        public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
     }
 }

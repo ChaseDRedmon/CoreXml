@@ -163,8 +163,8 @@ public sealed class GeneratedContextDefaultTests
             public class Missing {public int Value{get;set;}}
             [XmlSerializable(typeof(Model),TypeInfoPropertyName="Entry")] public partial class Context : XmlSerializerContext {}
             public sealed class Offset : XmlConverter<int> {
-                public override int Read(System.Xml.XmlReader reader,XmlSerializerOptions options)=>reader.ReadElementContentAsInt()-100;
-                public override void Write(System.Xml.XmlWriter writer,int value,XmlSerializerOptions options)=>writer.WriteValue(value+100);
+                public override int Read(CoreXmlReader reader,XmlSerializerOptions options)=>reader.ReadElementContentAsInt()-100;
+                public override void Write(CoreXmlWriter writer,int value,XmlSerializerOptions options)=>writer.WriteValue(value+100);
             }
             public static class Consumer {
                 public static string Run() {

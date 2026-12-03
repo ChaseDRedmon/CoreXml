@@ -108,7 +108,7 @@ public sealed class SortedListCollectionTests
         Assert.Equal(new[] { "b", "a" }, reverse.Keys); Assert.Equal(new[] { 2, 1 }, reverse.Values);
         var selected = new XmlTypeInfo<SortedList<string, int>>("map", static () => new(), [], "urn:map");
         VerifyNumbers(S.Deserialize("<p:map xmlns:p='urn:map'>" + Entries + "</p:map>", new XmlSerializerOptions(), selected)!);
-        Assert.Throws<XmlException>(() => S.Deserialize("<map>" + Entries + "</map>", new XmlSerializerOptions(), selected));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<map>" + Entries + "</map>", new XmlSerializerOptions(), selected));
         foreach (var context in contexts)
         {
             Assert.Equal(9, S.Deserialize<SortedListEnvelope>("<Envelope xmlns='urn:envelope'/>", context)!.Values!["default"]);
@@ -117,7 +117,7 @@ public sealed class SortedListCollectionTests
         }
         Assert.Null(S.Deserialize<SortedList<string, int>>("<SortedList xmlns:xsi='" + Xsi + "' xsi:nil='true'/>"));
         Assert.Empty(Assert.IsType<SortedList<string, int>>(S.Deserialize<SortedList<string, int>>("<SortedList/>")));
-        Assert.Throws<XmlException>(() => S.Deserialize<SortedList<string, int>>("<SortedList xmlns:xsi='" + Xsi + "'><Entry key='a'><Value xsi:nil='true'/></Entry></SortedList>"));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>("<SortedList xmlns:xsi='" + Xsi + "'><Entry key='a'><Value xsi:nil='true'/></Entry></SortedList>"));
         Assert.Throws<NotSupportedException>(() => S.Deserialize<SortedList<int, int>>("<SortedList/>"));
 
         static void VerifyNumbers(SortedList<string, int> value)
@@ -155,7 +155,7 @@ public sealed class SortedListCollectionTests
                 var converter = new CountingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
                 string duplicate = "<SortedList><Entry key='" + first + "'><Value>1</Value></Entry><Entry key='" + second + "'><Value>intentionally-bad-not-read</Value></Entry></SortedList>";
                 using var stream = new MemoryStream(Encoding.UTF8.GetBytes(duplicate));
-                Assert.Contains("Duplicate dictionary key '" + second + "'.", Assert.Throws<XmlException>(() => S.Deserialize<SortedList<string, int>>(stream, options)).Message);
+                Assert.Contains("Duplicate dictionary key '" + second + "'.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(stream, options)).Message);
                 Assert.Equal(1, converter.Reads); Assert.True(stream.CanRead);
             }
         }
@@ -169,31 +169,31 @@ public sealed class SortedListCollectionTests
         })
         {
             var converter = new CountingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
-            Assert.Throws<XmlException>(() => S.Deserialize<SortedList<string, int>>("<SortedList>" + entry + "</SortedList>", options));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>("<SortedList>" + entry + "</SortedList>", options));
             Assert.Equal(reads, converter.Reads);
         }
         // Native Add is after value conversion; a conversion failure is not duplicate handling.
         var bad = new CountingIntConverter(); var badOptions = new XmlSerializerOptions(); badOptions.Converters.Add(bad);
-        Assert.IsType<XmlException>(Xunit.Record.Exception(() => S.Deserialize<SortedList<string, int>>(
-            "<SortedList><Entry key='a'><Value>1</Value></Entry><Entry key='b'><Value>bad</Value></Entry></SortedList>", badOptions)));
+        Assert.IsType<FormatException>(Assert.IsType<XmlProcessingException>(Xunit.Record.Exception(() => S.Deserialize<SortedList<string, int>>(
+            "<SortedList><Entry key='a'><Value>1</Value></Entry><Entry key='b'><Value>bad</Value></Entry></SortedList>", badOptions))).InnerException);
         Assert.Equal(2, bad.Reads);
         const string root = "<SortedList>" + Entries + "</SortedList>";
         const string dtd = "<!DOCTYPE SortedList [<!ENTITY n '2'>]><SortedList><Entry key='a'><Value>&n;</Value></Entry></SortedList>";
-        Assert.Throws<XmlException>(() => S.Deserialize<SortedList<string, int>>(dtd));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(dtd));
         Assert.Equal(2, S.Deserialize<SortedList<string, int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!["a"]);
-        Assert.Throws<XmlException>(() => S.Deserialize<SortedList<string, int>>("<!DOCTYPE SortedList SYSTEM 'urn:blocked'><SortedList/>", new XmlSerializerOptions { AllowDtd = true }));
-        Assert.Throws<XmlException>(() => S.Deserialize<SortedList<string, int>>(root, new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>("<!DOCTYPE SortedList SYSTEM 'urn:blocked'><SortedList/>", new XmlSerializerOptions { AllowDtd = true }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(root, new XmlSerializerOptions { MaxDepth = 2 }));
         Assert.Equal(2, S.Deserialize<SortedList<string, int>>(root, new XmlSerializerOptions { MaxCharactersInDocument = root.Length })!.Count);
-        Assert.Throws<XmlException>(() => S.Deserialize<SortedList<string, int>>(root, new XmlSerializerOptions { MaxCharactersInDocument = root.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(root, new XmlSerializerOptions { MaxCharactersInDocument = root.Length - 1 }));
         using (var stream = new MemoryStream(Encoding.UTF8.GetBytes(root + "<extra/>")))
         {
-            Assert.Throws<XmlException>(() => S.Deserialize<SortedList<string, int>>(stream)); Assert.True(stream.CanRead);
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(stream)); Assert.True(stream.CanRead);
         }
         foreach (string xml in new[] {
             "<SortedList xmlns='urn:wrong'/>",
             "<SortedList><Entry xmlns='urn:wrong' key='a'><Value>1</Value></Entry></SortedList>",
             "<SortedList><Entry key='a'><Value xmlns='urn:wrong'>1</Value></Entry></SortedList>"
-        }) Assert.Throws<XmlException>(() => S.Deserialize<SortedList<string, int>>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        }) Assert.Throws<XmlProcessingException>(() => S.Deserialize<SortedList<string, int>>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
 
         var host = new GetterOnly();
         var reflection = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(GetterOnly))!;
@@ -226,15 +226,15 @@ public sealed class SortedListCollectionTests
     private sealed class CountingIntConverter : XmlConverter<int>
     {
         internal int Reads;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
     private sealed class WholeConverter : XmlConverter<SortedList<string, int>>
     {
         internal int Reads, Writes;
-        public override SortedList<string, int> Read(XmlReader reader, XmlSerializerOptions options)
+        public override SortedList<string, int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new() { ["opaque"] = 99 }; }
-        public override void Write(XmlWriter writer, SortedList<string, int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, SortedList<string, int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }
 

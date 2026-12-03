@@ -93,6 +93,71 @@ public sealed class P3InternalDtdValidationTests
         foreach (bool bytes in new[] { false, true }) AssertVerdict(Validate(xml, bytes), rule);
     }
 
+    // [76] is attached to the declaration's NDataDecl, not only its effective binding.
+    // These identifiers are inert metadata: no entity reference or resource retrieval.
+    [Theory]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:first' NDATA image>\n<!NOTATION image PUBLIC 'image'>", null)]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:first' NDATA absent>", "<!ENTITY asset SYSTEM 'urn:example:first'")]
+    [InlineData("<!ENTITY asset 'ordinary'>\n<!ENTITY asset SYSTEM 'urn:example:second' NDATA absent>", "<!ENTITY asset SYSTEM 'urn:example:second'")]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:first' NDATA image>\n<!ENTITY asset SYSTEM 'urn:example:second' NDATA absent>\n<!NOTATION image PUBLIC 'image'>", "<!ENTITY asset SYSTEM 'urn:example:second'")]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:first' NDATA absent>\n<!ENTITY asset SYSTEM 'urn:example:second' NDATA other>", "<!ENTITY asset SYSTEM 'urn:example:first'")]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:first' NDATA image>\n<!ENTITY asset SYSTEM 'urn:example:second' NDATA graphic>\n<!NOTATION graphic PUBLIC 'graphic'><!NOTATION image PUBLIC 'image'>", null)]
+    public void Notation_declared_applies_to_effective_and_losing_NDataDecls(string declarations, string? locationMarker)
+    {
+        string xml = "<!DOCTYPE r [<!ELEMENT r EMPTY>\n" + declarations + "]><r/>";
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+            foreach (bool bytes in new[] { false, true })
+                foreach (int chunk in new[] { int.MaxValue, 1 })
+                {
+                    var result = Validate(xml, bytes, chunk, edition);
+                    AssertVerdict(result, locationMarker is null ? null : "NotationDeclared");
+                    if (locationMarker is not null)
+                    {
+                        int index = xml.IndexOf(locationMarker, StringComparison.Ordinal);
+                        Assert.True(index >= 0);
+                        Assert.Equal(xml[..index].Count(c => c == '\n') + 1, result.LineNumber);
+                        Assert.Equal(index - xml.LastIndexOf('\n', index), result.LinePosition);
+                    }
+                }
+    }
+
+    [Theory]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:asset' NDATA image>", "<!ATTLIST r a ENTITY #IMPLIED>", "<r a='asset'/>", null)]
+    [InlineData("", "<!ATTLIST r a ENTITY #IMPLIED>", "<r a='absent'/>", "EntityName")]
+    [InlineData("<!ENTITY asset 'ordinary'>", "<!ATTLIST r a ENTITY #IMPLIED>", "<r a='asset'/>", "EntityName")]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:asset' NDATA image><!ENTITY second SYSTEM 'urn:example:second' NDATA image>", "<!ATTLIST r a ENTITIES #IMPLIED>", "<r a=' asset  second '/>", null)]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:asset' NDATA image>", "<!ATTLIST r a ENTITIES #IMPLIED>", "<r a='asset absent'/>", "EntityName")]
+    [InlineData("<!ENTITY asset 'ordinary'><!ENTITY asset SYSTEM 'urn:example:asset' NDATA image>", "<!ATTLIST r a ENTITY #IMPLIED>", "<r a='asset'/>", "EntityName")]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:asset' NDATA image><!ENTITY asset 'ordinary'>", "<!ATTLIST r a ENTITY #IMPLIED>", "<r a='asset'/>", null)]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:asset' NDATA image>", "<!ATTLIST r a ENTITY 'asset'>", "<r/>", null)]
+    [InlineData("", "<!ATTLIST r a ENTITY 'absent'>", "<r/>", "EntityName")]
+    [InlineData("", "<!ATTLIST unused a ENTITIES 'absent other'>", "<r/>", null)]
+    public void Entity_name_checks_actual_values_against_effective_unparsed_bindings(string entities, string attributes, string body, string? rule)
+    {
+        string xml = "<!DOCTYPE r [<!ELEMENT r EMPTY><!ELEMENT unused EMPTY><!NOTATION image PUBLIC 'image'>" +
+            entities + attributes + "]>" + body;
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+            foreach (bool bytes in new[] { false, true })
+                foreach (int chunk in new[] { int.MaxValue, 1 })
+                    AssertVerdict(Validate(xml, bytes, chunk, edition), rule);
+    }
+
+    [Fact]
+    public void Losing_notation_observation_uses_existing_evidence_ceiling()
+    {
+        var exact = new System.Text.Xml.Internal.Reader.DtdValidationEvidence();
+        Assert.True(exact.Reserve(System.Text.Xml.Internal.Reader.DtdValidationEvidence.Limit - 2));
+        exact.ObserveLosingNotationReference("n", default);
+        Assert.True(exact.IsComplete); Assert.Single(exact.LosingNotationReferences);
+        exact.ObserveLosingNotationReference("m", default);
+        Assert.False(exact.IsComplete); Assert.Single(exact.LosingNotationReferences);
+
+        var shortEvidence = new System.Text.Xml.Internal.Reader.DtdValidationEvidence();
+        Assert.True(shortEvidence.Reserve(System.Text.Xml.Internal.Reader.DtdValidationEvidence.Limit - 1));
+        shortEvidence.ObserveLosingNotationReference("n", default);
+        Assert.False(shortEvidence.IsComplete); Assert.Empty(shortEvidence.LosingNotationReferences);
+    }
+
     [Theory]
     [InlineData("ENTITY 'ordinary'", null)]
     [InlineData("ENTITY 'two words'", "AttributeValueType")]
@@ -134,6 +199,82 @@ public sealed class P3InternalDtdValidationTests
     }
 
     [Theory]
+    [InlineData("<!ENTITY % empty ''>%empty;", "<r><item id='target'/></r>", null)]
+    [InlineData("<!ENTITY % unused '<!ELEMENT other EMPTY>'><!ENTITY % empty ''>%empty;", "<r><item id='target'/></r>", null)]
+    [InlineData("<!ENTITY % empty ''><!ENTITY % empty '<!ELEMENT other EMPTY>'>%empty;", "<r><item id='target'/></r>", null)]
+    [InlineData("<!ENTITY % empty ''>%empty;", "<r><item/></r>", "RequiredAttribute")]
+    [InlineData("<!ENTITY % empty ''>%empty;", "<r ref='target'><item id='target'/></r>", null)]
+    [InlineData("<!ENTITY % empty ''>%empty;", "<r ref='missing'><item id='target'/></r>", "IDREF")]
+    public void Standalone_empty_PE_inclusions_preserve_complete_attribute_validity(string parameters, string body, string? rule)
+    {
+        string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [" + parameters +
+            "<!ELEMENT r (item)><!ELEMENT item EMPTY><!ATTLIST r ref IDREF #IMPLIED><!ATTLIST item id ID #REQUIRED>]>" + body;
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+            foreach (bool bytes in new[] { false, true })
+                foreach (int chunk in new[] { int.MaxValue, 1 })
+                {
+                    var result = Validate(xml, bytes, chunk, edition);
+                    AssertVerdict(result, rule);
+                    Assert.True(result.Standalone);
+                }
+    }
+
+    // §2.9: internal PE declarations count as external markup; validity turns on
+    // their actual effect, not just the presence of a nonempty PE replacement.
+    [Theory]
+    [InlineData("", "<!ELEMENT r EMPTY>", "", "<r/>", null)]
+    [InlineData("<!ELEMENT item EMPTY>", "<!ELEMENT r (item)>", "", "<r><item/></r>", null)]
+    [InlineData("<!ELEMENT item EMPTY>", "<!ELEMENT r (item)>", "", "<r> <item/></r>", "StandaloneDocumentDeclaration")]
+    [InlineData("<!ELEMENT r (item)>", "<!ELEMENT item EMPTY>", "", "<r> <item/></r>", null)]
+    [InlineData("<!ELEMENT r EMPTY>", "<!ATTLIST r a NMTOKENS #IMPLIED>", "", "<r a='one two'/>", null)]
+    [InlineData("<!ELEMENT r EMPTY>", "<!ATTLIST r a NMTOKENS #IMPLIED>", "", "<r a=' one  two '/>", "StandaloneDocumentDeclaration")]
+    [InlineData("<!ELEMENT r EMPTY>", "<!ATTLIST r a NMTOKENS #IMPLIED>", "", "<r a='one\ttwo'/>", null)]
+    [InlineData("<!ELEMENT r EMPTY>", "<!ATTLIST r a NMTOKENS #IMPLIED>", "", "<r a='one&#x20;two'/>", null)]
+    [InlineData("<!ELEMENT r EMPTY>", "<!ATTLIST r a NMTOKENS #IMPLIED>", "", "<r a='one&#x20;&#x20;two'/>", "StandaloneDocumentDeclaration")]
+    [InlineData("<!ELEMENT r EMPTY><!ENTITY words 'one two'>", "<!ATTLIST r a NMTOKENS #IMPLIED>", "", "<r a='&words;'/>", null)]
+    [InlineData("<!ELEMENT r EMPTY><!ENTITY words ' one two '>", "<!ATTLIST r a NMTOKENS #IMPLIED>", "", "<r a='&words;'/>", "StandaloneDocumentDeclaration")]
+    [InlineData("<!ELEMENT r EMPTY>", "<!ATTLIST r a CDATA \"value\">", "", "<r/>", "StandaloneDocumentDeclaration")]
+    [InlineData("<!ELEMENT r EMPTY>", "<!ATTLIST r a CDATA \"value\">", "", "<r a='value'/>", null)]
+    [InlineData("<!ELEMENT r EMPTY>", "<!ATTLIST r a CDATA #IMPLIED>", "", "<r a=' one  two '/>", null)]
+    [InlineData("<!ELEMENT r EMPTY><!ATTLIST r a CDATA #IMPLIED>", "<!ATTLIST r a NMTOKENS #IMPLIED b CDATA #IMPLIED>", "", "<r a=' one  two '/>", null)]
+    [InlineData("<!ELEMENT r EMPTY>", "<!ATTLIST r a NMTOKENS #IMPLIED>", "<!ATTLIST r a CDATA #IMPLIED>", "<r a=' one  two '/>", "StandaloneDocumentDeclaration")]
+    [InlineData("<!ELEMENT r EMPTY><!ELEMENT unused EMPTY>", "<!ATTLIST unused a CDATA \"value\">", "", "<r/>", null)]
+    public void Standalone_PE_declarations_observe_actual_validity_effects(string before, string replacement, string after, string body, string? rule)
+    {
+        foreach (bool standalone in new[] { true, false })
+        {
+            string xml = "<?xml version='1.0' standalone='" + (standalone ? "yes" : "no") + "'?><!DOCTYPE r [" +
+                before + "<!ENTITY % declarations '" + replacement + "'>%declarations;" + after + "]>" + body;
+            foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+                foreach (bool bytes in new[] { false, true })
+                    foreach (int chunk in new[] { int.MaxValue, 1 })
+                    {
+                        var result = Validate(xml, bytes, chunk, edition);
+                        AssertVerdict(result, standalone ? rule : null);
+                        Assert.Equal(standalone, result.Standalone);
+                    }
+        }
+    }
+
+    [Theory]
+    [InlineData("<!ELEMENT r EMPTY><!ENTITY % p '<!ENTITY word \"hello\">'>%p;", "<r/>", null)]
+    [InlineData("<!ENTITY word 'first'><!ENTITY % p '<!ELEMENT r (#PCDATA)><!ENTITY word \"later\">'>%p;", "<r>&word;</r>", null)]
+    [InlineData("<!ELEMENT r (item)><!ELEMENT item EMPTY><!ATTLIST r ref IDREF #IMPLIED><!ATTLIST item id ID #REQUIRED><!ENTITY % p '<!ENTITY word \"hello\">'>%p;", "<r ref='target'><item id='target'/></r>", null)]
+    [InlineData("<!ELEMENT r (item)><!ELEMENT item EMPTY><!ATTLIST r ref IDREF #IMPLIED><!ATTLIST item id ID #REQUIRED><!ENTITY % p '<!ENTITY word \"hello\">'>%p;", "<r ref='missing'><item id='target'/></r>", "IDREF")]
+    public void Standalone_unused_PE_origin_general_bindings_preserve_complete_validity(string subset, string body, string? rule)
+    {
+        string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [" + subset + "]>" + body;
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+            foreach (bool bytes in new[] { false, true })
+                foreach (int chunk in new[] { int.MaxValue, 1 })
+                {
+                    var result = Validate(xml, bytes, chunk, edition);
+                    AssertVerdict(result, rule);
+                    Assert.True(result.Standalone);
+                }
+    }
+
+    [Theory]
     [InlineData(false)] [InlineData(true)]
     public void Definite_validity_diagnostic_retains_the_actual_root_location_and_still_reaches_EOF(bool bytes)
     {
@@ -152,8 +293,8 @@ public sealed class P3InternalDtdValidationTests
     {
         foreach (bool bytes in new[] { false, true })
         {
-            var error = Assert.Throws<XmlException>(() => Validate(xml, bytes));
-            Assert.IsType<XmlException>(error);
+            var error = Assert.Throws<XmlProcessingException>(() => Validate(xml, bytes));
+            Assert.IsType<XmlProcessingException>(error);
             Assert.True(error.LineNumber > 0); Assert.True(error.LinePosition > 0);
         }
     }
@@ -165,13 +306,31 @@ public sealed class P3InternalDtdValidationTests
     {
         using var text = new BorrowedText("<r/>");
         using var stream = new BorrowedStream(Encoding.UTF8.GetBytes("<r/>"));
-        var options = new XmlSerializerOptions { AllowDtd = native, UseNativeReader = native };
-        Assert.Throws<NotSupportedException>(() =>
+        // Legacy method/argument/row identities remain; native selected the now-removed reader API.
+        // Its prior native refusal is retired by the API break, not a validation fallback.
+        var options = new XmlSerializerOptions { AllowDtd = native };
+        if (!native)
         {
-            if (bytes) options.ValidateInternalDtd(stream); else options.ValidateInternalDtd(text);
-        });
-        Assert.True(options.IsReadOnly); Assert.Equal(0, text.Reads); Assert.Equal(0, stream.Reads);
+            Assert.Throws<NotSupportedException>(() =>
+            {
+                if (bytes) options.ValidateInternalDtd(stream); else options.ValidateInternalDtd(text);
+            });
+            Assert.Equal(0, text.Reads); Assert.Equal(0, stream.Reads);
+        }
+        else
+        {
+            var result = bytes ? options.ValidateInternalDtd(stream) : options.ValidateInternalDtd(text);
+            Assert.Equal(XmlDtdValidity.Incomplete, result.Validity);
+            Assert.True(result.ReachedEndOfFile); Assert.False(result.IsComplete);
+            Assert.Null(result.DocumentTypeName); Assert.Null(result.Standalone);
+            AssertNoDiagnostic(result);
+            Assert.True(bytes ? stream.Reads > 0 : text.Reads > 0);
+            Assert.Equal(0, bytes ? text.Reads : stream.Reads);
+            if (bytes) Assert.Equal(-1, stream.ReadByte()); else Assert.Equal(-1, text.Peek());
+        }
+        Assert.True(options.IsReadOnly);
         Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.Disposals);
+        Assert.True(stream.CanRead);
     }
 
     [CorpusFact]
@@ -195,17 +354,18 @@ public sealed class P3InternalDtdValidationTests
                 var options = new XmlSerializerOptions { AllowDtd = true };
                 var result = bytes ? options.ValidateInternalDtd(stream) : options.ValidateInternalDtd(text);
                 AssertVerdict(result, rule, documentType: null);
+                if (rule is not null) Assert.False(result.IsElementContentWhitespaceComplete);
                 Assert.False(string.IsNullOrEmpty(result.DocumentTypeName));
                 Assert.Equal(0, stream.Disposals); Assert.Equal(0, text.Disposals);
             }
         }
     }
 
-    private static XmlDtdValidationResult Validate(string xml, bool bytes, int chunk = int.MaxValue)
+    private static XmlDtdValidationResult Validate(string xml, bool bytes, int chunk = int.MaxValue, Xml10Edition edition = Xml10Edition.Fifth)
     {
         using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(xml), chunk);
         using var text = new BorrowedText(xml, chunk);
-        var options = new XmlSerializerOptions { AllowDtd = true };
+        var options = new XmlSerializerOptions { AllowDtd = true, XmlEdition = edition };
         try { return bytes ? options.ValidateInternalDtd(stream) : options.ValidateInternalDtd(text); }
         finally
         {

@@ -44,7 +44,7 @@ public sealed class ConcurrentQueueCollectionTests
         Assert.Equal(new string?[] { null, "", null, "a<&" }, references.ToArray());
         Assert.Contains("a&lt;&amp;", Serializer.Serialize(references));
         Assert.Equal(new int?[] { null, 1, null }, Serializer.Deserialize<ConcurrentQueue<int?>>($"<ConcurrentQueue xmlns:xsi='{Xsi}'><Item xsi:nil='true'/><Item>1</Item><Item xsi:nil='true'/></ConcurrentQueue>")!.ToArray());
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ConcurrentQueue<int>>($"<ConcurrentQueue xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></ConcurrentQueue>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ConcurrentQueue<int>>($"<ConcurrentQueue xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></ConcurrentQueue>"));
         var existing = new GetterOnly();
         var definition = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(GetterOnly))!;
         var info = new XmlTypeInfo(typeof(GetterOnly), "GetterOnly", () => existing, definition.Properties);
@@ -59,9 +59,9 @@ public sealed class ConcurrentQueueCollectionTests
         var converter = new CountingIntConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
         var value = Serializer.Deserialize<ConcurrentQueue<int>>("<ConcurrentQueue><Item>1</Item><Item>01</Item><Item>2</Item></ConcurrentQueue>", options)!;
         Assert.Equal(new[] { 1, 1, 2 }, value.ToArray()); Assert.Equal(3, converter.Reads);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ConcurrentQueue<int>>("<ConcurrentQueue><Item>1</Item><Item>bad</Item></ConcurrentQueue>", options));
+        Assert.IsType<FormatException>(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ConcurrentQueue<int>>("<ConcurrentQueue><Item>1</Item><Item>bad</Item></ConcurrentQueue>", options)).InnerException);
         Assert.Equal(5, converter.Reads);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ConcurrentQueue<int>>("<ConcurrentQueue><Item>3</Item></ConcurrentQueue><extra/>", options));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ConcurrentQueue<int>>("<ConcurrentQueue><Item>3</Item></ConcurrentQueue><extra/>", options));
         Assert.Equal(6, converter.Reads);
     }
 
@@ -119,10 +119,10 @@ public sealed class ConcurrentQueueCollectionTests
     {
         const string xml = "<ConcurrentQueue><Item>1</Item><Item>1</Item></ConcurrentQueue>";
         Assert.Equal(2, Serializer.Deserialize<ConcurrentQueue<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length })!.Count);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ConcurrentQueue<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ConcurrentQueue<List<int>>>("<ConcurrentQueue><Item><Item>1</Item></Item></ConcurrentQueue>", new XmlSerializerOptions { MaxDepth = 2 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ConcurrentQueue<int>>("<ConcurrentQueue><x:Item xmlns:x='urn:x'>1</x:Item></ConcurrentQueue>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ConcurrentQueue<int>>("<!DOCTYPE ConcurrentQueue [<!ENTITY x '1'>]><ConcurrentQueue><Item>&x;</Item></ConcurrentQueue>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ConcurrentQueue<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ConcurrentQueue<List<int>>>("<ConcurrentQueue><Item><Item>1</Item></Item></ConcurrentQueue>", new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ConcurrentQueue<int>>("<ConcurrentQueue><x:Item xmlns:x='urn:x'>1</x:Item></ConcurrentQueue>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ConcurrentQueue<int>>("<!DOCTYPE ConcurrentQueue [<!ENTITY x '1'>]><ConcurrentQueue><Item>&x;</Item></ConcurrentQueue>"));
     }
 
     [Theory]
@@ -195,14 +195,14 @@ public sealed class ConcurrentQueueCollectionTests
     private sealed class MutationConverter(Action mutate) : XmlConverter<int>
     {
         internal int Calls;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt();
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { if (Calls++ == 0) mutate(); writer.WriteValue(value); }
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt();
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { if (Calls++ == 0) mutate(); writer.WriteValue(value); }
     }
     private sealed class ReferenceViewConverter(Action mutate) : XmlConverter<SnapshotItem>
     {
         private int calls;
-        public override SnapshotItem Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, SnapshotItem value, XmlSerializerOptions options) { if (calls++ == 0) mutate(); writer.WriteElementString("N", value.N.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+        public override SnapshotItem Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, SnapshotItem value, XmlSerializerOptions options) { if (calls++ == 0) mutate(); writer.WriteElementString("N", value.N.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
     }
 
     public sealed class DerivedConcurrentQueue : ConcurrentQueue<int> { }
@@ -216,20 +216,20 @@ public sealed class ConcurrentQueueCollectionTests
     private sealed class CountingIntConverter : XmlConverter<int>
     {
         internal int Reads;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
     private sealed class FaultingIntConverter : XmlConverter<int>
     {
         internal int Reads; internal readonly Exception Failure = new InvalidOperationException("item fault");
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { int value = reader.ReadElementContentAsInt(); if (++Reads == 2) throw Failure; return value; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { int value = reader.ReadElementContentAsInt(); if (++Reads == 2) throw Failure; return value; }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
     private sealed class ConcurrentQueueConverter : XmlConverter<ConcurrentQueue<int>>
     {
         internal int Reads, Writes;
-        public override ConcurrentQueue<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new ConcurrentQueue<int>([99]); }
-        public override void Write(XmlWriter writer, ConcurrentQueue<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
+        public override ConcurrentQueue<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new ConcurrentQueue<int>([99]); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, ConcurrentQueue<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }
 

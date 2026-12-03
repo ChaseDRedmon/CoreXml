@@ -38,7 +38,7 @@ public sealed class SortedSetCollectionTests
         Assert.Equal(new string?[] { null, "", "a<&" }, Serializer.Deserialize<SortedSet<string?>>($"<SortedSet xmlns:xsi='{Xsi}'><Item>a&lt;&amp;</Item><Item xsi:nil='true'/><Item/><Item xsi:nil='true'/></SortedSet>")!.ToArray());
         Assert.Contains("a&lt;&amp;", Serializer.Serialize(new SortedSet<string?> { "a<&" }));
         Assert.Equal(new int?[] { null, 1 }, Serializer.Deserialize<SortedSet<int?>>($"<SortedSet xmlns:xsi='{Xsi}'><Item>1</Item><Item xsi:nil='true'/><Item>01</Item></SortedSet>")!.ToArray());
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<SortedSet<int>>($"<SortedSet xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></SortedSet>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<SortedSet<int>>($"<SortedSet xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></SortedSet>"));
         var reverse = new SortedSet<int>(Comparer<int>.Create((a, b) => b.CompareTo(a))) { 1, 3 };
         Assert.Equal("<SortedSet><Item>3</Item><Item>1</Item></SortedSet>", Serializer.Serialize(reverse));
         Check(Serializer.Deserialize<SortedSet<int>>(Serializer.Serialize(reverse)));
@@ -111,7 +111,7 @@ public sealed class SortedSetCollectionTests
         Assert.True(converter.Comparisons > 0);
         Assert.Throws<XmlException>(() => Serializer.Deserialize<SortedSet<SortedSetLeaf>>("<SortedSet><Item>prior</Item><Item>bad</Item></SortedSet>", options));
         Assert.Equal(5, converter.Reads); Assert.Equal("prior", converter.Items[^1].Tag);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<SortedSet<SortedSetLeaf>>("<SortedSet><Item>eof</Item></SortedSet><extra/>", options));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<SortedSet<SortedSetLeaf>>("<SortedSet><Item>eof</Item></SortedSet><extra/>", options));
         Assert.Equal("eof", converter.Items[^1].Tag);
 
         var whole = new SetConverter(); var opaque = new XmlSerializerOptions(); opaque.Converters.Add(whole);
@@ -151,11 +151,11 @@ public sealed class SortedSetCollectionTests
         // Earlier converter/comparison/output effects are not rolled back; no partial target is promised.
 
         Assert.Equal(new[] { 1, 3 }, Serializer.Deserialize<SortedSet<int>>(Input, new XmlSerializerOptions { MaxCharactersInDocument = Input.Length })!.ToArray());
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<SortedSet<int>>(Input, new XmlSerializerOptions { MaxCharactersInDocument = Input.Length - 1 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<SortedSet<SortedSet<int>>>("<SortedSet><Item><Item>1</Item></Item></SortedSet>", new XmlSerializerOptions { MaxDepth = 2 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<SortedSet<int>>("<SortedSet><x:Item xmlns:x='urn:x'>1</x:Item></SortedSet>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<SortedSet<int>>("<!DOCTYPE SortedSet [<!ENTITY x '1'>]><SortedSet><Item>&x;</Item></SortedSet>"));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<SortedSet<int>>(Input + "<extra/>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<SortedSet<int>>(Input, new XmlSerializerOptions { MaxCharactersInDocument = Input.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<SortedSet<SortedSet<int>>>("<SortedSet><Item><Item>1</Item></Item></SortedSet>", new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<SortedSet<int>>("<SortedSet><x:Item xmlns:x='urn:x'>1</x:Item></SortedSet>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<SortedSet<int>>("<!DOCTYPE SortedSet [<!ENTITY x '1'>]><SortedSet><Item>&x;</Item></SortedSet>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<SortedSet<int>>(Input + "<extra/>"));
         Assert.Equal(new[] { 3, 1, 3 }, Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>3</Item><Item>1</Item><Item>3</Item></LinkedList>")!.ToArray());
         foreach (var type in new[] { typeof(Derived), typeof(IReadOnlySet<int>) })
             Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<anything/>", type));
@@ -174,7 +174,7 @@ public sealed class SortedSetCollectionTests
     {
         internal int Reads, Comparisons;
         internal readonly List<SortedSetLeaf> Items = [];
-        public override SortedSetLeaf Read(XmlReader reader, XmlSerializerOptions options)
+        public override SortedSetLeaf Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         {
             Reads++; string tag = reader.ReadElementContentAsString();
             if (tag == "bad") throw new XmlException("item fault");
@@ -188,19 +188,19 @@ public sealed class SortedSetCollectionTests
             };
             Items.Add(item); return item;
         }
-        public override void Write(XmlWriter writer, SortedSetLeaf value, XmlSerializerOptions options) => writer.WriteString(value.Tag);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, SortedSetLeaf value, XmlSerializerOptions options) => writer.WriteString(value.Tag);
     }
     private sealed class SetConverter : XmlConverter<SortedSet<int>>
     {
         internal int Reads, Writes;
-        public override SortedSet<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return [99]; }
-        public override void Write(XmlWriter writer, SortedSet<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
+        public override SortedSet<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return [99]; }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, SortedSet<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
     private sealed class DuplicateDuringWrite(SortedSet<int> source) : XmlConverter<int>
     {
         internal int Writes;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt();
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options)
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt();
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options)
         {
             Writes++; Assert.Equal(1, value); Assert.False(source.Add(value)); writer.WriteValue(value);
         }

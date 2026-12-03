@@ -7,6 +7,8 @@ namespace System.Text.Xml;
 // Frames retain only local declarations, never copies of inherited bindings.
 internal sealed class Utf8XmlNamespaceScope
 {
+    private readonly bool fourthEdition;
+    internal Utf8XmlNamespaceScope(bool fourthEdition = false) => this.fourthEdition = fourthEdition;
     private const string Xml = "http://www.w3.org/XML/1998/namespace";
     private const string Xmlns = "http://www.w3.org/2000/xmlns/";
     // A plain class deliberately retains reference equality/hash identity.
@@ -23,6 +25,20 @@ internal sealed class Utf8XmlNamespaceScope
     private Dictionary<string, Binding>? activePrefixes;
     private readonly Stack<Frame> frames = new();
     public string ElementNamespace => frames.Peek().ElementNamespace;
+
+    // Raw admission observes the actual effective scope, not the adapter's binding history.
+    internal int RawBindingCount => (activePrefixes?.Count ?? 0) +
+        (activePrefixes?.ContainsKey("") == true ? 0 : 1) +
+        (activePrefixes?.ContainsKey("xml") == true ? 0 : 1);
+
+    internal IEnumerable<KeyValuePair<string, string>> RawBindings()
+    {
+        if (activePrefixes is not null)
+            foreach (var binding in activePrefixes)
+                yield return new(binding.Key, binding.Value.Uri);
+        if (activePrefixes?.ContainsKey("") != true) yield return new("", "");
+        if (activePrefixes?.ContainsKey("xml") != true) yield return new("xml", Xml);
+    }
     public static bool IsDeclaration(string qname) => qname == "xmlns" || qname.StartsWith("xmlns:", StringComparison.Ordinal);
 
     internal static bool InvalidBinding(string prefix, string uri) => prefix == "xmlns" || uri == Xmlns ||
@@ -143,11 +159,11 @@ internal sealed class Utf8XmlNamespaceScope
         throw new FormatException("Unbound namespace prefix.");
     }
 
-    private static int ValidateQName(ReadOnlySpan<char> qname)
+    private int ValidateQName(ReadOnlySpan<char> qname)
     {
         int colon = qname.IndexOf(':');
-        if ((colon >= 0 && !XmlNameCharacters.IsNCName(qname[..colon])) ||
-            !XmlNameCharacters.IsNCName(colon < 0 ? qname : qname[(colon + 1)..]))
+        if ((colon >= 0 && !XmlNameCharacters.IsNCName(qname[..colon], fourthEdition)) ||
+            !XmlNameCharacters.IsNCName(colon < 0 ? qname : qname[(colon + 1)..], fourthEdition))
             throw new FormatException("Invalid QName.");
         return colon;
     }

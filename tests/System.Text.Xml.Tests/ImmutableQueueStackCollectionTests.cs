@@ -88,7 +88,7 @@ public sealed class ImmutableQueueStackCollectionTests
         }
         foreach (string empty in new[] { $"<{root}/>", $"<{root}></{root}>" }) Sequence<int>(stack, S.Deserialize(empty, type)!);
         Assert.Null(S.Deserialize($"<{root} xmlns:i='{Xsi}' i:nil='true'/>", type));
-        Assert.Throws<XmlException>(() => S.Deserialize($"<{root} xmlns:i='{Xsi}'><Item i:nil='true'/></{root}>", type));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize($"<{root} xmlns:i='{Xsi}'><Item i:nil='true'/></{root}>", type));
         var absent = S.Deserialize<ImmutableQueueStackEnvelope>("<Envelope/>")!;
         Sequence(false, absent.Queue!, 42); Sequence(true, absent.Stack!, 42);
         foreach (string empty in new[] { $"<{member}/>", $"<{member}></{member}>" })
@@ -128,9 +128,9 @@ public sealed class ImmutableQueueStackCollectionTests
         Assert.Same(converter.Failure, Assert.Throws<InvalidOperationException>(() => S.Deserialize(prefix + $"</{member}></Envelope>", options, info)));
         Assert.Equal(2, converter.Reads); Assert.Empty(assigned);
         converter.FailAt = 0; converter.Reads = 0;
-        Assert.Throws<XmlException>(() => S.Deserialize(prefix, options, info)); Assert.Empty(assigned);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(prefix, options, info)); Assert.Empty(assigned);
         converter.Reads = 0;
-        Assert.Throws<XmlException>(() => S.Deserialize(prefix + $"</{member}></Envelope><extra/>", options, info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(prefix + $"</{member}></Envelope><extra/>", options, info));
         Sequence(stack, Assert.Single(assigned), Expected(stack));
         var getter = new ImmutableQueueStackEnvelope();
         var getterInfo = new XmlTypeInfo<ImmutableQueueStackEnvelope>("Envelope", () => getter, [new XmlPropertyInfo(member, type,
@@ -154,35 +154,35 @@ public sealed class ImmutableQueueStackCollectionTests
         var leafOptions = new XmlSerializerOptions(); leafOptions.Converters.Add(leafConverter);
         Assert.Equal(stack ? new[] { 3, 2, 9 } : new[] { 1, 2, 9 }, XElement.Parse(S.Serialize(leafSource, Definition(stack).MakeGenericType(typeof(ImmutableQueueStackLeaf)), leafOptions)).Elements("Item").Select(e => (int)e.Element("N")!));
         Sequence(stack, S.Deserialize(wire, type, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length })!, Expected(stack));
-        Assert.Throws<XmlException>(() => S.Deserialize(wire, type, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
-        Assert.Throws<XmlException>(() => S.Deserialize($"<{root}><Item><Item>1</Item></Item></{root}>", Definition(stack).MakeGenericType(type), new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(wire, type, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize($"<{root}><Item><Item>1</Item></Item></{root}>", Definition(stack).MakeGenericType(type), new XmlSerializerOptions { MaxDepth = 2 }));
         foreach (string bad in new[] { $"<{root} xmlns='urn:wrong'/>", $"<{root} bad='1'/>", $"<{root}><x:Item xmlns:x='urn:wrong'>1</x:Item></{root}>", $"<{root}><Item>&#0;</Item></{root}>", wire + "<extra/>", $"<{root}><Item>1</Item>" })
         {
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(bad));
-            Assert.Throws<XmlException>(() => S.Deserialize(input, type, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, type, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
         }
         string dtd = $"<!DOCTYPE {root} [<!ENTITY e '3'>]><{root}><Item>&e;</Item></{root}>";
-        Assert.Throws<XmlException>(() => S.Deserialize(dtd, type)); Sequence(stack, S.Deserialize(dtd, type, new XmlSerializerOptions { AllowDtd = true })!, 3);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(dtd, type)); Sequence(stack, S.Deserialize(dtd, type, new XmlSerializerOptions { AllowDtd = true })!, 3);
         foreach (string external in new[] { $"<!DOCTYPE {root} SYSTEM 'urn:blocked'><{root}/>", $"<!DOCTYPE {root} [<!ENTITY e SYSTEM 'urn:blocked'>]><{root}><Item>&e;</Item></{root}>" })
-            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize(external, type, new XmlSerializerOptions { AllowDtd = true })).ToString());
-        Assert.Throws<XmlException>(() => S.Deserialize($"<!DOCTYPE {root} [<!ENTITY e 'abc'>]><{root}><Item>&e;</Item></{root}>", Definition(stack).MakeGenericType(typeof(string)), new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
+            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => S.Deserialize(external, type, new XmlSerializerOptions { AllowDtd = true })).ToString());
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize($"<!DOCTYPE {root} [<!ENTITY e 'abc'>]><{root}><Item>&e;</Item></{root}>", Definition(stack).MakeGenericType(typeof(string)), new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
     }
 
     private sealed class IntConverter : XmlConverter<int>
     {
         internal int Reads, FailAt; internal Action? OnWrite; internal readonly InvalidOperationException Failure = new("child conversion");
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; if (Reads == FailAt) throw Failure; return reader.ReadElementContentAsInt(); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { OnWrite?.Invoke(); writer.WriteValue(value); }
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; if (Reads == FailAt) throw Failure; return reader.ReadElementContentAsInt(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { OnWrite?.Invoke(); writer.WriteValue(value); }
     }
     private sealed class WholeConverter<T>(T result) : XmlConverter<T>
     {
-        public override T Read(XmlReader reader, XmlSerializerOptions options) { Assert.Equal("opaque", reader.ReadElementContentAsString()); return result; }
-        public override void Write(XmlWriter writer, T value, XmlSerializerOptions options) => writer.WriteString("opaque");
+        public override T Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Assert.Equal("opaque", reader.ReadElementContentAsString()); return result; }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, T value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
     private sealed class LeafConverter(Action mutate) : XmlConverter<ImmutableQueueStackLeaf>
     {
-        public override ImmutableQueueStackLeaf Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, ImmutableQueueStackLeaf value, XmlSerializerOptions options) { writer.WriteElementString("N", value.N.ToString(System.Globalization.CultureInfo.InvariantCulture)); mutate(); }
+        public override ImmutableQueueStackLeaf Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, ImmutableQueueStackLeaf value, XmlSerializerOptions options) { writer.WriteElementString("N", value.N.ToString(System.Globalization.CultureInfo.InvariantCulture)); mutate(); }
     }
 }
 

@@ -50,7 +50,7 @@ public sealed class MemberIgnoreConditionTests
         foreach (var condition in new[] { XmlIgnoreCondition.WhenWritingDefault, XmlIgnoreCondition.WhenWritingNull })
             Assert.Throws<NotSupportedException>(() => Member(typeof(string), condition, kind: XmlMemberKind.Text));
         Assert.NotNull(Member(typeof(string), XmlIgnoreCondition.Never, kind: XmlMemberKind.Text));
-        Assert.Throws<XmlException>(() => new XmlPropertyInfo("bad name", typeof(string), _ => null, null, XmlMemberKind.Element, "", false, 0, null, true, true, (XmlIgnoreCondition)99));
+        Assert.Throws<XmlProcessingException>(() => new XmlPropertyInfo("bad name", typeof(string), _ => null, null, XmlMemberKind.Element, "", false, 0, null, true, true, (XmlIgnoreCondition)99));
         var plan = XmlPropertyInfo.Create<LocalConditionOdd>("v", _ => { probes++; throw new Exception(); }, null,
             XmlMemberKind.Element, "", false, 0, null, XmlIgnoreCondition.WhenWritingDefault);
         Assert.Equal(XmlIgnoreCondition.WhenWritingDefault, plan.IgnoreCondition);
@@ -80,11 +80,11 @@ public sealed class MemberIgnoreConditionTests
         Assert.Equal("<n><v>0</v></n>", S.Serialize(new LocalConditionBox(), Options(XmlIgnoreCondition.WhenWritingDefault), Info(required)));
         Assert.Equal(1, gets); Assert.Equal(1, predicates);
         var blocked = Member(typeof(int), XmlIgnoreCondition.Never, required: true, nullable: false, predicate: (_, _) => false);
-        Assert.Throws<XmlException>(() => S.Serialize(new LocalConditionBox { Value = 7 }, Options(), Info(blocked)));
+        Assert.Throws<XmlProcessingException>(() => S.Serialize(new LocalConditionBox { Value = 7 }, Options(), Info(blocked)));
         var force = Member(typeof(string), XmlIgnoreCondition.WhenWritingNull, predicate: (_, _) => true);
         Assert.Equal("<n />", S.Serialize(new LocalConditionBox(), Options(), Info(force)));
         Assert.Equal("<n />", S.Serialize(new LocalConditionBox(), Options(), Info(Member(typeof(string), XmlIgnoreCondition.Never, kind: XmlMemberKind.Attribute))));
-        Assert.Throws<XmlException>(() => S.Serialize(new LocalConditionBox(), Options(), Info(Member(typeof(string), XmlIgnoreCondition.Never, kind: XmlMemberKind.Text))));
+        Assert.Throws<XmlProcessingException>(() => S.Serialize(new LocalConditionBox(), Options(), Info(Member(typeof(string), XmlIgnoreCondition.Never, kind: XmlMemberKind.Text))));
     }
 
     [Fact]
@@ -93,9 +93,9 @@ public sealed class MemberIgnoreConditionTests
         foreach (bool legacy in new[] { false, true })
         {
             var options = Options(legacy: legacy); options.RespectNullableAnnotations = true;
-            Assert.Throws<XmlException>(() => S.Serialize(new LocalConditionBox(), options, Info(Member(typeof(string), XmlIgnoreCondition.Never, nullable: false))));
+            Assert.Throws<XmlProcessingException>(() => S.Serialize(new LocalConditionBox(), options, Info(Member(typeof(string), XmlIgnoreCondition.Never, nullable: false))));
             Assert.Equal("<n />", S.Serialize(new LocalConditionBox(), options, Info(Member(typeof(string), XmlIgnoreCondition.WhenWritingNull, nullable: false))));
-            Assert.Throws<XmlException>(() => S.Deserialize(Nil, options, Info(Member(typeof(string), XmlIgnoreCondition.WhenWritingNull, nullable: false))));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize(Nil, options, Info(Member(typeof(string), XmlIgnoreCondition.WhenWritingNull, nullable: false))));
         }
         var fault = new ApplicationException("owned local predicate"); int gets = 0, predicates = 0;
         var p = Member(typeof(string), XmlIgnoreCondition.WhenWritingNull, get: _ => { gets++; return null; }, predicate: (_, _) => { predicates++; throw fault; });
@@ -149,8 +149,8 @@ public sealed class MemberIgnoreConditionTests
             Assert.Equal("<n><Never xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /><Required>0</Required><Items><Item>0</Item><Item>7</Item><Item>9</Item></Items></n>", xml);
             var read = (LocalPolicyPacket)S.Deserialize("<n><Default>0</Default><Null xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/><Required>0</Required></n>", options, info)!;
             Assert.Equal(0, read.Default); Assert.Null(read.Null);
-            Assert.Throws<XmlException>(() => S.Deserialize("<n/>", options, info));
-            Assert.Throws<XmlException>(() => S.Deserialize("<n><Required>0</Required><Required>1</Required></n>", options, info));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize("<n/>", options, info));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize("<n><Required>0</Required><Required>1</Required></n>", options, info));
             var copy = new XmlSerializerOptions(options); copy.Converters.Clear(); Assert.Equal(xml, S.Serialize(new LocalPolicyPacket(), copy, info));
         }
         Assert.Equal(XmlIgnoreCondition.Never, Assert.Single(ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(LocalInheritedCondition))!.Properties).IgnoreCondition);
@@ -169,7 +169,7 @@ public sealed class MemberIgnoreConditionTests
             var context = route == 1 ? (XmlSerializerContext)new LocalConditionDefaultContext(options) : new LocalConditionMetadataContext(options);
             var info = route == 0 ? ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(LocalConditionConstructor))! : context.GetTypeInfo(typeof(LocalConditionConstructor))!;
             LocalConditionEffects.Calls = 0;
-            Assert.Throws<XmlException>(() => S.Deserialize("<n/>", options, info)); Assert.Equal(0, LocalConditionEffects.Calls);
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize("<n/>", options, info)); Assert.Equal(0, LocalConditionEffects.Calls);
             var result = (LocalConditionConstructor)S.Deserialize("<n><Value>0</Value></n>", options, info)!; Assert.Equal(1, LocalConditionEffects.Calls); Assert.Equal(0, result.Value);
             Assert.Equal("<n />", S.Serialize(result, options, info));
         }
@@ -182,9 +182,9 @@ public sealed class MemberIgnoreConditionTests
         var expected = S.Serialize(new LocalPolicyPacket(), options, info); using var stream = new MemoryStream();
         S.Serialize(stream, new LocalPolicyPacket(), options, info); Assert.True(stream.CanWrite); Assert.Equal(expected, Encoding.UTF8.GetString(stream.ToArray()));
         using var input = new MemoryStream(Encoding.UTF8.GetBytes("<n><Required>0</Required></n>")); Assert.NotNull(S.Deserialize(input, options, info)); Assert.True(input.CanRead);
-        Assert.Throws<XmlException>(() => S.Deserialize("<!DOCTYPE n [<!ENTITY x 'x'>]><n><Required>0</Required></n>", options, info));
-        var shallow = new XmlSerializerOptions(options) { MaxDepth = 1 }; Assert.Throws<XmlException>(() => S.Deserialize("<n><Required>0</Required></n>", shallow, info));
-        var tiny = new XmlSerializerOptions(options) { MaxCharactersInDocument = 3 }; Assert.Throws<XmlException>(() => S.Deserialize("<n/>", tiny, info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<!DOCTYPE n [<!ENTITY x 'x'>]><n><Required>0</Required></n>", options, info));
+        var shallow = new XmlSerializerOptions(options) { MaxDepth = 1 }; Assert.Throws<XmlProcessingException>(() => S.Deserialize("<n><Required>0</Required></n>", shallow, info));
+        var tiny = new XmlSerializerOptions(options) { MaxCharactersInDocument = 3 }; Assert.Throws<XmlProcessingException>(() => S.Deserialize("<n/>", tiny, info));
         var results = new System.Collections.Concurrent.ConcurrentBag<string>(); Parallel.For(0, 16, _ => results.Add(S.Serialize(new LocalPolicyPacket(), options, info)));
         Assert.Equal(16, results.Count); Assert.All(results, x => Assert.Equal(expected, x));
     }
@@ -199,8 +199,8 @@ public struct LocalConditionOdd : IEquatable<LocalConditionOdd>
 }
 public sealed class LocalConditionOddConverter(int offset) : XmlConverter<LocalConditionOdd>
 {
-    public override LocalConditionOdd Read(XmlReader reader, XmlSerializerOptions options) { LocalConditionOdd v = default; v.N = reader.ReadElementContentAsInt() + offset; return v; }
-    public override void Write(XmlWriter writer, LocalConditionOdd value, XmlSerializerOptions options) { LocalConditionEffects.Writes++; writer.WriteString((value.N + offset).ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+    public override LocalConditionOdd Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { LocalConditionOdd v = default; v.N = reader.ReadElementContentAsInt() + offset; return v; }
+    public override void Write(global::System.Text.Xml.CoreXmlWriter writer, LocalConditionOdd value, XmlSerializerOptions options) { LocalConditionEffects.Writes++; writer.WriteString((value.N + offset).ToString(System.Globalization.CultureInfo.InvariantCulture)); }
 }
 [XmlRoot("n")] public class LocalPolicyPacket
 {

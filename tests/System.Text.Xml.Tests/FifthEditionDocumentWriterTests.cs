@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Text;
-using System.Text.Xml.Experimental.Writer;
+using System.Text.Xml;
+using System.Text.Xml.Internal.Writer;
 using System.Xml;
 using System.Xml.Serialization;
 using Xunit;
@@ -34,8 +35,8 @@ public sealed class FifthEditionDocumentWriterTests
         var sink = new Sink();
         var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, documentOperations: true, scalarRawText: true);
         var serializer = new FrameworkSerializer(typeof(FlatModel));
-        serializer.Serialize(writer, CreateModel(), EmptyNamespaces());
-        Assert.Equal(WriteState.Content, writer.WriteState);
+        serializer.Serialize(new CoreXmlFrameworkWriter(writer), CreateModel(), EmptyNamespaces());
+        Assert.Equal(CoreXmlWriteState.Content, writer.WriteState);
         // The framework serializer closes the root, not the document. End it explicitly.
         writer.WriteEndDocument();
         Assert.Equal(Encoding.UTF8.GetBytes(Declaration + Body), sink.Buffer.WrittenSpan.ToArray());
@@ -66,7 +67,7 @@ public sealed class FifthEditionDocumentWriterTests
         var sink = new Sink();
         var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, documentOperations: true, scalarRawText: true);
         writer.WriteStartDocument(standalone);
-        new FrameworkSerializer(typeof(FlatModel)).Serialize(writer, CreateModel(), EmptyNamespaces());
+        new FrameworkSerializer(typeof(FlatModel)).Serialize(new CoreXmlFrameworkWriter(writer), CreateModel(), EmptyNamespaces());
         writer.WriteEndDocument();
         Assert.Equal(Encoding.UTF8.GetBytes("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"" + literal + "\"?>" + Body),
             sink.Buffer.WrittenSpan.ToArray());
@@ -180,7 +181,7 @@ public sealed class FifthEditionDocumentWriterTests
         var sink = new Sink();
         var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, documentOperations: true);
         var error = Assert.Throws<InvalidOperationException>(() =>
-            new FrameworkSerializer(typeof(FlatModel)).Serialize(writer, CreateModel(), EmptyNamespaces()));
+            new FrameworkSerializer(typeof(FlatModel)).Serialize(new CoreXmlFrameworkWriter(writer), CreateModel(), EmptyNamespaces()));
         Assert.IsType<NotSupportedException>(error.InnerException);
         AssertFaulted(writer, sink);
     }
@@ -456,7 +457,7 @@ public sealed class FifthEditionDocumentWriterTests
         writer.Flush();
         writer.Close();
         writer.Close();
-        Assert.Equal(WriteState.Closed, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
         Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
         Assert.Equal(calls, sink.Calls);
         Assert.False(sink.Disposed);
@@ -467,14 +468,14 @@ public sealed class FifthEditionDocumentWriterTests
 
     private static void AssertFaulted(FifthEditionXmlWriter writer, Sink sink)
     {
-        Assert.Equal(WriteState.Error, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         int calls = sink.Calls;
         Assert.Throws<InvalidOperationException>(() => writer.Flush());
         Assert.Throws<InvalidOperationException>(() => writer.WriteEndDocument());
         writer.Close();
         writer.Close();
-        Assert.Equal(WriteState.Closed, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
         Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
         Assert.Equal(calls, sink.Calls);
         Assert.False(sink.Disposed);

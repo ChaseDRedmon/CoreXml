@@ -23,8 +23,8 @@ public sealed class MetadataQueryTests
     private sealed class Other { }
     private sealed class Converter : XmlConverter<Model>
     {
-        public override Model Read(System.Xml.XmlReader reader, XmlSerializerOptions options) { reader.ReadElementContentAsString(); return new(); }
-        public override void Write(System.Xml.XmlWriter writer, Model value, XmlSerializerOptions options) => writer.WriteString("opaque");
+        public override Model Read(CoreXmlReader reader, XmlSerializerOptions options) { reader.ReadElementContentAsString(); return new(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Model value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
 
     [Fact]
@@ -196,8 +196,8 @@ public sealed class MetadataQueryTests
 
     private sealed class EffectConverter(Action call) : XmlConverter<Model>
     {
-        public override Model Read(System.Xml.XmlReader reader, XmlSerializerOptions options) { call(); return new Model(); }
-        public override void Write(System.Xml.XmlWriter writer, Model value, XmlSerializerOptions options) { call(); writer.WriteString("opaque"); }
+        public override Model Read(CoreXmlReader reader, XmlSerializerOptions options) { call(); return new Model(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Model value, XmlSerializerOptions options) { call(); writer.WriteString("opaque"); }
     }
 
     [Fact]
@@ -271,7 +271,7 @@ public sealed class MetadataQueryTests
     {
         foreach (bool stream in new[] { false, true })
         {
-            var options = new XmlSerializerOptions { UseNativeReader = policy is "depth" or "document" or "entity", AllowDtd = policy is "internal" or "external" or "entity" };
+            var options = new XmlSerializerOptions { AllowDtd = policy is "internal" or "external" or "entity" };
             if (policy == "depth") options.MaxDepth = 1;
             if (policy == "document") options.MaxCharactersInDocument = 16;
             if (policy == "entity") options.MaxCharactersFromEntities = 1;
@@ -281,9 +281,21 @@ public sealed class MetadataQueryTests
             if (policy == "internal") Assert.Equal("ok", Read(options, xml, stream));
             else
             {
-                string reason = policy switch { "dtd" => "DTD", "depth" => "XML depth exceeds the limit of 1", "document" => "MaxCharactersInDocument",
-                    "entity" => "MaxCharactersFromEntities", _ => "External XML entities and DTDs are not permitted." };
-                Assert.Contains(reason, Assert.Throws<System.Xml.XmlException>(() => Read(options, xml, stream)).ToString());
+                string reason = policy switch { "dtd" => "DTD", "depth" => "XML element nesting limit exceeded.", "document" => "XML document character limit exceeded.",
+                    "entity" => "XML expanded entity character limit exceeded.", _ => "External XML entities and DTDs are not permitted." };
+                var error = Assert.Throws<XmlProcessingException>(() => Read(options, xml, stream));
+                Assert.Contains(reason, error.ToString());
+                if (policy is "depth" or "document" or "entity")
+                {
+                    var cause = Assert.IsType<System.Text.Xml.Internal.Reader.ParserFailure>(error.InnerException);
+                    Assert.Equal(reason, cause.RawMessage);
+                    Assert.Equal(policy switch
+                    {
+                        "depth" => System.Text.Xml.Internal.Reader.ParserErrorCode.ElementNestingLimit,
+                        "document" => System.Text.Xml.Internal.Reader.ParserErrorCode.DocumentLimit,
+                        _ => System.Text.Xml.Internal.Reader.ParserErrorCode.EntityLimit
+                    }, cause.Code);
+                }
                 var relaxed = new XmlSerializerOptions(options) { AllowDtd = true, MaxDepth = 64, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128 };
                 Assert.Equal("ok", Read(relaxed, "<!DOCTYPE r [<!ENTITY x 'ok'>]><r>&x;</r>", stream));
             }
@@ -294,7 +306,7 @@ public sealed class MetadataQueryTests
     {
         using var text = new StringReader(xml); using var input = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(xml));
         try { using var reader = stream ? options.CreateReader(input) : options.CreateReader(text); var result = new System.Text.StringBuilder();
-            while (reader.Read()) if (reader.NodeType == System.Xml.XmlNodeType.Text) result.Append(reader.Value); return result.ToString(); }
+            while (reader.Read()) if (reader.NodeType == CoreXmlNodeType.Text) result.Append(reader.Value); return result.ToString(); }
         finally { Assert.True(input.CanRead); _ = text.Peek(); }
     }
 

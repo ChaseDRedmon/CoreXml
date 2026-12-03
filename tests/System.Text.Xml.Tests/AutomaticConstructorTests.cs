@@ -59,13 +59,13 @@ public sealed class AutomaticConstructorTests
     public void Required_duplicate_converter_malformed_security_and_tail_failure_phases_are_explicit()
     {
         int before = AutoScalarRoot.Created; var converter = new AutoTextConverter(); var options = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }; options.Converters.Add(converter);
-        Assert.Throws<XmlException>(() => S.Deserialize<AutoScalarRoot>("<sample xmlns='urn:root'/>", options)); Assert.Equal(before, AutoScalarRoot.Created);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>("<sample xmlns='urn:root'/>", options)); Assert.Equal(before, AutoScalarRoot.Created);
         const string duplicate = "<sample xmlns='urn:root' count='7'><wire-label xmlns='urn:values'>a</wire-label><wire-label xmlns='urn:values'>b</wire-label></sample>";
-        Assert.Throws<XmlException>(() => S.Deserialize<AutoScalarRoot>(duplicate, options)); Assert.Equal(1, converter.Reads); Assert.Equal(before, AutoScalarRoot.Created);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>(duplicate, options)); Assert.Equal(1, converter.Reads); Assert.Equal(before, AutoScalarRoot.Created);
         var owned = new ApplicationException("owned scalar"); converter.Failure = owned; Assert.Same(owned, Assert.Throws<ApplicationException>(() => S.Deserialize<AutoScalarRoot>(Wire, options))); Assert.Equal(before, AutoScalarRoot.Created);
-        foreach (string xml in new[] { "<sample xmlns='urn:root' count='7'><unknown/></sample>", "<sample xmlns='urn:root' count='7'><wire-label xmlns='urn:values'>unfinished", "<!DOCTYPE sample [<!ENTITY x 'x'>]><sample xmlns='urn:root' count='7'/>" }) Assert.Throws<XmlException>(() => S.Deserialize<AutoScalarRoot>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        Assert.Throws<XmlException>(() => S.Deserialize<AutoScalarRoot>(Wire, new XmlSerializerOptions { MaxCharactersInDocument = 16 })); Assert.Equal(before, AutoScalarRoot.Created);
-        Assert.Throws<XmlException>(() => S.Deserialize<AutoScalarRoot>("<sample xmlns='urn:root' count='7'/><!--ok--><extra/>")); Assert.Equal(before + 1, AutoScalarRoot.Created);
+        foreach (string xml in new[] { "<sample xmlns='urn:root' count='7'><unknown/></sample>", "<sample xmlns='urn:root' count='7'><wire-label xmlns='urn:values'>unfinished", "<!DOCTYPE sample [<!ENTITY x 'x'>]><sample xmlns='urn:root' count='7'/>" }) Assert.Throws<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>(Wire, new XmlSerializerOptions { MaxCharactersInDocument = 16 })); Assert.Equal(before, AutoScalarRoot.Created);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<AutoScalarRoot>("<sample xmlns='urn:root' count='7'/><!--ok--><extra/>")); Assert.Equal(before + 1, AutoScalarRoot.Created);
         using var fault = new FailedRead(); Assert.Same(fault.Failure, Assert.Throws<IOException>(() => S.Deserialize<AutoScalarRoot>(fault))); Assert.False(fault.Disposed);
     }
     [Fact]
@@ -122,8 +122,8 @@ public sealed class AutomaticConstructorTests
         Parallel.For(0, 16, _ => { Value(S.Deserialize<AutoScalarRoot>(Wire, options)); Assert.Same(info, options.GetTypeInfo(typeof(AutoScalarRoot))); });
     }
     private sealed class PoisonResolver : IXmlTypeInfoResolver { public XmlTypeInfo? GetTypeInfo(Type type) => throw new Exception("unselected resolver"); }
-    private sealed class Opaque : XmlConverter<AutoMismatch> { public override AutoMismatch Read(XmlReader r, XmlSerializerOptions o) { r.ReadElementContentAsString(); return new(9); } public override void Write(XmlWriter w, AutoMismatch v, XmlSerializerOptions o) => w.WriteString("opaque"); }
-    private sealed class AutoTextConverter : XmlConverter<string> { public int Reads; public Exception? Failure; public override string Read(XmlReader r, XmlSerializerOptions o) { Reads++; if (Failure is not null) throw Failure; return r.ReadElementContentAsString(); } public override void Write(XmlWriter w, string v, XmlSerializerOptions o) => w.WriteString(v); }
+    private sealed class Opaque : XmlConverter<AutoMismatch> { public override AutoMismatch Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { r.ReadElementContentAsString(); return new(9); } public override void Write(global::System.Text.Xml.CoreXmlWriter w, AutoMismatch v, XmlSerializerOptions o) => w.WriteString("opaque"); }
+    private sealed class AutoTextConverter : XmlConverter<string> { public int Reads; public Exception? Failure; public override string Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { Reads++; if (Failure is not null) throw Failure; return r.ReadElementContentAsString(); } public override void Write(global::System.Text.Xml.CoreXmlWriter w, string v, XmlSerializerOptions o) => w.WriteString(v); }
     private sealed class FailedRead : Stream
     {
         public readonly IOException Failure = new("owned source"); public bool Disposed; public override bool CanRead => !Disposed; public override bool CanSeek => false; public override bool CanWrite => false;

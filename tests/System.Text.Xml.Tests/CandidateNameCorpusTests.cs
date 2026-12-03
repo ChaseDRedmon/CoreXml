@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;
 using XmlConformance;
@@ -69,7 +69,7 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
                 string actual, reason = "", status = "";
                 try
                 {
-                    using var candidate = new CandidateXmlReader(new StringReader(text), allowDtd: true, bufferSize: buffer);
+                    using var candidate = new CandidateXmlReader(new StringReader(text), allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true);
                     while (candidate.Read()) { }
                     actual = "accept";
                 }

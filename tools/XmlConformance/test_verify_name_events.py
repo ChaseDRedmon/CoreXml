@@ -5,10 +5,93 @@ import hashlib
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest.mock import patch
 
 spec = importlib.util.spec_from_file_location('name_events', Path(__file__).with_name('verify-name-events.py'))
 v = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(v)
+
+
+class OwnedNameMetadataTests(unittest.TestCase):
+    def test_owned_metadata_and_legacy_rejections_are_exact(self):
+        for owned, selected in ((False, 'System.Xml.XmlException'),
+                                (True, 'System.Text.Xml.XmlProcessingException')):
+            value = dict(Classification='xml-exception-rejection', ExceptionType=selected,
+                         Detail='ordinary diagnostic')
+            v.metadata(value, 'synthetic', owned)
+            for wrong in ('OtherException', 'System.ArgumentException',
+                          'System.Xml.XmlException' if owned else 'System.Text.Xml.XmlProcessingException'):
+                with self.subTest(owned=owned, wrong=wrong), self.assertRaises(ValueError):
+                    v.metadata(dict(value, ExceptionType=wrong), 'synthetic', owned)
+            v.rejection(dict(value, Classification='argument-exception-rejection',
+                             ExceptionType='System.ArgumentException'), 'synthetic', owned)
+        for marker in (b'null', b'"System.Xml.XmlException"', b'"OtherException"'):
+            with patch.object(v, 'snapshot', return_value=b'{"OwnedExceptionType":' + marker + b'}'), \
+                    self.assertRaisesRegex(ValueError, 'owned exception marker'):
+                v.bind_report('unused', 'unused', [])
+
+    def test_owned_tree_paths_do_not_translate_native_controls(self):
+        root = dict(Name='root', LocalName='root', Prefix='', Namespace='')
+        paths = {}
+        for route in ('ProductionReader', 'ProductionTextReader', 'DomViaProductionReader',
+                      'DomViaCandidateReader', 'LinqViaProductionReader', 'LinqViaCandidateReader'):
+            observed = dict(Name='root', LocalName='root', Prefix='', NamespaceUri='')
+            if route.startswith('Linq'):
+                observed.update(Name=None, Prefix=None)
+            paths[route] = dict(Classification='accepted', ReaderEOF=True, Root=observed,
+                PolicyReason=None, Exception=None, Stage='read-production-reader' if route in
+                ('ProductionReader', 'ProductionTextReader') else 'read-after-root-subtree')
+        paths['NativeControls'] = copy.deepcopy(paths)
+        failure = dict(Type='System.Text.Xml.XmlProcessingException', Message='ordinary diagnostic', Line=2, Column=3)
+        paths['DomViaProductionReader'].update(Classification='rejected', ReaderEOF=False,
+            Root=None, Exception=failure, Stage='load-root-subtree-dom-pipeline')
+        v.dependencies(paths, v.PUBLIC_SCHEMA, root, 'synthetic', True, True)
+        paths['DomViaProductionReader']['Exception']['Type'] = 'System.Xml.XmlException'
+        v.dependencies(paths, v.PUBLIC_SCHEMA, root, 'synthetic', True, True)
+        for wrong in ('OtherException', 'System.Text.Xml.XmlProcessingException'):
+            changed = copy.deepcopy(paths)
+            changed['NativeControls']['DomViaProductionReader'].update(Classification='rejected',
+                ReaderEOF=False, Root=None, Exception=dict(failure, Type=wrong), Stage='load-root-subtree-dom-pipeline')
+            with self.subTest(wrong=wrong), self.assertRaisesRegex(ValueError, 'XML rejection only'):
+                v.dependencies(changed, v.PUBLIC_SCHEMA, root, 'synthetic', True, True)
+
+
+class MarkedNameProvenanceTests(unittest.TestCase):
+    def test_bind_report_checks_genuine_historical_identity_before_archive(self):
+        from test_reader_routing import identity_fixture, provenance_fixture
+
+        class ArchivePhase(Exception):
+            pass
+
+        for schema in v.SCHEMAS:
+            report = dict(provenance_fixture(False), Schema=schema,
+                          ArchiveSha256=v.ARCHIVE_SHA256, PinsSha256=v.PINS_SHA256, Results=[])
+            encoded = v.json.dumps(report).encode()
+            with self.subTest(schema=schema), patch.object(v, 'snapshot', side_effect=[encoded, ArchivePhase]):
+                with self.assertRaises(ArchivePhase):
+                    v.bind_report('report', 'archive', [])
+            for route in ('owned', 'event', 'decoded'):
+                changed = copy.deepcopy(report)
+                changed['HistoricalReaderProvenance']['Identity'] = identity_fixture(route)
+                with self.subTest(schema=schema, route=route), patch.object(
+                        v, 'snapshot', return_value=v.json.dumps(changed).encode()) as snapshot:
+                    with self.assertRaises(ValueError):
+                        v.bind_report('report', 'archive', [])
+                    snapshot.assert_called_once_with('report', 32 * 1024 * 1024)
+            changed = copy.deepcopy(report)
+            changed['HistoricalReaderProvenance']['ReaderBackend'] = 'owned-core-reader'
+            with patch.object(v, 'snapshot', return_value=v.json.dumps(changed).encode()) as snapshot:
+                with self.assertRaisesRegex(ValueError, 'historical reader provenance'):
+                    v.bind_report('report', 'archive', [])
+                self.assertEqual(snapshot.call_count, 1)
+            # Unmarked archives still require the original archive/pin identity.
+            legacy = {k: value for k, value in report.items()
+                      if k not in ('RoutingContract', 'HistoricalReaderProvenance')}
+            legacy['ArchiveSha256'] = '0' * 64
+            with patch.object(v, 'snapshot', return_value=v.json.dumps(legacy).encode()) as snapshot:
+                with self.assertRaisesRegex(ValueError, 'report input identity'):
+                    v.bind_report('report', 'archive', [])
+                self.assertEqual(snapshot.call_count, 1)
 
 
 class OptionalReportTests(unittest.TestCase):
@@ -78,6 +161,23 @@ class OptionalReportTests(unittest.TestCase):
 
     def check(self, row, schema):
         v.verify_optional(row, schema, self.events, 'control')
+
+    def test_raw_dependency_exception_identity_requires_exact_routing_generation(self):
+        schema = 'name-event-roundtrip-v3'
+        root = dict(Name='root', LocalName='root', Prefix='', Namespace='')
+        for contract, expected in ((False, 'System.Text.Xml.Experimental.Reader.ParserFailure'),
+                ('historical-native-reader-source-v1', 'System.Text.Xml.Experimental.Reader.ParserFailure'),
+                ('consolidated-core-reader-source-v2', 'System.Text.Xml.Internal.Reader.ParserFailure')):
+            paths = self.row(schema)['DependencyPaths']
+            paths['DomViaCandidateReader'].update(Classification='rejected', ReaderEOF=False,
+                Root=None, Stage='load-root-subtree-dom-pipeline', Exception=dict(
+                    Type=expected, Message='ordinary diagnostic', Line=2, Column=3))
+            v.dependencies(paths, schema, root, 'synthetic', routing_contract=contract)
+            wrong = ('System.Text.Xml.Experimental.Reader.ParserFailure' if expected ==
+                     'System.Text.Xml.Internal.Reader.ParserFailure' else 'System.Text.Xml.Internal.Reader.ParserFailure')
+            paths['DomViaCandidateReader']['Exception']['Type'] = wrong
+            with self.subTest(contract=contract), self.assertRaisesRegex(ValueError, 'XML rejection only'):
+                v.dependencies(paths, schema, root, 'synthetic', routing_contract=contract)
 
     def test_every_actual_schema_and_exact_optional_fields(self):
         for schema in v.SCHEMAS:

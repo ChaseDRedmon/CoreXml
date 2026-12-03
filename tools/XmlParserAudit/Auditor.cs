@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Text.Xml;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -139,7 +140,7 @@ public static class Auditor
     private static ProbeOutcome Observe(Action action)
     {
         try { action(); return new(true, null, null); }
-        catch (Exception error) when (error is XmlException or ArgumentException or InvalidOperationException)
+        catch (Exception error) when (error is XmlProcessingException or XmlException or ArgumentException or InvalidOperationException)
         { return new(false, error.GetType().FullName, error.Message); }
     }
 }

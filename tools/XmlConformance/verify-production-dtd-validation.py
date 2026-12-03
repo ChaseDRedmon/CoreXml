@@ -28,6 +28,7 @@ def sibling(name):
 # Independent pre-existing Python oracle metadata, never producer code/reports.
 legacy = sibling('verify-dtd-validation')
 index = sibling('rule-index')
+routing = index.routing
 ARCHIVE = legacy.ARCHIVE_HASH
 LIMIT = 4194304
 EVENT_LIMIT = 67108864
@@ -222,16 +223,26 @@ def qualified(value, e13):
     return v['Validity'] == 'Invalid' and located
 
 
-def denial(value):
+def denial(value, owned=False):
     e = value['Exception']
-    return (value['Status'] == 'threw' and e['Type'] == 'System.Xml.XmlException' and
+    return (value['Status'] == 'threw' and e['Type'] == (
+            'System.Text.Xml.XmlProcessingException' if owned else 'System.Xml.XmlException') and
             e['Inner'] is not None and
             e['Inner']['Type'] == 'System.Text.Xml.Internal.Reader.ParserFailure' and
-            e['Inner']['ParserCode'] == 'ExternalResource')
+            e['Inner']['ParserCode'] == 'ExternalResource' and
+            (not owned or (e['ParserCode'] is None and
+                all(positive(e[k]) and e[k] == e['Inner'][k]
+                    for k in ('LineNumber', 'LinePosition')))))
 
 
-def identity(value, runtime, event=False):
-    shape(value, 'Engine BuildAssertion VerifiedSourceBinaryProvenance Runtime Tool Components Limitations', 'identity')
+def identity(value, runtime, event=False, current=False):
+    if current:
+        routing.identity(value, 'event' if event else 'owned', runtime)
+    owned = 'OwnedExceptionType' in value
+    if owned:
+        exact(value['OwnedExceptionType'], 'System.Text.Xml.XmlProcessingException', 'owned exception marker')
+    shape(value, 'Engine BuildAssertion VerifiedSourceBinaryProvenance Runtime Tool Components Limitations' +
+          (' OwnedExceptionType' if owned else ''), 'identity')
     exact(value['Engine'], 'production', 'identity engine')
     exact(value['VerifiedSourceBinaryProvenance'], False, 'identity provenance limitation')
     exact(value['BuildAssertion']['Status'], 'unverified-build-assertion', 'build assertion')
@@ -250,16 +261,19 @@ def identity(value, runtime, event=False):
 
 
 def verify(report, rows, authentication):
+    current = routing.marked(report)
     shape(report, 'Mode Stage Failure FailureClassification Scope Runtime EngineIdentity Route Policy '
-          'ArchiveSha256 Authenticated Limits Authentication Results Summary', 'report')
+          'ArchiveSha256 Authenticated Limits Authentication Results Summary' +
+          (' RoutingContract' if current else ''), 'report')
     for key, expected in dict(Mode='finite-pinned-production-internal-dtd-validation', Stage='complete',
             Failure=None, FailureClassification=None, Authenticated=True, ArchiveSha256=ARCHIVE,
             Route='System.Text.Xml.XmlSerializerOptions.ValidateInternalDtd(Stream)',
             Authentication=authentication).items():
         exact(report[key], expected, 'report ' + key)
     require(nonempty(report['Scope']) and nonempty(report['Runtime']), 'report scope/runtime')
-    identity(report['EngineIdentity'], report['Runtime'])
-    exact(report['Policy'], dict(AllowDtd=True, UseNativeReader=False, ExternalResolution='denied',
+    identity(report['EngineIdentity'], report['Runtime'], current=current)
+    owned = 'OwnedExceptionType' in report['EngineIdentity']
+    exact(report['Policy'], dict(AllowDtd=True, **routing.policy(current), ExternalResolution='denied',
           SuppliedDependencies=0, SuppliedResolver=False, OrdinaryTransport='original-byte-readonly-MemoryStream',
           CappedTransport='original-byte-nonseekable-ShortReadStream', MaximumBytesPerRead=3), 'policy')
     exact(report['Limits'], dict(FileLimit=LIMIT, TotalLimit=33554432, Cases=35, SupportedCases=28,
@@ -282,7 +296,7 @@ def verify(report, rows, authentication):
         q = not excluded and parity and all(qualified(o, ordinal == 34) for o in (a, b))
         # Only consult independent expected validity AFTER actual qualification.
         agreement = None if excluded else q and a['Validation']['Validity'].lower() == pin['Expected']
-        denied = parity and denial(a) and denial(b) if excluded else None
+        denied = parity and denial(a, owned) and denial(b, owned) if excluded else None
         for key, expected in dict(TransportAgreement=parity, Qualified=q,
                 ExpectedAgreement=agreement, DenialAgreement=denied,
                 Classification='policy-excluded' if excluded else 'supported-internal',
@@ -300,6 +314,10 @@ def verify(report, rows, authentication):
 
 
 def verify_events(report, capped, archive_raw, production):
+    current = routing.matrix(report, 'event')
+    require(current == routing.marked(production), 'event/validator routing generation')
+    if current:
+        routing.identity(production['EngineIdentity'], 'owned', production['Runtime'])
     for key, expected in dict(Mode='edition-matrix', Engine='production',
             SelectedCases=['rmt-e3e-13'], BehaviorSelection='selected-ids',
             ProductionStructuredOutcomes=True, ManifestSha256=index.MANIFEST,
@@ -307,7 +325,7 @@ def verify_events(report, capped, archive_raw, production):
         exact(report[key], expected, 'event ' + key)
     require('ProductionPolicy' not in report and 'ProductionDecodedPolicy' not in report,
             'event route omits complete-value/decoded policies')
-    identity(report['EngineIdentity'], report['Runtime'], event=True)
+    identity(report['EngineIdentity'], report['Runtime'], event=True, current=current)
     event_identity = json.loads(json.dumps(report['EngineIdentity']))
     event_identity['Components'][0]['Role'] = 'production-public-candidate-reader'
     exact(event_identity, production['EngineIdentity'], 'event/validator engine identity')

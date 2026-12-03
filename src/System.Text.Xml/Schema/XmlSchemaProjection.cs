@@ -1,6 +1,5 @@
 using System.Collections;
 using System.Globalization;
-using System.Xml;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 
@@ -49,56 +48,53 @@ public static class XmlSchemaProjection
         }
 
         using var text = new BoundedWriter();
-        using (var writer = XmlWriter.Create(text, new XmlWriterSettings
+        // Fixed XSD grammar only: all variable names passed VerifyName above, so they contain
+        // no markup delimiters or characters needing attribute escaping. Other values are closed
+        // constants. Keep UTF-16 character accounting rather than a UTF-8 writer's byte quota.
+        text.Write("<xs:schema elementFormDefault=\"unqualified\" attributeFormDefault=\"unqualified\" xmlns:xs=\"" + Xsd + "\"><xs:element name=\"");
+        text.Write(typeInfo.RootName.Name);
+        // Root is deliberately not nillable: null roots are outside this profile.
+        text.Write("\"><xs:complexType><xs:sequence");
+        bool hasElements = false;
+        // XmlTypeInfo snapshots members in stable Order order; the serializer uses that list
+        // in two phases (attributes first). XSD sequences describe only the content phase.
+        foreach (var property in typeInfo.Properties)
         {
-            OmitXmlDeclaration = true,
-            CheckCharacters = true,
-            NewLineHandling = NewLineHandling.Entitize
-        }))
-        {
-            writer.WriteStartElement("xs", "schema", Xsd);
-            writer.WriteAttributeString("elementFormDefault", "unqualified");
-            writer.WriteAttributeString("attributeFormDefault", "unqualified");
-            writer.WriteStartElement("xs", "element", Xsd);
-            writer.WriteAttributeString("name", typeInfo.RootName.Name);
-            // Root is deliberately not nillable: null roots are outside this profile.
-            writer.WriteStartElement("xs", "complexType", Xsd);
-            writer.WriteStartElement("xs", "sequence", Xsd);
-            // XmlTypeInfo snapshots members in stable Order order; the serializer uses that list
-            // in two phases (attributes first). XSD sequences describe only the content phase.
-            foreach (var property in typeInfo.Properties)
-            {
-                if (property.Kind != XmlMemberKind.Element || Omitted(property, options)) continue;
-                var condition = EffectiveCondition(property, options);
-                bool conditional = !property.IsRequired && (property.ShouldSerialize is not null ||
-                    condition is XmlIgnoreCondition.WhenWritingDefault or XmlIgnoreCondition.WhenWritingNull ||
-                    property.IgnoreCondition is null && options.IgnoreNullValues);
-                bool nullable = CanBeNull(property.PropertyType) &&
-                    (!options.RespectNullableAnnotations || property.IsGetNullable) &&
-                    (property.IsRequired || !(condition is XmlIgnoreCondition.WhenWritingDefault or XmlIgnoreCondition.WhenWritingNull) &&
-                        !(property.IgnoreCondition is null && options.IgnoreNullValues));
-                writer.WriteStartElement("xs", "element", Xsd);
-                writer.WriteAttributeString("name", property.Name);
-                writer.WriteAttributeString("type", SchemaType(property.PropertyType));
-                writer.WriteAttributeString("minOccurs", conditional ? "0" : "1");
-                writer.WriteAttributeString("nillable", nullable ? "true" : "false");
-                writer.WriteEndElement();
-            }
-            writer.WriteEndElement();
-            foreach (var property in typeInfo.Properties)
-            {
-                if (property.Kind != XmlMemberKind.Attribute || Omitted(property, options)) continue;
-                // Even a value-typed optional attribute is omitted if its metadata getter returns null.
-                writer.WriteStartElement("xs", "attribute", Xsd);
-                writer.WriteAttributeString("name", property.Name);
-                writer.WriteAttributeString("type", SchemaType(property.PropertyType));
-                writer.WriteAttributeString("use", property.IsRequired ? "required" : "optional");
-                writer.WriteEndElement();
-            }
-            writer.WriteEndElement();
-            writer.WriteEndElement();
-            writer.WriteEndElement();
+            if (property.Kind != XmlMemberKind.Element || Omitted(property, options)) continue;
+            var condition = EffectiveCondition(property, options);
+            bool conditional = !property.IsRequired && (property.ShouldSerialize is not null ||
+                condition is XmlIgnoreCondition.WhenWritingDefault or XmlIgnoreCondition.WhenWritingNull ||
+                property.IgnoreCondition is null && options.IgnoreNullValues);
+            bool nullable = CanBeNull(property.PropertyType) &&
+                (!options.RespectNullableAnnotations || property.IsGetNullable) &&
+                (property.IsRequired || !(condition is XmlIgnoreCondition.WhenWritingDefault or XmlIgnoreCondition.WhenWritingNull) &&
+                    !(property.IgnoreCondition is null && options.IgnoreNullValues));
+            if (!hasElements) text.Write(">");
+            hasElements = true;
+            text.Write("<xs:element name=\"");
+            text.Write(property.Name);
+            text.Write("\" type=\"");
+            text.Write(SchemaType(property.PropertyType));
+            text.Write("\" minOccurs=\"");
+            text.Write(conditional ? "0" : "1");
+            text.Write("\" nillable=\"");
+            text.Write(nullable ? "true" : "false");
+            text.Write("\" />");
         }
+        text.Write(hasElements ? "</xs:sequence>" : " />");
+        foreach (var property in typeInfo.Properties)
+        {
+            if (property.Kind != XmlMemberKind.Attribute || Omitted(property, options)) continue;
+            // Even a value-typed optional attribute is omitted if its metadata getter returns null.
+            text.Write("<xs:attribute name=\"");
+            text.Write(property.Name);
+            text.Write("\" type=\"");
+            text.Write(SchemaType(property.PropertyType));
+            text.Write("\" use=\"");
+            text.Write(property.IsRequired ? "required" : "optional");
+            text.Write("\" />");
+        }
+        text.Write("</xs:complexType></xs:element></xs:schema>");
         return text.ToString();
     }
 
@@ -129,8 +125,8 @@ public static class XmlSchemaProjection
     private static void VerifyName(string name)
     {
         if (name.Length is 0 or > 256) throw Unsupported();
-        try { XmlConvert.VerifyNCName(name); }
-        catch (XmlException) { throw Unsupported(); }
+        try { Internal.XmlNameValidation.VerifyFourthEditionNCName(name); }
+        catch (XmlProcessingException) { throw Unsupported(); }
         // XSD 1.0 names use the XML 1.0 fourth-edition name repertoire. Reject surrogate
         // pairs rather than export names that the XML writer accepts but XSD cannot declare.
         if (name.Any(char.IsSurrogate)) throw Unsupported();

@@ -49,7 +49,7 @@ public sealed class LinkedListCollectionTests
         Assert.Equal(new string?[] { null, "", null, "a<&" }, references.ToList());
         Assert.Contains("a&lt;&amp;", Serializer.Serialize(references));
         Assert.Equal(new int?[] { null, 1, null }, Serializer.Deserialize<LinkedList<int?>>($"<LinkedList xmlns:xsi='{Xsi}'><Item xsi:nil='true'/><Item>1</Item><Item xsi:nil='true'/></LinkedList>")!.ToList());
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<LinkedList<int>>($"<LinkedList xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></LinkedList>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>($"<LinkedList xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></LinkedList>"));
         var existing = new GetterOnly();
         var definition = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(GetterOnly))!;
         var info = new XmlTypeInfo(typeof(GetterOnly), "GetterOnly", () => existing, definition.Properties);
@@ -66,9 +66,9 @@ public sealed class LinkedListCollectionTests
         Assert.Equal(new[] { 1, 1, 2 }, value.ToList()); Assert.Equal(3, converter.Reads);
         Assert.Equal("<LinkedList><Item>1</Item><Item>1</Item><Item>2</Item></LinkedList>", Serializer.Serialize(value, options));
         Assert.Equal(3, converter.Writes);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>1</Item><Item>bad</Item></LinkedList>", options));
+        Assert.IsType<FormatException>(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>1</Item><Item>bad</Item></LinkedList>", options)).InnerException);
         Assert.Equal(5, converter.Reads);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>3</Item></LinkedList><extra/>", options));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>3</Item></LinkedList><extra/>", options));
         Assert.Equal(6, converter.Reads);
     }
 
@@ -126,10 +126,10 @@ public sealed class LinkedListCollectionTests
     {
         const string xml = "<LinkedList><Item>1</Item><Item>1</Item></LinkedList>";
         Assert.Equal(2, Serializer.Deserialize<LinkedList<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length })!.Count);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<LinkedList<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<LinkedList<List<int>>>("<LinkedList><Item><Item>1</Item></Item></LinkedList>", new XmlSerializerOptions { MaxDepth = 2 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><x:Item xmlns:x='urn:x'>1</x:Item></LinkedList>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<LinkedList<int>>("<!DOCTYPE LinkedList [<!ENTITY x '1'>]><LinkedList><Item>&x;</Item></LinkedList>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<List<int>>>("<LinkedList><Item><Item>1</Item></Item></LinkedList>", new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>("<LinkedList><x:Item xmlns:x='urn:x'>1</x:Item></LinkedList>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>("<!DOCTYPE LinkedList [<!ENTITY x '1'>]><LinkedList><Item>&x;</Item></LinkedList>"));
     }
 
     [Fact]
@@ -174,26 +174,26 @@ public sealed class LinkedListCollectionTests
     private sealed class CountingIntConverter : XmlConverter<int>
     {
         internal int Reads, Writes;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { Writes++; writer.WriteValue(value); }
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { Writes++; writer.WriteValue(value); }
     }
     private sealed class FaultingIntConverter : XmlConverter<int>
     {
         internal int Reads; internal readonly Exception Failure = new InvalidOperationException("item fault");
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { int value = reader.ReadElementContentAsInt(); if (++Reads == 2) throw Failure; return value; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { int value = reader.ReadElementContentAsInt(); if (++Reads == 2) throw Failure; return value; }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
     private sealed class ExistingNodeConverter(LinkedListNode<string> node) : XmlConverter<LinkedListNode<string>>
     {
         internal int Reads;
-        public override LinkedListNode<string> Read(XmlReader reader, XmlSerializerOptions options) { reader.ReadElementContentAsString(); Reads++; return node; }
-        public override void Write(XmlWriter writer, LinkedListNode<string> value, XmlSerializerOptions options) => writer.WriteString(value.Value);
+        public override LinkedListNode<string> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { reader.ReadElementContentAsString(); Reads++; return node; }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, LinkedListNode<string> value, XmlSerializerOptions options) => writer.WriteString(value.Value);
     }
     private sealed class MutatingIntConverter(LinkedList<int> target) : XmlConverter<int>
     {
         internal int Writes;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt();
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options)
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt();
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options)
         {
             writer.WriteValue(value);
             if (++Writes == 1) target.AddLast(99);
@@ -202,8 +202,8 @@ public sealed class LinkedListCollectionTests
     private sealed class LinkedListConverter : XmlConverter<LinkedList<int>>
     {
         internal int Reads, Writes;
-        public override LinkedList<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new LinkedList<int>([99]); }
-        public override void Write(XmlWriter writer, LinkedList<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
+        public override LinkedList<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new LinkedList<int>([99]); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, LinkedList<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }
 

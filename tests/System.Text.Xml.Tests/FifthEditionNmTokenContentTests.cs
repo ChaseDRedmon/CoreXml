@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Text;
-using System.Text.Xml.Experimental.Writer;
+using System.Text.Xml;
+using System.Text.Xml.Internal.Writer;
 using System.Xml;
 using System.Xml.Schema;
 using Xunit;
@@ -78,7 +79,7 @@ public sealed class FifthEditionNmTokenContentTests
         var sink = new Sink();
         using var writer = new FifthEditionXmlWriter(sink, namespaceAware: namespaces, nmTokenContent: true);
         writer.WriteStartElement("r"); writer.WriteNmToken(":missing::p:");
-        Assert.Equal(WriteState.Content, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Content, writer.WriteState);
         writer.WriteString(" "); writer.WriteStartElement("c"); writer.WriteEndElement();
         writer.WriteNmToken("9"); writer.WriteEndElement();
         Wire(sink, "<r>:missing::p: <c/>9</r>");
@@ -151,7 +152,7 @@ public sealed class FifthEditionNmTokenContentTests
         var sink = new Sink();
         var writer = new FifthEditionXmlWriter(sink, nmTokenContent: true);
         writer.WriteStartElement("r"); writer.WriteNmToken("0");
-        Assert.Equal(WriteState.Content, writer.WriteState); Wire(sink, "<r>0");
+        Assert.Equal(CoreXmlWriteState.Content, writer.WriteState); Wire(sink, "<r>0");
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
         Assert.Throws<InvalidOperationException>(() => writer.WriteStartAttribute("late"));
         Unchanged(sink, before, calls); Faulted(writer, sink);
@@ -207,12 +208,12 @@ public sealed class FifthEditionNmTokenContentTests
 
     private static void Faulted(FifthEditionXmlWriter writer, Sink sink)
     {
-        Assert.Equal(WriteState.Error, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
         Assert.Throws<InvalidOperationException>(() => writer.WriteNmToken("late"));
         Assert.Throws<InvalidOperationException>(() => writer.Flush());
         writer.Close(); writer.Close();
-        Assert.Equal(WriteState.Closed, writer.WriteState); Unchanged(sink, before, calls);
+        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState); Unchanged(sink, before, calls);
         Assert.False(sink.Disposed);
     }
 

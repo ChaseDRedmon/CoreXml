@@ -9,6 +9,66 @@ NegativeConsumer lines 1–58, all 48 old expected records, all 42 old route cha
 The migration is source-only pending fresh independent review and coordinator-authorized combined V1/W1 regression and separate build. No new compiler, trim or AOT execution result is claimed. Older phase notes below describe their original 42/48 inputs, not the current recipe.
 
 
+## Reader-retirement source migration (NR-W1-fixture-source, #7)
+
+Source HEAD: `2add10052469c623ea3d3bc71c602a89a39644d5`. Historical `sourcePins` and the earlier migration fields are unchanged; `migration.readerRetirement` appends this source-only contract. The retained historical `sourcePins.consumerExpected.jsonGitBlob` (`d32ef54980247e12b00aac28a0998cbb2be7f238`) matches `119bf64168a409151989886e769e4d7950763caf`, not the older `sourcePins.head` (`39dec44b...`); this is a mixed-epoch fixture pin, not a single-commit provenance assertion. Actual source Git blobs:
+
+| Source | Git blob |
+| --- | --- |
+| `XmlSerializer.AsyncRead.cs` | `12ee3bb31e02ce67020d20c05c63ccd31266e9e5` |
+| `XmlSerializer.AsyncEnumerable.cs` | `43b1abcef56188b8daca7bdb11719cd0d78967a5` |
+| `XmlSerializerOptions.cs` | `12552eac88bb21bd7212fc1acb3ab666171433ca` |
+| `DepthLimitedXmlReader.cs` | `fd67bb8cdf19264e8c81d7bb8a75588d98f52008` |
+
+Exact anchor ledger (each named hop has one whole-body token anchor):
+
+| Route | Existing anchors migrated | Added anchors | Before → after |
+| --- | --- | --- | --- |
+| 42 | `DeserializeAsyncCore<T>(Stream,XmlSerializerOptions?,CancellationToken,bool)`; `ReadAsyncNode` | `ReadAsyncScalar(CoreXmlReader,Type,XmlSerializerOptions,CancellationToken)` | 5 → 6 |
+| 43 | `DeserializeAsyncEnumerableCore<T>(Stream,XmlSerializerOptions?,CancellationToken,bool)`; `ScalarAsyncEnumerator.MoveCore`; `ScalarAsyncEnumerator.Content`; `ReadAsyncNode` | `ScalarAsyncEnumerator.Cleanup`; `ReadAsyncScalar(CoreXmlReader,Type,XmlSerializerOptions,CancellationToken)` | 9 → 11 |
+
+Both `ReadAsyncNode` keys migrate from `(CoreXmlReader,XmlSerializerOptions,CancellationToken,BomObservingStream?)` to `(CoreXmlReader,CancellationToken)`, with exact expression-body anchor `=>((DepthLimitedXmlReader)reader).ReadAsync(cancellationToken)`. Total serializer anchors: **262 → 265** (six existing anchor leaves replaced, three added; two existing entry-key leaves changed). Public/private qualification forwarders, `Prepare`, enumeration acquisition/movement anchors and all other **44 complete route chains**, including actual writer paths, remain exact. Token derivation discards only trivia and preserves literal text; independent comparisons against 18 unchanged whole-body anchors across routes 42–45 confirmed the old syntax convention. The full token strings are in `route-policy.json`, not abbreviated matchers.
+
+Semantic checks retain Core metadata import `All` and `ignoreAccessibility`. They bind the actual options owner and exact `CreatePublicByteReader(Stream,bool) -> DepthLimitedXmlReader` versus `CreateCandidateReader(Stream) -> CoreXmlReader` overloads, and actual `DepthLimitedXmlReader.ReadAsync(CancellationToken) -> ValueTask<bool>`. Scalar/node/nil helper calls must bind local serializer declarations; `Cleanup` must bind the local `ScalarAsyncEnumerator<T>`. Deleted `BomObservingStream` embedding/overlay and obsolete reader settings/native-selector/XmlReader/AsyncReadStream owner branches are removed. Actual writer `settings.Async`, `XmlWriter.Create`, writer constructions and other writer checks remain.
+
+Mutation ledger: the nine partial-source controls remain nine. Replace the scalar native-selector predicate with the real scalar factory-arm swap, the enumeration native-selector branch with the real enumeration factory-arm swap, and reader `settings.Async` with `ReadAsync(cancellationToken)` → `ReadAsync(CancellationToken.None)`. Retain preparation, public/private qualification, writer admission/options, deferred movement, scalar type and explicit write-metadata controls, plus all existing JSON, consumer identity, synchronous source and writer controls. Add one actual wrong-owner control: a source-only `FakeAsyncReader.ReadAsync(CancellationToken)` returns `default`; the changed cast/receiver must first bind that fake source symbol (name, owner, parameter and return type asserted), then fail with `chain: unbound or lookalike call:` before JSON/token equality. It is not a synthetic native selector or an executed reader.
+
+All **46 serializer + 6 reflection** identities, DocIDs, signatures, consumer bytes/line inventory, expected warning records and warning-free controls are unchanged. Diagnostic contract remains exactly **52 IL2026 + 52 IL3050 errors (104 total)**; positive and analysis-disabled controls require zero diagnostics. Static JSON/source comparisons are not Roslyn execution, compilation, runtime acceptance or readiness approval. No .NET/tests/build/runtime/network gate was run for this migration; fresh independent source review and coordinator-authorized verification remain required.
+
+## Synchronous owned-writer migration (NW-W1, #7)
+
+Source HEAD: `bde31100cb9f8c538dc24cede3ff9d808c68690c`. Historical pins and migration records remain unchanged; `migration.writerRetirement` appends the actual `XmlSerializer.cs` blob `b62bc66f89d6636b10441c57071cbd731e3cd5d5` and checked `XmlSerializerOptions.cs` blob `12552eac88bb21bd7212fc1acb3ab666171433ca`.
+
+Exactly **36 existing anchors** change in **18 synchronous chains (0–11, 28–33)**. The 12 Stream and six TextWriter `CreateOwnedWriter` hops now pin the expression body `=>options.CreateCandidateWriter(output)` (no semicolon). Each `WriteRoot` body loses only `if(writerisnotInternal.Writer.FifthEditionXmlWriter)VerifyNativeName(name.Name);`. All **144 hops / 265 anchors**, **46 + 6** identities and the other **28 complete chains**, including 42–45, remain unchanged.
+
+Before token equality, factory binding requires the actual options owner, internal instance nongeneric method, exactly one non-ref/non-optional sink parameter matching the helper's Stream/TextWriter overload, and CoreXmlWriter return. Receiver and argument bind to the helper's actual options/output parameters. Two source-only fake wrong-owner controls (one per sink) prove the same signature binds locally, then require semantic `chain: unbound or lookalike call:` rejection before token comparison. The former global factory mutation becomes two individually selected overload mutations to Stream.Null/TextWriter.Null. The registration-count mutation now covers generated-handler exclusion; the retired native-name guard mutation becomes an actual selected-edition options-argument mutation. Only the dead FrameworkNativeWriterAdapter creation filter case is removed; AsyncWriteStream, Utf8XmlStreamWriter and native async writer controls remain.
+
+No resource, consumer/expected-warning bytes, warning-free controls or historical oracle changes. The package fixture changes only the line-584 converter assertion label to owned wording, with exactly two existing SHA-256 pins updated; its 22 success markers, negative line counts and literal byte oracles remain intact. Diagnostic contract stays **52 IL2026 + 52 IL3050 errors (104 total)**, with zero for positive/disabled roles. Source checks are not Roslyn execution, runtime acceptance or readiness approval; fresh independent review and coordinator-authorized verification remain required.
+
+## Async owned-writer migration (AW-W1, #7)
+
+Source HEAD: `2400a59d75781795b41b98353edef2bf9664a2ab`. Historical `sourcePins` and migration records stay intact; `migration.asyncWriterRetirement` appends the actual source pins:
+
+| Source | Git blob |
+| --- | --- |
+| `src/System.Text.Xml/XmlSerializer.AsyncWrite.cs` | `ce02d979296fca626470ceae8653fff7e1c332cd` |
+| `src/System.Text.Xml/Utf8XmlStreamWriter.cs` | `2bd18aff76653a169e262c631a14a9776dca7945` |
+| `experiments/System.Text.Xml.Writer/FifthEditionXmlWriter.cs` | `cb925589b1cbca4797d526a14d60389dff185c0d` |
+
+Exact changed-leaf ledger (JSON pointers relative to `route-policy.json`):
+
+- Replace only `/serializerRoutes/{44,45}/chain/{1,2,3}/anchors/0`: six whole-body anchors for `PrepareAsyncWrite`, `CanWriteFlatCandidate`, and `WriteFlatRootAsync`.
+- Add `/serializerRoutes/{44,45}/chain/4` (`VerifyAsyncMetadataBounds(string,string)`) and `/serializerRoutes/{44,45}/chain/5` (`WriteFlatRootAsync.StageAsync(Action)`), each with exactly `entry`, `anchors/0`, and null `forward` leaves. The local stage is also retained inside the exact parent body.
+- Move the unchanged `Prepare(XmlSerializerOptions?)` hop from index 4 to 6 in each chain. Public entry hops, keys and forwards remain exact. Append only `/migration/asyncWriterRetirement` outside those chains.
+
+Each writer route grows **5 → 7 hops/anchors**; the complete inventory grows **144 → 148 hops / 265 → 269 anchors**. All other **44 complete chains**, including reader and synchronous writer routes, remain unchanged. Admission pins actual metadata-name/namespace bounds and no retired converter-count/native-writer branch; selection pins the retained compact factory without the retired unrelated-converter exclusion. No consumer, expected-warning or resource changes: **46 serializer + 6 reflection** identities, DocIDs, signatures, policy and consumer bytes remain exact, requiring **52 IL2026 + 52 IL3050 errors (104)** and zero diagnostics for positive/disabled roles.
+
+Before token equality, semantic checks bind the actual internal static nongeneric `FifthEditionXmlWriter.CreateAsyncStage(IBufferWriter<byte>,XmlSerializerOptions) -> FifthEditionXmlWriter`, its actual stage-local/options-parameter arguments, the public `Utf8XmlStreamWriter.Stage(int)` constructor and owned budget constant, and the retained internal compact constructor/actual destination/options/out-bound attribute count. Physical transport binds `Stream.WriteAsync(ReadOnlyMemory<byte>,CancellationToken) -> ValueTask` and `Stream.FlushAsync(CancellationToken) -> Task` to the actual destination/token parameters. The write's actual `Stage.WrittenMemory` receiver and two-int `Slice(offset,count)` locals bind independently; compact completion and stage reset also retain their actual receivers/tokens. `StageAsync` and metadata-bound helpers must be local source declarations. The existing partial overlay, metadata import `All`, `ignoreAccessibility`, reader and synchronous writer bindings/mutations remain; no substitute source stubs or alias/overload shortcuts are introduced. Only dead native-name, `WriterSettings`, `settings.Async`, `XmlWriter.Create` and `AsyncWriteStream` semantic branches retire.
+
+Mutation-control ledger: **35 → 44 total** = 14 JSON controls + one consumer-overload swap + nine synchronous source controls + **17 partial-source controls (nine retained, eight added)** + one retained reader wrong-owner + one new stage-factory wrong-owner + one missing-partial control. The eight new live partial mutations replace the staged factory's actual options or sink, shrink its real stage capacity, remove the physical slice count, lose the physical write token or destination, lose the physical flush token, and bypass the root namespace-bound argument. Every literal replacement is required to match exactly once in the actual source. The harmless source-only `FakeAsyncStageFactory` has the same actual static signature/return type; its symbol must first bind to that fake owner, then fail with `chain: unbound or lookalike call:` before token equality. Existing reader and both synchronous writer wrong-owner controls remain. These are authored negative controls, not executed results.
+
+Static source/JSON/diff checks only. No tests, build, compiler, Roslyn execution, runtime, network, commit, push or cleanup was run. Fresh independent review and coordinator-authorized gates remain required; SOURCE authorship is not execution/readiness approval.
+
 ## Route-policy inventory (issue #92)
 
 [`route-policy.json`](route-policy.json) records the 42 existing annotated serializer signatures and six reflection-acquisition patterns separately. Each row names its consumer case, source entry, actual forwarding/preparation/engine chain, and existing RUC/RDC policy. Context, explicit metadata, stream, and span routes are not assumed to share one forwarding chain. The policy rationale is conservative: nested contracts and collection construction can reflect or require runtime code generation. This is an inventory of existing warnings, not 48 newly delivered behaviors.

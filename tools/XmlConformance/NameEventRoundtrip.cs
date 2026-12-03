@@ -2,10 +2,12 @@ using System.Buffers;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.Xml;
 using System.Text.Xml.Serialization.Metadata;
-using System.Text.Xml.Experimental.Reader;
-using System.Text.Xml.Experimental.Writer;
+using System.Text.Xml.Internal.Reader;
+using System.Text.Xml.Internal.Writer;
 using System.Xml;
+using XmlTools.Shared.HistoricalNativeReader;
 
 namespace XmlConformance;
 
@@ -81,33 +83,40 @@ internal static class NameEventRoundtrip
             var report = new
             {
                 Schema = publicEvidence ? "name-event-roundtrip-public-v1" : streamWriter ? "name-event-roundtrip-utf8-writer-v2" : memberRoundtrip ? "name-event-roundtrip-member-v1" : scalarRoundtrip ? "name-event-roundtrip-scalar-v1" : utf8WriterRoundtrip ? "name-event-roundtrip-utf8-writer-v1" : textReader ? "name-event-roundtrip-production-output-v2" : productionOutputReread ? "name-event-roundtrip-production-output-v1" : rootMetadata ? "name-event-roundtrip-metadata-v2" : metadataPaths ? "name-event-roundtrip-metadata-v1" : dependencyTextReader ? "name-event-roundtrip-v4" : linqPaths ? "name-event-roundtrip-v3" : dependencyPaths ? "name-event-roundtrip-v2" : "name-event-roundtrip-v1", ArchiveSha256 = ArchiveHash, PinsSha256 = PinsHash,
-                Projection = "Actual root copied with experimental FifthEditionXmlWriter.WriteNode; internal-subset PIs lifted into prolog and document PIs emitted with structured WriteProcessingInstruction. No DTD copy, raw emission, or input rewriting.",
+                RoutingContract = MatrixEngineIdentity.RoutingContract,
+                HistoricalReaderProvenance = new {
+                    ReaderBackend = MatrixEngineIdentity.HistoricalBackend,
+                    Identity = MatrixEngineIdentity.Capture("production", productionNativeReader: true),
+                    LegacyLogicalKeys = "When present: ProductionReader/ProductionTextReader and Dom/LinqViaProductionReader in non-public schemas, ProductionOutputReread/ProductionOutputTextReader in non-public schemas; Utf8WriterRoundtrip.ProductionOutputReread in every schema; NativeControls and NativeOutputReread in public schema. These are historical nonshipping controls, not shipping factories. ViaCandidateReader stays experimental in every schema."
+                },
+                OwnedExceptionType = typeof(XmlProcessingException).FullName,
+                Projection = "Actual reader root copied directly by the Core-owned FifthEditionXmlWriter direct-constructor profile through CoreXmlWriter.WriteNode; internal-subset PIs lifted into prolog and document PIs emitted with structured WriteProcessingInstruction. No DTD copy, raw emission, or input rewriting. Framework tree loaders retain a nonshipping synchronous framework-reader bridge over Core root subtrees; it adds no parser, fallback, schema metadata or async support, and the existing Core using scopes own disposal.",
                 StatusSemantics = publicEvidence
-                    ? "Current public evidence requires the unchanged experimental baseline plus actual public default Stream/TextReader literal admission and output projection through EOF, accepted root/member metadata and matched typed scalar/member roundtrips. NativeControls, NativeOutputReread and NativeNameControls are independently executed residual controls, never public pass credit. Framework tree routes are pipeline observations; rejection is not parser-only attribution. Missing evidence, harness errors or any current public rejection force exit 1. No execution provenance or backend readiness is implied."
+                    ? "Current public evidence requires the unchanged direct-constructor baseline and experimental source-reader controls plus actual public default Stream/TextReader literal admission and output projection through EOF, accepted root/member metadata and matched typed scalar/member roundtrips. NativeControls, NativeOutputReread and NativeNameControls are independently executed residual controls, never public pass credit. Framework tree routes are pipeline observations; rejection is not parser-only attribution. Missing evidence, harness errors or any current public rejection force exit 1. No execution provenance or backend readiness is implied."
                     : "pass requires source/copy/output EOF, equal projected events, and at least one actual non-native PI/element/attribute witness. no target witness requires the same EOF/event checks but is not writer success. fail means processing or comparison failed; partial observations are not success. Exit 0 means no failed rows, not that every row passed; exit 1 means failed rows; exit 2 means bounded validation/I/O refusal."
                     + (dependencyPaths ? " A dependency route classified as harness-error also forces exit 1; route rejection is observation only and earns no pass credit." : "")
                     + (dependencyTextReader ? " Missing, harness-error or unequal direct stream/TextReader classifications force exit 1. Paired accepted requires exact Root and both EOF; paired policy-excluded requires equal nonnull policy reasons. Paired rejected is observational only." : "")
                     + (metadataPaths ? " Missing metadata evidence or a metadata harness-error forces exit 1. Metadata acceptance/rejection is observation only, not writer credit." : "")
                     + (rootMetadata ? " Missing root metadata evidence or a root metadata harness-error also forces exit 1." : "")
-                    + (memberRoundtrip ? " Missing member evidence or any failure after exact member construction forces exit 1; constructor XmlException/exact ArgumentException rejection is observational only." : "")
-                    + (scalarRoundtrip ? " ScalarRoundtrip requires both independent checks to match or an actual scalar metadata constructor XmlException/exact ArgumentException rejection; missing, not-reached and all subsequent failures force exit 1." : "")
+                    + (memberRoundtrip ? " Missing member evidence or any failure after exact member construction forces exit 1; constructor exact XmlProcessingException/exact ArgumentException rejection is observational only." : "")
+                    + (scalarRoundtrip ? " ScalarRoundtrip requires both independent checks to match or an actual scalar metadata constructor exact XmlProcessingException/exact ArgumentException rejection; missing, not-reached and all subsequent failures force exit 1." : "")
                     + (productionOutputReread ? " Missing, not-reached, projection-mismatch or harness-error output observations force exit 1. Native XmlException rejection is observation only, not pass/closure; exit 0 can include rejections." : "")
                     + (textReader ? " Paired mode also requires independent TextReader evidence classified matched or xml-exception-rejection and identical route classifications; disagreement forces exit 1 without suppressing baseline failures." : "")
                     + (streamWriter ? " StreamWriterRoundtrip requires completion, flush, both counters equal actual length, exact bytes and qualified baseline candidate semantics; missing, partial, mismatch or failed pairs force exit 1." : "")
                     + (utf8WriterRoundtrip ? " Shipping writer completion and exact candidate projection are mandatory in addition to the baseline. Missing, not-reached, writer-failure, candidate-failure, mismatch or harness-error forces exit 1. Native XML rejection is observational, not name attribution or pass credit." : ""),
                 Limitations = publicEvidence
-                    ? "Finite authenticated 313 originals only. ProductionReader and ProductionTextReader mean current public defaults (UseNativeReader=false); NativeControls explicitly select UseNativeReader=true for the corresponding public factories. Dom/Linq ViaCandidateReader remain raw experimental reader subtree pipelines, including inside NativeControls. Native name controls invoke actual XmlConvert.VerifyName and System.Xml.XmlWriter, not public metadata rejection. Scalar/member wires are fresh bounded sentinel documents with explicit metadata, not source-document fidelity. No generator, DOM fidelity, async transport, certification or backend adoption claim. Historical schemas and raw experimental/token output identities remain separate."
+                    ? "Finite authenticated 313 originals only. ProductionReader and ProductionTextReader mean current owned public defaults; NativeControls explicitly use the nonshipping HistoricalNativeReaderFactory with identical options. Dom/Linq ViaCandidateReader remain raw experimental reader subtree pipelines, including inside NativeControls. Native name controls invoke actual XmlConvert.VerifyName and System.Xml.XmlWriter, not public metadata rejection. Scalar/member wires are fresh bounded sentinel documents with explicit metadata, not source-document fidelity. No generator, DOM fidelity, async transport, certification or backend adoption claim. Historical schemas and direct-constructor/token output routes remain separate."
                     : "Finite original XML 1.0 name fixtures only. Source and output use CandidateXmlReader through EOF without external I/O. Non-native means rejected by System.Xml name validation, not a native parser comparison. The independent Python verifier owns the lexical oracle; C# reports only actual semantic witnesses, with no expected-location guesses. DTD declarations/comments are not projected witnesses. Not production/backend readiness or certification."
                     + (dependencyPaths ? " DependencyPaths observes each authenticated original byte array, not projected writer output: direct production reader, System.Xml.XmlDocument over the production-reader root subtree, and System.Xml.XmlDocument over the candidate-reader root subtree. Only source readers process the document type; DOM routes require subtree and source EOF. These independent route outcomes do not identify the cause of native or DOM rejection, prove DOM fidelity, or expand writer pass criteria." : "")
-                    + (dependencyTextReader ? " ProductionTextReader strictly UTF-8 decodes the authenticated original with no BOM removal or declaration guessing, then uses a fresh public CreateReader(TextReader) with the direct stream route's DTD, rejecting resolver and limits. This is decoded-character observation, not stream encoding credit or a tree route." : "")
+                    + (dependencyTextReader ? " ProductionTextReader strictly UTF-8 decodes the authenticated original with no BOM removal or declaration guessing, then uses a fresh selected-profile reader (historical nonshipping control in legacy schemas, owned public factory in public schema) with the direct stream route's DTD, rejecting resolver and limits. This is decoded-character observation, not stream encoding credit or a tree route." : "")
                     + (linqPaths ? " Two additional independent routes load XDocument with PreserveWhitespace from fresh production/candidate root subtrees, never a DocumentType. Each requires subtree EOF, a nonnull XElement root and source EOF. LINQ root names report only expanded LocalName/NamespaceUri; lexical Name/Prefix are null. Rejection is observational, not whole-document fidelity or backend promotion." : "")
                     + (memberRoundtrip ? " MemberRoundtrip exercises real getter/setter members with explicit neutral-root metadata, bounded serialization, strict independent wire inspection and fresh deserialization. No prefix fidelity or readiness is claimed." : "")
                     + (metadataPaths ? " MetadataPaths probes public XmlPropertyInfo element/attribute members only after authenticated candidate source EOF and before copying. The root is an element-member probe, not root metadata. MetadataPaths itself exercises no getters, serialization or generator adoption." : "")
                     + (rootMetadata ? " RootMetadata separately probes the public XmlTypeInfo constructor for the single observed depth-zero element, with typeof(object), null activation and no properties. This is constructor identity observation only." : "")
                     + (scalarRoundtrip ? " ScalarRoundtrip separately serializes a fixed escaped string using explicit string metadata and the actual root expanded identity into at most 64 KiB. Production reader inspection through document EOF and fresh explicit-metadata deserialization independently examine the same bytes. Only wire length/hash are retained, not bytes. This is not original-document or namespace-prefix fidelity, generator credit or readiness." : "")
-                    + (productionOutputReread ? " ProductionOutputReread uses the public production reader on exact bounded emitted bytes, DTD prohibited and no resolution. Full source-event equality is checked only after native EOF. XML rejection is not name attribution or backend readiness." : "")
-                    + (textReader ? " ProductionOutputTextReader uses strict UTF-8 decoding of the same completed output array and a fresh public CreateReader(TextReader), not stream decoding. The writer emits no transport preamble, so no BOM removal or encoding heuristics are used. Independent rejection observations do not assert identical causes." : "")
-                    + (utf8WriterRoundtrip ? " Utf8WriterRoundtrip independently replays only captured source events through shipping Utf8XmlWriter before experimental copying, using lexical QNames and explicit xmlns attributes. Its exact completed bytes are reread independently by candidate and production readers. No full-document fidelity or backend readiness is established." : ""),
+                    + (productionOutputReread ? " ProductionOutputReread uses the selected-profile reader (historical nonshipping control in legacy schemas, owned public factory in public schema) on exact bounded emitted bytes, DTD prohibited and no resolution. Full source-event equality is checked only after native EOF. XML rejection is not name attribution or backend readiness." : "")
+                    + (textReader ? " ProductionOutputTextReader uses strict UTF-8 decoding of the same completed output array and a fresh selected-profile TextReader factory, not stream decoding. The writer emits no transport preamble, so no BOM removal or encoding heuristics are used. Independent rejection observations do not assert identical causes." : "")
+                    + (utf8WriterRoundtrip ? " Utf8WriterRoundtrip independently replays only captured source events through shipping Utf8XmlWriter before direct-constructor copying, using lexical QNames and explicit xmlns attributes. Its exact completed bytes are reread independently by candidate and production readers. No full-document fidelity or backend readiness is established." : ""),
                 Results = results
             };
             using var output = new FileStream(args[3], FileMode.CreateNew, FileAccess.Write, FileShare.None);
@@ -240,8 +249,9 @@ internal static class NameEventRoundtrip
         return observations.ToArray();
     }
 
-    private static (string Classification, string? ExceptionType, string Detail) MetadataFailure(Exception e) =>
-        (e is XmlException ? "xml-exception-rejection" : e.GetType() == typeof(ArgumentException)
+    private static (string Classification, string? ExceptionType, string Detail) MetadataFailure(Exception e, bool native = false) =>
+        ((native ? e is XmlException : e.GetType() == typeof(XmlProcessingException))
+            ? "xml-exception-rejection" : e.GetType() == typeof(ArgumentException)
             ? "argument-exception-rejection" : "harness-error", e.GetType().FullName,
             e.Message.Length <= 512 ? e.Message : e.Message[..512]);
 
@@ -346,7 +356,7 @@ internal static class NameEventRoundtrip
             if (retainWire) InspectScalarWire(reader, root);
             else
             {
-                Require(reader.MoveToContent() == XmlNodeType.Element && reader.Depth == 0
+                Require(reader.MoveToContent() == CoreXmlNodeType.Element && reader.Depth == 0
                     && reader.LocalName == root.LocalName && reader.NamespaceURI == root.Namespace,
                     "Scalar wire root expanded identity mismatch.");
                 scalarText = reader.ReadElementContentAsString();
@@ -383,7 +393,7 @@ internal static class NameEventRoundtrip
     }
 
 
-    private static void InspectScalarWire(XmlReader reader, Event root)
+    private static void InspectScalarWire(CoreXmlReader reader, Event root)
     {
         int roots = 0;
         var text = new System.Text.StringBuilder();
@@ -391,7 +401,7 @@ internal static class NameEventRoundtrip
         {
             switch (reader.NodeType)
             {
-                case XmlNodeType.Element:
+                case CoreXmlNodeType.Element:
                     Require(++roots == 1 && reader.Depth == 0 && reader.LocalName == root.LocalName
                         && reader.NamespaceURI == root.Namespace && !reader.IsEmptyElement,
                         "Scalar wire root expanded identity mismatch.");
@@ -402,14 +412,14 @@ internal static class NameEventRoundtrip
                         reader.MoveToElement();
                     }
                     break;
-                case XmlNodeType.Text:
-                case XmlNodeType.CDATA:
-                case XmlNodeType.Whitespace:
-                case XmlNodeType.SignificantWhitespace:
+                case CoreXmlNodeType.Text:
+                case CoreXmlNodeType.CDATA:
+                case CoreXmlNodeType.Whitespace:
+                case CoreXmlNodeType.SignificantWhitespace:
                     Require(reader.Depth == 1 && roots == 1, "Unexpected scalar text placement.");
                     text.Append(reader.Value);
                     break;
-                case XmlNodeType.EndElement:
+                case CoreXmlNodeType.EndElement:
                     Require(reader.Depth == 0, "Unexpected scalar end element.");
                     break;
                 default: throw new InvalidDataException("Unexpected scalar wire node.");
@@ -501,7 +511,7 @@ internal static class NameEventRoundtrip
         return Result(failure is null ? "matched" : "harness-error", failure);
     }
 
-    private static void InspectMemberWire(XmlReader reader, Event item)
+    private static void InspectMemberWire(CoreXmlReader reader, Event item)
     {
         int roots = 0, members = 0;
         bool inMember = false;
@@ -510,7 +520,7 @@ internal static class NameEventRoundtrip
         {
             switch (reader.NodeType)
             {
-                case XmlNodeType.Element:
+                case CoreXmlNodeType.Element:
                     if (reader.Depth == 0)
                     {
                         Require(++roots == 1 && reader.LocalName == "probe" && reader.NamespaceURI == "", "Nonneutral root.");
@@ -534,20 +544,20 @@ internal static class NameEventRoundtrip
                         reader.MoveToElement();
                     }
                     break;
-                case XmlNodeType.EndElement:
+                case CoreXmlNodeType.EndElement:
                     if (reader.Depth == 1) inMember = false;
                     break;
-                case XmlNodeType.Text:
-                case XmlNodeType.CDATA:
-                case XmlNodeType.Whitespace:
-                case XmlNodeType.SignificantWhitespace:
-                    if (reader.Depth == 0 && reader.NodeType == XmlNodeType.Whitespace) break;
+                case CoreXmlNodeType.Text:
+                case CoreXmlNodeType.CDATA:
+                case CoreXmlNodeType.Whitespace:
+                case CoreXmlNodeType.SignificantWhitespace:
+                    if (reader.Depth == 0 && reader.NodeType == CoreXmlNodeType.Whitespace) break;
                     Require(item.Kind == "element" && inMember && reader.Depth == 2, "Unexpected wire text.");
                     text.Append(reader.Value);
                     break;
-                case XmlNodeType.XmlDeclaration:
-                case XmlNodeType.Comment:
-                case XmlNodeType.ProcessingInstruction:
+                case CoreXmlNodeType.XmlDeclaration:
+                case CoreXmlNodeType.Comment:
+                case CoreXmlNodeType.ProcessingInstruction:
                     break; // Grammar-extraneous nodes carry no scalar member value.
                 default: throw new InvalidDataException("Unexpected wire node.");
             }
@@ -579,10 +589,12 @@ internal static class NameEventRoundtrip
             stage = "create-reader";
             var options = new System.Text.Xml.XmlSerializerOptions
             {
-                UseNativeReader = native, AllowDtd = false, MaxDepth = 128, MaxCharactersInDocument = 4 * FileLimit,
+                AllowDtd = false, MaxDepth = 128, MaxCharactersInDocument = 4 * FileLimit,
                 MaxCharactersFromEntities = FileLimit
             };
-            using var reader = text is not null ? options.CreateReader(text) : options.CreateReader(input!);
+            using var reader = native
+                ? text is not null ? HistoricalNativeReaderFactory.CreateReader(text, options) : HistoricalNativeReaderFactory.CreateReader(input!, options)
+                : text is not null ? options.CreateReader(text) : options.CreateReader(input!);
             stage = "read";
             while (reader.Read())
             {
@@ -598,7 +610,8 @@ internal static class NameEventRoundtrip
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
-            classification = e is XmlException ? "xml-exception-rejection" : "harness-error";
+            classification = (native ? e is XmlException : e is XmlProcessingException or XmlException)
+                ? "xml-exception-rejection" : "harness-error";
             exceptionType = e.GetType().FullName;
             detail = e.Message.Length <= 512 ? e.Message : e.Message[..512];
         }
@@ -790,14 +803,14 @@ internal static class NameEventRoundtrip
                 bool current = reader.Read();
                 while (current)
                 {
-                    if (reader.NodeType == XmlNodeType.Element)
+                    if (reader.NodeType == CoreXmlNodeType.Element)
                     {
                         writer.WriteNode(reader, true);
                         current = !reader.EOF;
                     }
                     else
                     {
-                        if (reader.NodeType == XmlNodeType.ProcessingInstruction)
+                        if (reader.NodeType == CoreXmlNodeType.ProcessingInstruction)
                             writer.WriteProcessingInstruction(reader.Name, reader.Value);
                         current = reader.Read();
                     }
@@ -823,7 +836,7 @@ internal static class NameEventRoundtrip
                 source.ToArray(), emitted.ToArray(), Hash(outputBytes), Convert.ToBase64String(outputBytes))
                 { NativeNameControls = nativeNames, NativeOutputReread = nativeObservation, MemberRoundtrip = members, MetadataPaths = metadata, ScalarRoundtrip = scalar, RootMetadata = rootObservation, ProductionOutputReread = productionObservation, ProductionOutputTextReader = textObservation, Utf8WriterRoundtrip = shipping, StreamWriterRoundtrip = transport };
         }
-        catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException)
+        catch (Exception e) when (e is XmlProcessingException or XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException)
         {
             return new(pin.Id, pin.Path, pin.Sha256, "fail", e.Message, observed.ToArray(),
                 source.ToArray(), emitted.ToArray(), null, null)
@@ -832,10 +845,10 @@ internal static class NameEventRoundtrip
         }
     }
 
-    private static CandidateXmlReader Reader(Stream stream, bool allowDtd) => new(stream, allowDtd: allowDtd,
+    private static CandidateXmlReader Reader(Stream stream, bool allowDtd) => new(stream, historicalExperimentalSemantics: true, allowDtd: allowDtd,
         documentLimit: FileLimit, entityLimit: FileLimit, elementDepthLimit: 128, entityDepthLimit: 32);
 
-    private static void Capture(XmlReader reader, List<Event> events, List<Witness>? witnesses)
+    private static void Capture(CoreXmlReader reader, List<Event> events, List<Witness>? witnesses)
     {
         void Add(string kind)
         {
@@ -846,8 +859,8 @@ internal static class NameEventRoundtrip
         }
         switch (reader.NodeType)
         {
-            case XmlNodeType.ProcessingInstruction: Add("PI"); break;
-            case XmlNodeType.Element:
+            case CoreXmlNodeType.ProcessingInstruction: Add("PI"); break;
+            case CoreXmlNodeType.Element:
                 Add("element");
                 bool empty = reader.IsEmptyElement;
                 if (reader.MoveToFirstAttribute())
@@ -857,15 +870,15 @@ internal static class NameEventRoundtrip
                 }
                 if (empty) events.Add(new("end", reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI, "", reader.Depth));
                 break;
-            case XmlNodeType.EndElement: Add("end"); break;
-            case XmlNodeType.Text:
-            case XmlNodeType.CDATA:
-            case XmlNodeType.SignificantWhitespace:
-            case XmlNodeType.Whitespace:
+            case CoreXmlNodeType.EndElement: Add("end"); break;
+            case CoreXmlNodeType.Text:
+            case CoreXmlNodeType.CDATA:
+            case CoreXmlNodeType.SignificantWhitespace:
+            case CoreXmlNodeType.Whitespace:
                 // Outside-root whitespace is intentionally not in this projection.
                 if (reader.Depth > 0) events.Add(new("text", "", "", "", "", reader.Value, reader.Depth));
                 break;
-            case XmlNodeType.EntityReference:
+            case CoreXmlNodeType.EntityReference:
                 reader.ResolveEntity();
                 break;
         }
@@ -898,7 +911,7 @@ internal static class NameEventRoundtrip
                 writer.Flush();
             }
             catch (Exception e) when (e is not OutOfMemoryException)
-            { (classification, exception, detail) = MetadataFailure(e); }
+            { (classification, exception, detail) = MetadataFailure(e, native: true); }
             return new NativeNameObservation(item.Kind, item.Name, NonNative(item.Name),
                 new(item.Kind, item.LocalName, item.Namespace, classification, exception, detail));
         }).ToArray();

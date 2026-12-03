@@ -28,7 +28,7 @@ public sealed class ProtocolAttributeTests
             string body = content switch { "value" => nested ? "<Value><Name>ok</Name></Value>" : "<Value>1</Value>", "text" => "payload", _ => "" };
             string entry = "<Entry xmlns:p='" + Xsi + "' key='k' p:nil='" + lexical + "'" + (content == "self-closing" ? "/>" : ">" + body + "</Entry>");
             string xml = nested ? "<record xmlns='urn:root'><Map xmlns=''>" + entry + "</Map></record>" : "<Dictionary>" + entry + "</Dictionary>";
-            var failure = Assert.Throws<XmlException>(() => {
+            var failure = Assert.Throws<XmlProcessingException>(() => {
                 if (nested) Read<Record>(xml, mode, profile, route);
                 else Read<Dictionary<string, int>>(xml, mode, profile, route);
             });
@@ -101,7 +101,7 @@ public sealed class ProtocolAttributeTests
                 else Assert.Equal("ok", Read<string>(xml, mode, profile, route));
             }
             if (mode == XmlUnmappedMemberHandling.Skip) ReadUnknown();
-            else Assert.Contains("Unmapped XML member", Assert.Throws<XmlException>(ReadUnknown).Message);
+            else Assert.Contains("Unmapped XML member", Assert.Throws<XmlProcessingException>(ReadUnknown).Message);
         }
     }
 
@@ -113,13 +113,13 @@ public sealed class ProtocolAttributeTests
         for (int route = 0; route < 4; route++)
         {
             Assert.Equal(1, Read<Dictionary<string, int>>("<Dictionary xmlns:p='urn:unused'><Entry key='k'><Value>1</Value></Entry></Dictionary>", mode, profile, route)!["k"]);
-            Assert.Contains("needs a key", Assert.Throws<XmlException>(() => Read<Dictionary<string, int>>("<Dictionary><Entry><Value>1</Value></Entry></Dictionary>", mode, profile, route)).Message);
-            Assert.Contains("needs a key", Assert.Throws<XmlException>(() => Read<Dictionary<string, int>>("<Dictionary xmlns:q='urn:key'><Entry q:key='k'><Value>1</Value></Entry></Dictionary>", mode, profile, route)).Message);
-            Assert.Contains("Duplicate dictionary key", Assert.Throws<XmlException>(() => Read<Dictionary<string, int>>("<Dictionary><Entry key='k'><Value>1</Value></Entry><Entry key='k'><Value>2</Value></Entry></Dictionary>", mode, profile, route)).Message);
-            Assert.Throws<XmlException>(() => Read<RequiredRecord>("<RequiredRecord/>", mode, profile, route));
+            Assert.Contains("needs a key", Assert.Throws<XmlProcessingException>(() => Read<Dictionary<string, int>>("<Dictionary><Entry><Value>1</Value></Entry></Dictionary>", mode, profile, route)).Message);
+            Assert.Contains("needs a key", Assert.Throws<XmlProcessingException>(() => Read<Dictionary<string, int>>("<Dictionary xmlns:q='urn:key'><Entry q:key='k'><Value>1</Value></Entry></Dictionary>", mode, profile, route)).Message);
+            Assert.Contains("Duplicate dictionary key", Assert.Throws<XmlProcessingException>(() => Read<Dictionary<string, int>>("<Dictionary><Entry key='k'><Value>1</Value></Entry><Entry key='k'><Value>2</Value></Entry></Dictionary>", mode, profile, route)).Message);
+            Assert.Throws<XmlProcessingException>(() => Read<RequiredRecord>("<RequiredRecord/>", mode, profile, route));
             string misplaced = "<Dictionary key='ignored'><Entry key='k'><Value>1</Value></Entry></Dictionary>";
             if (mode == XmlUnmappedMemberHandling.Skip) Assert.Equal(1, Read<Dictionary<string, int>>(misplaced, mode, profile, route)!["k"]);
-            else Assert.Contains("Unmapped XML member", Assert.Throws<XmlException>(() => Read<Dictionary<string, int>>(misplaced, mode, profile, route)).Message);
+            else Assert.Contains("Unmapped XML member", Assert.Throws<XmlProcessingException>(() => Read<Dictionary<string, int>>(misplaced, mode, profile, route)).Message);
         }
     }
 
@@ -132,11 +132,11 @@ public sealed class ProtocolAttributeTests
         foreach (string lexical in new[] { "true", "1" })
         {
             string attribute = " xmlns:p='" + Xsi + "' p:nil='" + lexical + "'";
-            Assert.Throws<XmlException>(() => Read<int>("<Int32" + attribute + "/>", mode, profile, route));
+            Assert.Throws<XmlProcessingException>(() => Read<int>("<Int32" + attribute + "/>", mode, profile, route));
             Assert.Null(Read<int?>("<Int32" + attribute + "/>", mode, profile, route));
             Assert.Null(Read<string>("<String" + attribute + "> \r\n\t</String>", mode, profile, route));
-            Assert.Throws<XmlException>(() => Read<string>("<String" + attribute + ">not-empty</String>", mode, profile, route));
-            Assert.Throws<XmlException>(() => Read<List<string>>("<List" + attribute + "><Item>not-empty</Item></List>", mode, profile, route));
+            Assert.Throws<XmlProcessingException>(() => Read<string>("<String" + attribute + ">not-empty</String>", mode, profile, route));
+            Assert.Throws<XmlProcessingException>(() => Read<List<string>>("<List" + attribute + "><Item>not-empty</Item></List>", mode, profile, route));
         }
     }
 
@@ -154,13 +154,13 @@ public sealed class ProtocolAttributeTests
                 new Probe(t => { queries++; return t == typeof(Child) ? info : null; }), new Probe(_ => { fallback++; return null; })) };
             string first = priorEntry ? "<Entry key='first'><Value><Name>before</Name></Value></Entry>" : "";
             string xml = "<Dictionary xmlns:p='" + Xsi + "'>" + first + "<Entry key='bad' p:nil='false'><Value><Name>after</Name></Value></Entry></Dictionary>";
-            Assert.Contains(UnsupportedNil, Assert.Throws<XmlException>(() => Serializer.Deserialize<Dictionary<string, Child>>(xml, options)).Message);
+            Assert.Contains(UnsupportedNil, Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Dictionary<string, Child>>(xml, options)).Message);
             Assert.Equal(priorEntry ? 1 : 0, queries); Assert.Equal(priorEntry ? 1 : 0, factories); Assert.Equal(priorEntry ? 1 : 0, setters); Assert.Equal(0, fallback);
             var converter = new CountingIntConverter();
             var converted = new XmlSerializerOptions { UnmappedMemberHandling = mode }; converted.Converters.Add(converter);
             first = priorEntry ? "<Entry key='first'><Value>1</Value></Entry>" : "";
             xml = "<Dictionary xmlns:p='" + Xsi + "'>" + first + "<Entry key='bad' p:nil='false'><Value>2</Value></Entry></Dictionary>";
-            Assert.Contains(UnsupportedNil, Assert.Throws<XmlException>(() => Serializer.Deserialize<Dictionary<string, int>>(xml, converted)).Message);
+            Assert.Contains(UnsupportedNil, Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Dictionary<string, int>>(xml, converted)).Message);
             Assert.Equal(priorEntry ? 1 : 0, converter.Calls);
         }
     }
@@ -175,9 +175,9 @@ public sealed class ProtocolAttributeTests
         var location = Assert.IsAssignableFrom<IXmlLineInfo>(native);
         foreach (var mode in Enum.GetValues<XmlUnmappedMemberHandling>())
         {
-            var failure = Assert.Throws<XmlException>(() => Read<Dictionary<string, int>>(xml, mode, 0, 0));
+            var failure = Assert.Throws<XmlProcessingException>(() => Read<Dictionary<string, int>>(xml, mode, 0, 0));
             Assert.Equal(location.LineNumber, failure.LineNumber); Assert.Equal(location.LinePosition, failure.LinePosition);
-            Assert.Contains("needs a key", Assert.Throws<XmlException>(() => Read<Dictionary<string, int>>("<Dictionary xmlns:p='" + Xsi + "'><Entry p:nil='true'/></Dictionary>", mode, 0, 0)).Message);
+            Assert.Contains("needs a key", Assert.Throws<XmlProcessingException>(() => Read<Dictionary<string, int>>("<Dictionary xmlns:p='" + Xsi + "'><Entry p:nil='true'/></Dictionary>", mode, 0, 0)).Message);
         }
     }
 
@@ -187,10 +187,10 @@ public sealed class ProtocolAttributeTests
         foreach (var mode in Enum.GetValues<XmlUnmappedMemberHandling>())
         {
             string duplicate = "<Dictionary xmlns:p='" + Xsi + "' xmlns:q='" + Xsi + "'><Entry key='k' p:nil='false' q:nil='true'><Value>1</Value></Entry></Dictionary>";
-            Assert.Throws<XmlException>(() => Read<Dictionary<string, int>>(duplicate, mode, 0, 0));
+            Assert.Throws<XmlProcessingException>(() => Read<Dictionary<string, int>>(duplicate, mode, 0, 0));
             string skipped = "<Dictionary xmlns:p='" + Xsi + "'><Unknown p:nil='not-a-boolean'/></Dictionary>";
             if (mode == XmlUnmappedMemberHandling.Skip) Assert.Empty(Read<Dictionary<string, int>>(skipped, mode, 0, 0)!);
-            else Assert.Contains("Unmapped XML member", Assert.Throws<XmlException>(() => Read<Dictionary<string, int>>(skipped, mode, 0, 0)).Message);
+            else Assert.Contains("Unmapped XML member", Assert.Throws<XmlProcessingException>(() => Read<Dictionary<string, int>>(skipped, mode, 0, 0)).Message);
         }
     }
 
@@ -221,7 +221,7 @@ public sealed class ProtocolAttributeTests
     private sealed class CountingIntConverter : XmlConverter<int>
     {
         internal int Calls;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Calls++; return reader.ReadElementContentAsInt(); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Calls++; return reader.ReadElementContentAsInt(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
 }
