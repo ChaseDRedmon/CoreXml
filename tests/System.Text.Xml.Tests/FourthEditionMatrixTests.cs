@@ -174,7 +174,7 @@ public sealed class FourthEditionMatrixTests
                 .. ids.SelectMany(id => new[] { "--case", id })]));
             using var document = JsonDocument.Parse(File.ReadAllBytes(report));
             var result = document.RootElement;
-            Assert.Equal("historical-native-reader-source-v1", result.GetProperty("RoutingContract").GetString());
+            Assert.Equal("consolidated-core-reader-source-v2", result.GetProperty("RoutingContract").GetString());
             Assert.True(result.GetProperty("ProductionFourthEdition").GetBoolean());
             Assert.True(result.GetProperty("ProductionStructuredOutcomes").GetBoolean());
             Assert.Equal("selected-ids", result.GetProperty("BehaviorSelection").GetString());
