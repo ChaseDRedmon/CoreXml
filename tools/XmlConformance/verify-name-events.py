@@ -338,7 +338,7 @@ def production(actual, expected, digest, label, wire=None):
                 label + ': native rejection stage/read count disagreement')
 
 
-def dependencies(actual, schema, root, label, current=False, owned=False):
+def dependencies(actual, schema, root, label, current=False, owned=False, routing_contract=False):
     routes = {'ProductionReader': 'read-production-reader',
               'DomViaProductionReader': 'read-after-root-subtree',
               'DomViaCandidateReader': 'read-after-root-subtree'}
@@ -356,11 +356,12 @@ def dependencies(actual, schema, root, label, current=False, owned=False):
         require('NativeControls' not in native, label + ': recursive native controls')
         native_routes = dict(native)
         text = native_routes.pop('ProductionTextReader')
-        dependencies(native_routes, 'name-event-roundtrip-v3', root, label + '/native')
+        dependencies(native_routes, 'name-event-roundtrip-v3', root, label + '/native',
+                     routing_contract=routing_contract)
         dependencies(dict(ProductionReader=native['ProductionReader'],
                           DomViaProductionReader=native['DomViaProductionReader'],
                           DomViaCandidateReader=native['DomViaCandidateReader'],
-                          ProductionTextReader=text), 'name-event-roundtrip-v4', root, label + '/native-text')
+                          ProductionTextReader=text), 'name-event-roundtrip-v4', root, label + '/native-text', routing_contract=routing_contract)
         for route in ('ProductionReader', 'ProductionTextReader'):
             require(actual[route]['Classification'] == 'accepted', label + '/' + route + ': current public literal admission')
     for route, completed_stage in routes.items():
@@ -389,7 +390,8 @@ def dependencies(actual, schema, root, label, current=False, owned=False):
                       'load-root-subtree-linq-pipeline', 'read-after-root-subtree', 'read-production-reader'}
             require(observation['Stage'] in stages, label + ': rejection stage (not decoding/disposal)')
             if classification == 'rejected':
-                types = ('System.Xml.XmlException', 'System.Text.Xml.Experimental.Reader.ParserFailure')
+                types = ('System.Xml.XmlException', routing.RAW_EXCEPTION if routing_contract == routing.ROUTING
+                         else routing.LEGACY_RAW_EXCEPTION)
                 if owned and current:
                     if route in ('ProductionReader', 'ProductionTextReader'):
                         types = ('System.Text.Xml.XmlProcessingException',)
@@ -437,7 +439,7 @@ def shipping_wire(expected):
     return ''.join(parts).encode('utf-8')
 
 
-def verify_optional(actual, schema, expected, label, baseline_wire=None, owned=False):
+def verify_optional(actual, schema, expected, label, baseline_wire=None, owned=False, routing_contract=False):
     fields = SCHEMAS[schema]
     current = schema == PUBLIC_SCHEMA
     require(set(actual) & OPTIONAL_FIELDS == set(fields), label + ': exact opt-in fields/schema')
@@ -445,7 +447,7 @@ def verify_optional(actual, schema, expected, label, baseline_wire=None, owned=F
     require(len(roots) == 1, label + ': one original root')
     root = roots[0]
     if 'DependencyPaths' in fields:
-        dependencies(actual['DependencyPaths'], schema, root, label, current, owned)
+        dependencies(actual['DependencyPaths'], schema, root, label, current, owned, routing_contract)
     members = list(dict.fromkeys((e['Kind'], e['LocalName'], e['Namespace']) for e in expected
                    if e['Kind'] in ('element', 'attribute') and
                    not (e['Kind'] == 'attribute' and e['Namespace'] == 'http://www.w3.org/2000/xmlns/')))
@@ -534,7 +536,7 @@ def verify_optional(actual, schema, expected, label, baseline_wire=None, owned=F
 def bind_report(path, archive, rows):
     report = json.loads(snapshot(path, 32 * 1024 * 1024), object_pairs_hook=unique)
     # Describes available historical routes; individual rows need not reach them.
-    routing.provenance(report)
+    routing_contract = routing.provenance(report)
     owned = 'OwnedExceptionType' in report
     if owned:
         require(report['OwnedExceptionType'] == 'System.Text.Xml.XmlProcessingException', 'owned exception marker')
@@ -576,7 +578,7 @@ def bind_report(path, archive, rows):
             require(actual['ObservedLocations'] == observed, label + ': observed target roles/order/multiplicity')
             require(actual['Status'] == ('pass' if observed else 'no target witness'), label + ': witness status')
             verify_optional(actual, report['Schema'], expected, label,
-                            projected_wire(text, row['Cohort'], row['ExpectedNameEvents']), owned)
+                            projected_wire(text, row['Cohort'], row['ExpectedNameEvents']), owned, routing_contract)
 
 
 def self_test():

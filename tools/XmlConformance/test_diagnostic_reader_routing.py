@@ -36,6 +36,7 @@ class DiagnosticReaderRoutingTests(unittest.TestCase):
         current = provenance_fixture(True)
         legacy = {k: value for k, value in current.items()
                   if k not in ('RoutingContract', 'HistoricalReaderProvenance')}
+        consolidated = dict(current, RoutingContract='consolidated-core-reader-source-v2')
         for module, rejection in ((historical, RuntimeError), (public, ValueError)):
             def check(left, right):
                 if module is historical:
@@ -45,11 +46,13 @@ class DiagnosticReaderRoutingTests(unittest.TestCase):
 
             with mock.patch.object(public, 'definitions', side_effect=NextPhase('definitions')) as definitions, \
                     mock.patch.object(public, 'read') as read:
-                for value in (legacy, current):
+                for value in (legacy, current, consolidated):
                     with self.subTest(module=module.__name__, generation='equal'), self.assertRaises(NextPhase):
                         check(value, copy.deepcopy(value))
                 definitions.reset_mock()
-                for left, right in ((legacy, current), (current, legacy)):
+                for left, right in ((legacy, current), (current, legacy),
+                                    (current, consolidated), (consolidated, current),
+                                    (legacy, consolidated), (consolidated, legacy)):
                     with self.subTest(module=module.__name__, generation='mixed'), \
                             self.assertRaisesRegex(rejection, 'routing generation'):
                         check(left, right)

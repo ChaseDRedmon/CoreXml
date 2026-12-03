@@ -1,5 +1,5 @@
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml;
 using Token = System.Text.Xml.Utf8XmlReader.Token;
 using TokenKind = System.Text.Xml.Utf8XmlReader.TokenKind;
@@ -228,7 +228,7 @@ internal static class CandidateCanonicalOutput
             prolog.Add(instruction);
         }
         using var source = new MemoryStream(input.ToArray(), writable: false);
-        using var reader = new CandidateXmlReader(source, allowDtd: true,
+        using var reader = new CandidateXmlReader(source, historicalExperimentalSemantics: true, allowDtd: true,
             documentLimit: 16 * 1024 * 1024, entityLimit: 1024 * 1024,
             elementDepthLimit: 64, entityDepthLimit: 64, contentModelDepthLimit: 64);
         reader.InternalSubsetProcessingInstruction = CaptureInstruction;

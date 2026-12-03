@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Json.Serialization;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;
 using XmlTools.Shared;
@@ -70,7 +70,7 @@ internal static class NameDependencyPaths
                 MaxCharactersFromEntities = FileLimit
             };
             using CoreXmlReader reader = candidate
-                ? new CandidateXmlReader(input!, allowDtd: true, documentLimit: FileLimit,
+                ? new CandidateXmlReader(input!, historicalExperimentalSemantics: true, allowDtd: true, documentLimit: FileLimit,
                     entityLimit: FileLimit, elementDepthLimit: 128, entityDepthLimit: 32)
                 : native
                     ? text is not null ? HistoricalNativeReaderFactory.CreateReader(text, options!) : HistoricalNativeReaderFactory.CreateReader(input!, options!)

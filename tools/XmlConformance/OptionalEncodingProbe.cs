@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;
 
@@ -59,7 +59,7 @@ internal static class OptionalEncodingProbe
         foreach (var (id, bytes, member) in inputs)
         {
             using var stream = new MemoryStream(bytes, false);
-            using var parser = new CandidateXmlReader(stream, allowDtd: false,
+            using var parser = new CandidateXmlReader(stream, historicalExperimentalSemantics: true, allowDtd: false,
                 documentLimit: 16 * 1024 * 1024, entityLimit: 1024 * 1024,
                 elementDepthLimit: 64, entityDepthLimit: 64, bufferSize: 4096, contentModelDepthLimit: 64);
             bool? returned = null;

@@ -47,10 +47,14 @@ class MarkedIdentityPrefixTests(unittest.TestCase):
     def test_marked_xml11_requires_owned_base_and_exact_current_identity(self):
         from test_reader_routing import matrix_fixture
 
+        for consolidated in (False, True):
+            value = report()
+            value.update(matrix_fixture('decoded-xml11', consolidated=consolidated))
+            with self.subTest(consolidated=consolidated), self.assertRaises(NextPhase):
+                v.verify(value, None)
+        # Keep the original v1 mutation controls below.
         value = report()
         value.update(matrix_fixture('decoded-xml11'))
-        with self.assertRaises(NextPhase):
-            v.verify(value, None)
         for change in ('missing-contract', 'missing-base', 'wrong-base', 'wrong-assembly', 'extra-base'):
             changed = copy.deepcopy(value)
             components = changed['EngineIdentity']['Components']

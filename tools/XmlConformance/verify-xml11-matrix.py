@@ -216,7 +216,8 @@ def verify(report, archive, simple_attributes=False, content_models=False, text_
     identity = report['EngineIdentity']
     equal_fields(identity, Engine='decoded-xml11', VerifiedSourceBinaryProvenance=False)
     equal_fields(identity['BuildAssertion'], Status='unverified-build-assertion')
-    roles = ['decoded-xml11-experimental', 'System.Xml-support-not-production-parser']
+    roles = [('decoded-xml11-historical-profile' if current == routing.ROUTING
+              else 'decoded-xml11-experimental'), 'System.Xml-support-not-production-parser']
     # Unmarked archived reports retain the exact framework-base component contract.
     # The owned contract executes inherited processing in a separate Core assembly.
     if 'ReaderContract' in report['DecodedPolicy']:
@@ -233,7 +234,7 @@ def verify(report, archive, simple_attributes=False, content_models=False, text_
                  Validation='nonvalidating', Dtd=dtd_axis(simple_attributes, content_models, text_entities), ExternalResolution='denied',
                  Source='retained-local-snapshot-bytes', Transport='original-byte-stream-bom-and-declaration', CompleteProfile=False)
     equal_fields(report['DecodedPolicy'],
-                 Reader='System.Text.Xml.Experimental.Reader.CandidateXmlReader',
+                 Reader=routing.RAW_READER if current == routing.ROUTING else routing.LEGACY_RAW_READER,
                  Input='Unmodified snapshot bytes including BOM and encoding declaration',
                  Xml11SubsetMisc=True, AllowDtd=False, Resolver='none', DocumentCharacters=report['CaseCharacters'],
                  EntityCharacters=1024 * 1024, ElementDepth=64, EntityDepth=64,

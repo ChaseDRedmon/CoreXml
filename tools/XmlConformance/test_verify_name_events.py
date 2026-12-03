@@ -162,6 +162,23 @@ class OptionalReportTests(unittest.TestCase):
     def check(self, row, schema):
         v.verify_optional(row, schema, self.events, 'control')
 
+    def test_raw_dependency_exception_identity_requires_exact_routing_generation(self):
+        schema = 'name-event-roundtrip-v3'
+        root = dict(Name='root', LocalName='root', Prefix='', Namespace='')
+        for contract, expected in ((False, 'System.Text.Xml.Experimental.Reader.ParserFailure'),
+                ('historical-native-reader-source-v1', 'System.Text.Xml.Experimental.Reader.ParserFailure'),
+                ('consolidated-core-reader-source-v2', 'System.Text.Xml.Internal.Reader.ParserFailure')):
+            paths = self.row(schema)['DependencyPaths']
+            paths['DomViaCandidateReader'].update(Classification='rejected', ReaderEOF=False,
+                Root=None, Stage='load-root-subtree-dom-pipeline', Exception=dict(
+                    Type=expected, Message='ordinary diagnostic', Line=2, Column=3))
+            v.dependencies(paths, schema, root, 'synthetic', routing_contract=contract)
+            wrong = ('System.Text.Xml.Experimental.Reader.ParserFailure' if expected ==
+                     'System.Text.Xml.Internal.Reader.ParserFailure' else 'System.Text.Xml.Internal.Reader.ParserFailure')
+            paths['DomViaCandidateReader']['Exception']['Type'] = wrong
+            with self.subTest(contract=contract), self.assertRaisesRegex(ValueError, 'XML rejection only'):
+                v.dependencies(paths, schema, root, 'synthetic', routing_contract=contract)
+
     def test_every_actual_schema_and_exact_optional_fields(self):
         for schema in v.SCHEMAS:
             with self.subTest(schema=schema):
