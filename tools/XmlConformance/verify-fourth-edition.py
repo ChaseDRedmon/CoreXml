@@ -86,7 +86,8 @@ FOURTH_LINKS = (
       ('53', 'AttDef', 'Actual color definition includes separators before Name, AttType and DefaultDecl.'),
       ('54', 'AttType', 'Actual color declaration uses the StringType branch.'),
       ('55', 'StringType', 'Actual attribute type is the CDATA literal.'),
-      ('60', 'DefaultDecl', 'Actual declaration uses #REQUIRED; the tiger has a color attribute, without a validity claim.'))),
+      ('60', 'DefaultDecl', 'Actual declaration uses #REQUIRED; the tiger has a color attribute, without a validity claim.'),
+      ('10', 'AttValue', 'Actual tiger start-tag has double-quoted color="white" with ordinary characters, not references.'))),
     ('ibm-valid-P02-ibm02v01.xml', 'valid/P02/ibm02v01.xml', '2.2',
      None, '5baa979a00fc368794a8fa26e7003990dabacad90030ccdea575863f3fa72e9a',
      (('2', 'Char', 'PI data contains legal supplementary scalars and BMP boundary samples; the tab terminates the target. Finite character samples, not name or exhaustive Char evidence.'),
@@ -127,7 +128,11 @@ FOURTH_LINKS = (
      version_links('single', 'no whitespace before and one ASCII space after')),
     ('ibm-valid-P25-ibm25v04.xml', 'valid/P25/ibm25v04.xml', '2.8',
      'valid/P25/out/ibm25v04.xml', 'f9b3e753750a3720f13223646ccfd04d62c747bbe6273f9a61fd0d1621987ce8',
-     version_links('single', 'one ASCII space before and after')))
+     version_links('single', 'one ASCII space before and after')),
+    ('ibm-valid-P66-ibm66v01.xml', 'valid/P66/ibm66v01.xml', '4.1',
+     'valid/P66/out/ibm66v01.xml', '4f19a350e46f0faa31fe52a2fa1f63bf240fa015352e98306a39d1c7f085dd99',
+     (('66', 'CharRef', 'Actual content has four decimal and twenty hexadecimal character references, witnessing both lexical alternatives with finite representative values.'),
+      ('67', 'Reference', 'Actual character references supply the CharRef alternative of Reference.'))))
 
 # Explicit non-IBM catalog/member/attribute pins in original catalog order.
 # Historical SECTIONS brackets on the OASIS original do not authenticate a citation edition.
@@ -140,7 +145,13 @@ FOURTH_OTHER_LINKS = (
       ('46', 'contentspec', 'Actual (e) supplies children and EMPTY supplies the keyword alternative.'),
       ('47', 'children', 'Actual (e) is a sequence without an occurrence suffix.'),
       ('48', 'cp', 'Actual e is an unsuffixed Name particle.'),
-      ('50', 'seq', 'Actual (e) is a singleton sequence; zero comma continuations are allowed. The internal entity is incidental, not an expansion-correctness claim.'))),
+      ('50', 'seq', 'Actual (e) is a singleton sequence; zero comma continuations are allowed. The internal entity is incidental, not an expansion-correctness claim.'),
+      ('9', 'EntityValue', 'Actual internal general declaration has a double-quoted literal with ordinary markup characters.'),
+      ('67', 'Reference', 'Actual instance general entity reference supplies the EntityRef alternative.'),
+      ('68', 'EntityRef', 'Actual instance reference has the ampersand, Name and semicolon spelling; syntax only.'),
+      ('70', 'EntityDecl', 'Actual declaration supplies the GEDecl alternative.'),
+      ('71', 'GEDecl', 'Actual one internal general declaration has the required separators, Name and EntityDef.'),
+      ('73', 'EntityDef', 'Actual declaration supplies the EntityValue alternative, not ExternalID; no replacement-correctness claim.'))),
     ('xmlconf/oasis/oasis.xml', 'xmlconf/oasis/p46pass1.xml',
      dict(TYPE='valid', SECTIONS='3.2 3.2.1 3.2.2 [45] [46] [47] [51]', ID='o-p46pass1',
           URI='p46pass1.xml', ENTITIES='none', RECOMMENDATION='XML1.0', NAMESPACE='yes'),
@@ -179,7 +190,8 @@ FOURTH_OTHER_LINKS = (
       ('53', 'AttDef', 'Actual attribute definitions contain the required separators.'),
       ('54', 'AttType', 'Actual attribute declarations use the StringType branch.'),
       ('55', 'StringType', 'Actual declarations use the CDATA literal.'),
-      ('60', 'DefaultDecl', 'Actual #REQUIRED, #IMPLIED, #FIXED with double-quoted value, and bare single-quoted default occur. No default insertion or fixed-value enforcement observation is claimed.'))))
+      ('60', 'DefaultDecl', 'Actual #REQUIRED, #IMPLIED, #FIXED with double-quoted value, and bare single-quoted default occur. No default insertion or fixed-value enforcement observation is claimed.'),
+      ('10', 'AttValue', 'Actual double-quoted fixed and single-quoted ordinary defaults, plus a double-quoted instance attribute, witness both quote alternatives with ordinary characters. No default insertion claim.'))))
 
 
 def fourth_pins():

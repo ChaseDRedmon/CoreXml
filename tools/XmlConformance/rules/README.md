@@ -15,7 +15,7 @@ python3 -I -S -B tools/XmlConformance/verify-fourth-edition.py \
 ```
 
 The output retains all 122 Fourth rules and the actual ordinary/capped records for
-fourteen independently reviewed positive originals: `document` [1], `Char` [2], `S` [3],
+fifteen independently reviewed positive originals: `document` [1], `Char` [2], `S` [3],
 and five XML declaration originals linked to `XMLDecl` [23], `VersionInfo` [24],
 `Eq` [25] and `VersionNum` [26]. The latter witness both quote styles and all four
 presence/absence combinations of ASCII spaces around `=`, with literal version `1.0`.
@@ -43,8 +43,13 @@ declarations [52–60]: actual StringType, all seven TokenizedType keywords, enu
 and NOTATION branches, and the four default-declaration forms. Notation identifiers
 remain inert; these are declaration-syntax links, not token-value delivery, default
 insertion, fixed enforcement or validity observations. The OASIS bracket citations
-remain historically edition-unspecified. There are 97 fixture-rule links across 44
-rules; 78 rules have none.
+remain historically edition-unspecified. Existing XMLTEST/P01/OASIS originals and
+one additional P66 original give positive `EntityValue` [9], `AttValue` [10],
+`CharRef` [66], `Reference` [67], `EntityRef` [68], `EntityDecl` [70], `GEDecl` [71]
+and `EntityDef` [73] syntax: ordinary quoted literals, both character-reference
+spellings and a simple internal general declaration/reference. No replacement
+correctness, reference-containing literal, PE or external-definition claim.
+There are 107 fixture-rule links across 52 rules; 70 rules have none.
 The exact input hashes, full original attributes,
 archive member bytes/hash and processing policy remain separate from curated relevance.
 No original `SECTIONS` citation is elevated to exact Fourth attribution; the historical
