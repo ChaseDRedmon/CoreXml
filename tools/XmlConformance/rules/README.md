@@ -15,7 +15,7 @@ python3 -I -S -B tools/XmlConformance/verify-fourth-edition.py \
 ```
 
 The output retains all 122 Fourth rules and the actual ordinary/capped records for
-eleven independently reviewed positive originals: `document` [1], `Char` [2], `S` [3],
+fourteen independently reviewed positive originals: `document` [1], `Char` [2], `S` [3],
 and five XML declaration originals linked to `XMLDecl` [23], `VersionInfo` [24],
 `Eq` [25] and `VersionNum` [26]. The latter witness both quote styles and all four
 presence/absence combinations of ASCII spaces around `=`, with literal version `1.0`.
@@ -38,8 +38,13 @@ alternatives are not covered by these links. P01 additionally witnesses `element
 explicitly pinned non-IBM originals (`valid-sa-053`, `o-p46pass1`) witness singleton
 and comma `seq` [50] and the latter's zero-name starred Mixed form. These links concern
 declaration syntax, not validity, model determinism or every instance alternative.
-The OASIS bracket citations remain historically edition-unspecified. There are 75
-fixture-rule links across 35 rules; 87 rules have none.
+P01 and three additional pinned OASIS originals also witness internal attribute
+declarations [52–60]: actual StringType, all seven TokenizedType keywords, enumeration
+and NOTATION branches, and the four default-declaration forms. Notation identifiers
+remain inert; these are declaration-syntax links, not token-value delivery, default
+insertion, fixed enforcement or validity observations. The OASIS bracket citations
+remain historically edition-unspecified. There are 97 fixture-rule links across 44
+rules; 78 rules have none.
 The exact input hashes, full original attributes,
 archive member bytes/hash and processing policy remain separate from curated relevance.
 No original `SECTIONS` citation is elevated to exact Fourth attribution; the historical
