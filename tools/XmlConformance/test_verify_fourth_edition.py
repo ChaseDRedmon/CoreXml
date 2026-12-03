@@ -82,6 +82,18 @@ class FourthMetadataTests(unittest.TestCase):
                 (1723, 'ibm-valid-P25-ibm25v04.xml', 'valid/P25/ibm25v04.xml', '2.8', 76,
                  'f9b3e753750a3720f13223646ccfd04d62c747bbe6273f9a61fd0d1621987ce8')]
         inventory, records, identities = [], [], {}
+        non_ibm = [(256, 'xmlconf/xmltest/valid/sa/053.xml', 97,
+                    'cb72801034f2a474a26b5626f9d838fd8af941e1638f4eff7e80cf80fef2ad0a',
+                    dict(TYPE='valid', ENTITIES='none', ID='valid-sa-053', URI='valid/sa/053.xml',
+                         SECTIONS='4.4.2', OUTPUT='valid/sa/out/053.xml', RECOMMENDATION='XML1.0', NAMESPACE='yes')),
+                   (557, 'xmlconf/oasis/p46pass1.xml', 113,
+                    '9be953fe0fe228d29044ff14dfa1073bdc99b7f32f023cbf2c7a813fc41241ca',
+                    dict(TYPE='valid', SECTIONS='3.2 3.2.1 3.2.2 [45] [46] [47] [51]', ID='o-p46pass1',
+                         URI='p46pass1.xml', ENTITIES='none', RECOMMENDATION='XML1.0', NAMESPACE='yes'))]
+        for ordinal, member, size, sha, attrs in non_ibm:
+            inventory.append(dict(Id=attrs['ID'], Attributes=attrs, InputMember=member))
+            identities[member] = dict(Bytes=size, Sha256=sha)
+            records.append(dict(case(), Ordinal=ordinal, Id=attrs['ID'], Attributes=attrs, InputSha256=sha))
         for ordinal, identity, uri, sections, size, sha in pins:
             attrs = dict(URI=uri, TYPE='valid', ID=identity, ENTITIES='none', SECTIONS=sections,
                          RECOMMENDATION='XML1.0', NAMESPACE='yes')
@@ -107,8 +119,8 @@ class FourthMetadataTests(unittest.TestCase):
         self.assertEqual(len(profile['Rules']), 122)
         linked = [r for r in profile['Rules'] if r['CuratedFixtureIds']]
         self.assertEqual([(r['Key'], r['Name']) for r in linked[:3]], [('1', 'document'), ('2', 'Char'), ('3', 'S')])
-        self.assertEqual(len(profile['Cases']), 9)
-        for result, rule, original in zip(profile['Cases'][:3], linked[:3], args[0]['Rows'][0]['Results'][:3]):
+        self.assertEqual(len(profile['Cases']), 11)
+        for result, rule, original in zip(profile['Cases'][2:5], linked[:3], args[0]['Rows'][0]['Results'][2:5]):
             self.assertEqual(rule['CuratedFixtureIds'], [original['Id']])
             self.assertEqual(result['OrdinaryObservation'], original)
             self.assertEqual(result['CappedObservation'], original)
@@ -128,11 +140,11 @@ class FourthMetadataTests(unittest.TestCase):
         ids = [c['Id'] for c in cases]
         expected_rules = [('23', 'XMLDecl'), ('24', 'VersionInfo'), ('25', 'Eq'), ('26', 'VersionNum')]
         linked = [r for r in profile['Rules'] if r['CuratedFixtureIds']]
-        self.assertEqual(len(linked), 28)
+        self.assertEqual(len(linked), 35)
         version_rules = [r for r in linked if r['Key'] in ('23', '24', '25', '26')]
         self.assertEqual([(r['Key'], r['Name']) for r in version_rules], expected_rules)
         self.assertTrue(all(r['CuratedFixtureIds'] == ids for r in version_rules))
-        self.assertEqual(sum(len(c['CuratedFixtureEvidence']) for c in profile['Cases']), 58)
+        self.assertEqual(sum(len(c['CuratedFixtureEvidence']) for c in profile['Cases']), 75)
         spacing = ['no whitespace before or after', 'no whitespace before or after',
                    'one ASCII space before and none after', 'no whitespace before and one ASCII space after',
                    'one ASCII space before and after']
@@ -155,8 +167,8 @@ class FourthMetadataTests(unittest.TestCase):
         before = copy.deepcopy(args)
         profile, = verifier.fourth_rule_index(*args)['Profiles']
         self.assertEqual(args, before)
-        original = args[0]['Rows'][0]['Results'][0]
-        document = profile['Cases'][0]
+        original = next(c for c in args[0]['Rows'][0]['Results'] if c['Ordinal'] == 1664)
+        document = next(c for c in profile['Cases'] if c['Ordinal'] == 1664)
         self.assertEqual(document['Ordinal'], 1664)
         self.assertEqual(document['Id'], 'ibm-valid-P01-ibm01v01.xml')
         self.assertEqual(document['OrdinaryObservation'], original)
@@ -170,7 +182,7 @@ class FourthMetadataTests(unittest.TestCase):
             if (rule['Key'], rule['Name']) in expected:
                 self.assertEqual(rule['CuratedFixtureIds'], [document['Id']])
         self.assertFalse(any((e['Key'], e['Name']) in expected
-                             for c in profile['Cases'][1:] for e in c['CuratedFixtureEvidence']))
+                             for c in profile['Cases'] if c['Ordinal'] != 1664 for e in c['CuratedFixtureEvidence']))
         self.assertTrue(all(e['Expectation'] == 'production-satisfied' and not e['RequiresValidation']
                             for e in document['CuratedFixtureEvidence']))
 
@@ -235,19 +247,62 @@ class FourthMetadataTests(unittest.TestCase):
         self.assertIn('subset Comment and PI are not Misc', next(e['Rationale'] for e in cases[1665]['CuratedFixtureEvidence'] if e['Key'] == '27'))
         self.assertIn('double-quoted standalone=yes', next(e['Rationale'] for e in cases[1664]['CuratedFixtureEvidence'] if e['Key'] == '32'))
 
+    def test_content_model_links_bind_exact_non_ibm_catalogs_and_citations(self):
+        args = self.index_fixture()
+        before = copy.deepcopy(args)
+        profile, = verifier.fourth_rule_index(*args)['Profiles']
+        self.assertEqual(args, before)
+        cases = {c['Ordinal']: c for c in profile['Cases']}
+        records = {c['Ordinal']: c for c in args[0]['Rows'][0]['Results']}
+        self.assertEqual(list(cases), [256, 557, 1664, 1665, 1666, 1700, 1718, 1719, 1721, 1722, 1723])
+        expected = [('45', 'elementdecl', [256, 557, 1664]), ('46', 'contentspec', [256, 557, 1664]),
+                    ('47', 'children', [256, 557, 1664]), ('48', 'cp', [256, 557, 1664]),
+                    ('49', 'choice', [1664]), ('50', 'seq', [256, 557]), ('51', 'Mixed', [557, 1664])]
+        keys = {key for key, _, _ in expected}
+        rules = [r for r in profile['Rules'] if r['Kind'] == 'production' and r['Key'] in keys]
+        self.assertEqual([(r['Key'], r['Name']) for r in rules], [(key, name) for key, name, _ in expected])
+        for rule, (key, name, ordinals) in zip(rules, expected):
+            self.assertEqual(rule['CuratedFixtureIds'], [cases[o]['Id'] for o in ordinals])
+            self.assertEqual([c['Ordinal'] for c in profile['Cases'] if any(
+                e['Key'] == key and e['Name'] == name for e in c['CuratedFixtureEvidence'])], ordinals)
+        self.assertEqual((cases[256]['Catalog'], cases[256]['Member']),
+                         ('xmlconf/xmltest/xmltest.xml', 'xmlconf/xmltest/valid/sa/053.xml'))
+        self.assertEqual((cases[557]['Catalog'], cases[557]['Member']),
+                         ('xmlconf/oasis/oasis.xml', 'xmlconf/oasis/p46pass1.xml'))
+        self.assertNotIn('OUTPUT', cases[557]['Attributes'])
+        self.assertEqual(cases[557]['Citation']['Qualification'], 'historical-or-edition-unspecified')
+        self.assertEqual(cases[557]['Citation']['ProductionKeys'], ['45', '46', '47', '51'])
+        for ordinal in (256, 557, 1664):
+            c = cases[ordinal]
+            self.assertEqual(c['OrdinaryObservation'], records[ordinal])
+            self.assertEqual(c['CappedObservation'], records[ordinal])
+            self.assertEqual(c['Attributes'], records[ordinal]['Attributes'])
+            self.assertEqual(c['Citation']['ExactRuleKeys'], [])
+            self.assertTrue(all(e['Expectation'] == 'production-satisfied' and not e['RequiresValidation']
+                                for e in c['CuratedFixtureEvidence']))
+        self.assertIn('singleton sequence', next(e['Rationale'] for e in cases[256]['CuratedFixtureEvidence'] if e['Key'] == '50'))
+        self.assertIn('zero named repetitions', next(e['Rationale'] for e in cases[557]['CuratedFixtureEvidence'] if e['Key'] == '51'))
+        # Output ownership must not mutate the static non-IBM pin across calls.
+        cases[256]['Attributes']['SECTIONS'] = 'other'
+        rebuilt, = verifier.fourth_rule_index(*args)['Profiles']
+        self.assertEqual(rebuilt['Cases'][0]['Attributes'], records[256]['Attributes'])
+
     def test_fourth_index_rejects_unbound_curated_metadata(self):
         for label, mutate in (
             ('registry', lambda a: a[2]['Profiles'][-1]['Rules'][0].update(Anchor='other')),
-            ('member', lambda a: a[3][0].update(InputMember='other')),
-            ('attribute', lambda a: a[3][0]['Attributes'].update(SECTIONS='other')),
-            ('missing', lambda a: a[0]['Rows'][0]['Results'].pop(0)),
-            ('hash', lambda a: a[0]['Rows'][0]['Results'][0].update(InputSha256=None)),
-            ('status', lambda a: a[0]['Rows'][0]['Results'][0].update(Status='policy-excluded')),
-            ('transport', lambda a: a[1]['Rows'][0]['Results'][0].update(Reason='other')),
+            ('member', lambda a: a[3][2].update(InputMember='other')),
+            ('attribute', lambda a: a[3][2]['Attributes'].update(SECTIONS='other')),
+            ('missing', lambda a: a[0]['Rows'][0]['Results'].pop(2)),
+            ('hash', lambda a: a[0]['Rows'][0]['Results'][2].update(InputSha256=None)),
+            ('status', lambda a: a[0]['Rows'][0]['Results'][2].update(Status='policy-excluded')),
+            ('transport', lambda a: a[1]['Rows'][0]['Results'][2].update(Reason='other')),
+            ('xmltest-member', lambda a: a[3][0].update(InputMember='xmlconf/ibm/valid/sa/053.xml')),
+            ('oasis-output', lambda a: a[3][1]['Attributes'].update(OUTPUT='other')),
+            ('oasis-hash', lambda a: a[1]['Rows'][0]['Results'][1].update(InputSha256=None)),
             ('version-member', lambda a: a[3][-1].update(InputMember='other')),
             ('version-hash', lambda a: a[1]['Rows'][0]['Results'][-1].update(InputSha256=None)),
-            ('cdata-member', lambda a: a[3][3].update(InputMember='other')),
-            ('cdata-hash', lambda a: a[1]['Rows'][0]['Results'][3].update(InputSha256=None))):
+            ('cdata-member', lambda a: a[3][5].update(InputMember='other')),
+            ('cdata-hash', lambda a: a[1]['Rows'][0]['Results'][5].update(InputSha256=None))):
             args = self.index_fixture()
             mutate(args)
             with self.subTest(label=label), self.assertRaises((RuntimeError, ValueError)):
