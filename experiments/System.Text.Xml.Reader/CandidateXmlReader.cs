@@ -156,6 +156,13 @@ internal sealed partial class CandidateXmlReader
         }
     }
 
+#if !XML_EXPERIMENTAL_READER
+    // The owned public facade supplies an inert collector before reading begins.
+    // Preserve the distinct experimental canonical observer contract.
+    internal void ObserveDtdProcessingInstructions(Action<string, string, SourceLocation> observer) =>
+        _lexer.ProcessingInstructionObserver = observer;
+#endif
+
     internal ParserInput Input => _input;
     internal string? EncodingName => _streamInput?.EncodingName;
     // Physical declaration and encoding commit, retained even after a later reader failure.
