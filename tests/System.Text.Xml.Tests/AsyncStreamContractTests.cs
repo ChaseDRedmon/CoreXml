@@ -596,6 +596,119 @@ public sealed class AsyncStreamContractTests
     }
 
     [Theory]
+    [InlineData(Xml10Edition.Fourth, false, false)]
+    [InlineData(Xml10Edition.Fourth, false, true)]
+    [InlineData(Xml10Edition.Fourth, true, false)]
+    [InlineData(Xml10Edition.Fourth, true, true)]
+    [InlineData(Xml10Edition.Fifth, false, false)]
+    [InlineData(Xml10Edition.Fifth, false, true)]
+    [InlineData(Xml10Edition.Fifth, true, false)]
+    [InlineData(Xml10Edition.Fifth, true, true)]
+    public async Task Every_legal_scalar_is_emitted_through_public_async_staging(Xml10Edition edition, bool metadata, bool element)
+    {
+        var options = new XmlSerializerOptions { XmlEdition = edition, MaxDepth = 2 };
+        var context = metadata ? new LegalCharAsyncMetadataContext(options) : null;
+        if (context is not null) Assert.Same(options, context.Options);
+        Type modelType = element ? typeof(LegalCharElementModel) : typeof(LegalCharTextModel);
+        // Actual admitted metadata selects the compact element route or the extended
+        // attribute/Text route. Async writing does not invoke a generated direct handler.
+        XmlTypeInfo info = context is null ? options.GetTypeInfo(modelType) : context.GetTypeInfo(modelType)!;
+        Assert.Equal(modelType, info.Type);
+        Assert.Equal("scalar", info.RootName.Name);
+        Assert.Equal("", info.RootName.Namespace);
+        Assert.Null(info.SerializeHandler);
+        Assert.All(info.Properties, p => Assert.Equal(typeof(string), p.PropertyType));
+        if (element)
+        {
+            var property = Assert.Single(info.Properties);
+            Assert.Equal(XmlMemberKind.Element, property.Kind);
+            Assert.Equal("value", property.Name);
+            Assert.Equal("", property.NamespaceUri);
+        }
+        else
+        {
+            Assert.Equal(2, info.Properties.Count);
+            var attribute = Assert.Single(info.Properties, p => p.Kind == XmlMemberKind.Attribute);
+            Assert.Equal("a", attribute.Name);
+            Assert.Equal("", attribute.NamespaceUri);
+            Assert.Single(info.Properties, p => p.Kind == XmlMemberKind.Text);
+        }
+
+        using var cancellation = new CancellationTokenSource();
+        CancellationToken token = cancellation.Token;
+        var utf8 = new UTF8Encoding(false, true);
+        int blocks = 0, scalars = 0, units = 0;
+        foreach (string value in LegalXmlCharacterCoverageTests.Blocks())
+        {
+            int count = 0;
+            foreach (Rune rune in value.EnumerateRunes()) count++;
+            Assert.InRange(count, 1, 4096);
+            scalars += count;
+            units += value.Length;
+            await Check(value);
+            blocks++;
+        }
+        Assert.Equal(272, blocks);
+        Assert.Equal(1_112_033, scalars);
+        Assert.Equal(2_160_609, units);
+        await Check("\r\n\r\t\n&<>\"'");
+        Assert.True(options.IsReadOnly);
+        Assert.Equal(edition, options.XmlEdition);
+
+        async Task Check(string value)
+        {
+            string text = LegalXmlCharacterEmissionTests.EscapeText(value);
+            string expected = element
+                ? "<scalar><value>" + text + "</value></scalar>"
+                : "<scalar a=\"" + LegalXmlCharacterEmissionTests.EscapeAttribute(value) + "\">" + text + "</scalar>";
+            using var stream = new Transport { BlockWrite = true };
+            Task pending;
+            if (element)
+            {
+                var model = new LegalCharElementModel { Value = value };
+                pending = metadata
+                    ? XmlSerializer.SerializeAsync(stream, model, options, (XmlTypeInfo<LegalCharElementModel>)info, token)
+                    : XmlSerializer.SerializeAsync(stream, model, options, token);
+            }
+            else
+            {
+                var model = new LegalCharTextModel { Attribute = value, Text = value };
+                pending = metadata
+                    ? XmlSerializer.SerializeAsync(stream, model, options, (XmlTypeInfo<LegalCharTextModel>)info, token)
+                    : XmlSerializer.SerializeAsync(stream, model, options, token);
+            }
+            await AtGate(stream, pending, () =>
+            {
+                Assert.False(pending.IsCompleted);
+                Assert.Equal(1, stream.Active);
+                Assert.Equal(1, stream.Writes);
+                Assert.Equal(0, stream.Flushes);
+                Assert.Equal(token, stream.LastToken);
+                Assert.Empty(stream.Bytes);
+            });
+            await Bounded(pending);
+            Assert.True(stream.Writes > 0);
+            Assert.InRange(stream.MaxWrite, 1, 4096);
+            Assert.Equal(1, stream.Flushes);
+            Assert.Equal(0, stream.Active);
+            Assert.Equal(token, stream.LastToken);
+            Assert.False(stream.Closed);
+            Assert.True(stream.CanWrite);
+            byte[] actual = stream.Bytes;
+            Assert.Equal(utf8.GetBytes(expected), actual);
+            Assert.True(actual.Length <= LegalXmlCharacterEmissionTests.DocumentLimit);
+            using var peer = XmlReader.Create(new MemoryStream(actual, writable: false), new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit,
+                XmlResolver = null,
+                MaxCharactersInDocument = LegalXmlCharacterEmissionTests.DocumentLimit,
+                CloseInput = true
+            });
+            LegalXmlCharacterEmissionTests.CheckPeer(peer, value, element);
+        }
+    }
+
+    [Theory]
     [InlineData("root", 1024, false)]
     [InlineData("root", 1025, true)]
     [InlineData("element", 1024, false)]
@@ -806,7 +919,8 @@ public sealed class AsyncStreamContractTests
         public Exception? Fault, FlushFault;
         public int Reads, Writes, Flushes, Offset, Active, MaxWrite;
         public CancellationToken LastToken { get; private set; }
-        public string Text => Encoding.UTF8.GetString(output.ToArray());
+        public byte[] Bytes => output.ToArray();
+        public string Text => Encoding.UTF8.GetString(Bytes);
         public override bool CanRead => true;
         public override bool CanWrite => true;
         public override bool CanSeek => false;
@@ -860,3 +974,8 @@ public sealed class AsyncStreamContractTests
         protected override void Dispose(bool disposing) { Closed = true; base.Dispose(disposing); }
     }
 }
+
+[XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+[XmlSerializable(typeof(LegalCharElementModel))]
+[XmlSerializable(typeof(LegalCharTextModel))]
+public partial class LegalCharAsyncMetadataContext : XmlSerializerContext;

@@ -12,7 +12,7 @@ namespace SystemTextXml.Tests;
 public sealed class LegalXmlCharacterEmissionTests
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
-    private const int DocumentLimit = 128 * 1024;
+    internal const int DocumentLimit = 128 * 1024;
 
     public static IEnumerable<object[]> Routes()
     {
@@ -115,19 +115,19 @@ public sealed class LegalXmlCharacterEmissionTests
 
     // Independently authored ordinary compact XML wire projection. Unlike literal input,
     // the serializer must preserve the caller's logical CR, LF and tab values.
-    private static string EscapeText(string value) => value.Replace("&", "&amp;", StringComparison.Ordinal)
+    internal static string EscapeText(string value) => value.Replace("&", "&amp;", StringComparison.Ordinal)
         .Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal)
         .Replace("\r", "&#xD;", StringComparison.Ordinal);
 
-    private static string EscapeAttribute(string value) => EscapeText(value)
+    internal static string EscapeAttribute(string value) => EscapeText(value)
         .Replace("\n", "&#xA;", StringComparison.Ordinal).Replace("\t", "&#x9;", StringComparison.Ordinal)
         .Replace("\"", "&quot;", StringComparison.Ordinal);
 
-    private static void CheckPeer(FrameworkReader reader, string value, bool handler)
+    internal static void CheckPeer(FrameworkReader reader, string value, bool element)
     {
         Assert.Equal(System.Xml.XmlNodeType.Element, reader.MoveToContent());
         Assert.Equal("scalar", reader.Name);
-        if (handler)
+        if (element)
         {
             Assert.Equal(0, reader.AttributeCount);
             reader.ReadStartElement("scalar", "");
