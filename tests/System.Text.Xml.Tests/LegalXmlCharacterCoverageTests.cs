@@ -20,7 +20,7 @@ public sealed class LegalXmlCharacterCoverageTests
                     yield return [edition, transport, events];
     }
 
-    private static IEnumerable<string> Blocks()
+    internal static IEnumerable<string> Blocks()
     {
         var block = new StringBuilder(8192);
         int count = 0;
