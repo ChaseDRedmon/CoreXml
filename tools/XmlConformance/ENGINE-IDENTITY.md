@@ -39,8 +39,10 @@ current routing from retained unmarked reports; it is not execution approval.
 No old arrays, logical row keys, counts, selection, diagnostic coordinates or
 literal wire expectations are migrated by this marker.
 
-XmlConformance links `tools/Shared/HistoricalNativeReader/*.cs` and exactly one
-linked `src/System.Text.Xml/EncodingDeclarationPolicy.cs`. Tests use the existing
+XmlConformance links `tools/Shared/HistoricalNativeReader/*.cs`. Since Writer
+consolidation it calls the unchanged finite `EncodingDeclarationPolicy` predicate
+from Core through friend access, instead of compiling a linked duplicate. Earlier
+retained receipts describe that historical linked membership. Tests use the existing
 friend access to the tool's internal types; do not compile another copy there.
 Former true controls call `HistoricalNativeReaderFactory.CreateReader` with the
 same options, including DTD/quotas/depth. Former false paths call owned public
