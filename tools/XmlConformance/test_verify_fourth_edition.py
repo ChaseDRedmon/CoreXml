@@ -112,7 +112,7 @@ class FourthMetadataTests(unittest.TestCase):
             self.assertEqual(result['CappedObservation'], original)
             self.assertEqual(result['Citation']['ExactRuleKeys'], [])
             self.assertEqual(result['Citation']['Qualification'], 'section-only')
-            link, = result['CuratedFixtureEvidence']
+            link = result['CuratedFixtureEvidence'][0]
             self.assertEqual((link['Key'], link['Expectation'], link['RequiresValidation']),
                              (rule['Key'], 'production-satisfied', False))
 
@@ -126,10 +126,10 @@ class FourthMetadataTests(unittest.TestCase):
         ids = [c['Id'] for c in cases]
         expected_rules = [('23', 'XMLDecl'), ('24', 'VersionInfo'), ('25', 'Eq'), ('26', 'VersionNum')]
         linked = [r for r in profile['Rules'] if r['CuratedFixtureIds']]
-        self.assertEqual(len(linked), 7)
-        self.assertEqual([(r['Key'], r['Name']) for r in linked[3:]], expected_rules)
-        self.assertTrue(all(r['CuratedFixtureIds'] == ids for r in linked[3:]))
-        self.assertEqual(sum(len(c['CuratedFixtureEvidence']) for c in profile['Cases']), 23)
+        self.assertEqual(len(linked), 13)
+        self.assertEqual([(r['Key'], r['Name']) for r in linked[3:7]], expected_rules)
+        self.assertTrue(all(r['CuratedFixtureIds'] == ids for r in linked[3:7]))
+        self.assertEqual(sum(len(c['CuratedFixtureEvidence']) for c in profile['Cases']), 29)
         spacing = ['no whitespace before or after', 'no whitespace before or after',
                    'one ASCII space before and none after', 'no whitespace before and one ASCII space after',
                    'one ASCII space before and after']
@@ -144,6 +144,30 @@ class FourthMetadataTests(unittest.TestCase):
             self.assertTrue(all(r['Expectation'] == 'production-satisfied' and not r['RequiresValidation'] for r in links))
             self.assertIn(quote + '-quoted 1.0', links[1]['Rationale'])
             self.assertIn(spaces, links[2]['Rationale'])
+
+    def test_element_tag_links_reuse_only_the_original_document_fixture(self):
+        args = self.index_fixture()
+        before = copy.deepcopy(args)
+        profile, = verifier.fourth_rule_index(*args)['Profiles']
+        self.assertEqual(args, before)
+        original = args[0]['Rows'][0]['Results'][0]
+        document = profile['Cases'][0]
+        self.assertEqual(document['Ordinal'], 1664)
+        self.assertEqual(document['Id'], 'ibm-valid-P01-ibm01v01.xml')
+        self.assertEqual(document['OrdinaryObservation'], original)
+        self.assertEqual(document['CappedObservation'], original)
+        self.assertEqual(document['Citation']['RawSections'], '2.1')
+        self.assertEqual(document['Citation']['ExactRuleKeys'], [])
+        expected = [('39', 'element'), ('40', 'STag'), ('41', 'Attribute'),
+                    ('42', 'ETag'), ('43', 'content'), ('44', 'EmptyElemTag')]
+        self.assertEqual([(e['Key'], e['Name']) for e in document['CuratedFixtureEvidence']], [('1', 'document'), *expected])
+        for rule in profile['Rules']:
+            if (rule['Key'], rule['Name']) in expected:
+                self.assertEqual(rule['CuratedFixtureIds'], [document['Id']])
+        self.assertFalse(any((e['Key'], e['Name']) in expected
+                             for c in profile['Cases'][1:] for e in c['CuratedFixtureEvidence']))
+        self.assertTrue(all(e['Expectation'] == 'production-satisfied' and not e['RequiresValidation']
+                            for e in document['CuratedFixtureEvidence']))
 
     def test_fourth_index_rejects_unbound_curated_metadata(self):
         for label, mutate in (
