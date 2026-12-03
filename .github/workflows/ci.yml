@@ -42,19 +42,15 @@ jobs:
           sha256sum "$roslyn/csc.dll" "$roslyn/Microsoft.CodeAnalysis.dll" "$roslyn/Microsoft.CodeAnalysis.CSharp.dll"
       - run: cargo test --locked --release --manifest-path tools/stx-workflow/Cargo.toml
       - run: dotnet restore System.Text.Xml.slnx
-      - name: Fetch pinned corpus; retain original archive for Release validation
+      - name: Fetch pinned corpus and retain original archive for both configurations
         shell: bash
-        run: |
-          args=()
-          if [[ '${{ matrix.configuration }}' == Release ]]; then
-            args+=(--keep-archive "$RUNNER_TEMP/stx-original.zip")
-          fi
-          tools/stx-workflow/target/release/stx-workflow fetch-conformance "${args[@]}"
+        run: tools/stx-workflow/target/release/stx-workflow fetch-conformance --keep-archive "$RUNNER_TEMP/stx-original.zip"
       - name: Run complete regression with pinned corpus and private image root
         shell: bash
         env:
           STX_XML_TEST_SOURCE_ROOT: ${{ github.workspace }}
           STX_XML5_CORPUS_ROOT: ${{ github.workspace }}/corpus/w3c-20130923/xmlconf
+          STX_XML5_CORPUS_ARCHIVE: ${{ runner.temp }}/stx-original.zip
         run: |
           set -euo pipefail
           STX_XML_TEST_IMAGE_ROOT="$(mktemp -d "$RUNNER_TEMP/stx-images.XXXXXXXX")"

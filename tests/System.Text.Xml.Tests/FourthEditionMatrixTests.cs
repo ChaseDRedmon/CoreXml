@@ -157,7 +157,8 @@ public sealed class FourthEditionMatrixTests
         string defaultPolicy = JsonSerializer.Serialize(EditionMatrix.CandidateProductionPolicy());
         string root = Path.GetFullPath(Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!);
         string manifest = Path.Combine(root, "xmlconf.xml");
-        string archive = Path.Combine(Directory.GetParent(root)!.FullName, "original.zip");
+        string archive = Path.GetFullPath(Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ARCHIVE")
+            ?? Path.Combine(Directory.GetParent(root)!.FullName, "original.zip"));
         string overlay = Path.Combine(CorpusRepository.Root, "tools/XmlConformance/overlays/w3c-20130923-paths.json");
         string report = Path.Combine(Path.GetTempPath(), "stx-fourth-selected-" + Guid.NewGuid().ToString("N") + ".json");
         string[] ids = ["rmt-014", "rmt-016", "rmt-019", "x-rmt-008b", "rmt-ns10-012", "rmt-e3e-13", "valid-sa-001"];
