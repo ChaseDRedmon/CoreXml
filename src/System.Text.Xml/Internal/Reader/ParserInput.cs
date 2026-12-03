@@ -3,11 +3,7 @@
 
 using System.Diagnostics.CodeAnalysis;
 
-#if XML_EXPERIMENTAL_READER
-namespace System.Text.Xml.Experimental.Reader;
-#else
 namespace System.Text.Xml.Internal.Reader;
-#endif
 
 // Controlled adaptation of ParsingState, ReadData, PushInternalEntity and quota accounting.
 // This is decoded input machinery, NOT an XmlReader, decoder, or complete DTD parser.

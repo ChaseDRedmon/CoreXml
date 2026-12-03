@@ -19,6 +19,5 @@
     <Compile Include="../Shared/CoreXmlFrameworkReader.cs" Link="Shared/CoreXmlFrameworkReader.cs" />
     <Compile Include="../Shared/HistoricalNativeReader/*.cs" Link="Shared/HistoricalNativeReader/%(Filename)%(Extension)" />
     <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" />
-    <ProjectReference Include="../../experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj" />
   </ItemGroup>
 </Project>

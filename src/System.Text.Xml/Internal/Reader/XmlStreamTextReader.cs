@@ -1,11 +1,7 @@
 // Portions adapted from .NET runtime. Licensed under the MIT license.
 // See DOTNET-LICENSE.txt and PROVENANCE.md in this directory.
 
-#if XML_EXPERIMENTAL_READER
-namespace System.Text.Xml.Experimental.Reader;
-#else
 namespace System.Text.Xml.Internal.Reader;
-#endif
 
 // Strict, non-owning byte bridge. CandidateXmlReader remains the only declaration parser.
 internal sealed class XmlStreamTextReader : TextReader
@@ -13,6 +9,7 @@ internal sealed class XmlStreamTextReader : TextReader
     private enum Kind { Utf8, Utf16Le, Utf16Be, Utf32Le, Utf32Be, Latin1, Ascii }
     private readonly Stream _source;
     private readonly bool _strictUtf8Utf16;
+    private readonly bool _historicalExperimentalSemantics;
     private readonly byte[] _bytes = new byte[4096];
     private readonly char[] _characters = new char[2];
     private ParserInput? _input;
@@ -26,10 +23,11 @@ internal sealed class XmlStreamTextReader : TextReader
     private readonly object _operationGate = new();
     private bool _reading;
 
-    internal XmlStreamTextReader(Stream source, bool strictUtf8Utf16 = false)
+    internal XmlStreamTextReader(Stream source, bool strictUtf8Utf16 = false, bool historicalExperimentalSemantics = false)
     {
         _source = source ?? throw new ArgumentNullException(nameof(source));
         _strictUtf8Utf16 = strictUtf8Utf16;
+        _historicalExperimentalSemantics = historicalExperimentalSemantics;
     }
     internal string? EncodingName => _encoding?.WebName;
     internal void Attach(ParserInput input)
@@ -167,16 +165,12 @@ internal sealed class XmlStreamTextReader : TextReader
             !name.Equals("utf-16be", StringComparison.OrdinalIgnoreCase);
         bool authoritativeSignature = _bom || _kind != Kind.Utf8;
         Kind requested = _kind;
-#if XML_EXPERIMENTAL_READER
-        // Retain the original experimental allowlist and folding bound.
-        const int maxEncodingNameLength = 15;
-#else
+        // Historical direct-reader controls retain their original folding bound.
         // .NET v10.0.8 EncodingData.cs, lines 20–61 (pinned in PROVENANCE.md).
-        // Longest private alias: x-unicode-1-1-utf-8 (19 ASCII characters).
-        const int maxEncodingNameLength = 19;
-#endif
+        // Longest private Core alias: x-unicode-1-1-utf-8 (19 ASCII characters).
+        int maxEncodingNameLength = _historicalExperimentalSemantics ? 15 : 19;
         // Bound normalization even when the declaration contains an untrusted long name.
-        switch (name is { Length: > maxEncodingNameLength } ? string.Empty : name?.ToLowerInvariant())
+        switch (name is not null && name.Length > maxEncodingNameLength ? string.Empty : name?.ToLowerInvariant())
         {
             case null:
                 if (_kind is Kind.Utf32Le or Kind.Utf32Be || (!_bom && _kind != Kind.Utf8))
@@ -188,18 +182,16 @@ internal sealed class XmlStreamTextReader : TextReader
                     Fail("Generic UTF-16 requires a matching byte-order mark.");
                 requested = _kind;
                 break;
-#if !XML_EXPERIMENTAL_READER
             // Native CheckEncoding preserves detected UTF-16 order for UCS-2 names.
             // Unlike generic utf-16 above, these aliases also admit its no-BOM signature.
-            case "ucs-2":
-            case "iso-10646-ucs-2":
+            case "ucs-2" when !_historicalExperimentalSemantics:
+            case "iso-10646-ucs-2" when !_historicalExperimentalSemantics:
                 if (_kind is not (Kind.Utf16Le or Kind.Utf16Be) &&
                     (!unsupportedPublicDeclaration || authoritativeSignature))
                     Fail("UCS-2 declaration contradicts the byte signature.");
                 requested = _kind;
                 break;
-            case "ucs-4":
-#endif
+            case "ucs-4" when !_historicalExperimentalSemantics:
             case "utf-32":
             case "iso-10646-ucs-4":
                 if (_kind is not (Kind.Utf32Le or Kind.Utf32Be) &&
@@ -207,27 +199,19 @@ internal sealed class XmlStreamTextReader : TextReader
                     Fail("UTF-32 declaration contradicts the byte signature.");
                 requested = _kind;
                 break;
-#if !XML_EXPERIMENTAL_READER
-            case "unicode-1-1-utf-8":
-            case "unicode-2-0-utf-8":
-            case "x-unicode-1-1-utf-8":
-            case "x-unicode-2-0-utf-8":
-#endif
+            case "unicode-1-1-utf-8" when !_historicalExperimentalSemantics:
+            case "unicode-2-0-utf-8" when !_historicalExperimentalSemantics:
+            case "x-unicode-1-1-utf-8" when !_historicalExperimentalSemantics:
+            case "x-unicode-2-0-utf-8" when !_historicalExperimentalSemantics:
             case "utf-8": requested = Kind.Utf8; break;
-#if !XML_EXPERIMENTAL_READER
-            case "unicode":
-#endif
+            case "unicode" when !_historicalExperimentalSemantics:
             case "utf-16le": requested = Kind.Utf16Le; break;
-#if !XML_EXPERIMENTAL_READER
-            case "unicodefffe":
-#endif
+            case "unicodefffe" when !_historicalExperimentalSemantics:
             case "utf-16be": requested = Kind.Utf16Be; break;
             case "utf-32le": requested = Kind.Utf32Le; break;
             case "utf-32be": requested = Kind.Utf32Be; break;
-#if !XML_EXPERIMENTAL_READER
-            case "iso-ir-100":
-            case "iso8859-1":
-#endif
+            case "iso-ir-100" when !_historicalExperimentalSemantics:
+            case "iso8859-1" when !_historicalExperimentalSemantics:
             case "iso-8859-1":
             case "iso_8859-1":
             case "latin1":
@@ -235,16 +219,14 @@ internal sealed class XmlStreamTextReader : TextReader
             case "ibm819":
             case "cp819":
             case "csisolatin1": requested = Kind.Latin1; break;
-#if !XML_EXPERIMENTAL_READER
-            case "ansi_x3.4-1968":
-            case "ansi_x3.4-1986":
-            case "cp367":
-            case "csascii":
-            case "ibm367":
-            case "iso-ir-6":
-            case "iso646-us":
-            case "us":
-#endif
+            case "ansi_x3.4-1968" when !_historicalExperimentalSemantics:
+            case "ansi_x3.4-1986" when !_historicalExperimentalSemantics:
+            case "cp367" when !_historicalExperimentalSemantics:
+            case "csascii" when !_historicalExperimentalSemantics:
+            case "ibm367" when !_historicalExperimentalSemantics:
+            case "iso-ir-6" when !_historicalExperimentalSemantics:
+            case "iso646-us" when !_historicalExperimentalSemantics:
+            case "us" when !_historicalExperimentalSemantics:
             case "us-ascii":
             case "ascii": requested = Kind.Ascii; break;
             default:

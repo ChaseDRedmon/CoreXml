@@ -1,5 +1,11 @@
 # Controlled reader/DTD adaptation: encoded input, DTD model and document-reader milestones
 
+## Current placement: one owned Core reader
+
+All thirteen previously linked implementation files now live in `src/System.Text.Xml/Internal/Reader` and compile once into Core. The separate experimental Reader project and `XML_EXPERIMENTAL_READER` compilation are retired. `XmlNameCharacters` remains one Core implementation. An internal construction-time historical-profile distinction preserves existing raw reader controls; the public factories keep their existing Core semantics. XML 1.1 research flags remain internal, not new public support. The original reader MIT notice and pinned provenance are retained here; the package root retains the byte-identical Core notice. Earlier placement and routing descriptions below are historical.
+
+## Historical shared-source placement
+
 The DTD/document-reader candidate is now shared source: Core explicitly links the 12 tracked
 reader/DTD .cs files under System.Text.Xml.Internal.Reader. The original nonpackable experimental
 project still compiles them under System.Text.Xml.Experimental.Reader with XML_EXPERIMENTAL_READER;

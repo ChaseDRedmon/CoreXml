@@ -3,11 +3,7 @@
 
 using System.Text;
 
-#if XML_EXPERIMENTAL_READER
-namespace System.Text.Xml.Experimental.Reader;
-#else
 namespace System.Text.Xml.Internal.Reader;
-#endif
 
 internal sealed partial class InternalSubsetReader
 {

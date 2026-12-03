@@ -3,11 +3,7 @@
 // Authority: NameTable.cs and XmlNamespacemanager.cs at runtime commit
 // b82454cad0aaaae3db2cf18fbf2cccc36e201ccc. Storage and scope algorithms are owned.
 
-#if XML_EXPERIMENTAL_READER
-namespace System.Text.Xml.Experimental.Reader;
-#else
 namespace System.Text.Xml.Internal.Reader;
-#endif
 
 // Atoms belong to one reader, including after its namespace context is cleared.
 internal sealed class ReaderAtomTable : CoreXmlNameTable
