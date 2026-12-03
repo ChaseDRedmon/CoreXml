@@ -654,6 +654,31 @@ unsupported profiles, skipped cases and absent execution evidence remain visible
 limits, never inferred successes. Existing legacy selection and old oracles are
 unchanged by this new helper; integration is a separate owned change.
 
+## Outstanding full processor-class obligations (#4)
+
+Current merged contract at `0b3501b4`: the identified ordinary positive work for the
+admitted internal-only profile is complete. This is neither certification of either
+edition nor closure of #4/#7. DTD admission, external-resource denial and finite
+resource limits are unchanged. The following clause anchors refer to the dated
+[Fourth Edition](https://www.w3.org/TR/2006/REC-xml-20060816/) and
+[Fifth Edition](https://www.w3.org/TR/2008/REC-xml-20081126/) Recommendations.
+
+| Obligation | Remaining scope |
+|---|---|
+| Full validating processing, §5.1 `#proc-types`, `#dt-validating`; §4.4.3 `#include-if-valid` | `ValidateInternalDtd` reports bounded internal-profile validity, not full validating processor status. The class requires processing the entire DTD and all referenced external parsed entities, and reporting declaration constraints and validity violations at the user's option. External retrieval remains denied; #259 requires a separate approved contract. |
+| Full nonvalidating processing, §5.1 `#proc-types`, `#dt-use-mdecl`; §5.2 `#safe-behavior` | Well-formedness checking and actual declarations read for normalization, internal replacement and defaults have bounded evidence. Unread-PE continuation has distinct declaration-processing rules, including the standalone exception. Terminal policy refusal is not continuation or a pass. |
+| Recognized but unread external parsed entities, §4.4.3 `#include-if-valid` | A nonvalidating processor may omit external replacement text but must notify the application when it recognizes and does not read the entity. Denial is not a qualified skip-and-notify implementation. |
+| Conditional sections, §3.4 `#sec-condition-sect`, VC `#condsec-nesting` | INCLUDE/IGNORE, nesting, PE-derived keywords and Proper Conditional Section/PE Nesting remain excluded external grammar. Internal-subset prohibition does not establish external support. |
+| Unresolved references and provenance, §4.1 `#wf-entdeclared`, `#vc-entdeclared`; §2.9 `#sec-rmd`, `#vc-check-rmd`; §§4.4–4.5 `#entproc`, `#inliteral`, `#as-PE`, `#intern-replacement` | Admitted internal first-binding and origin cases are bounded. Comprehensive within-PE/relayed provenance and unrestricted replacement contexts remain unqualified. Event evidence supplies neither replacement text nor complete values; complete-value refusal and incomplete validity remain visible. |
+| Namespace-disabled processing, §2.3 `#sec-common-syn` | An unsupported processing axis, not a requirement for a namespace-disable switch. XML Name grammar and namespace-aware QName policy differ. `NAMESPACE="no"` corpus exclusions are not normative inapplicability or successful rejections. |
+| Encoding and external contexts, §2.2 `#charsets`; §4.3.1 `#sec-TextDecl`; §4.3.3 `#charencoding` | Mandatory UTF-8/UTF-16 have finite original-byte evidence. Other encodings are optional (#249/#250); unsupported-encoding reporting is distinct from decoding them. External TextDecl, transport encoding context and Fifth's external replacement-leading-U+FEFF BOM requirement remain outside the admitted profile. TextReader supplies no original-byte evidence. |
+| Complete normative evidence, §1.2 `#dt-fatal`; §5.1 `#proc-types` | Fourth's 122 and Fifth's 117 named productions/WFC/VC entries inventory rules, not all processor prose or proof. Representative validity dispositions, finite observations and structural invariants do not establish every combination, exhaustive fatal detection or full processor-class compliance. Preserve corpus/canonical mismatches and exclusions. |
+
+`XmlDtdValidationResult` keeps validity, EOF and evidence completeness distinct;
+`EntityUses` and `ElementContentWhitespace` have independent completeness flags.
+`XmlDtdMetadata` is inert declaration and PI information, not resolved resources
+or a validity verdict. These contracts do not relax any admission policy.
+
 ## Bounded all-applicable behavior (#147)
 
 Source change atop `aa3e8b4a783d540a1e6cf09bcfc8f2fdfcefc3d2`:

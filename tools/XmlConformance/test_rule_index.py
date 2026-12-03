@@ -108,6 +108,41 @@ def vc_rules():
 
 
 class RuleIndexTests(unittest.TestCase):
+    def test_tracked_registry_preserves_exact_edition_inventories(self):
+        # Ordered projections from the pinned dated recommendations. The
+        # canonical digest also preserves the original Fifth/NS objects.
+        registry = json.loads(Path(__file__).with_name('rules').joinpath('registry.json').read_bytes())
+        expected = [
+            ('XML10-ed5', {'production': 79, 'WFC': 12, 'VC': 26},
+             '2f155711b3a5bd3a06bbc5350740ec852f8bd71c5ae8bbc7ddd99c1735da0a77'),
+            ('NS10-ed3', {'production': 19, 'NSC': 4},
+             '7e7c50feaa7343d437c14e747dd599ede09c78165aec7b1acd38286fddfa1b5d'),
+            ('XML10-ed4', {'production': 84, 'WFC': 12, 'VC': 26},
+             '1c417145ea53b1e9016c35a601309d7757083c3df29cfd2436fe110cdeb32ace'),
+        ]
+        self.assertEqual([p['Id'] for p in registry['Profiles']], [x[0] for x in expected])
+        for profile, (identity, counts, digest) in zip(registry['Profiles'], expected):
+            with self.subTest(profile=identity):
+                self.assertEqual(Counter(rule['Kind'] for rule in profile['Rules']), counts)
+                self.assertEqual(len({(r['Kind'], r['Key']) for r in profile['Rules']}), len(profile['Rules']))
+                self.assertEqual(len({r['Anchor'] for r in profile['Rules']}), len(profile['Rules']))
+                self.assertEqual(hashlib.sha256(json.dumps(profile, sort_keys=True,
+                    separators=(',', ':'), ensure_ascii=True).encode()).hexdigest(), digest)
+
+    def test_fourth_inventory_does_not_expand_existing_index_targets(self):
+        tracked = json.loads(Path(__file__).with_name('rules').joinpath('registry.json').read_bytes())
+        fourth, = [p for p in tracked['Profiles'] if p['Id'] == 'XML10-ed4']
+        matrix, registry, fingerprint = self.synthetic_fixture()
+        with patch.object(index, 'FINGERPRINT', fingerprint):
+            before = index.build(matrix, registry)
+            registry['Profiles'].append(fourth)
+            self.assertEqual(index.build(matrix, registry), before)
+        archive, matrix, registry = self.candidate_fixture()
+        before = index.build(matrix, registry, archive=archive)
+        registry['Profiles'].append(fourth)
+        self.assertEqual(index.build(matrix, registry, archive=archive), before)
+        self.assertEqual([p['Id'] for p in before['Profiles']], ['XML10-ed5', 'NS10-ed3'])
+
     def test_finite_required_and_e15_links_never_award_validity(self):
         # Independent finite pins; metadata relevance does not adjudicate a runtime report.
         fixtures = [
