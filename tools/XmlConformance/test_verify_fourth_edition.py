@@ -69,6 +69,8 @@ class FourthMetadataTests(unittest.TestCase):
                  '5baa979a00fc368794a8fa26e7003990dabacad90030ccdea575863f3fa72e9a'),
                 (1666, 'ibm-valid-P03-ibm03v01.xml', 'valid/P03/ibm03v01.xml', '2.3', 269,
                  '8bb41248ddfa811853c01117d84c53425c1cc587844dd7b474b8872603b9a05b'),
+                (1700, 'ibm-valid-P18-ibm18v01.xml', 'valid/P18/ibm18v01.xml', '2.7', 211,
+                 'fc5ddfa1fc80109253c8d142bb8e3b6b9fd3ab8e6084d36b58c49e4e3d39ae41'),
                 (1718, 'ibm-valid-P24-ibm24v01.xml', 'valid/P24/ibm24v01.xml', '2.8', 74,
                  'f581fdc268846625b3ed26e91823985732168be9b58205873a01838943e0220e'),
                 (1719, 'ibm-valid-P24-ibm24v02.xml', 'valid/P24/ibm24v02.xml', '2.8', 74,
@@ -83,7 +85,7 @@ class FourthMetadataTests(unittest.TestCase):
         for ordinal, identity, uri, sections, size, sha in pins:
             attrs = dict(URI=uri, TYPE='valid', ID=identity, ENTITIES='none', SECTIONS=sections,
                          RECOMMENDATION='XML1.0', NAMESPACE='yes')
-            if ordinal == 1664 or sections == '2.8':
+            if ordinal in (1664, 1700) or sections == '2.8':
                 directory, filename = uri.rsplit('/', 1)
                 attrs['OUTPUT'] = directory + '/out/' + filename
             member = 'xmlconf/ibm/' + uri
@@ -105,7 +107,7 @@ class FourthMetadataTests(unittest.TestCase):
         self.assertEqual(len(profile['Rules']), 122)
         linked = [r for r in profile['Rules'] if r['CuratedFixtureIds']]
         self.assertEqual([(r['Key'], r['Name']) for r in linked[:3]], [('1', 'document'), ('2', 'Char'), ('3', 'S')])
-        self.assertEqual(len(profile['Cases']), 8)
+        self.assertEqual(len(profile['Cases']), 9)
         for result, rule, original in zip(profile['Cases'][:3], linked[:3], args[0]['Rows'][0]['Results'][:3]):
             self.assertEqual(rule['CuratedFixtureIds'], [original['Id']])
             self.assertEqual(result['OrdinaryObservation'], original)
@@ -121,20 +123,23 @@ class FourthMetadataTests(unittest.TestCase):
         before = copy.deepcopy(args)
         profile, = verifier.fourth_rule_index(*args)['Profiles']
         self.assertEqual(args, before)
-        cases = profile['Cases'][3:]
+        cases = [c for c in profile['Cases'] if c['Attributes']['SECTIONS'] == '2.8']
         self.assertEqual([c['Ordinal'] for c in cases], [1718, 1719, 1721, 1722, 1723])
         ids = [c['Id'] for c in cases]
         expected_rules = [('23', 'XMLDecl'), ('24', 'VersionInfo'), ('25', 'Eq'), ('26', 'VersionNum')]
         linked = [r for r in profile['Rules'] if r['CuratedFixtureIds']]
-        self.assertEqual(len(linked), 13)
-        self.assertEqual([(r['Key'], r['Name']) for r in linked[3:7]], expected_rules)
-        self.assertTrue(all(r['CuratedFixtureIds'] == ids for r in linked[3:7]))
-        self.assertEqual(sum(len(c['CuratedFixtureEvidence']) for c in profile['Cases']), 29)
+        self.assertEqual(len(linked), 21)
+        version_rules = [r for r in linked if r['Key'] in ('23', '24', '25', '26')]
+        self.assertEqual([(r['Key'], r['Name']) for r in version_rules], expected_rules)
+        self.assertTrue(all(r['CuratedFixtureIds'] == ids for r in version_rules))
+        self.assertEqual(sum(len(c['CuratedFixtureEvidence']) for c in profile['Cases']), 39)
         spacing = ['no whitespace before or after', 'no whitespace before or after',
                    'one ASCII space before and none after', 'no whitespace before and one ASCII space after',
                    'one ASCII space before and after']
-        for c, original, quote, spaces in zip(cases, args[0]['Rows'][0]['Results'][3:],
+        records = {c['Id']: c for c in args[0]['Rows'][0]['Results']}
+        for c, quote, spaces in zip(cases,
                 ['single', 'double', 'single', 'single', 'single'], spacing):
+            original = records[c['Id']]
             self.assertEqual(c['OrdinaryObservation'], original)
             self.assertEqual(c['CappedObservation'], original)
             self.assertEqual(c['Citation']['ExactRuleKeys'], [])
@@ -160,7 +165,7 @@ class FourthMetadataTests(unittest.TestCase):
         self.assertEqual(document['Citation']['ExactRuleKeys'], [])
         expected = [('39', 'element'), ('40', 'STag'), ('41', 'Attribute'),
                     ('42', 'ETag'), ('43', 'content'), ('44', 'EmptyElemTag')]
-        self.assertEqual([(e['Key'], e['Name']) for e in document['CuratedFixtureEvidence']], [('1', 'document'), *expected])
+        self.assertEqual([(e['Key'], e['Name']) for e in document['CuratedFixtureEvidence'][:7]], [('1', 'document'), *expected])
         for rule in profile['Rules']:
             if (rule['Key'], rule['Name']) in expected:
                 self.assertEqual(rule['CuratedFixtureIds'], [document['Id']])
@@ -168,6 +173,35 @@ class FourthMetadataTests(unittest.TestCase):
                              for c in profile['Cases'][1:] for e in c['CuratedFixtureEvidence']))
         self.assertTrue(all(e['Expectation'] == 'production-satisfied' and not e['RequiresValidation']
                             for e in document['CuratedFixtureEvidence']))
+
+    def test_markup_links_reuse_p01_p02_and_add_cdata_fixture(self):
+        args = self.index_fixture()
+        before = copy.deepcopy(args)
+        profile, = verifier.fourth_rule_index(*args)['Profiles']
+        self.assertEqual(args, before)
+        cases = {c['Ordinal']: c for c in profile['Cases']}
+        records = {c['Ordinal']: c for c in args[0]['Rows'][0]['Results']}
+        expected = [('14', 'CharData', [1664]), ('15', 'Comment', [1664]),
+                    ('16', 'PI', [1664, 1665]), ('17', 'PITarget', [1664, 1665]),
+                    ('18', 'CDSect', [1700]), ('19', 'CDStart', [1700]),
+                    ('20', 'CData', [1700]), ('21', 'CDEnd', [1700])]
+        keys = {key for key, _, _ in expected}
+        rules = [r for r in profile['Rules'] if r['Key'] in keys and r['Kind'] == 'production']
+        self.assertEqual([(r['Key'], r['Name']) for r in rules], [(key, name) for key, name, _ in expected])
+        for rule, (key, name, ordinals) in zip(rules, expected):
+            self.assertEqual(rule['CuratedFixtureIds'], [cases[o]['Id'] for o in ordinals])
+            self.assertEqual([c['Ordinal'] for c in profile['Cases'] if any(
+                e['Key'] == key and e['Name'] == name for e in c['CuratedFixtureEvidence'])], ordinals)
+        for ordinal in (1664, 1665, 1700):
+            c = cases[ordinal]
+            self.assertEqual(c['OrdinaryObservation'], records[ordinal])
+            self.assertEqual(c['CappedObservation'], records[ordinal])
+            self.assertEqual(c['Citation']['ExactRuleKeys'], [])
+            self.assertEqual(c['Citation']['Qualification'], 'section-only')
+            self.assertTrue(all(e['Expectation'] == 'production-satisfied' and not e['RequiresValidation']
+                                for e in c['CuratedFixtureEvidence']))
+        self.assertIn('NAME_09- ends at the tab', next(e['Rationale'] for e in cases[1665]['CuratedFixtureEvidence'] if e['Key'] == '17'))
+        self.assertIn('angle brackets are literal text', next(e['Rationale'] for e in cases[1700]['CuratedFixtureEvidence'] if e['Key'] == '20'))
 
     def test_fourth_index_rejects_unbound_curated_metadata(self):
         for label, mutate in (
@@ -179,7 +213,9 @@ class FourthMetadataTests(unittest.TestCase):
             ('status', lambda a: a[0]['Rows'][0]['Results'][0].update(Status='policy-excluded')),
             ('transport', lambda a: a[1]['Rows'][0]['Results'][0].update(Reason='other')),
             ('version-member', lambda a: a[3][-1].update(InputMember='other')),
-            ('version-hash', lambda a: a[1]['Rows'][0]['Results'][-1].update(InputSha256=None))):
+            ('version-hash', lambda a: a[1]['Rows'][0]['Results'][-1].update(InputSha256=None)),
+            ('cdata-member', lambda a: a[3][3].update(InputMember='other')),
+            ('cdata-hash', lambda a: a[1]['Rows'][0]['Results'][3].update(InputSha256=None))):
             args = self.index_fixture()
             mutate(args)
             with self.subTest(label=label), self.assertRaises((RuntimeError, ValueError)):
