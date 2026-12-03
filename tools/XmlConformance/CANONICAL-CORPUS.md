@@ -160,7 +160,7 @@ exclusions, accepted passes, W3C C14N conformance or closure of #148/#4. This
 source-only documentation adjudication runs no tests, runtime or build and
 confers no execution/readiness approval.
 
-## Separate finite draft-rule observations (source only)
+## Separate finite draft-rule observations (historical source contract)
 
 `CanonicalComparison --canonical-dtd` additionally accepts
 `--actual-bytes <new-json>` for only `ibm-valid-P29-ibm29v01.xml` and/or `sa02`,
@@ -224,9 +224,51 @@ that both finite rule comparisons match actual payloads; missing evidence,
 unsupported or mismatching rules return 1. Original OUTPUT mismatches remain
 mismatches even when the rule result is `match`. No all-golden-pass, W3C C14N,
 Third Form, certification, issue closure or execution/readiness approval follows.
-This addition has not been run, tested or built; independent review and authorized
-behavioral verification remain due. The retained f4c0c42 identities above are
-historical adjudication, not payloads accepted by this new observer.
+When this contract was authored, the addition had not been run, tested or built.
+The retained f4c0c42 identities above are historical adjudication, not payloads
+accepted by the observer. Subsequent actual execution is recorded below.
+
+## Retained actual draft-rule qualification at 453d668
+
+The consolidated shipping implementation at
+`453d668a43e9bfb4a02110a83d2447814c0f5a92` (tree
+`a1498a2635d936215a5e8fe79a15875e2cb94354`) was independently qualified with
+the original archive and unchanged OUTPUT oracle. Evidence root:
+`/var/tmp/stx-reader-consolidation-453d668-canonical-xml1101`; its 220-member
+`evidence-sha256.txt` SHA-256 is
+`3c92e37fd37f361a85d1e8bc2ab5ee392c62fd679333a333fb7b32fb1fe4a21f`.
+The original receipt's review field remains `pending`; the subsequent actual
+independent review cleared the bounded canonical/adjacent matrix gate, as recorded
+in the coordinator checkpoint. No original receipt was rewritten.
+
+| Retained file | SHA-256 |
+| --- | --- |
+| `draft-originals.json` | `3b14cd081e4e58d4df2587fc8f0e4afcc1fcf139225ecfc882185ecdb016df35` |
+| `draft-actual.json` | `177a5addd1d0e24fa1ddd2a9b974c6f108079fb3eab385586429ece5e1a9c04c` |
+| `draft-observations.json` | `3d4986a5371b67ec4f98102538e5b1eb33be2f51821147daa94bb123b17f2ab2` |
+| `qualification.json` | `cfd06192d317a1c437f08bbefae800bd02c99d4a570918983ec42462919824b1` |
+| `execution.json` | `a9270e68a422a7fd6c46372281d98c60c64b6222a74b6ae678886eaa4eca2fbd` |
+
+The full ordinary corpus run retained **225 pass / 2 mismatch / 2,358 not
+evaluated / 0 errors**. Both original comparison invocations exited 1; the
+separate actual-bytes rule observer exited 0. Its bound comparison and capture
+identities match the three exact retained report files, which are also byte-identical
+to the corresponding earlier `2f24a26` specialist artifacts.
+
+| Original ID | Original OUTPUT status / first difference | Actual length | Separate draft-rule status |
+| --- | --- | ---: | --- |
+| `ibm-valid-P29-ibm29v01.xml` | mismatch / 1 | 326 | match (DOCTYPE/PI ordering) |
+| `sa02` | mismatch / 46 | 439 | match (shortest relative notation identifiers) |
+
+Both actual identities equal their independent rule expectation identities, with
+no rule first difference. This is actual finite evidence for those two draft
+rules, distinct from the immutable historical OUTPUT comparisons. The mismatch
+statuses and original bytes remain unchanged. No rule match is promoted to a
+corpus pass, W3C Canonical XML Recommendation conformance or all-golden-pass
+closure. Resolving the latter would require an explicit oracle/scope decision,
+not another implementation change based solely on these differences. No current
+build, parser replay, resource access or new output capture was performed for
+this documentation reconciliation.
 
 ## Bounds and outcomes
 
@@ -256,5 +298,6 @@ is an error, not an accepted outcome. Exit 1 means at least one selected non-pas
 results are not passes. Exceptions also terminate unsuccessfully. No full XML,
 validity, Third Form, certification or backend-adoption claim follows.
 
-Behavioral tests and actual canonical corpus execution remain at the coordinator
-gate. Source-only checks do not authorize execution or readiness.
+Any subsequent behavioral change requires the applicable coordinator gate.
+The retained executions above qualify only their stated revisions and finite
+scope; source-only checks do not authorize execution or readiness.
