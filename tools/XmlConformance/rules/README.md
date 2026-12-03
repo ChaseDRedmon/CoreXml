@@ -119,6 +119,16 @@ rules into passes. Together with the 72 linked production rules and 26 named
 VC dispositions, all 122 Fourth identities have traceable locations. Coverage
 and qualification counts are unchanged; the broader obligations remain open.
 
+## Fifth and Namespaces Third inventory reconciliation
+
+The [namespace-disposition ledger](namespace-third-remaining-dispositions.md)
+accounts for the 14 unlinked NS Third Edition productions using three retained
+positive originals and explicit profile-specific observation bindings. It also
+identifies the sole unlinked Fifth VC's existing separate structural disposition.
+Together with the unchanged historical index and validity ledger, all 117 Fifth
+and 23 NS Third identities have traceable locations, not new normative passes
+or exhaustive conformance claims.
+
 ## Pinned recommendations
 
 | Profile | Dated W3C Recommendation | Productions | WFC | VC | NSC |
