@@ -28,7 +28,13 @@ form or content alternative. P01 also supplies literal `CharData` [14], complete
 PI with the actual target `NAME_09-`. P18 supplies `CDSect` [18], `CDStart` [19],
 `CData` [20] and `CDEnd` [21] with literal angle brackets in the body. These do not
 prove empty CData, target-only PI, every delimiter/context, normalization or event
-publication. There are 39 fixture-rule links across 21 rules; 101 rules have none.
+publication. P01/P02/P18 also supply bounded internal `prolog` [22], `Misc` [27],
+`doctypedecl` [28], `DeclSep` [28a] (S only), `intSubset` [28b], and `markupdecl` [29]
+(element/attribute-list declarations, Comment and PI). P01 supplies double-quoted
+`standalone="yes"` (`SDDecl` [32]); no standalone validity effect is claimed.
+External subsets [30–31], PEReference DeclSep, omitted/empty subsets and remaining
+alternatives are not covered by these links. There are 58 fixture-rule links
+across 28 rules; 94 rules have none.
 The exact input hashes, full original attributes,
 archive member bytes/hash and processing policy remain separate from curated relevance.
 No original `SECTIONS` citation is elevated to exact Fourth attribution; the historical
