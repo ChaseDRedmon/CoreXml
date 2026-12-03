@@ -2,7 +2,7 @@ using System.Buffers;
 using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Experimental.Reader;
-using System.Text.Xml.Experimental.Writer;
+using System.Text.Xml.Internal.Writer;
 using System.Xml;
 using System.Xml.Linq;
 using Xunit;

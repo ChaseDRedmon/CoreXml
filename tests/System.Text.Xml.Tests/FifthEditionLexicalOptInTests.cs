@@ -3,7 +3,7 @@ using System.IO;
 using System.Linq;
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Writer;
+using System.Text.Xml.Internal.Writer;
 using System.Xml;
 using System.Xml.Linq;
 using Xunit;

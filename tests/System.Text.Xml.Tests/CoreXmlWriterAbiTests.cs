@@ -5,7 +5,6 @@ using System.Text.Xml.Serialization;
 using System.Xml;
 using Xunit;
 using CoreWriter = System.Text.Xml.Internal.Writer.FifthEditionXmlWriter;
-using ExperimentalWriter = System.Text.Xml.Experimental.Writer.FifthEditionXmlWriter;
 using Serializer = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
@@ -67,8 +66,12 @@ public sealed class CoreXmlWriterAbiTests
         }
         Assert.Equal(writer, typeof(CoreWriter).BaseType);
         Assert.Same(writer.Assembly, typeof(CoreWriter).Assembly);
-        Assert.Equal(writer, typeof(ExperimentalWriter).BaseType);
-        Assert.NotSame(writer.Assembly, typeof(ExperimentalWriter).Assembly);
+        // The original direct-constructor profile now uses this same Core type.
+        Assert.Null(writer.Assembly.GetType("System.Text.Xml.Experimental.Writer.FifthEditionXmlWriter"));
+        Assert.DoesNotContain(typeof(CoreXmlWriterAbiTests).Assembly.GetReferencedAssemblies(),
+            reference => reference.Name == "System.Text.Xml.Writer.Experimental");
+        Assert.DoesNotContain(typeof(XmlConformance.DtdValidationOracle).Assembly.GetReferencedAssemblies(),
+            reference => reference.Name == "System.Text.Xml.Writer.Experimental");
     }
 
     [Theory]
