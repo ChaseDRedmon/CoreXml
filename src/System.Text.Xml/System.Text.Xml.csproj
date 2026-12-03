@@ -7,21 +7,6 @@
     <RepositoryUrl>https://github.com/ChaseDRedmon/System.Text.Xml</RepositoryUrl>
   </PropertyGroup>
   <ItemGroup>
-    <Compile Include="../../experiments/System.Text.Xml.Reader/CandidateXmlReader.cs" Link="Internal/Reader/CandidateXmlReader.cs" />
-    <Compile Include="../../experiments/System.Text.Xml.Reader/CandidateXmlReader.Navigation.cs" Link="Internal/Reader/CandidateXmlReader.Navigation.cs" />
-    <Compile Include="../../experiments/System.Text.Xml.Reader/ReaderNamespaceContext.cs" Link="Internal/Reader/ReaderNamespaceContext.cs" />
-    <Compile Include="../../experiments/System.Text.Xml.Reader/DtdModel.cs" Link="Internal/Reader/DtdModel.cs" />
-    <Compile Include="../../experiments/System.Text.Xml.Reader/InternalSubsetReader.cs" Link="Internal/Reader/InternalSubsetReader.cs" />
-    <Compile Include="../../experiments/System.Text.Xml.Reader/InternalSubsetReader.Attributes.cs" Link="Internal/Reader/InternalSubsetReader.Attributes.cs" />
-    <Compile Include="../../experiments/System.Text.Xml.Reader/InternalSubsetReader.Elements.cs" Link="Internal/Reader/InternalSubsetReader.Elements.cs" />
-    <Compile Include="../../experiments/System.Text.Xml.Reader/InternalSubsetReader.Entities.cs" Link="Internal/Reader/InternalSubsetReader.Entities.cs" />
-    <Compile Include="../../experiments/System.Text.Xml.Reader/InternalSubsetReader.Markup.cs" Link="Internal/Reader/InternalSubsetReader.Markup.cs" />
-    <Compile Include="../../experiments/System.Text.Xml.Reader/InternalSubsetReader.Notations.cs" Link="Internal/Reader/InternalSubsetReader.Notations.cs" />
-    <Compile Include="../../experiments/System.Text.Xml.Reader/ParserContracts.cs" Link="Internal/Reader/ParserContracts.cs" />
-    <Compile Include="../../experiments/System.Text.Xml.Reader/ParserInput.cs" Link="Internal/Reader/ParserInput.cs" />
-    <Compile Include="../../experiments/System.Text.Xml.Reader/XmlStreamTextReader.cs" Link="Internal/Reader/XmlStreamTextReader.cs" />
-  </ItemGroup>
-  <ItemGroup>
     <InternalsVisibleTo Include="System.Text.Xml.Tests" />
     <InternalsVisibleTo Include="XmlConformance" />
     <None Include="../../README.md" Pack="true" PackagePath="/" />

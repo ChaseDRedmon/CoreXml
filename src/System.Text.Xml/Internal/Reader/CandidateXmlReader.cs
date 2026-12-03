@@ -1,11 +1,7 @@
 // Portions adapted from .NET runtime. Licensed under the MIT license.
 // See DOTNET-LICENSE.txt and PROVENANCE.md in this directory.
 
-#if XML_EXPERIMENTAL_READER
-namespace System.Text.Xml.Experimental.Reader;
-#else
 namespace System.Text.Xml.Internal.Reader;
-#endif
 
 // Shared candidate document reader; the Core decoded public selection is staged in XmlSerializerOptions.
 internal sealed partial class CandidateXmlReader
@@ -81,6 +77,7 @@ internal sealed partial class CandidateXmlReader
     private readonly Stack<ElementFrame> _elements = new();
     private readonly Stack<(long Id, int Depth)> _entityBoundaries = new();
     private readonly bool _allowDtd;
+    private readonly bool _historicalExperimentalSemantics;
     internal bool EventObservation { get; }
     private readonly bool _xml11ElementDeclarations, _xml11TextEntities;
     private readonly int _elementDepthLimit;
@@ -96,17 +93,19 @@ internal sealed partial class CandidateXmlReader
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
         string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false,
         bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false, bool xml11ContentModels = false, bool xml11TextEntities = false,
-        bool strictUtf8Utf16 = false, bool eventObservation = false, bool fourthEdition = false)
-        : this(new XmlStreamTextReader(source, strictUtf8Utf16), allowDtd, documentLimit, entityLimit,
+        bool strictUtf8Utf16 = false, bool eventObservation = false, bool fourthEdition = false,
+        bool historicalExperimentalSemantics = false)
+        : this(new XmlStreamTextReader(source, strictUtf8Utf16, historicalExperimentalSemantics), allowDtd, documentLimit, entityLimit,
             elementDepthLimit, entityDepthLimit, bufferSize, baseUri, contentModelDepthLimit, xml11,
-            xml11ElementDeclarations, xml11SimpleAttributes, xml11ContentModels, xml11TextEntities, eventObservation, fourthEdition) { }
+            xml11ElementDeclarations, xml11SimpleAttributes, xml11ContentModels, xml11TextEntities, eventObservation, fourthEdition,
+            historicalExperimentalSemantics) { }
 
     internal CandidateXmlReader(TextReader source, bool allowDtd = false,
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
         string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false,
         bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false, bool xml11ContentModels = false, bool xml11TextEntities = false,
-        bool eventObservation = false, bool fourthEdition = false)
+        bool eventObservation = false, bool fourthEdition = false, bool historicalExperimentalSemantics = false)
     {
         if (xml11 && fourthEdition)
             throw new ArgumentException("XML 1.1 cannot select XML 1.0 Fourth Edition.", nameof(fourthEdition));
@@ -125,6 +124,8 @@ internal sealed partial class CandidateXmlReader
         _streamInput?.Attach(_input);
         _namespaces = new ReaderNamespaceContext(_nameTable);
         _allowDtd = allowDtd;
+        // Internal direct-reader controls only; public factories retain the default Core profile.
+        _historicalExperimentalSemantics = historicalExperimentalSemantics;
         EventObservation = eventObservation;
         _xml11TextEntities = xml11TextEntities;
         _xml11ElementDeclarations = xml11ElementDeclarations;
@@ -156,12 +157,10 @@ internal sealed partial class CandidateXmlReader
         }
     }
 
-#if !XML_EXPERIMENTAL_READER
     // The owned public facade supplies an inert collector before reading begins.
-    // Preserve the distinct experimental canonical observer contract.
+    // Preserve the distinct raw canonical observer contract.
     internal void ObserveDtdProcessingInstructions(Action<string, string, SourceLocation> observer) =>
         _lexer.ProcessingInstructionObserver = observer;
-#endif
 
     internal ParserInput Input => _input;
     internal string? EncodingName => _streamInput?.EncodingName;
@@ -569,9 +568,7 @@ internal sealed partial class CandidateXmlReader
         if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '[')
         {
             _lexer.AllowUnresolvedReferences = Standalone != true;
-#if !XML_EXPERIMENTAL_READER
-            _lexer.EnforceStandaloneEntityOrigins = Standalone == true;
-#endif
+            _lexer.EnforceStandaloneEntityOrigins = Standalone == true && !_historicalExperimentalSemantics;
             await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             _input.BeginCapture();
             model = asynchronous
@@ -582,13 +579,12 @@ internal sealed partial class CandidateXmlReader
         }
         await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         // Whole-document boundary only; preloading Input is trusted test instrumentation, not this profile.
-#if !XML_EXPERIMENTAL_READER
         // §2.9 includes INTERNAL PE markup declarations. The declaration-only profile
         // also permits unused PE-origin internal general bindings: the scanner checks
         // raw and actual references and forbids their expansion. PE-origin parameter or
         // external/unparsed bindings, unknown origins, PE-origin notations and the
         // other nonempty profiles retain their existing refusal.
-        bool parameterDeclarationProfile = Standalone == true && model?.HasParameterEntityReferences == true &&
+        bool parameterDeclarationProfile = !_historicalExperimentalSemantics && Standalone == true && model?.HasParameterEntityReferences == true &&
             _lexer.HasNonemptyParameterEntityInclusion &&
             model.Entities.Values.All(e => e.Origin is { IsFromParameterEntity: false } ||
                 e.Origin is { IsFromParameterEntity: true } && !e.IsParameter && !e.IsExternal && !e.IsUnparsed) &&
@@ -596,13 +592,9 @@ internal sealed partial class CandidateXmlReader
             (model.Elements.Values.Any(e => e.Origin.IsExternalMarkupDeclaration) ||
                 model.Attributes.Values.Any(a => a.Origin.IsExternalMarkupDeclaration) ||
                 model.Entities.Values.Any(e => e.Origin is { IsFromParameterEntity: true }));
-#endif
         if (Standalone == true && model?.HasParameterEntityReferences == true &&
-            model.Entities.Values.FirstOrDefault(e => e.IsParameter && (e.IsExternal || e.Text.Length != 0
-#if !XML_EXPERIMENTAL_READER
-                && _lexer.HasNonemptyParameterEntityInclusion && !parameterDeclarationProfile
-#endif
-                )) is { } binding)
+            model.Entities.Values.FirstOrDefault(e => e.IsParameter && (e.IsExternal || e.Text.Length != 0 &&
+                (_historicalExperimentalSemantics || _lexer.HasNonemptyParameterEntityInclusion && !parameterDeclarationProfile))) is { } binding)
         {
             string kind = binding.IsExternal ? "external" : "nonempty internal";
             string label = binding.Name.Length <= 64 ? binding.Name : binding.Name[..(char.IsHighSurrogate(binding.Name[63]) ? 63 : 64)] + "…";

@@ -762,9 +762,9 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         ("tool-project", root.join("tools/stx-workflow/Cargo.toml"), false, false),
         ("tool-dependencies", root.join("tools/stx-workflow/Cargo.lock"), false, false),
         ("runtime-source", root.join("src").join(RUNTIME), true, true),
-        // The reader is still linked; the writer-source role now points to the owned
-        // Core directory (also covered by the runtime-source membership fence).
-        ("reader-source", root.join("experiments/System.Text.Xml.Reader"), true, true),
+        // Both role-specific source fences now point to Core-owned directories
+        // also covered by the runtime-source membership fence.
+        ("reader-source", root.join("src/System.Text.Xml/Internal/Reader"), true, true),
         ("writer-source", root.join("src/System.Text.Xml/Internal/Writer"), true, true),
         ("generator-source", root.join("src").join(GENERATOR), true, true),
     ] {
@@ -776,22 +776,21 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         "tools/stx-workflow/src/process.rs", "tools/stx-workflow/fixtures/consumer.cs",
         "tools/stx-workflow/fixtures/invalid.cs", "src/System.Text.Xml/System.Text.Xml.csproj",
         "src/System.Text.Xml/DOTNET-LICENSE.txt",
-        "experiments/System.Text.Xml.Reader/CandidateXmlReader.cs",
-        "experiments/System.Text.Xml.Reader/CandidateXmlReader.Navigation.cs",
-        "experiments/System.Text.Xml.Reader/ReaderNamespaceContext.cs",
-        "experiments/System.Text.Xml.Reader/DtdModel.cs",
-        "experiments/System.Text.Xml.Reader/InternalSubsetReader.cs",
-        "experiments/System.Text.Xml.Reader/InternalSubsetReader.Attributes.cs",
-        "experiments/System.Text.Xml.Reader/InternalSubsetReader.Elements.cs",
-        "experiments/System.Text.Xml.Reader/InternalSubsetReader.Entities.cs",
-        "experiments/System.Text.Xml.Reader/InternalSubsetReader.Markup.cs",
-        "experiments/System.Text.Xml.Reader/InternalSubsetReader.Notations.cs",
-        "experiments/System.Text.Xml.Reader/ParserContracts.cs",
-        "experiments/System.Text.Xml.Reader/ParserInput.cs",
-        "experiments/System.Text.Xml.Reader/XmlStreamTextReader.cs",
-        "experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj",
-        "experiments/System.Text.Xml.Reader/PROVENANCE.md",
-        "experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt",
+        "src/System.Text.Xml/Internal/Reader/CandidateXmlReader.cs",
+        "src/System.Text.Xml/Internal/Reader/CandidateXmlReader.Navigation.cs",
+        "src/System.Text.Xml/Internal/Reader/ReaderNamespaceContext.cs",
+        "src/System.Text.Xml/Internal/Reader/DtdModel.cs",
+        "src/System.Text.Xml/Internal/Reader/InternalSubsetReader.cs",
+        "src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Attributes.cs",
+        "src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Elements.cs",
+        "src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Entities.cs",
+        "src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Markup.cs",
+        "src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Notations.cs",
+        "src/System.Text.Xml/Internal/Reader/ParserContracts.cs",
+        "src/System.Text.Xml/Internal/Reader/ParserInput.cs",
+        "src/System.Text.Xml/Internal/Reader/XmlStreamTextReader.cs",
+        "src/System.Text.Xml/Internal/Reader/PROVENANCE.md",
+        "src/System.Text.Xml/Internal/Reader/DOTNET-LICENSE.txt",
         "src/System.Text.Xml/Internal/Writer/FifthEditionXmlWriter.cs",
         "src/System.Text.Xml/XmlSerializer.cs", "src/System.Text.Xml/Serialization/Attributes.cs",
         "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs",
@@ -898,7 +897,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             zip.by_name("DOTNET-LICENSE.txt")?.read_to_end(&mut notice)?;
             require(
                 notice == fs::read(root.join("src/System.Text.Xml/DOTNET-LICENSE.txt"))?
-                    && notice == fs::read(root.join("experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt"))?,
+                    && notice == fs::read(root.join("src/System.Text.Xml/Internal/Reader/DOTNET-LICENSE.txt"))?,
                 "Core package MIT notice differs from runtime or experiment source notice",
             )?;
         }

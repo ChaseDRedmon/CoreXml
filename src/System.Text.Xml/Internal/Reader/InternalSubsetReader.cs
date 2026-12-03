@@ -3,11 +3,7 @@
 
 using System.Globalization;
 
-#if XML_EXPERIMENTAL_READER
-namespace System.Text.Xml.Experimental.Reader;
-#else
 namespace System.Text.Xml.Internal.Reader;
-#endif
 
 // Grammar profile adapted from the pinned runtime DtdParser routines for whitespace,
 // entity declarations, names, and parameter-entity references; deliberately not a full DTD parser.
@@ -46,10 +42,8 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
             throw new InvalidOperationException("Declaration evidence must be enabled before subset reading.");
         _validationEvidence ??= new();
     }
-#if !XML_EXPERIMENTAL_READER
     // Successful PushEntity admission proves an internal, charged replacement, not just a binding.
     internal bool HasNonemptyParameterEntityInclusion { get; private set; }
-#endif
 
     // Only the whole-document reader can establish the supported non-standalone profile.
     internal bool AllowUnresolvedReferences { get; set; }
@@ -419,9 +413,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         if (!_entities.TryGetValue((name, true), out var entity)) _input.Throw(ParserErrorCode.MissingPriorParameterEntityBinding, $"Undefined parameter entity '{name}'.");
         _input.PushEntity(entity);
         _hasParameterEntityReferences = true;
-#if !XML_EXPERIMENTAL_READER
         HasNonemptyParameterEntityInclusion |= entity.Text.Length != 0;
-#endif
     }
 
     // Namespace-aware Name contexts use NCName; QName adds its one separator separately.

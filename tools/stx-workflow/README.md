@@ -108,17 +108,17 @@ receipts are required. Mock DLL/PDB bytes and fake `dotnet` transcripts are plum
 
 ## Linked reader/writer package source closure (#7/#9)
 
-`verify-packages` also retains `experiments/System.Text.Xml.Reader` as `reader-source-pins.json`
-in the existing trusted source fence, excluding only its immediate generated `bin`/`obj`
-directories via `inputs_only`, just like the runtime/generator source trees. The runtime's
-13 explicit linked files are all required regular, non-symlink files: `CandidateXmlReader.cs`,
+`verify-packages` also retains `src/System.Text.Xml/Internal/Reader` as `reader-source-pins.json`
+in the existing trusted source fence, also within the runtime-source membership fence. The
+13 owned reader implementation files are all required regular, non-symlink files: `CandidateXmlReader.cs`,
 `CandidateXmlReader.Navigation.cs`, `ReaderNamespaceContext.cs`, `DtdModel.cs`, `InternalSubsetReader.cs`,
 `InternalSubsetReader.Attributes.cs`, `InternalSubsetReader.Elements.cs`,
 `InternalSubsetReader.Entities.cs`, `InternalSubsetReader.Markup.cs`,
 `InternalSubsetReader.Notations.cs`, `ParserContracts.cs`, `ParserInput.cs` and
-`XmlStreamTextReader.cs`. The reader project, `PROVENANCE.md`, experiment `DOTNET-LICENSE.txt`
-and runtime `src/System.Text.Xml/DOTNET-LICENSE.txt` are required too. No compile glob is
-introduced; tree retention does not authorize new compile inputs or permit a missing listed file.
+`XmlStreamTextReader.cs`. The relocated reader `PROVENANCE.md`, reader `DOTNET-LICENSE.txt`
+and runtime `src/System.Text.Xml/DOTNET-LICENSE.txt` are required too. The retired experimental
+project and external compile links are no longer live requirements. SDK source inclusion under
+Core compiles the reader once; tree retention does not authorize a missing listed file.
 Bytes, modes and tree membership remain checked at the existing stage and terminal fences.
 
 The same source fence retains `src/System.Text.Xml/Internal/Writer` as
