@@ -15,7 +15,7 @@ python3 -I -S -B tools/XmlConformance/verify-fourth-edition.py \
 ```
 
 The output retains all 122 Fourth rules and the actual ordinary/capped records for
-nine independently reviewed positive originals: `document` [1], `Char` [2], `S` [3],
+eleven independently reviewed positive originals: `document` [1], `Char` [2], `S` [3],
 and five XML declaration originals linked to `XMLDecl` [23], `VersionInfo` [24],
 `Eq` [25] and `VersionNum` [26]. The latter witness both quote styles and all four
 presence/absence combinations of ASCII spaces around `=`, with literal version `1.0`.
@@ -33,8 +33,13 @@ publication. P01/P02/P18 also supply bounded internal `prolog` [22], `Misc` [27]
 (element/attribute-list declarations, Comment and PI). P01 supplies double-quoted
 `standalone="yes"` (`SDDecl` [32]); no standalone validity effect is claimed.
 External subsets [30–31], PEReference DeclSep, omitted/empty subsets and remaining
-alternatives are not covered by these links. There are 58 fixture-rule links
-across 28 rules; 94 rules have none.
+alternatives are not covered by these links. P01 additionally witnesses `elementdecl` [45],
+`contentspec` [46], `children` [47], `cp` [48], `choice` [49] and `Mixed` [51]. Two
+explicitly pinned non-IBM originals (`valid-sa-053`, `o-p46pass1`) witness singleton
+and comma `seq` [50] and the latter's zero-name starred Mixed form. These links concern
+declaration syntax, not validity, model determinism or every instance alternative.
+The OASIS bracket citations remain historically edition-unspecified. There are 75
+fixture-rule links across 35 rules; 87 rules have none.
 The exact input hashes, full original attributes,
 archive member bytes/hash and processing policy remain separate from curated relevance.
 No original `SECTIONS` citation is elevated to exact Fourth attribution; the historical

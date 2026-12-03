@@ -75,7 +75,13 @@ FOURTH_LINKS = (
       ('28a', 'DeclSep', 'Actual whitespace between internal declarations witnesses the S alternative, not PEReference.'),
       ('28b', 'intSubset', 'Actual ELEMENT and ATTLIST declarations are interspersed with S inside the subset.'),
       ('29', 'markupdecl', 'Actual ELEMENT and ATTLIST declarations witness elementdecl and AttlistDecl alternatives.'),
-      ('32', 'SDDecl', 'Actual double-quoted standalone=yes follows the encoding declaration, a positive syntax witness only.'))),
+      ('32', 'SDDecl', 'Actual double-quoted standalone=yes follows the encoding declaration, a positive syntax witness only.'),
+      ('45', 'elementdecl', 'Actual complete ELEMENT declarations contain the opener, required separators, Name, contentspec and closing delimiter.'),
+      ('46', 'contentspec', 'Actual declarations supply EMPTY, ANY, Mixed and children alternatives.'),
+      ('47', 'children', 'Actual animal declaration uses a parenthesized choice followed by +.'),
+      ('48', 'cp', 'Actual cat, tiger and leopard are unsuffixed Name particles.'),
+      ('49', 'choice', 'Actual three particles are pipe-separated; the outer + belongs to children, not a branch.'),
+      ('51', 'Mixed', 'Actual tiger declaration uses the unstarred text-only (#PCDATA) alternative.'))),
     ('ibm-valid-P02-ibm02v01.xml', 'valid/P02/ibm02v01.xml', '2.2',
      None, '5baa979a00fc368794a8fa26e7003990dabacad90030ccdea575863f3fa72e9a',
      (('2', 'Char', 'PI data contains legal supplementary scalars and BMP boundary samples; the tab terminates the target. Finite character samples, not name or exhaustive Char evidence.'),
@@ -117,6 +123,40 @@ FOURTH_LINKS = (
     ('ibm-valid-P25-ibm25v04.xml', 'valid/P25/ibm25v04.xml', '2.8',
      'valid/P25/out/ibm25v04.xml', 'f9b3e753750a3720f13223646ccfd04d62c747bbe6273f9a61fd0d1621987ce8',
      version_links('single', 'one ASCII space before and after')))
+
+# Explicit non-IBM catalog/member/attribute pins in original catalog order.
+# Historical SECTIONS brackets on the OASIS original do not authenticate a citation edition.
+FOURTH_OTHER_LINKS = (
+    ('xmlconf/xmltest/xmltest.xml', 'xmlconf/xmltest/valid/sa/053.xml',
+     dict(TYPE='valid', ENTITIES='none', ID='valid-sa-053', URI='valid/sa/053.xml',
+          SECTIONS='4.4.2', OUTPUT='valid/sa/out/053.xml', RECOMMENDATION='XML1.0', NAMESPACE='yes'),
+     'cb72801034f2a474a26b5626f9d838fd8af941e1638f4eff7e80cf80fef2ad0a',
+     (('45', 'elementdecl', 'Actual two complete ELEMENT declarations contain the required separators, names and contentspecs.'),
+      ('46', 'contentspec', 'Actual (e) supplies children and EMPTY supplies the keyword alternative.'),
+      ('47', 'children', 'Actual (e) is a sequence without an occurrence suffix.'),
+      ('48', 'cp', 'Actual e is an unsuffixed Name particle.'),
+      ('50', 'seq', 'Actual (e) is a singleton sequence; zero comma continuations are allowed. The internal entity is incidental, not an expansion-correctness claim.'))),
+    ('xmlconf/oasis/oasis.xml', 'xmlconf/oasis/p46pass1.xml',
+     dict(TYPE='valid', SECTIONS='3.2 3.2.1 3.2.2 [45] [46] [47] [51]', ID='o-p46pass1',
+          URI='p46pass1.xml', ENTITIES='none', RECOMMENDATION='XML1.0', NAMESPACE='yes'),
+     '9be953fe0fe228d29044ff14dfa1073bdc99b7f32f023cbf2c7a813fc41241ca',
+     (('45', 'elementdecl', 'Actual four complete ELEMENT declarations contain the required syntax.'),
+      ('46', 'contentspec', 'Actual declarations supply ANY, EMPTY, Mixed and children alternatives.'),
+      ('47', 'children', 'Actual (a,b) supplies children without an occurrence suffix.'),
+      ('48', 'cp', 'Actual a and b are unsuffixed Name particles.'),
+      ('50', 'seq', 'Actual (a,b) supplies a comma continuation.'),
+      ('51', 'Mixed', 'Actual (#PCDATA)* uses the first alternative with zero named repetitions. Root instance is only empty doc; a/b/c are declaration-syntax witnesses, not exercised instance models.'))))
+
+
+def fourth_pins():
+    for catalog, member, attrs, sha, links in FOURTH_OTHER_LINKS:
+        yield catalog, member, dict(attrs), sha, links
+    for identity, uri, section, output, sha, links in FOURTH_LINKS:
+        attrs = dict(URI=uri, TYPE='valid', ID=identity, ENTITIES='none', SECTIONS=section,
+                     RECOMMENDATION='XML1.0', NAMESPACE='yes')
+        if output is not None:
+            attrs['OUTPUT'] = output
+        yield 'xmlconf/ibm/ibm_oasis_valid.xml', 'xmlconf/ibm/' + uri, attrs, sha, links
 
 
 def exact(actual, expected, label):
@@ -382,14 +422,10 @@ def fourth_rule_index(ordinary, capped, registry, inventory, identities, inputs)
     rows = [[r for r in report['Rows'] if r['Profile']['Id'] == 'XML10-ed4'][0]['Results']
             for report in (ordinary, capped)]
     cases = []
-    for identity, uri, section, output, sha, links in FOURTH_LINKS:
+    for catalog, member, attrs, sha, links in fourth_pins():
+        identity = attrs['ID']
         original, = [r for r in inventory if r['Id'] == identity]
-        attrs = dict(URI=uri, TYPE='valid', ID=identity, ENTITIES='none', SECTIONS=section,
-                     RECOMMENDATION='XML1.0', NAMESPACE='yes')
-        if output is not None:
-            attrs['OUTPUT'] = output
         exact(original['Attributes'], attrs, 'Fourth curated attributes')
-        member = 'xmlconf/ibm/' + uri
         exact(input_member(original), member, 'Fourth curated member')
         require(identities[member]['Sha256'] == sha, 'Fourth curated archive hash')
         observations = []
@@ -410,7 +446,7 @@ def fourth_rule_index(ordinary, capped, registry, inventory, identities, inputs)
             evidence.append(dict(Kind='production', Key=key, Name=name, Anchor=rule['Anchor'],
                 Expectation='production-satisfied', RequiresValidation=False, Rationale=rationale))
         cases.append(dict(Ordinal=observations[0]['Ordinal'], Id=identity, Attributes=attrs,
-            Catalog='xmlconf/ibm/ibm_oasis_valid.xml', Member=member, **identities[member],
+            Catalog=catalog, Member=member, **identities[member],
             Citation=_index.citation(attrs, 'XML10-ed4', {}),
             OrdinaryObservation=observations[0], CappedObservation=observations[1], CuratedFixtureEvidence=evidence))
     require([c['Ordinal'] for c in cases] == sorted(c['Ordinal'] for c in cases), 'Fourth curated catalog order')
