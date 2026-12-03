@@ -63,18 +63,29 @@ class FourthMetadataTests(unittest.TestCase):
     def index_fixture(self):
         # Synthetic report records over independently pinned original identities;
         # this exercises indexing, not archive authentication or parser execution.
-        pins = [('ibm-valid-P01-ibm01v01.xml', 'valid/P01/ibm01v01.xml', '2.1', 565,
+        pins = [(1664, 'ibm-valid-P01-ibm01v01.xml', 'valid/P01/ibm01v01.xml', '2.1', 565,
                  '7536063c2b83f1734324f4f864c1cfbd5881d1320be1c8cb74d0556a09109e7d'),
-                ('ibm-valid-P02-ibm02v01.xml', 'valid/P02/ibm02v01.xml', '2.2', 345,
+                (1665, 'ibm-valid-P02-ibm02v01.xml', 'valid/P02/ibm02v01.xml', '2.2', 345,
                  '5baa979a00fc368794a8fa26e7003990dabacad90030ccdea575863f3fa72e9a'),
-                ('ibm-valid-P03-ibm03v01.xml', 'valid/P03/ibm03v01.xml', '2.3', 269,
-                 '8bb41248ddfa811853c01117d84c53425c1cc587844dd7b474b8872603b9a05b')]
+                (1666, 'ibm-valid-P03-ibm03v01.xml', 'valid/P03/ibm03v01.xml', '2.3', 269,
+                 '8bb41248ddfa811853c01117d84c53425c1cc587844dd7b474b8872603b9a05b'),
+                (1718, 'ibm-valid-P24-ibm24v01.xml', 'valid/P24/ibm24v01.xml', '2.8', 74,
+                 'f581fdc268846625b3ed26e91823985732168be9b58205873a01838943e0220e'),
+                (1719, 'ibm-valid-P24-ibm24v02.xml', 'valid/P24/ibm24v02.xml', '2.8', 74,
+                 '26be0a63c83865dc2c1883afec986cb61a063bf6206a84750dafcbc0acd61e84'),
+                (1721, 'ibm-valid-P25-ibm25v02.xml', 'valid/P25/ibm25v02.xml', '2.8', 75,
+                 '5da5c94975f8e71c4fcff74d421d07fca9d792ef05a4c34aeef537096c63ee19'),
+                (1722, 'ibm-valid-P25-ibm25v03.xml', 'valid/P25/ibm25v03.xml', '2.8', 75,
+                 'e70a75af8a6bde16662465a3f8d19bb23c5d95ff2fc27d377e7d64d5b3bef714'),
+                (1723, 'ibm-valid-P25-ibm25v04.xml', 'valid/P25/ibm25v04.xml', '2.8', 76,
+                 'f9b3e753750a3720f13223646ccfd04d62c747bbe6273f9a61fd0d1621987ce8')]
         inventory, records, identities = [], [], {}
-        for ordinal, (identity, uri, sections, size, sha) in enumerate(pins, 1664):
+        for ordinal, identity, uri, sections, size, sha in pins:
             attrs = dict(URI=uri, TYPE='valid', ID=identity, ENTITIES='none', SECTIONS=sections,
                          RECOMMENDATION='XML1.0', NAMESPACE='yes')
-            if ordinal == 1664:
-                attrs['OUTPUT'] = 'valid/P01/out/ibm01v01.xml'
+            if ordinal == 1664 or sections == '2.8':
+                directory, filename = uri.rsplit('/', 1)
+                attrs['OUTPUT'] = directory + '/out/' + filename
             member = 'xmlconf/ibm/' + uri
             inventory.append(dict(Id=identity, Attributes=attrs, InputMember=member))
             identities[member] = dict(Bytes=size, Sha256=sha)
@@ -93,9 +104,9 @@ class FourthMetadataTests(unittest.TestCase):
         self.assertEqual(profile['Id'], 'XML10-ed4')
         self.assertEqual(len(profile['Rules']), 122)
         linked = [r for r in profile['Rules'] if r['CuratedFixtureIds']]
-        self.assertEqual([(r['Key'], r['Name']) for r in linked], [('1', 'document'), ('2', 'Char'), ('3', 'S')])
-        self.assertEqual(len(profile['Cases']), 3)
-        for result, rule, original in zip(profile['Cases'], linked, args[0]['Rows'][0]['Results']):
+        self.assertEqual([(r['Key'], r['Name']) for r in linked[:3]], [('1', 'document'), ('2', 'Char'), ('3', 'S')])
+        self.assertEqual(len(profile['Cases']), 8)
+        for result, rule, original in zip(profile['Cases'][:3], linked[:3], args[0]['Rows'][0]['Results'][:3]):
             self.assertEqual(rule['CuratedFixtureIds'], [original['Id']])
             self.assertEqual(result['OrdinaryObservation'], original)
             self.assertEqual(result['CappedObservation'], original)
@@ -105,6 +116,35 @@ class FourthMetadataTests(unittest.TestCase):
             self.assertEqual((link['Key'], link['Expectation'], link['RequiresValidation']),
                              (rule['Key'], 'production-satisfied', False))
 
+    def test_version_declaration_links_are_complete_and_case_specific(self):
+        args = self.index_fixture()
+        before = copy.deepcopy(args)
+        profile, = verifier.fourth_rule_index(*args)['Profiles']
+        self.assertEqual(args, before)
+        cases = profile['Cases'][3:]
+        self.assertEqual([c['Ordinal'] for c in cases], [1718, 1719, 1721, 1722, 1723])
+        ids = [c['Id'] for c in cases]
+        expected_rules = [('23', 'XMLDecl'), ('24', 'VersionInfo'), ('25', 'Eq'), ('26', 'VersionNum')]
+        linked = [r for r in profile['Rules'] if r['CuratedFixtureIds']]
+        self.assertEqual(len(linked), 7)
+        self.assertEqual([(r['Key'], r['Name']) for r in linked[3:]], expected_rules)
+        self.assertTrue(all(r['CuratedFixtureIds'] == ids for r in linked[3:]))
+        self.assertEqual(sum(len(c['CuratedFixtureEvidence']) for c in profile['Cases']), 23)
+        spacing = ['no whitespace before or after', 'no whitespace before or after',
+                   'one ASCII space before and none after', 'no whitespace before and one ASCII space after',
+                   'one ASCII space before and after']
+        for c, original, quote, spaces in zip(cases, args[0]['Rows'][0]['Results'][3:],
+                ['single', 'double', 'single', 'single', 'single'], spacing):
+            self.assertEqual(c['OrdinaryObservation'], original)
+            self.assertEqual(c['CappedObservation'], original)
+            self.assertEqual(c['Citation']['ExactRuleKeys'], [])
+            self.assertEqual(c['Citation']['Qualification'], 'section-only')
+            links = c['CuratedFixtureEvidence']
+            self.assertEqual([(r['Key'], r['Name']) for r in links], expected_rules)
+            self.assertTrue(all(r['Expectation'] == 'production-satisfied' and not r['RequiresValidation'] for r in links))
+            self.assertIn(quote + '-quoted 1.0', links[1]['Rationale'])
+            self.assertIn(spaces, links[2]['Rationale'])
+
     def test_fourth_index_rejects_unbound_curated_metadata(self):
         for label, mutate in (
             ('registry', lambda a: a[2]['Profiles'][-1]['Rules'][0].update(Anchor='other')),
@@ -113,7 +153,9 @@ class FourthMetadataTests(unittest.TestCase):
             ('missing', lambda a: a[0]['Rows'][0]['Results'].pop(0)),
             ('hash', lambda a: a[0]['Rows'][0]['Results'][0].update(InputSha256=None)),
             ('status', lambda a: a[0]['Rows'][0]['Results'][0].update(Status='policy-excluded')),
-            ('transport', lambda a: a[1]['Rows'][0]['Results'][0].update(Reason='other'))):
+            ('transport', lambda a: a[1]['Rows'][0]['Results'][0].update(Reason='other')),
+            ('version-member', lambda a: a[3][-1].update(InputMember='other')),
+            ('version-hash', lambda a: a[1]['Rows'][0]['Results'][-1].update(InputSha256=None))):
             args = self.index_fixture()
             mutate(args)
             with self.subTest(label=label), self.assertRaises((RuntimeError, ValueError)):

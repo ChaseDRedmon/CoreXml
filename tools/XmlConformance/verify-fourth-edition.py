@@ -46,18 +46,40 @@ PROVENANCE = {'xmlconf/xmlconf.xml', 'xmlconf/ibm/ibm_oasis_readme.txt',
               'xmlconf/xmltest/readme.html'}
 # Exact ordered Fourth registry projection; not a translation of Fifth rules.
 FOURTH_PROFILE_SHA = '1c417145ea53b1e9016c35a601309d7757083c3df29cfd2436fe110cdeb32ace'
+def version_links(quote, spacing):
+    return (('23', 'XMLDecl', 'Original begins with a complete minimal XML declaration; optional encoding and standalone declarations are absent.'),
+            ('24', 'VersionInfo', f'Actual VersionInfo has a separating space, version, Eq and {quote}-quoted 1.0.'),
+            ('25', 'Eq', f'Actual equals sign has {spacing}; the raw spelling, not the catalog description, is the evidence.'),
+            ('26', 'VersionNum', 'Actual quoted version is the Fourth Edition literal 1.0; finite positive context, not general version admission.'))
+
+
 # Finite independent review of the pinned IBM valid catalog and original members
 # against the dated Fourth Recommendation. SECTIONS remains historical metadata.
 FOURTH_LINKS = (
-    ('ibm-valid-P01-ibm01v01.xml', 'valid/P01/ibm01v01.xml', '1', 'document', '2.1',
+    ('ibm-valid-P01-ibm01v01.xml', 'valid/P01/ibm01v01.xml', '2.1',
      'valid/P01/out/ibm01v01.xml', '7536063c2b83f1734324f4f864c1cfbd5881d1320be1c8cb74d0556a09109e7d',
-     'Declaration, comments, internal DOCTYPE and PI precede one animal root; trailing comment and whitespace are Misc.'),
-    ('ibm-valid-P02-ibm02v01.xml', 'valid/P02/ibm02v01.xml', '2', 'Char', '2.2',
+     (('1', 'document', 'Declaration, comments, internal DOCTYPE and PI precede one animal root; trailing comment and whitespace are Misc.'),)),
+    ('ibm-valid-P02-ibm02v01.xml', 'valid/P02/ibm02v01.xml', '2.2',
      None, '5baa979a00fc368794a8fa26e7003990dabacad90030ccdea575863f3fa72e9a',
-     'PI data contains legal supplementary scalars and BMP boundary samples; the tab terminates the target. Finite character samples, not name or exhaustive Char evidence.'),
-    ('ibm-valid-P03-ibm03v01.xml', 'valid/P03/ibm03v01.xml', '3', 'S', '2.3',
+     (('2', 'Char', 'PI data contains legal supplementary scalars and BMP boundary samples; the tab terminates the target. Finite character samples, not name or exhaustive Char evidence.'),)),
+    ('ibm-valid-P03-ibm03v01.xml', 'valid/P03/ibm03v01.xml', '2.3',
      None, '8bb41248ddfa811853c01117d84c53425c1cc587844dd7b474b8872603b9a05b',
-     'Actual ASCII separators occur in the declaration, DOCTYPE, ELEMENT declaration and after the PI target; no claim that CR survives normalization or all PI data is S.'))
+     (('3', 'S', 'Actual ASCII separators occur in the declaration, DOCTYPE, ELEMENT declaration and after the PI target; no claim that CR survives normalization or all PI data is S.'),)),
+    ('ibm-valid-P24-ibm24v01.xml', 'valid/P24/ibm24v01.xml', '2.8',
+     'valid/P24/out/ibm24v01.xml', 'f581fdc268846625b3ed26e91823985732168be9b58205873a01838943e0220e',
+     version_links('single', 'no whitespace before or after')),
+    ('ibm-valid-P24-ibm24v02.xml', 'valid/P24/ibm24v02.xml', '2.8',
+     'valid/P24/out/ibm24v02.xml', '26be0a63c83865dc2c1883afec986cb61a063bf6206a84750dafcbc0acd61e84',
+     version_links('double', 'no whitespace before or after')),
+    ('ibm-valid-P25-ibm25v02.xml', 'valid/P25/ibm25v02.xml', '2.8',
+     'valid/P25/out/ibm25v02.xml', '5da5c94975f8e71c4fcff74d421d07fca9d792ef05a4c34aeef537096c63ee19',
+     version_links('single', 'one ASCII space before and none after')),
+    ('ibm-valid-P25-ibm25v03.xml', 'valid/P25/ibm25v03.xml', '2.8',
+     'valid/P25/out/ibm25v03.xml', 'e70a75af8a6bde16662465a3f8d19bb23c5d95ff2fc27d377e7d64d5b3bef714',
+     version_links('single', 'no whitespace before and one ASCII space after')),
+    ('ibm-valid-P25-ibm25v04.xml', 'valid/P25/ibm25v04.xml', '2.8',
+     'valid/P25/out/ibm25v04.xml', 'f9b3e753750a3720f13223646ccfd04d62c747bbe6273f9a61fd0d1621987ce8',
+     version_links('single', 'one ASCII space before and after')))
 
 
 def exact(actual, expected, label):
@@ -323,7 +345,7 @@ def fourth_rule_index(ordinary, capped, registry, inventory, identities, inputs)
     rows = [[r for r in report['Rows'] if r['Profile']['Id'] == 'XML10-ed4'][0]['Results']
             for report in (ordinary, capped)]
     cases = []
-    for identity, uri, key, name, section, output, sha, rationale in FOURTH_LINKS:
+    for identity, uri, section, output, sha, links in FOURTH_LINKS:
         original, = [r for r in inventory if r['Id'] == identity]
         attrs = dict(URI=uri, TYPE='valid', ID=identity, ENTITIES='none', SECTIONS=section,
                      RECOMMENDATION='XML1.0', NAMESPACE='yes')
@@ -343,15 +365,17 @@ def fourth_rule_index(ordinary, capped, registry, inventory, identities, inputs)
                     'Fourth curated positive observation')
             observations.append(observed)
         exact(observations[0], observations[1], 'Fourth curated transport observation')
-        rule = bykey[('production', key)]
-        require(rule['Name'] == name and rule['Anchor'] == 'NT-' + name, 'Fourth curated rule identity')
-        rule['CuratedFixtureIds'].append(identity)
+        evidence = []
+        for key, name, rationale in links:
+            rule = bykey[('production', key)]
+            require(rule['Name'] == name and rule['Anchor'] == 'NT-' + name, 'Fourth curated rule identity')
+            rule['CuratedFixtureIds'].append(identity)
+            evidence.append(dict(Kind='production', Key=key, Name=name, Anchor=rule['Anchor'],
+                Expectation='production-satisfied', RequiresValidation=False, Rationale=rationale))
         cases.append(dict(Ordinal=observations[0]['Ordinal'], Id=identity, Attributes=attrs,
             Catalog='xmlconf/ibm/ibm_oasis_valid.xml', Member=member, **identities[member],
             Citation=_index.citation(attrs, 'XML10-ed4', {}),
-            OrdinaryObservation=observations[0], CappedObservation=observations[1],
-            CuratedFixtureEvidence=[dict(Kind='production', Key=key, Name=name, Anchor=rule['Anchor'],
-                Expectation='production-satisfied', RequiresValidation=False, Rationale=rationale)]))
+            OrdinaryObservation=observations[0], CappedObservation=observations[1], CuratedFixtureEvidence=evidence))
     require([c['Ordinal'] for c in cases] == sorted(c['Ordinal'] for c in cases), 'Fourth curated catalog order')
     return dict(SchemaVersion=1, Claim='Finite reviewed fixture relevance and supplied bounded observations; '
         'not exact original citation attribution, isolated rule proof, validity or conformance.', Inputs=inputs,
