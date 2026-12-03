@@ -1,7 +1,7 @@
 // Conversion rules adapted from dotnet/runtime XmlValueConverter.cs and XmlConvert.cs.
 // Licensed to the .NET Foundation under one or more agreements.
 // The .NET Foundation licenses this file to you under the MIT license.
-// See experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt for the license text.
+// See Internal/Reader/DOTNET-LICENSE.txt for the license text.
 
 using System.Collections;
 using System.Globalization;

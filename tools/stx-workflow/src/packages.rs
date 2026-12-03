@@ -898,7 +898,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             require(
                 notice == fs::read(root.join("src/System.Text.Xml/DOTNET-LICENSE.txt"))?
                     && notice == fs::read(root.join("src/System.Text.Xml/Internal/Reader/DOTNET-LICENSE.txt"))?,
-                "Core package MIT notice differs from runtime or experiment source notice",
+                "Core package MIT notice differs from runtime or reader source notice",
             )?;
         }
         if name == GENERATOR {
