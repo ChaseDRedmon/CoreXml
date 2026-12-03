@@ -72,6 +72,8 @@ For Fourth/Fifth §4.7 and §4.4.6, the public reader exposes a lazy immutable `
 
 Fourth/Fifth §2.10 distinguishes inherited `xml:space` intent from the validating processor's element-content whitespace classification. `ValidateInternalDtd` now exposes `ElementContentWhitespace`: actual normalized literal whitespace events inside effective declared children content, with enclosing element, inherited `XmlSpace`, and observed event-start location. It does not classify mixed/ANY/EMPTY content or infer literal whitespace from a decoded character reference. The separate 4096-unit notification budget (one per event plus retained name/value/base-URI units) and conservative `IsElementContentWhitespaceComplete` flag disclose partial observation without changing validity or diagnostic order. Ordinary readers still deliver whitespace and inherited application context independently of validation.
 
+Fourth/Fifth §2.6 processing-instruction delivery includes recognized internal-subset PIs. `DtdMetadata.ProcessingInstructions` now publishes actual scanner events (target, normalized data and observed location) in scan order after successful DOCTYPE publication, including PIs in admitted PE replacements. This preserves the existing DOCTYPE node and raw subset value; prolog, content and epilog PIs remain ordinary reader events. The collector is internal and inert, not an application callback or instruction execution. Retention is proportional to already-charged input and replacement characters under existing document/entity limits; no resource or grammar admission changes. A failed or unadmitted DOCTYPE cannot publish a metadata snapshot.
+
 ## Dependency order
 
 | Outcomes | Dependencies and acceptance |

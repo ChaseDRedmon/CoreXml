@@ -12,6 +12,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
     private readonly CoreXmlReaderSettings _candidateSettings;
     private ExceptionDispatchInfo? _failure;
     private XmlDtdMetadata? _dtdMetadata;
+    private List<XmlDtdProcessingInstruction>? _dtdInstructions;
 
     // Factories pass the same frozen policy used to construct the candidate parser.
     internal DepthLimitedXmlReader(Internal.Reader.CandidateXmlReader candidate, XmlSerializerOptions options, bool normalizeParserFailures = false)
@@ -20,6 +21,9 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
         maxDepth = options.MaxDepth;
         trustedDtdSubset = options.AllowDtd;
         _normalizeParserFailures = normalizeParserFailures;
+        if (trustedDtdSubset)
+            candidate.ObserveDtdProcessingInstructions((target, data, location) =>
+                (_dtdInstructions ??= new()).Add(new(target, data, location.BaseUri, location.Line, location.Column)));
         _candidateSettings = new CoreXmlReaderSettings(options.XmlEdition, options.AllowDtd,
             options.MaxDepth, options.MaxCharactersInDocument, options.MaxCharactersFromEntities,
             maxEntityDepth: 64, maxContentModelDepth: 64, eventObservation: candidate.EventObservation);
@@ -173,7 +177,10 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
             CheckFactoryObservationPending();
             ThrowIfFailed();
             if (ReadState == CoreXmlReadState.Closed || inner.Dtd is not { } model) return null;
-            return _dtdMetadata ??= new XmlDtdMetadata(model);
+            // Only after successful DOCTYPE publication. No later subset dispatch can
+            // mutate this list; the parser's existing character budgets bound retention.
+            return _dtdMetadata ??= new XmlDtdMetadata(model,
+                _dtdInstructions is { } instructions ? instructions.AsReadOnly() : Array.Empty<XmlDtdProcessingInstruction>());
         }
     }
 
