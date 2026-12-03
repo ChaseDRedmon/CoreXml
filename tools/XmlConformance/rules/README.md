@@ -15,7 +15,7 @@ python3 -I -S -B tools/XmlConformance/verify-fourth-edition.py \
 ```
 
 The output retains all 122 Fourth rules and the actual ordinary/capped records for
-twenty independently reviewed positive originals: `document` [1], `Char` [2], `S` [3],
+twenty-one independently reviewed positive originals: `document` [1], `Char` [2], `S` [3],
 and five XML declaration originals linked to `XMLDecl` [23], `VersionInfo` [24],
 `Eq` [25] and `VersionNum` [26]. The latter witness both quote styles and all four
 presence/absence combinations of ASCII spaces around `=`, with literal version `1.0`.
@@ -54,7 +54,14 @@ link Fourth `NameChar` [4], `Name` [5], `Names` [6], `Nmtoken` [7], `Nmtokens` [
 and normative character classes [84–89]. Actual historical class membership,
 PI targets and typed lexical name lists are kept distinct from Fifth numbering,
 delivered normalization, IDREF resolution and exhaustive name coverage.
-There are 118 fixture-rule links across 63 rules; 59 rules have none.
+P01/P02 also witness `EncodingDecl` [80] and `EncName` [81] with two UTF-8
+casings. P57 and P76 supply inert `SystemLiteral` [11], `PubidLiteral` [12],
+`PubidChar` [13], `ExternalID` [75], `NDataDecl` [76], `NotationDecl` [82] and
+`PublicID` [83] spellings. P76's PUBLIC notation without system literal is not the
+PUBLIC ExternalID alternative; neither unparsed entity is referenced. These are
+finite declaration-syntax observations, not external access, resolver or metadata
+delivery, complete encoding-family or validity evidence. There are 132 fixture-rule
+links across 72 rules; 50 rules have none.
 The exact input hashes, full original attributes,
 archive member bytes/hash and processing policy remain separate from curated relevance.
 No original `SECTIONS` citation is elevated to exact Fourth attribution; the historical
