@@ -1,5 +1,5 @@
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml;
 using System.Xml;
 using Xunit;
@@ -31,8 +31,8 @@ public sealed class DtdStandaloneMissingEntityValueTests
         foreach (bool bytes in new[] { false, true })
         {
             using var text = new RecordingReader(xml, chunk); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), chunk);
-            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: chunk, baseUri: Base)
-                : new CandidateXmlReader(text, true, bufferSize: chunk, baseUri: Base);
+            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true)
+                : new CandidateXmlReader(text, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true);
             Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType); Assert.True(reader.Standalone);
             if (history == "none")
             {
@@ -69,7 +69,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
             string subset = (history == "prior" ? Pe(Comment) : "") + "<!ENTITY owner '&missing;'>" + (history == "after" ? Pe(Comment) : "");
             string xml = "<?xml version='1.0'" + (standalone is null ? "" : " standalone='no'") + "?><!DOCTYPE r [" + subset + "]><r/>";
             using var text = new StringReader(xml); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), 7);
-            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: 7) : new CandidateXmlReader(text, true, bufferSize: 7);
+            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: 7, historicalExperimentalSemantics: true) : new CandidateXmlReader(text, true, bufferSize: 7, historicalExperimentalSemantics: true);
             while (reader.Read()) { }
             Assert.Equal("&missing;", reader.Dtd!.Entities[("owner", false)].Text);
             Assert.False(reader.Dtd.Entities.ContainsKey(("missing", false)));
@@ -167,7 +167,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
         {
             string xml = "<?xml version='1.0' standalone='yes'?><!DOCTYPE r [" + subset + "]><r/>";
             using var text = new StringReader(xml); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), 1);
-            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: 1, baseUri: Base) : new CandidateXmlReader(text, true, bufferSize: 1, baseUri: Base);
+            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: 1, baseUri: Base, historicalExperimentalSemantics: true) : new CandidateXmlReader(text, true, bufferSize: 1, baseUri: Base, historicalExperimentalSemantics: true);
             Assert.True(reader.Read()); var error = Assert.Throws<ParserFailure>(() => reader.Read());
             Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Null(error.UnresolvedReference); Assert.Null(reader.Dtd);
             Assert.Contains($"EntityValue references undeclared entity '{missing}'.", error.Message);
@@ -230,8 +230,8 @@ public sealed class DtdStandaloneMissingEntityValueTests
         foreach (bool bytes in new[] { false, true })
         {
             using var text = new RecordingReader(xml, chunk); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), chunk);
-            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: chunk, baseUri: Base)
-                : new CandidateXmlReader(text, true, bufferSize: chunk, baseUri: Base);
+            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true)
+                : new CandidateXmlReader(text, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true);
             Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
             if (pe)
             {
@@ -318,7 +318,7 @@ public sealed class DtdStandaloneMissingEntityValueTests
         // No final publication scan may outrank a late source failure or acquire the borrowed source.
         var sentinel = new IOException("closing source failure");
         using (var source = new FailingEofReader(Document("<!ENTITY owner '&missing;'>", "]"), sentinel))
-        using (var reader = new CandidateXmlReader(source, true, bufferSize: 1))
+        using (var reader = new CandidateXmlReader(source, true, bufferSize: 1, historicalExperimentalSemantics: true))
         {
             Assert.Same(sentinel, Assert.Throws<IOException>(() => { while (reader.Read()) { } })); Assert.Null(reader.Dtd);
             int calls = source.Calls; Assert.False(reader.Read()); reader.Close(); Assert.Equal(calls, source.Calls); Assert.False(source.IsDisposed);
@@ -329,8 +329,8 @@ public sealed class DtdStandaloneMissingEntityValueTests
             foreach (bool bytes in new[] { false, true })
             {
                 using var text = new RecordingReader(xml, buffer); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), buffer);
-                using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer, baseUri: Base)
-                    : new CandidateXmlReader(text, true, bufferSize: buffer, baseUri: Base);
+                using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer, baseUri: Base, historicalExperimentalSemantics: true)
+                    : new CandidateXmlReader(text, true, bufferSize: buffer, baseUri: Base, historicalExperimentalSemantics: true);
                 check(reader); Assert.True(reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.EndOfFile);
                 int calls = bytes ? stream.Calls : text.Requests.Count; long position = stream.Position;
                 var snapshot = (reader.Input.Location, reader.Input.Budget.DocumentCharacters, reader.Input.Budget.EntityCharacters, reader.Input.EntityDepth);

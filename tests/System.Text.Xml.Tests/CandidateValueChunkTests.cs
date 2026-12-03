@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using Xunit;
 
@@ -34,7 +34,7 @@ public sealed class CandidateValueChunkTests
         const string xml = "<r>leading😀tail</r>";
         using var text = Candidate(xml, buffer);
         using var source = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-        using var stream = new CandidateXmlReader(source, bufferSize: buffer);
+        using var stream = new CandidateXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
         using var native = Native(xml);
         Assert.True(text.Read()); Assert.True(stream.Read()); Assert.True(native.Read());
         Assert.True(text.Read()); Assert.True(stream.Read()); Assert.True(native.Read());
@@ -395,6 +395,6 @@ public sealed class CandidateValueChunkTests
         throw new Xunit.Sdk.XunitException($"Did not encounter {type}.");
     }
 
-    private static CandidateXmlReader Candidate(string xml, int buffer = 4096) => new(new StringReader(xml), allowDtd: true, bufferSize: buffer);
+    private static CandidateXmlReader Candidate(string xml, int buffer = 4096) => new(new StringReader(xml), allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true);
     private static XmlReader Native(string xml) => XmlReader.Create(new StringReader(xml), new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = null });
 }

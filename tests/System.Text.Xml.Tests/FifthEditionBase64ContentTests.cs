@@ -1,7 +1,7 @@
 using System.Buffers;
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Internal.Writer;
 using System.Xml;
 using System.Xml.Serialization;
@@ -109,7 +109,7 @@ public sealed class FifthEditionBase64ContentTests
     [InlineData("<s x='1'/>", true)]
     public void Inherited_copy_only_reaches_the_fence_if_it_dispatches_a_write(string xml, bool writes)
     {
-        using var source = new CandidateXmlReader(new StringReader(xml));
+        using var source = new CandidateXmlReader(new StringReader(xml), historicalExperimentalSemantics: true);
         source.MoveToContent();
         var sink = new Sink();
         using var writer = new FifthEditionXmlWriter(sink, base64Content: true);

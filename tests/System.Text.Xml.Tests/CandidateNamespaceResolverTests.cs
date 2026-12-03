@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using Xunit;
 using Xunit.Abstractions;
@@ -128,7 +128,7 @@ public sealed class CandidateNamespaceResolverTests(ITestOutputHelper output)
     {
         const string xml = "<!DOCTYPE p:r [<!ENTITY uri 'urn:default'><!ATTLIST p:r xmlns:p NMTOKENS '  &uri;  '>]><p:r/>";
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-        using var candidate = bytes ? new CandidateXmlReader(stream, true, bufferSize: 1) : Candidate(xml, 1, true);
+        using var candidate = bytes ? new CandidateXmlReader(stream, true, bufferSize: 1, historicalExperimentalSemantics: true) : Candidate(xml, 1, true);
         using var native = Native(xml);
         Assert.True(candidate.Read()); Assert.True(native.Read()); AssertEquivalent(candidate, native);
         Assert.True(candidate.Read()); Assert.True(native.Read()); AssertEquivalent(candidate, native);
@@ -288,7 +288,7 @@ public sealed class CandidateNamespaceResolverTests(ITestOutputHelper output)
         foreach (int buffer in new[] { 1, 7, 64 })
         {
             using var text = new RecordingReader(xml, 1); using var stream = new TrackingStream(Encoding.UTF8.GetBytes(xml));
-            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer) : new CandidateXmlReader(text, true, bufferSize: buffer);
+            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer, historicalExperimentalSemantics: true) : new CandidateXmlReader(text, true, bufferSize: buffer, historicalExperimentalSemantics: true);
             reader.Read(); reader.Read(); reader.Read();
             Assert.Equal(CoreXmlNodeType.Text, reader.NodeType); Assert.Equal(1, reader.Input.EntityDepth);
             var location = reader.Input.Location;
@@ -314,7 +314,7 @@ public sealed class CandidateNamespaceResolverTests(ITestOutputHelper output)
     public void Candidate_terminal_cleanup_clears_live_context_but_keeps_detached_snapshots(bool fault)
     {
         using var source = new RecordingReader("<r xmlns:p='urn:p'><p:c></r>", 1);
-        using var reader = new CandidateXmlReader(source, bufferSize: 1);
+        using var reader = new CandidateXmlReader(source, bufferSize: 1, historicalExperimentalSemantics: true);
         reader.Read(); var resolver = Resolver(reader);
         var snapshot = resolver.GetNamespacesInScope(CoreXmlNamespaceScope.All);
         if (fault)
@@ -345,7 +345,7 @@ public sealed class CandidateNamespaceResolverTests(ITestOutputHelper output)
     private static string[] Sorted(IDictionary<string, string> namespaces) => namespaces.OrderBy(x => x.Key, StringComparer.Ordinal).Select(x => x.Key + "=" + x.Value).ToArray();
     private static ICoreXmlNamespaceResolver Resolver(CoreXmlReader reader) => Assert.IsAssignableFrom<ICoreXmlNamespaceResolver>(reader);
     private static IXmlNamespaceResolver Resolver(XmlReader reader) => Assert.IsAssignableFrom<IXmlNamespaceResolver>(reader);
-    private static CandidateXmlReader Candidate(string xml, int buffer = 4096, bool allowDtd = false) => new(new StringReader(xml), allowDtd, bufferSize: buffer);
+    private static CandidateXmlReader Candidate(string xml, int buffer = 4096, bool allowDtd = false) => new(new StringReader(xml), allowDtd, bufferSize: buffer, historicalExperimentalSemantics: true);
     private static XmlReader Native(string xml) => XmlReader.Create(new StringReader(xml), new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = null });
     private sealed class TrackingStream(byte[] bytes) : MemoryStream(bytes)
     {

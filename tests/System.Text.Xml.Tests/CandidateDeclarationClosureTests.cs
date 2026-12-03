@@ -1,5 +1,5 @@
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml;
 using Xunit;
 
@@ -200,8 +200,8 @@ public sealed class CandidateDeclarationClosureTests
     }
 
     private static CandidateXmlReader Open(TextReader text, Stream stream, bool bytes, bool dtd = false) => bytes
-        ? new CandidateXmlReader(stream, allowDtd: dtd, bufferSize: 64)
-        : new CandidateXmlReader(text, allowDtd: dtd, bufferSize: 64);
+        ? new CandidateXmlReader(stream, allowDtd: dtd, bufferSize: 64, historicalExperimentalSemantics: true)
+        : new CandidateXmlReader(text, allowDtd: dtd, bufferSize: 64, historicalExperimentalSemantics: true);
 
     private static void AssertFailed(CandidateXmlReader reader)
     {

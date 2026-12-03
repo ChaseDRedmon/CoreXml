@@ -5,7 +5,7 @@ using System.Xml.Schema;
 using System.Xml.XPath;
 using Xunit;
 using XmlTools.Shared.HistoricalNativeReader;
-using RawReader = System.Text.Xml.Experimental.Reader.CandidateXmlReader;
+using RawReader = System.Text.Xml.Internal.Reader.CandidateXmlReader;
 
 namespace SystemTextXml.Tests;
 
@@ -303,7 +303,7 @@ public sealed class OwnedGenericQNameReaderTests
         {
             "native" => HistoricalNativeReaderFactory.CreateReader(new StringReader(xml), new XmlSerializerOptions()),
             "private" => new XmlSerializerOptions().CreateCandidateReader(new StringReader(xml)),
-            "raw" => new RawReader(new StringReader(xml), bufferSize: 1),
+            "raw" => new RawReader(new StringReader(xml), bufferSize: 1, historicalExperimentalSemantics: true),
             _ => new FrameworkNativeReaderAdapter(new FrameworkNativeReaderGuard(XmlReader.Create(new StringReader(xml)), 64))
         };
         Position(reader, "element");

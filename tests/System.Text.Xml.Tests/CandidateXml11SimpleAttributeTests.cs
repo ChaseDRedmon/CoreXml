@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml;
 using System.Xml.Linq;
 using Xunit;
@@ -45,9 +45,9 @@ public sealed class CandidateXml11SimpleAttributeTests
                 using var text = new StringReader(decoded);
                 using var reader = bytes
                     ? new CandidateXmlReader(stream, allowDtd: false, xml11: true, xml11ElementDeclarations: true,
-                        xml11SimpleAttributes: true, bufferSize: buffer)
+                        xml11SimpleAttributes: true, bufferSize: buffer, historicalExperimentalSemantics: true)
                     : new CandidateXmlReader(text, allowDtd: false, xml11: true, xml11ElementDeclarations: true,
-                        xml11SimpleAttributes: true, bufferSize: buffer);
+                        xml11SimpleAttributes: true, bufferSize: buffer, historicalExperimentalSemantics: true);
                 Root(reader, "foo");
                 Assert.Equal(1, reader.AttributeCount);
                 Assert.Equal("abc def", reader.GetAttribute("bar")); // Value oracle, not canonical byte equality or validity.
@@ -282,9 +282,9 @@ public sealed class CandidateXml11SimpleAttributeTests
         using var text = new UnreadText();
         using var stream = new UnreadStream();
         Assert.Throws<ArgumentException>(() => new CandidateXmlReader(text, xml11: xml11,
-            xml11ElementDeclarations: elements, xml11SimpleAttributes: true, allowDtd: allowDtd));
+            xml11ElementDeclarations: elements, xml11SimpleAttributes: true, allowDtd: allowDtd, historicalExperimentalSemantics: true));
         Assert.Throws<ArgumentException>(() => new CandidateXmlReader(stream, xml11: xml11,
-            xml11ElementDeclarations: elements, xml11SimpleAttributes: true, allowDtd: allowDtd));
+            xml11ElementDeclarations: elements, xml11SimpleAttributes: true, allowDtd: allowDtd, historicalExperimentalSemantics: true));
         Assert.Equal(0, text.Reads);
         Assert.Equal(0, stream.Reads);
     }
@@ -356,9 +356,9 @@ public sealed class CandidateXml11SimpleAttributeTests
 
     private static CandidateXmlReader Open(string xml, bool bytes, int buffer = 1, bool attributes = true) => bytes
         ? new CandidateXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), allowDtd: false, xml11: true,
-            xml11ElementDeclarations: true, xml11SimpleAttributes: attributes, bufferSize: buffer)
+            xml11ElementDeclarations: true, xml11SimpleAttributes: attributes, bufferSize: buffer, historicalExperimentalSemantics: true)
         : new CandidateXmlReader(new StringReader(xml), allowDtd: false, xml11: true,
-            xml11ElementDeclarations: true, xml11SimpleAttributes: attributes, bufferSize: buffer);
+            xml11ElementDeclarations: true, xml11SimpleAttributes: attributes, bufferSize: buffer, historicalExperimentalSemantics: true);
 
     private static void Root(CandidateXmlReader reader, string name = "r")
     {

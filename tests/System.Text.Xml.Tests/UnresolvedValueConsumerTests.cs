@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
@@ -85,7 +85,7 @@ public sealed class UnresolvedValueConsumerTests
         foreach (string name in new[] { "xmlns", "xml:lang", "xml:space" })
         {
             string xml = "<!DOCTYPE r [<!ENTITY % p ''>%p;]><r " + name + "='&missing;'/>";
-            using var reader = new CandidateXmlReader(new StringReader(xml), allowDtd: true, bufferSize: 1);
+            using var reader = new CandidateXmlReader(new StringReader(xml), allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
             Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } }).Code);
             using var rootReader = new ShippingCandidateXmlReader(new StringReader(xml), allowDtd: true, bufferSize: 1);
             var rootOptions = new XmlSerializerOptions { AllowDtd = true };
@@ -113,7 +113,7 @@ public sealed class UnresolvedValueConsumerTests
         // Existing Admission_quota_failure_precedes_a_possible_unresolved_replacement covers document/entity/depth quotas
         // in DtdUnresolvedReferenceTests; ConverterTerminalFailureTests retains production reader-guard quota checks.
         // Separate parser/profile failure: it is not misreported as the consumer guard.
-        var unsupported = new CandidateXmlReader(new StringReader("<!DOCTYPE r [<!ENTITY % p SYSTEM 'urn:blocked'>%p;]><r/>"), allowDtd: true, bufferSize: 1);
+        var unsupported = new CandidateXmlReader(new StringReader("<!DOCTYPE r [<!ENTITY % p SYSTEM 'urn:blocked'>%p;]><r/>"), allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
         var parserError = Assert.Throws<ParserFailure>(() => { while (unsupported.Read()) { } });
         Assert.Equal(ParserErrorCode.ExternalResource, parserError.Code);
         Assert.DoesNotContain("Unexpanded XML entity references cannot be consumed as complete values.", parserError.Message);

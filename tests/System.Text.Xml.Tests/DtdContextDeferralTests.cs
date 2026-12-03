@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;
 using Xunit;
@@ -232,7 +232,7 @@ public sealed class DtdContextDeferralTests
         foreach (bool bytes in new[] { false, true })
         {
             using var text = new RecordingReader(xml, buffer); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), buffer);
-            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer, baseUri: Base) : new CandidateXmlReader(text, true, bufferSize: buffer, baseUri: Base);
+            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer, baseUri: Base, historicalExperimentalSemantics: true) : new CandidateXmlReader(text, true, bufferSize: buffer, baseUri: Base, historicalExperimentalSemantics: true);
             check(reader); Assert.True(reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.EndOfFile);
             int calls = bytes ? stream.Calls : text.Requests.Count; var cursor = reader.Input.Location;
             long document = reader.Input.Budget.DocumentCharacters, entity = reader.Input.Budget.EntityCharacters;

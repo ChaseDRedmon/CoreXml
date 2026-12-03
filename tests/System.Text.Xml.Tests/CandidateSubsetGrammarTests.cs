@@ -1,5 +1,5 @@
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml;
 using Xunit;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
@@ -41,7 +41,7 @@ public sealed class CandidateSubsetGrammarTests
                 string declarations = pe ? "<!ENTITY % p \"" + subset + "\">%p;" : subset;
                 string document = "<!DOCTYPE r [" + declarations + "]><r/>";
                 using var stream = new MemoryStream(Encoding.UTF8.GetBytes(document));
-                using var reader = new CandidateXmlReader(stream, true, bufferSize: buffer);
+                using var reader = new CandidateXmlReader(stream, true, bufferSize: buffer, historicalExperimentalSemantics: true);
                 Assert.Equal(ParserErrorCode.MalformedSubset, Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
                 Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
                 Assert.Equal(0, reader.Input.EntityDepth); Assert.False(reader.Read());

@@ -1,5 +1,5 @@
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml;
 using Xunit;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
@@ -30,7 +30,7 @@ public sealed class DtdStandaloneEntityValueTests
         foreach (bool bytes in new[] { false, true })
         {
             using var text = new RecordingReader(xml, chunk); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), chunk);
-            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: chunk, baseUri: Base) : new CandidateXmlReader(text, true, bufferSize: chunk, baseUri: Base);
+            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true) : new CandidateXmlReader(text, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true);
             Assert.True(reader.Read()); Assert.True(reader.Standalone); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
             Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Whitespace, reader.NodeType); Assert.Equal("\n", reader.Value);
             var error = Assert.Throws<ParserFailure>(() => reader.Read());
@@ -54,7 +54,7 @@ public sealed class DtdStandaloneEntityValueTests
         {
             string xml = (standalone is null ? "" : "<?xml version='1.0' standalone='no'?>") + "<!DOCTYPE r [<!ENTITY owner '&target;'>" + Pe(Target(storage)) + "]><r/>";
             using var text = new StringReader(xml); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), 7);
-            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: 7) : new CandidateXmlReader(text, true, bufferSize: 7);
+            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: 7, historicalExperimentalSemantics: true) : new CandidateXmlReader(text, true, bufferSize: 7, historicalExperimentalSemantics: true);
             Drain(reader); Assert.Equal(standalone is null ? (bool?)null : false, reader.Standalone);
             Assert.Equal("&target;", reader.Dtd!.Entities[("owner", false)].Text); Assert.True(reader.Dtd.Entities[("target", false)].Origin!.Value.IsExternalMarkupDeclaration);
         }
@@ -180,7 +180,7 @@ public sealed class DtdStandaloneEntityValueTests
     {
         string xml = "<?xml version='1.0' encoding='" + (unsupported ? "unknown-encoding" : "utf-16") + "' standalone='yes'?>" +
             "<!DOCTYPE r [<!ENTITY owner '&target;'>" + Pe(Target("internal")) + "]><r/>";
-        using var source = new ChunkStream(Encoding.UTF8.GetBytes(xml), 1); using var reader = new CandidateXmlReader(source, true, bufferSize: 1);
+        using var source = new ChunkStream(Encoding.UTF8.GetBytes(xml), 1); using var reader = new CandidateXmlReader(source, true, bufferSize: 1, historicalExperimentalSemantics: true);
         var error = Assert.Throws<ParserFailure>(() => reader.Read());
         Assert.Equal(unsupported ? ParserErrorCode.UnsupportedEncoding : ParserErrorCode.InvalidEncoding, error.Code);
         Assert.Null(reader.Standalone); Assert.Null(reader.Dtd); Assert.DoesNotContain("Standalone EntityValue", error.Message); AssertTerminal(reader); Assert.False(source.IsDisposed);
@@ -191,7 +191,7 @@ public sealed class DtdStandaloneEntityValueTests
     public void Root_declared_external_reference_still_rejects_on_actual_use_without_resource_access(string standalone)
     {
         string xml = "<?xml version='1.0' standalone='" + standalone + "'?><!DOCTYPE r [<!ENTITY owner '&target;'><!ENTITY target SYSTEM 'urn:never-resolved'>]><r>&target;</r>";
-        using var reader = new CandidateXmlReader(new StringReader(xml), true, bufferSize: 1);
+        using var reader = new CandidateXmlReader(new StringReader(xml), true, bufferSize: 1, historicalExperimentalSemantics: true);
         var error = Assert.Throws<ParserFailure>(() => Drain(reader)); Assert.Equal(ParserErrorCode.ExternalResource, error.Code); Assert.Null(error.UnresolvedReference); AssertTerminal(reader);
     }
 

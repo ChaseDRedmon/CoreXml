@@ -1,7 +1,7 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml;
 using XmlConformance;
 using Xunit;
@@ -34,9 +34,9 @@ public sealed class CandidateXml11TokenizedNameTests
             {
                 using var reader = bytes
                     ? new CandidateXmlReader(new MemoryStream(data), xml11: true, xml11ElementDeclarations: true,
-                        xml11SimpleAttributes: true, bufferSize: buffer)
+                        xml11SimpleAttributes: true, bufferSize: buffer, historicalExperimentalSemantics: true)
                     : new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(data)), xml11: true,
-                        xml11ElementDeclarations: true, xml11SimpleAttributes: true, bufferSize: buffer);
+                        xml11ElementDeclarations: true, xml11SimpleAttributes: true, bufferSize: buffer, historicalExperimentalSemantics: true);
                 while (reader.Read() && reader.NodeType != CoreXmlNodeType.Element) { }
                 Assert.Equal(pin.Name, reader.Name);
                 if (pin.Name == "LegalName")

@@ -1,7 +1,7 @@
 using System.Buffers;
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Internal.Writer;
 using System.Xml;
 using Xunit;
@@ -36,7 +36,7 @@ public sealed class FifthEditionXmlWriterTests
         string literal = $"<{element} {attribute}=\"first&lt;&amp;&quot;\">é😀&lt;&amp;&gt;<{attribute} {element}=\"second\"></{attribute}></{element}>";
         byte[] bytes = sink.WrittenSpan.ToArray();
         Assert.Equal(Encoding.UTF8.GetBytes(literal), bytes);
-        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1);
+        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
         Assert.True(reader.Read());
         Assert.Equal(element, reader.Name);
         Assert.Equal("first<&\"", reader.GetAttribute(attribute));
@@ -141,7 +141,7 @@ public sealed class FifthEditionXmlWriterTests
         writer.WriteString("\r\n"); writer.WriteString("\t<&\"é😀"); writer.WriteEndAttribute();
         writer.WriteString("\r\n\t<&>é😀"); writer.WriteFullEndElement(); writer.Flush();
         Assert.Equal(Encoding.UTF8.GetBytes("<r a=\"&#xD;&#xA;&#x9;&lt;&amp;&quot;é😀\">&#xD;\n\t&lt;&amp;&gt;é😀</r>"), sink.WrittenSpan.ToArray());
-        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1);
+        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1, historicalExperimentalSemantics: true);
         Assert.True(reader.Read()); Assert.Equal("\r\n\t<&\"é😀", reader.GetAttribute("a"));
         Assert.True(reader.Read()); Assert.Equal("\r\n\t<&>é😀", reader.Value);
     }

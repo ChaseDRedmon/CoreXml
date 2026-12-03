@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml;
 using Xunit;
 
@@ -129,8 +129,8 @@ public sealed class CandidateXml11SubsetMiscTests
         {
             string xml = Document("<!--ok--><?p?><!ELEMENT r EMPTY>");
             using var reader = bytes
-                ? new CandidateXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), xml11: true)
-                : new CandidateXmlReader(new StringReader(xml), xml11: true);
+                ? new CandidateXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), xml11: true, historicalExperimentalSemantics: true)
+                : new CandidateXmlReader(new StringReader(xml), xml11: true, historicalExperimentalSemantics: true);
             Assert.Equal(ParserErrorCode.DtdProhibited, Assert.Throws<ParserFailure>(() =>
             {
                 while (reader.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
@@ -151,7 +151,7 @@ public sealed class CandidateXml11SubsetMiscTests
         Assert.DoesNotContain("&data;", Encoding.UTF8.GetString(original));
         foreach (int buffer in new[] { 1, 7 })
         using (var reader = new CandidateXmlReader(new MemoryStream(original), xml11: true,
-            xml11ElementDeclarations: true, xml11TextEntities: true, bufferSize: buffer, entityLimit: 1))
+            xml11ElementDeclarations: true, xml11TextEntities: true, bufferSize: buffer, entityLimit: 1, historicalExperimentalSemantics: true))
         {
             while (reader.Read())
                 Assert.DoesNotContain(reader.NodeType, new[] { CoreXmlNodeType.Text, CoreXmlNodeType.EntityReference, CoreXmlNodeType.Comment, CoreXmlNodeType.ProcessingInstruction });
@@ -166,8 +166,8 @@ public sealed class CandidateXml11SubsetMiscTests
         => bytes
             ? new CandidateXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), xml11: true,
                 xml11ElementDeclarations: true, xml11SimpleAttributes: attributes, xml11ContentModels: models,
-                xml11TextEntities: entities, bufferSize: buffer, documentLimit: documentLimit, entityLimit: 1)
+                xml11TextEntities: entities, bufferSize: buffer, documentLimit: documentLimit, entityLimit: 1, historicalExperimentalSemantics: true)
             : new CandidateXmlReader(new StringReader(xml), xml11: true,
                 xml11ElementDeclarations: true, xml11SimpleAttributes: attributes, xml11ContentModels: models,
-                xml11TextEntities: entities, bufferSize: buffer, documentLimit: documentLimit, entityLimit: 1);
+                xml11TextEntities: entities, bufferSize: buffer, documentLimit: documentLimit, entityLimit: 1, historicalExperimentalSemantics: true);
 }

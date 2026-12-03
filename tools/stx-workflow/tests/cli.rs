@@ -389,7 +389,7 @@ fn mock_cli_missing_or_wrong_core_notice_payload_stops_before_consumer() {
 fn mock_cli_core_notice_must_match_both_source_notices() {
     for relative in [
         "src/System.Text.Xml/DOTNET-LICENSE.txt",
-        "experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt",
+        "src/System.Text.Xml/Internal/Reader/DOTNET-LICENSE.txt",
     ] {
         let root = setup("Release");
         fs::write(root.join(relative), b"wrong source notice").unwrap();

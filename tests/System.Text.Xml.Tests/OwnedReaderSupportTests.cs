@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using Xunit;
 
@@ -334,8 +334,8 @@ public sealed class OwnedReaderSupportTests
         if (raw)
             return bytes
                 ? new CandidateXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)),
-                    fourthEdition: edition == Xml10Edition.Fourth)
-                : new CandidateXmlReader(new StringReader(xml), fourthEdition: edition == Xml10Edition.Fourth);
+                    fourthEdition: edition == Xml10Edition.Fourth, historicalExperimentalSemantics: true)
+                : new CandidateXmlReader(new StringReader(xml), fourthEdition: edition == Xml10Edition.Fourth, historicalExperimentalSemantics: true);
         return bytes ? options.CreateReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)))
             : options.CreateReader(new StringReader(xml));
     }

@@ -1,7 +1,7 @@
 using System.Buffers;
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Internal.Writer;
 using System.Xml;
 using Xunit;
@@ -21,7 +21,7 @@ public sealed class FifthEditionWriterCopyTests
         string source = $"<{p}:root xmlns:{p}=\"urn:p\" xmlns:{a}=\"urn:a\" xmlns:unused=\"urn:unused\" xmlns=\"urn:d\" {a}:id=\"é&amp;&quot;&#xD;&#xA;&#x9;\" plain=\"v\"><child xmlns=\"\" {p}:id=\"1\"><{p}:inner xmlns:{p}=\"urn:inner\" {p}:id=\"2\"/></child><sibling {p}:id=\"3\">text&lt;&amp;</sibling></{p}:root>";
         var sink = new ArrayBufferWriter<byte>();
         // No DOM reconstruction or manual event replay: owned WriteNode consumes the original XML.
-        using (var reader = new CandidateXmlReader(new StringReader(source), bufferSize: 1))
+        using (var reader = new CandidateXmlReader(new StringReader(source), bufferSize: 1, historicalExperimentalSemantics: true))
         using (CoreXmlWriter writer = New(sink))
         {
             Assert.True(reader.Read());
@@ -42,7 +42,7 @@ public sealed class FifthEditionWriterCopyTests
     {
         const string source = "<p:r xmlns:p=\"u\" xmlns:q=\"unused\" p:a=\"&amp;\"><c xmlns=\"d\"><n xmlns=\"\"/></c><p:s/></p:r>";
         var sink = new ArrayBufferWriter<byte>();
-        using (var reader = new CandidateXmlReader(new StringReader(source), bufferSize: 1))
+        using (var reader = new CandidateXmlReader(new StringReader(source), bufferSize: 1, historicalExperimentalSemantics: true))
         using (CoreXmlWriter writer = New(sink))
         {
             Assert.True(reader.Read());
@@ -58,7 +58,7 @@ public sealed class FifthEditionWriterCopyTests
     public void Copy_consumes_one_subtree_and_honors_default_attribute_selection(bool defaults, string expected)
     {
         const string source = "<!DOCTYPE r [<!ATTLIST p:item flag CDATA 'on'>]><r xmlns:p='urn:p'><p:item xmlns:q='urn:q' kind='q:T'/><next/></r>";
-        using var reader = new CandidateXmlReader(new StringReader(source), allowDtd: true, bufferSize: 1);
+        using var reader = new CandidateXmlReader(new StringReader(source), allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
         Assert.True(reader.ReadToFollowing("item", "urn:p"));
         var sink = new ArrayBufferWriter<byte>();
         using (var writer = New(sink)) writer.WriteNode(reader, defaults);
@@ -207,7 +207,7 @@ public sealed class FifthEditionWriterCopyTests
 
     private static string[] Trace(string xml, bool spelling)
     {
-        using var r = new CandidateXmlReader(new StringReader(xml), bufferSize: 1);
+        using var r = new CandidateXmlReader(new StringReader(xml), bufferSize: 1, historicalExperimentalSemantics: true);
         var result = new List<string>();
         while (r.Read())
         {
