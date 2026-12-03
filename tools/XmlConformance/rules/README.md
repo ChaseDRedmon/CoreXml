@@ -15,8 +15,13 @@ python3 -I -S -B tools/XmlConformance/verify-fourth-edition.py \
 ```
 
 The output retains all 122 Fourth rules and the actual ordinary/capped records for
-three independently reviewed positive originals (`document` [1], `Char` [2], `S` [3]);
-119 rules have no curated fixture links. The exact input hashes, full original attributes,
+eight independently reviewed positive originals: `document` [1], `Char` [2], `S` [3],
+and five XML declaration originals linked to `XMLDecl` [23], `VersionInfo` [24],
+`Eq` [25] and `VersionNum` [26]. The latter witness both quote styles and all four
+presence/absence combinations of ASCII spaces around `=`, with literal version `1.0`.
+The actual input spelling, not the inconsistent P25 catalog description, determines
+spacing relevance. There are 23 fixture-rule links across seven rules; 115 rules
+have none. The exact input hashes, full original attributes,
 archive member bytes/hash and processing policy remain separate from curated relevance.
 No original `SECTIONS` citation is elevated to exact Fourth attribution; the historical
 309-case applicability cohort is not citation-edition evidence. `TYPE=valid` is catalog
