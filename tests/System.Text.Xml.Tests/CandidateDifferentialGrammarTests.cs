@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using Xunit;
 
@@ -34,8 +34,8 @@ public sealed class CandidateDifferentialGrammarTests
                     IgnoreWhitespace = false, IgnoreComments = false, IgnoreProcessingInstructions = false
                 });
                 using var candidateInput = new Chunks(bytes, schedule);
-                using var candidate = new CandidateXmlReader(candidateInput, bufferSize: 7);
-                using var decoded = new CandidateXmlReader(new StringReader(Utf8.GetString(bytes)), bufferSize: 1);
+                using var candidate = new CandidateXmlReader(candidateInput, bufferSize: 7, historicalExperimentalSemantics: true);
+                using var decoded = new CandidateXmlReader(new StringReader(Utf8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
                 Check(expected, native, repro + ", native");
                 Check(expected, candidate, repro + ", candidate-stream");
                 Check(expected, decoded, repro + ", candidate-decoded");
@@ -170,8 +170,8 @@ public sealed class CandidateDifferentialGrammarTests
                     { DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
                 Assert.True(Xunit.Record.Exception(() => ReadEvents(native)) is XmlException, repro + ", native must reject");
                 using var input = new Chunks(bytes, schedule);
-                using var candidate = new CandidateXmlReader(input, bufferSize: 7);
-                using var decoded = new CandidateXmlReader(new StringReader(Utf8.GetString(bytes)), bufferSize: 1);
+                using var candidate = new CandidateXmlReader(input, bufferSize: 7, historicalExperimentalSemantics: true);
+                using var decoded = new CandidateXmlReader(new StringReader(Utf8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
                 foreach (CoreXmlReader reader in new CoreXmlReader[] { candidate, decoded })
                 {
                     Exception? error = Xunit.Record.Exception(() => ReadEvents(reader));

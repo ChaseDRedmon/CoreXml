@@ -1,5 +1,5 @@
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using Xunit;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
@@ -35,7 +35,7 @@ public sealed class CandidateDocumentTests
     [MemberData(nameof(Documents))]
     public void Bounded_native_document_event_and_attribute_traces_match(int buffer, string document)
     {
-        using var candidate = new CandidateXmlReader(new StringReader(document), allowDtd: true, bufferSize: buffer);
+        using var candidate = new CandidateXmlReader(new StringReader(document), allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true);
         using var native = XmlReader.Create(new StringReader(document), new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = null });
         Assert.Equal(Trace(native), Trace(candidate));
         Assert.Equal(CoreXmlReadState.EndOfFile, candidate.ReadState);
@@ -51,7 +51,7 @@ public sealed class CandidateDocumentTests
     [InlineData("1.123456789")]
     public void Complete_fifth_edition_version_tokens_are_accepted_without_native_retry(string version)
     {
-        using var reader = new CandidateXmlReader(new StringReader($"<?xml version='{version}'?><r/>"), bufferSize: 1);
+        using var reader = new CandidateXmlReader(new StringReader($"<?xml version='{version}'?><r/>"), bufferSize: 1, historicalExperimentalSemantics: true);
         Assert.True(reader.Read());
         Assert.Equal(version, reader.GetAttribute("version"));
         Assert.True(reader.Read());
@@ -94,7 +94,7 @@ public sealed class CandidateDocumentTests
     public void Malformed_or_strict_profile_documents_fault_terminally(int buffer, string document)
     {
         using var source = new RecordingReader(document);
-        using var reader = new CandidateXmlReader(source, allowDtd: true, bufferSize: buffer);
+        using var reader = new CandidateXmlReader(source, allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true);
         var error = Assert.Throws<ParserFailure>(() => Drain(reader));
         var boundaryReason = document switch
         {
@@ -125,7 +125,7 @@ public sealed class CandidateDocumentTests
         foreach (string document in new[] { "<r>" + (char)codeUnit + "</r>", "<r a='" + (char)codeUnit + "'/>" })
         {
             using var source = new RecordingReader(document);
-            using var reader = new CandidateXmlReader(source, bufferSize: buffer);
+            using var reader = new CandidateXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             Assert.Equal(ParserErrorCode.MalformedSubset, Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
             AssertTerminal(reader, source);
         }
@@ -138,7 +138,7 @@ public sealed class CandidateDocumentTests
     public void External_identifiers_are_denied_before_any_resolver_or_uri_operation(string document)
     {
         using var source = new RecordingReader(document, 1);
-        using var reader = new CandidateXmlReader(source, allowDtd: true, bufferSize: 1);
+        using var reader = new CandidateXmlReader(source, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
         Assert.Equal(ParserErrorCode.ExternalResource, Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
         AssertTerminal(reader, source);
     }
@@ -149,7 +149,7 @@ public sealed class CandidateDocumentTests
     public void Unused_external_or_unparsed_declarations_are_inert_document_metadata(string document)
     {
         using var source = new RecordingReader(document, 1);
-        using var reader = new CandidateXmlReader(source, allowDtd: true, bufferSize: 1);
+        using var reader = new CandidateXmlReader(source, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
         Drain(reader);
         Assert.True(reader.Dtd!.Entities[("e", false)].IsExternal);
         Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
@@ -159,9 +159,9 @@ public sealed class CandidateDocumentTests
     [Fact]
     public void Dtd_is_prohibited_by_default_but_fifth_edition_names_are_supported()
     {
-        using var prohibited = new CandidateXmlReader(new StringReader("<!DOCTYPE r><r/>"));
+        using var prohibited = new CandidateXmlReader(new StringReader("<!DOCTYPE r><r/>"), historicalExperimentalSemantics: true);
         Assert.Equal(ParserErrorCode.DtdProhibited, Assert.Throws<ParserFailure>(() => prohibited.Read()).Code);
-        using var supported = new CandidateXmlReader(new StringReader("<\u037F/>"));
+        using var supported = new CandidateXmlReader(new StringReader("<\u037F/>"), historicalExperimentalSemantics: true);
         Assert.True(supported.Read());
         Assert.Equal("\u037F", supported.LocalName);
         Assert.False(supported.Read());
@@ -179,7 +179,7 @@ public sealed class CandidateDocumentTests
         const string document = "<!DOCTYPE r [<!ENTITY % p \"" + replacement + "\">%p;]><r>&e;&e;</r>";
         int expanded = replacement.Length + 6;
         using var exact = new CandidateXmlReader(new StringReader(document), true,
-            documentLimit: document.Length + expanded, entityLimit: expanded, bufferSize: buffer);
+            documentLimit: document.Length + expanded, entityLimit: expanded, bufferSize: buffer, historicalExperimentalSemantics: true);
         Drain(exact);
         Assert.Equal(document.Length + expanded, exact.Input.Budget.DocumentCharacters);
         Assert.Equal(expanded, exact.Input.Budget.EntityCharacters);
@@ -191,7 +191,7 @@ public sealed class CandidateDocumentTests
             using var source = new RecordingReader(document);
             using var excess = new CandidateXmlReader(source, true,
                 documentLimit: document.Length + expanded - (documentQuota ? 1 : 0),
-                entityLimit: expanded - (documentQuota ? 0 : 1), bufferSize: buffer);
+                entityLimit: expanded - (documentQuota ? 0 : 1), bufferSize: buffer, historicalExperimentalSemantics: true);
             Assert.Equal(documentQuota ? ParserErrorCode.DocumentLimit : ParserErrorCode.EntityLimit,
                 Assert.Throws<ParserFailure>(() => Drain(excess)).Code);
             AssertTerminal(excess, source);
@@ -205,11 +205,11 @@ public sealed class CandidateDocumentTests
     public void Element_depth_is_independent_from_entity_and_content_model_depth(int depth)
     {
         string document = string.Concat(Enumerable.Repeat("<r>", depth)) + string.Concat(Enumerable.Repeat("</r>", depth));
-        using var exact = new CandidateXmlReader(new StringReader(document), elementDepthLimit: depth, bufferSize: 1);
+        using var exact = new CandidateXmlReader(new StringReader(document), elementDepthLimit: depth, bufferSize: 1, historicalExperimentalSemantics: true);
         Drain(exact);
-        using var excess = new CandidateXmlReader(new StringReader("<r>" + document + "</r>"), elementDepthLimit: depth);
+        using var excess = new CandidateXmlReader(new StringReader("<r>" + document + "</r>"), elementDepthLimit: depth, historicalExperimentalSemantics: true);
         Assert.Equal(ParserErrorCode.ElementNestingLimit, Assert.Throws<ParserFailure>(() => Drain(excess)).Code);
-        using var model = new CandidateXmlReader(new StringReader("<!DOCTYPE r [<!ELEMENT r ((a))>]><r/>"), true, contentModelDepthLimit: 1);
+        using var model = new CandidateXmlReader(new StringReader("<!DOCTYPE r [<!ELEMENT r ((a))>]><r/>"), true, contentModelDepthLimit: 1, historicalExperimentalSemantics: true);
         Assert.Equal(ParserErrorCode.ContentModelNestingLimit, Assert.Throws<ParserFailure>(() => model.Read()).Code);
     }
 
@@ -218,7 +218,7 @@ public sealed class CandidateDocumentTests
     [InlineData("<!ENTITY a '&b;'><!ENTITY b 'x'>", "&a;", "EntityNestingLimit")]
     public void General_expansion_reuses_shared_recursion_and_depth_policy(string declarations, string text, string code)
     {
-        using var reader = new CandidateXmlReader(new StringReader($"<!DOCTYPE r [{declarations}]><r>{text}</r>"), true, entityDepthLimit: 1);
+        using var reader = new CandidateXmlReader(new StringReader($"<!DOCTYPE r [{declarations}]><r>{text}</r>"), true, entityDepthLimit: 1, historicalExperimentalSemantics: true);
         Assert.Equal(Enum.Parse<ParserErrorCode>(code), Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
         Assert.Equal(0, reader.Input.EntityDepth);
     }
@@ -227,7 +227,7 @@ public sealed class CandidateDocumentTests
     public void Internal_subset_value_uses_XML_EOL_normalization_even_for_lone_CR_in_literals()
     {
         const string subset = "<!ENTITY e 'a\rb'><!--x\ry-->";
-        using var reader = new CandidateXmlReader(new StringReader("<!DOCTYPE r [" + subset + "]><r>&e;</r>"), true, bufferSize: 1);
+        using var reader = new CandidateXmlReader(new StringReader("<!DOCTYPE r [" + subset + "]><r>&e;</r>"), true, bufferSize: 1, historicalExperimentalSemantics: true);
         Assert.True(reader.Read());
         Assert.Equal(subset.Replace('\r', '\n'), reader.Value);
         Assert.Equal("a\nb", reader.Dtd!.Entities[("e", false)].Text);
@@ -242,12 +242,12 @@ public sealed class CandidateDocumentTests
     public void Root_refills_and_entity_token_eof_do_not_consume_parent_completion()
     {
         using var source = new RecordingReader("<r><a/>tail</r>", 1);
-        using var reader = new CandidateXmlReader(source, bufferSize: 1);
+        using var reader = new CandidateXmlReader(source, bufferSize: 1, historicalExperimentalSemantics: true);
         Assert.True(reader.Read());
         Assert.Equal(3, source.Supplied);
         const string prefix = "<!DOCTYPE r [<!ENTITY e '<a'>]><r>&e;";
         using var other = new RecordingReader(prefix + "/></r>", 1);
-        using var bad = new CandidateXmlReader(other, true, bufferSize: 1);
+        using var bad = new CandidateXmlReader(other, true, bufferSize: 1, historicalExperimentalSemantics: true);
         Assert.Throws<ParserFailure>(() => Drain(bad));
         Assert.Equal(prefix.Length, other.Supplied);
         AssertTerminal(bad, other);
@@ -264,7 +264,7 @@ public sealed class CandidateDocumentTests
     public void Swallowed_source_callback_reentry_still_faults_the_reader(int operation)
     {
         using var source = new RecordingReader("<r/>") { SwallowCallbackError = true };
-        using var reader = new CandidateXmlReader(source, bufferSize: 1);
+        using var reader = new CandidateXmlReader(source, bufferSize: 1, historicalExperimentalSemantics: true);
         source.BeforeRead = () =>
         {
             switch (operation)
@@ -287,7 +287,7 @@ public sealed class CandidateDocumentTests
     {
         var failure = new IOException("source failure");
         using var source = new RecordingReader("<r/>") { BeforeRead = () => throw failure };
-        using var reader = new CandidateXmlReader(source);
+        using var reader = new CandidateXmlReader(source, historicalExperimentalSemantics: true);
         Assert.Same(failure, Assert.Throws<IOException>(() => reader.Read()));
         AssertTerminal(reader, source);
     }

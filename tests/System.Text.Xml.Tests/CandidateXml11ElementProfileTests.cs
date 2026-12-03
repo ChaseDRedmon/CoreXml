@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml;
 using System.Xml.Linq;
 using Xunit;
@@ -51,8 +51,8 @@ public sealed class CandidateXml11ElementProfileTests
                 using var stream = new MemoryStream(original, writable: false);
                 using var text = new StringReader(decoded);
                 using var reader = bytes
-                    ? new CandidateXmlReader(stream, allowDtd: false, xml11: true, xml11ElementDeclarations: true, bufferSize: buffer)
-                    : new CandidateXmlReader(text, allowDtd: false, xml11: true, xml11ElementDeclarations: true, bufferSize: buffer);
+                    ? new CandidateXmlReader(stream, allowDtd: false, xml11: true, xml11ElementDeclarations: true, bufferSize: buffer, historicalExperimentalSemantics: true)
+                    : new CandidateXmlReader(text, allowDtd: false, xml11: true, xml11ElementDeclarations: true, bufferSize: buffer, historicalExperimentalSemantics: true);
                 bool doctype = false, element = false;
                 var value = new StringBuilder();
                 void ReadAll()
@@ -107,8 +107,8 @@ public sealed class CandidateXml11ElementProfileTests
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         using var text = new StringReader(xml);
         var reader = bytes
-            ? new CandidateXmlReader(stream, xml11: true, xml11ElementDeclarations: true)
-            : new CandidateXmlReader(text, xml11: true, xml11ElementDeclarations: true);
+            ? new CandidateXmlReader(stream, xml11: true, xml11ElementDeclarations: true, historicalExperimentalSemantics: true)
+            : new CandidateXmlReader(text, xml11: true, xml11ElementDeclarations: true, historicalExperimentalSemantics: true);
         var names = new List<string>();
         var values = new List<string>();
         while (reader.Read())
@@ -198,8 +198,8 @@ public sealed class CandidateXml11ElementProfileTests
         string xml = Declaration + "<!DOCTYPE r [<!ELEMENT r ANY>]><r/>";
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         using var text = new StringReader(xml);
-        using var reader = bytes ? new CandidateXmlReader(stream, xml11: true)
-            : new CandidateXmlReader(text, xml11: true);
+        using var reader = bytes ? new CandidateXmlReader(stream, xml11: true, historicalExperimentalSemantics: true)
+            : new CandidateXmlReader(text, xml11: true, historicalExperimentalSemantics: true);
         Assert.Equal(ParserErrorCode.DtdProhibited, Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
         Assert.Null(reader.Dtd);
         using var limited = Open(xml, bytes, 24);
@@ -213,9 +213,9 @@ public sealed class CandidateXml11ElementProfileTests
         using var text = new UnreadText();
         using var stream = new UnreadStream();
         Assert.Throws<ArgumentException>(() => new CandidateXmlReader(text, xml11: xml11,
-            allowDtd: allowDtd, xml11ElementDeclarations: true));
+            allowDtd: allowDtd, xml11ElementDeclarations: true, historicalExperimentalSemantics: true));
         Assert.Throws<ArgumentException>(() => new CandidateXmlReader(stream, xml11: xml11,
-            allowDtd: allowDtd, xml11ElementDeclarations: true));
+            allowDtd: allowDtd, xml11ElementDeclarations: true, historicalExperimentalSemantics: true));
         Assert.Equal(0, text.Reads); Assert.Equal(0, stream.Reads);
     }
 
@@ -236,9 +236,9 @@ public sealed class CandidateXml11ElementProfileTests
     }
     private static CandidateXmlReader Open(string xml, bool bytes, long limit = 4096) => bytes
         ? new CandidateXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), documentLimit: limit,
-            allowDtd: false, xml11: true, xml11ElementDeclarations: true, bufferSize: 1)
+            allowDtd: false, xml11: true, xml11ElementDeclarations: true, bufferSize: 1, historicalExperimentalSemantics: true)
         : new CandidateXmlReader(new StringReader(xml), documentLimit: limit,
-            allowDtd: false, xml11: true, xml11ElementDeclarations: true, bufferSize: 1);
+            allowDtd: false, xml11: true, xml11ElementDeclarations: true, bufferSize: 1, historicalExperimentalSemantics: true);
     private static byte[] Pinned(string root, string name, int length, string hash)
     {
         byte[] data = File.ReadAllBytes(Path.Combine(root, "eduni/xml-1.1", name));

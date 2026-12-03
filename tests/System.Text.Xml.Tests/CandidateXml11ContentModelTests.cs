@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml;
 using Xunit;
 
@@ -146,9 +146,9 @@ public sealed class CandidateXml11ContentModelTests
         using var stream = new UnreadStream();
         using var text = new UnreadText();
         Assert.Throws<ArgumentException>(() => new CandidateXmlReader(stream, xml11: xml11,
-            xml11ElementDeclarations: elements, allowDtd: allowDtd, xml11ContentModels: true));
+            xml11ElementDeclarations: elements, allowDtd: allowDtd, xml11ContentModels: true, historicalExperimentalSemantics: true));
         Assert.Throws<ArgumentException>(() => new CandidateXmlReader(text, xml11: xml11,
-            xml11ElementDeclarations: elements, allowDtd: allowDtd, xml11ContentModels: true));
+            xml11ElementDeclarations: elements, allowDtd: allowDtd, xml11ContentModels: true, historicalExperimentalSemantics: true));
         Assert.Equal(0, stream.Reads);
         Assert.Equal(0, text.Reads);
     }
@@ -192,8 +192,8 @@ public sealed class CandidateXml11ContentModelTests
         => bytes
             ? new CandidateXmlReader(new MemoryStream(original ?? Encoding.UTF8.GetBytes(xml)), allowDtd: false,
                 xml11: true, xml11ElementDeclarations: true, xml11ContentModels: models,
-                xml11SimpleAttributes: attributes, bufferSize: buffer, contentModelDepthLimit: depth)
+                xml11SimpleAttributes: attributes, bufferSize: buffer, contentModelDepthLimit: depth, historicalExperimentalSemantics: true)
             : new CandidateXmlReader(new StringReader(xml), allowDtd: false,
                 xml11: true, xml11ElementDeclarations: true, xml11ContentModels: models,
-                xml11SimpleAttributes: attributes, bufferSize: buffer, contentModelDepthLimit: depth);
+                xml11SimpleAttributes: attributes, bufferSize: buffer, contentModelDepthLimit: depth, historicalExperimentalSemantics: true);
 }

@@ -1,5 +1,5 @@
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;
 using Xunit;
@@ -218,7 +218,7 @@ public sealed class CandidateXmlReaderNavigationTests
     }
 
     private static CandidateXmlReader Candidate(string xml, int buffer = 4096, bool allowDtd = false) =>
-        new(new StringReader(xml), allowDtd: allowDtd, bufferSize: buffer);
+        new(new StringReader(xml), allowDtd: allowDtd, bufferSize: buffer, historicalExperimentalSemantics: true);
 
     private static XmlReader Native(string xml) => XmlReader.Create(new StringReader(xml),
         new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = null });

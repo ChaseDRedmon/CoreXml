@@ -1,4 +1,4 @@
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml;
 using Xunit;
 
@@ -16,8 +16,8 @@ public sealed class CandidateSourceFaultPrecedenceTests
         {
             using var stream = new CallbackStream();
             using var text = new CallbackReader();
-            using var reader = byteSource ? new CandidateXmlReader(stream, bufferSize: buffer)
-                : new CandidateXmlReader(text, bufferSize: buffer);
+            using var reader = byteSource ? new CandidateXmlReader(stream, bufferSize: buffer, historicalExperimentalSemantics: true)
+                : new CandidateXmlReader(text, bufferSize: buffer, historicalExperimentalSemantics: true);
             int calls = 0;
             Func<int, int> sourceRead = count =>
             {

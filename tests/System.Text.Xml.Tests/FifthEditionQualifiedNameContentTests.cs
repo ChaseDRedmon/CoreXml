@@ -1,7 +1,7 @@
 using System.Buffers;
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Internal.Writer;
 using System.Xml;
 using Xunit;
@@ -66,7 +66,7 @@ public sealed class FifthEditionQualifiedNameContentTests
         w.WriteStartElement("\u037F", "r", "urn:n");
         w.WriteQualifiedName("\U00010000", "urn:n"); w.WriteEndElement();
         Wire(sink, "<\u037F:r xmlns:\u037F=\"urn:n\">\u037F:\U00010000</\u037F:r>");
-        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1);
+        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1, historicalExperimentalSemantics: true);
         Assert.True(reader.Read());
         Assert.Equal("urn:n", reader.LookupNamespace("\u037F"));
         Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);

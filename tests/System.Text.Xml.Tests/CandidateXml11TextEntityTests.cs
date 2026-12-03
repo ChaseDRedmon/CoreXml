@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml;
 using Xunit;
 
@@ -155,9 +155,9 @@ public sealed class CandidateXml11TextEntityTests
         using var stream = new UnreadStream();
         using var text = new UnreadText();
         Assert.Throws<ArgumentException>(() => new CandidateXmlReader(stream, xml11: xml11,
-            xml11ElementDeclarations: elements, allowDtd: dtd, xml11TextEntities: true));
+            xml11ElementDeclarations: elements, allowDtd: dtd, xml11TextEntities: true, historicalExperimentalSemantics: true));
         Assert.Throws<ArgumentException>(() => new CandidateXmlReader(text, xml11: xml11,
-            xml11ElementDeclarations: elements, allowDtd: dtd, xml11TextEntities: true));
+            xml11ElementDeclarations: elements, allowDtd: dtd, xml11TextEntities: true, historicalExperimentalSemantics: true));
         Assert.Equal(0, stream.Reads);
         Assert.Equal(0, text.Reads);
     }
@@ -231,9 +231,9 @@ public sealed class CandidateXml11TextEntityTests
             using var text = new StringReader(xml);
             using (var reader = bytes
                 ? new CandidateXmlReader(stream, xml11: true, xml11ElementDeclarations: true, xml11TextEntities: true,
-                    documentLimit: limits.Document, entityLimit: limits.Entity, bufferSize: buffer)
+                    documentLimit: limits.Document, entityLimit: limits.Entity, bufferSize: buffer, historicalExperimentalSemantics: true)
                 : new CandidateXmlReader(text, xml11: true, xml11ElementDeclarations: true, xml11TextEntities: true,
-                    documentLimit: limits.Document, entityLimit: limits.Entity, bufferSize: buffer))
+                    documentLimit: limits.Document, entityLimit: limits.Entity, bufferSize: buffer, historicalExperimentalSemantics: true))
             {
                 if (limits.Error is { } code)
                 {
@@ -262,9 +262,9 @@ public sealed class CandidateXml11TextEntityTests
             using var text = new StringReader(xml);
             using var reader = bytes
                 ? new CandidateXmlReader(stream, xml11: true, xml11ElementDeclarations: true,
-                    xml11TextEntities: true, entityLimit: limit, bufferSize: buffer)
+                    xml11TextEntities: true, entityLimit: limit, bufferSize: buffer, historicalExperimentalSemantics: true)
                 : new CandidateXmlReader(text, xml11: true, xml11ElementDeclarations: true,
-                    xml11TextEntities: true, entityLimit: limit, bufferSize: buffer);
+                    xml11TextEntities: true, entityLimit: limit, bufferSize: buffer, historicalExperimentalSemantics: true);
             Assert.Equal("abc", ReadContent(reader));
             Assert.NotNull(reader.Dtd);
             Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
@@ -330,10 +330,10 @@ public sealed class CandidateXml11TextEntityTests
         => bytes
             ? new CandidateXmlReader(new MemoryStream(original ?? Encoding.UTF8.GetBytes(xml)), xml11: true,
                 xml11ElementDeclarations: true, xml11TextEntities: entities, xml11SimpleAttributes: attributes,
-                xml11ContentModels: models, bufferSize: buffer)
+                xml11ContentModels: models, bufferSize: buffer, historicalExperimentalSemantics: true)
             : new CandidateXmlReader(new StringReader(xml), xml11: true,
                 xml11ElementDeclarations: true, xml11TextEntities: entities, xml11SimpleAttributes: attributes,
-                xml11ContentModels: models, bufferSize: buffer);
+                xml11ContentModels: models, bufferSize: buffer, historicalExperimentalSemantics: true);
 
     private sealed class UnreadStream : MemoryStream
     {

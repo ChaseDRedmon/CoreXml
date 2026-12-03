@@ -1,5 +1,5 @@
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml;
 using Xunit;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
@@ -190,8 +190,8 @@ public sealed class DtdEntityValueReferenceTests
         {
             using var text = new RecordingReader(document, 1);
             using var stream = new OneByteStream(Encoding.UTF8.GetBytes(document));
-            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer, baseUri: "document")
-                : new CandidateXmlReader(text, true, bufferSize: buffer, baseUri: "document");
+            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer, baseUri: "document", historicalExperimentalSemantics: true)
+                : new CandidateXmlReader(text, true, bufferSize: buffer, baseUri: "document", historicalExperimentalSemantics: true);
             var error = Assert.Throws<ParserFailure>(() => reader.Read());
             Assert.Equal(new SourceLocation("document", 1, document.IndexOf("&u;", StringComparison.Ordinal) + 1, 0), error.Location);
             Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, error.Code);
@@ -212,7 +212,7 @@ public sealed class DtdEntityValueReferenceTests
     [InlineData("<!ENTITY a '&missing;'>", "MalformedSubset")]
     public void Publication_does_not_replace_later_expansion_guards(string subset, string code)
     {
-        using var reader = new CandidateXmlReader(new StringReader("<!DOCTYPE r [" + subset + "]><r>&a;</r>"), true, bufferSize: 1);
+        using var reader = new CandidateXmlReader(new StringReader("<!DOCTYPE r [" + subset + "]><r>&a;</r>"), true, bufferSize: 1, historicalExperimentalSemantics: true);
         if (subset == "<!ENTITY a '&missing;'>")
         {
             Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
@@ -308,7 +308,7 @@ public sealed class DtdEntityValueReferenceTests
         foreach (int buffer in new[] { 1, 7, 64 })
         {
             using var source = new MemoryStream(bytes);
-            using var reader = new CandidateXmlReader(source, true, bufferSize: buffer);
+            using var reader = new CandidateXmlReader(source, true, bufferSize: buffer, historicalExperimentalSemantics: true);
             var error = Assert.Throws<ParserFailure>(() => reader.Read());
             Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, error.Code);
             Assert.Contains("EntityValue cannot reference unparsed entity 'unparsed'", error.Message);

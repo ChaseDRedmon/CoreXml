@@ -1,6 +1,6 @@
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using Xunit;
 
@@ -20,7 +20,7 @@ public sealed class CandidateStartTagByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var reader = new CandidateXmlReader(source, bufferSize: buffer, documentLimit: Document.Length);
+            using var reader = new CandidateXmlReader(source, bufferSize: buffer, documentLimit: Document.Length, historicalExperimentalSemantics: true);
             Assert.Equal(0, source.ReadCalls);
             source.Observe = () => { Assert.Equal(CoreXmlNodeType.None, reader.NodeType); Assert.Equal(0, reader.AttributeCount); };
             Assert.True(reader.Read()); AssertRoot(reader); Assert.True(source.ReadCalls > 0);
@@ -117,7 +117,7 @@ public sealed class CandidateStartTagByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var reader = new CandidateXmlReader(source, bufferSize: buffer);
+            using var reader = new CandidateXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             foreach (var expected in events)
             {
                 Assert.True(reader.Read()); Assert.Equal((CoreXmlNodeType)(int)expected.Type, reader.NodeType); Assert.Equal(expected.Name, reader.Name);
@@ -154,7 +154,7 @@ public sealed class CandidateStartTagByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var reader = new CandidateXmlReader(source, bufferSize: buffer);
+            using var reader = new CandidateXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             var failure = Assert.Throws<ParserFailure>(() => reader.Read()); Assert.Equal(Enum.Parse<ParserErrorCode>(code), failure.Code);
             if (code == "InvalidEncoding") Assert.IsType<DecoderFallbackException>(failure.InnerException);
             AssertTerminal(reader, source);
@@ -169,12 +169,12 @@ public sealed class CandidateStartTagByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var exact = new CandidateXmlReader(source, documentLimit: Document.Length, bufferSize: buffer);
+            using var exact = new CandidateXmlReader(source, documentLimit: Document.Length, bufferSize: buffer, historicalExperimentalSemantics: true);
             Assert.True(exact.Read()); AssertRoot(exact); Assert.False(exact.Read());
             Assert.Equal(Document.Length, exact.Input.Budget.DocumentCharacters); Assert.Equal(0, exact.Input.Budget.EntityCharacters);
             AssertClosedWithoutSourceIO(exact, source);
             using var shortSource = new BoundaryStream(bytes, cut, chunk);
-            using var rejected = new CandidateXmlReader(shortSource, documentLimit: Document.Length - 1, bufferSize: buffer);
+            using var rejected = new CandidateXmlReader(shortSource, documentLimit: Document.Length - 1, bufferSize: buffer, historicalExperimentalSemantics: true);
             Assert.Equal(ParserErrorCode.DocumentLimit, Assert.Throws<ParserFailure>(() => rejected.Read()).Code);
             AssertTerminal(rejected, shortSource);
         }
@@ -189,7 +189,7 @@ public sealed class CandidateStartTagByteBoundaryTests
         {
             var failure = new IOException("injected inside attribute");
             using var source = new BoundaryStream(bytes, cut, chunk) { FailureAt = 32, Failure = failure };
-            using var reader = new CandidateXmlReader(source, bufferSize: buffer);
+            using var reader = new CandidateXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             Assert.Same(failure, Assert.Throws<IOException>(() => reader.Read())); Assert.Equal(32, source.Position);
             AssertTerminal(reader, source);
         }

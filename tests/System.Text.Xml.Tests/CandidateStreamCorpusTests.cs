@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;
 using XmlConformance;
@@ -87,7 +87,7 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
                 {
                     using var input = new MemoryStream(bytes, writable: false);
                     using var candidate = new CandidateXmlReader(input, true,
-                        elementDepthLimit: 1024, bufferSize: buffer);
+                        elementDepthLimit: 1024, bufferSize: buffer, historicalExperimentalSemantics: true);
                     while (candidate.Read()) { }
                     records.Add(new(id, buffer, kind, expected, "accept", expected == "accept" ? "pass" : "mismatch", "", hash));
                 }

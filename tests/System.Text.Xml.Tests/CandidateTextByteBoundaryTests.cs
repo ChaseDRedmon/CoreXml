@@ -1,5 +1,5 @@
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml;
 using Xunit;
 
@@ -22,7 +22,7 @@ public sealed class CandidateTextByteBoundaryTests
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
             using var reader = new CandidateXmlReader(source, bufferSize: characterBuffer,
-                documentLimit: Document.Length);
+                documentLimit: Document.Length, historicalExperimentalSemantics: true);
             Assert.True(reader.Read());
             Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
             Assert.Equal("r", reader.Name);
@@ -77,7 +77,7 @@ public sealed class CandidateTextByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var reader = new CandidateXmlReader(source, bufferSize: buffer);
+            using var reader = new CandidateXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
             Assert.Equal(Enum.Parse<ParserErrorCode>(code), error.Code);
             if (error.Code == ParserErrorCode.InvalidEncoding)
@@ -95,7 +95,7 @@ public sealed class CandidateTextByteBoundaryTests
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
             using var reader = new CandidateXmlReader(source, bufferSize: buffer,
-                documentLimit: Document.Length - 1);
+                documentLimit: Document.Length - 1, historicalExperimentalSemantics: true);
             var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
             Assert.Equal(ParserErrorCode.DocumentLimit, error.Code);
             AssertTerminal(reader, source);

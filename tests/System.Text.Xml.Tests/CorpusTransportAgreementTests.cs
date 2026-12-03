@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using XmlTools.Shared.HistoricalNativeReader;
 using Xunit;
@@ -94,7 +94,7 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
                 var failure = Assert.Throws<ParserFailure>(() =>
                 {
                     using var reader = new CandidateXmlReader(candidateStream, allowDtd: false,
-                        documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1);
+                        documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1, historicalExperimentalSemantics: true);
                     while (reader.Read()) { }
                 });
                 Assert.Equal(ParserErrorCode.InvalidEncoding, failure.Code);
@@ -103,7 +103,7 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
             else
             {
                 string candidate = Observe(() => new CandidateXmlReader(candidateStream, allowDtd: false,
-                    documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1));
+                    documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1, historicalExperimentalSemantics: true));
                 Report(pin, "candidate Stream", candidate);
                 Assert.Equal("reject", candidate);
             }
@@ -119,7 +119,7 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
             Assert.Equal("reject", decodedProduction);
             using var candidateText = new StringReader(text);
             string decodedCandidate = Observe(() => new CandidateXmlReader(candidateText, allowDtd: false,
-                documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1));
+                documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1, historicalExperimentalSemantics: true));
             Report(pin, "candidate decoded TextReader", decodedCandidate);
             Assert.Equal("reject", decodedCandidate);
 
@@ -179,9 +179,9 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
         using var ns = HistoricalNativeReaderFactory.CreateReader(nativeStream, SecureOptions());
         using var nt = HistoricalNativeReaderFactory.CreateReader(nativeText, SecureOptions());
         using var cs = new CandidateXmlReader(candidateStream, allowDtd: false,
-            documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1);
+            documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1, historicalExperimentalSemantics: true);
         using var ct = new CandidateXmlReader(candidateText, allowDtd: false,
-            documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1);
+            documentLimit: 4096, entityLimit: 1024, elementDepthLimit: 16, bufferSize: 1, historicalExperimentalSemantics: true);
         foreach (var reader in new CoreXmlReader[] { ns, nt, cs, ct })
             Assert.Equal(expected, StructuralEvents(reader));
         for (int split = 0; split <= bytes.Length; split++)

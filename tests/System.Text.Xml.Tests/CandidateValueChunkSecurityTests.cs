@@ -1,5 +1,5 @@
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml;
 using Xunit;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
@@ -17,8 +17,8 @@ public sealed class CandidateValueChunkSecurityTests
         {
             using var text = new RecordingReader(xml, 1);
             using var stream = new TrackingStream(Encoding.UTF8.GetBytes(xml));
-            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer)
-                : new CandidateXmlReader(text, true, bufferSize: buffer);
+            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer, historicalExperimentalSemantics: true)
+                : new CandidateXmlReader(text, true, bufferSize: buffer, historicalExperimentalSemantics: true);
             Assert.True(reader.CanReadValueChunk);
             Assert.True(reader.Read()); Assert.True(reader.Read()); Assert.True(reader.Read());
             Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
@@ -49,8 +49,8 @@ public sealed class CandidateValueChunkSecurityTests
         {
             using var text = new RecordingReader(xml, 1);
             using var stream = new TrackingStream(Encoding.UTF8.GetBytes(xml));
-            using var reader = bytes ? new CandidateXmlReader(stream, bufferSize: buffer, baseUri: "source []")
-                : new CandidateXmlReader(text, bufferSize: buffer, baseUri: "source []");
+            using var reader = bytes ? new CandidateXmlReader(stream, bufferSize: buffer, baseUri: "source []", historicalExperimentalSemantics: true)
+                : new CandidateXmlReader(text, bufferSize: buffer, baseUri: "source []", historicalExperimentalSemantics: true);
             Assert.True(reader.Read()); Assert.True(reader.Read());
             Assert.Equal(1, reader.ReadValueChunk(new char[2], 0, 2));
             int calls = bytes ? stream.Calls : text.Requests.Count;
@@ -82,7 +82,7 @@ public sealed class CandidateValueChunkSecurityTests
         Action callback = () => reader!.ReadValueChunk(Array.Empty<char>(), 0, 0);
         text.BeforeRead = callback; text.SwallowCallbackError = swallow;
         stream.BeforeRead = callback; stream.SwallowCallbackError = swallow;
-        using (reader = bytes ? new CandidateXmlReader(stream, bufferSize: 1) : new CandidateXmlReader(text, bufferSize: 1))
+        using (reader = bytes ? new CandidateXmlReader(stream, bufferSize: 1, historicalExperimentalSemantics: true) : new CandidateXmlReader(text, bufferSize: 1, historicalExperimentalSemantics: true))
         {
             var error = Assert.Throws<ParserFailure>(() => reader.Read());
             Assert.Equal(ParserErrorCode.ReentrantOperation, error.Code);
