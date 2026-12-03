@@ -1,5 +1,11 @@
 # Finite Fifth Edition writer bridge
 
+## Current placement: one owned Core writer
+
+The retained implementation is `src/System.Text.Xml/Internal/Writer/FifthEditionXmlWriter.cs`, compiled only into `System.Text.Xml` with the existing `CoreXmlWriter` ABI. The settings-null direct constructor retains the original bounded opt-in behavior for fixtures and the conformance tool; ordinary serializer factories continue to select their existing owned production profile. The separate experimental Writer project and compile-time branch are retired. The original experiment description and recorded contracts below are historical evidence, not current producer identity.
+
+## Historical original experiment
+
 `System.Text.Xml.Experimental.Writer.FifthEditionXmlWriter` is an internal,
 synchronous, namespace-free `System.Xml.XmlWriter` bridge over a borrowed
 `IBufferWriter<byte>`. It lives in the nonpackable

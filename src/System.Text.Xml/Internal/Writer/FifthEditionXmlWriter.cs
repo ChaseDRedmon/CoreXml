@@ -3,20 +3,16 @@ using System.Globalization;
 using System.Text;
 using System.Text.Xml.Internal;
 
-#if XML_EXPERIMENTAL_WRITER
-namespace System.Text.Xml.Experimental.Writer;
-#else
 namespace System.Text.Xml.Internal.Writer;
-#endif
 
-/// <summary>Experimental adapter with opt-in namespace auto-binding. The sink is borrowed; failures are terminal.</summary>
+/// <summary>Owned writer engine with namespace auto-binding. The sink is borrowed; failures are terminal.
+/// The settings-null direct constructor retains the original bounded opt-in profile.</summary>
 internal sealed class FifthEditionXmlWriter : CoreXmlWriter
 {
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private readonly Utf8XmlWriter _writer;
     private readonly bool _fourthEdition;
     private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations, _scalarRawText;
-#if !XML_EXPERIMENTAL_WRITER
     internal const int AsyncPendingTagBudget = 1024 * 1024;
     internal const int AsyncMaxNameLength = 65536; // UTF-16 code units.
     internal const int AsyncMaxAttributes = 4096;
@@ -27,7 +23,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     // Native pushes even inherited uses; explicit confirmation does not move a slot.
     private readonly List<(string Prefix, string Uri)> _namespaceHistory = new();
     private readonly List<int> _namespaceScopeStarts = new();
-#endif
     private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent, _base64Content, _binHexContent, _nmTokenContent, _nameContent, _characterReferenceContent, _predefinedEntityReferenceContent, _splitCDataSections;
     private readonly byte[] _base64Carry;
     private int _base64CarryCount;
@@ -105,10 +100,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         _documentOperations = documentOperations;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxAttributes);
         ArgumentNullException.ThrowIfNull(sink);
-#if XML_EXPERIMENTAL_WRITER
-        _writer = new Utf8XmlWriter(new FencedSink(this, sink), maxDepth, maxNameLength, maxAttributes,
-            maxDocumentBytes, namespaceMode: namespaceAware, lexicalMode: true);
-#else
         _literalLayout = literalLayout;
         _settings = settings;
         _asyncStage = settings?.Async == true;
@@ -122,14 +113,12 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             maxPendingTagBytes: _asyncStage ? AsyncPendingTagBudget : long.MaxValue,
             spaceBeforeEmptyClose: spaceBeforeEmptyClose,
             deferAutomaticDeclarations: settings is not null, fourthEdition: fourthEdition);
-#endif
         _namespaceAware = namespaceAware;
         _maxNameLength = maxNameLength;
         _maxAttributes = maxAttributes;
         _maxDocumentBytes = maxDocumentBytes;
     }
 
-#if !XML_EXPERIMENTAL_WRITER
     // Finite synchronous candidate transport; public owned-output selection is in XmlSerializer.
     internal static FifthEditionXmlWriter Create(Stream output, XmlSerializerOptions options)
     {
@@ -208,7 +197,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             else text!.Flush();
         }
     }
-#endif
 
     public override CoreXmlWriteState WriteState => _closed ? CoreXmlWriteState.Closed : _failed ? CoreXmlWriteState.Error : _state;
     public override string XmlLang => !_closed && !_failed && _contexts.Count != 0
@@ -228,12 +216,10 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
                 throw new InvalidOperationException("The document is complete.");
             if (_base64Active && !allowBase64)
             {
-#if !XML_EXPERIMENTAL_WRITER
                 // Settle before the next mutating operation, including its argument checks.
-                // Observations and contiguous slices opt out; experimental mode stays modal.
+                // Observations and contiguous slices opt out; the direct-constructor profile stays modal.
                 if (_settings is not null) SettleBase64();
                 else
-#endif
                     throw new InvalidOperationException("Only base64 slices or the element end are allowed during base64 content.");
             }
             action();
@@ -282,9 +268,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         _attribute = null;
         _value = null;
         _declarationPrefix = null;
-#if !XML_EXPERIMENTAL_WRITER
         _nativeSpecialAttribute = false;
-#endif
     }
     private void NoAttribute()
     {
@@ -389,9 +373,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             if (_scopes[i].TryGetValue(prefix, out string? binding)) { inherited = binding; break; }
         }
         current.Add(prefix, uri); // Record inherited uses too: they cannot be rebound on this tag.
-#if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null) _namespaceHistory.Add((prefix, uri));
-#endif
         if (inherited is not null && SameUri(inherited, uri)) return;
         long declarationNameLength = prefix.Length == 0 ? 5L : 6L + prefix.Length;
         if (_asyncStage && declarationNameLength > _maxNameLength)
@@ -399,10 +381,8 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         Reserve((long)uri.Length + (_asyncStage ? declarationNameLength : 0L));
         if (_asyncStage) ChargeUriWork(uri.Length); // Core's retained declaration hashes this URI too.
         string name = prefix.Length == 0 ? "xmlns" : "xmlns:" + prefix;
-#if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null) _writer.AutomaticNamespaceDeclaration(name, uri);
         else
-#endif
             _writer.Attribute(name, uri);
         if (_explicitNamespaceDeclarations) _generatedDeclarations.Add(prefix);
     }
@@ -438,23 +418,19 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         // An automatic declaration is already pending in Core. An inherited use is not:
         // explicit redundant declarations must still be preserved on this tag.
         if (!_generatedDeclarations.Contains(prefix)) _writer.Attribute(_attribute!, uri);
-#if !XML_EXPERIMENTAL_WRITER
         else if (_settings is not null) _writer.MakeNamespaceDeclarationExplicit(_attribute!);
         if (_settings is not null && !current.ContainsKey(prefix)) _namespaceHistory.Add((prefix, uri));
-#endif
         current[prefix] = uri;
     }
 
     public override void WriteStartElement(string? prefix, string localName, string? ns) => Run(() =>
     {
         NoAttribute();
-#if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null)
         {
             if (prefix is null) prefix = ns is null ? string.Empty : LookupPrefixCore(ns, chargeVisits: true) ?? string.Empty;
             ns ??= LookupNamespaceCore(prefix) ?? string.Empty;
         }
-#endif
         Name(prefix, localName, ns, false);
         if (_asyncStage)
         {
@@ -462,9 +438,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             Reserve(QNameLength(prefix, localName)); // Before allocating a prefixed name.
         }
         _writer.StartElement(QName(prefix, localName));
-#if !XML_EXPERIMENTAL_WRITER
         _rootStarted = true;
-#endif
         _depth++;
         _attributes.Clear();
         if (_explicitNamespaceDeclarations) _generatedDeclarations.Clear();
@@ -472,9 +446,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         if (_namespaceAware)
         {
             _scopes.Add(new Dictionary<string, string>(StringComparer.Ordinal));
-#if !XML_EXPERIMENTAL_WRITER
             if (_settings is not null) _namespaceScopeStarts.Add(_namespaceHistory.Count);
-#endif
             Bind(prefix ?? string.Empty, ns ?? string.Empty);
             _contexts.Add(_contexts.Count == 0 ? (string.Empty, CoreXmlSpace.None) : _contexts[^1]);
         }
@@ -484,9 +456,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
 
     private void End(bool full) => Run(() =>
     {
-#if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null) SettleBase64();
-#endif
         EndCore(full);
     }, allowBase64: true);
 
@@ -500,14 +470,12 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         _depth--;
         if (_namespaceAware)
         {
-#if !XML_EXPERIMENTAL_WRITER
             if (_settings is not null)
             {
                 int start = _namespaceScopeStarts[^1];
                 _namespaceHistory.RemoveRange(start, _namespaceHistory.Count - start);
                 _namespaceScopeStarts.RemoveAt(_namespaceScopeStarts.Count - 1);
             }
-#endif
             _scopes.RemoveAt(_scopes.Count - 1);
             _contexts.RemoveAt(_contexts.Count - 1);
         }
@@ -517,7 +485,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     public override void WriteEndElement() => End(false);
     public override void WriteFullEndElement() => End(true);
 
-#if !XML_EXPERIMENTAL_WRITER
     private string? LookupNamespaceCore(string prefix)
     {
         if (prefix.Length != 0) NcName(prefix);
@@ -551,17 +518,14 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             suffix = checked(suffix + 1);
         }
     }
-#endif
 
     private string AttributePrefix(string uri)
     {
-#if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null)
         {
             string? prefix = LookupPrefixCore(uri, chargeVisits: true);
             return string.IsNullOrEmpty(prefix) ? GenerateNativePrefix() : prefix;
         }
-#endif
         if (uri == XmlNamespace) return "xml";
         var active = new HashSet<string>(StringComparer.Ordinal) { "xml" };
         // Charge every scope/mapping visit, even identical-reference URI matches and
@@ -590,7 +554,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     public override void WriteStartAttribute(string? prefix, string localName, string? ns) => Run(() =>
     {
         NoAttribute();
-#if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null)
         {
             if (prefix is null)
@@ -610,7 +573,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
                     prefix = GenerateNativePrefix();
             }
         }
-#endif
         bool declaration = DeclarationName(prefix, localName, ns);
         if (!declaration) Name(prefix, localName, ns, true);
         if (!_startOpen) throw new InvalidOperationException("Attributes require an open start tag.");
@@ -629,10 +591,8 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             // Core hashes every ordinary attribute's resolved URI on tag commit,
             // including identical-reference inherited bindings that SameUri skips.
             ChargeUriWork((ns ?? string.Empty).Length);
-#if !XML_EXPERIMENTAL_WRITER
             // Only the native special-call branch skips its implicit namespace push.
             if (_settings is null || !_nativeSpecialAttribute)
-#endif
                 Bind(prefix, ns ?? string.Empty);
         }
         _attribute = name;
@@ -688,9 +648,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         _writer.Attribute(_attribute, value);
         // Publish only after Core accepts the complete value and its pending-tag budget.
         if ((language || space)
-#if !XML_EXPERIMENTAL_WRITER
             && (_settings is null || _nativeSpecialAttribute)
-#endif
             )
         {
             var context = _contexts[^1];
@@ -732,11 +690,9 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         ws ??= string.Empty;
         if (_documentOperations && _depth == 0 && _attribute is null)
         {
-#if !XML_EXPERIMENTAL_WRITER
             // Native ordinary whitespace accepts null/empty without emitting bytes.
             // Keep the experimental constructor's nonempty document-whitespace contract.
             if (_settings is null || ws.Length != 0)
-#endif
                 _writer.DocumentWhitespace(ws);
             AfterLexical();
             return;
@@ -750,10 +706,8 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     private void AfterLexical()
     {
         _startOpen = false;
-#if !XML_EXPERIMENTAL_WRITER
         // A balanced private root leaves Content; epilog events must not return to Prolog.
         if (_settings is not null && _state == CoreXmlWriteState.Content) return;
-#endif
         _state = _depth == 0 ? CoreXmlWriteState.Prolog : CoreXmlWriteState.Content;
     }
 
@@ -789,10 +743,8 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         {
             Run(() =>
             {
-#if !XML_EXPERIMENTAL_WRITER
                 if (_settings is not null) FinishDocumentCore(requireRoot: false);
                 else
-#endif
                 {
                     NoAttribute();
                     if (!_completed) _writer.Complete();
@@ -803,7 +755,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         finally { ClearAttribute(); _contexts.Clear(); _closed = true; }
     }
 
-#if !XML_EXPERIMENTAL_WRITER
     private void FinishDocumentCore(bool requireRoot)
     {
         if (_completed) return;
@@ -818,7 +769,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             _state = CoreXmlWriteState.Content;
         }
     }
-#endif
 
     private void Unsupported() => Run(() => throw new NotSupportedException("Operation is outside the experimental writer contract."));
     public override string? LookupPrefix(string ns)
@@ -833,7 +783,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         ArgumentNullException.ThrowIfNull(ns);
         CheckUri(ns);
         chargeVisits |= _asyncStage; // Async queries must not bypass cumulative scan accounting.
-#if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null)
         {
             var shadowed = new HashSet<string>(StringComparer.Ordinal);
@@ -849,7 +798,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             if (ns == XmlnsNamespace) return shadowed.Contains("xmlns") ? null : "xmlns";
             return ns.Length == 0 && !shadowed.Contains(string.Empty) ? string.Empty : null;
         }
-#endif
         if (ns == XmlNamespace) return "xml";
         var seen = new HashSet<string>(StringComparer.Ordinal) { "xml" };
         // Only QName emission charges visits; preserve the existing LookupPrefix work policy.
@@ -869,16 +817,13 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     {
         if (!_documentOperations)
             throw new NotSupportedException("Document operations are not enabled.");
-#if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null && _state != CoreXmlWriteState.Start)
             throw new InvalidOperationException("The declaration must be the first operation.");
-#endif
         _writer.Xml10Declaration(version, true, standalone);
         _state = CoreXmlWriteState.Prolog;
     });
     private void StartDocument(bool? standalone)
     {
-#if !XML_EXPERIMENTAL_WRITER
         if (_settings?.OmitXmlDeclaration == true)
         {
             Run(() =>
@@ -891,7 +836,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             });
             return;
         }
-#endif
         WriteXml10StartDocument("1.0", standalone);
     }
     public override void WriteStartDocument() => StartDocument(null);
@@ -900,13 +844,11 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     {
         if (!_documentOperations)
             throw new NotSupportedException("Document operations are not enabled.");
-#if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null)
         {
             FinishDocumentCore(requireRoot: true);
             return;
         }
-#endif
         NoAttribute();
         _writer.Complete(); // Experimental instances require an explicitly balanced root.
         _completed = true;
@@ -918,7 +860,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         if (!_predefinedEntityReferenceContent)
             throw new NotSupportedException("Predefined-entity-reference content is not enabled.");
         RequireNameContentContext("Predefined-entity-reference");
-#if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null && _attribute is not null)
         {
             ArgumentNullException.ThrowIfNull(name);
@@ -935,7 +876,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             Text(value); // Logical attribute value, escaped normally on attribute completion.
             return;
         }
-#endif
         // Core validates the exact predefined bare name before committing a pending tag.
         _writer.PredefinedEntityReference(name);
         _startOpen = false;
@@ -946,7 +886,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         if (!_characterReferenceContent)
             throw new NotSupportedException("Character-reference content is not enabled.");
         RequireNameContentContext("Character-reference");
-#if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null && _attribute is not null)
         {
             string value = ch.ToString();
@@ -954,7 +893,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             Text(value);
             return;
         }
-#endif
         _writer.CharacterReference(ch); // Core validates XML legality, including lone surrogates.
         _startOpen = false;
         _state = CoreXmlWriteState.Content;
@@ -969,14 +907,12 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             throw new ArgumentException("A high surrogate is required.", nameof(highChar));
         if (!char.IsLowSurrogate(lowChar))
             throw new ArgumentException("A low surrogate is required.", nameof(lowChar));
-#if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null && _attribute is not null)
         {
             // Every well-formed surrogate pair denotes a legal XML 1.0 scalar.
             Text(char.ConvertFromUtf32(char.ConvertToUtf32(highChar, lowChar)));
             return;
         }
-#endif
         _writer.CharacterReference(char.ConvertToUtf32(highChar, lowChar));
         _startOpen = false;
         _state = CoreXmlWriteState.Content;
@@ -999,7 +935,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         Text(data); // Validated, escaped Core text only; never raw XML.
     }
 
-#if !XML_EXPERIMENTAL_WRITER
     internal override void WriteLayoutWhitespace(string data)
     {
         if (_literalLayout) Run(() => WriteLayoutWhitespaceCore(data));
@@ -1015,9 +950,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         _startOpen = false;
         _state = CoreXmlWriteState.Content;
     }
-#endif
 
-#if !XML_EXPERIMENTAL_WRITER
     private void WriteRawContentCore(string data)
     {
         NoAttribute();
@@ -1026,17 +959,14 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         _startOpen = false;
         _state = CoreXmlWriteState.Content;
     }
-#endif
 
     public override void WriteRaw(string data) => Run(() =>
     {
-#if !XML_EXPERIMENTAL_WRITER
         if (_literalLayout)
         {
             WriteRawContentCore(data);
             return;
         }
-#endif
         RequireScalarTextContext();
         WriteScalarToken(data);
     });
@@ -1056,7 +986,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     }
     public override void WriteRaw(char[] buffer, int index, int count) => Run(() =>
     {
-#if !XML_EXPERIMENTAL_WRITER
         if (_literalLayout)
         {
             NoAttribute();
@@ -1069,7 +998,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             WriteRawContentCore(new string(buffer.AsSpan(index, count)));
             return;
         }
-#endif
         RequireScalarTextContext();
         ArgumentNullException.ThrowIfNull(buffer);
         ArgumentOutOfRangeException.ThrowIfNegative(index);
@@ -1089,7 +1017,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
 
     private void WriteBase64Value(ReadOnlySpan<byte> value)
     {
-#if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null && _attribute is not null)
         {
             if (_asyncStage) CheckStaging(((long)value.Length + 2) / 3 * 4);
@@ -1102,7 +1029,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             }
             return;
         }
-#endif
         _writer.Base64Value(value);
     }
 
@@ -1114,9 +1040,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         if (index > buffer.Length - count) throw new ArgumentOutOfRangeException(nameof(count));
-#if !XML_EXPERIMENTAL_WRITER
         if (_settings is null || _declarationPrefix is not null)
-#endif
             NoAttribute();
         if (_depth == 0)
             throw new InvalidOperationException("Base64 content requires an active element.");
@@ -1155,14 +1079,11 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         if (index > buffer.Length - count) throw new ArgumentOutOfRangeException(nameof(count));
-#if !XML_EXPERIMENTAL_WRITER
         if (_settings is null || _declarationPrefix is not null)
-#endif
             NoAttribute();
         if (_depth == 0)
             throw new InvalidOperationException("BinHex content requires an active element.");
 
-#if !XML_EXPERIMENTAL_WRITER
         if (_settings is not null && _attribute is not null)
         {
             if (_asyncStage) CheckStaging(2L * count);
@@ -1184,7 +1105,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             _state = CoreXmlWriteState.Content;
             return;
         }
-#endif
         // Seal attributes even for empty experimental input; payload callbacks observe Content.
         _writer.Text(string.Empty);
         _startOpen = false;
@@ -1193,10 +1113,8 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     });
     private void RequireNameContentContext(string kind)
     {
-#if !XML_EXPERIMENTAL_WRITER
         // Only private factories admit ordinary attribute text, never declaration values.
         if (_settings is null || _declarationPrefix is not null)
-#endif
             NoAttribute();
         if (_depth == 0)
             throw new InvalidOperationException(kind + " content requires an active element.");
@@ -1247,13 +1165,10 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         if (ns == XmlnsNamespace)
             throw new ArgumentException("The namespace-declaration URI cannot qualify content.", nameof(ns));
         string? prefix =
-#if !XML_EXPERIMENTAL_WRITER
             // Native no-namespace calls emit the local name, even under a nonempty default.
             _settings is not null && ns.Length == 0 ? string.Empty :
-#endif
             LookupPrefixCore(ns, chargeVisits: true);
         int declarationCharacters = 0;
-#if !XML_EXPERIMENTAL_WRITER
         if (prefix is null && _settings is not null && _attribute is not null && ns.Length != 0)
         {
             prefix = GenerateNativePrefix();
@@ -1261,7 +1176,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
                 throw new ArgumentException("Namespace declaration name exceeds the name quota.");
             declarationCharacters = checked(ns.Length + (_asyncStage ? 6 + prefix.Length : 0));
         }
-#endif
         if (prefix is null)
             throw new ArgumentException("No visible namespace binding qualifies the value.", nameof(ns));
         if (prefix.Length != 0) NcName(prefix);

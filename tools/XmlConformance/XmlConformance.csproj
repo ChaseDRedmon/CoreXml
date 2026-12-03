@@ -21,6 +21,5 @@
     <Compile Include="../../src/System.Text.Xml/EncodingDeclarationPolicy.cs" Link="Shared/EncodingDeclarationPolicy.cs" />
     <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" />
     <ProjectReference Include="../../experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj" />
-    <ProjectReference Include="../../experiments/System.Text.Xml.Writer/System.Text.Xml.Writer.csproj" />
   </ItemGroup>
 </Project>

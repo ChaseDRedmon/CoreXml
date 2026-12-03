@@ -20,8 +20,7 @@ pub const LINKED_PACKAGE_INPUTS: &[(&str, &[u8])] = &[
     ("experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj", include_bytes!("../../../../experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj")),
     ("experiments/System.Text.Xml.Reader/PROVENANCE.md", include_bytes!("../../../../experiments/System.Text.Xml.Reader/PROVENANCE.md")),
     ("experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt", include_bytes!("../../../../experiments/System.Text.Xml.Reader/DOTNET-LICENSE.txt")),
-    ("experiments/System.Text.Xml.Writer/FifthEditionXmlWriter.cs", include_bytes!("../../../../experiments/System.Text.Xml.Writer/FifthEditionXmlWriter.cs")),
-    ("experiments/System.Text.Xml.Writer/System.Text.Xml.Writer.csproj", include_bytes!("../../../../experiments/System.Text.Xml.Writer/System.Text.Xml.Writer.csproj")),
+    ("src/System.Text.Xml/Internal/Writer/FifthEditionXmlWriter.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Writer/FifthEditionXmlWriter.cs")),
 ];
 
 pub fn package_inputs(root: &Path, configuration: &str) {

@@ -121,17 +121,14 @@ and runtime `src/System.Text.Xml/DOTNET-LICENSE.txt` are required too. No compil
 introduced; tree retention does not authorize new compile inputs or permit a missing listed file.
 Bytes, modes and tree membership remain checked at the existing stage and terminal fences.
 
-The same source fence retains `experiments/System.Text.Xml.Writer` as
-`writer-source-pins.json`, excluding only its immediate generated `bin`/`obj` directories.
-The exact linked `FifthEditionXmlWriter.cs` and `System.Text.Xml.Writer.csproj` are required
-regular, non-symlink files. The original closure recorded a privately linked adapter;
-that adapter description is historical. Core now links the owned writer source privately,
-and synchronous serializer output uses the owned writer even with registered converters.
-The experimental writer project remains nonpackable. Physical source closure is not
-source-to-PE or behavioral proof. The package fixture changes only its converter assertion
-label from native to owned wording; all byte oracles, 22 markers and negative line counts
-remain unchanged. Existing experimental references and friends remain. No new package
-dependency, extra DLL or notice requirement is introduced.
+The same source fence retains `src/System.Text.Xml/Internal/Writer` as
+`writer-source-pins.json`, also within the runtime-source membership fence. The exact
+`FifthEditionXmlWriter.cs` is required as a regular, non-symlink file. The old linked
+writer path and experimental project are historical; Core compiles the owned source once.
+The bounded direct-constructor profile remains for fixtures and conformance tools.
+Physical source closure is not source-to-PE or behavioral proof. Existing package byte
+oracles, 22 markers and negative line counts remain unchanged. No new package dependency,
+extra DLL or notice requirement is introduced.
 
 Core must contain exactly one root `DOTNET-LICENSE.txt`, byte-equal to **both** source notices.
 A nested notice is not a substitute. Existing unique-ZIP-member, DLL/layout, nuspec identity,
@@ -139,7 +136,7 @@ README, description, repository, dependency, selected DLL/PDB and terminal check
 the analyzer gains no notice requirement or new dependency. These remain trusted-filesystem
 consistency checks, not source-to-PE provenance, execution evidence or publication approval.
 
-Deferred until the coordinator authorizes tests: extend
+Historical original fixture-delivery plan (before Writer relocation): extend
 `tests/common/mod.rs::package_inputs` with the 12 reader files, reader project/provenance/notice,
 linked writer file and writer project, and runtime notice; extend `tests/cli.rs::package`
 with the matching root Core notice only.

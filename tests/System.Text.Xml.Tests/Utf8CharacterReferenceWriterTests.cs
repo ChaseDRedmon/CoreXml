@@ -4,7 +4,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Writer;
+using System.Text.Xml.Internal.Writer;
 using NativeXmlReader = System.Xml.XmlReader;
 using NativeXmlWriter = System.Xml.XmlWriter;
 using NativeXmlWriterSettings = System.Xml.XmlWriterSettings;
