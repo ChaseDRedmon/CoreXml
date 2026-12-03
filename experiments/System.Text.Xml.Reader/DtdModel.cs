@@ -94,13 +94,16 @@ internal sealed class DtdValidationEvidence
     private int _used;
     private readonly List<DtdElementContentEvidence> _elements = new();
     private readonly List<DtdAttributeDeclarationEvidence> _attributes = new();
+    private readonly List<(string Name, SourceLocation Location)> _losingNotationReferences = new();
     internal DtdValidationEvidence()
     {
         Elements = _elements.AsReadOnly();
         Attributes = _attributes.AsReadOnly();
+        LosingNotationReferences = _losingNotationReferences.AsReadOnly();
     }
     internal IReadOnlyList<DtdElementContentEvidence> Elements { get; }
     internal IReadOnlyList<DtdAttributeDeclarationEvidence> Attributes { get; }
+    internal IReadOnlyList<(string Name, SourceLocation Location)> LosingNotationReferences { get; }
     internal bool IsComplete { get; private set; } = true;
     internal DtdDeclarationDiagnostic? FirstDiagnostic { get; private set; }
     internal bool Reserve(int units)
@@ -116,6 +119,11 @@ internal sealed class DtdValidationEvidence
     }
     internal void Add(DtdElementContentEvidence element) { if (IsComplete) _elements.Add(element); }
     internal void Add(DtdAttributeDeclarationEvidence attribute) { if (IsComplete) _attributes.Add(attribute); }
+    internal void ObserveLosingNotationReference(string name, SourceLocation location)
+    {
+        // Only the notation reference is needed; never retain losing external identifiers.
+        if (Reserve(1) && Reserve(name.Length)) _losingNotationReferences.Add((name, location));
+    }
 }
 
 internal sealed class DtdModel

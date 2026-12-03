@@ -93,6 +93,71 @@ public sealed class P3InternalDtdValidationTests
         foreach (bool bytes in new[] { false, true }) AssertVerdict(Validate(xml, bytes), rule);
     }
 
+    // [76] is attached to the declaration's NDataDecl, not only its effective binding.
+    // These identifiers are inert metadata: no entity reference or resource retrieval.
+    [Theory]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:first' NDATA image>\n<!NOTATION image PUBLIC 'image'>", null)]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:first' NDATA absent>", "<!ENTITY asset SYSTEM 'urn:example:first'")]
+    [InlineData("<!ENTITY asset 'ordinary'>\n<!ENTITY asset SYSTEM 'urn:example:second' NDATA absent>", "<!ENTITY asset SYSTEM 'urn:example:second'")]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:first' NDATA image>\n<!ENTITY asset SYSTEM 'urn:example:second' NDATA absent>\n<!NOTATION image PUBLIC 'image'>", "<!ENTITY asset SYSTEM 'urn:example:second'")]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:first' NDATA absent>\n<!ENTITY asset SYSTEM 'urn:example:second' NDATA other>", "<!ENTITY asset SYSTEM 'urn:example:first'")]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:first' NDATA image>\n<!ENTITY asset SYSTEM 'urn:example:second' NDATA graphic>\n<!NOTATION graphic PUBLIC 'graphic'><!NOTATION image PUBLIC 'image'>", null)]
+    public void Notation_declared_applies_to_effective_and_losing_NDataDecls(string declarations, string? locationMarker)
+    {
+        string xml = "<!DOCTYPE r [<!ELEMENT r EMPTY>\n" + declarations + "]><r/>";
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+            foreach (bool bytes in new[] { false, true })
+                foreach (int chunk in new[] { int.MaxValue, 1 })
+                {
+                    var result = Validate(xml, bytes, chunk, edition);
+                    AssertVerdict(result, locationMarker is null ? null : "NotationDeclared");
+                    if (locationMarker is not null)
+                    {
+                        int index = xml.IndexOf(locationMarker, StringComparison.Ordinal);
+                        Assert.True(index >= 0);
+                        Assert.Equal(xml[..index].Count(c => c == '\n') + 1, result.LineNumber);
+                        Assert.Equal(index - xml.LastIndexOf('\n', index), result.LinePosition);
+                    }
+                }
+    }
+
+    [Theory]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:asset' NDATA image>", "<!ATTLIST r a ENTITY #IMPLIED>", "<r a='asset'/>", null)]
+    [InlineData("", "<!ATTLIST r a ENTITY #IMPLIED>", "<r a='absent'/>", "EntityName")]
+    [InlineData("<!ENTITY asset 'ordinary'>", "<!ATTLIST r a ENTITY #IMPLIED>", "<r a='asset'/>", "EntityName")]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:asset' NDATA image><!ENTITY second SYSTEM 'urn:example:second' NDATA image>", "<!ATTLIST r a ENTITIES #IMPLIED>", "<r a=' asset  second '/>", null)]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:asset' NDATA image>", "<!ATTLIST r a ENTITIES #IMPLIED>", "<r a='asset absent'/>", "EntityName")]
+    [InlineData("<!ENTITY asset 'ordinary'><!ENTITY asset SYSTEM 'urn:example:asset' NDATA image>", "<!ATTLIST r a ENTITY #IMPLIED>", "<r a='asset'/>", "EntityName")]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:asset' NDATA image><!ENTITY asset 'ordinary'>", "<!ATTLIST r a ENTITY #IMPLIED>", "<r a='asset'/>", null)]
+    [InlineData("<!ENTITY asset SYSTEM 'urn:example:asset' NDATA image>", "<!ATTLIST r a ENTITY 'asset'>", "<r/>", null)]
+    [InlineData("", "<!ATTLIST r a ENTITY 'absent'>", "<r/>", "EntityName")]
+    [InlineData("", "<!ATTLIST unused a ENTITIES 'absent other'>", "<r/>", null)]
+    public void Entity_name_checks_actual_values_against_effective_unparsed_bindings(string entities, string attributes, string body, string? rule)
+    {
+        string xml = "<!DOCTYPE r [<!ELEMENT r EMPTY><!ELEMENT unused EMPTY><!NOTATION image PUBLIC 'image'>" +
+            entities + attributes + "]>" + body;
+        foreach (var edition in new[] { Xml10Edition.Fourth, Xml10Edition.Fifth })
+            foreach (bool bytes in new[] { false, true })
+                foreach (int chunk in new[] { int.MaxValue, 1 })
+                    AssertVerdict(Validate(xml, bytes, chunk, edition), rule);
+    }
+
+    [Fact]
+    public void Losing_notation_observation_uses_existing_evidence_ceiling()
+    {
+        var exact = new System.Text.Xml.Internal.Reader.DtdValidationEvidence();
+        Assert.True(exact.Reserve(System.Text.Xml.Internal.Reader.DtdValidationEvidence.Limit - 2));
+        exact.ObserveLosingNotationReference("n", default);
+        Assert.True(exact.IsComplete); Assert.Single(exact.LosingNotationReferences);
+        exact.ObserveLosingNotationReference("m", default);
+        Assert.False(exact.IsComplete); Assert.Single(exact.LosingNotationReferences);
+
+        var shortEvidence = new System.Text.Xml.Internal.Reader.DtdValidationEvidence();
+        Assert.True(shortEvidence.Reserve(System.Text.Xml.Internal.Reader.DtdValidationEvidence.Limit - 1));
+        shortEvidence.ObserveLosingNotationReference("n", default);
+        Assert.False(shortEvidence.IsComplete); Assert.Empty(shortEvidence.LosingNotationReferences);
+    }
+
     [Theory]
     [InlineData("ENTITY 'ordinary'", null)]
     [InlineData("ENTITY 'two words'", "AttributeValueType")]
