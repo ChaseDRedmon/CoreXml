@@ -7,7 +7,9 @@ import copy
 import contextlib
 import importlib.util
 import io
+import json
 from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import patch
 
@@ -58,6 +60,77 @@ def policy_report():
 
 
 class FourthMetadataTests(unittest.TestCase):
+    def index_fixture(self):
+        # Synthetic report records over independently pinned original identities;
+        # this exercises indexing, not archive authentication or parser execution.
+        pins = [('ibm-valid-P01-ibm01v01.xml', 'valid/P01/ibm01v01.xml', '2.1', 565,
+                 '7536063c2b83f1734324f4f864c1cfbd5881d1320be1c8cb74d0556a09109e7d'),
+                ('ibm-valid-P02-ibm02v01.xml', 'valid/P02/ibm02v01.xml', '2.2', 345,
+                 '5baa979a00fc368794a8fa26e7003990dabacad90030ccdea575863f3fa72e9a'),
+                ('ibm-valid-P03-ibm03v01.xml', 'valid/P03/ibm03v01.xml', '2.3', 269,
+                 '8bb41248ddfa811853c01117d84c53425c1cc587844dd7b474b8872603b9a05b')]
+        inventory, records, identities = [], [], {}
+        for ordinal, (identity, uri, sections, size, sha) in enumerate(pins, 1664):
+            attrs = dict(URI=uri, TYPE='valid', ID=identity, ENTITIES='none', SECTIONS=sections,
+                         RECOMMENDATION='XML1.0', NAMESPACE='yes')
+            if ordinal == 1664:
+                attrs['OUTPUT'] = 'valid/P01/out/ibm01v01.xml'
+            member = 'xmlconf/ibm/' + uri
+            inventory.append(dict(Id=identity, Attributes=attrs, InputMember=member))
+            identities[member] = dict(Bytes=size, Sha256=sha)
+            records.append(dict(case(), Ordinal=ordinal, Id=identity, Attributes=attrs, InputSha256=sha))
+        ordinary = dict(policy_report(), Rows=[dict(Profile=dict(Id='XML10-ed4'), Results=records)],
+                        EngineIdentity={'Synthetic': True}, HistoricalEditionAdjudication={'Cases': 309})
+        registry = json.loads(Path(__file__).with_name('rules').joinpath('registry.json').read_bytes())
+        return ordinary, copy.deepcopy(ordinary), registry, inventory, identities, {'Synthetic': True}
+
+    def test_fourth_index_finite_links_preserve_observations_and_citations(self):
+        args = self.index_fixture()
+        before = copy.deepcopy(args)
+        report = verifier.fourth_rule_index(*args)
+        self.assertEqual(args, before)
+        profile, = report['Profiles']
+        self.assertEqual(profile['Id'], 'XML10-ed4')
+        self.assertEqual(len(profile['Rules']), 122)
+        linked = [r for r in profile['Rules'] if r['CuratedFixtureIds']]
+        self.assertEqual([(r['Key'], r['Name']) for r in linked], [('1', 'document'), ('2', 'Char'), ('3', 'S')])
+        self.assertEqual(len(profile['Cases']), 3)
+        for result, rule, original in zip(profile['Cases'], linked, args[0]['Rows'][0]['Results']):
+            self.assertEqual(rule['CuratedFixtureIds'], [original['Id']])
+            self.assertEqual(result['OrdinaryObservation'], original)
+            self.assertEqual(result['CappedObservation'], original)
+            self.assertEqual(result['Citation']['ExactRuleKeys'], [])
+            self.assertEqual(result['Citation']['Qualification'], 'section-only')
+            link, = result['CuratedFixtureEvidence']
+            self.assertEqual((link['Key'], link['Expectation'], link['RequiresValidation']),
+                             (rule['Key'], 'production-satisfied', False))
+
+    def test_fourth_index_rejects_unbound_curated_metadata(self):
+        for label, mutate in (
+            ('registry', lambda a: a[2]['Profiles'][-1]['Rules'][0].update(Anchor='other')),
+            ('member', lambda a: a[3][0].update(InputMember='other')),
+            ('attribute', lambda a: a[3][0]['Attributes'].update(SECTIONS='other')),
+            ('missing', lambda a: a[0]['Rows'][0]['Results'].pop(0)),
+            ('hash', lambda a: a[0]['Rows'][0]['Results'][0].update(InputSha256=None)),
+            ('status', lambda a: a[0]['Rows'][0]['Results'][0].update(Status='policy-excluded')),
+            ('transport', lambda a: a[1]['Rows'][0]['Results'][0].update(Reason='other'))):
+            args = self.index_fixture()
+            mutate(args)
+            with self.subTest(label=label), self.assertRaises((RuntimeError, ValueError)):
+                verifier.fourth_rule_index(*args)
+
+    def test_index_cli_preflight_failure_creates_no_output(self):
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / 'index.json'
+            with patch('sys.argv', ['verify-fourth-edition.py', '--archive', 'archive',
+                                   '--ordinary', 'ordinary', '--capped', 'capped',
+                                   '--registry', 'registry', '--rule-index-output', str(output)]), \
+                 patch.object(verifier._original, 'read', return_value=b'metadata only') as read, \
+                 contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(verifier.main(), 2)
+                self.assertEqual(read.call_count, 1)
+                self.assertFalse(output.exists())
+
     def test_full_policy_fields_are_required_and_pinned(self):
         report = policy_report()
         verifier.verify_policy(report, False)

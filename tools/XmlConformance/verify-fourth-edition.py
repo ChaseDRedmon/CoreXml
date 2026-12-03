@@ -44,21 +44,37 @@ OVERLAY = dict(Correction=dict(
            'Change only xml:base in memory.'), CaseIds=OVERLAY_IDS)
 PROVENANCE = {'xmlconf/xmlconf.xml', 'xmlconf/ibm/ibm_oasis_readme.txt',
               'xmlconf/xmltest/readme.html'}
+# Exact ordered Fourth registry projection; not a translation of Fifth rules.
+FOURTH_PROFILE_SHA = '1c417145ea53b1e9016c35a601309d7757083c3df29cfd2436fe110cdeb32ace'
+# Finite independent review of the pinned IBM valid catalog and original members
+# against the dated Fourth Recommendation. SECTIONS remains historical metadata.
+FOURTH_LINKS = (
+    ('ibm-valid-P01-ibm01v01.xml', 'valid/P01/ibm01v01.xml', '1', 'document', '2.1',
+     'valid/P01/out/ibm01v01.xml', '7536063c2b83f1734324f4f864c1cfbd5881d1320be1c8cb74d0556a09109e7d',
+     'Declaration, comments, internal DOCTYPE and PI precede one animal root; trailing comment and whitespace are Misc.'),
+    ('ibm-valid-P02-ibm02v01.xml', 'valid/P02/ibm02v01.xml', '2', 'Char', '2.2',
+     None, '5baa979a00fc368794a8fa26e7003990dabacad90030ccdea575863f3fa72e9a',
+     'PI data contains legal supplementary scalars and BMP boundary samples; the tab terminates the target. Finite character samples, not name or exhaustive Char evidence.'),
+    ('ibm-valid-P03-ibm03v01.xml', 'valid/P03/ibm03v01.xml', '3', 'S', '2.3',
+     None, '8bb41248ddfa811853c01117d84c53425c1cc587844dd7b474b8872603b9a05b',
+     'Actual ASCII separators occur in the declaration, DOCTYPE, ELEMENT declaration and after the PI target; no claim that CR survives normalization or all PI data is S.'))
 
 
 def exact(actual, expected, label):
     require(json.dumps(actual, sort_keys=True) == json.dumps(expected, sort_keys=True), label)
 
 
-def load(path):
+def load(path, *, with_hash=False):
     def pairs(items):
         result = {}
         for key, value in items:
             require(key not in result, 'duplicate JSON key: ' + key)
             result[key] = value
         return result
-    return json.loads(_original.read(path), object_pairs_hook=pairs,
-                      parse_constant=lambda value: require(False, 'nonfinite JSON number'))
+    raw = _original.read(path)
+    report = json.loads(raw, object_pairs_hook=pairs,
+                        parse_constant=lambda value: require(False, 'nonfinite JSON number'))
+    return (report, digest(raw)) if with_hash else report
 
 
 def classification(profile, attrs):
@@ -296,11 +312,65 @@ def compare(ordinary, capped):
     return sum(any(a[k] != b[k] for k in fields) for a, b in zip(ordinary, capped))
 
 
+def fourth_rule_index(ordinary, capped, registry, inventory, identities, inputs):
+    """Only called after full pinned archive/report verification and agreement."""
+    profiles = [p for p in registry['Profiles'] if p['Id'] == 'XML10-ed4']
+    require(len(profiles) == 1 and digest(_index.encode(profiles[0])) == FOURTH_PROFILE_SHA,
+            'Fourth registry projection')
+    profile = profiles[0]
+    rules = [dict(rule, CuratedFixtureIds=[]) for rule in profile['Rules']]
+    bykey = {(r['Kind'], r['Key']): r for r in rules}
+    rows = [[r for r in report['Rows'] if r['Profile']['Id'] == 'XML10-ed4'][0]['Results']
+            for report in (ordinary, capped)]
+    cases = []
+    for identity, uri, key, name, section, output, sha, rationale in FOURTH_LINKS:
+        original, = [r for r in inventory if r['Id'] == identity]
+        attrs = dict(URI=uri, TYPE='valid', ID=identity, ENTITIES='none', SECTIONS=section,
+                     RECOMMENDATION='XML1.0', NAMESPACE='yes')
+        if output is not None:
+            attrs['OUTPUT'] = output
+        exact(original['Attributes'], attrs, 'Fourth curated attributes')
+        member = 'xmlconf/ibm/' + uri
+        exact(input_member(original), member, 'Fourth curated member')
+        require(identities[member]['Sha256'] == sha, 'Fourth curated archive hash')
+        observations = []
+        for row in rows:
+            observed, = [c for c in row if c['Id'] == identity]
+            exact(observed['Attributes'], attrs, 'Fourth curated observation attributes')
+            require(observed['InputSha256'] == sha and observed['CoverageStatus'] == 'applicable' and
+                    observed['Status'] == observed['ExecutionStatus'] == 'pass' and
+                    observed['ProductionEvaluation']['Outcome'] == 'accepted-to-eof',
+                    'Fourth curated positive observation')
+            observations.append(observed)
+        exact(observations[0], observations[1], 'Fourth curated transport observation')
+        rule = bykey[('production', key)]
+        require(rule['Name'] == name and rule['Anchor'] == 'NT-' + name, 'Fourth curated rule identity')
+        rule['CuratedFixtureIds'].append(identity)
+        cases.append(dict(Ordinal=observations[0]['Ordinal'], Id=identity, Attributes=attrs,
+            Catalog='xmlconf/ibm/ibm_oasis_valid.xml', Member=member, **identities[member],
+            Citation=_index.citation(attrs, 'XML10-ed4', {}),
+            OrdinaryObservation=observations[0], CappedObservation=observations[1],
+            CuratedFixtureEvidence=[dict(Kind='production', Key=key, Name=name, Anchor=rule['Anchor'],
+                Expectation='production-satisfied', RequiresValidation=False, Rationale=rationale)]))
+    require([c['Ordinal'] for c in cases] == sorted(c['Ordinal'] for c in cases), 'Fourth curated catalog order')
+    return dict(SchemaVersion=1, Claim='Finite reviewed fixture relevance and supplied bounded observations; '
+        'not exact original citation attribution, isolated rule proof, validity or conformance.', Inputs=inputs,
+        ProcessingAxes=dict(Ordinary=ordinary['ProcessingAxes'], Capped=capped['ProcessingAxes']),
+        ProductionPolicy=ordinary['ProductionPolicy'], EngineIdentity=ordinary['EngineIdentity'],
+        HistoricalEditionAdjudication=ordinary['HistoricalEditionAdjudication'],
+        Profiles=[dict(Id=profile['Id'], RecommendationUri=profile['RecommendationUri'],
+                       SourceSha256=profile['SourceSha256'], Rules=rules, Cases=cases)])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ('archive', 'ordinary', 'capped'):
         parser.add_argument('--' + name, required=True, type=Path)
+    parser.add_argument('--registry', type=Path)
+    parser.add_argument('--rule-index-output', type=Path)
     args = parser.parse_args()
+    if (args.registry is None) != (args.rule_index_output is None):
+        parser.error('--registry and --rule-index-output must be supplied together')
     try:
         raw = _original.read(args.archive)
         require(digest(raw) == _original.ARCHIVE, 'archive SHA256 pin')
@@ -323,7 +393,8 @@ def main():
                 if not info.is_dir():
                     data = archive.read(info)
                     identities[info.filename] = dict(Bytes=len(data), Sha256=digest(data))
-        ordinary, capped = load(args.ordinary), load(args.capped)
+        ordinary, ordinary_sha = load(args.ordinary, with_hash=True)
+        capped, capped_sha = load(args.capped, with_hash=True)
         first, first_counts = verify(ordinary, False, inventory, identities, catalog_members)
         second, second_counts = verify(capped, True, inventory, identities, catalog_members)
         differences = compare(first, second)
@@ -333,6 +404,15 @@ def main():
         differences += ordinary['Provenance']['SelectedSnapshot'] != capped['Provenance']['SelectedSnapshot']
         mismatches = sum(c['Status'] == 'fail' for c in first + second)
         failures = sum(c['Status'] == 'harness-error' for c in first + second)
+        if args.rule_index_output is not None and not (mismatches or failures or differences):
+            registry, registry_sha = _index.load(args.registry)
+            result = fourth_rule_index(ordinary, capped, registry, inventory, identities,
+                dict(OrdinarySha256=ordinary_sha, CappedSha256=capped_sha,
+                     RegistrySha256=registry_sha, ArchiveSha256=digest(raw)))
+            encoded = (json.dumps(result, indent=2, sort_keys=True) + '\n').encode()
+            require(len(encoded) <= _index.OUTPUT_LIMIT, 'Fourth index output size limit')
+            with args.rule_index_output.open('xb') as stream:
+                stream.write(encoded)
         print(json.dumps(dict(IntegrityFailures=0, ObservedMismatches=mismatches,
               HarnessFailures=failures, TransportDifferences=differences,
               OrdinaryCounts=first_counts, CappedCounts=second_counts,
