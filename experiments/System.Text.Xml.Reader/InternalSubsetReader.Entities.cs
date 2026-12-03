@@ -68,5 +68,8 @@ internal sealed partial class InternalSubsetReader
         if (retain)
             _entities.Add(key, new EntityDefinition(name, parameter, "",
                 origin.Location.BaseUri, origin.Location.Line, origin.Location.Column, origin, publicId, systemId, notationName));
+        else if (notationName is not null)
+            // [76] is a declaration-local VC even when the first entity binding wins.
+            _validationEvidence?.ObserveLosingNotationReference(notationName, origin.Location);
     }
 }

@@ -130,6 +130,14 @@ internal sealed class DtdAttributeValidator
                 Report("Notation Declared", "An unparsed entity names an undeclared notation.",
                     entity.Origin?.Location ?? new SourceLocation(entity.BaseUri, entity.Line, entity.Column, 0));
         }
+        // Preserve existing effective-binding diagnostic priority; inspect losing
+        // NDataDecl observations against the completed notation table separately.
+        foreach (var (name, location) in evidence.LosingNotationReferences)
+        {
+            if (!Work(1 + name.Length)) return;
+            if (!model.Notations.ContainsKey(name))
+                Report("Notation Declared", "An unparsed entity names an undeclared notation.", location);
+        }
     }
 
     internal void ObserveElement(CoreXmlReader reader, CandidateXmlReader candidate)
