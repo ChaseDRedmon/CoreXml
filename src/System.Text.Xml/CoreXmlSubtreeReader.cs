@@ -67,6 +67,7 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
     public override bool HasAttributes => _reader.HasAttributes;
     public override CoreXmlNameTable NameTable => _reader.NameTable;
     public override CoreXmlReaderSettings? Settings => _reader.Settings;
+    public override XmlDtdMetadata? DtdMetadata => _state == State.Closed ? null : _reader.DtdMetadata;
     public override bool EOF => _state is State.EndOfFile or State.Closed;
     public override CoreXmlReadState ReadState => _reader.ReadState == CoreXmlReadState.Error
         ? CoreXmlReadState.Error
