@@ -15,7 +15,7 @@ python3 -I -S -B tools/XmlConformance/verify-fourth-edition.py \
 ```
 
 The output retains all 122 Fourth rules and the actual ordinary/capped records for
-fifteen independently reviewed positive originals: `document` [1], `Char` [2], `S` [3],
+twenty independently reviewed positive originals: `document` [1], `Char` [2], `S` [3],
 and five XML declaration originals linked to `XMLDecl` [23], `VersionInfo` [24],
 `Eq` [25] and `VersionNum` [26]. The latter witness both quote styles and all four
 presence/absence combinations of ASCII spaces around `=`, with literal version `1.0`.
@@ -49,7 +49,12 @@ one additional P66 original give positive `EntityValue` [9], `AttValue` [10],
 and `EntityDef` [73] syntax: ordinary quoted literals, both character-reference
 spellings and a simple internal general declaration/reference. No replacement
 correctness, reference-containing literal, PE or external-definition claim.
-There are 107 fixture-rule links across 52 rules; 70 rules have none.
+P01/P02, P56v07, XMLTEST 058 and retained Appendix B positive originals also
+link Fourth `NameChar` [4], `Name` [5], `Names` [6], `Nmtoken` [7], `Nmtokens` [8]
+and normative character classes [84–89]. Actual historical class membership,
+PI targets and typed lexical name lists are kept distinct from Fifth numbering,
+delivered normalization, IDREF resolution and exhaustive name coverage.
+There are 118 fixture-rule links across 63 rules; 59 rules have none.
 The exact input hashes, full original attributes,
 archive member bytes/hash and processing policy remain separate from curated relevance.
 No original `SECTIONS` citation is elevated to exact Fourth attribution; the historical
