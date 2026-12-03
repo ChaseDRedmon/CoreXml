@@ -11,6 +11,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
     private readonly bool _normalizeParserFailures;
     private readonly CoreXmlReaderSettings _candidateSettings;
     private ExceptionDispatchInfo? _failure;
+    private XmlDtdMetadata? _dtdMetadata;
 
     // Factories pass the same frozen policy used to construct the candidate parser.
     internal DepthLimitedXmlReader(Internal.Reader.CandidateXmlReader candidate, XmlSerializerOptions options, bool normalizeParserFailures = false)
@@ -144,7 +145,9 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
         bool complete = eof && documentTypeName is not null && contentAvailable && attributeValuesAvailable &&
             !candidate.ChildrenContentEvidenceIncomplete && content is { IsComplete: true } &&
             attributes is { IsComplete: true };
-        return new XmlDtdValidationResult(eof, complete, documentTypeName, candidate.Standalone, first);
+        return new XmlDtdValidationResult(eof, complete, documentTypeName, candidate.Standalone, first,
+            DtdMetadata, attributes?.EntityUses ?? Array.Empty<XmlDtdEntityUse>(),
+            complete && first is null && attributes is { IsEntityUseComplete: true });
 
         void RetainDiagnostics()
         {
@@ -159,6 +162,17 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
     }
 
     public override CoreXmlReaderSettings Settings => _candidateSettings;
+
+    public override XmlDtdMetadata? DtdMetadata
+    {
+        get
+        {
+            CheckFactoryObservationPending();
+            ThrowIfFailed();
+            if (ReadState == CoreXmlReadState.Closed || inner.Dtd is not { } model) return null;
+            return _dtdMetadata ??= new XmlDtdMetadata(model);
+        }
+    }
 
     // DTD chunking remains excluded. Candidate chunks copy already materialized values.
     private bool FactoryValueChunks => !trustedDtdSubset;

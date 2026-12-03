@@ -27,6 +27,9 @@ public abstract partial class CoreXmlReader : IDisposable, ICoreXmlNamespaceReso
     public abstract CoreXmlReadState ReadState { get; }
     public abstract CoreXmlNameTable NameTable { get; }
     public virtual CoreXmlReaderSettings? Settings => null;
+    /// <summary>Optional immutable DTD metadata, available after a supported DOCTYPE has been read.
+    /// The default implementation returns null. Reading the property does not advance the reader.</summary>
+    public virtual XmlDtdMetadata? DtdMetadata => null;
     public virtual bool HasAttributes => AttributeCount > 0;
     public virtual Type ValueType => typeof(string);
     public virtual int LineNumber => 0;

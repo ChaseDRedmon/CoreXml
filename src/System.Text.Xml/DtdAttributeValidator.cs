@@ -14,6 +14,13 @@ internal sealed class DtdAttributeValidator
     private const int WorkLimit = 1024 * 1024;
     private const int StorageLimit = 64 * 1024;
     private const int ValueLimit = 4096;
+    // Notification retention is separate from validity evidence: exhausting it does not
+    // turn a complete validity verdict into an incomplete one.
+    private const int EntityUseLimit = 4096;
+    private readonly List<XmlDtdEntityUse> _entityUses = new();
+    private int _entityUseUnits;
+    internal bool IsEntityUseComplete { get; private set; } = true;
+    internal IReadOnlyList<XmlDtdEntityUse> EntityUses => _entityUses.AsReadOnly();
     private readonly DtdModel _model;
     private readonly bool _standalone;
     private readonly bool _standaloneEntityProvenanceIncomplete;
@@ -221,7 +228,8 @@ internal sealed class DtdAttributeValidator
                             IsComplete = false;
                     }
                 }
-                ValidateValue(binding.Type, binding.AllowedValues, normalized, location, effective: true);
+                ValidateValue(binding.Type, binding.AllowedValues, normalized, location, effective: true,
+                    (elementName, name, isDefault));
             }
         }
         finally { reader.MoveToElement(); }
@@ -278,7 +286,8 @@ internal sealed class DtdAttributeValidator
     }
 
     private void ValidateValue(DtdAttributeType type, IReadOnlyList<string> allowed, string value,
-        SourceLocation location, bool effective)
+        SourceLocation location, bool effective,
+        (string ElementName, string AttributeName, bool IsDefault)? entityUse = null)
     {
         if (!Work(1 + value.Length)) return;
         if (type == DtdAttributeType.CData) return;
@@ -328,6 +337,18 @@ internal sealed class DtdAttributeValidator
                     if (token.Length > ValueLimit) { IsComplete = false; return; }
                     if (!_model.Entities.TryGetValue((token.ToString(), false), out var entity) || !entity.IsUnparsed)
                         Report("Entity Name", "An ENTITY value must name a declared unparsed entity.", location);
+                    else if (entityUse is { } use && IsEntityUseComplete)
+                    {
+                        // Only actual effective attribute tokens reach this point, never unused
+                        // declarations or unmaterialized replacement text. Names are already retained.
+                        long units = 1L + use.ElementName.Length + use.AttributeName.Length + entity.Name.Length;
+                        if (units > EntityUseLimit - _entityUseUnits) IsEntityUseComplete = false;
+                        else
+                        {
+                            _entityUseUnits += (int)units;
+                            _entityUses.Add(new(use.ElementName, use.AttributeName, entity.Name, use.IsDefault));
+                        }
+                    }
                 }
             }
             if (end < 0) break;
