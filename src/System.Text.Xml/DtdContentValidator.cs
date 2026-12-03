@@ -23,6 +23,12 @@ internal sealed class DtdContentValidator
     private const int TransitionLimit = 65536;
     private const int DepthLimit = 1024;
     private const int WorkLimit = 2_000_000;
+    // Application notification has a separate ceiling; it must not change validity.
+    private const int WhitespaceLimit = 4096;
+    private readonly List<XmlDtdWhitespace> _whitespace = new();
+    private int _whitespaceUnits;
+    internal bool IsWhitespaceComplete { get; private set; } = true;
+    internal IReadOnlyList<XmlDtdWhitespace> ElementContentWhitespace => _whitespace.AsReadOnly();
     private readonly Dictionary<string, ContentModel> _models = new(StringComparer.Ordinal);
     private readonly List<Frame> _open = new();
     private readonly string _documentTypeName;
@@ -119,7 +125,8 @@ internal sealed class DtdContentValidator
         _open.RemoveAt(_open.Count - 1);
     }
 
-    internal void ObserveContent(CoreXmlNodeType type, string value, SourceLocation location)
+    internal void ObserveContent(CoreXmlNodeType type, string value, SourceLocation location,
+        CoreXmlSpace space, bool literalWhitespaceEvidence)
     {
         if (!Event(value.Length)) return;
         bool text = type is CoreXmlNodeType.Text or
@@ -145,8 +152,19 @@ internal sealed class DtdContentValidator
                 Report("ElementValid", "A children content model contains character data or a CDATA section.", location);
             else if (_standalone && value.Length != 0 && model.ExternalMarkup)
                 Report("StandaloneDocumentDeclaration", "Whitespace occurs in an element with an external markup children declaration.", location);
-            // Literal/reference whitespace distinction is supplied separately by the
-            // reader's FirstChildrenContentViolation, never inferred from this value.
+            // Literal/reference whitespace distinction is supplied by the reader's
+            // parser-site evidence, never inferred from the decoded value alone.
+            if (literalWhitespaceEvidence && whitespace && !cdata && value.Length != 0 && IsWhitespaceComplete)
+            {
+                string name = _open[^1].Name;
+                long units = 1L + name.Length + value.Length + location.BaseUri.Length;
+                if (units > WhitespaceLimit - _whitespaceUnits) IsWhitespaceComplete = false;
+                else
+                {
+                    _whitespaceUnits += (int)units;
+                    _whitespace.Add(new(name, value, space, location.BaseUri, location.Line, location.Column));
+                }
+            }
         }
     }
 

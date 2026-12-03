@@ -354,6 +354,7 @@ public sealed class P3InternalDtdValidationTests
                 var options = new XmlSerializerOptions { AllowDtd = true };
                 var result = bytes ? options.ValidateInternalDtd(stream) : options.ValidateInternalDtd(text);
                 AssertVerdict(result, rule, documentType: null);
+                if (rule is not null) Assert.False(result.IsElementContentWhitespaceComplete);
                 Assert.False(string.IsNullOrEmpty(result.DocumentTypeName));
                 Assert.Equal(0, stream.Disposals); Assert.Equal(0, text.Disposals);
             }
