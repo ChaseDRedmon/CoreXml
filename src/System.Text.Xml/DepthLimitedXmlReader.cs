@@ -104,7 +104,8 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
                     case CoreXmlNodeType.CDATA:
                     case CoreXmlNodeType.Comment:
                     case CoreXmlNodeType.ProcessingInstruction:
-                        content.ObserveContent(NodeType, Value, location);
+                        content.ObserveContent(NodeType, Value, location, XmlSpace,
+                            candidate.FirstChildrenContentViolation is null && !candidate.ChildrenContentEvidenceIncomplete);
                         break;
                 }
             }
@@ -147,7 +148,9 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
             attributes is { IsComplete: true };
         return new XmlDtdValidationResult(eof, complete, documentTypeName, candidate.Standalone, first,
             DtdMetadata, attributes?.EntityUses ?? Array.Empty<XmlDtdEntityUse>(),
-            complete && first is null && attributes is { IsEntityUseComplete: true });
+            complete && first is null && attributes is { IsEntityUseComplete: true },
+            content?.ElementContentWhitespace ?? Array.Empty<XmlDtdWhitespace>(),
+            complete && first is null && content is { IsWhitespaceComplete: true });
 
         void RetainDiagnostics()
         {

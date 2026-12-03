@@ -13,6 +13,13 @@ public enum XmlDtdValidity
     Incomplete
 }
 
+/// <summary>An actual literal whitespace event in declared element-only content.</summary>
+/// <remarks>Value is the reader's normalized event value. The coordinates identify the observed event
+/// start, not necessarily every source character in a coalesced event. XmlSpace is the inherited
+/// application preference; it is independent of the DTD content classification.</remarks>
+public sealed record XmlDtdWhitespace(string ElementName, string Value, CoreXmlSpace XmlSpace,
+    string BaseUri, int LineNumber, int LinePosition);
+
 /// <summary>The outcome of an opt-in whole-document internal-DTD validation.</summary>
 /// <remarks>Parser, syntax, policy, resource and I/O failures throw instead of returning a result.
 /// A missing DTD is incomplete, not valid. An invalid result can also have incomplete evidence.
@@ -21,8 +28,11 @@ public sealed class XmlDtdValidationResult
 {
     internal XmlDtdValidationResult(bool reachedEndOfFile, bool isComplete, string? documentTypeName,
         bool? standalone, (string Rule, string Message, SourceLocation Location)? diagnostic,
-        XmlDtdMetadata? dtdMetadata, IReadOnlyList<XmlDtdEntityUse> entityUses, bool entityUsesComplete)
+        XmlDtdMetadata? dtdMetadata, IReadOnlyList<XmlDtdEntityUse> entityUses, bool entityUsesComplete,
+        IReadOnlyList<XmlDtdWhitespace> elementContentWhitespace, bool whitespaceComplete)
     {
+        ElementContentWhitespace = elementContentWhitespace;
+        IsElementContentWhitespaceComplete = whitespaceComplete;
         DtdMetadata = dtdMetadata;
         EntityUses = entityUses;
         IsEntityUseComplete = entityUsesComplete;
@@ -59,6 +69,14 @@ public sealed class XmlDtdValidationResult
     /// within the separate notification budget. False means EntityUses may omit uses; it does not
     /// change the validity verdict.</summary>
     public bool IsEntityUseComplete { get; }
+    /// <summary>Observed literal whitespace events in declared element-only content, in reader order.
+    /// This does not classify whitespace in ANY, mixed or empty content as element-content whitespace.</summary>
+    public IReadOnlyList<XmlDtdWhitespace> ElementContentWhitespace { get; }
+    /// <summary>Whether complete valid-document coverage includes all element-content whitespace events
+    /// through EOF within the separate 4096-unit notification budget (one per event plus retained name,
+    /// value and base-URI UTF-16 units). False means observations may be omitted after ambiguous or
+    /// incomplete evidence or budget exhaustion; it does not change the validity verdict.</summary>
+    public bool IsElementContentWhitespaceComplete { get; }
     /// <summary>The first observed validity rule identifier, or null.</summary>
     public string? Rule { get; }
     /// <summary>The first observed validity message, or null.</summary>
