@@ -5,7 +5,24 @@ conformance or certification claim. It does not select a backend or admit XML 1.
 The 262-entry inventory includes Fourth Edition identities, but `rule-index.py`
 still indexes only the original Fifth Edition and Namespaces Third Edition targets
 (140 rules). Adding the profile changes the registry input digest, not those reports'
-rule/evidence mappings. Fourth matrix rule attribution is a separate task.
+rule/evidence mappings. The separate Fourth-only finite index is opt-in on
+`verify-fourth-edition.py` after the normal pinned archive and dual-transport checks:
+
+```sh
+python3 -I -S -B tools/XmlConformance/verify-fourth-edition.py \
+  --archive original.zip --ordinary fourth-ordinary.json --capped fourth-capped.json \
+  --registry tools/XmlConformance/rules/registry.json --rule-index-output new-fourth-index.json
+```
+
+The output retains all 122 Fourth rules and the actual ordinary/capped records for
+three independently reviewed positive originals (`document` [1], `Char` [2], `S` [3]);
+119 rules have no curated fixture links. The exact input hashes, full original attributes,
+archive member bytes/hash and processing policy remain separate from curated relevance.
+No original `SECTIONS` citation is elevated to exact Fourth attribution; the historical
+309-case applicability cohort is not citation-edition evidence. `TYPE=valid` is catalog
+metadata, not a validation observation. No output is created for invalid inputs or
+mismatch/harness/transport disagreement. Existing default verifier and Fifth/NS report
+contracts remain unchanged.
 
 ## Pinned recommendations
 
