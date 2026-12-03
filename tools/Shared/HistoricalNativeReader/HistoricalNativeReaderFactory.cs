@@ -4,7 +4,7 @@ using System.Xml;
 namespace XmlTools.Shared.HistoricalNativeReader;
 
 // Explicit nonshipping control for historical comparisons, not direct independent System.Xml.
-// Link Core's EncodingDeclarationPolicy.cs alongside these sources (one finite predicate).
+// Use the same finite EncodingDeclarationPolicy predicate from Core through friend access.
 // No serializer binder or native async pipeline is reproduced here.
 internal static class HistoricalNativeReaderFactory
 {

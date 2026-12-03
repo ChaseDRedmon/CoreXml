@@ -1,6 +1,6 @@
 namespace System.Text.Xml;
 
-// Shared finite declaration policy; historical controls link this source, not a copy.
+// Shared finite declaration policy; historical controls call this Core predicate through friend access.
 internal static class EncodingDeclarationPolicy
 {
     internal static bool ConflictsWithUtf8(ReadOnlySpan<char> name)
