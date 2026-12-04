@@ -416,9 +416,17 @@ public sealed class P3InternalDtdValidationTests
         protected override void Dispose(bool disposing) { Disposals++; base.Dispose(disposing); }
     }
 
-    internal sealed class BorrowedStream(byte[] bytes, int chunk = int.MaxValue) : MemoryStream(bytes, writable: false)
+    internal sealed class BorrowedStream(byte[] bytes, int chunk = int.MaxValue, bool seekable = true) : MemoryStream(bytes, writable: false)
     {
         internal int Reads, Disposals;
+        public override bool CanSeek => seekable && base.CanSeek;
+        public override long Length => seekable ? base.Length : throw new NotSupportedException();
+        public override long Position
+        {
+            get => seekable ? base.Position : throw new NotSupportedException();
+            set { if (!seekable) throw new NotSupportedException(); base.Position = value; }
+        }
+        public override long Seek(long offset, SeekOrigin loc) => seekable ? base.Seek(offset, loc) : throw new NotSupportedException();
         public override int Read(byte[] buffer, int offset, int count) { Reads++; return base.Read(buffer, offset, Math.Min(count, chunk)); }
         public override int Read(Span<byte> buffer) { Reads++; return base.Read(buffer[..Math.Min(buffer.Length, chunk)]); }
         protected override void Dispose(bool disposing) { Disposals++; base.Dispose(disposing); }
