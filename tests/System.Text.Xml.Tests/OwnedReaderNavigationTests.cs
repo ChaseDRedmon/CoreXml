@@ -11,6 +11,48 @@ public sealed class OwnedReaderNavigationTests
     [Theory]
     [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
     [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
+    public void Empty_node_observations_and_attribute_value_snapshots_remain_independent(bool bytes, Xml10Edition edition)
+    {
+        using var reader = Public("<r a='abc'><e>text</e></r>", bytes, edition);
+        using var other = Public("<other/>", bytes, edition);
+        Empty(reader, CoreXmlReadState.Initial);
+        Empty(other, CoreXmlReadState.Initial);
+        Assert.True(reader.Read());
+        Assert.True(reader.MoveToAttribute("a"));
+        Assert.True(reader.ReadAttributeValue());
+        char[] one = new char[1];
+        Assert.Equal(1, reader.ReadValueChunk(one, 0, 1));
+        Assert.Equal('a', one[0]);
+        Assert.Equal("bc", reader.Value);
+        Assert.True(reader.MoveToElement());
+        Assert.Equal("abc", reader.GetAttribute("a"));
+        reader.ReadStartElement(); reader.ReadStartElement();
+        Assert.Equal(1, reader.ReadValueChunk(one, 0, 1));
+        Assert.Equal('t', one[0]);
+        Assert.Equal("ext", reader.Value);
+        Assert.True(reader.Read());
+        reader.ReadEndElement(); reader.ReadEndElement();
+        Empty(reader, CoreXmlReadState.EndOfFile);
+        reader.Close();
+        Empty(reader, CoreXmlReadState.Closed);
+        Empty(other, CoreXmlReadState.Initial);
+        Assert.True(other.Read());
+        Assert.Equal("other", other.LocalName);
+        Assert.Equal(0, other.AttributeCount);
+        Assert.False(other.Read());
+        Empty(other, CoreXmlReadState.EndOfFile);
+
+        static void Empty(CoreXmlReader r, CoreXmlReadState state)
+        {
+            Assert.Equal(state, r.ReadState);
+            Assert.Equal(CoreXmlNodeType.None, r.NodeType);
+            Assert.Equal(("", "", "", "", "", 0), (r.Name, r.LocalName, r.Prefix, r.NamespaceURI, r.Value, r.AttributeCount));
+        }
+    }
+
+    [Theory]
+    [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
+    [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
     public void Short_and_long_names_and_values_keep_independent_strings(bool bytes, Xml10Edition edition)
     {
         string longName = new('n', 2048), longText = new('x', 4096);
