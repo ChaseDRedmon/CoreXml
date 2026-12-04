@@ -1,8 +1,19 @@
 # Performance probes
 
-## Equivalent-XML benchmark correctness foundation (#5)
+## Durable BenchmarkDotNet harness (#156/#158/#160)
 
-Current tool profile: `equivalent-xml-string-api-v1`. Run from the repository root:
+See [the benchmark program documentation](../benchmarks/System.Text.Xml.Benchmarks/README.md#benchmarkdotnet-comparable-public-serializer-operations-p4)
+for `--bdn` and `--bdn-verify`. The initial warm byte-array/span matrix uses genuine
+native BCL reads and writes plus reflection, generated Default and generated Metadata.
+The 32-case matrix requires complete literal-byte and typed-value preflights, records
+loaded Core and fixture hashes, and exports raw BenchmarkDotNet results with allocated
+bytes/op. CI gates preflight correctness, not timing. Cold, incremental/raw, stream/async,
+expanded model/profile and repeatable-hardware regression policies remain open; this
+harness is not a library-wide performance acceptance or a controlled release baseline.
+
+## Historical equivalent-XML string benchmark correctness foundation (#5)
+
+Historical tool profile: `equivalent-xml-string-api-v1`. Run from the repository root:
 
 ```sh
 dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build -- --verify-only
