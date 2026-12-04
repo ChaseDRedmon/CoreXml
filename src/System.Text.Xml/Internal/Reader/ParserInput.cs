@@ -100,10 +100,20 @@ internal sealed class ParserInput : IDisposable
     // Keep the original guarded path for every refill, cancellation, terminal or busy state.
     private ValueTask<int> RawPeekAsync(bool asynchronous, CancellationToken cancellationToken)
     {
-        if (!asynchronous && !AccessBusy && State == ParserInputState.Active && _current is { } frame &&
-            (uint)frame.Position < (uint)frame.Length)
-            return new ValueTask<int>(frame.Buffer.Span[frame.Position]);
+        if (!asynchronous && TryPeekBuffered(out int value)) return new ValueTask<int>(value);
         return RawPeekCoreAsync(asynchronous, cancellationToken);
+    }
+
+    private bool TryPeekBuffered(out int value)
+    {
+        if (!AccessBusy && State == ParserInputState.Active && _current is { } frame &&
+            (uint)frame.Position < (uint)frame.Length)
+        {
+            value = frame.Buffer.Span[frame.Position];
+            return true;
+        }
+        value = -1;
+        return false;
     }
 
     // False mode has only completed awaits: transport is selected before any async refill call.
@@ -205,9 +215,23 @@ internal sealed class ParserInput : IDisposable
 
     internal int Read() => Complete(ReadAsync(false, default));
 
-    internal async ValueTask<int> ReadAsync(bool asynchronous, CancellationToken cancellationToken)
+    internal ValueTask<int> ReadAsync(bool asynchronous, CancellationToken cancellationToken)
     {
-        int value = await PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+        // Only XML 1.0 buffered synchronous reads need neither refill nor normalization.
+        // The same consumption routine owns location/capture updates on both routes.
+        if (!asynchronous && !Xml11 && TryPeekBuffered(out int value))
+        {
+            try { return new ValueTask<int>(ConsumeCharacter(value)); }
+            catch (Exception error) { return ValueTask.FromException<int>(error); }
+        }
+        return ReadCoreAsync(asynchronous, cancellationToken);
+    }
+
+    private async ValueTask<int> ReadCoreAsync(bool asynchronous, CancellationToken cancellationToken) =>
+        ConsumeCharacter(await PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false));
+
+    private int ConsumeCharacter(int value)
+    {
         if (value < 0) return value;
         var frame = _current!;
         var location = frame.Location;

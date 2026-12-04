@@ -11,6 +11,23 @@ public sealed class OwnedReaderNavigationTests
     [Theory]
     [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
     [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
+    public void Buffered_character_consumption_keeps_normalized_text_and_following_location(bool bytes, Xml10Edition edition)
+    {
+        using var reader = Public("<r>\r\n<e>alpha\r\nbeta 😀</e>\r\n<last/></r>", bytes, edition);
+        reader.MoveToContent(); reader.ReadStartElement(); reader.MoveToContent();
+        Assert.Equal("e", reader.LocalName);
+        Assert.Equal((2, 1), (reader.LineNumber, reader.LinePosition));
+        Assert.Equal("alpha\nbeta 😀", reader.ReadElementContentAsString());
+        reader.MoveToContent();
+        Assert.Equal("last", reader.LocalName);
+        Assert.Equal((4, 1), (reader.LineNumber, reader.LinePosition));
+        reader.ReadStartElement(); reader.ReadEndElement();
+        Assert.True(reader.EOF);
+    }
+
+    [Theory]
+    [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
+    [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
     public void Empty_node_observations_and_attribute_value_snapshots_remain_independent(bool bytes, Xml10Edition edition)
     {
         using var reader = Public("<r a='abc'><e>text</e></r>", bytes, edition);
