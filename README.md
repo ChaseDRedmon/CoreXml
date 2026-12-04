@@ -175,6 +175,20 @@ nullable elements use `xsi:nil`. Borrowed streams remain open; partial I/O
 and user effects are not rolled back. DTD processing is disabled by default
 and external resolution is not enabled; see the documented security policy.
 
+Document-byte reads use UTF-8/UTF-16 by default. For documents declaring
+ISO-8859-1 or Windows-1252, opt in with the same frozen options used by the
+reader and serializer:
+
+```csharp
+var options = new XmlSerializerOptions { AllowLatin1AndWindows1252 = true };
+using var reader = options.CreateReader(inputStream);
+```
+
+The additional declaration names are `iso-8859-1`, `latin1`, `windows-1252`
+and `cp1252` (case-insensitive). This setting applies to document-byte reads,
+not decoded text, UTF-8 token APIs or the writer; it does not enable arbitrary
+encoding providers or change resource admission or quotas.
+
 Use the [external consumer fixtures](tests/System.Text.Xml.PreviewConsumers/README.md)
 for independent XML literals, namespaces, attributes, collections, nulls and
 failure/ownership checks. The preview verification profile is SDK 10.0.300,

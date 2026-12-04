@@ -94,8 +94,8 @@ internal sealed partial class CandidateXmlReader
         string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false,
         bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false, bool xml11ContentModels = false, bool xml11TextEntities = false,
         bool strictUtf8Utf16 = false, bool eventObservation = false, bool fourthEdition = false,
-        bool historicalExperimentalSemantics = false)
-        : this(new XmlStreamTextReader(source, strictUtf8Utf16, historicalExperimentalSemantics), allowDtd, documentLimit, entityLimit,
+        bool historicalExperimentalSemantics = false, bool allowLatin1AndWindows1252 = false)
+        : this(new XmlStreamTextReader(source, strictUtf8Utf16, historicalExperimentalSemantics, allowLatin1AndWindows1252), allowDtd, documentLimit, entityLimit,
             elementDepthLimit, entityDepthLimit, bufferSize, baseUri, contentModelDepthLimit, xml11,
             xml11ElementDeclarations, xml11SimpleAttributes, xml11ContentModels, xml11TextEntities, eventObservation, fourthEdition,
             historicalExperimentalSemantics) { }

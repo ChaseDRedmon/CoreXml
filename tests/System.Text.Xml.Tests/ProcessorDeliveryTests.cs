@@ -128,6 +128,81 @@ public sealed class ProcessorDeliveryTests
         }
     }
 
+    // XML 1.0 Fourth/Fifth §§2.12, 3.3.2: supplied defaults participate in
+    // language scope; the empty value cancels inheritance, not attribute identity.
+    [Theory]
+    [InlineData(Xml10Edition.Fourth)]
+    [InlineData(Xml10Edition.Fifth)]
+    public void Defaulted_empty_language_cancels_inheritance_and_restores_parent_scope(Xml10Edition edition)
+    {
+        const string document = "<!DOCTYPE r [<!ELEMENT r (c,c,after)>" +
+            "<!ELEMENT c (leaf)><!ELEMENT leaf EMPTY><!ELEMENT after EMPTY>" +
+            "<!ATTLIST r xml:lang CDATA 'en'><!ATTLIST c xml:lang CDATA ''>]>" +
+            "<r><c><leaf/></c><c xml:lang='fr'><leaf/></c><after/></r>";
+        const string xmlNamespace = "http://www.w3.org/XML/1998/namespace";
+        foreach (bool bytes in new[] { false, true })
+        foreach (bool events in new[] { false, true })
+        {
+            using var stream = new BorrowedStream(Encoding.UTF8.GetBytes(document), 1);
+            using var text = new BorrowedText(document, 1);
+            var options = new XmlSerializerOptions { AllowDtd = true, XmlEdition = edition };
+            using var reader = Open(options, stream, text, bytes, events);
+            Advance(CoreXmlNodeType.DocumentType, "r", 0, "");
+            Advance(CoreXmlNodeType.Element, "r", 0, "en");
+            LanguageAttribute("en", true);
+            Advance(CoreXmlNodeType.Element, "c", 1, "");
+            LanguageAttribute("", true);
+            Advance(CoreXmlNodeType.Element, "leaf", 2, "");
+            NoLanguageAttribute();
+            Advance(CoreXmlNodeType.EndElement, "c", 1, "");
+            Advance(CoreXmlNodeType.Element, "c", 1, "fr");
+            LanguageAttribute("fr", false);
+            Advance(CoreXmlNodeType.Element, "leaf", 2, "fr");
+            NoLanguageAttribute();
+            Advance(CoreXmlNodeType.EndElement, "c", 1, "fr");
+            Advance(CoreXmlNodeType.Element, "after", 1, "en");
+            NoLanguageAttribute();
+            Advance(CoreXmlNodeType.EndElement, "r", 0, "en");
+            Assert.False(reader.Read());
+            Assert.True(reader.EOF);
+            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
+            reader.Close();
+            Assert.Equal(0, stream.Disposals);
+            Assert.Equal(0, text.Disposals);
+
+            void Advance(CoreXmlNodeType type, string name, int depth, string language)
+            {
+                Assert.True(reader.Read());
+                Assert.Equal(type, reader.NodeType);
+                Assert.Equal(name, reader.Name);
+                Assert.Equal(depth, reader.Depth);
+                Assert.Equal(language, reader.XmlLang);
+            }
+
+            void LanguageAttribute(string value, bool isDefault)
+            {
+                Assert.Equal(1, reader.AttributeCount);
+                Assert.Equal(value, reader.GetAttribute("xml:lang"));
+                Assert.Equal(value, reader.GetAttribute("lang", xmlNamespace));
+                Assert.True(reader.MoveToAttribute("xml:lang"));
+                Assert.Equal("lang", reader.LocalName);
+                Assert.Equal("xml", reader.Prefix);
+                Assert.Equal(xmlNamespace, reader.NamespaceURI);
+                Assert.Equal(value, reader.Value);
+                Assert.Equal(isDefault, reader.IsDefault);
+                Assert.True(reader.MoveToElement());
+                Assert.Equal(value, reader.XmlLang);
+            }
+
+            void NoLanguageAttribute()
+            {
+                Assert.Equal(0, reader.AttributeCount);
+                Assert.Null(reader.GetAttribute("xml:lang"));
+                Assert.Null(reader.GetAttribute("lang", xmlNamespace));
+            }
+        }
+    }
+
     private static CoreXmlReader Open(XmlSerializerOptions options, Stream stream, TextReader text, bool bytes, bool events) =>
         bytes ? (events ? options.CreateEventReader(stream) : options.CreateReader(stream))
             : (events ? options.CreateEventReader(text) : options.CreateReader(text));

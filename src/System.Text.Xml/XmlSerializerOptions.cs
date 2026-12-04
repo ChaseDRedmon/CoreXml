@@ -12,7 +12,7 @@ public sealed class XmlSerializerOptions
 {
     private readonly object _gate = new();
     private volatile bool _isReadOnly;
-    private bool _ignoreReferenceCycles;
+    private bool _ignoreReferenceCycles, _allowLatin1AndWindows1252;
     private Xml10Edition _xmlEdition = Xml10Edition.Fifth;
     private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters, _respectNullableAnnotations;
     private int _maxDepth = 64;
@@ -66,6 +66,7 @@ public sealed class XmlSerializerOptions
         _ignoreReferenceCycles = options._ignoreReferenceCycles;
         _defaultIgnoreCondition = options._defaultIgnoreCondition;
         _allowDtd = options._allowDtd;
+        _allowLatin1AndWindows1252 = options._allowLatin1AndWindows1252;
         _xmlEdition = options._xmlEdition;
         _propertyNameCaseInsensitive = options._propertyNameCaseInsensitive;
         _respectRequiredConstructorParameters = options._respectRequiredConstructorParameters;
@@ -139,6 +140,10 @@ public sealed class XmlSerializerOptions
     /// reading its nil may fail a nonnullable input contract. Converters remain opaque and take precedence.</remarks>
     public bool IgnoreReferenceCycles { get => _ignoreReferenceCycles; set { VerifyMutable(); _ignoreReferenceCycles = value; } }
     public bool AllowDtd { get => _allowDtd; set { VerifyMutable(); _allowDtd = value; } }
+    /// <summary>Allows ISO-8859-1 (latin1) and Windows-1252 (cp1252) declarations in owned document-byte readers; false by default.</summary>
+    /// <remarks>Runtime-only setting, copied and frozen with the other options. Names are case-insensitive.
+    /// Does not change decoded-text readers, UTF-8 token readers, writing, DTD admission or resource limits.</remarks>
+    public bool AllowLatin1AndWindows1252 { get => _allowLatin1AndWindows1252; set { VerifyMutable(); _allowLatin1AndWindows1252 = value; } }
     /// <summary>Selects the XML 1.0 recommendation edition for owned processing; Fifth by default.</summary>
     /// <remarks>Namespaces 1.0 Third Edition uses the selected XML name repertoire. This is not a declaration-version or native backend switch.</remarks>
     public Xml10Edition XmlEdition
@@ -342,7 +347,7 @@ public sealed class XmlSerializerOptions
     }
 
     /// <summary>Creates a bounded, nonvalidating candidate event reader. Leaves input open; freezes these options.</summary>
-    /// <remarks>Strict UTF-8/UTF-16 with bounded initial fill. AllowDtd enables only the existing internal-DTD
+    /// <remarks>Strict UTF-8/UTF-16 by default with bounded initial fill. AllowLatin1AndWindows1252 opts into two additional byte encodings. AllowDtd enables only the existing internal-DTD
     /// profile; external resources remain prohibited. Unresolved references are observations, not replacement
     /// text. Incomplete attribute Value/GetAttribute and composite content, fragment and subtree helpers are
     /// unsupported; use Read and ReadAttributeValue.
@@ -370,8 +375,8 @@ public sealed class XmlSerializerOptions
     }
 
     /// <summary>Consumes a whole document and reports supported internal-DTD validity. Leaves input open; freezes these options.</summary>
-    /// <remarks>Requires AllowDtd=true before input is read. Uses the strict
-    /// UTF-8/UTF-16 candidate event facade, with the same bounded initial fill, namespaces and quotas.
+    /// <remarks>Requires AllowDtd=true before input is read. Uses the selected document-byte encoding profile
+    /// (strict UTF-8/UTF-16 by default), with the same bounded initial fill, namespaces and quotas.
     /// No DTD or unavailable evidence yields Incomplete unless a definite violation is observed.
     /// Parsing, syntax, policy, resource and I/O failures throw; there is no retry or fallback.</remarks>
     public XmlDtdValidationResult ValidateInternalDtd(Stream input)
@@ -410,7 +415,7 @@ public sealed class XmlSerializerOptions
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
             contentModelDepthLimit: CandidateContentModelDepthLimit, strictUtf8Utf16: true,
-            eventObservation: eventObservation, fourthEdition: FourthEdition);
+            eventObservation: eventObservation, fourthEdition: FourthEdition, allowLatin1AndWindows1252: AllowLatin1AndWindows1252);
         return new DepthLimitedXmlReader(candidate, this, normalizeParserFailures: true);
     }
 
