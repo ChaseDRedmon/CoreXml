@@ -93,6 +93,63 @@ public sealed class P3InternalDtdValidationTests
         foreach (bool bytes in new[] { false, true }) AssertVerdict(Validate(xml, bytes), rule);
     }
 
+    // XML 1.0 Fourth/Fifth §§3.3.2, 3.3.3: a fixed CDATA default is normalized
+    // before comparison with an explicit value. Literal byte decoding and direct
+    // character references provide independent representations of the same value.
+    [Theory]
+    [InlineData(Xml10Edition.Fourth, "iso-8859-1", false)]
+    [InlineData(Xml10Edition.Fourth, "windows-1252", true)]
+    [InlineData(Xml10Edition.Fifth, "iso-8859-1", false)]
+    [InlineData(Xml10Edition.Fifth, "windows-1252", true)]
+    public void Optional_codec_fixed_default_normalizes_and_matches_explicit_value(Xml10Edition edition, string encoding, bool windows)
+    {
+        byte[] literal = windows ? [0x93, 0x09, 0x80, 0x94] : [0xE9, 0x09, 0xF1];
+        string expected = windows ? "\u201C \u20AC\u201D" : "\u00E9 \u00F1";
+        string references = windows ? "&#x201C;&#x20;&#x20AC;&#x201D;" : "&#xE9;&#x20;&#xF1;";
+        byte[] document = [.. Encoding.ASCII.GetBytes($"<?xml version='1.0' encoding='{encoding}'?>" +
+            "<!DOCTYPE r [<!ELEMENT r (item,item)><!ELEMENT item EMPTY><!ATTLIST item label CDATA #FIXED '"),
+            .. literal, .. Encoding.ASCII.GetBytes("'>]><r><item/><item label='" + references + "'/></r>")];
+        foreach (int chunk in new[] { int.MaxValue, 1 })
+        {
+            var options = new XmlSerializerOptions { AllowDtd = true, XmlEdition = edition, AllowLatin1AndWindows1252 = true };
+            foreach (bool events in new[] { false, true })
+            {
+                using var input = new BorrowedStream(document, chunk, seekable: false);
+                using var reader = events ? options.CreateEventReader(input) : options.CreateReader(input);
+                Advance(CoreXmlNodeType.XmlDeclaration, "xml", 0);
+                Advance(CoreXmlNodeType.DocumentType, "r", 0);
+                Advance(CoreXmlNodeType.Element, "r", 0);
+                foreach (bool isDefault in new[] { true, false })
+                {
+                    Advance(CoreXmlNodeType.Element, "item", 1);
+                    Assert.True(reader.IsEmptyElement);
+                    Assert.Equal(1, reader.AttributeCount);
+                    Assert.Equal(expected, reader.GetAttribute("label"));
+                    Assert.True(reader.MoveToAttribute("label"));
+                    Assert.Equal(expected, reader.Value);
+                    Assert.Equal(isDefault, reader.IsDefault);
+                    Assert.True(reader.MoveToElement());
+                }
+                Advance(CoreXmlNodeType.EndElement, "r", 0);
+                Assert.False(reader.Read());
+                Assert.True(reader.EOF); Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
+                reader.Close(); Assert.Equal(0, input.Disposals); Assert.True(input.CanRead);
+
+                void Advance(CoreXmlNodeType type, string name, int depth)
+                {
+                    Assert.True(reader.Read()); Assert.Equal(type, reader.NodeType);
+                    Assert.Equal(name, reader.Name); Assert.Equal(depth, reader.Depth);
+                }
+            }
+            using var validationInput = new BorrowedStream(document, chunk, seekable: false);
+            var result = options.ValidateInternalDtd(validationInput);
+            AssertVerdict(result, null);
+            Assert.True(result.IsEntityUseComplete); Assert.True(result.IsElementContentWhitespaceComplete);
+            Assert.Empty(result.EntityUses); Assert.Empty(result.ElementContentWhitespace);
+            Assert.Equal(0, validationInput.Disposals); Assert.True(validationInput.CanRead);
+        }
+    }
+
     // [76] is attached to the declaration's NDataDecl, not only its effective binding.
     // These identifiers are inert metadata: no entity reference or resource retrieval.
     [Theory]
