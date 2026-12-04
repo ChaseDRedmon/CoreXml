@@ -14,6 +14,28 @@ public sealed class P3CoreWriterContractTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void Repeated_writer_events_keep_argument_order_and_exact_output(bool text)
+    {
+        using var sink = new Destination(text);
+        using var writer = sink.Create();
+        writer.WriteStartElement("r");
+        writer.WriteStartAttribute(null, "kind", null);
+        writer.WriteString("a&b");
+        writer.WriteEndAttribute();
+        writer.WriteStartElement("p", "first", "urn:p");
+        writer.WriteString("one < two");
+        writer.WriteEndElement();
+        writer.WriteStartElement("second");
+        writer.WriteFullEndElement();
+        writer.WriteEndElement();
+        sink.AssertOutput("<r kind=\"a&amp;b\"><p:first xmlns:p=\"urn:p\">one &lt; two</p:first><second></second></r>");
+        Assert.Equal(WriteState.Content, writer.WriteState);
+        Assert.Equal(0, sink.Disposals);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void Factory_freezes_options_and_exposes_detached_settings(bool text)
     {
         using var sink = new Destination(text);
