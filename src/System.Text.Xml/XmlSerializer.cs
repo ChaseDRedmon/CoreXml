@@ -136,13 +136,14 @@ public static partial class XmlSerializer
             !Scalar.IsSupported(type) && options.GetCollection(type).ItemType is null)
         {
             var info = rootInfo ?? options.GetTypeInfoCore(type);
-            bool hasString = info.Properties.Any(p => p.PropertyType == typeof(string));
+            bool hasNullable = info.Properties.Any(p => p.PropertyType == typeof(string) ||
+                p.PropertyType == typeof(int?) || p.PropertyType == typeof(bool?));
             if (info.Type == type && info.SerializeHandler is { } handler &&
-                (!hasString || !options.RespectNullableAnnotations))
+                (!hasNullable || !options.RespectNullableAnnotations))
             {
                 VerifySelectedEditionName(info.RootName.Name, options);
                 VerifySelectedEditionMemberNames(info, options);
-                int maxNameLength = hasString ? Math.Max(info.RootName.Name.Length, "xmlns:xsi".Length) : info.RootName.Name.Length;
+                int maxNameLength = hasNullable ? Math.Max(info.RootName.Name.Length, "xmlns:xsi".Length) : info.RootName.Name.Length;
                 int attributeCount = 0;
                 foreach (var property in info.Properties)
                 {
@@ -151,9 +152,9 @@ public static partial class XmlSerializer
                 }
                 var buffer = new ArrayBufferWriter<byte>();
                 var writer = new Utf8XmlWriter(buffer, options.MaxDepth, maxNameLength,
-                    maxAttributes: Math.Max(attributeCount, hasString ? 2 : 0), maxDocumentBytes: long.MaxValue,
-                    namespaceMode: hasString, lexicalMode: false, maxPendingTagBytes: long.MaxValue,
-                    spaceBeforeEmptyClose: hasString || attributeCount != 0, fourthEdition: options.FourthEdition);
+                    maxAttributes: Math.Max(attributeCount, hasNullable ? 2 : 0), maxDocumentBytes: long.MaxValue,
+                    namespaceMode: hasNullable, lexicalMode: false, maxPendingTagBytes: long.MaxValue,
+                    spaceBeforeEmptyClose: hasNullable || attributeCount != 0, fourthEdition: options.FourthEdition);
                 handler(writer, value);
                 writer.Complete();
                 return buffer.WrittenSpan.ToArray();
