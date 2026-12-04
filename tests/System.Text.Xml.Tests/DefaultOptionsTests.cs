@@ -32,6 +32,7 @@ public sealed class DefaultOptionsTests
         Assert.False(options.IgnoreNullValues);
         Assert.Null(typeof(XmlSerializerOptions).GetProperty("UseNativeReader"));
         Assert.False(options.IgnoreReferenceCycles);
+        Assert.False(options.AllowLatin1AndWindows1252);
         Assert.Equal(Xml10Edition.Fifth, options.XmlEdition);
         Assert.False(options.AllowDtd);
         Assert.Equal(64, options.MaxDepth);
@@ -49,7 +50,8 @@ public sealed class DefaultOptionsTests
         var options = XmlSerializerOptions.Default;
         Action[] mutations = [
             () => options.WriteIndented = true, () => options.IgnoreNullValues = true,
-            () => options.AllowDtd = true, () => options.PropertyNameCaseInsensitive = true, () => options.MaxDepth = 1,
+            () => options.AllowDtd = true, () => options.AllowLatin1AndWindows1252 = true,
+            () => options.PropertyNameCaseInsensitive = true, () => options.MaxDepth = 1,
             () => options.XmlEdition = Xml10Edition.Fourth,
             () => options.MaxCharactersInDocument = 1, () => options.MaxCharactersFromEntities = 1,
             () => options.UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow,
