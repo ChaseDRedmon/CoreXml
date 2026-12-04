@@ -22,7 +22,7 @@ internal static class BdnSuite
     {
         if (!args.Contains("--filter", StringComparer.Ordinal))
             throw new ArgumentException("Use --bdn --filter <benchmark pattern> (or '*' for all cases).");
-        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench)])
+        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench)])
             .Run(args, DefaultConfig.Instance.AddExporter(JsonExporter.Full)).ToArray();
         return summaries.Length != 0 && summaries.All(s => !s.HasCriticalValidationErrors &&
             s.Reports.Any() && s.Reports.All(r => r.Success)) ? 0 : 1;
@@ -35,7 +35,9 @@ internal static class BdnSuite
         new AttributeBench().Setup();
         new NestedBench { Items = 3 }.Setup();
         new NestedBench { Items = 10 }.Setup();
-        Console.WriteLine("BDN-VERIFY: 4/4 fixture preflights passed (no timing measurements).");
+        new NullableBench { Nil = false }.Setup();
+        new NullableBench { Nil = true }.Setup();
+        Console.WriteLine("BDN-VERIFY: 6/6 fixture preflights passed (no timing measurements).");
     }
 }
 
@@ -52,6 +54,7 @@ public abstract class SerializerBench<T> where T : class
 
     protected abstract T Create();
     protected abstract string ExpectedXml { get; }
+    protected virtual string ExpectedNativeXml => ExpectedXml;
     protected abstract void Check(T? value);
 
     [GlobalSetup]
@@ -81,7 +84,10 @@ public abstract class SerializerBench<T> where T : class
             CloseOutput = false, CheckCharacters = true, NewLineHandling = NewLineHandling.Entitize,
             ConformanceLevel = ConformanceLevel.Document
         };
-        foreach (var bytes in new[] { NativeWrite(), ReflectionWrite(), GeneratedDefaultWrite(), GeneratedMetadataWrite() })
+        byte[] nativeWire = Encoding.UTF8.GetBytes(ExpectedNativeXml);
+        if (!NativeWrite().AsSpan().SequenceEqual(nativeWire))
+            throw new InvalidOperationException($"{typeof(T).Name}: native literal byte oracle mismatch.");
+        foreach (var bytes in new[] { ReflectionWrite(), GeneratedDefaultWrite(), GeneratedMetadataWrite() })
             if (!bytes.AsSpan().SequenceEqual(_wire))
                 throw new InvalidOperationException($"{typeof(T).Name}: literal byte oracle mismatch.");
         Check(NativeRead()); Check(ReflectionRead()); Check(GeneratedDefaultRead()); Check(GeneratedMetadataRead());
@@ -94,7 +100,7 @@ public abstract class SerializerBench<T> where T : class
         string handlerStatus = handler is null ? "unavailable" : (handler.GetValue(defaultInfo) is not null).ToString();
         Console.WriteLine($"BDN-PREFLIGHT model={typeof(T).Name} bytes={_wire.Length} sha256={Convert.ToHexString(SHA256.HashData(_wire))} " +
             $"coreSha256={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(StxSerializer).Assembly.Location)))} " +
-            $"defaultWriteHandler={handlerStatus} outputs=4/4 values=4/4");
+            $"defaultWriteHandler={handlerStatus} nativeBytes={nativeWire.Length} nativeSha256={Convert.ToHexString(SHA256.HashData(nativeWire))} outputs=4/4 values=4/4");
     }
 
     [Benchmark(Baseline = true), BenchmarkCategory("Write")]
@@ -242,9 +248,34 @@ public class Address
     public string Zip { get; set; } = "";
 }
 
-[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address))]
+[MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory, BenchmarkLogicalGroupRule.ByParams)]
+public class NullableBench : SerializerBench<NullableItem>
+{
+    [Params(false, true)] public bool Nil { get; set; }
+    protected override NullableItem Create() => new() { Number = Nil ? null : -7, Flag = Nil ? null : true };
+    protected override string ExpectedXml => Nil
+        ? "<NullableItem><Number xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /><Flag xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></NullableItem>"
+        : "<NullableItem><Number>-7</Number><Flag>true</Flag></NullableItem>";
+    // Native uses its own prefix when no xsi alias is supplied. Preserve both exact literal wires.
+    protected override string ExpectedNativeXml => Nil
+        ? "<NullableItem><Number p2:nil=\"true\" xmlns:p2=\"http://www.w3.org/2001/XMLSchema-instance\" /><Flag p2:nil=\"true\" xmlns:p2=\"http://www.w3.org/2001/XMLSchema-instance\" /></NullableItem>"
+        : "<NullableItem><Number>-7</Number><Flag>true</Flag></NullableItem>";
+    protected override void Check(NullableItem? value)
+    {
+        if (value is null || value.Number != (Nil ? (int?)null : -7) || value.Flag != (Nil ? (bool?)null : true))
+            throw new InvalidOperationException("Nullable value oracle mismatch.");
+    }
+}
+
+public sealed class NullableItem
+{
+    public int? Number { get; set; }
+    public bool? Flag { get; set; }
+}
+
+[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem))]
 public partial class DefaultContext : XmlSerializerContext;
 
-[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address))]
+[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem))]
 [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
 public partial class MetadataContext : XmlSerializerContext;
