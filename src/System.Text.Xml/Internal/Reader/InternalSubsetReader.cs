@@ -13,6 +13,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     int contentModelDepthLimit = 64, bool xml11ElementDeclarations = false, bool xml11SimpleAttributes = false, bool xml11ContentModels = false, bool xml11TextEntities = false)
 {
     private readonly ParserInput _input = input ?? throw new ArgumentNullException(nameof(input));
+    private System.Text.StringBuilder? _nameScratch;
     private readonly Action<string, SourceLocation>? _onComment = onComment;
     internal Action<string, string, SourceLocation>? ProcessingInstructionObserver { get; set; } = onProcessingInstruction;
     private readonly Dictionary<(string Name, bool IsParameter), EntityDefinition> _entities = new();
@@ -443,63 +444,73 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     private async ValueTask<string> ReadNameTokenAsync(bool nmtoken, NameTokenContext context,
         bool asynchronous, CancellationToken cancellationToken)
     {
-        var name = new System.Text.StringBuilder();
-        while (true)
+        var name = _nameScratch ?? new System.Text.StringBuilder();
+        _nameScratch = null; // The active operation exclusively owns this builder until it settles.
+        name.Clear();
+        try
         {
-            await RejectContentModelParameterReferenceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-            int scalar = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-            if (scalar < 0)
+            while (true)
             {
-                if (name.Length == 0) Truncated("Truncated XML name.");
-                return name.ToString();
-            }
-            if (scalar == ':')
-            {
-                switch (context)
+                await RejectContentModelParameterReferenceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                int scalar = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                if (scalar < 0)
                 {
-                    case NameTokenContext.ProcessingInstructionTarget:
-                        _input.Throw(ParserErrorCode.ColonInProcessingInstructionTarget,
-                            "Processing-instruction targets must not contain a colon.");
-                        break;
-                    case NameTokenContext.GeneralEntityReference:
-                        _input.Throw(ParserErrorCode.ColonInGeneralEntityReference,
-                            "General entity reference names must not contain a colon.");
-                        break;
-                    case NameTokenContext.Declaration:
-                        _input.Throw(ParserErrorCode.ColonInDtdDeclarationName,
-                            "DTD entity and notation declaration names must not contain a colon.");
-                        break;
-                    case NameTokenContext.NDataNotation:
-                        _input.Throw(ParserErrorCode.ColonInNDataNotationName,
-                            "DTD unparsed entity notation references must not contain a colon.");
-                        break;
-                    case NameTokenContext.NotationAttributeMember:
-                        _input.Throw(ParserErrorCode.ColonInNotationAttributeMember,
-                            "DTD NOTATION attribute type names must not contain a colon.");
-                        break;
+                    if (name.Length == 0) Truncated("Truncated XML name.");
+                    return name.ToString();
                 }
+                if (scalar == ':')
+                {
+                    switch (context)
+                    {
+                        case NameTokenContext.ProcessingInstructionTarget:
+                            _input.Throw(ParserErrorCode.ColonInProcessingInstructionTarget,
+                                "Processing-instruction targets must not contain a colon.");
+                            break;
+                        case NameTokenContext.GeneralEntityReference:
+                            _input.Throw(ParserErrorCode.ColonInGeneralEntityReference,
+                                "General entity reference names must not contain a colon.");
+                            break;
+                        case NameTokenContext.Declaration:
+                            _input.Throw(ParserErrorCode.ColonInDtdDeclarationName,
+                                "DTD entity and notation declaration names must not contain a colon.");
+                            break;
+                        case NameTokenContext.NDataNotation:
+                            _input.Throw(ParserErrorCode.ColonInNDataNotationName,
+                                "DTD unparsed entity notation references must not contain a colon.");
+                            break;
+                        case NameTokenContext.NotationAttributeMember:
+                            _input.Throw(ParserErrorCode.ColonInNotationAttributeMember,
+                                "DTD NOTATION attribute type names must not contain a colon.");
+                            break;
+                    }
+                }
+                int high = -1;
+                if (scalar is >= 0xD800 and <= 0xDBFF)
+                {
+                    high = await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                    int low = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                    if (low < 0) Truncated("Truncated XML name surrogate pair.");
+                    if (!char.IsLowSurrogate((char)low))
+                        _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML name surrogate pair.");
+                    scalar = char.ConvertToUtf32((char)high, (char)low);
+                }
+                bool allowed = nmtoken ? XmlNameCharacters.IsCharacter(scalar, _input.FourthEdition)
+                    : scalar != ':' && (name.Length == 0 ? XmlNameCharacters.IsStart(scalar, _input.FourthEdition)
+                        : XmlNameCharacters.IsCharacter(scalar, _input.FourthEdition));
+                if (!allowed)
+                {
+                    if (name.Length == 0 || scalar >= 0x80)
+                        _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML name character.");
+                    return name.ToString();
+                }
+                if (high >= 0) name.Append((char)high).Append((char)await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false));
+                else name.Append((char)await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false));
             }
-            int high = -1;
-            if (scalar is >= 0xD800 and <= 0xDBFF)
-            {
-                high = await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-                int low = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-                if (low < 0) Truncated("Truncated XML name surrogate pair.");
-                if (!char.IsLowSurrogate((char)low))
-                    _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML name surrogate pair.");
-                scalar = char.ConvertToUtf32((char)high, (char)low);
-            }
-            bool allowed = nmtoken ? XmlNameCharacters.IsCharacter(scalar, _input.FourthEdition)
-                : scalar != ':' && (name.Length == 0 ? XmlNameCharacters.IsStart(scalar, _input.FourthEdition)
-                    : XmlNameCharacters.IsCharacter(scalar, _input.FourthEdition));
-            if (!allowed)
-            {
-                if (name.Length == 0 || scalar >= 0x80)
-                    _input.Throw(ParserErrorCode.MalformedSubset, "Invalid XML name character.");
-                return name.ToString();
-            }
-            if (high >= 0) name.Append((char)high).Append((char)await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false));
-            else name.Append((char)await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false));
+        }
+        finally
+        {
+            // Retain only modest scratch capacity; large values never make the reader a large-buffer cache.
+            if (name.Capacity <= 256) _nameScratch = name;
         }
     }
 
