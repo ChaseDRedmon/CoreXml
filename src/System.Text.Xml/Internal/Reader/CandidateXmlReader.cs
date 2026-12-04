@@ -84,6 +84,7 @@ internal sealed partial class CandidateXmlReader
     private readonly int _elementDepthLimit;
     private Node _node = new();
     private Node? _pendingReference;
+    private StringBuilder? _textScratch;
     private CoreXmlReadState _state;
     private int _attributeIndex = -1;
     private bool _attributeValue, _reading, _pendingPop, _rootSeen, _doctypeSeen, _atStart = true;
@@ -351,51 +352,61 @@ internal sealed partial class CandidateXmlReader
 
     private async ValueTask ReadTextAsync(SourceLocation origin, bool asynchronous, CancellationToken cancellationToken)
     {
-        var value = new StringBuilder();
-        int brackets = 0;
-        while (true)
+        var value = _textScratch ?? new StringBuilder();
+        _textScratch = null; // The active operation exclusively owns this builder until it settles.
+        value.Clear();
+        try
         {
-            long entityId = _input.Location.EntityId;
-            if (!await EnsureContentAsync(asynchronous, cancellationToken).ConfigureAwait(false) || await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '<') break;
-            if (_input.Location.EntityId != entityId) brackets = 0;
-            int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-            if (ch == '&')
+            int brackets = 0;
+            while (true)
             {
-                if (_elements.Count == 0) Error("References are not allowed outside the document element.");
-                long previousId = _input.Location.EntityId;
-                var referenceLocation = _observeChildrenContent ? _input.Location : default;
-                int previousLength = _observeChildrenContent ? value.Length : 0;
-                if ((asynchronous ? await _lexer.ReadValueReferenceAsync(value, EntityReferenceContext.Content, cancellationToken).ConfigureAwait(false) : _lexer.ReadValueReference(value, EntityReferenceContext.Content)) is { } reference)
+                long entityId = _input.Location.EntityId;
+                if (!await EnsureContentAsync(asynchronous, cancellationToken).ConfigureAwait(false) || await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '<') break;
+                if (_input.Location.EntityId != entityId) brackets = 0;
+                int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                if (ch == '&')
                 {
-                    if (_observeChildrenContent) ChildrenContentEvidenceIncomplete = true;
-                    var node = ReferenceNode(reference, _elements.Count);
-                    if (value.Length == 0) { _node = node; return; }
-                    _pendingReference = node;
-                    break;
+                    if (_elements.Count == 0) Error("References are not allowed outside the document element.");
+                    long previousId = _input.Location.EntityId;
+                    var referenceLocation = _observeChildrenContent ? _input.Location : default;
+                    int previousLength = _observeChildrenContent ? value.Length : 0;
+                    if ((asynchronous ? await _lexer.ReadValueReferenceAsync(value, EntityReferenceContext.Content, cancellationToken).ConfigureAwait(false) : _lexer.ReadValueReference(value, EntityReferenceContext.Content)) is { } reference)
+                    {
+                        if (_observeChildrenContent) ChildrenContentEvidenceIncomplete = true;
+                        var node = ReferenceNode(reference, _elements.Count);
+                        if (value.Length == 0) { _node = node; return; }
+                        _pendingReference = node;
+                        break;
+                    }
+                    if (_input.Location.EntityId != previousId)
+                        _entityBoundaries.Push((_input.Location.EntityId, _elements.Count));
+                    else if (_observeChildrenContent && value.Length > previousLength)
+                        ObserveChildrenContent(ChildrenContentViolationKind.ReferenceCharacterData, referenceLocation);
+                    brackets = 0;
+                    continue;
                 }
-                if (_input.Location.EntityId != previousId)
-                    _entityBoundaries.Push((_input.Location.EntityId, _elements.Count));
-                else if (_observeChildrenContent && value.Length > previousLength)
-                    ObserveChildrenContent(ChildrenContentViolationKind.ReferenceCharacterData, referenceLocation);
-                brackets = 0;
-                continue;
+                if (ch == '>' && brackets >= 2) Error("']]>' is forbidden in character data.");
+                brackets = ch == ']' ? Math.Min(brackets + 1, 2) : 0;
+                if (_observeChildrenContent && FirstChildrenContentViolation is null && ch is not (' ' or '\t' or '\r' or '\n'))
+                {
+                    var location = _input.Location;
+                    await _lexer.ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
+                    ObserveChildrenContent(ChildrenContentViolationKind.NonWhitespaceLiteral, location);
+                }
+                else await _lexer.ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
             }
-            if (ch == '>' && brackets >= 2) Error("']]>' is forbidden in character data.");
-            brackets = ch == ']' ? Math.Min(brackets + 1, 2) : 0;
-            if (_observeChildrenContent && FirstChildrenContentViolation is null && ch is not (' ' or '\t' or '\r' or '\n'))
-            {
-                var location = _input.Location;
-                await _lexer.ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
-                ObserveChildrenContent(ChildrenContentViolationKind.NonWhitespaceLiteral, location);
-            }
-            else await _lexer.ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
+            if (value.Length == 0) return;
+            bool whitespace = IsXmlWhitespace(value);
+            if (_elements.Count == 0 && !whitespace) Error("Only whitespace is allowed outside the document element.");
+            CoreXmlNodeType kind = !whitespace ? CoreXmlNodeType.Text
+                : XmlSpace == CoreXmlSpace.Preserve ? CoreXmlNodeType.SignificantWhitespace : CoreXmlNodeType.Whitespace;
+            _node = ValueNode(kind, value.ToString(), origin);
         }
-        if (value.Length == 0) return;
-        bool whitespace = IsXmlWhitespace(value);
-        if (_elements.Count == 0 && !whitespace) Error("Only whitespace is allowed outside the document element.");
-        CoreXmlNodeType kind = !whitespace ? CoreXmlNodeType.Text
-            : XmlSpace == CoreXmlSpace.Preserve ? CoreXmlNodeType.SignificantWhitespace : CoreXmlNodeType.Whitespace;
-        _node = ValueNode(kind, value.ToString(), origin);
+        finally
+        {
+            // Retain only modest scratch capacity; large values never make the reader a large-buffer cache.
+            if (value.Capacity <= 1024) _textScratch = value;
+        }
     }
 
     private static bool IsXmlWhitespace(StringBuilder value)

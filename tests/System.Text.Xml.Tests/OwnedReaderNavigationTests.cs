@@ -11,6 +11,28 @@ public sealed class OwnedReaderNavigationTests
     [Theory]
     [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
     [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
+    public void Short_and_long_names_and_values_keep_independent_strings(bool bytes, Xml10Edition edition)
+    {
+        string longName = new('n', 2048), longText = new('x', 4096);
+        using var reader = Public($"<r><first>alpha &amp; é</first><{longName}>{longText}</{longName}><last>omega</last></r>", bytes, edition);
+        reader.MoveToContent(); reader.ReadStartElement();
+        string firstName = reader.LocalName;
+        string first = reader.ReadElementContentAsString();
+        string largeName = reader.LocalName;
+        string large = reader.ReadElementContentAsString();
+        Assert.Equal("last", reader.LocalName);
+        Assert.Equal("omega", reader.ReadElementContentAsString());
+        Assert.Equal("first", firstName);
+        Assert.Equal("alpha & é", first);
+        Assert.Equal(longName, largeName);
+        Assert.Equal(longText, large);
+        reader.ReadEndElement();
+        Assert.True(reader.EOF);
+    }
+
+    [Theory]
+    [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
+    [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
     public void Attribute_free_nodes_do_not_share_mutable_attribute_values(bool bytes, Xml10Edition edition)
     {
         using var reader = Public("<r a='abc'><empty/><with a='XYZ'>text</with><tail/></r>", bytes, edition);
