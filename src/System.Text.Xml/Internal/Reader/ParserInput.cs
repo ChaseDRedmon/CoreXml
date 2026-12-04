@@ -72,10 +72,15 @@ internal sealed class ParserInput : IDisposable
     // RawPeek still charges every decoded physical code unit, including suppressed CR tails.
     internal int Peek() => Complete(PeekAsync(false, default));
 
-    internal async ValueTask<int> PeekAsync(bool asynchronous, CancellationToken cancellationToken)
+    // XML 1.0 needs no post-processing here. Forward the original ValueTask, including
+    // its cancellation, failure and refill completion, rather than awaiting it again.
+    internal ValueTask<int> PeekAsync(bool asynchronous, CancellationToken cancellationToken) =>
+        Xml11 ? PeekXml11Async(asynchronous, cancellationToken) : RawPeekAsync(asynchronous, cancellationToken);
+
+    private async ValueTask<int> PeekXml11Async(bool asynchronous, CancellationToken cancellationToken)
     {
         int value = await RawPeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-        if (!Xml11 || value < 0 || InEntity) return value;
+        if (value < 0 || InEntity) return value;
         var frame = _current!;
         if (frame.SkipXml11Lf)
         {
