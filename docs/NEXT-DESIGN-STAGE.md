@@ -1975,19 +1975,22 @@ and graph-discovered unregistered types retain the existing metadata emitter. It
 profile is a public sealed top-level nongeneric ordinary direct-object non-enumerable
 class with an ordinary public zero-argument creator, no mapped fields, callbacks,
 unmapped override, constructor plans, required/init construction, creation policies or
-omission predicates, and at least one empty-namespace int/bool/string Element
+omission predicates, and at least one empty-namespace int/bool/string Element or Attribute
 (nonnullable int/bool, ordinary string or string?); local Never is harmless.
-Root namespace must also be empty. It writes the complete root and elements in the
-runtime metadata's stable ascending Order (discovery order on ties), evaluating each
-getter once before its element and using the actual BCL `XmlConvert.ToString(int/bool)`
-lexical formatters. Nonnull strings call `Text` even when empty, preserving full end tags.
-Null strings call `Attribute("xsi:nil", "true")`, then
+Root namespace must also be empty. The P4 attribute extension writes attributes before
+content, using stable ascending metadata Order (discovery order on ties) within each group,
+evaluating each getter once before writing its member. Integers use invariant formatting,
+booleans use `true`/`false`, and null attributes are omitted. Nonnull string elements call
+`Text` even when empty, preserving full end tags. Null string elements call
+`Attribute("xsi:nil", "true")`, then
 `Attribute("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance")`, then `EndElement`,
 preserving native attribute order and the spaced empty close. It does not call `Complete`.
 The selected Core constructor, writer operations (including exact `Attribute(string,string)`
-when strings are present), framework delegate and formatter identities must bind semantically;
-missing, ambiguous or shadowed optional capabilities (including older Core without the
-handler constructor) silently retain metadata, without weakening existing admission/binding
+when strings or attributes are present), framework delegate and formatter identities must bind semantically;
+attribute handlers additionally require the actual referenced Core's public constant
+`XmlTypeInfo.SupportsDirectAttributeHandlers` to be true, because the previous constructor
+signature admitted elements only. Missing, ambiguous or shadowed optional capabilities
+(including older Core without the handler constructor) silently retain metadata, without weakening existing admission/binding
 diagnostics or STXG004. Mixing the string-capable generator with the unpublished int/bool-only
 intermediate carrier of this milestone is unsupported; that same-signature intermediate
 capability is not version-negotiated.
@@ -1998,10 +2001,11 @@ owned synchronous byte output with a nonnull exact-type root, no converters, com
 default omission/cycle policy and MaxDepth at least two. If the selected metadata contains any
 string members, `RespectNullableAnnotations` must be false: ordinary `ShouldWriteMember` may
 otherwise reject a null getter result. Int/bool-only eligibility is unchanged. No getter pre-scan
-or retry is permitted. String-capable dispatch enables namespace mode, allows two attributes,
-and derives the name limit from root/member names and at least `"xmlns:xsi".Length`; both document
-and pending-tag byte limits are `long.MaxValue`, with only the internal spaced-empty-close flag
-enabled. These are compatibility settings, not new arbitrary output limits or a bounded-memory
+or retry is permitted. String-capable dispatch enables namespace mode. The per-element attribute
+capacity is the larger of the root attribute count and the two declarations/attributes needed
+by a nil string element. The name limit comes from root/member names and, for string contracts,
+at least `"xmlns:xsi".Length`. Both document and pending-tag byte limits are `long.MaxValue`;
+the spaced-empty-close flag is enabled for string or attribute contracts. These are compatibility settings, not new arbitrary output limits or a bounded-memory
 promise. Public token-writer defaults and string/stream/async routes are unchanged. Other member
 types, mapped namespaces, omission/predicates, callbacks, construction plans and broader profiles
 remain excluded. Wrapping metadata does not inherit the handler. Runtime dispatch guards remain
