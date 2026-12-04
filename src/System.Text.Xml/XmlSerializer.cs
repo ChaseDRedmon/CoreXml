@@ -143,13 +143,17 @@ public static partial class XmlSerializer
                 VerifySelectedEditionName(info.RootName.Name, options);
                 VerifySelectedEditionMemberNames(info, options);
                 int maxNameLength = hasString ? Math.Max(info.RootName.Name.Length, "xmlns:xsi".Length) : info.RootName.Name.Length;
+                int attributeCount = 0;
                 foreach (var property in info.Properties)
+                {
                     maxNameLength = Math.Max(maxNameLength, property.Name.Length);
+                    if (property.Kind == XmlMemberKind.Attribute) attributeCount++;
+                }
                 var buffer = new ArrayBufferWriter<byte>();
                 var writer = new Utf8XmlWriter(buffer, options.MaxDepth, maxNameLength,
-                    maxAttributes: hasString ? 2 : 0, maxDocumentBytes: long.MaxValue,
+                    maxAttributes: Math.Max(attributeCount, hasString ? 2 : 0), maxDocumentBytes: long.MaxValue,
                     namespaceMode: hasString, lexicalMode: false, maxPendingTagBytes: long.MaxValue,
-                    spaceBeforeEmptyClose: hasString, fourthEdition: options.FourthEdition);
+                    spaceBeforeEmptyClose: hasString || attributeCount != 0, fourthEdition: options.FourthEdition);
                 handler(writer, value);
                 writer.Complete();
                 return buffer.WrittenSpan.ToArray();

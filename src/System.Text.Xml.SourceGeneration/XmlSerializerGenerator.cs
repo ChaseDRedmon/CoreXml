@@ -1397,8 +1397,16 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (zero is null || !CanEmitConstructor(coreAssembly, module, binding, model, zero)) return null;
         var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
         if (properties.Length == 0 || properties.Any(p => p.RefKind != RefKind.None ||
-            GetKind(coreAssembly, p) != "Element" || GetNamespace(coreAssembly, p).Length != 0 ||
+            GetKind(coreAssembly, p) is not ("Element" or "Attribute") || GetNamespace(coreAssembly, p).Length != 0 ||
             p.Type.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Boolean or SpecialType.System_String))) return null;
+
+        // The original handler constructor also exists on older Core binaries, but their
+        // metadata guard allows elements only. Don't emit the widened contract against them.
+        if (properties.Any(p => GetKind(coreAssembly, p) == "Attribute") &&
+            coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo")
+                ?.GetMembers("SupportsDirectAttributeHandlers").OfType<IFieldSymbol>().SingleOrDefault() is not
+                { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true })
+            return null;
 
         var compilation = binding.Model.Compilation;
         var writer = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Utf8XmlWriter");
@@ -1448,8 +1456,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (constructors.Length != 1) return null;
         string full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         string writerName = writer.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        bool hasString = properties.Any(p => p.Type.SpecialType == SpecialType.System_String);
-        foreach (string name in hasString ? new[] { "StartElement", "Text", "EndElement", "Attribute" } : new[] { "StartElement", "Text", "EndElement" })
+        bool needsAttribute = properties.Any(p => p.Type.SpecialType == SpecialType.System_String || GetKind(coreAssembly, p) == "Attribute");
+        foreach (string name in needsAttribute ? new[] { "StartElement", "Text", "EndElement", "Attribute" } : new[] { "StartElement", "Text", "EndElement" })
         {
             var call = SyntaxFactory.ParseExpression("default(" + writerName + ")!." + name +
                 (name == "EndElement" ? "()" : name == "Attribute" ? "(\"\", \"\")" : "(\"\")"));
@@ -1461,8 +1469,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         }
         var b = new StringBuilder("static (" + writerName + " writer, " + full + " value) => { writer.StartElement(");
         b.Append(Literal(GetRoot(coreAssembly, model))).Append(");");
-        // XmlTypeInfo.Properties uses stable OrderBy(Order), preserving discovery order on ties.
-        foreach (var property in properties.OrderBy(p => Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0))
+        // Ordinary binding evaluates all attributes before content, preserving the metadata order within each group.
+        foreach (var property in properties.OrderBy(p => GetKind(coreAssembly, p) != "Attribute")
+                     .ThenBy(p => Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0))
         {
             string access = "default(" + full + ")!." + Escape(property.Name);
             if (!SymbolEqualityComparer.Default.Equals(property, binding.Model.GetSpeculativeSymbolInfo(binding.Position,
@@ -1471,9 +1480,21 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (property.Type.SpecialType == SpecialType.System_Int32 &&
                 !SymbolEqualityComparer.Default.Equals(intFormat,
                     Bound(SyntaxFactory.ParseExpression(access + ".ToString(" + invariant + ")")))) return null;
-            // Match ordinary serialization: evaluate the getter once, before starting its child element.
-            b.Append("{ var member = value.").Append(Escape(property.Name)).Append("; writer.StartElement(")
-                .Append(Literal(GetMemberName(coreAssembly, property))).Append("); ");
+            // Match ordinary serialization: evaluate the getter once, before emitting its member.
+            b.Append("{ var member = value.").Append(Escape(property.Name)).Append("; ");
+            string name = Literal(GetMemberName(coreAssembly, property));
+            if (GetKind(coreAssembly, property) == "Attribute")
+            {
+                if (isString) b.Append("if (member is not null) ");
+                b.Append("writer.Attribute(").Append(name).Append(", ").Append(property.Type.SpecialType switch
+                {
+                    SpecialType.System_String => "member",
+                    SpecialType.System_Boolean => "member ? \"true\" : \"false\"",
+                    _ => "member.ToString(" + invariant + ")"
+                }).Append("); }");
+                continue;
+            }
+            b.Append("writer.StartElement(").Append(name).Append("); ");
             if (isString)
                 b.Append("if (member is not null) writer.Text(member); else { writer.Attribute(\"xsi:nil\", \"true\"); writer.Attribute(\"xmlns:xsi\", \"http://www.w3.org/2001/XMLSchema-instance\"); }");
             else if (property.Type.SpecialType == SpecialType.System_Boolean)
