@@ -1,7 +1,8 @@
 using System.Buffers;
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
-using System.Text.Xml.Experimental.Writer;
+using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
+using System.Text.Xml.Internal.Writer;
 using System.Xml;
 using Xunit;
 using R = System.Text.Xml.Utf8XmlReader;
@@ -159,11 +160,11 @@ public sealed class FifthEditionNamespaceWriterTests
             w.WriteEndElement(); w.Flush();
         });
         Assert.True(error is ArgumentException or InvalidOperationException);
-        Assert.Equal(WriteState.Error, w.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
         Assert.Equal(before, sink.WrittenSpan.ToArray());
         Assert.Throws<InvalidOperationException>(() => w.WriteEndAttribute());
         w.Close(); w.Close();
-        Assert.Equal(WriteState.Closed, w.WriteState);
+        Assert.Equal(CoreXmlWriteState.Closed, w.WriteState);
         Assert.Equal(before, sink.WrittenSpan.ToArray());
     }
 
@@ -192,11 +193,11 @@ public sealed class FifthEditionNamespaceWriterTests
             w.WriteStartElement("c");
             var error = Assert.Throws<InvalidOperationException>(() => w.WriteStartAttribute("p", "a", uri));
             Assert.Equal("Namespace work quota exceeded.", error.Message);
-            Assert.Equal(WriteState.Error, w.WriteState);
+            Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
             Assert.Equal(Encoding.UTF8.GetBytes(prior), sink.WrittenSpan.ToArray());
             Assert.Throws<InvalidOperationException>(() => w.Flush());
             w.Close(); w.Close();
-            Assert.Equal(WriteState.Closed, w.WriteState);
+            Assert.Equal(CoreXmlWriteState.Closed, w.WriteState);
             Assert.Equal(Encoding.UTF8.GetBytes(prior), sink.WrittenSpan.ToArray());
         }
         else
@@ -218,7 +219,7 @@ public sealed class FifthEditionNamespaceWriterTests
             var rejectedSink = new ArrayBufferWriter<byte>();
             var rejected = explicitFalse ? new FifthEditionXmlWriter(rejectedSink, namespaceAware: false) : new FifthEditionXmlWriter(rejectedSink);
             Assert.Throws<NotSupportedException>(() => rejected.WriteStartElement("p", "r", "u"));
-            Assert.Equal(WriteState.Error, rejected.WriteState); rejected.Close();
+            Assert.Equal(CoreXmlWriteState.Error, rejected.WriteState); rejected.Close();
         }
     }
 
@@ -231,11 +232,11 @@ public sealed class FifthEditionNamespaceWriterTests
             $"Expected contract rejection, got {error?.GetType().Name ?? "no exception"}");
         // Start tags, including generated declarations, must validate before any current-tag bytes.
         Assert.Equal(Encoding.UTF8.GetBytes(priorWire), sink.WrittenSpan.ToArray());
-        Assert.Equal(WriteState.Error, w.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
         Assert.Throws<InvalidOperationException>(() => w.WriteString("late"));
         Assert.Throws<InvalidOperationException>(() => w.Flush());
         w.Close(); w.Close();
-        Assert.Equal(WriteState.Closed, w.WriteState);
+        Assert.Equal(CoreXmlWriteState.Closed, w.WriteState);
         Assert.Equal(Encoding.UTF8.GetBytes(priorWire), sink.WrittenSpan.ToArray());
     }
 
@@ -243,12 +244,12 @@ public sealed class FifthEditionNamespaceWriterTests
     {
         byte[] bytes = sink.WrittenSpan.ToArray();
         Assert.Equal(Encoding.UTF8.GetBytes(literal), bytes);
-        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1);
+        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
         var trace = new List<string>();
         while (reader.Read())
         {
-            if (reader.NodeType == XmlNodeType.Text) trace.Add("T|||" + reader.Value);
-            if (reader.NodeType != XmlNodeType.Element) continue;
+            if (reader.NodeType == CoreXmlNodeType.Text) trace.Add("T|||" + reader.Value);
+            if (reader.NodeType != CoreXmlNodeType.Element) continue;
             trace.Add($"E|{reader.LocalName}|{reader.NamespaceURI}|");
             while (reader.MoveToNextAttribute())
                 if (reader.NamespaceURI != Xmlns) trace.Add($"A|{reader.LocalName}|{reader.NamespaceURI}|{reader.Value}");

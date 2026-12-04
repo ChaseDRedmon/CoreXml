@@ -33,7 +33,7 @@ public sealed class ImmutableListInterfaceTests
         Values(S.Deserialize(xml, noDiscovery, rootInfo)!);
         Assert.Null(S.Deserialize<IImmutableList<int>>($"<{Root} xmlns:i='{Xsi}' i:nil='true'/>", noDiscovery));
         foreach (string empty in new[] { $"<{Root}/>", $"<{Root}></{Root}>" }) Assert.Same(ImmutableList<int>.Empty, S.Deserialize<IImmutableList<int>>(empty, noDiscovery));
-        Assert.Throws<XmlException>(() => S.Deserialize<IImmutableList<int>>($"<{Root} xmlns:i='{Xsi}'><Item i:nil='true'/></{Root}>", noDiscovery));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableList<int>>($"<{Root} xmlns:i='{Xsi}'><Item i:nil='true'/></{Root}>", noDiscovery));
         var reflection = new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(ImmutableListInterfaceEnvelope))!;
         var manual = new XmlTypeInfo<ImmutableListInterfaceEnvelope>("Envelope", static () => new(), reflection.Properties);
         string wrapper = "<Envelope><Values>" + items + "</Values></Envelope>";
@@ -112,8 +112,8 @@ public sealed class ImmutableListInterfaceTests
         S.Deserialize(prefix + "</Values></Envelope>", optionsRead, info); Values(Assert.Single(assigned)); Assert.Equal(3, child.Reads);
         assigned.Clear(); child.Reads = 0; child.FailAt = 2;
         Assert.Same(child.Failure, Assert.Throws<InvalidOperationException>(() => S.Deserialize(prefix + "</Values></Envelope>", optionsRead, info))); Assert.Empty(assigned);
-        child.FailAt = 0; child.Reads = 0; Assert.Throws<XmlException>(() => S.Deserialize(prefix, optionsRead, info)); Assert.Empty(assigned);
-        child.Reads = 0; Assert.Throws<XmlException>(() => S.Deserialize(prefix + "</Values></Envelope><extra/>", optionsRead, info)); Values(Assert.Single(assigned));
+        child.FailAt = 0; child.Reads = 0; Assert.Throws<XmlProcessingException>(() => S.Deserialize(prefix, optionsRead, info)); Assert.Empty(assigned);
+        child.Reads = 0; Assert.Throws<XmlProcessingException>(() => S.Deserialize(prefix + "</Values></Envelope><extra/>", optionsRead, info)); Values(Assert.Single(assigned));
         var getter = new ImmutableListInterfaceEnvelope();
         var getterInfo = new XmlTypeInfo<ImmutableListInterfaceEnvelope>("Envelope", () => getter, [new XmlPropertyInfo("Values", typeof(IImmutableList<int>), o => getter.Values, null)]);
         Assert.Throws<NotSupportedException>(() => S.Deserialize(prefix + "</Values></Envelope>", new XmlSerializerOptions(), getterInfo)); Assert.Equal(42, Assert.Single(getter.Values!));
@@ -121,17 +121,17 @@ public sealed class ImmutableListInterfaceTests
         Assert.Equal(new[] { 3, 1, 3 }, XElement.Parse(S.Serialize<IImmutableList<int>>(source, changingOptions)).Elements("Item").Select(e => (int)e)); Values(original); Assert.Equal(99, Assert.Single(source));
         string wire = $"<{Root}><Item>3</Item><Item>1</Item><Item>3</Item></{Root}>";
         Values(S.Deserialize<IImmutableList<int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length })!);
-        Assert.Throws<XmlException>(() => S.Deserialize<IImmutableList<int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
-        Assert.Throws<XmlException>(() => S.Deserialize<IImmutableList<IImmutableList<int>>>($"<{Root}><Item><Item>1</Item></Item></{Root}>", new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableList<int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableList<IImmutableList<int>>>($"<{Root}><Item><Item>1</Item></Item></{Root}>", new XmlSerializerOptions { MaxDepth = 2 }));
         foreach (string bad in new[] { $"<{Root} xmlns='urn:wrong'/>", $"<{Root} bad='1'/>", $"<{Root}><x:Item xmlns:x='urn:wrong'>1</x:Item></{Root}>", $"<{Root}><Item>&#0;</Item></{Root}>", wire + "<extra/>", $"<{Root}><Item>3</Item>", $"<{Root} xmlns:i='{Xsi}' i:nil='true'>bad</{Root}>" })
         {
-            using var input = new MemoryStream(Encoding.UTF8.GetBytes(bad)); Assert.Throws<XmlException>(() => S.Deserialize<IImmutableList<int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
+            using var input = new MemoryStream(Encoding.UTF8.GetBytes(bad)); Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableList<int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
         }
         string dtd = $"<!DOCTYPE {Root} [<!ENTITY e '3'>]><{Root}><Item>&e;</Item></{Root}>";
-        Assert.Throws<XmlException>(() => S.Deserialize<IImmutableList<int>>(dtd)); Assert.Equal(3, Assert.Single(S.Deserialize<IImmutableList<int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableList<int>>(dtd)); Assert.Equal(3, Assert.Single(S.Deserialize<IImmutableList<int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!));
         foreach (string external in new[] { $"<!DOCTYPE {Root} SYSTEM 'urn:blocked'><{Root}/>", $"<!DOCTYPE {Root} [<!ENTITY e SYSTEM 'urn:blocked'>]><{Root}><Item>&e;</Item></{Root}>" })
-            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize<IImmutableList<int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
-        Assert.Throws<XmlException>(() => S.Deserialize<IImmutableList<string>>($"<!DOCTYPE {Root} [<!ENTITY e 'abc'>]><{Root}><Item>&e;</Item></{Root}>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
+            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableList<int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableList<string>>($"<!DOCTYPE {Root} [<!ENTITY e 'abc'>]><{Root}><Item>&e;</Item></{Root}>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
     }
 
     private sealed class ProbeList : IImmutableList<int>
@@ -169,20 +169,20 @@ public sealed class ImmutableListInterfaceTests
     private sealed class InterfaceConverter : XmlConverter<IImmutableList<int>>
     {
         internal int Reads;
-        public override IImmutableList<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableList.Create(99); }
-        public override void Write(XmlWriter writer, IImmutableList<int> value, XmlSerializerOptions options) => writer.WriteString("opaque");
+        public override IImmutableList<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableList.Create(99); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, IImmutableList<int> value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
     private sealed class ConcreteConverter : XmlConverter<ImmutableList<int>>
     {
         internal int Reads;
-        public override ImmutableList<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; throw new InvalidOperationException("wrong declared converter"); }
-        public override void Write(XmlWriter writer, ImmutableList<int> value, XmlSerializerOptions options) => throw new InvalidOperationException("wrong declared converter");
+        public override ImmutableList<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; throw new InvalidOperationException("wrong declared converter"); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, ImmutableList<int> value, XmlSerializerOptions options) => throw new InvalidOperationException("wrong declared converter");
     }
     private sealed class IntConverter : XmlConverter<int>
     {
         internal int Reads, FailAt; internal bool FailWrite; internal Action? OnWrite; internal readonly InvalidOperationException Failure = new("child conversion");
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; if (Reads == FailAt) throw Failure; return reader.ReadElementContentAsInt(); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { if (FailWrite) throw Failure; OnWrite?.Invoke(); writer.WriteValue(value); }
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; if (Reads == FailAt) throw Failure; return reader.ReadElementContentAsInt(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { if (FailWrite) throw Failure; OnWrite?.Invoke(); writer.WriteValue(value); }
     }
 }
 

@@ -40,14 +40,14 @@ public readonly record struct ValueRecord(int N);
 public sealed class Owner<T> where T : struct { public T Value; }
 internal sealed class ValueConverter<T>(Func<T, int> format, Func<int, T> parse) : XmlConverter<T> where T : struct
 {
-    public override T Read(XmlReader r, XmlSerializerOptions o) { Effects.Reads++; return parse(r.ReadElementContentAsInt()); }
-    public override void Write(XmlWriter w, T v, XmlSerializerOptions o) { Interlocked.Increment(ref Effects.Writes); w.WriteString(format(v).ToString(System.Globalization.CultureInfo.InvariantCulture)); }
+    public override T Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { Effects.Reads++; return parse(r.ReadElementContentAsInt()); }
+    public override void Write(global::System.Text.Xml.CoreXmlWriter w, T v, XmlSerializerOptions o) { Interlocked.Increment(ref Effects.Writes); w.WriteString(format(v).ToString(System.Globalization.CultureInfo.InvariantCulture)); }
 }
 internal static class Program
 {
     private static int checks, passed; private static readonly List<(string Name, string Error)> failures = [];
     private static void Check(bool b) { if (!b) throw new Exception("Check " + (checks + 1)); checks++; }
-    private static T Throws<T>(Action action) where T : Exception { try { action(); } catch (T e) { checks++; return e; } throw new Exception("Expected " + typeof(T)); }
+    private static T Throws<T>(Action action) where T : Exception { try { action(); } catch (T e) when (typeof(T) != typeof(XmlProcessingException) || e.GetType() == typeof(XmlProcessingException)) { checks++; return e; } throw new Exception("Expected " + typeof(T)); }
     private static void Case(string name, Action action) { try { action(); passed++; } catch (Exception e) { failures.Add((name, e.ToString())); } }
     private static XmlPropertyInfo Member<[DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] T>(string name, Func<object, T> get, Action<object, T>? set, XmlMemberKind kind = XmlMemberKind.Element, string namespaceUri = "", bool isRequired = false, int order = 0, Func<object, T, bool>? shouldSerialize = null) where T : struct
     {
@@ -113,10 +113,9 @@ internal static class Program
     }
     public static int Main(string[] args)
     {
-        if (args.Length != 7) throw new ArgumentException("profile inputCore sha libraryCommit report legacyPE legacySHA");
+        if (args.Length != 5) throw new ArgumentException("profile inputCore sha libraryCommit report");
         var version = typeof(S).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;
         if (Environment.Version.ToString() != "10.0.8" || Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(args[1]))) != args[2] || !version.EndsWith("+" + args[3], StringComparison.Ordinal)) throw new Exception("Core/runtime mismatch");
-        if (Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(args[5]))) != args[6]) throw new Exception("legacy PE mismatch");
         Study("IEquatable", new Tricky { N = 7 }, new Tricky { N = 9 }, [false, true, false], 1, 0, false, static v => v.N, static n => new Tricky { N = n });
         Study("ObjectOnly", new ObjectOnly { N = 7 }, new ObjectOnly { N = 9 }, [false, true, false], 0, 1, false, static v => v.N, static n => new ObjectOnly { N = n });
         Study("Plain", new Plain { N = 7 }, new Plain { N = 9 }, [true, false, false], 0, 0, false, static v => v.N, static n => new Plain { N = n });
@@ -136,7 +135,7 @@ internal static class Program
         Case("existing-validation-and-typed-boundary", () =>
         {
             Check(Throws<ArgumentNullException>(() => Member<int>("v", null!, null)).ParamName == "get");
-            Throws<XmlException>(() => Member<int>("bad name", _ => 0, null));
+            Throws<XmlProcessingException>(() => Member<int>("bad name", _ => 0, null));
             Throws<ArgumentOutOfRangeException>(() => Member<int>("v", _ => 0, null, (XmlMemberKind)99));
             var p = Member<Plain>("v", _ => default, null, XmlMemberKind.Attribute);
             Throws<NotSupportedException>(() => new XmlTypeInfo<Owner<Plain>>("n", () => new(), [p]));
@@ -149,19 +148,19 @@ internal static class Program
             var info = new XmlTypeInfo<Owner<int>>("n", () => new(), [p]);
             Check(S.Serialize(new Owner<int>(), new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault }, info) == "<n>0</n>");
         });
-        Case("actual-prechange-converter-PE-and-public-name-collision", () =>
+        Case("current-ABI-converter-and-public-name-collision", () =>
         {
-            LegacyEffects.Equalities = LegacyEffects.Writes = LegacyEffects.Collisions = 0;
-            var converter = new LegacyValueConverter();
-            var member = new XmlPropertyInfo("Value", typeof(LegacyValue), o => ((LegacyEnvelope)o).Value, (o,v) => ((LegacyEnvelope)o).Value = (LegacyValue)v!);
-            var info = new XmlTypeInfo<LegacyEnvelope>("n", () => new(), [member]);
+            CurrentCollisionEffects.Equalities = CurrentCollisionEffects.Writes = CurrentCollisionEffects.Collisions = 0;
+            var converter = new CurrentCollisionValueConverter();
+            var member = new XmlPropertyInfo("Value", typeof(CurrentCollisionValue), o => ((CurrentCollisionEnvelope)o).Value, (o,v) => ((CurrentCollisionEnvelope)o).Value = (CurrentCollisionValue)v!);
+            var info = new XmlTypeInfo<CurrentCollisionEnvelope>("n", () => new(), [member]);
             var options = new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault }; options.Converters.Add(converter);
-            Check(converter.Type == typeof(LegacyValue));
-            Check(S.Serialize(new LegacyEnvelope { Value = new() { N = 7 } }, options, info) == "<n />");
-            Check(LegacyEffects.Equalities == 1 && LegacyEffects.Writes == 0 && LegacyEffects.Collisions == 0);
-            Check(S.Serialize(new LegacyEnvelope(), options, info) == "<n><Value>0</Value></n>");
-            Check(LegacyEffects.Equalities == 2 && LegacyEffects.Writes == 1 && LegacyEffects.Collisions == 0);
-            Check(S.Deserialize("<n><Value>9</Value></n>", options, info)!.Value.N == 9 && LegacyEffects.Equalities == 2 && LegacyEffects.Writes == 1 && LegacyEffects.Collisions == 0);
+            Check(converter.Type == typeof(CurrentCollisionValue));
+            Check(S.Serialize(new CurrentCollisionEnvelope { Value = new() { N = 7 } }, options, info) == "<n />");
+            Check(CurrentCollisionEffects.Equalities == 1 && CurrentCollisionEffects.Writes == 0 && CurrentCollisionEffects.Collisions == 0);
+            Check(S.Serialize(new CurrentCollisionEnvelope(), options, info) == "<n><Value>0</Value></n>");
+            Check(CurrentCollisionEffects.Equalities == 2 && CurrentCollisionEffects.Writes == 1 && CurrentCollisionEffects.Collisions == 0);
+            Check(S.Deserialize("<n><Value>9</Value></n>", options, info)!.Value.N == 9 && CurrentCollisionEffects.Equalities == 2 && CurrentCollisionEffects.Writes == 1 && CurrentCollisionEffects.Collisions == 0);
         });
         Case("invalid-legacy-getter-type-before-user-effects", () =>
         {
@@ -185,11 +184,11 @@ internal static class Program
         });
         using var file = File.Create(args[4]); using var json = new Utf8JsonWriter(file, new JsonWriterOptions { Indented = true });
         json.WriteStartObject(); json.WriteString("verdict", failures.Count == 0 ? "PASS" : "FAIL"); json.WriteString("profile", args[0]); json.WriteString("runtime", Environment.Version.ToString());
-        json.WriteString("inputCoreSha256", args[2]); json.WriteString("legacyInputSha256", args[6]); json.WriteString("linkedCoreInformationalVersion", version); json.WriteBoolean("dynamicCodeSupported", RuntimeFeature.IsDynamicCodeSupported); json.WriteBoolean("dynamicCodeCompiled", RuntimeFeature.IsDynamicCodeCompiled);
+        json.WriteString("inputCoreSha256", args[2]); json.WriteString("linkedCoreInformationalVersion", version); json.WriteBoolean("dynamicCodeSupported", RuntimeFeature.IsDynamicCodeSupported); json.WriteBoolean("dynamicCodeCompiled", RuntimeFeature.IsDynamicCodeCompiled);
         json.WriteNumber("passedCases", passed); json.WriteNumber("failedCases", failures.Count); json.WriteNumber("completedAssertions", checks);
-        json.WriteString("scope", "INTEGRATED public Member<T> / actual WhenDefault omission, declared default-left comparer and typed adapters; finite six custom struct shapes only, not universal AOT or clean-linker support.");
+        json.WriteString("scope", "INTEGRATED current-ABI package-only consumer / actual WhenDefault omission, declared default-left comparer, old-constructor metadata adapters and current-ABI public-name collision witness; finite six comparer shapes, not historical converter PE binary compatibility, universal AOT or clean-linker support.");
         json.WriteStartArray("failures"); foreach (var f in failures) { json.WriteStartObject(); json.WriteString("name", f.Name); json.WriteString("error", f.Error); json.WriteEndObject(); } json.WriteEndArray(); json.WriteEndObject(); json.Flush(); return failures.Count == 0 ? 0 : 1;
     }
 }
 
-public sealed class LegacyEnvelope { public LegacyValue Value; }
+public sealed class CurrentCollisionEnvelope { public CurrentCollisionValue Value; }

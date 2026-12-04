@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Xml;
 
 namespace System.Text.Xml;
 
@@ -39,17 +38,17 @@ internal static class Scalar
         if (type.IsEnum) return Enum.Format(type, value, "G");
         string result = value switch
         {
-            string v => v, char v => v.ToString(), bool v => XmlConvert.ToString(v),
-            byte v => XmlConvert.ToString(v), sbyte v => XmlConvert.ToString(v),
-            short v => XmlConvert.ToString(v), ushort v => XmlConvert.ToString(v),
-            int v => XmlConvert.ToString(v), uint v => XmlConvert.ToString(v),
-            long v => XmlConvert.ToString(v), ulong v => XmlConvert.ToString(v),
+            string v => v, char v => v.ToString(), bool v => v ? "true" : "false",
+            byte v => v.ToString(CultureInfo.InvariantCulture), sbyte v => v.ToString(CultureInfo.InvariantCulture),
+            short v => v.ToString(CultureInfo.InvariantCulture), ushort v => v.ToString(CultureInfo.InvariantCulture),
+            int v => v.ToString(CultureInfo.InvariantCulture), uint v => v.ToString(CultureInfo.InvariantCulture),
+            long v => v.ToString(CultureInfo.InvariantCulture), ulong v => v.ToString(CultureInfo.InvariantCulture),
             Int128 v => v.ToString(CultureInfo.InvariantCulture), UInt128 v => v.ToString(CultureInfo.InvariantCulture),
-            float v => XmlConvert.ToString(v), double v => XmlConvert.ToString(v), decimal v => XmlConvert.ToString(v),
-            Half v => XmlConvert.ToString((float)v),
-            DateTime v => XmlConvert.ToString(v, XmlDateTimeSerializationMode.RoundtripKind),
-            DateTimeOffset v => XmlConvert.ToString(v), TimeSpan v => XmlConvert.ToString(v),
-            Guid v => XmlConvert.ToString(v), byte[] v => Convert.ToBase64String(v),
+            float v => FormatSingle(v), double v => FormatDouble(v), decimal v => v.ToString(NumberFormatInfo.InvariantInfo),
+            Half v => FormatSingle((float)v),
+            DateTime v => ScalarCalendar.Format(v),
+            DateTimeOffset v => ScalarCalendar.Format(v), TimeSpan v => ScalarDuration.Format(v),
+            Guid v => v.ToString(), byte[] v => Convert.ToBase64String(v),
             Memory<byte> v => Convert.ToBase64String(v.Span), ReadOnlyMemory<byte> v => Convert.ToBase64String(v.Span),
             Uri v => v.OriginalString, DateOnly v => v.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             TimeOnly v => v.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture), Version v => v.ToString(),
@@ -60,35 +59,77 @@ internal static class Scalar
         return result;
     }
 
+    private static string FormatSingle(float value) => float.IsNegativeInfinity(value) ? "-INF"
+        : float.IsPositiveInfinity(value) ? "INF"
+        : value == 0 && float.IsNegative(value) ? "-0"
+        : value.ToString("R", NumberFormatInfo.InvariantInfo);
+
+    private static string FormatDouble(double value) => double.IsNegativeInfinity(value) ? "-INF"
+        : double.IsPositiveInfinity(value) ? "INF"
+        : value == 0 && double.IsNegative(value) ? "-0"
+        : value.ToString("R", NumberFormatInfo.InvariantInfo);
+
+    private const NumberStyles FloatingStyle = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
+
+    private static float ParseSingle(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var value = text.AsSpan().Trim(" \t\r\n");
+        if (value.SequenceEqual("-INF")) return float.NegativeInfinity;
+        if (value.SequenceEqual("INF")) return float.PositiveInfinity;
+        float result = float.Parse(value, FloatingStyle, NumberFormatInfo.InvariantInfo);
+        return result == 0 && value[0] == '-' ? -0f : result;
+    }
+
+    private static double ParseDouble(string text)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        var value = text.AsSpan().Trim(" \t\r\n");
+        if (value.SequenceEqual("-INF")) return double.NegativeInfinity;
+        if (value.SequenceEqual("INF")) return double.PositiveInfinity;
+        // Preserve the historical double-specific whitespace styles after XML trimming.
+        double result = double.Parse(value, FloatingStyle | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
+        return result == 0 && value[0] == '-' ? -0d : result;
+    }
+
+    internal static bool ParseBoolean(string text) => text.AsSpan().Trim(" \t\r\n") switch
+    {
+        "true" or "1" => true,
+        "false" or "0" => false,
+        _ => throw new FormatException($"The string '{text}' is not a valid Boolean value.")
+    };
+
     internal static object Parse(string text, Type type)
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
         if (type == typeof(string)) return text;
         if (type == typeof(char)) return text.Length == 1 ? text[0] : throw new FormatException("A char requires one UTF-16 code unit.");
-        if (type == typeof(bool)) return XmlConvert.ToBoolean(text);
-        if (type == typeof(byte)) return XmlConvert.ToByte(text);
-        if (type == typeof(sbyte)) return XmlConvert.ToSByte(text);
-        if (type == typeof(short)) return XmlConvert.ToInt16(text);
-        if (type == typeof(ushort)) return XmlConvert.ToUInt16(text);
-        if (type == typeof(int)) return XmlConvert.ToInt32(text);
-        if (type == typeof(uint)) return XmlConvert.ToUInt32(text);
-        if (type == typeof(long)) return XmlConvert.ToInt64(text);
-        if (type == typeof(ulong)) return XmlConvert.ToUInt64(text);
+        if (type == typeof(bool)) return ParseBoolean(text);
+        // Preserve the existing fixed-width unsigned lexical contract (no leading sign).
+        const NumberStyles unsignedStyle = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
+        if (type == typeof(byte)) return byte.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
+        if (type == typeof(sbyte)) return sbyte.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+        if (type == typeof(short)) return short.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+        if (type == typeof(ushort)) return ushort.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
+        if (type == typeof(int)) return int.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+        if (type == typeof(uint)) return uint.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
+        if (type == typeof(long)) return long.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+        if (type == typeof(ulong)) return ulong.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
         if (type == typeof(Int128)) return Int128.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
         if (type == typeof(UInt128)) return UInt128.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
         if (type == typeof(Half))
         {
-            float value = XmlConvert.ToSingle(text);
+            float value = ParseSingle(text);
             // Parse the original decimal to avoid binary32-to-binary16 double rounding.
             return float.IsFinite(value) ? Half.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture) : (Half)value;
         }
-        if (type == typeof(float)) return XmlConvert.ToSingle(text);
-        if (type == typeof(double)) return XmlConvert.ToDouble(text);
-        if (type == typeof(decimal)) return XmlConvert.ToDecimal(text);
-        if (type == typeof(DateTime)) return XmlConvert.ToDateTime(text, XmlDateTimeSerializationMode.RoundtripKind);
-        if (type == typeof(DateTimeOffset)) return XmlConvert.ToDateTimeOffset(text);
-        if (type == typeof(TimeSpan)) return XmlConvert.ToTimeSpan(text);
-        if (type == typeof(Guid)) return XmlConvert.ToGuid(text);
+        if (type == typeof(float)) return ParseSingle(text);
+        if (type == typeof(double)) return ParseDouble(text);
+        if (type == typeof(decimal)) return decimal.Parse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
+        if (type == typeof(DateTime)) return ScalarCalendar.ParseDateTime(text);
+        if (type == typeof(DateTimeOffset)) return ScalarCalendar.ParseDateTimeOffset(text);
+        if (type == typeof(TimeSpan)) return ScalarDuration.Parse(text);
+        if (type == typeof(Guid)) return new Guid(text);
         if (type == typeof(byte[])) return Convert.FromBase64String(text);
         if (type == typeof(Memory<byte>)) return new Memory<byte>(Convert.FromBase64String(text));
         if (type == typeof(ReadOnlyMemory<byte>)) return new ReadOnlyMemory<byte>(Convert.FromBase64String(text));

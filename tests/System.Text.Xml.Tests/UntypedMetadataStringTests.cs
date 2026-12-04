@@ -1,10 +1,12 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
 using Xunit;
+using static SystemTextXml.Tests.OwnedReaderFailureAssertions;
 using S = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
@@ -79,7 +81,7 @@ public sealed class UntypedMetadataStringTests
         var copy = Assert.IsType<Model>(S.Deserialize(xml, options, info)); Assert.Equal("list", copy.Items![0].Name); Assert.Equal("dict", copy.Map!["k"].Name); Assert.Equal(1, resolver.Calls);
         var denied = new Resolver(_ => null); var missing = new XmlSerializerOptions { TypeInfoResolver = denied };
         Assert.Throws<NotSupportedException>(() => S.Serialize(value, missing, info)); Assert.Equal(1, denied.Calls);
-        Assert.Throws<XmlException>(() => S.Deserialize("<manual/>", options, info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<manual/>", options, info));
     }
 
     [Fact]
@@ -126,7 +128,7 @@ public sealed class UntypedMetadataStringTests
         var info = new XmlTypeInfo(typeof(int), "chosen", null, []);
         Assert.Equal("<chosen>8</chosen>", S.Serialize(3, options, info)); Assert.Equal(3, S.Deserialize("<chosen>8</chosen>", options, info)); Assert.Equal(2, converter.Calls);
         var incomplete = new XmlSerializerOptions(); incomplete.Converters.Add(new IntConverter(incomplete) { Consume = false });
-        Assert.Throws<XmlException>(() => S.Deserialize("<chosen>8</chosen>", incomplete, info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<chosen>8</chosen>", incomplete, info));
         var nullableOptions = new XmlSerializerOptions(); var nullable = new NullableConverter(nullableOptions); nullableOptions.Converters.Add(nullable);
         var nil = new XmlTypeInfo(typeof(int?), "n", null, []); string xml = S.Serialize(null, nullableOptions, nil);
         Assert.Null(S.Deserialize(xml, nullableOptions, nil)); Assert.Equal(0, nullable.Calls);
@@ -145,12 +147,21 @@ public sealed class UntypedMetadataStringTests
     [InlineData("<!DOCTYPE r [<!ENTITY e SYSTEM 'urn:blocked'>]><r>&e;</r>", true, 64, 4096, 1024, "")]
     public void Native_reader_policy_rejection_has_valid_relaxed_counterparts_without_external_permission(string xml, bool dtd, int depth, int document, int entities, string message)
     {
-        var options = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = dtd, MaxDepth = depth, MaxCharactersInDocument = document, MaxCharactersFromEntities = entities };
+        var options = new XmlSerializerOptions { AllowDtd = dtd, MaxDepth = depth, MaxCharactersInDocument = document, MaxCharactersFromEntities = entities };
         var info = message == "depth" ? new XmlTypeInfo(typeof(Model), "r", () => new Model(), []) : new XmlTypeInfo(typeof(string), "r", null, []);
-        var error = Assert.Throws<XmlException>(() => S.Deserialize(xml, options, info));
+        var error = Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, options, info));
+        // Legacy row labels retain their original binding and relaxed-value selection.
+        ParserErrorCode reason = message switch {
+            "depth" => ParserErrorCode.ElementNestingLimit,
+            "MaxCharactersInDocument" => ParserErrorCode.DocumentLimit,
+            "MaxCharactersFromEntities" => ParserErrorCode.EntityLimit,
+            "DTD" => ParserErrorCode.DtdProhibited,
+            "" => ParserErrorCode.ExternalResource,
+            _ => throw new ArgumentOutOfRangeException(nameof(message))
+        };
+        AssertOwnedFailure(error, reason);
         if (message.Length == 0) return;
-        Assert.Contains(message, error.Message, StringComparison.OrdinalIgnoreCase);
-        object? result = S.Deserialize(xml, new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true }, info);
+        object? result = S.Deserialize(xml, new XmlSerializerOptions { AllowDtd = true }, info);
         if (message == "depth") Assert.IsType<Model>(result);
         else Assert.Equal(message == "MaxCharactersInDocument" ? "123456789" : message == "MaxCharactersFromEntities" ? "123456" : "ok", result);
     }
@@ -160,8 +171,8 @@ public sealed class UntypedMetadataStringTests
     {
         var info = new XmlTypeInfo(typeof(Model), "m", () => new Model(), [new XmlPropertyInfo("Name", typeof(string), o => ((Model)o).Name, (o,v) => ((Model)o).Name = (string?)v, isRequired: true)]);
         foreach (string xml in new[] { "<m/>", "<m><Name>a</Name><Name>b</Name></m>", "<m><Name>", "<wrong/>", "<m><Name>a</Name></m><m/>" })
-            Assert.Throws<XmlException>(() => S.Deserialize(xml, new XmlSerializerOptions(), info));
-        Assert.Throws<XmlException>(() => S.Deserialize("<m><Name>a</Name><unknown/></m>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, info));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, new XmlSerializerOptions(), info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<m><Name>a</Name><unknown/></m>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, info));
         Assert.Equal("ok", Assert.IsType<Model>(S.Deserialize("<m><Name>ok</Name></m>", new XmlSerializerOptions(), info)).Name);
         Assert.Equal("😀", S.Deserialize("<?xml version='1.0' encoding='iso-8859-1'?><r>😀</r>", new XmlSerializerOptions(), new XmlTypeInfo(typeof(string), "r", null, [])));
     }
@@ -194,19 +205,19 @@ public sealed class UntypedMetadataStringTests
     {
         public int Calls; public bool Reenter; public bool Consume = true;
         private void Check(XmlSerializerOptions options) { Assert.Same(expected, options); Calls++; if (Reenter) { var inner = new XmlTypeInfo(typeof(string), "inner", null, []); string xml = S.Serialize("nested", options, inner); Assert.Equal("<inner>nested</inner>", xml); Assert.Equal("nested", S.Deserialize(xml, options, inner)); } }
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Check(options); return Consume ? reader.ReadElementContentAsInt() - 5 : 0; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { Check(options); writer.WriteValue(value + 5); }
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Check(options); return Consume ? reader.ReadElementContentAsInt() - 5 : 0; }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { Check(options); writer.WriteValue(value + 5); }
     }
     private sealed class NullableConverter(XmlSerializerOptions expected) : XmlConverter<int?>
     {
         public int Calls;
-        public override int? Read(XmlReader reader, XmlSerializerOptions options) { Assert.Same(expected, options); Calls++; return reader.ReadElementContentAsInt(); }
-        public override void Write(XmlWriter writer, int? value, XmlSerializerOptions options) { Assert.Same(expected, options); Calls++; writer.WriteValue(value ?? throw new InvalidOperationException("nil conversion")); }
+        public override int? Read(CoreXmlReader reader, XmlSerializerOptions options) { Assert.Same(expected, options); Calls++; return reader.ReadElementContentAsInt(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int? value, XmlSerializerOptions options) { Assert.Same(expected, options); Calls++; writer.WriteValue(value ?? throw new InvalidOperationException("nil conversion")); }
     }
     private sealed class ModelConverter : XmlConverter<Model>
     {
-        public override Model Read(XmlReader reader, XmlSerializerOptions options) { Assert.Equal("derived", reader.ReadElementContentAsString()); return new Derived(); }
-        public override void Write(XmlWriter writer, Model value, XmlSerializerOptions options) => writer.WriteString(value is Derived ? "derived" : "base");
+        public override Model Read(CoreXmlReader reader, XmlSerializerOptions options) { Assert.Equal("derived", reader.ReadElementContentAsString()); return new Derived(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Model value, XmlSerializerOptions options) => writer.WriteString(value is Derived ? "derived" : "base");
     }
     private class Model { public string? Name { get; set; } public Model? Next { get; set; } public Foreign? Other { get; set; } public List<Model>? Items { get; set; } public Dictionary<string, Model>? Map { get; set; } }
     private sealed class Derived : Model;

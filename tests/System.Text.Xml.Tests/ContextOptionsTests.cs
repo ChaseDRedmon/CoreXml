@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using System.Text.Xml.SourceGeneration;
@@ -44,7 +45,7 @@ public sealed class ContextOptionsTests
         var options = context.Options; Assert.Same(options, context.Options); Assert.Same(context, options.TypeInfoResolver); Assert.True(options.IsReadOnly);
         Assert.Equal(0, context.Queries);
         Assert.Equal(64, options.MaxDepth); Assert.Equal(16 * 1024 * 1024, options.MaxCharactersInDocument); Assert.Equal(1024 * 1024, options.MaxCharactersFromEntities);
-        Assert.False(options.UseNativeReader); Assert.False(options.AllowDtd); Assert.False(options.WriteIndented); Assert.False(options.IgnoreNullValues);
+        Assert.Equal(Xml10Edition.Fifth, options.XmlEdition); Assert.False(options.AllowDtd); Assert.False(options.WriteIndented); Assert.False(options.IgnoreNullValues);
         Assert.Equal(XmlUnmappedMemberHandling.Skip, options.UnmappedMemberHandling); Assert.Empty(options.Converters);
         Assert.NotSame(options, new ManualContext().Options);
     }
@@ -53,18 +54,18 @@ public sealed class ContextOptionsTests
     public void Supplied_options_are_retained_by_identity_preserve_settings_and_freeze_every_mutation_surface()
     {
         var converter = new OffsetIntConverter();
-        var options = new XmlSerializerOptions { WriteIndented = true, IgnoreNullValues = true, UseNativeReader = true, AllowDtd = true, MaxDepth = 3,
+        var options = new XmlSerializerOptions { WriteIndented = true, IgnoreNullValues = true, XmlEdition = Xml10Edition.Fourth, AllowDtd = true, MaxDepth = 3,
             MaxCharactersInDocument = 512, MaxCharactersFromEntities = 64, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         options.Converters.Add(converter);
         var context = new ManualContext(options);
         Assert.Equal(0, context.Queries);
         Assert.Same(options, context.Options); Assert.Same(options, context.Options); Assert.Equal(0, context.Queries);
         Assert.Same(context, options.TypeInfoResolver); Assert.True(options.IsReadOnly);
-        Assert.True(options.UseNativeReader); Assert.True(options.WriteIndented); Assert.True(options.IgnoreNullValues); Assert.True(options.AllowDtd);
+        Assert.Equal(Xml10Edition.Fourth, options.XmlEdition); Assert.True(options.WriteIndented); Assert.True(options.IgnoreNullValues); Assert.True(options.AllowDtd);
         Assert.Equal(3, options.MaxDepth); Assert.Equal(512, options.MaxCharactersInDocument); Assert.Equal(64, options.MaxCharactersFromEntities);
         Assert.Equal(XmlUnmappedMemberHandling.Disallow, options.UnmappedMemberHandling); Assert.Same(converter, Assert.Single(options.Converters));
         Action[] mutations = [() => options.WriteIndented = false, () => options.IgnoreNullValues = false, () => options.AllowDtd = false,
-            () => options.UseNativeReader = false, () => options.MaxDepth = 4, () => options.MaxCharactersInDocument = 600, () => options.MaxCharactersFromEntities = 70,
+            () => options.XmlEdition = Xml10Edition.Fifth, () => options.MaxDepth = 4, () => options.MaxCharactersInDocument = 600, () => options.MaxCharactersFromEntities = 70,
             () => options.UnmappedMemberHandling = XmlUnmappedMemberHandling.Skip, () => options.TypeInfoResolver = null,
             () => options.Converters.Add(converter), () => options.Converters.Insert(0, converter), () => options.Converters[0] = converter,
             () => options.Converters.RemoveAt(0), () => options.Converters.Remove(converter), () => options.Converters.Clear()];
@@ -129,7 +130,7 @@ public sealed class ContextOptionsTests
         Assert.Contains("<Value>7</Value>", plain); Assert.Contains("nil=", plain);
         Assert.Equal(7, Serializer.Deserialize<ContextOptionsModel>(converted, context.Options)!.Value);
         Assert.Equal(7, Serializer.Deserialize<ContextOptionsModel>(plain, external)!.Value);
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<ContextOptionsModel>("<wire><unknown/></wire>", context.Options));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize<ContextOptionsModel>("<wire><unknown/></wire>", context.Options));
         Assert.NotNull(Serializer.Deserialize<ContextOptionsModel>("<wire><unknown/></wire>", external));
         Assert.Null(context.GetTypeInfo(typeof(ContextOptionsMissing)));
         Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new ContextOptionsMissing(), context.Options));
@@ -148,26 +149,32 @@ public sealed class ContextOptionsTests
     [InlineData("dtd")] [InlineData("depth")] [InlineData("document")] [InlineData("entities")] [InlineData("external")] [InlineData("external-subset")]
     public void Context_reader_options_preserve_default_and_configured_native_security_limits(string policy)
     {
-        var inputOptions = new XmlSerializerOptions { UseNativeReader = true }; string xml; string message;
+        var inputOptions = new XmlSerializerOptions(); string xml; string message;
         switch (policy)
         {
             case "dtd": xml = "<!DOCTYPE r [<!ENTITY x 'value'>]><r>&x;</r>"; message = "DTD"; break;
-            case "depth": inputOptions.MaxDepth = 1; xml = "<r><c/></r>"; message = "XML depth exceeds the limit of 1"; break;
-            case "document": inputOptions.MaxCharactersInDocument = 32; xml = "<r>" + new string('x', 64) + "</r>"; message = "MaxCharactersInDocument"; break;
-            case "entities": inputOptions.AllowDtd = true; inputOptions.MaxCharactersFromEntities = 4; xml = "<!DOCTYPE r [<!ENTITY x '12345'>]><r>&x;</r>"; message = "MaxCharactersFromEntities"; break;
+            case "depth": inputOptions.MaxDepth = 1; xml = "<r><c/></r>"; message = "XML element nesting limit exceeded."; break;
+            case "document": inputOptions.MaxCharactersInDocument = 32; xml = "<r>" + new string('x', 64) + "</r>"; message = "XML document character limit exceeded."; break;
+            case "entities": inputOptions.AllowDtd = true; inputOptions.MaxCharactersFromEntities = 4; xml = "<!DOCTYPE r [<!ENTITY x '12345'>]><r>&x;</r>"; message = "XML expanded entity character limit exceeded."; break;
             case "external": inputOptions.AllowDtd = true; xml = "<!DOCTYPE r [<!ENTITY x SYSTEM 'urn:stx:blocked'>]><r>&x;</r>"; message = "External XML entities and DTDs are not permitted."; break;
             default: inputOptions.AllowDtd = true; xml = "<!DOCTYPE r SYSTEM 'urn:stx:blocked'><r/>"; message = "External XML entities and DTDs are not permitted."; break;
         }
         var context = new OwnedOptionsContext(inputOptions);
         foreach (bool bytes in new[] { false, true })
         {
-            var error = Assert.Throws<System.Xml.XmlException>(() =>
+            var error = Assert.Throws<XmlProcessingException>(() =>
             {
                 using var text = new StringReader(xml); using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
                 using var reader = bytes ? context.Options.CreateReader(stream) : context.Options.CreateReader(text);
                 while (reader.Read()) { }
             });
             Assert.Contains(message, error.Message);
+            ParserErrorCode? code = policy switch { "depth" => ParserErrorCode.ElementNestingLimit, "document" => ParserErrorCode.DocumentLimit, "entities" => ParserErrorCode.EntityLimit, _ => null };
+            if (code is { } quota)
+            {
+                var failure = Assert.IsType<ParserFailure>(error.InnerException);
+                Assert.Equal(quota, failure.Code); Assert.Equal(message, failure.RawMessage);
+            }
         }
     }
 
@@ -249,8 +256,8 @@ public sealed class ContextOptionsTests
     }
     private sealed class OffsetIntConverter : XmlConverter<int>
     {
-        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
-        public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
     }
 }
 

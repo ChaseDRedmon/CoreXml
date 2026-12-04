@@ -1,8 +1,10 @@
 using System.Reflection;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using Xunit;
+using static SystemTextXml.Tests.OwnedReaderFailureAssertions;
 using Serializer = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
@@ -63,7 +65,7 @@ public sealed class TypedMetadataStringTests
         Assert.Contains("xmlns=\"\"", ax);
         Assert.Contains("<alpha", Serializer.Serialize(value, options, a));
         Assert.Contains("<beta", Serializer.Serialize(value, options, b));
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<Model>("<beta xmlns='urn:b'/>", options, a));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Model>("<beta xmlns='urn:b'/>", options, a));
         Assert.Null(Serializer.Deserialize<Model>("<alpha xmlns='urn:a'><Value>v</Value></alpha>", options, a)!.Value);
         Assert.Equal("v", Serializer.Deserialize<Model>("<alpha xmlns='urn:a'><Value xmlns=''>v</Value></alpha>", options, a)!.Value);
     }
@@ -110,7 +112,7 @@ public sealed class TypedMetadataStringTests
     {
         int made = 0; var resolver = new CountingResolver(_ => null); var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
         var info = Info("right", () => { made++; return new Model(); }, child: true);
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<Model>("<wrong/>", options, info));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Model>("<wrong/>", options, info));
         Assert.Equal(0, made); Assert.Equal(0, resolver.Calls);
     }
 
@@ -152,7 +154,7 @@ public sealed class TypedMetadataStringTests
         Assert.Equal("true", (string?)nilXml.Attribute(System.Xml.Linq.XName.Get("nil", "http://www.w3.org/2001/XMLSchema-instance")));
         var map = Info<Dictionary<string, int?>>("map", null);
         const string entryNil = "<map xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'><Entry key='k' xsi:nil='false'><Value xsi:nil='true'/></Entry></map>";
-        Assert.Contains("not supported", Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize(entryNil, options, map)).Message);
+        Assert.Contains("not supported", Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(entryNil, options, map)).Message);
         Assert.Null(Serializer.Deserialize("<map xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance'><Entry key='k'><Value xsi:nil='true'/></Entry></map>", options, map)!["k"]);
     }
 
@@ -160,10 +162,10 @@ public sealed class TypedMetadataStringTests
     public void Metadata_properties_preserve_presence_duplicate_unmapped_and_required_rules()
     {
         var options = new XmlSerializerOptions(); var info = Info("wire", () => new Model());
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<Model>("<wire><Value>1</Value><Value>2</Value></wire>", options, info));
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<Model>("<wire><extra/></wire>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, info));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Model>("<wire><Value>1</Value><Value>2</Value></wire>", options, info));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Model>("<wire><extra/></wire>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, info));
         var required = new XmlTypeInfo<Model>("wire", () => new Model(), [new XmlPropertyInfo("Value", typeof(string), o => ((Model)o).Value, (o,v) => ((Model)o).Value=(string?)v, isRequired: true)]);
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<Model>("<wire/>", options, required));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Model>("<wire/>", options, required));
         Assert.Equal("x", Serializer.Deserialize<Model>("<wire><Value>x</Value></wire>", options, info)!.Value);
     }
 
@@ -171,8 +173,8 @@ public sealed class TypedMetadataStringTests
     public void Depth_and_cycle_guards_remain_active_with_explicit_metadata()
     {
         var info = Info("node", () => new Model(), child: true); var model = new Model(); model.Child = model;
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Serialize(model, new XmlSerializerOptions(), info));
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Serialize(new Model { Child = new Model() }, new XmlSerializerOptions { MaxDepth = 1 }, info));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(model, new XmlSerializerOptions(), info));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(new Model { Child = new Model() }, new XmlSerializerOptions { MaxDepth = 1 }, info));
     }
 
     [Theory]
@@ -181,7 +183,7 @@ public sealed class TypedMetadataStringTests
     {
         var options = new XmlSerializerOptions { AllowDtd = allow }; string xml = "<!DOCTYPE wire [<!ENTITY x 'ok'>]><wire>&x;</wire>";
         if (allow) Assert.Equal("ok", Serializer.Deserialize<string>(xml, options, Info<string>("wire", null)));
-        else Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<string>(xml, options, Info<string>("wire", null)));
+        else Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>(xml, options, Info<string>("wire", null)));
     }
 
     [Fact]
@@ -190,7 +192,7 @@ public sealed class TypedMetadataStringTests
         foreach (var (xml, expected) in new[] { ("<wrong/>", 0), ("<wire/><wire/>", 1), ("<wire>", 1) })
         {
             int made = 0; var info = Info("wire", () => { made++; return new Model(); });
-            Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<Model>(xml, new XmlSerializerOptions(), info));
+            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Model>(xml, new XmlSerializerOptions(), info));
             Assert.Equal(expected, made);
         }
     }
@@ -226,15 +228,16 @@ public sealed class TypedMetadataStringTests
     [Fact]
     public void String_reader_security_quotas_and_external_entities_remain_enforced()
     {
-        var deep = new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 2 };
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<string>("<wire><unknown><x/></unknown></wire>", deep, Info<string>("wire", null)));
-        Assert.Contains("depth", Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<Model>("<wire><unknown><x/></unknown></wire>", deep, Info("wire", () => new Model()))).Message, StringComparison.OrdinalIgnoreCase);
+        var deep = new XmlSerializerOptions { MaxDepth = 2 };
+        // Scalar child-shape rejection precedes traversal to the depth limit.
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>("<wire><unknown><x/></unknown></wire>", deep, Info<string>("wire", null)));
+        AssertOwnedFailure(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Model>("<wire><unknown><x/></unknown></wire>", deep, Info("wire", () => new Model()))), ParserErrorCode.ElementNestingLimit);
         var quota = new XmlSerializerOptions { MaxCharactersInDocument = 8 };
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<string>("<wire>123456789</wire>", quota, Info<string>("wire", null)));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>("<wire>123456789</wire>", quota, Info<string>("wire", null)));
         var dtd = new XmlSerializerOptions { AllowDtd = true };
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<string>("<!DOCTYPE wire SYSTEM 'urn:blocked'><wire/>", dtd, Info<string>("wire", null)));
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<string>("<!DOCTYPE wire [<!ENTITY e SYSTEM 'urn:blocked'>]><wire>&e;</wire>", dtd, Info<string>("wire", null)));
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<string>("<!DOCTYPE wire [<!ENTITY e '12345'>]><wire>&e;</wire>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }, Info<string>("wire", null)));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>("<!DOCTYPE wire SYSTEM 'urn:blocked'><wire/>", dtd, Info<string>("wire", null)));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>("<!DOCTYPE wire [<!ENTITY e SYSTEM 'urn:blocked'>]><wire>&e;</wire>", dtd, Info<string>("wire", null)));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>("<!DOCTYPE wire [<!ENTITY e '12345'>]><wire>&e;</wire>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }, Info<string>("wire", null)));
     }
 
     [Fact]
@@ -305,20 +308,20 @@ public sealed class TypedMetadataStringTests
     }
     private sealed class CountingConverter(Action? called = null) : XmlConverter<int>
     {
-        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options) { called?.Invoke(); return reader.ReadElementContentAsInt(); }
-        public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { called?.Invoke(); return reader.ReadElementContentAsInt(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
     private sealed class OptionsConverter : XmlConverter<int>
     {
         public XmlSerializerOptions? Seen; public int Reads;
-        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options) { Seen = options; Reads++; return reader.ReadElementContentAsInt(); }
-        public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Seen = options; Reads++; return reader.ReadElementContentAsInt(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
     private sealed class NullableConverter : XmlConverter<int?>
     {
         public int Reads, Writes;
-        public override int? Read(System.Xml.XmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
-        public override void Write(System.Xml.XmlWriter writer, int? value, XmlSerializerOptions options) { Writes++; writer.WriteValue(value ?? throw new InvalidOperationException("nil converter invoked")); }
+        public override int? Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int? value, XmlSerializerOptions options) { Writes++; writer.WriteValue(value ?? throw new InvalidOperationException("nil converter invoked")); }
     }
     private class Model { public string? Value { get; set; } public Model? Child { get; set; } public ChildModel? Other { get; set; } public List<Model>? Items { get; set; } public Dictionary<string,Model>? Map { get; set; } public string? Origin { get; set; } }
     private sealed class ChildModel { public string? Value { get; set; } public Model? Back { get; set; } }
@@ -326,7 +329,7 @@ public sealed class TypedMetadataStringTests
     private sealed class ReentrantConverter : XmlConverter<ChildModel>
     {
         public string? NestedRoot; public XmlSerializerOptions? Seen;
-        public override ChildModel Read(System.Xml.XmlReader reader, XmlSerializerOptions options) { Seen = options; NestedRoot = System.Xml.Linq.XElement.Parse(Serializer.Serialize(new Model(), options)).Name.LocalName; reader.Skip(); return new ChildModel(); }
-        public override void Write(System.Xml.XmlWriter writer, ChildModel value, XmlSerializerOptions options) { Seen = options; NestedRoot = System.Xml.Linq.XElement.Parse(Serializer.Serialize(new Model(), options)).Name.LocalName; writer.WriteString("x"); }
+        public override ChildModel Read(CoreXmlReader reader, XmlSerializerOptions options) { Seen = options; NestedRoot = System.Xml.Linq.XElement.Parse(Serializer.Serialize(new Model(), options)).Name.LocalName; reader.Skip(); return new ChildModel(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, ChildModel value, XmlSerializerOptions options) { Seen = options; NestedRoot = System.Xml.Linq.XElement.Parse(Serializer.Serialize(new Model(), options)).Name.LocalName; writer.WriteString("x"); }
     }
 }

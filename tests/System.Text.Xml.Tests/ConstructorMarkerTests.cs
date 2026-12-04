@@ -76,8 +76,8 @@ public sealed class ConstructorMarkerTests
     }
     private sealed class Opaque : XmlConverter<MarkedMismatch>
     {
-        public override MarkedMismatch Read(XmlReader r, XmlSerializerOptions o) { r.ReadElementContentAsString(); return new MarkedMismatch { Value = 8 }; }
-        public override void Write(XmlWriter w, MarkedMismatch v, XmlSerializerOptions o) => w.WriteString("opaque");
+        public override MarkedMismatch Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { r.ReadElementContentAsString(); return new MarkedMismatch { Value = 8 }; }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter w, MarkedMismatch v, XmlSerializerOptions o) => w.WriteString("opaque");
     }
 }
 

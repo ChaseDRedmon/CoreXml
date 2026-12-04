@@ -1,7 +1,7 @@
 using System.Text;
 using System.Text.Xml;
-using System.Xml;
 using Xunit;
+using XmlTools.Shared.HistoricalNativeReader;
 using S = System.Text.Xml.XmlSerializer;
 using Failure = System.Text.Xml.Internal.Reader.ParserFailure;
 using Code = System.Text.Xml.Internal.Reader.ParserErrorCode;
@@ -32,10 +32,10 @@ public sealed class P3PublicReaderProfileTests
             var options = new XmlSerializerOptions();
             using (var reader = options.CreateReader(input))
             {
-                Assert.False(options.UseNativeReader);
+                Assert.IsType<DepthLimitedXmlReader>(reader);
                 Assert.True(options.IsReadOnly);
                 Assert.NotNull(reader.Settings); // Candidate provenance, not a native comparison.
-                Assert.Equal(XmlNodeType.Element, reader.MoveToContent());
+                Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
                 Assert.Equal("éΩ😀", reader.ReadElementContentAsString());
                 Assert.False(reader.Read());
             }
@@ -90,7 +90,7 @@ public sealed class P3PublicReaderProfileTests
         bool bom = order is "le" or "be" or "utf32le" or "utf32be";
         byte[] wire = Wire(order, bom, declaration, "<String>" + value + "</String>");
         using var input = new ShortInput(wire, 1);
-        var error = Assert.Throws<XmlException>(() =>
+        var error = Assert.Throws<XmlProcessingException>(() =>
         {
             using var reader = new XmlSerializerOptions().CreateReader(input);
             while (reader.Read()) { }
@@ -110,10 +110,10 @@ public sealed class P3PublicReaderProfileTests
 
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var scalar = new ShortInput(wire, 1, asyncOnly: true);
-        AssertPublicFailure(await Assert.ThrowsAsync<XmlException>(async () => { await S.DeserializeAsync<string>(scalar, cancellationToken: deadline.Token); }), Code.UnsupportedEncoding);
+        AssertPublicFailure(await Assert.ThrowsAsync<XmlProcessingException>(async () => { await S.DeserializeAsync<string>(scalar, cancellationToken: deadline.Token); }), Code.UnsupportedEncoding);
         AssertOpen(scalar);
         using var list = new ShortInput(Wire(order, bom, declaration, "<List><Item>" + value + "</Item></List>"), 1, asyncOnly: true);
-        AssertPublicFailure(await Assert.ThrowsAsync<XmlException>(async () =>
+        AssertPublicFailure(await Assert.ThrowsAsync<XmlProcessingException>(async () =>
         {
             await foreach (var ignored in S.DeserializeAsyncEnumerable<string>(list, cancellationToken: deadline.Token)) { }
         }), Code.UnsupportedEncoding);
@@ -147,7 +147,7 @@ public sealed class P3PublicReaderProfileTests
         Assert.Equal(value, (string?)S.DeserializeCandidate(input, typeof(string)));
         AssertOpen(input);
         using var excluded = new ShortInput(wire, 1);
-        AssertPublicFailure(Assert.Throws<XmlException>(() => S.Deserialize<string>(excluded)), Code.UnsupportedEncoding);
+        AssertPublicFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(excluded)), Code.UnsupportedEncoding);
         AssertOpen(excluded);
     }
 
@@ -160,7 +160,7 @@ public sealed class P3PublicReaderProfileTests
     public void Public_spec_declarations_require_the_matching_signature_and_generic_UTF16_mark(string order, bool bom, string declaration)
     {
         using var input = new ShortInput(Wire(order, bom, declaration, "<String>value</String>"), 1);
-        AssertPublicFailure(Assert.Throws<XmlException>(() => S.Deserialize<string>(input)), Code.InvalidEncoding);
+        AssertPublicFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(input)), Code.InvalidEncoding);
         AssertOpen(input);
     }
 
@@ -207,7 +207,7 @@ public sealed class P3PublicReaderProfileTests
         string order, bool bom, string declaration, bool conflict)
     {
         Code expected = conflict ? Code.InvalidEncoding : Code.UnsupportedEncoding;
-        void Check(XmlException error)
+        void Check(XmlProcessingException error)
         {
             var cause = AssertPublicFailure(error, expected);
             Assert.Equal(1, cause.LineNumber);
@@ -219,29 +219,29 @@ public sealed class P3PublicReaderProfileTests
         foreach (var options in new[] { XmlSerializerOptions.Default, new XmlSerializerOptions
             { MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 1024, MaxDepth = 16 } })
         {
-            Assert.False(options.UseNativeReader);
+            Assert.Equal(Xml10Edition.Fifth, options.XmlEdition);
             foreach (int chunk in new[] { 1, 31 })
             {
                 using var factory = new ShortInput(wire, chunk);
-                Check(Assert.Throws<XmlException>(() =>
+                Check(Assert.Throws<XmlProcessingException>(() =>
                 {
                     using var reader = options.CreateReader(factory);
                     while (reader.Read()) { }
                 }));
                 AssertOpen(factory);
                 using var sync = new ShortInput(wire, chunk);
-                Check(Assert.Throws<XmlException>(() => S.Deserialize<string>(sync, options)));
+                Check(Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(sync, options)));
                 AssertOpen(sync);
             }
             using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
             using var scalar = new ShortInput(wire, 1, asyncOnly: true);
-            Check(await Assert.ThrowsAsync<XmlException>(async () =>
+            Check(await Assert.ThrowsAsync<XmlProcessingException>(async () =>
                 { await S.DeserializeAsync<string>(scalar, options, deadline.Token); }));
             Assert.True(scalar.AsyncReads > 0);
             AssertOpen(scalar);
             using var list = new ShortInput(Wire(order, bom, declaration, "<List><Item>éΩ😀</Item></List>"), 1, asyncOnly: true);
             var values = new List<string?>();
-            Check(await Assert.ThrowsAsync<XmlException>(async () =>
+            Check(await Assert.ThrowsAsync<XmlProcessingException>(async () =>
             {
                 await foreach (var value in S.DeserializeAsyncEnumerable<string>(list, options, deadline.Token)) values.Add(value);
             }));
@@ -256,23 +256,58 @@ public sealed class P3PublicReaderProfileTests
     [InlineData(true)]
     public async Task Explicit_native_selection_preserves_declared_latin1_for_actual_scalar_and_list(bool native)
     {
-        var options = new XmlSerializerOptions { UseNativeReader = native };
+        // Retired native selector: true now selects owned Fourth, false Fifth; row identity remains.
+        var edition = native ? Xml10Edition.Fourth : Xml10Edition.Fifth;
+        var options = new XmlSerializerOptions { XmlEdition = edition };
+        byte[] scalarWire = Wire("latin1", false, "iso-8859-1", "<String>é</String>");
+        byte[] listWire = Wire("latin1", false, "iso-8859-1", "<List><Item>é</Item></List>");
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-        using var scalar = new ShortInput(Wire("latin1", false, "iso-8859-1", "<String>é</String>"), 1, asyncOnly: true);
-        if (native) Assert.Equal("é", await S.DeserializeAsync<string>(scalar, options, deadline.Token));
-        else AssertPublicFailure(await Assert.ThrowsAsync<XmlException>(async () => { await S.DeserializeAsync<string>(scalar, options, deadline.Token); }), Code.UnsupportedEncoding);
-        Assert.True(options.IsReadOnly);
-        Assert.Throws<InvalidOperationException>(() => options.UseNativeReader = !native);
+        using var scalar = new ShortInput(scalarWire, 1, asyncOnly: true);
+        var scalarCause = AssertPublicFailure(await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            { await S.DeserializeAsync<string>(scalar, options, deadline.Token); }), Code.UnsupportedEncoding);
+        Assert.Equal("The public byte reader supports only UTF-8 and UTF-16 encoding declarations.", scalarCause.RawMessage);
+        Assert.True(options.IsReadOnly); Assert.Equal(edition, options.XmlEdition);
+        Assert.Throws<InvalidOperationException>(() => options.XmlEdition = native ? Xml10Edition.Fifth : Xml10Edition.Fourth);
+        Assert.True(scalar.AsyncReads > 0); Assert.Equal(0, scalar.Reads);
         AssertOpen(scalar);
-        using var list = new ShortInput(Wire("latin1", false, "iso-8859-1", "<List><Item>é</Item></List>"), 1, asyncOnly: true);
+        using var list = new ShortInput(listWire, 1, asyncOnly: true);
         var values = new List<string?>();
         async Task ReadList()
         {
             await foreach (var value in S.DeserializeAsyncEnumerable<string>(list, options, deadline.Token)) values.Add(value);
         }
-        if (native) { await ReadList(); Assert.Equal(new[] { "é" }, values); }
-        else { AssertPublicFailure(await Assert.ThrowsAsync<XmlException>(ReadList), Code.UnsupportedEncoding); Assert.Empty(values); }
+        var listCause = AssertPublicFailure(await Assert.ThrowsAsync<XmlProcessingException>(ReadList), Code.UnsupportedEncoding);
+        Assert.Equal("The public byte reader supports only UTF-8 and UTF-16 encoding declarations.", listCause.RawMessage);
+        Assert.Empty(values);
+        Assert.True(list.AsyncReads > 0); Assert.Equal(0, list.Reads);
         AssertOpen(list);
+        if (native)
+        {
+            // Separate nonshipping decoder positives, never native async or serializer binding.
+            using var historicalScalar = new ShortInput(scalarWire, 1);
+            using (var reader = HistoricalNativeReaderFactory.CreateReader(historicalScalar, new XmlSerializerOptions()))
+            {
+                Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
+                Assert.Equal("String", reader.LocalName); Assert.Equal("", reader.NamespaceURI);
+                Assert.Equal("é", reader.ReadElementContentAsString());
+                Assert.False(reader.Read()); Assert.True(reader.EOF);
+            }
+            AssertOpen(historicalScalar);
+            using var historicalList = new ShortInput(listWire, 1);
+            using (var reader = HistoricalNativeReaderFactory.CreateReader(historicalList, new XmlSerializerOptions()))
+            {
+                Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
+                Assert.Equal("List", reader.LocalName); Assert.Equal("", reader.NamespaceURI);
+                reader.ReadStartElement();
+                Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
+                Assert.Equal("Item", reader.LocalName); Assert.Equal("", reader.NamespaceURI);
+                Assert.Equal("é", reader.ReadElementContentAsString());
+                Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
+                Assert.Equal("List", reader.LocalName); Assert.Equal("", reader.NamespaceURI);
+                reader.ReadEndElement(); Assert.False(reader.Read()); Assert.True(reader.EOF);
+            }
+            AssertOpen(historicalList);
+        }
     }
 
     [Theory]
@@ -286,7 +321,8 @@ public sealed class P3PublicReaderProfileTests
             using var input = new ShortInput(Encoding.UTF8.GetBytes(list ? "<List><Item>value</Item></List>" : "<String>value</String>"), 1, asyncOnly: true)
             { CancelOnSecondRead = beforeRead ? null : cancellation };
             if (beforeRead) cancellation.Cancel();
-            var options = new XmlSerializerOptions { UseNativeReader = native };
+            // Retired native argument retains its rows as owned Fourth/Fifth selection.
+            var options = new XmlSerializerOptions { XmlEdition = native ? Xml10Edition.Fourth : Xml10Edition.Fifth };
             await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
             {
                 if (list)
@@ -318,13 +354,88 @@ public sealed class P3PublicReaderProfileTests
             Assert.Equal("r", reader.Name);
             string expected = "<?" + target + " " + data + "?>";
             Assert.Equal(outer ? "<r>" + expected + "</r>" : expected, outer ? reader.ReadOuterXml() : reader.ReadInnerXml());
-            Assert.Equal(XmlNodeType.Element, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
             Assert.Equal("next", reader.Name);
             Assert.True(reader.IsEmptyElement);
             while (reader.Read()) { }
             Assert.True(reader.EOF);
             reader.Close();
             if (bytes) AssertOpen(stream); else AssertOpen(text);
+        }
+    }
+
+    [Theory]
+    [InlineData(false, false, false)] [InlineData(true, false, false)]
+    [InlineData(false, true, false)] [InlineData(true, true, false)]
+    [InlineData(false, false, true)] [InlineData(true, false, true)]
+    [InlineData(false, true, true)] [InlineData(true, true, true)]
+    public async Task Ordinary_mixed_fragments_match_literal_and_separately_positioned_native_cursor(bool bytes, bool outer, bool awaited)
+    {
+        const string xml = "<doc xmlns:p=\"urn:p\"><p:r a=\"A&amp;&quot;\">x&lt;y<![CDATA[z]]><!--m--><?probe data?><empty/></p:r><after/></doc>";
+        const string inner = "x&lt;y<![CDATA[z]]><!--m--><?probe data?><empty />";
+        string expected = outer ? "<p:r a=\"A&amp;&quot;\" xmlns:p=\"urn:p\">" + inner + "</p:r>" : inner;
+        using var text = new TrackingTextReader(xml);
+        using var stream = new ShortInput(Encoding.UTF8.GetBytes(xml), 1);
+        using var reader = bytes ? new XmlSerializerOptions().CreateReader(stream) : new XmlSerializerOptions().CreateReader(text);
+        using var nativeInput = new TrackingTextReader(xml);
+        using var native = System.Xml.XmlReader.Create(nativeInput, new System.Xml.XmlReaderSettings { Async = true, CloseInput = false });
+        if (awaited)
+        {
+            Assert.True(await reader.ReadAsync()); Assert.True(await reader.ReadAsync());
+            Assert.True(await native.ReadAsync()); Assert.True(await native.ReadAsync());
+        }
+        else
+        {
+            Assert.True(reader.Read()); Assert.True(reader.Read());
+            Assert.True(native.Read()); Assert.True(native.Read());
+        }
+        Assert.Equal((CoreXmlNodeType.Element, "p:r", "urn:p", 1), (reader.NodeType, reader.Name, reader.NamespaceURI, reader.Depth));
+        Assert.Equal((System.Xml.XmlNodeType.Element, "p:r", "urn:p", 1), (native.NodeType, native.Name, native.NamespaceURI, native.Depth));
+        string actual = awaited
+            ? await (outer ? reader.ReadOuterXmlAsync() : reader.ReadInnerXmlAsync())
+            : outer ? reader.ReadOuterXml() : reader.ReadInnerXml();
+        string comparison = awaited
+            ? await (outer ? native.ReadOuterXmlAsync() : native.ReadInnerXmlAsync())
+            : outer ? native.ReadOuterXml() : native.ReadInnerXml();
+        Assert.Equal(expected, actual);
+        Assert.Equal(expected, comparison);
+        Assert.Equal(comparison, actual);
+        Assert.Equal((CoreXmlNodeType.Element, "after", "", 1, true, CoreXmlReadState.Interactive),
+            (reader.NodeType, reader.Name, reader.NamespaceURI, reader.Depth, reader.IsEmptyElement, reader.ReadState));
+        Assert.Equal((System.Xml.XmlNodeType.Element, "after", "", 1, true, System.Xml.ReadState.Interactive),
+            (native.NodeType, native.Name, native.NamespaceURI, native.Depth, native.IsEmptyElement, native.ReadState));
+        reader.Close(); native.Close();
+        if (bytes) AssertOpen(stream); else AssertOpen(text);
+        Assert.Equal(0, nativeInput.Disposals);
+        _ = nativeInput.Peek();
+    }
+
+    [Theory]
+    [InlineData(false, "A&amp;\"")]
+    [InlineData(true, "a=\"A&amp;&quot;\"")]
+    public void Ordinary_attribute_fragments_escape_the_same_attribute_and_restore_its_cursor(bool outer, string expected)
+    {
+        const string xml = "<r a=\"A&amp;&quot;\"/>";
+        foreach (bool bytes in new[] { false, true })
+        {
+            using var text = new TrackingTextReader(xml);
+            using var stream = new ShortInput(Encoding.UTF8.GetBytes(xml), 1);
+            using var reader = bytes ? new XmlSerializerOptions().CreateReader(stream) : new XmlSerializerOptions().CreateReader(text);
+            using var nativeInput = new TrackingTextReader(xml);
+            using var native = System.Xml.XmlReader.Create(nativeInput);
+            Assert.True(reader.Read()); Assert.True(reader.MoveToAttribute("a"));
+            Assert.True(native.Read()); Assert.True(native.MoveToAttribute("a"));
+            string actual = outer ? reader.ReadOuterXml() : reader.ReadInnerXml();
+            string comparison = outer ? native.ReadOuterXml() : native.ReadInnerXml();
+            Assert.Equal(expected, actual);
+            Assert.Equal(expected, comparison);
+            Assert.Equal((CoreXmlNodeType.Attribute, "a", "A&\"", 1, CoreXmlReadState.Interactive),
+                (reader.NodeType, reader.Name, reader.Value, reader.Depth, reader.ReadState));
+            Assert.Equal((System.Xml.XmlNodeType.Attribute, "a", "A&\"", 1, System.Xml.ReadState.Interactive),
+                (native.NodeType, native.Name, native.Value, native.Depth, native.ReadState));
+            reader.Close(); native.Close();
+            if (bytes) AssertOpen(stream); else AssertOpen(text);
+            AssertOpen(nativeInput);
         }
     }
 
@@ -337,18 +448,18 @@ public sealed class P3PublicReaderProfileTests
         using var input = new ShortInput(Encoding.UTF8.GetBytes(xml), 1);
         var options = new XmlSerializerOptions();
         using var reader = bytes ? options.CreateReader(input) : options.CreateReader(text);
-        var resolver = Assert.IsAssignableFrom<IXmlNamespaceResolver>(reader);
+        var resolver = Assert.IsAssignableFrom<ICoreXmlNamespaceResolver>(reader);
         Assert.True(reader.Read());
-        var root = resolver.GetNamespacesInScope(XmlNamespaceScope.All);
+        var root = resolver.GetNamespacesInScope(CoreXmlNamespaceScope.All);
         Assert.Equal("urn:root", root[""]); Assert.Equal("urn:outer", root["p"]);
         Assert.True(reader.Read()); Assert.True(reader.MoveToAttribute("a", "urn:child"));
         var cursor = (reader.NodeType, reader.Name, reader.Value, reader.Depth);
         int calls = bytes ? input.Reads : text.Reads;
-        var child = resolver.GetNamespacesInScope(XmlNamespaceScope.All);
+        var child = resolver.GetNamespacesInScope(CoreXmlNamespaceScope.All);
         Assert.Equal("urn:child", child["p"]); child.Clear();
         Assert.Equal("urn:child", resolver.LookupNamespace("p"));
         Assert.Equal("p", resolver.LookupPrefix("urn:child"));
-        Assert.Equal("urn:child", resolver.GetNamespacesInScope(XmlNamespaceScope.Local)["p"]);
+        Assert.Equal("urn:child", resolver.GetNamespacesInScope(CoreXmlNamespaceScope.Local)["p"]);
         Assert.Equal("urn:outer", root["p"]);
         Assert.Equal(cursor, (reader.NodeType, reader.Name, reader.Value, reader.Depth));
         Assert.Equal(calls, bytes ? input.Reads : text.Reads);
@@ -369,8 +480,8 @@ public sealed class P3PublicReaderProfileTests
         var options = new XmlSerializerOptions { AllowDtd = true, MaxCharactersInDocument = 512, MaxCharactersFromEntities = 64 };
         using (var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text))
         {
-            Assert.False(options.UseNativeReader);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
+            Assert.IsType<DepthLimitedXmlReader>(reader);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
             Assert.True(reader.Read()); Assert.Equal("r", reader.Name);
             Assert.Equal("one two", reader.GetAttribute("a"));
             Assert.True(reader.MoveToAttribute("a")); Assert.True(reader.IsDefault);
@@ -389,10 +500,10 @@ public sealed class P3PublicReaderProfileTests
         const string xml = "<!DOCTYPE r SYSTEM 'urn:local:unavailable'><r/>";
         using var text = new TrackingTextReader(xml);
         using var stream = new ShortInput(Encoding.UTF8.GetBytes(xml), 1);
-        var failure = Assert.Throws<XmlException>(() =>
+        var failure = Assert.Throws<XmlProcessingException>(() =>
         {
             using var reader = bytes ? new XmlSerializerOptions { AllowDtd = true }.CreateReader(stream) : new XmlSerializerOptions { AllowDtd = true }.CreateReader(text);
-            while (reader.Read()) Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
+            while (reader.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
         });
         var cause = AssertPublicFailure(failure, Code.ExternalResource);
         Assert.Equal("External XML entities and DTDs are not permitted.", cause.RawMessage);
@@ -407,14 +518,14 @@ public sealed class P3PublicReaderProfileTests
         using var text = new TrackingTextReader(xml);
         using var stream = new ShortInput(Encoding.UTF8.GetBytes(xml), 1);
         using var reader = bytes ? new XmlSerializerOptions().CreateReader(stream) : new XmlSerializerOptions().CreateReader(text);
-        var error = Assert.Throws<XmlException>(() => { while (reader.Read()) { } });
+        var error = Assert.Throws<XmlProcessingException>(() => { while (reader.Read()) { } });
         var cause = AssertPublicFailure(error, Code.MalformedDocument);
         Assert.Equal("End element does not match its start element/entity.", cause.RawMessage);
         Assert.Equal(2, error.LineNumber); Assert.Equal(8, error.LinePosition);
-        Assert.Equal(ReadState.Error, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         int calls = bytes ? stream.Reads : text.Reads;
         Assert.False(reader.Read()); Assert.False(reader.Read()); Assert.Equal(calls, bytes ? stream.Reads : text.Reads);
-        reader.Close(); Assert.Equal(ReadState.Closed, reader.ReadState);
+        reader.Close(); Assert.Equal(CoreXmlReadState.Closed, reader.ReadState);
         if (bytes) AssertOpen(stream); else AssertOpen(text);
         using var privateText = new StringReader(xml);
         using var privateReader = new XmlSerializerOptions().CreateCandidateReader(privateText);
@@ -427,26 +538,47 @@ public sealed class P3PublicReaderProfileTests
     [InlineData(false)] [InlineData(true)]
     public void Reader_selection_copies_and_freezes_with_actual_context_options(bool native)
     {
-        Assert.False(new XmlSerializerOptions().UseNativeReader);
-        Assert.False(XmlSerializerOptions.Default.UseNativeReader);
-        Assert.False(new TestContext().Options.UseNativeReader);
-        var source = new XmlSerializerOptions { UseNativeReader = native };
+        Assert.Equal(Xml10Edition.Fifth, new XmlSerializerOptions().XmlEdition);
+        Assert.Equal(Xml10Edition.Fifth, XmlSerializerOptions.Default.XmlEdition);
+        Assert.Equal(Xml10Edition.Fifth, new TestContext().Options.XmlEdition);
+        // Retired native argument retains row identity, not a shipping backend choice.
+        var edition = native ? Xml10Edition.Fourth : Xml10Edition.Fifth;
+        var alternate = native ? Xml10Edition.Fifth : Xml10Edition.Fourth;
+        var source = new XmlSerializerOptions { XmlEdition = edition };
         var copy = new XmlSerializerOptions(source);
         Assert.False(source.IsReadOnly); Assert.False(copy.IsReadOnly);
-        Assert.Equal(native, copy.UseNativeReader);
-        source.UseNativeReader = !native;
-        Assert.Equal(native, copy.UseNativeReader);
+        Assert.Equal(edition, copy.XmlEdition);
+        source.XmlEdition = alternate;
+        Assert.Equal(alternate, source.XmlEdition); Assert.Equal(edition, copy.XmlEdition);
+        copy.XmlEdition = alternate;
+        source.XmlEdition = edition;
+        Assert.Equal(alternate, copy.XmlEdition); Assert.Equal(edition, source.XmlEdition);
+        copy.XmlEdition = edition;
         var context = new TestContext(copy);
         Assert.Same(copy, context.Options); Assert.True(copy.IsReadOnly);
-        Assert.Throws<InvalidOperationException>(() => copy.UseNativeReader = !native);
-        using var input = new ShortInput(Wire("latin1", false, "iso-8859-1", "<String>é</String>"), 1);
-        if (native) Assert.Equal("é", S.Deserialize<string>(input, context));
-        else AssertPublicFailure(Assert.Throws<XmlException>(() => S.Deserialize<string>(input, context)), Code.UnsupportedEncoding);
+        Assert.Equal(edition, context.Options.XmlEdition);
+        Assert.Throws<InvalidOperationException>(() => copy.XmlEdition = alternate);
+        byte[] wire = Wire("latin1", false, "iso-8859-1", "<String>é</String>");
+        using var input = new ShortInput(wire, 1);
+        var cause = AssertPublicFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(input, context)), Code.UnsupportedEncoding);
+        Assert.Equal("The public byte reader supports only UTF-8 and UTF-16 encoding declarations.", cause.RawMessage);
         AssertOpen(input);
         var frozenCopy = new XmlSerializerOptions(copy);
-        Assert.False(frozenCopy.IsReadOnly); Assert.Equal(native, frozenCopy.UseNativeReader);
-        frozenCopy.UseNativeReader = !native;
-        Assert.Equal(native, copy.UseNativeReader);
+        Assert.False(frozenCopy.IsReadOnly); Assert.Equal(edition, frozenCopy.XmlEdition);
+        frozenCopy.XmlEdition = alternate;
+        Assert.Equal(alternate, frozenCopy.XmlEdition); Assert.Equal(edition, copy.XmlEdition);
+        if (native)
+        {
+            using var historicalInput = new ShortInput(wire, 1);
+            using (var reader = HistoricalNativeReaderFactory.CreateReader(historicalInput, new XmlSerializerOptions()))
+            {
+                Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
+                Assert.Equal("String", reader.LocalName); Assert.Equal("", reader.NamespaceURI);
+                Assert.Equal("é", reader.ReadElementContentAsString());
+                Assert.False(reader.Read()); Assert.True(reader.EOF);
+            }
+            AssertOpen(historicalInput);
+        }
     }
 
     [Theory]
@@ -460,7 +592,7 @@ public sealed class P3PublicReaderProfileTests
                 MaxCharactersFromEntities = policy == "entity" ? 4 : 64, MaxDepth = policy == "depth" ? 1 : 8 };
             using var text = new TrackingTextReader(xml);
             using var input = new ShortInput(Encoding.UTF8.GetBytes(xml), 1);
-            var failure = Assert.Throws<XmlException>(() =>
+            var failure = Assert.Throws<XmlProcessingException>(() =>
             {
                 using var reader = bytes ? options.CreateReader(input) : options.CreateReader(text);
                 while (reader.Read()) { }
@@ -505,13 +637,13 @@ public sealed class P3PublicReaderProfileTests
             using var input = new ShortInput(Encoding.UTF8.GetBytes(xml), 1);
             using (var reader = bytes ? XmlSerializerOptions.Default.CreateReader(input) : XmlSerializerOptions.Default.CreateReader(text))
             {
-                Assert.False(XmlSerializerOptions.Default.UseNativeReader);
-                Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Element, reader.NodeType);
+                Assert.IsType<DepthLimitedXmlReader>(reader);
+                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
                 Assert.Equal(name, reader.Name); Assert.Equal(name, reader.LocalName);
                 Assert.Equal("value", reader.GetAttribute(name));
                 Assert.True(reader.MoveToAttribute(name)); Assert.Equal(name, reader.LocalName);
                 Assert.True(reader.MoveToElement());
-                Assert.True(reader.Read()); Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+                Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
                 Assert.Equal(name, reader.Name); Assert.False(reader.Read()); Assert.True(reader.EOF);
             }
             if (bytes) AssertOpen(input); else AssertOpen(text);
@@ -543,7 +675,7 @@ public sealed class P3PublicReaderProfileTests
                 Assert.True(reader.EOF);
             }
             if (valid) Drain();
-            else Assert.IsType<Failure>(Assert.Throws<XmlException>(Drain).InnerException);
+            else Assert.IsType<Failure>(Assert.Throws<XmlProcessingException>(Drain).InnerException);
             if (bytes) AssertOpen(input); else AssertOpen(text);
         }
     }
@@ -561,7 +693,7 @@ public sealed class P3PublicReaderProfileTests
     {
         byte[] wire = Wire(order, order != "utf8", null, "<r>").Concat(Convert.FromHexString(suffix)).ToArray();
         using var input = new ShortInput(wire, 1);
-        var error = Assert.Throws<XmlException>(() =>
+        var error = Assert.Throws<XmlProcessingException>(() =>
         {
             using var reader = XmlSerializerOptions.Default.CreateReader(input);
             while (reader.Read()) { }
@@ -581,23 +713,23 @@ public sealed class P3PublicReaderProfileTests
         using (var reader = bytes ? XmlSerializerOptions.Default.CreateReader(input) : XmlSerializerOptions.Default.CreateReader(text))
         {
             Assert.True(reader.Read()); Assert.Equal("a b c d e\t\n\r", reader.GetAttribute("a"));
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Text, reader.NodeType); Assert.Equal("a\nb\nc", reader.Value);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.CDATA, reader.NodeType); Assert.Equal("d\ne\nf", reader.Value);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType); Assert.Equal("a\nb\nc", reader.Value);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.CDATA, reader.NodeType); Assert.Equal("d\ne\nf", reader.Value);
             Assert.True(reader.Read()); Assert.Equal("\r\n", reader.Value);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
             Assert.False(reader.Read()); Assert.True(reader.EOF);
         }
         if (bytes) AssertOpen(input); else AssertOpen(text);
     }
 
-    private static Failure AssertPublicFailure(XmlException error, Code code)
+    private static Failure AssertPublicFailure(XmlProcessingException error, Code code)
     {
-        Assert.IsType<XmlException>(error); // Not the private ParserFailure subclass.
+        Assert.IsType<XmlProcessingException>(error); // Not the private ParserFailure subclass.
         var cause = Assert.IsType<Failure>(error.InnerException);
         Assert.Equal(code, cause.Code);
         Assert.Equal(cause.LineNumber, error.LineNumber); Assert.Equal(cause.LinePosition, error.LinePosition);
         Assert.True(error.LineNumber > 0); Assert.True(error.LinePosition > 0);
-        Assert.Equal(new XmlException(cause.RawMessage, cause, cause.LineNumber, cause.LinePosition).Message, error.Message);
+        Assert.Equal(new XmlProcessingException(cause.RawMessage, cause, cause.LineNumber, cause.LinePosition).Message, error.Message);
         return cause;
     }
 

@@ -51,6 +51,14 @@ public sealed class Utf8XmlStreamReader : IDisposable
     /// </summary>
     public ulong CompletedReadBytes => Volatile.Read(ref completedReadBytes);
 
+    /// <summary>Captures the XML 1.0 edition before any stream callback. In lexical mode
+    /// Fifth admits VersionNum 1.[0-9]+; Fourth requires exactly 1.0.</summary>
+    public Utf8XmlStreamReader(Stream stream, Xml10Edition edition, int bufferSize,
+        Utf8XmlReader.Limits? limits = null, bool namespaceAware = false, bool lexicalMode = false,
+        bool preserveDocumentWhitespace = false, bool limitReadAheadToDocumentQuota = false)
+        : this(stream, bufferSize, limits, namespaceAware, lexicalMode, lexicalMode,
+            preserveDocumentWhitespace, limitReadAheadToDocumentQuota, XmlEditionPolicy.IsFourth(edition)) { }
+
     public Utf8XmlStreamReader(Stream stream, int bufferSize = 4096,
         Utf8XmlReader.Limits? limits = null,
         bool namespaceAware = false, bool lexicalMode = false)
@@ -73,6 +81,12 @@ public sealed class Utf8XmlStreamReader : IDisposable
     public Utf8XmlStreamReader(Stream stream, int bufferSize, Utf8XmlReader.Limits? limits,
         bool namespaceAware, bool lexicalMode, bool allowXml10VersionNumbers,
         bool preserveDocumentWhitespace, bool limitReadAheadToDocumentQuota)
+        : this(stream, bufferSize, limits, namespaceAware, lexicalMode, allowXml10VersionNumbers,
+            preserveDocumentWhitespace, limitReadAheadToDocumentQuota, false) { }
+
+    private Utf8XmlStreamReader(Stream stream, int bufferSize, Utf8XmlReader.Limits? limits,
+        bool namespaceAware, bool lexicalMode, bool allowXml10VersionNumbers,
+        bool preserveDocumentWhitespace, bool limitReadAheadToDocumentQuota, bool fourthEdition)
     {
         this.limitReadAheadToDocumentQuota = limitReadAheadToDocumentQuota;
         ArgumentNullException.ThrowIfNull(stream);
@@ -80,7 +94,7 @@ public sealed class Utf8XmlStreamReader : IDisposable
             throw new ArgumentOutOfRangeException(nameof(bufferSize));
         this.stream = stream;
         buffer = new byte[bufferSize];
-        parser = new Utf8XmlReader(limits, namespaceAware, lexicalMode, allowXml10VersionNumbers, preserveDocumentWhitespace);
+        parser = new Utf8XmlReader(limits, namespaceAware, lexicalMode, allowXml10VersionNumbers, preserveDocumentWhitespace, fourthEdition);
         // CanRead is virtual user code: validation is part of the protected operation.
         Enter();
         try

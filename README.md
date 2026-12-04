@@ -14,15 +14,16 @@ space, 2 and `Environment.NewLine`. Width zero still adds newlines. Runtime sett
 in compact mode, with frozen-options rejection first. Generated defaults support the same controls;
 omitted settings emit nothing, and explicit invalid/null constants report STXG005.
 Layout respects effective `xml:space="preserve"` and does not format inside converters, scalar/nil
-or Text hosts. Converters receive the real native writer with `Settings.Indent=false`; actual
+or Text hosts. Converters receive the owned `CoreXmlWriter` with `Settings.Indent=false`; actual
 operation options control layout. Caller-data escaping is unchanged. This is not arbitrary
 mixed-content pretty-printing.
 
-The parser uses System.Xml. The W3C corpus run exposed XML 1.0 Fifth Edition gaps:
-**1,390 passes, 319 mismatches, 867 not-run cases, 9 catalog-path errors** in the raw catalog.
-An explicit path overlay makes all nine missing cases runnable: **1,398 passes, 320 mismatches,
-867 not-run cases, zero harness errors**. Four malformed cases are fixed; full conformance still fails.
-See [conformance](docs/CONFORMANCE.md); this is not a full-spec-conforming release.
+Core, its reader and writer, and source-generated application code use owned XML contracts and
+engines rather than Microsoft `System.Xml`. `XmlSerializerOptions.XmlEdition` selects XML 1.0
+Fourth or Fifth Edition (Fifth is the default). External XML resources remain unsupported;
+this is a bounded profile, not full-spec conformance. The historical System.Xml comparison and
+W3C corpus observations remain in [conformance](docs/CONFORMANCE.md). See the
+[independence and qualification tracker](https://github.com/ChaseDRedmon/System.Text.Xml/issues/4).
 
 [Bounded UTF-8 token APIs](docs/UTF8-TOKENS.md) are implemented in Core and exercised by a
 [package-only consumer](samples/Utf8TokenPackageConsumer/). Their separate API surface,
@@ -32,7 +33,7 @@ not acceptance promises) do not replace serializer transport.
 ## P2: bounded async streaming and deployment
 
 P2 adds async scalar reads, pull-based scalar-list enumeration and flat-object
-writes on the System.Xml backend. For example, with caller-owned streams and token:
+writes, now using the owned XML engines. For example, with caller-owned streams and token:
 
 ```csharp
 using Serializer = System.Text.Xml.XmlSerializer;
@@ -78,12 +79,11 @@ operation. It covers implicit discovery and direct/interface/composed built-in
 reflection resolver paths, not all reflection in the process. Generated/explicit
 metadata remains usable; configured misses do not fall back to reflection.
 
-Local evidence: 4,150 tests (53 new), separate Release build 0 warnings/0 errors;
+Historical P2 local evidence: 4,150 tests (53 new), separate Release build 0 warnings/0 errors;
 nine finite JIT/full-trim/NativeAOT switch-profile executions, exactly 21 markers
 each. Raw warning records per profile are 0/91/176 respectively: **not warning-clean
 or general trim/AOT support**. See the [exact handoff](docs/VERIFICATION.md#p2-streaming-and-deployment-handoff).
-Hosted verification is PRIVATE and pending authorization. This is not M4 closure
-approval or public distribution.
+This historical P2 evidence does not describe final independence qualification or public distribution.
 
 ## Build and verify
 
@@ -174,6 +174,20 @@ retain constructor state, present empty strings are empty, and supported
 nullable elements use `xsi:nil`. Borrowed streams remain open; partial I/O
 and user effects are not rolled back. DTD processing is disabled by default
 and external resolution is not enabled; see the documented security policy.
+
+Document-byte reads use UTF-8/UTF-16 by default. For documents declaring
+ISO-8859-1 or Windows-1252, opt in with the same frozen options used by the
+reader and serializer:
+
+```csharp
+var options = new XmlSerializerOptions { AllowLatin1AndWindows1252 = true };
+using var reader = options.CreateReader(inputStream);
+```
+
+The additional declaration names are `iso-8859-1`, `latin1`, `windows-1252`
+and `cp1252` (case-insensitive). This setting applies to document-byte reads,
+not decoded text, UTF-8 token APIs or the writer; it does not enable arbitrary
+encoding providers or change resource admission or quotas.
 
 Use the [external consumer fixtures](tests/System.Text.Xml.PreviewConsumers/README.md)
 for independent XML literals, namespaces, attributes, collections, nulls and
@@ -773,13 +787,21 @@ metadata/code, not general trim/AOT acceptance. Derived/nongeneric/other-concurr
 declarations, generic generated roots and populate/custom creators remain excluded.
 See [bounded evidence](docs/evidence/concurrent-stack-collections-summary.json).
 
-## Reader and native DOM interoperability
+## Owned reader and XML interoperability
 
 ```csharp
-var options = new XmlSerializerOptions { MaxDepth = 64 };
-using var reader = options.CreateReader(inputStream);
-var document = System.Xml.Linq.XDocument.Load(reader, System.Xml.Linq.LoadOptions.PreserveWhitespace);
+using System.Text.Xml;
+
+var options = new XmlSerializerOptions { MaxDepth = 64, XmlEdition = Xml10Edition.Fourth };
+using CoreXmlReader reader = options.CreateReader(inputStream);
+while (reader.Read())
+    Console.WriteLine($"{reader.NodeType}: {reader.Name} {reader.Value}");
 ```
+
+`CoreXmlReader` and `CoreXmlWriter` are not framework XML subclasses. For interoperability with
+an independent `System.Xml` application, exchange XML bytes rather than passing owned cursors
+into framework APIs. Custom converter overrides now take `CoreXmlReader` and `CoreXmlWriter`;
+converters written against the former framework signatures must migrate and recompile.
 
 Both serializer and public reader share the same depth/character/DTD policy. Readers/writers leave
 caller streams open. Options freeze on first use; configure first and reuse across concurrent operations.
@@ -807,11 +829,11 @@ object's factory/read hooks, not before all user effects. Generated defaults can
 Supplied non-null options remain the complete configuration, not an overlay of attribute defaults.
 See the [binding scope](docs/NEXT-DESIGN-STAGE.md#case-insensitive-ordinary-member-binding-6-a4-o22o024).
 
-DTD processing defaults to prohibited. Opt-in AllowDtd supports internal entities only; external
-resolution always throws without I/O. This is not a validating parser or XSD validator.
-The bounded reader rejects unexpanded entity-reference events, including segmented attribute/default
-values, before binding can treat them as complete. Production still uses the native reader; this is
-not experimental-reader adoption. Earlier constructors, callbacks or assignments are not rolled back.
+DTD processing defaults to prohibited. Opt-in AllowDtd supports the bounded internal DTD profile;
+external resolution always throws without I/O. `ValidateInternalDtd` provides bounded validity
+observations, not unrestricted validating-processor or XSD support.
+The owned binding reader rejects unexpanded entity-reference events, including segmented attribute/default
+values, before binding can treat them as complete. Earlier constructors, callbacks or assignments are not rolled back.
 Read converters consume exactly one element; closing/disposing a subtree may legally drain that element.
 A successful callback cannot hide a parser or reader-guard failure, even when subtree cleanup suppresses
 it. The first reader failure is rethrown; a propagating callback/binding exception remains primary over
@@ -932,20 +954,20 @@ Broader member/struct profiles and global directional behavior remain open in #6
 
 ## Current boundaries
 
-- Generated object contracts use direct getters/setters/construction; collections still use runtime
-  reflection. No blanket trimming/AOT guarantee or generated direct-write fast path yet.
-- No async/segmented streaming, general polymorphism/population beyond the bounded P1 profiles above,
+- Generated object contracts use direct getters/setters/construction and eligible generated write handlers.
+  Reflection-capable paths retain trimming/AOT warnings; finite execution is not general AOT support.
+- Beyond the bounded P2 streaming and P1 profiles above, general async object reading, polymorphism/population,
   reference preservation or general constructor binding beyond the bounded C0 and public-zero profiles above,
-  mutable XML-specific node API, schema export, XML1.1 or complete feature parity.
+  mutable XML-specific node API, general schema export, XML1.1 or complete feature parity remain open.
 - Init-only and C# required members are limited to the bounded constructor subsets above.
   #102 additionally permits root-only unmarked public-zero scalar INIT, not C# required members.
   XmlRequired enforces XML presence, not non-nullability or the C# initialization obligation.
-- Object binding is not lossless XML; use the native DOM for mixed content, comments and lexical structure.
+- Object binding is not lossless XML; use an independent XML DOM application if needed for mixed content, comments and lexical structure.
 - Span deserialization currently copies. The XML-only `Deserialize<T>(ReadOnlySpan<char>, XmlSerializerContext)`
   convenience uses context options before copying. Untyped `null`, `default` or `new()` second arguments
   are ambiguous; omit options or explicitly type/cast the options/context. See the [migration](docs/NEXT-DESIGN-STAGE.md#generic-context-decoded-character-span-input-6-xml-only-convenience).
   Benchmarks are provisional, not a performance guarantee.
-- Writer/format/contract errors may use XmlException, ArgumentException, FormatException,
+- Writer/format/contract errors may use XmlProcessingException, ArgumentException, FormatException,
   OverflowException, NotSupportedException or reflected accessor exceptions; uniform paths are pending.
 - Failed serialization can leave partial output. Use an application-owned buffer for atomic output.
 

@@ -7,7 +7,7 @@ public partial class DefaultContext:XmlSerializerContext{}
 public partial class MetadataContext:XmlSerializerContext{}
 public static class Witness
 {
- public static int Cases,Checks,Entries;static void Check(bool b){Checks++;if(!b)throw new Exception("Check "+Checks);}static void Case(Action a){Cases++;a();}static T Throws<T>(Action a)where T:Exception{try{a();}catch(T e){Check(true);return e;}throw new Exception("Expected "+typeof(T));}
+ public static int Cases,Checks,Entries;static void Check(bool b){Checks++;if(!b)throw new Exception("Check "+Checks);}static void Case(Action a){Cases++;a();}static T Throws<T>(Action a)where T:Exception{try{a();}catch(T e) when (typeof(T) != typeof(XmlProcessingException) || e.GetType() == typeof(XmlProcessingException)){Check(true);return e;}throw new Exception("Expected "+typeof(T));}
  static XmlSerializerContext Context(bool metadata,XmlSerializerOptions? o=null)=>metadata?new MetadataContext(o):new DefaultContext(o);
  public static int Run()
  {
@@ -28,12 +28,12 @@ public static class Witness
     });
     Case(()=>{Effects.Reset();Entries++;if(registered){Check(S.Deserialize<Box>("<n><Value>9</Value></n>",c)!.Value.N==9);Check(Effects.Reads==1&&Effects.Sets==1&&Effects.Equalities+Effects.Writes==0);}else{Throws<NotSupportedException>(()=>S.Deserialize<Box>("<n><Value>9</Value></n>",c));Check(Effects.Reads+Effects.Ctors+Effects.Equalities==0);}});
     Case(()=>{Effects.Reset();Entries++;Check(S.Deserialize<Box>("<n/>",c)!.Value.N==0);Check(Effects.Reads+Effects.Ctors+Effects.Equalities==0);});
-    Case(()=>{Effects.Reset();Entries++;Throws<XmlException>(()=>S.Deserialize<RequiredBox>("<n/>",c));Check(Effects.Reads+Effects.Ctors+Effects.Equalities==0);});
-    Case(()=>{Effects.Reset();Entries++;Throws<XmlException>(()=>S.Deserialize<Box>("<n><Value xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/></n>",c));Check(Effects.Reads+Effects.Ctors+Effects.Equalities==0);});
-    Case(()=>{Effects.Reset();Entries++;Throws<XmlException>(()=>S.Deserialize<Box>("<!DOCTYPE n [<!ENTITY x 'x'>]><n/>",c));Check(Effects.Reads+Effects.Ctors+Effects.Equalities==0);});
+    Case(()=>{Effects.Reset();Entries++;Throws<XmlProcessingException>(()=>S.Deserialize<RequiredBox>("<n/>",c));Check(Effects.Reads+Effects.Ctors+Effects.Equalities==0);});
+    Case(()=>{Effects.Reset();Entries++;Throws<XmlProcessingException>(()=>S.Deserialize<Box>("<n><Value xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/></n>",c));Check(Effects.Reads+Effects.Ctors+Effects.Equalities==0);});
+    Case(()=>{Effects.Reset();Entries++;Throws<XmlProcessingException>(()=>S.Deserialize<Box>("<!DOCTYPE n [<!ENTITY x 'x'>]><n/>",c));Check(Effects.Reads+Effects.Ctors+Effects.Equalities==0);});
     if(registered)
     {
-     Case(()=>{Effects.Reset();Entries++;Throws<XmlException>(()=>S.Deserialize<Box>("<n><Value>7</Value><Value>9</Value></n>",c));Check(Effects.Reads==1&&Effects.Sets==1&&Effects.Equalities==0);});
+     Case(()=>{Effects.Reset();Entries++;Throws<XmlProcessingException>(()=>S.Deserialize<Box>("<n><Value>7</Value><Value>9</Value></n>",c));Check(Effects.Reads==1&&Effects.Sets==1&&Effects.Equalities==0);});
      Case(()=>{Effects.Reset();Entries++;Throws<NotSupportedException>(()=>S.Deserialize<ReadonlyBox>("<n><Value>9</Value></n>",c));Check(Effects.Reads==1&&Effects.Sets==0&&Effects.Equalities==0);});
     }
    }
@@ -43,7 +43,7 @@ public static class Witness
    Case(()=>{var o=new XmlSerializerOptions();o.Converters.Add(new ValueConverter(){RecordTrace=true});var c=Context(metadata,o);var v=new Callbacks{Value=Value.Make(9)};Effects.Reset();Entries++;Check(S.Serialize(v,c)=="<n><Value>9</Value></n>");Check(Effects.Trace.SequenceEqual(new[]{"beforeW","write","afterW"}));Effects.Reset();Entries++;Check(S.Deserialize<Callbacks>("<n><Value>9</Value></n>",c)!.Value.N==9);Check(Effects.Trace.SequenceEqual(new[]{"beforeR","read","afterR"})&&Effects.Equalities==0);});
    Case(()=>{var o=new XmlSerializerOptions{DefaultIgnoreCondition=XmlIgnoreCondition.WhenWritingDefault};o.Converters.Add(new ImportedOpaque.Converter());var c=Context(metadata,o);ImportedOpaque.Token.Equalities=ImportedOpaque.Converter.Reads=ImportedOpaque.Converter.Writes=0;Entries++;Check(S.Serialize(new ImportedOpaque.Owner{Value=new(){N=7}},c)=="<n />");Check(ImportedOpaque.Token.Equalities==1&&ImportedOpaque.Converter.Writes==0);Entries++;Check(S.Deserialize<ImportedOpaque.Owner>("<n><Value>9</Value></n>",c)!.Value.N==9);Check(ImportedOpaque.Converter.Reads==1&&ImportedOpaque.Token.Equalities==1);});
    Case(()=>{var o=new XmlSerializerOptions{DefaultIgnoreCondition=XmlIgnoreCondition.WhenWritingDefault};o.Converters.Add(new ValueConverter());var c=Context(metadata,o);var v=Box.Make(7);Effects.Reset();Entries++;Check(Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(v,c))=="<n />");using var stream=new MemoryStream();Entries++;S.Serialize(stream,v,c);Check(stream.CanWrite&&Encoding.UTF8.GetString(stream.ToArray())=="<n />");using var source=new MemoryStream(Encoding.UTF8.GetBytes("<n><Value>9</Value></n>"));Entries++;Check(S.Deserialize<Box>(source,c)!.Value.N==9&&source.CanRead);});
-   Case(()=>{var o=new XmlSerializerOptions();o.MaxCharactersInDocument=3;var c=Context(metadata,o);Entries++;Throws<XmlException>(()=>S.Deserialize<Box>("<n/>",c));});
+   Case(()=>{var o=new XmlSerializerOptions();o.MaxCharactersInDocument=3;var c=Context(metadata,o);Entries++;Throws<XmlProcessingException>(()=>S.Deserialize<Box>("<n/>",c));});
    Case(()=>{var o=new XmlSerializerOptions{DefaultIgnoreCondition=XmlIgnoreCondition.WhenWritingDefault};o.Converters.Add(new ValueConverter());var c=Context(metadata,o);var rows=new ConcurrentBag<string>();Effects.Reset();Parallel.For(0,16,n=>rows.Add(S.Serialize(Box.Make(n),c)));Entries+=16;Check(rows.Count==16&&rows.Count(x=>x=="<n />")==1);Check(o.IsReadOnly);});
   }
   return Checks;

@@ -2,12 +2,15 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using XmlTools.Shared.HistoricalNativeReader;
 using Xunit;
+using static SystemTextXml.Tests.OwnedReaderFailureAssertions;
 using S = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
@@ -96,6 +99,7 @@ public sealed class RuntimeTypeReadStreamTests
     [Theory]
     [InlineData("utf8", false)] [InlineData("utf8bom", true)] [InlineData("utf16le", true)]
     [InlineData("utf16be", true)] [InlineData("latin1", false)]
+    // Former native-selected coverage now uses the owned shipping reader.
     public void Native_xml_encoding_detection_is_preserved(string profile, bool hasBom)
     {
         string value = profile is "utf16le" or "utf16be" ? "Ω😀" : "é";
@@ -104,7 +108,22 @@ public sealed class RuntimeTypeReadStreamTests
         if (profile == "utf8bom") encoding = new UTF8Encoding(true);
         byte[] bytes = (hasBom ? encoding.GetPreamble() : []).Concat(encoding.GetBytes(declaration + $"<String>{value}</String>")).ToArray();
         using var input = new Input(bytes, maxRead: 1);
-        Assert.Equal(value, S.Deserialize(input, typeof(string), new XmlSerializerOptions { UseNativeReader = true }));
+        // Retain the Latin1 row/value through the genuine historical reader, not a shipping fallback.
+        if (profile == "latin1")
+        {
+            using var historicalInput = new Input(bytes, maxRead: 1);
+            using (var historical = HistoricalNativeReaderFactory.CreateReader(historicalInput, new XmlSerializerOptions()))
+            {
+                Assert.Equal(CoreXmlNodeType.Element, historical.MoveToContent());
+                Assert.Equal("String", historical.LocalName); Assert.Empty(historical.NamespaceURI);
+                Assert.Equal(value, historical.ReadElementContentAsString());
+                Assert.Equal(CoreXmlNodeType.None, historical.MoveToContent());
+                Assert.True(historical.EOF);
+            }
+            Assert.True(historicalInput.CanRead); Assert.False(historicalInput.Closed);
+            AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(string), new XmlSerializerOptions())), ParserErrorCode.UnsupportedEncoding, "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.");
+        }
+        else Assert.Equal(value, S.Deserialize(input, typeof(string), new XmlSerializerOptions()));
         Assert.True(input.CanRead); Assert.False(input.Closed);
     }
 
@@ -117,7 +136,7 @@ public sealed class RuntimeTypeReadStreamTests
     public void Full_document_errors_are_not_accepted_as_successful_prefixes(string xml)
     {
         using var input = new Input(Encoding.UTF8.GetBytes(xml), maxRead: 1);
-        Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(int)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(int)));
         Assert.True(input.CanRead); Assert.False(input.Closed);
     }
 
@@ -130,28 +149,27 @@ public sealed class RuntimeTypeReadStreamTests
                 .Concat(new byte[] { 0x00, 0xd8 }).Concat(Encoding.Unicode.GetBytes("</String>")).ToArray()
             : [60, 83, 116, 114, 105, 110, 103, 62, 0xc0, 0xaf, 60, 47, 83, 116, 114, 105, 110, 103, 62];
         using var input = new Input(bytes, maxRead: 1);
-        Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(string)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(string)));
         Assert.True(input.CanRead); Assert.False(input.Closed);
     }
 
     [Fact]
+    // Former native-selected coverage now uses the owned shipping reader.
     public void Default_DTD_policy_denies_internal_entities_and_external_DTDs_are_rejected()
     {
         byte[] internalDtd = "<!DOCTYPE String [<!ENTITY e 'no'>]><String>&e;</String>"u8.ToArray();
         using var denied = new Input(internalDtd);
-        Assert.Throws<XmlException>(() => S.Deserialize(denied, typeof(string)));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(denied, typeof(string)));
         Assert.True(denied.CanRead);
         byte[] external = "<!DOCTYPE String SYSTEM 'urn:not-a-file'><String>ok</String>"u8.ToArray();
         using var blocked = new Input(external);
-        Assert.Contains("External XML entities and DTDs are not permitted.",
-            Assert.Throws<XmlException>(() => S.Deserialize(blocked, typeof(string), new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true })).ToString());
+        AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(blocked, typeof(string), new XmlSerializerOptions { AllowDtd = true })), ParserErrorCode.ExternalResource, "External XML entities and DTDs are not permitted.");
         Assert.True(blocked.CanRead); Assert.False(blocked.Closed);
         using var admitted = new Input(internalDtd);
-        Assert.Equal("no", S.Deserialize(admitted, typeof(string), new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true }));
+        Assert.Equal("no", S.Deserialize(admitted, typeof(string), new XmlSerializerOptions { AllowDtd = true }));
         Assert.False(admitted.Closed);
         using var entity = new Input("<!DOCTYPE String [<!ENTITY e SYSTEM 'urn:blocked'>]><String>&e;</String>"u8.ToArray());
-        Assert.Contains("External XML entities and DTDs are not permitted.",
-            Assert.Throws<XmlException>(() => S.Deserialize(entity, typeof(string), new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true })).ToString());
+        AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(entity, typeof(string), new XmlSerializerOptions { AllowDtd = true })), ParserErrorCode.ExternalResource, "External XML entities and DTDs are not permitted.");
         Assert.False(entity.Closed);
     }
 
@@ -160,19 +178,19 @@ public sealed class RuntimeTypeReadStreamTests
     [InlineData("<!DOCTYPE String [<!ENTITY e '123456789'>]><String>&e;</String>", "entity", false)]
     [InlineData("<String>123456789</String>", "document", true)]
     [InlineData("<!DOCTYPE String [<!ENTITY e '123456789'>]><String>&e;</String>", "entity", true)]
+    // Former native-selected coverage now uses the owned shipping reader.
     public void Existing_character_quotas_are_enforced(string xml, string quota, bool utf16)
     {
         var options = quota == "document"
-            ? new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = 8, AllowDtd = true }
-            : new XmlSerializerOptions { UseNativeReader = true, MaxCharactersFromEntities = 2, AllowDtd = true };
+            ? new XmlSerializerOptions { MaxCharactersInDocument = 8, AllowDtd = true }
+            : new XmlSerializerOptions { MaxCharactersFromEntities = 2, AllowDtd = true };
         byte[] bytes = utf16
             ? Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(xml)).ToArray()
             : Encoding.UTF8.GetBytes(xml);
         using var input = new Input(bytes);
-        Assert.Contains(quota == "document" ? "MaxCharactersInDocument" : "MaxCharactersFromEntities",
-            Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(string), options)).Message);
+        AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(string), options)), quota == "document" ? ParserErrorCode.DocumentLimit : ParserErrorCode.EntityLimit, quota == "document" ? "XML document character limit exceeded." : "XML expanded entity character limit exceeded.");
         Assert.True(input.CanRead); Assert.False(input.Closed);
-        var permitted = new XmlSerializerOptions { UseNativeReader = true, AllowDtd = true };
+        var permitted = new XmlSerializerOptions { AllowDtd = true };
         if (utf16)
         {
             // This finite UTF-16 profile checks character rather than physical byte charging, not UTF-8 bootstrap boundaries.
@@ -186,15 +204,16 @@ public sealed class RuntimeTypeReadStreamTests
     }
 
     [Fact]
+    // Former native-selected coverage now uses the owned shipping reader.
     public void Depth_limit_is_enforced_by_the_existing_reader_wrapper()
     {
         byte[] bytes = S.SerializeToUtf8Bytes(new Record { Children = [new Child { Name = "x" }] }, TestContext.Default.Options);
         using var input = new Input(bytes);
-        Assert.Contains("depth", Assert.Throws<XmlException>(() =>
-            S.Deserialize(input, typeof(Record), new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 2 })).Message, StringComparison.OrdinalIgnoreCase);
+        AssertParserFailure(Assert.Throws<XmlProcessingException>(() =>
+            S.Deserialize(input, typeof(Record), new XmlSerializerOptions { MaxDepth = 2 })), ParserErrorCode.ElementNestingLimit, "XML element nesting limit exceeded.");
         Assert.True(input.CanRead); Assert.False(input.Closed);
         using var relaxed = new Input(bytes);
-        Assert.Equal("x", Assert.Single(Assert.IsType<Record>(S.Deserialize(relaxed, typeof(Record), new XmlSerializerOptions { UseNativeReader = true, MaxDepth = 64 })).Children).Name);
+        Assert.Equal("x", Assert.Single(Assert.IsType<Record>(S.Deserialize(relaxed, typeof(Record), new XmlSerializerOptions { MaxDepth = 64 })).Children).Name);
         Assert.False(relaxed.Closed);
     }
 
@@ -236,11 +255,12 @@ public sealed class RuntimeTypeReadStreamTests
     }
 
     [Fact]
+    // Owned transport faults escape as IOException; retain the historical method label.
     public void Native_transport_fault_may_be_wrapped_but_does_not_close_stream()
     {
         using var input = new Input("<Int32>17</Int32>"u8.ToArray(), maxRead: 1, failAfterReads: true);
-        var error = Xunit.Record.Exception(() => S.Deserialize(input, typeof(int), new XmlSerializerOptions { UseNativeReader = true }));
-        Assert.True(error is IOException or XmlException { InnerException: IOException }, error?.ToString());
+        var error = Assert.Throws<IOException>(() => S.Deserialize(input, typeof(int), new XmlSerializerOptions()));
+        Assert.Equal("transport read", error.Message);
         Assert.True(input.TransportFaultRaised); Assert.True(input.Reads > 1); Assert.False(input.Closed);
     }
 
@@ -277,7 +297,7 @@ public sealed class RuntimeTypeReadStreamTests
         ], "", null, null, _ => before++, _ => after++);
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info), UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         using var input = new Input(Encoding.UTF8.GetBytes(xml), maxRead: 1);
-        Assert.Contains(message, Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(Base), options)).Message);
+        Assert.Contains(message, Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(Base), options)).Message);
         Assert.Equal(1, factories); Assert.Equal(1, before); Assert.Equal(0, after);
         Assert.True(options.IsReadOnly); Assert.False(input.Closed);
     }
@@ -292,7 +312,7 @@ public sealed class RuntimeTypeReadStreamTests
         ], "", null, null, _ => trace.Add("before"), _ => trace.Add("after"));
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info) };
         using var input = new Input(Encoding.UTF8.GetBytes("<selected><value>17</value></selected><!--ok--><broken"), maxRead: 1);
-        Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(Base), options));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(Base), options));
         Assert.Equal(new[] { "factory", "before", "set", "after" }, trace);
         Assert.True(options.IsReadOnly); Assert.False(input.Closed);
     }
@@ -304,7 +324,7 @@ public sealed class RuntimeTypeReadStreamTests
         var info = new XmlTypeInfo(typeof(Base), "r", () => { calls++; return new Base(); }, [], "", null, null, _ => calls++, _ => calls++);
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info) };
         using var input = new Input("<!DOCTYPE r [<!ENTITY e 'x'>]><r/>"u8.ToArray(), maxRead: 1);
-        Assert.Contains("DTD", Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(Base), options)).Message);
+        Assert.Contains("DTD", Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(Base), options)).Message);
         Assert.Equal(0, calls); Assert.True(options.IsReadOnly); Assert.False(input.Closed);
     }
 
@@ -326,8 +346,8 @@ public sealed class RuntimeTypeReadStreamTests
     private sealed class IntConverter : XmlConverter<int>
     {
         public int Reads; public XmlSerializerOptions? Options;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Options = options; return XmlConvert.ToInt32(reader.ReadElementContentAsString()); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteString(XmlConvert.ToString(value));
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Options = options; return XmlConvert.ToInt32(reader.ReadElementContentAsString()); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteString(XmlConvert.ToString(value));
     }
     private sealed class Input(byte[] bytes, int maxRead = int.MaxValue, bool failAfterReads = false) : Stream
     {

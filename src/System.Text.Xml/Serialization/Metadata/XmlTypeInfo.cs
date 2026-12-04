@@ -1,7 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Xml.Internal;
-using System.Xml;
 
 namespace System.Text.Xml.Serialization.Metadata;
 
@@ -23,9 +22,9 @@ public sealed class XmlPropertyInfo
         ArgumentNullException.ThrowIfNull(get);
         ArgumentNullException.ThrowIfNull(namespaceUri);
         if (!Enum.IsDefined(kind)) throw new ArgumentOutOfRangeException(nameof(kind));
-        // Invalid/null/empty names retain the native exception type and validation order.
+        // Invalid/null/empty names retain the existing exception type and validation order.
         if (kind != XmlMemberKind.Text && !XmlNameCharacters.IsNCName(name.AsSpan()))
-            XmlConvert.VerifyNCName(name);
+            XmlNameValidation.VerifyFourthEditionNCName(name);
         if (namespaceUri == "http://www.w3.org/2000/xmlns/" || (kind == XmlMemberKind.Attribute && name == "xmlns"))
             throw new ArgumentException("Namespace declarations are not object members.", nameof(name));
         if (kind == XmlMemberKind.Attribute && name == "nil" && namespaceUri == "http://www.w3.org/2001/XMLSchema-instance")
@@ -187,7 +186,7 @@ public class XmlTypeInfo
         var types = new HashSet<Type>();
         foreach (var entry in derivedTypes)
         {
-            XmlConvert.VerifyNCName(entry.Key);
+            XmlNameValidation.VerifyFourthEditionNCName(entry.Key);
             ArgumentNullException.ThrowIfNull(entry.Value);
             ValidatePolymorphicContract(entry.Value, true);
             if (!entry.Value.Type.IsSubclassOf(definition.Type) || !tokens.TryAdd(entry.Key, entry.Value) || !types.Add(entry.Value.Type))
@@ -238,12 +237,12 @@ public class XmlTypeInfo
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(properties);
         ArgumentNullException.ThrowIfNull(namespaceUri);
-        // All overloads share Fifth Edition admission; invalid names keep native diagnostics.
-        if (!XmlNameCharacters.IsNCName(rootName.AsSpan())) XmlConvert.VerifyNCName(rootName);
+        // All overloads share Fifth Edition admission; invalid names keep existing diagnostics.
+        if (!XmlNameCharacters.IsNCName(rootName.AsSpan())) XmlNameValidation.VerifyFourthEditionNCName(rootName);
         if (namespaceUri == "http://www.w3.org/2000/xmlns/")
             throw new ArgumentException("The xmlns namespace is reserved.", nameof(namespaceUri));
         Type = type;
-        RootName = new XmlQualifiedName(rootName, namespaceUri);
+        RootName = new XmlExpandedName(rootName, namespaceUri);
         CreateObject = createObject;
         var members = properties.OrderBy(p => p?.Order ?? 0).ToArray();
         Properties = new ReadOnlyCollection<XmlPropertyInfo>(members);
@@ -396,7 +395,7 @@ public class XmlTypeInfo
     internal bool HasCallbacks => OnSerializing is not null || OnSerialized is not null || OnDeserializing is not null || OnDeserialized is not null;
 
     public Type Type { get; }
-    public XmlQualifiedName RootName { get; }
+    public XmlExpandedName RootName { get; }
     public Func<object>? CreateObject { get; }
     /// <summary>Scalar root creator; null for legacy zero-argument definitions.</summary>
     public Func<object?[], object>? CreateObjectWithArgs { get; }

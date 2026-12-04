@@ -139,7 +139,7 @@ public sealed class DictionaryKeyPolicyTests
         Assert.Equal(new[] { "a", "b" }, throwing.Seen);
 
         var collision = new DelegatePolicy(_ => "same");
-        var error = Assert.Throws<System.Xml.XmlException>(() => Serializer.Serialize(
+        var error = Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Serialize(
             new Dictionary<string, string?> { ["a"] = "first", ["b"] = "second" }, Options(collision)));
         Assert.Equal("Dictionary key naming policy produced duplicate key 'same'.", error.Message);
         Assert.Equal(new[] { "a", "b" }, collision.Seen);
@@ -154,7 +154,7 @@ public sealed class DictionaryKeyPolicyTests
         var read = Serializer.Deserialize<Dictionary<string, string?>>(xml, options)!;
         Assert.Equal(value.Keys, read.Keys); Assert.Equal(value.Values, read.Values);
         var collision = new XmlSerializerOptions { DictionaryKeyPolicy = new DelegatePolicy(s => s.ToLowerInvariant()) };
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Serialize(new Dictionary<string, string?> { ["A"] = "1", ["a"] = "2" }, collision));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Serialize(new Dictionary<string, string?> { ["A"] = "1", ["a"] = "2" }, collision));
     }
 
     [Fact]
@@ -162,10 +162,10 @@ public sealed class DictionaryKeyPolicyTests
     {
         var policy = new DelegatePolicy(s => s);
         var options = new XmlSerializerOptions { MaxDepth = 1, DictionaryKeyPolicy = policy };
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Serialize(new Dictionary<string, string?> { ["key"] = "value" }, options));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Serialize(new Dictionary<string, string?> { ["key"] = "value" }, options));
         Assert.Equal(0, policy.Calls);
         options = new XmlSerializerOptions { MaxDepth = 2, DictionaryKeyPolicy = policy };
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Serialize(new Dictionary<string, string?> { ["key"] = "value" }, options));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Serialize(new Dictionary<string, string?> { ["key"] = "value" }, options));
         Assert.Equal(1, policy.Calls);
     }
 
@@ -229,7 +229,7 @@ public sealed class DictionaryKeyPolicyTests
             var options = Options(policy); var child = new CountingIntConverter(mode == "child" ? sentinel : null); options.Converters.Add(child);
             using var output = new MemoryStream();
             if (mode == "success") Serializer.Serialize(output, dictionary, options);
-            else if (mode == "collision") Assert.Equal("Dictionary key naming policy produced duplicate key 'same'.", Assert.Throws<XmlException>(() => Serializer.Serialize(output, dictionary, options)).Message);
+            else if (mode == "collision") Assert.Equal("Dictionary key naming policy produced duplicate key 'same'.", Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(output, dictionary, options)).Message);
             else if (mode == "null") Assert.Equal("The dictionary key naming policy returned null.", Assert.Throws<InvalidOperationException>(() => Serializer.Serialize(output, dictionary, options)).Message);
             else Assert.Same(sentinel, Assert.Throws<ApplicationException>(() => Serializer.Serialize(output, dictionary, options)));
             Assert.Equal(1, dictionary.Enumerations); Assert.Equal(1, dictionary.Disposals); Assert.True(output.CanWrite);
@@ -262,18 +262,18 @@ public sealed class DictionaryKeyPolicyTests
         var policy = new DelegatePolicy(_ => throw new ApplicationException("not on read"));
         var options = Options(policy); var child = new CountingIntConverter(); options.Converters.Add(child);
         const string duplicate = "<Dictionary><Entry key='a'><Value>1</Value></Entry><Entry key='a'><Value>2</Value></Entry></Dictionary>";
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Dictionary<string, int>>(duplicate, options));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Dictionary<string, int>>(duplicate, options));
         Assert.Equal(1, child.Reads); // Duplicate Entry is rejected before its Value converter runs.
         foreach (string xml in new[] { "<Dictionary><Entry><Value>1</Value></Entry></Dictionary>", "<Dictionary><Entry key='a'><Wrong>1</Wrong></Entry></Dictionary>", "<Dictionary><Entry key='a'><Value>1</Value><Value>2</Value></Entry></Dictionary>" })
-            Assert.Throws<XmlException>(() => Serializer.Deserialize<Dictionary<string, int>>(xml, options));
+            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Dictionary<string, int>>(xml, options));
         const string entity = "<!DOCTYPE Dictionary [<!ENTITY k 'xy'>]><Dictionary><Entry key='&k;'><Value>1</Value></Entry></Dictionary>";
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Dictionary<string, int>>(entity, Options(policy)));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Dictionary<string, int>>(entity, Options(policy)));
         var allowed = Options(policy); allowed.AllowDtd = true; allowed.MaxCharactersFromEntities = 2;
         Assert.Equal("xy", Assert.Single(Serializer.Deserialize<Dictionary<string, int>>(entity, allowed)!).Key);
         var limited = Options(policy); limited.AllowDtd = true; limited.MaxCharactersFromEntities = 1;
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Dictionary<string, int>>(entity, limited));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Dictionary<string, int>>(entity, limited));
         var external = Options(policy); external.AllowDtd = true;
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Dictionary<string, int>>("<!DOCTYPE Dictionary SYSTEM 'file:///must-not-read-key-policy'><Dictionary/>", external));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Dictionary<string, int>>("<!DOCTYPE Dictionary SYSTEM 'file:///must-not-read-key-policy'><Dictionary/>", external));
         Assert.Equal(0, policy.Calls);
     }
 
@@ -324,7 +324,7 @@ public sealed class DictionaryKeyPolicyTests
     {
         var policy = new DelegatePolicy(s => s); var options = Options(policy);
         var cycle = new Dictionary<string, object?>(); cycle["cycle"] = cycle;
-        Assert.Equal("A reference cycle was detected.", Assert.Throws<XmlException>(() => Serializer.Serialize(cycle, options)).Message);
+        Assert.Equal("A reference cycle was detected.", Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(cycle, options)).Message);
         Assert.Equal(1, policy.Calls);
         Assert.Contains("key=\"safe\"", Serializer.Serialize(new Dictionary<string, object?> { ["safe"] = null }, options));
         Assert.Equal("XML dictionary keys must be strings.", Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new Dictionary<int, string>(), options)).Message);
@@ -358,8 +358,8 @@ public sealed class DictionaryKeyPolicyTests
     private sealed class CountingIntConverter(Exception? failure = null) : XmlConverter<int>
     {
         public int Writes, Reads;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options)
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
+        public override void Write(CoreXmlWriter writer, int value, XmlSerializerOptions options)
         {
             Writes++; if (failure is not null) throw failure; writer.WriteString(value.ToString(System.Globalization.CultureInfo.InvariantCulture));
         }
@@ -400,13 +400,13 @@ public sealed class DictionaryKeyPolicyTests
 
     private sealed class DictionaryConverter : XmlConverter<Dictionary<string, string?>>
     {
-        public override Dictionary<string, string?> Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => new();
-        public override void Write(System.Xml.XmlWriter writer, Dictionary<string, string?> value, XmlSerializerOptions options) => writer.WriteString("opaque");
+        public override Dictionary<string, string?> Read(CoreXmlReader reader, XmlSerializerOptions options) => new();
+        public override void Write(CoreXmlWriter writer, Dictionary<string, string?> value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
 
     private sealed class StringConverter : XmlConverter<string>
     {
-        public override string Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsString();
-        public override void Write(System.Xml.XmlWriter writer, string value, XmlSerializerOptions options) => writer.WriteString(value);
+        public override string Read(CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsString();
+        public override void Write(CoreXmlWriter writer, string value, XmlSerializerOptions options) => writer.WriteString(value);
     }
 }

@@ -3,6 +3,7 @@ using System.Text.Xml;
 using System.Xml;
 using System.Xml.Linq;
 using XmlConformance;
+using XmlTools.Shared.HistoricalNativeReader;
 
 if (args.Length > 0 && args[0] is "--canonical" or "--canonical-dtd") return CanonicalComparison.Run(args);
 if (args.Length > 0 && args[0] == "--name-event-roundtrip") return NameEventRoundtrip.Run(args);
@@ -35,7 +36,7 @@ using var catalogReader = XmlReader.Create(manifest, catalogSettings);
 var catalog = XDocument.Load(catalogReader);
 var cases = Catalog.Validate(catalog);
 var overlay = args.Length == 4 ? CatalogOverlay.Apply(catalog, manifest, args[3]) : null;
-var options = new XmlSerializerOptions { AllowDtd = true, UseNativeReader = productionNativeReader, MaxDepth = 1024 };
+var options = new XmlSerializerOptions { AllowDtd = true, MaxDepth = 1024 };
 var results = new List<CaseResult>();
 foreach (var test in cases)
 {
@@ -53,8 +54,8 @@ foreach (var test in cases)
         using var input = File.OpenRead(path);
         bool accepted = true;
         string message = "";
-        try { using var reader = options.CreateReader(input); while (reader.Read()) { } }
-        catch (XmlException e)
+        try { using var reader = productionNativeReader ? HistoricalNativeReaderFactory.CreateReader(input, options) : options.CreateReader(input); while (reader.Read()) { } }
+        catch (Exception e) when (e is XmlException or XmlProcessingException)
         {
             accepted = false;
             message = e.Message;
@@ -85,9 +86,11 @@ var report = new
     Results = results
 };
 var reportNode = JsonSerializer.SerializeToNode(report)!;
+reportNode["RoutingContract"] = MatrixEngineIdentity.RoutingContract;
+reportNode["ReaderBackend"] = productionNativeReader ? MatrixEngineIdentity.HistoricalBackend : MatrixEngineIdentity.OwnedBackend;
+reportNode["EngineIdentity"] = JsonSerializer.SerializeToNode(MatrixEngineIdentity.Capture("production", productionNativeReader));
 if (!productionNativeReader)
 {
-    reportNode["EngineIdentity"] = JsonSerializer.SerializeToNode(MatrixEngineIdentity.Capture("production"));
     reportNode["ProductionPolicy"] = JsonSerializer.SerializeToNode(EditionMatrix.CandidateProductionPolicy());
     reportNode["Transport"] = "Public candidate original-byte Stream; strict UTF8/UTF16";
 }
@@ -102,19 +105,35 @@ namespace XmlConformance
 
     public static class Selection
     {
-        public static string? PolicyReason(XmlException error)
+        internal static (int? Line, int? Position, string? SourceUri) XmlLocation(Exception? error) => error switch
         {
+            XmlProcessingException owned => (owned.LineNumber, owned.LinePosition, owned.SourceUri),
+            XmlException native => (native.LineNumber, native.LinePosition, native.SourceUri),
+            _ => (null, null, null)
+        };
+
+        internal static bool MatchesXmlDiagnostic(Exception error, string raw) => error switch
+        {
+            XmlProcessingException owned => string.Equals(owned.Message, raw, StringComparison.Ordinal) ||
+                string.Equals(owned.Message, new XmlProcessingException(raw, null, owned.LineNumber, owned.LinePosition).Message, StringComparison.Ordinal),
+            XmlException native => string.Equals(native.Message, raw, StringComparison.Ordinal) ||
+                string.Equals(native.Message, new XmlException(raw, null, native.LineNumber, native.LinePosition).Message, StringComparison.Ordinal),
+            _ => false
+        };
+
+        public static string? PolicyReason(Exception error)
+        {
+            if (error is not (XmlException or XmlProcessingException)) return null;
             string message = error.Message;
-            // The public candidate facade normalizes Core's private ParserFailure to XmlException.
-            // Match only known raw diagnostics (or their standard XmlException location rendering),
-            // without referencing the inaccessible Core type or parsing/inventing coordinates.
-            bool KnownDiagnostic(string raw) => string.Equals(message, raw, StringComparison.Ordinal)
-                || string.Equals(message, new XmlException(raw, null, error.LineNumber, error.LinePosition).Message,
-                    StringComparison.Ordinal);
+            // Match known owned and native diagnostics using their actual location rendering,
+            // without parsing/inventing coordinates or classifying arbitrary user exceptions.
+            bool KnownDiagnostic(string raw) => MatchesXmlDiagnostic(error, raw);
             if (KnownDiagnostic("DTD processing is prohibited.")) return "dtd-prohibited-policy";
             if (KnownDiagnostic("Unexpanded XML entity references cannot be consumed as complete values."))
                 return "unresolved-entity-policy";
-            if (KnownDiagnostic("Unresolved references in namespace or XML context attributes are unsupported."))
+            if (KnownDiagnostic("Unresolved references in namespace or XML context attributes are unsupported.") ||
+                KnownDiagnostic("Standalone entity reference origin is outside the supported profile.") ||
+                KnownDiagnostic("Undeclared raw entity references within parameter entities are outside the supported standalone profile."))
                 return "unsupported-dtd-profile-policy";
             // Only the XML 1.0 candidate's known standalone/PE profile diagnostic.
             // Binding labels are bounded by Core; compare the whole raw/rendered diagnostic,
@@ -138,13 +157,37 @@ namespace XmlConformance
                 || KnownDiagnostic("XML entity invocation identifier limit exceeded.")
                 || KnownDiagnostic("XML content-model nesting limit exceeded.")
                 || KnownDiagnostic("XML line/column counter exceeds the supported range.")) return "resource-limit-policy";
+            if (KnownDiagnostic("External XML entities and DTDs are not permitted.")) return "external-resource-policy";
+            if (KnownDiagnostic("XML namespace comparison resource limit exceeded.")) return "resource-limit-policy";
             // Preserve existing native-reader policy matching, including localized quota diagnostics.
+            if (error is not XmlException) return null;
             if (message.Contains("External XML entities and DTDs are not permitted.", StringComparison.Ordinal)) return "external-resource-policy";
             // System.Xml quota errors name their setting even in localized messages.
             if (message.Contains("MaxCharactersInDocument", StringComparison.Ordinal)
                 || message.Contains("MaxCharactersFromEntities", StringComparison.Ordinal)
                 || message.Contains("XML namespace comparison resource limit exceeded.", StringComparison.Ordinal)
                 || message.Contains("XML depth exceeds the limit of", StringComparison.Ordinal)) return "resource-limit-policy";
+            return null;
+        }
+
+        // Explicit Fourth execution only; the legacy Fifth selector and catalog remain unchanged.
+        internal static string? FourthSkipReason(string kind, string recommendation, string version,
+            string edition, string namespaces, string entities, bool authenticatedHistorical)
+        {
+            string[] Tokens(string value) => value.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            var versions = Tokens(version);
+            var editions = Tokens(edition);
+            if (recommendation.StartsWith("NS1.1", StringComparison.Ordinal)
+                || (versions.Length != 0 && !versions.Contains("1.0"))
+                || (versions.Length == 0 && recommendation == "XML1.1"))
+                return "unsupported XML/namespace version";
+            if (editions.Length != 0 && !editions.Contains("4")) return "different specification edition";
+            if (editions.Length != 0 && versions.Length != 1 && !authenticatedHistorical)
+                return "unresolved XML edition attribution";
+            if (namespaces == "no") return "namespace-disabled profile";
+            if (entities.Length != 0 && entities != "none") return "external entities required by manifest";
+            if (kind == "error") return "optional-error case";
+            if (kind is not ("valid" or "invalid" or "not-wf")) return "unknown expected category";
             return null;
         }
 

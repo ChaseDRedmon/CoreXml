@@ -93,7 +93,7 @@ public sealed class ImmutableDictionaryInterfaceTests
             Assert.Same(ImmutableDictionary<string, int>.Empty, Assert.IsType<ImmutableDictionary<string, int>>(Serializer.Deserialize<IImmutableDictionary<string, int>>(empty)));
         Assert.Null(Serializer.Deserialize<ImmutableDictionaryInterfaceRoot>($"<Root><Values xmlns:i='{Xsi}' i:nil='true'/></Root>")!.Values);
         Assert.Null(Serializer.Deserialize<IImmutableDictionary<string, int>>($"<IImmutableDictionary xmlns:i='{Xsi}' i:nil='true'/>"));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<IImmutableDictionary<string, int>>($"<IImmutableDictionary xmlns:i='{Xsi}'><Entry key='a'><Value i:nil='true'/></Entry></IImmutableDictionary>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<IImmutableDictionary<string, int>>($"<IImmutableDictionary xmlns:i='{Xsi}'><Entry key='a'><Value i:nil='true'/></Entry></IImmutableDictionary>"));
         var getter = new GetterOnly();
         var getterInfo = new XmlTypeInfo(typeof(GetterOnly), "GetterOnly", () => getter, new ReflectionXmlTypeInfoResolver().GetTypeInfo(typeof(GetterOnly))!.Properties);
         Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<GetterOnly><Values><Entry key='a'><Value>1</Value></Entry></Values></GetterOnly>", frozen, getterInfo));
@@ -133,7 +133,7 @@ public sealed class ImmutableDictionaryInterfaceTests
         foreach (string duplicate in new[] { "1", "2", "bad", "<broken/>" })
         {
             converter.Reads = 0; assigned.Clear();
-            var error = Assert.Throws<XmlException>(() => Serializer.Deserialize(prefix + "<Entry key='a'><Value>" + duplicate + "</Value></Entry></Values></Root>", options, info));
+            var error = Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(prefix + "<Entry key='a'><Value>" + duplicate + "</Value></Entry></Values></Root>", options, info));
             Assert.Contains("Duplicate dictionary key", error.Message); Assert.Equal(1, converter.Reads); Assert.Empty(assigned);
         }
         converter.Reads = 0;
@@ -145,16 +145,21 @@ public sealed class ImmutableDictionaryInterfaceTests
         foreach (string suffix in new[] { "<Entry key='b'><Value>bad</Value></Entry></Values></Root>", "<Entry key='b'><Value>2", "<Entry key='b'><Value>2</Value><Value>3</Value></Entry></Values></Root>", "<Entry key='b'><Value>2</Value></Wrong></Values></Root>", "<Entry key='b'><Value>2</Value></Entry>", "</Wrong></Root>" })
         {
             converter.Reads = 0; assigned.Clear();
-            Assert.Throws<XmlException>(() => Serializer.Deserialize(prefix + suffix, options, info)); Assert.Empty(assigned);
+            // Subtree typed reads delegate integer conversion to the owned candidate reader.
+            if (suffix.Contains("bad", StringComparison.Ordinal))
+                Assert.IsType<FormatException>(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(prefix + suffix, options, info)).InnerException);
+            else
+                Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(prefix + suffix, options, info));
+            Assert.Empty(assigned);
             Assert.Equal(suffix.StartsWith("<Entry", StringComparison.Ordinal) ? 2 : 1, converter.Reads);
         }
         var partial = new PartialIntConverter(); var partialOptions = new XmlSerializerOptions(); partialOptions.Converters.Add(partial);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize(prefix + "</Values></Root>", partialOptions, info)); Assert.Equal(1, partial.Reads); Assert.Empty(assigned);
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(prefix + "</Values></Root>", partialOptions, info)); Assert.Equal(1, partial.Reads); Assert.Empty(assigned);
         // Collection-local staging is not document rollback: completed child assignment can survive later faults.
         foreach (string suffix in new[] { "<Later>", "</Root><extra/>", "</Root><" })
         {
             assigned.Clear(); converter.Reads = 0;
-            Assert.Throws<XmlException>(() => Serializer.Deserialize(prefix + "</Values>" + suffix, options, info));
+            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(prefix + "</Values>" + suffix, options, info));
             Assert.Equal(1, Assert.Single(assigned)["a"]); Assert.Equal(1, converter.Reads);
         }
         var setterFailure = new InvalidOperationException("setter fault"); var setterValues = new List<IImmutableDictionary<string, int>>();
@@ -169,7 +174,7 @@ public sealed class ImmutableDictionaryInterfaceTests
         Assert.Equal(1, opaque.Reads); Assert.Equal(1, opaque.Writes);
         var policyConverter = new IntConverter(); var policyOptions = new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase }; policyOptions.Converters.Add(policyConverter);
         IImmutableDictionary<string, int> collision = ImmutableDictionary<string, int>.Empty.Add("A", 1).Add("a", 2);
-        Assert.Throws<XmlException>(() => Serializer.Serialize(collision, policyOptions)); Assert.Equal(1, policyConverter.Writes); // no first-key/order promise
+        Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(collision, policyOptions)); Assert.Equal(1, policyConverter.Writes); // no first-key/order promise
         var literal = Serializer.Deserialize<IImmutableDictionary<string, int>>("<IImmutableDictionary><Entry key='A'><Value>1</Value></Entry><Entry key='a'><Value>2</Value></Entry></IImmutableDictionary>", policyOptions)!;
         Assert.Equal(1, literal["A"]); Assert.Equal(2, literal["a"]);
 
@@ -183,19 +188,19 @@ public sealed class ImmutableDictionaryInterfaceTests
 
         const string wire = "<IImmutableDictionary><Entry key='a'><Value>1</Value></Entry><Entry key='b'><Value>2</Value></Entry></IImmutableDictionary>";
         Numbers(Serializer.Deserialize<IImmutableDictionary<string, int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length })!);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<IImmutableDictionary<string, int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<IImmutableDictionary<string, IImmutableDictionary<string, int>>>("<IImmutableDictionary><Entry key='a'><Value><Entry key='b'><Value>1</Value></Entry></Value></Entry></IImmutableDictionary>", new XmlSerializerOptions { MaxDepth = 3 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<IImmutableDictionary<string, int>>(wire, new XmlSerializerOptions { MaxCharactersInDocument = wire.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<IImmutableDictionary<string, IImmutableDictionary<string, int>>>("<IImmutableDictionary><Entry key='a'><Value><Entry key='b'><Value>1</Value></Entry></Value></Entry></IImmutableDictionary>", new XmlSerializerOptions { MaxDepth = 3 }));
         foreach (string bad in new[] { "<IImmutableDictionary xmlns='urn:wrong'/>", "<IImmutableDictionary><x:Entry xmlns:x='urn:wrong' key='a'><Value>1</Value></x:Entry></IImmutableDictionary>", "<IImmutableDictionary><Entry key='a'><x:Value xmlns:x='urn:wrong'>1</x:Value></Entry></IImmutableDictionary>", "<IImmutableDictionary><Entry xmlns:x='urn:wrong' x:key='a'><Value>1</Value></Entry></IImmutableDictionary>", "<IImmutableDictionary bad='1'/>", "<IImmutableDictionary><Entry key='a'><Value>&#0;</Value></Entry></IImmutableDictionary>", "<IImmutableDictionary><Entry key='a'><Value>1</Value></Entry>" })
         {
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(bad));
-            Assert.Throws<XmlException>(() => Serializer.Deserialize<IImmutableDictionary<string, int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
+            Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<IImmutableDictionary<string, int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
         }
         const string dtd = "<!DOCTYPE IImmutableDictionary [<!ENTITY e '1'>]><IImmutableDictionary><Entry key='a'><Value>&e;</Value></Entry></IImmutableDictionary>";
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<IImmutableDictionary<string, int>>(dtd));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<IImmutableDictionary<string, int>>(dtd));
         Assert.Equal(1, Serializer.Deserialize<IImmutableDictionary<string, int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!["a"]);
         foreach (string external in new[] { "<!DOCTYPE IImmutableDictionary SYSTEM 'urn:blocked'><IImmutableDictionary/>", "<!DOCTYPE IImmutableDictionary [<!ENTITY e SYSTEM 'urn:blocked'>]><IImmutableDictionary><Entry key='a'><Value>&e;</Value></Entry></IImmutableDictionary>" })
-            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => Serializer.Deserialize<IImmutableDictionary<string, int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<IImmutableDictionary<string, string>>("<!DOCTYPE IImmutableDictionary [<!ENTITY e 'abc'>]><IImmutableDictionary><Entry key='a'><Value>&e;</Value></Entry></IImmutableDictionary>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
+            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<IImmutableDictionary<string, int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<IImmutableDictionary<string, string>>("<!DOCTYPE IImmutableDictionary [<!ENTITY e 'abc'>]><IImmutableDictionary><Entry key='a'><Value>&e;</Value></Entry></IImmutableDictionary>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
     }
 
     [Fact]
@@ -280,8 +285,8 @@ public sealed class ImmutableDictionaryInterfaceTests
     private sealed class ConcreteConverter : XmlConverter<ImmutableDictionary<string, int>>
     {
         internal int Calls;
-        public override ImmutableDictionary<string, int> Read(XmlReader reader, XmlSerializerOptions options) { Calls++; throw new NotSupportedException(); }
-        public override void Write(XmlWriter writer, ImmutableDictionary<string, int> value, XmlSerializerOptions options) { Calls++; throw new NotSupportedException(); }
+        public override ImmutableDictionary<string, int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Calls++; throw new NotSupportedException(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, ImmutableDictionary<string, int> value, XmlSerializerOptions options) { Calls++; throw new NotSupportedException(); }
     }
     private sealed class ThrowingPairs(IOException failure) : IEnumerable<KeyValuePair<string, int>>
     {
@@ -324,25 +329,25 @@ public sealed class ImmutableDictionaryInterfaceTests
     private sealed class IntConverter : XmlConverter<int>
     {
         internal int Reads, Writes, FailAt; internal Action? OnWrite; internal readonly InvalidOperationException Failure = new("value fault");
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; int value = reader.ReadElementContentAsInt(); if (Reads == FailAt) throw Failure; return value; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { if (Writes++ == 0) OnWrite?.Invoke(); writer.WriteValue(value); }
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; int value = reader.ReadElementContentAsInt(); if (Reads == FailAt) throw Failure; return value; }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { if (Writes++ == 0) OnWrite?.Invoke(); writer.WriteValue(value); }
     }
     private sealed class PartialIntConverter : XmlConverter<int>
     {
         internal int Reads;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; reader.ReadStartElement(); return 1; }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; reader.ReadStartElement(); return 1; }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => throw new NotSupportedException();
     }
     private sealed class WholeConverter : XmlConverter<IImmutableDictionary<string, int>>
     {
         internal int Reads, Writes;
-        public override IImmutableDictionary<string, int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableDictionary<string, int>.Empty.Add("opaque", 99); }
-        public override void Write(XmlWriter writer, IImmutableDictionary<string, int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
+        public override IImmutableDictionary<string, int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableDictionary<string, int>.Empty.Add("opaque", 99); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, IImmutableDictionary<string, int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
     private sealed class LeafConverter(Action mutate) : XmlConverter<ImmutableDictionaryInterfaceLeaf>
     {
-        public override ImmutableDictionaryInterfaceLeaf Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, ImmutableDictionaryInterfaceLeaf value, XmlSerializerOptions options) { mutate(); writer.WriteElementString("N", XmlConvert.ToString(value.N)); }
+        public override ImmutableDictionaryInterfaceLeaf Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, ImmutableDictionaryInterfaceLeaf value, XmlSerializerOptions options) { mutate(); writer.WriteElementString("N", XmlConvert.ToString(value.N)); }
     }
 }
 

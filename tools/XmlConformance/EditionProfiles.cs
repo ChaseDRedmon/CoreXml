@@ -6,14 +6,25 @@ internal sealed record EditionProfile(string Id, string RecommendationUri, strin
 {
     [System.Text.Json.Serialization.JsonIgnore]
     internal bool Xml11EngineSelected { get; init; }
+    [System.Text.Json.Serialization.JsonIgnore]
+    internal bool FourthEngineSelected { get; init; }
+    private bool FourthTarget => Id is "XML10-ed4" or "NS10-ed3";
+    // Invocation-only projection; All and Classify always retain registry semantics.
+    internal EditionProfile ForFourthExecution() => this with { FourthEngineSelected = true };
     // Availability describes selectable processing, not suite applicability or certification.
-    public string Availability => Xml11EngineSelected ? "experimental-bounded-subset" : Id switch
+    public string Availability => FourthEngineSelected
+        ? (FourthTarget ? "supported-processing-combination" : "inventory-only-in-fourth-mode")
+        : Xml11EngineSelected ? "experimental-bounded-subset" : Id switch
     {
         "XML10-ed5" or "NS10-ed3" => "supported-processing-combination",
         "XML11-ed1" or "XML11-ed2" or "NS11-ed1" or "NS11-ed2" => "unsupported-deferred",
         _ => "historical-no-selectable-mode"
     };
-    public string AvailabilityReason => Availability switch
+    public string AvailabilityReason => FourthEngineSelected
+        ? (FourthTarget
+            ? "Opt-in public complete-value original-byte XML 1.0 Fourth / Namespaces 1.0 Third processing; complete edition conformance is unverified."
+            : "Fourth invocation executes only XML10-ed4/NS10-ed3; this row remains inventory-only.")
+        : Availability switch
     {
         "experimental-bounded-subset" => "Opt-in XML11-ed2/NS11-ed2 original-byte syntax subset only; not complete conformance or exclusive edition attribution.",
         "supported-processing-combination" => "Bounded syntax execution targets XML 1.0 Fifth / Namespaces 1.0 Third together; complete edition conformance is unverified.",
@@ -38,9 +49,13 @@ internal sealed record EditionProfile(string Id, string RecommendationUri, strin
     };
     public string HistoricalBinarySupport => "unverified";
     public string CompleteConformance => "unverified";
-    public string ExecutionPolicy => Xml11EngineSelected ? "explicit-selection-bounded-xml11-subset" : Availability == "supported-processing-combination"
+    public string ExecutionPolicy => FourthEngineSelected
+        ? (FourthTarget ? "explicit-selection-and-fourth-policy-only" : "inventory-only")
+        : Xml11EngineSelected ? "explicit-selection-bounded-xml11-subset" : Availability == "supported-processing-combination"
         ? "explicit-selection-and-legacy-policy-only" : "inventory-only";
-    public string? ProcessingCombination => Xml11EngineSelected ? "XML11-ed2/NS11-ed2" : Availability == "supported-processing-combination"
+    public string? ProcessingCombination => FourthEngineSelected
+        ? (FourthTarget ? "XML10-ed4/NS10-ed3" : null)
+        : Xml11EngineSelected ? "XML11-ed2/NS11-ed2" : Availability == "supported-processing-combination"
         ? "XML10-ed5/NS10-ed3" : null;
 }
 

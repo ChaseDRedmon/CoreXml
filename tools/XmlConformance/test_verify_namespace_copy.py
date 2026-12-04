@@ -241,6 +241,47 @@ class PublicReportShapeTests(unittest.TestCase):
             v.verify(self.report(), {}, public_reader=False)
 
 
+class MarkedNamespaceMetadataTests(unittest.TestCase):
+    def test_actual_public_shape_and_historical_backend_are_distinct(self):
+        from test_reader_routing import CONTRACT, identity_fixture
+
+        for public in (False, True):
+            report = PublicReportShapeTests().report()
+            report.update(RoutingContract=CONTRACT,
+                          ReaderBackend='owned-core-reader' if public else 'nonshipping-historical-native-reader',
+                          EngineIdentity=identity_fixture('owned' if public else 'historical'))
+            if public:
+                # Retain the existing literal route fixture for the marked schema check.
+                v.public_shape(report, False, False)
+                changed = copy.deepcopy(report)
+                changed['Results'][0]['Routes'][0]['Unexpected'] = None
+                with self.assertRaisesRegex(ValueError, 'public profile fields'):
+                    v.public_shape(changed, False, False)
+            report['Results'] = []
+            if not public:
+                report.pop('Profile')
+                report['Schema'] = 'namespace-copy-v1'
+            # No input rows: exercise the actual caller's metadata/schema checks only.
+            v.verify(report, {}, public_reader=public)
+            if public:
+                v.public_shape(report, False, False)
+                changed = dict(report, Runtime='synthetic-runtime')
+                with self.assertRaisesRegex(ValueError, 'public profile fields'):
+                    v.verify(changed, {}, public_reader=True)
+            for backend in ('owned-core-reader', 'nonshipping-historical-native-reader'):
+                if backend == report['ReaderBackend']:
+                    continue
+                with self.assertRaisesRegex(ValueError, 'reader backend'):
+                    v.verify(dict(report, ReaderBackend=backend), {}, public_reader=public)
+            wrong = dict(report, EngineIdentity=identity_fixture('event'))
+            with self.assertRaises(ValueError):
+                v.verify(wrong, {}, public_reader=public)
+            unmarked = {k: value for k, value in report.items()
+                        if k not in ('RoutingContract', 'ReaderBackend')}
+            with self.assertRaisesRegex(ValueError, 'engine identity without routing contract'):
+                v.verify(unmarked, {}, public_reader=public)
+
+
 class ReportBoundaryTests(unittest.TestCase):
     def test_bounded_read_before_json(self):
         stream = mock.MagicMock()

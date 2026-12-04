@@ -122,7 +122,7 @@ public sealed class RuntimeTypeBytesTests
         var indented = Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(value, typeof(Record), new XmlSerializerOptions { WriteIndented = true }));
         Assert.NotEqual(compact, indented);
         Assert.Contains(Environment.NewLine + "  <", indented);
-        Assert.Throws<XmlException>(() => S.SerializeToUtf8Bytes(value, typeof(Record), options));
+        Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(value, typeof(Record), options));
         Assert.Throws<ArgumentException>(() => S.SerializeToUtf8Bytes("\ud800", typeof(string)));
     }
 
@@ -185,14 +185,14 @@ public sealed class RuntimeTypeBytesTests
         var dtd = Encoding.UTF8.GetBytes("<!DOCTYPE String [<!ENTITY e SYSTEM 'urn:stx:must-not-open'>]>" +
             "<String>&e;</String>");
         using var denied = new MemoryStream(dtd);
-        Assert.Contains("DTD", Assert.Throws<XmlException>(() => S.Deserialize<string>(denied)).Message);
+        Assert.Contains("DTD", Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(denied)).Message);
         Assert.True(denied.CanRead);
         using var external = new MemoryStream(dtd);
         Assert.Contains("External XML entities and DTDs are not permitted.",
-            Assert.Throws<XmlException>(() => S.Deserialize<string>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
         Assert.True(external.CanRead);
         using var bounded = new MemoryStream(bytes);
-        Assert.Throws<XmlException>(() => S.Deserialize<string>(bounded, new XmlSerializerOptions { MaxCharactersInDocument = 8 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(bounded, new XmlSerializerOptions { MaxCharactersInDocument = 8 }));
         Assert.True(bounded.CanRead);
     }
 
@@ -213,8 +213,8 @@ public sealed class RuntimeTypeBytesTests
     private sealed class BaseConverter : XmlConverter<Base>
     {
         public int Writes; public XmlSerializerOptions? Options;
-        public override Base Read(XmlReader reader, XmlSerializerOptions options) => throw new Exception("write must not read");
-        public override void Write(XmlWriter writer, Base value, XmlSerializerOptions options)
+        public override Base Read(CoreXmlReader reader, XmlSerializerOptions options) => throw new Exception("write must not read");
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Base value, XmlSerializerOptions options)
         { Writes++; Options = options; writer.WriteString(XmlConvert.ToString(value.Value)); }
     }
 

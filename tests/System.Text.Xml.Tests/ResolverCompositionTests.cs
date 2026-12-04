@@ -280,22 +280,33 @@ public sealed class ResolverCompositionTests
         foreach (bool modified in new[] { false, true })
         {
             var info = PlainInfo(); var source = XmlTypeInfoResolver.Combine(new Probe(_ => info));
-            var options = new XmlSerializerOptions { UseNativeReader = policy is "depth" or "document" or "entity", TypeInfoResolver = modified ? source.WithAddedModifier(i => Rename(i, i.RootName.Name, i.RootName.Namespace)) : source }; string xml, message;
+            var options = new XmlSerializerOptions { TypeInfoResolver = modified ? source.WithAddedModifier(i => Rename(i, i.RootName.Name, i.RootName.Namespace)) : source }; string xml, message;
             switch (policy)
             {
                 case "dtd": xml = "<!DOCTYPE composition [<!ENTITY e 'value'>]><composition>&e;</composition>"; message = "DTD"; break;
-                case "depth": options.MaxDepth = 1; xml = "<composition><child/></composition>"; message = "XML depth exceeds the limit of 1"; break;
-                case "document": options.MaxCharactersInDocument = 32; xml = "<composition>" + new string('x', 64) + "</composition>"; message = "MaxCharactersInDocument"; break;
-                case "entity": options.AllowDtd = true; options.MaxCharactersFromEntities = 4; xml = "<!DOCTYPE composition [<!ENTITY e '12345'>]><composition>&e;</composition>"; message = "MaxCharactersFromEntities"; break;
+                case "depth": options.MaxDepth = 1; xml = "<composition><child/></composition>"; message = "XML element nesting limit exceeded."; break;
+                case "document": options.MaxCharactersInDocument = 32; xml = "<composition>" + new string('x', 64) + "</composition>"; message = "XML document character limit exceeded."; break;
+                case "entity": options.AllowDtd = true; options.MaxCharactersFromEntities = 4; xml = "<!DOCTYPE composition [<!ENTITY e '12345'>]><composition>&e;</composition>"; message = "XML expanded entity character limit exceeded."; break;
                 case "external": options.AllowDtd = true; xml = "<!DOCTYPE composition [<!ENTITY e SYSTEM 'urn:blocked'>]><composition>&e;</composition>"; message = "External XML entities and DTDs are not permitted."; break;
                 default: options.AllowDtd = true; xml = "<!DOCTYPE composition SYSTEM 'urn:blocked'><composition/>"; message = "External XML entities and DTDs are not permitted."; break;
             }
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml)); using var text = new StringReader(xml);
-            var error = Assert.Throws<XmlException>(() =>
+            var error = Assert.Throws<XmlProcessingException>(() =>
             {
                 if (bytes) Serializer.Deserialize<CompositionPlain>(stream, options);
                 else { using var reader = options.CreateReader(text); while (reader.Read()) { } }
             });
+            if (policy is "depth" or "document" or "entity")
+            {
+                var cause = Assert.IsType<System.Text.Xml.Internal.Reader.ParserFailure>(error.InnerException);
+                Assert.Equal(message, cause.RawMessage);
+                Assert.Equal(policy switch
+                {
+                    "depth" => System.Text.Xml.Internal.Reader.ParserErrorCode.ElementNestingLimit,
+                    "document" => System.Text.Xml.Internal.Reader.ParserErrorCode.DocumentLimit,
+                    _ => System.Text.Xml.Internal.Reader.ParserErrorCode.EntityLimit
+                }, cause.Code);
+            }
             Assert.Contains(message, error.Message); Assert.True(options.IsReadOnly);
             if (bytes) Assert.True(stream.CanRead); else Assert.InRange(text.Peek(), -1, char.MaxValue);
         }
@@ -377,7 +388,7 @@ public sealed class ResolverCompositionTests
         for (int i = 0; i < 2; i++)
         {
             if (kind == "throw") Assert.Same(error, Assert.Throws<IOException>(() => resolver.GetTypeInfo(typeof(CompositionPlain))));
-            else if (kind == "invalid") Assert.Throws<XmlException>(() => resolver.GetTypeInfo(typeof(CompositionPlain)));
+            else if (kind == "invalid") Assert.Throws<XmlProcessingException>(() => resolver.GetTypeInfo(typeof(CompositionPlain)));
             else Assert.Contains(kind == "null" ? "returned null" : "different type", Assert.Throws<InvalidOperationException>(() => resolver.GetTypeInfo(typeof(CompositionPlain))).Message);
         }
         Assert.Equal(2, calls); Assert.Equal(2, callbacks); Assert.Equal(0, after); Assert.Equal(0, fallback);
@@ -475,7 +486,7 @@ public sealed class ResolverCompositionTests
         Check(Serializer.Deserialize<Child>(xml, options)); Check(Assert.IsType<Child>(Serializer.Deserialize(xml, typeof(Child), options)));
         using var input = new MemoryStream(bytes); Check(Serializer.Deserialize<Child>(input, options)); Assert.True(input.CanRead);
         Check(Serializer.Deserialize<Child>(bytes.AsSpan(), options));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Child>("<changed xmlns='urn:changed'/>", options));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Child>("<changed xmlns='urn:changed'/>", options));
         Assert.Null(Serializer.Deserialize<Child>("<changed xmlns='urn:changed' xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>", options));
         Assert.Equal(1, callbacks); Assert.Same(original, context.Child); Assert.Same(original, context.GetTypeInfo(typeof(Child)));
         Assert.Equal("Child", original.RootName.Name); Assert.Equal("Name", original.Properties[0].Name);
@@ -550,8 +561,8 @@ public sealed class ResolverCompositionTests
     { public JsonMetadata.JsonTypeInfo? GetTypeInfo(Type type, System.Text.Json.JsonSerializerOptions options) => query(type, options); }
     private sealed class OffsetIntConverter : System.Text.Xml.Serialization.XmlConverter<int>
     {
-        public override int Read(XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
     }
 }
 

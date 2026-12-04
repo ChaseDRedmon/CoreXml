@@ -58,6 +58,25 @@ public sealed class P3OwnedByteCarrierTests
         Assert.Equal(Encoding.UTF8.GetBytes(Wire), S.SerializeToUtf8Bytes(value, options, context.P3OwnedPayload));
         Assert.Equal(Order, value.Calls);
         Assert.True(options.IsReadOnly);
+
+        // Historical name retained: registration now selects owned metadata fallback,
+        // but must still exclude the actual generated direct handler, even when unrelated.
+        int handlers = 0;
+        var generated = context.P3OwnedPayload;
+        var observed = new XmlTypeInfo<P3OwnedPayload>(generated.RootName.Name, () => new(),
+            generated.Properties, generated.RootName.Namespace, (writer, payload) =>
+            {
+                handlers++;
+                generated.SerializeHandler!(writer, payload);
+            });
+        var direct = new P3OwnedPayload();
+        Assert.Equal(Encoding.UTF8.GetBytes(Wire), S.SerializeToUtf8Bytes(direct, new XmlSerializerOptions(), observed));
+        Assert.Equal(Order, direct.Calls);
+        Assert.Equal(1, handlers);
+        var fallback = new P3OwnedPayload();
+        Assert.Equal(Encoding.UTF8.GetBytes(Wire), S.SerializeToUtf8Bytes(fallback, options, observed));
+        Assert.Equal(Order, fallback.Calls);
+        Assert.Equal(1, handlers);
     }
 
     [Theory]

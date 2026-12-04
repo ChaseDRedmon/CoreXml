@@ -14,8 +14,4 @@
     <Project Path="tools/XmlConformance/XmlConformance.csproj" />
     <Project Path="tools/XmlParserAudit/XmlParserAudit.csproj" />
   </Folder>
-  <Folder Name="/experiments/">
-    <Project Path="experiments/System.Text.Xml.Reader/System.Text.Xml.Reader.csproj" />
-    <Project Path="experiments/System.Text.Xml.Writer/System.Text.Xml.Writer.csproj" />
-  </Folder>
 </Solution>

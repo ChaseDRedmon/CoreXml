@@ -98,14 +98,14 @@ public sealed class IgnoreConditionTests
             Assert.Equal("<n><v>0</v></n>", Write(typeof(int), 0, condition, required: true));
             Assert.Equal("<n v=\"0\" />", Write(typeof(int), 0, condition, XmlMemberKind.Attribute, true));
             Assert.Equal("<n>0</n>", Write(typeof(int), 0, condition, XmlMemberKind.Text));
-            Assert.Throws<XmlException>(() => Write(typeof(string), null, condition, XmlMemberKind.Text));
-            Assert.Throws<XmlException>(() => Write(typeof(string), null, condition, XmlMemberKind.Attribute, true));
+            Assert.Throws<XmlProcessingException>(() => Write(typeof(string), null, condition, XmlMemberKind.Text));
+            Assert.Throws<XmlProcessingException>(() => Write(typeof(string), null, condition, XmlMemberKind.Attribute, true));
             var nil = XElement.Parse(Write(typeof(int?), null, condition, required: true));
             Assert.Equal("true", (string?)nil.Element("v")!.Attribute(XName.Get("nil", "http://www.w3.org/2001/XMLSchema-instance")));
             var options = Options(condition); options.RespectNullableAnnotations = true;
             Assert.Equal("<n />", S.Serialize(new IgnoreBox(), options, Info(Member(typeof(string), nullable: false))));
-            Assert.Throws<XmlException>(() => S.Serialize(new IgnoreBox(), options, Info(Member(typeof(string), required: true, nullable: false))));
-            Assert.Throws<XmlException>(() => S.Serialize(new IgnoreBox(), options, Info(Member(typeof(string), XmlMemberKind.Text, nullable: false))));
+            Assert.Throws<XmlProcessingException>(() => S.Serialize(new IgnoreBox(), options, Info(Member(typeof(string), required: true, nullable: false))));
+            Assert.Throws<XmlProcessingException>(() => S.Serialize(new IgnoreBox(), options, Info(Member(typeof(string), XmlMemberKind.Text, nullable: false))));
         }
         var text = Info(Member(typeof(int?), XmlMemberKind.Text));
         Assert.Null(S.Deserialize("<n/>", Options(), text)!.Value);
@@ -169,7 +169,7 @@ public sealed class IgnoreConditionTests
         Assert.Equal(2, predicates);
         var badPredicate = Info(Member(typeof(string), predicate: (_, _) => throw fault));
         Assert.Same(fault, Assert.Throws<ApplicationException>(() => S.Serialize(new IgnoreBox(), Options(), badPredicate)));
-        Assert.Throws<XmlException>(() => S.Serialize(new IgnoreBox(), Options(), Info(Member(typeof(string), required: true, predicate: (_, _) => false))));
+        Assert.Throws<XmlProcessingException>(() => S.Serialize(new IgnoreBox(), Options(), Info(Member(typeof(string), required: true, predicate: (_, _) => false))));
         var badConverter = new StringConverter { Failure = fault }; var failOptions = Options(); failOptions.Converters.Add(badConverter);
         Assert.Same(fault, Assert.Throws<ApplicationException>(() => S.Serialize(new IgnoreBox { Value = "x" }, failOptions, Info(Member(typeof(string))))));
         Assert.Equal(1, badConverter.Writes);
@@ -212,8 +212,8 @@ public sealed class IgnoreConditionTests
         {
             Assert.Equal(37, Assert.IsType<IgnorePacket>(S.Deserialize("<IgnorePacket/>", Options(), info)).Seed);
             Assert.Equal(0, Assert.IsType<IgnorePacket>(S.Deserialize("<IgnorePacket><Seed>0</Seed></IgnorePacket>", Options(), info)).Seed);
-            Assert.Throws<XmlException>(() => S.Deserialize("<!DOCTYPE IgnorePacket [<!ENTITY x 'x'>]><IgnorePacket/>", Options(), info));
-            var quota = Options(); quota.MaxCharactersInDocument = 5; Assert.Throws<XmlException>(() => S.Deserialize("<IgnorePacket/>", quota, info));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize("<!DOCTYPE IgnorePacket [<!ENTITY x 'x'>]><IgnorePacket/>", Options(), info));
+            var quota = Options(); quota.MaxCharactersInDocument = 5; Assert.Throws<XmlProcessingException>(() => S.Deserialize("<IgnorePacket/>", quota, info));
             using var source = new MemoryStream(Encoding.UTF8.GetBytes("<IgnorePacket/>")); Assert.NotNull(S.Deserialize(source, Options(), info)); Assert.True(source.CanRead);
         }
         foreach (var info in new[] { ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(IgnoreArgument))!, new IgnoreDefault().GetTypeInfo(typeof(IgnoreArgument))!, new IgnoreMetadata().GetTypeInfo(typeof(IgnoreArgument))! })
@@ -221,7 +221,7 @@ public sealed class IgnoreConditionTests
             Assert.Single(info.RequiredConstructorParameters); Assert.False(Assert.Single(info.Properties).IsRequired);
             var options = Options(); options.RespectRequiredConstructorParameters = true;
             Assert.Equal("<IgnoreArgument />", S.Serialize(new IgnoreArgument(0), options, info));
-            Assert.Throws<XmlException>(() => S.Deserialize("<IgnoreArgument/>", options, info));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize("<IgnoreArgument/>", options, info));
             Assert.Equal(0, Assert.IsType<IgnoreArgument>(S.Deserialize("<IgnoreArgument><Value>0</Value></IgnoreArgument>", options, info)).Value);
         }
         Assert.Equal("<Int32>0</Int32>", S.Serialize(0, Options()));
@@ -245,10 +245,10 @@ public sealed class IgnoreConditionTests
         Assert.Equal(2, manager.SpanCalls); // one initial Memory construction and one reached formatting operation.
     }
 
-    private sealed class TrickyConverter : XmlConverter<IgnoreTricky> { public int Writes; public override IgnoreTricky Read(XmlReader r, XmlSerializerOptions o) { r.Skip(); return default; } public override void Write(XmlWriter w, IgnoreTricky v, XmlSerializerOptions o) { Writes++; w.WriteString("converted"); } }
-    private sealed class NullableTrickyConverter : XmlConverter<IgnoreTricky?> { public int Writes; public override IgnoreTricky? Read(XmlReader r, XmlSerializerOptions o) { r.Skip(); return null; } public override void Write(XmlWriter w, IgnoreTricky? v, XmlSerializerOptions o) { Writes++; w.WriteString("nullable"); } }
-    private sealed class ObjectConverter : XmlConverter<object> { public int Writes; public override object? Read(XmlReader r, XmlSerializerOptions o) { r.Skip(); return null; } public override void Write(XmlWriter w, object v, XmlSerializerOptions o) { Writes++; w.WriteString("boxed"); } }
-    private sealed class StringConverter : XmlConverter<string> { public int Reads, Writes; public Exception? Failure; public override string? Read(XmlReader r, XmlSerializerOptions o) { Reads++; r.Skip(); return null; } public override void Write(XmlWriter w, string v, XmlSerializerOptions o) { Writes++; if (Failure is not null) throw Failure; } }
+    private sealed class TrickyConverter : XmlConverter<IgnoreTricky> { public int Writes; public override IgnoreTricky Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { r.Skip(); return default; } public override void Write(global::System.Text.Xml.CoreXmlWriter w, IgnoreTricky v, XmlSerializerOptions o) { Writes++; w.WriteString("converted"); } }
+    private sealed class NullableTrickyConverter : XmlConverter<IgnoreTricky?> { public int Writes; public override IgnoreTricky? Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { r.Skip(); return null; } public override void Write(global::System.Text.Xml.CoreXmlWriter w, IgnoreTricky? v, XmlSerializerOptions o) { Writes++; w.WriteString("nullable"); } }
+    private sealed class ObjectConverter : XmlConverter<object> { public int Writes; public override object? Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { r.Skip(); return null; } public override void Write(global::System.Text.Xml.CoreXmlWriter w, object v, XmlSerializerOptions o) { Writes++; w.WriteString("boxed"); } }
+    private sealed class StringConverter : XmlConverter<string> { public int Reads, Writes; public Exception? Failure; public override string? Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { Reads++; r.Skip(); return null; } public override void Write(global::System.Text.Xml.CoreXmlWriter w, string v, XmlSerializerOptions o) { Writes++; if (Failure is not null) throw Failure; } }
     private sealed class IgnoreMemoryManager : System.Buffers.MemoryManager<byte>
     {
         public readonly ApplicationException Failure = new("owned memory"); public bool Reject; public int SpanCalls;

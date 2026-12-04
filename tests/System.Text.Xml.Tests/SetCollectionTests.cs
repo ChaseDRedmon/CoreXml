@@ -39,7 +39,7 @@ public sealed class SetCollectionTests
         Assert.True(references.SetEquals([null, ""]));
         var nullable = Serializer.Deserialize<ISet<int?>>($"<ISet xmlns:xsi='{Xsi}'><Item xsi:nil='true'/><Item>1</Item><Item>01</Item></ISet>")!;
         Assert.True(nullable.SetEquals([null, 1]));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<HashSet<int>>($"<HashSet xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></HashSet>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<HashSet<int>>($"<HashSet xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></HashSet>"));
         Assert.Contains("xsi:nil=\"true\"", Serializer.Serialize<ISet<int>?>(null));
     }
 
@@ -61,7 +61,7 @@ public sealed class SetCollectionTests
         var options = new XmlSerializerOptions(); options.Converters.Add(converter);
         var set = Serializer.Deserialize<ISet<int>>("<ISet><Item>1</Item><Item>01</Item><Item>2</Item></ISet>", options)!;
         Assert.True(set.SetEquals([1, 2])); Assert.Equal(3, converter.Reads);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ISet<int>>("<ISet><Item>1</Item><Item>01</Item><Item>bad</Item></ISet>", options));
+        Assert.IsType<FormatException>(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ISet<int>>("<ISet><Item>1</Item><Item>01</Item><Item>bad</Item></ISet>", options)).InnerException);
         Assert.Equal(6, converter.Reads);
     }
 
@@ -131,11 +131,11 @@ public sealed class SetCollectionTests
     {
         const string xml = "<ISet><Item>1</Item><Item>01</Item></ISet>";
         Assert.Single(Serializer.Deserialize<ISet<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length })!);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ISet<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ISet<List<int>>>("<ISet><Item><Item>1</Item></Item></ISet>", new XmlSerializerOptions { MaxDepth = 2 }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ISet<int>>("<ISet><x:Item xmlns:x='urn:x'>1</x:Item></ISet>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ISet<int>>("<!DOCTYPE ISet [<!ENTITY x '1'>]><ISet><Item>&x;</Item></ISet>"));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ISet<int>>(xml + "<extra/>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ISet<int>>(xml, new XmlSerializerOptions { MaxCharactersInDocument = xml.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ISet<List<int>>>("<ISet><Item><Item>1</Item></Item></ISet>", new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ISet<int>>("<ISet><x:Item xmlns:x='urn:x'>1</x:Item></ISet>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ISet<int>>("<!DOCTYPE ISet [<!ENTITY x '1'>]><ISet><Item>&x;</Item></ISet>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ISet<int>>(xml + "<extra/>"));
     }
 
     [Theory]
@@ -185,14 +185,14 @@ public sealed class SetCollectionTests
     private sealed class CountingIntConverter : XmlConverter<int>
     {
         internal int Reads;
-        public override int Read(XmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; return reader.ReadElementContentAsInt(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
     private sealed class SetConverter : XmlConverter<HashSet<int>>
     {
         internal int Reads, Writes;
-        public override HashSet<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return [99]; }
-        public override void Write(XmlWriter writer, HashSet<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
+        public override HashSet<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return [99]; }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, HashSet<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }
 

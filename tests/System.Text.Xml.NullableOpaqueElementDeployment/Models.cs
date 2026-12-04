@@ -21,11 +21,11 @@ public class Leaf{public Value? Value{get;set;}}[XmlRoot("n")]public class Graph
 }
 public sealed class UnderlyingConverter:XmlConverter<Value>
 {
- public override Value Read(XmlReader r,XmlSerializerOptions o){Effects.Underlying++;throw new Exception("not declared nullable");}public override void Write(XmlWriter w,Value v,XmlSerializerOptions o){Effects.Underlying++;throw new Exception("not declared nullable");}
+ public override Value Read(global::System.Text.Xml.CoreXmlReader r,XmlSerializerOptions o){Effects.Underlying++;throw new Exception("not declared nullable");}public override void Write(global::System.Text.Xml.CoreXmlWriter w,Value v,XmlSerializerOptions o){Effects.Underlying++;throw new Exception("not declared nullable");}
 }
 public sealed class ValueConverter(int offset=0):XmlConverter<Value?>
 {
  public int Writes,Reads;public Exception? Failure;
- public override Value? Read(XmlReader r,XmlSerializerOptions o){Interlocked.Increment(ref Reads);Interlocked.Increment(ref Effects.Reads);if(Effects.RecordTrace)Effects.Trace.Add("read");if(Failure is not null)throw Failure;var text=r.ReadElementContentAsString();return text=="null"?null:Value.Make(int.Parse(text,System.Globalization.CultureInfo.InvariantCulture)+offset);}
- public override void Write(XmlWriter w,Value? v,XmlSerializerOptions o){Interlocked.Increment(ref Writes);Interlocked.Increment(ref Effects.Writes);if(Effects.RecordTrace)Effects.Trace.Add("write");if(Failure is not null)throw Failure;w.WriteString(v.HasValue?(v.Value.N+offset).ToString(System.Globalization.CultureInfo.InvariantCulture):"777");}
+ public override Value? Read(global::System.Text.Xml.CoreXmlReader r,XmlSerializerOptions o){Interlocked.Increment(ref Reads);Interlocked.Increment(ref Effects.Reads);if(Effects.RecordTrace)Effects.Trace.Add("read");if(Failure is not null)throw Failure;var text=r.ReadElementContentAsString();return text=="null"?null:Value.Make(int.Parse(text,System.Globalization.CultureInfo.InvariantCulture)+offset);}
+ public override void Write(global::System.Text.Xml.CoreXmlWriter w,Value? v,XmlSerializerOptions o){Interlocked.Increment(ref Writes);Interlocked.Increment(ref Effects.Writes);if(Effects.RecordTrace)Effects.Trace.Add("write");if(Failure is not null)throw Failure;w.WriteString(v.HasValue?(v.Value.N+offset).ToString(System.Globalization.CultureInfo.InvariantCulture):"777");}
 }
