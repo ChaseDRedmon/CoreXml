@@ -679,6 +679,113 @@ resource limits are unchanged. The following clause anchors refer to the dated
 `XmlDtdMetadata` is inert declaration and PI information, not resolved resources
 or a validity verdict. These contracts do not relax any admission policy.
 
+## Optional document-byte encodings — bounded qualification (#249 / #4)
+
+The runtime-only `XmlSerializerOptions.AllowLatin1AndWindows1252` setting is
+false by default, copied and frozen with operation options. Its finite admission
+is `iso-8859-1`, `latin1`, `windows-1252` and `cp1252` (case-insensitive), using
+fixed .NET codecs without global provider registration or another NuGet
+package. It does not select XML 1.1, change the writer or UTF-8 token APIs,
+re-decode a TextReader, permit arbitrary providers, retrieve external resources
+or change quotas. This is source/observed behavior for the following exact
+candidates, not general optional-encoding or processor-class certification.
+
+### Actual local and hosted observations
+
+- `01a43d8e70750b64133052bd44583f5141b8f438`, tree
+  `8e3370f64d3d36d8887b7783f7d42899e8468d98`: eight positive codec rows (both
+  editions, four names) and 40 public reader/event/stream/span/awaited scalar
+  routes, with independent literal payload bytes and expected Unicode values,
+  the actual option copy/freeze contract and borrowed ownership. Local full
+  7,583 tests per configuration, separate clean builds; [PR301](https://github.com/ChaseDRedmon/System.Text.Xml/pull/301)
+  integrated on `5c28a525` after [hosted verification](https://github.com/ChaseDRedmon/System.Text.Xml/actions/runs/47278054015).
+  The preceding `08d99d8` regression remains red (7,582 pass and one failure
+  per configuration: the existing frozen-options test lacked the new setter
+  action). The correction tested the actual setter, not a reduced oracle.
+- Matching local Release packages, a separate generated package-only consumer
+  and three actual Linux-x64 profiles with SDK 10.0.300/runtime 10.0.8: **40
+  JIT + 40 fulltrim + 40 NativeAOT** observations across the two codecs, both
+  editions and four declaration names. The original JIT execution passed; its
+  old revision-pinned metadata auditor failed with exit 2. A guard/message-only
+  auditor correction reused the same JIT image without re-execution, then the
+  first trimmed and AOT images executed successfully. Raw warning diagnostics
+  were 0/14/28 (trim: IL2026×12, IL2104×2; AOT: additionally IL3050×12,
+  IL3053×2). The JIT summary's one warning record was an empty line, not a
+  diagnostic. These are finite warning-bearing observations, not a strict
+  warning-clean or general AOT claim. The actual managed JIT static closure
+  has 18 nodes/52 edges, the fixed CodePages framework dependency, no framework
+  XML findings and exact packaged/app Core PE equality. The separate framework
+  peer is XML-positive. Static metadata and disk hashes are not loaded-image
+  or arbitrary dynamic-dependency authentication.
+- `b2c90486c96f2923b4541db18859bf487b5ac2d3`, tree
+  `c9087b74ffa3b76e2aa4b99c98794fbb1469ba3f`: four positive fixed CDATA default
+  rows (both editions, canonical codec names), 24 ordinary/event/validation
+  routes. Literal encoded characters and a tab normalize to `é ñ` or `“ €”`;
+  explicit direct character references independently represent the same value.
+  Default provenance, complete Valid/no diagnostic, EOF and borrowed ownership
+  are checked. A genuine separate framework-only reader matched the same two
+  positive wires in nonvalidating and DTD-validating modes (four observations,
+  zero diagnostics); no framework edition-selector claim. It references
+  framework XML directly, not the owned library; its graph is 52 nodes/259
+  edges. No shipping changes or earlier owned-producer replay. Local full
+  7,587 tests per configuration, separate clean builds; [PR302](https://github.com/ChaseDRedmon/System.Text.Xml/pull/302)
+  integrated on `318f291` after [hosted verification](https://github.com/ChaseDRedmon/System.Text.Xml/actions/runs/47284321578).
+
+The coordinator's retained evidence is identified below by root under
+`/var/tmp/` and manifest SHA-256. These are historical local evidence references,
+not published artifacts. All were independently reviewed in their stated scope.
+
+| Evidence root | Members | Manifest SHA-256 |
+|---|---:|---|
+| `stx-optional-encoding-08d99d8-regression01` (red) | 42,210 | `ea97679d5e103e0343d87f50d7b0c8d9480f79ab539dc3daf733c02a34b79ce9` |
+| `stx-optional-encoding-01a43d8-regression01` | 42,302 | `80491be292ff506b60ee2296cebb84a3020230dc4a7290d0f38e9a5e2d0f4c69` |
+| `stx-optional-encoding-01a43d8-packages01` | 1,117 | `5f20dc9fe7816d016e741f0f5c84ff7afd58a845cab3e13c653557fcf91a298b` |
+| `stx-optional-encoding-01a43d8-deployment01` (red wrapper) | 85 | `56339995c863711fd37e5adb181f439be530d062377c3db71d1f550f9063a61a` |
+| `stx-optional-encoding-01a43d8-deployment02` | 2,012 | `a89583b89b7e102089e5ad7dbbafc39f7d8168dab818fbe31e6086d3a5006628` |
+| `stx-optional-encoding-01a43d8-deployment-audit02` | 4 | `2e97b429ef0cc5ceca70275d75d8ff1431d4df80b6563cbe6e2842e202b33f8f` |
+| `stx-codec-fixed-default-b2c9048-regression01` | 42,302 | `70cb3455c030de1440e932ceda4f54a8d956041b9415e798a60f8ee74c152a21` |
+| `stx-codec-fixed-default-b2c9048-native01` | 57 | `452c21525449640bfdf3407273fdc5ca4b8b619c3b04e2ea4bf738dfe543812d` |
+
+### Original-corpus selection and remaining scope
+
+The authenticated original ZIP `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`
+and historical strict default Fourth/Fifth reports at `453d668` select all
+`TYPE=valid`, `ENTITIES=none`, applicable XML 1.0 namespace-aware records with
+actual accepted-to-EOF results. Their report SHA-256s are
+`105b9713a81f382c9a6c2cf391abfcc0ff996f1eb1dc735c43a290e48ac0b9a2`
+and `2a27f314e8254c0bbc684e8ae9a2f42fa30f0c927ffe995c303f5c7f4bfb002f`.
+The new metadata observation hashes the exact 587 selected unique members and
+inspects at most 1,024 initial bytes for declaration labels; no test document
+is parsed. Fourth is a subset of Fifth, so the 869 historical profile records
+are not 869 different files.
+
+| Prefix / encoding declaration label | Fourth | Fifth |
+|---|---:|---:|
+| ASCII-compatible / absent | 258 | 563 |
+| ASCII-compatible / UTF-8 | 20 | 20 |
+| UTF-16LE BOM / absent | 3 | 3 |
+| UTF-8 BOM / absent | 1 | 1 |
+| **Total** | **282** | **587** |
+
+No optional codec label occurs in this finite admitted positive population.
+Other original cases and policy-excluded contexts are unassessed; this is not
+corpus-wide absence, a new parser result or a claim that optional codec
+originals passed. The three-member evidence at
+`/var/tmp/stx-optional-original-selection01` has manifest SHA-256
+`2dfe3966c5993694a7b0387e4d183cd0afff2e03475c1e779e2d3a91160ee83c`
+and `observations.json` SHA-256
+`be000408e8e9b0551bcbb40343cbac9992823e130539354d5000e76353b28d23`.
+
+The bounded positive codec operations are qualified; broader original/diagnostic
+coverage under #249, other/custom encodings (#250), external-context processor
+requirements (#259) and the unrestricted processor classes above remain open.
+The historical XML 1.1/Namespaces 1.1 checklist item is separate: the public
+options and factories select only XML 1.0 Fourth/Fifth with Namespaces 1.0 Third
+Edition, the internal XML 1.1 research profile is finite, and the owned writer
+uses XML 1.0. A distinct public XML 1.1 edition/API contract and matching reader,
+writer and conformance qualification are still required; no reinterpretation
+of a Fifth Edition declaration or complete XML 1.1 support is implied.
+
 ## Bounded all-applicable behavior (#147)
 
 Source change atop `aa3e8b4a783d540a1e6cf09bcfc8f2fdfcefc3d2`:
