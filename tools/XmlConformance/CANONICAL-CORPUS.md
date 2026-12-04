@@ -53,6 +53,33 @@ original OUTPUT and actual XML10-ed5 CoverageStatus=applicable, not merely a
 recommendation label. All other originals remain in the inventory with reasons;
 OUTPUT3 is explicitly not evaluated.
 
+### Original OUTPUT3 disposition (#4)
+
+An independent metadata-only inspection of all 2,585 TEST records in the
+same authenticated archive found **zero OUTPUT3 attribute assignments, zero
+nonempty OUTPUT3 values and zero valid OUTPUT3 targets**. The 366 valid OUTPUT
+records and their selection remain unchanged. The three-member evidence at
+`/var/tmp/stx-output3-original-disposition01` has manifest SHA-256
+`1ae369f1b2d263797a238300e42a6893334aa5bcb101e480a1d34ee554ae8f61`
+and `observations.json` SHA-256
+`221f0702c68382488ca29fbd6a937f95388baba8092d96af9a87819f11f83775`.
+No test document or canonical producer was executed for this disposition.
+
+The original `xmlconf/testcases.dtd` (5,834 bytes, SHA-256
+`744e7883f048444f77a4b2490281a022c3e50106764d2353109bdfdd8847d2fd`)
+describes OUTPUT3 as the output of a validating parser in Third Form. The
+historical DRAFT 1 `xmlconf/sun/cxml.html` (5,683 bytes, SHA-256
+`a75352767f0b5725b8586dff2939f795cb221ffa199398b17693e56e5d7bb8fc`)
+defines Third Form as Second Form except for omission of ignorable
+whitespace in element content and lexicographic declarations of **all**
+declared unparsed entities after notations. This is not arbitrary trimming
+of Second Form bytes, not a referenced-only entity list and not the later
+W3C Canonical XML Recommendation. Third Form remains unimplemented and
+unevaluated; a future separate tool-only operation would need an independent
+oracle. An empty original target population is not a Third Form pass. The
+original OUTPUT comparisons remain 225 pass / 2 mismatch; neither mismatch
+is an OUTPUT3 result, and neither original golden is rewritten.
+
 The golden input/output member paths come only from original catalog bases and
 attributes, never returned paths. Each returned identity must match the length
 and SHA-256 of that independently located ZIP member. Returned physical paths,
