@@ -82,7 +82,8 @@ internal sealed partial class CandidateXmlReader
     internal bool EventObservation { get; }
     private readonly bool _xml11ElementDeclarations, _xml11TextEntities;
     private readonly int _elementDepthLimit;
-    private Node _node = new();
+    private static readonly Node EmptyNode = new();
+    private Node _node = EmptyNode;
     private Node? _pendingReference;
     private StringBuilder? _textScratch;
     private CoreXmlReadState _state;
@@ -313,7 +314,7 @@ internal sealed partial class CandidateXmlReader
 
     private void ResetNode()
     {
-        _node = new();
+        _node = EmptyNode;
         _attributeIndex = -1;
         _attributeValue = false;
         _attributeValueNode = null;
