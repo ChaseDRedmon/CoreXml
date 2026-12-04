@@ -28,6 +28,43 @@ public sealed class P4GeneratedReadOrderingTests
         Assert.Equal((1, 2, 3, 4, 5), (value.Child.A, value.Child.B, value.Last, value.First, value.Omitted));
         Assert.Equal(new[] { "root", "child", "B", "A", "Child", "Last", "First" }, Events);
     }
+
+    [Theory]
+    [InlineData(Xml10Edition.Fourth, false)]
+    [InlineData(Xml10Edition.Fifth, false)]
+    [InlineData(Xml10Edition.Fourth, true)]
+    [InlineData(Xml10Edition.Fifth, true)]
+    public void Short_borrowed_stream_keeps_nested_constructor_and_encounter_order_once(Xml10Edition edition, bool generated)
+    {
+        byte[] wire = Encoding.UTF8.GetBytes("<P4ReadRoot><Child><B>2</B><A>1</A></Child><Last>3</Last><First>4</First></P4ReadRoot>");
+        using var stream = new ShortInput(wire);
+        var options = new XmlSerializerOptions { XmlEdition = edition };
+        Events.Clear();
+        var value = generated
+            ? S.Deserialize<P4ReadRoot>(stream, new P4ReadOrderingContext(options))
+            : S.Deserialize<P4ReadRoot>(stream, options);
+        Assert.NotNull(value);
+        Assert.NotNull(value.Child);
+        Assert.Equal((1, 2, 3, 4, 5), (value.Child.A, value.Child.B, value.Last, value.First, value.Omitted));
+        Assert.Equal(new[] { "root", "child", "B", "A", "Child", "Last", "First" }, Events);
+        Assert.True(stream.ReadCalls > 1);
+        Assert.True(stream.CanRead);
+    }
+
+    private sealed class ShortInput(byte[] wire) : MemoryStream(wire, writable: false)
+    {
+        internal int ReadCalls { get; private set; }
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            ReadCalls++;
+            return base.Read(buffer, offset, Math.Min(count, 3));
+        }
+        public override int Read(Span<byte> buffer)
+        {
+            ReadCalls++;
+            return base.Read(buffer[..Math.Min(buffer.Length, 3)]);
+        }
+    }
 }
 
 public sealed class P4ReadRoot
