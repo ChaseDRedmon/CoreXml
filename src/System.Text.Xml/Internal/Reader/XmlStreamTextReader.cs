@@ -6,9 +6,10 @@ namespace System.Text.Xml.Internal.Reader;
 // Strict, non-owning byte bridge. CandidateXmlReader remains the only declaration parser.
 internal sealed class XmlStreamTextReader : TextReader
 {
-    private enum Kind { Utf8, Utf16Le, Utf16Be, Utf32Le, Utf32Be, Latin1, Ascii }
+    private enum Kind { Utf8, Utf16Le, Utf16Be, Utf32Le, Utf32Be, Latin1, Ascii, Windows1252 }
     private readonly Stream _source;
     private readonly bool _strictUtf8Utf16;
+    private readonly bool _allowLatin1AndWindows1252;
     private readonly bool _historicalExperimentalSemantics;
     private readonly byte[] _bytes = new byte[4096];
     private readonly char[] _characters = new char[2];
@@ -23,11 +24,13 @@ internal sealed class XmlStreamTextReader : TextReader
     private readonly object _operationGate = new();
     private bool _reading;
 
-    internal XmlStreamTextReader(Stream source, bool strictUtf8Utf16 = false, bool historicalExperimentalSemantics = false)
+    internal XmlStreamTextReader(Stream source, bool strictUtf8Utf16 = false, bool historicalExperimentalSemantics = false,
+        bool allowLatin1AndWindows1252 = false)
     {
         _source = source ?? throw new ArgumentNullException(nameof(source));
         _strictUtf8Utf16 = strictUtf8Utf16;
         _historicalExperimentalSemantics = historicalExperimentalSemantics;
+        _allowLatin1AndWindows1252 = allowLatin1AndWindows1252;
     }
     internal string? EncodingName => _encoding?.WebName;
     internal void Attach(ParserInput input)
@@ -162,7 +165,11 @@ internal sealed class XmlStreamTextReader : TextReader
             !name.Equals("utf-8", StringComparison.OrdinalIgnoreCase) &&
             !name.Equals("utf-16", StringComparison.OrdinalIgnoreCase) &&
             !name.Equals("utf-16le", StringComparison.OrdinalIgnoreCase) &&
-            !name.Equals("utf-16be", StringComparison.OrdinalIgnoreCase);
+            !name.Equals("utf-16be", StringComparison.OrdinalIgnoreCase) &&
+            !(_allowLatin1AndWindows1252 && (name.Equals("iso-8859-1", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("latin1", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("windows-1252", StringComparison.OrdinalIgnoreCase) ||
+                name.Equals("cp1252", StringComparison.OrdinalIgnoreCase)));
         bool authoritativeSignature = _bom || _kind != Kind.Utf8;
         Kind requested = _kind;
         // Historical direct-reader controls retain their original folding bound.
@@ -219,6 +226,9 @@ internal sealed class XmlStreamTextReader : TextReader
             case "ibm819":
             case "cp819":
             case "csisolatin1": requested = Kind.Latin1; break;
+            case "windows-1252" when _allowLatin1AndWindows1252:
+            case "cp1252" when _allowLatin1AndWindows1252:
+                requested = Kind.Windows1252; break;
             case "ansi_x3.4-1968" when !_historicalExperimentalSemantics:
             case "ansi_x3.4-1986" when !_historicalExperimentalSemantics:
             case "cp367" when !_historicalExperimentalSemantics:
@@ -240,10 +250,12 @@ internal sealed class XmlStreamTextReader : TextReader
         // Reject excluded declarations before decoder selection or any payload decoding.
         // Unknown names and names without an authoritative conflict keep this exact reason.
         if (unsupportedPublicDeclaration)
-            _input!.Throw(ParserErrorCode.UnsupportedEncoding, "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.");
+            _input!.Throw(ParserErrorCode.UnsupportedEncoding, _allowLatin1AndWindows1252
+                ? "The public byte reader supports only UTF-8, UTF-16, ISO-8859-1 and Windows-1252 encoding declarations."
+                : "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.");
         if (requested != _kind)
         {
-            if (requested is not (Kind.Latin1 or Kind.Ascii))
+            if (requested is not (Kind.Latin1 or Kind.Ascii or Kind.Windows1252))
                 Fail("XML encoding declaration contradicts the byte-order mark or signature.");
             // The declaration parser has consumed its final ASCII '>' before this hook.
             // No payload has been decoded, and published characters are never replayed.
@@ -349,6 +361,8 @@ internal sealed class XmlStreamTextReader : TextReader
             Kind.Utf32Be => new UTF32Encoding(true, false, true),
             Kind.Latin1 => Strict(Encoding.Latin1),
             Kind.Ascii => Strict(Encoding.ASCII),
+            Kind.Windows1252 => CodePagesEncodingProvider.Instance.GetEncoding(1252, EncoderFallback.ExceptionFallback, DecoderFallback.ExceptionFallback)
+                ?? throw new InvalidOperationException("The Windows-1252 decoder is unavailable."),
             _ => throw new InvalidOperationException("Unknown XML encoding kind.")
         };
         _decoder = _encoding.GetDecoder();

@@ -27,6 +27,54 @@ public sealed class AsyncStreamContractTests
         Assert.False(stream.Closed);
     }
 
+    // The payload bytes and their expected characters are independent of the decoder under test.
+    [Theory]
+    [InlineData(Xml10Edition.Fourth, "ISO-8859-1", false)]
+    [InlineData(Xml10Edition.Fourth, "LaTiN1", false)]
+    [InlineData(Xml10Edition.Fourth, "Windows-1252", true)]
+    [InlineData(Xml10Edition.Fourth, "CP1252", true)]
+    [InlineData(Xml10Edition.Fifth, "ISO-8859-1", false)]
+    [InlineData(Xml10Edition.Fifth, "LaTiN1", false)]
+    [InlineData(Xml10Edition.Fifth, "Windows-1252", true)]
+    [InlineData(Xml10Edition.Fifth, "CP1252", true)]
+    public async Task Optional_document_byte_encodings_deliver_literal_text(Xml10Edition edition, string encoding, bool windows)
+    {
+        byte[] payload = windows ? [0x93, 0x80, 0x94] : [0xE9, 0x20, 0xF1];
+        string expected = windows ? "\u201C\u20AC\u201D" : "\u00E9 \u00F1";
+        byte[] bytes = [.. Encoding.ASCII.GetBytes($"<?xml version='1.0' encoding='{encoding}'?><String>"),
+            .. payload, .. "</String>"u8.ToArray()];
+        var options = new XmlSerializerOptions { XmlEdition = edition, AllowLatin1AndWindows1252 = true };
+        var copy = new XmlSerializerOptions(options);
+        Assert.True(copy.AllowLatin1AndWindows1252);
+        Assert.False(new XmlSerializerOptions().AllowLatin1AndWindows1252);
+
+        foreach (bool events in new[] { false, true })
+        {
+            using var input = new P3InternalDtdValidationTests.BorrowedStream(bytes, 1, seekable: false);
+            using var reader = events ? copy.CreateEventReader(input) : copy.CreateReader(input);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType); Assert.Equal("String", reader.Name);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType); Assert.Equal(expected, reader.Value);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
+            Assert.False(reader.Read()); Assert.True(reader.EOF); Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
+            reader.Close(); Assert.Equal(0, input.Disposals);
+        }
+        Assert.True(copy.IsReadOnly);
+        Assert.Throws<InvalidOperationException>(() => copy.AllowLatin1AndWindows1252 = false);
+        using var sync = new P3InternalDtdValidationTests.BorrowedStream(bytes);
+        Assert.Equal(expected, XmlSerializer.Deserialize<string>(sync, copy));
+        Assert.Equal(0, sync.Disposals);
+        Assert.Equal(expected, XmlSerializer.Deserialize<string>(bytes.AsSpan(), copy));
+        using var asyncInput = new Transport(chunk: 1, sourceBytes: bytes) { BlockRead = true };
+        var pending = XmlSerializer.DeserializeAsync<string>(asyncInput, copy).AsTask();
+        await Bounded(asyncInput.Entered.Task);
+        Assert.False(pending.IsCompleted);
+        asyncInput.Release.SetResult();
+        Assert.Equal(expected, await Bounded(pending));
+        Assert.True(asyncInput.EofObserved); Assert.Equal(bytes.Length, asyncInput.Offset);
+        Assert.Equal(0, asyncInput.Active); Assert.False(asyncInput.Closed);
+    }
+
     [Fact]
     public async Task Scalar_preserves_text_and_nil_rules()
     {
@@ -908,9 +956,9 @@ public sealed class AsyncStreamContractTests
     }
 
     // The gates deliberately ignore cancellation: completion must await transport settlement.
-    private sealed class Transport(string input = "", int chunk = int.MaxValue, string? tail = null) : Stream
+    private sealed class Transport(string input = "", int chunk = int.MaxValue, string? tail = null, byte[]? sourceBytes = null) : Stream
     {
-        private readonly byte[] source = Encoding.UTF8.GetBytes(input + tail);
+        private readonly byte[] source = sourceBytes ?? Encoding.UTF8.GetBytes(input + tail);
         private readonly int tailStart = Encoding.UTF8.GetByteCount(input);
         private readonly MemoryStream output = new();
         public readonly TaskCompletionSource Entered = Gate();
