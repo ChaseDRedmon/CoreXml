@@ -204,7 +204,13 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     public override CoreXmlSpace XmlSpace => !_closed && !_failed && _contexts.Count != 0
         ? _contexts[^1].Space : CoreXmlSpace.None;
 
-    private void Run(Action action, bool allowCompleted = false, bool allowBase64 = false)
+    private void Run(Action action, bool allowCompleted = false, bool allowBase64 = false) =>
+        Run(action, static (_, invoke) => invoke(), allowCompleted, allowBase64);
+
+    // Keep a single lifecycle/failure fence; hot operations carry their arguments as values
+    // rather than allocating a capturing delegate for each writer event.
+    private void Run<TState>(TState state, Action<FifthEditionXmlWriter, TState> action,
+        bool allowCompleted = false, bool allowBase64 = false)
     {
         if (_busy) _failed = true;
         if (_closed || _failed)
@@ -222,7 +228,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
                 else
                     throw new InvalidOperationException("Only base64 slices or the element end are allowed during base64 content.");
             }
-            action();
+            action(this, state);
             if (_failed) throw new InvalidOperationException("A sink callback attempted to reenter the writer.");
         }
         catch { _failed = true; ClearAttribute(); _contexts.Clear(); throw; }
@@ -423,7 +429,10 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         current[prefix] = uri;
     }
 
-    public override void WriteStartElement(string? prefix, string localName, string? ns) => Run(() =>
+    public override void WriteStartElement(string? prefix, string localName, string? ns) =>
+        Run((prefix, localName, ns), static (writer, args) => writer.StartElementCore(args.prefix, args.localName, args.ns));
+
+    private void StartElementCore(string? prefix, string localName, string? ns)
     {
         NoAttribute();
         if (_settings is not null)
@@ -452,12 +461,12 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         }
         _startOpen = true;
         _state = CoreXmlWriteState.Element;
-    });
+    }
 
-    private void End(bool full) => Run(() =>
+    private void End(bool full) => Run(full, static (writer, fullEnd) =>
     {
-        if (_settings is not null) SettleBase64();
-        EndCore(full);
+        if (writer._settings is not null) writer.SettleBase64();
+        writer.EndCore(fullEnd);
     }, allowBase64: true);
 
     // Called only inside Run; finalization must not reenter the public operations.
@@ -551,7 +560,10 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         }
     }
 
-    public override void WriteStartAttribute(string? prefix, string localName, string? ns) => Run(() =>
+    public override void WriteStartAttribute(string? prefix, string localName, string? ns) =>
+        Run((prefix, localName, ns), static (writer, args) => writer.StartAttributeCore(args.prefix, args.localName, args.ns));
+
+    private void StartAttributeCore(string? prefix, string localName, string? ns)
     {
         NoAttribute();
         if (_settings is not null)
@@ -598,7 +610,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         _attribute = name;
         _value = new StringBuilder();
         _state = CoreXmlWriteState.Attribute;
-    });
+    }
 
     private void Reserve(long count)
     {
@@ -613,7 +625,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             throw new InvalidOperationException("Attribute staging quota exceeded.");
     }
 
-    public override void WriteEndAttribute() => Run(EndAttributeCore);
+    public override void WriteEndAttribute() => Run(this, static (_, writer) => writer.EndAttributeCore());
 
     private void EndAttributeCore()
     {
@@ -674,7 +686,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             _state = CoreXmlWriteState.Content;
         }
     }
-    public override void WriteString(string? text) => Run(() => Text(text));
+    public override void WriteString(string? text) => Run(text, static (writer, value) => writer.Text(value));
     public override void WriteChars(char[] buffer, int index, int count) => Run(() =>
     {
         ArgumentNullException.ThrowIfNull(buffer);
