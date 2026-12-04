@@ -1,4 +1,50 @@
-# Fixed scalar write-cost probes
+# BenchmarkDotNet: comparable public serializer operations (P4)
+
+The `--bdn` mode uses BenchmarkDotNet 0.15.8 with `MemoryDiagnoser` and full JSON
+exports. It compares warm public reflection, generated Default and generated
+Metadata byte-array/span operations to a cached **genuine** `System.Xml.Serialization.XmlSerializer`.
+The native read uses its own decoder/reader; it does not use the compatibility bridge.
+The complete native write includes stream/writer construction, close and returned array copy.
+
+The initial matrix is 32 cases: flat scalar (69 bytes), flat attributed (65 bytes),
+nested three-item (494 bytes) and nested ten-item (908 bytes), each with four read
+and four write operations. Every setup validates independently authored literal UTF-8
+and every expected typed value for all four routes before timing. Generated Default
+and Metadata are distinct; the preflight logs the observed Default direct-write
+handler availability, not a claim that a direct read or all generated operations
+are fast paths. Generated source review and current dispatch tests remain authoritative.
+
+```sh
+dotnet restore System.Text.Xml.slnx
+dotnet build System.Text.Xml.slnx -c Release --no-restore
+dotnet benchmarks/System.Text.Xml.Benchmarks/bin/Release/net10.0/System.Text.Xml.Benchmarks.dll --bdn-verify
+dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build -- --bdn --filter '*FlatBench*' --job Dry --noOverwrite --keepFiles
+dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build -- --bdn --filter '*' --noOverwrite --keepFiles
+```
+
+Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
+readiness only; default out-of-process warm jobs provide measured results, and
+native is the per-operation baseline within each read/write category. `--bdn-verify`
+only executes the four preflights, and is the portable CI gate in both configurations;
+it produces **no timing acceptance**. The timing mode requires Release. Preserve
+full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
+sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core
+SHA-256, configuration and machine/affinity. BenchmarkDotNet rebuilds child projects;
+retain them with `--keepFiles` and use the child preflight's actual Core hash rather
+than assuming the outer build's binary was loaded. Compare revisions
+using the same harness source, matching Core and generator produced together, same
+runtime/fixtures and equivalent output lifecycle; run sequentially on repeatable quiet
+hardware. Treat out-of-process warm timing and allocated B/op separately; compare
+confidence intervals and native-control drift, not selected best samples. Do not infer
+CPU counters, peak heap or general serializer superiority from these rows.
+
+This is the first durable subset of #156/#158/#160. Cold starts, borrowed and async
+carriers, raw tokens, option/shape extensions, deployment measurements and predeclared
+controlled-machine regression budgets remain separate acceptance work; no arbitrary
+latency threshold is imposed on ordinary hosted CI. Existing smoke commands below are
+unchanged and have different measurement boundaries.
+
+## Fixed scalar write-cost probes
 
 `--write-cost [--verify-only]` retains the original
 `flat-scalar-write-cost-v1` schema and generated-metadata versus handwritten

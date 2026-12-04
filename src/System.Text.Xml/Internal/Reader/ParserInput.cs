@@ -96,8 +96,18 @@ internal sealed class ParserInput : IDisposable
         return value == '\r' || (Xml11DeclarationComplete && value is '\u0085' or '\u2028') ? '\n' : value;
     }
 
+    // A synchronous peek of an already-buffered character requires no async builder.
+    // Keep the original guarded path for every refill, cancellation, terminal or busy state.
+    private ValueTask<int> RawPeekAsync(bool asynchronous, CancellationToken cancellationToken)
+    {
+        if (!asynchronous && !AccessBusy && State == ParserInputState.Active && _current is { } frame &&
+            (uint)frame.Position < (uint)frame.Length)
+            return new ValueTask<int>(frame.Buffer.Span[frame.Position]);
+        return RawPeekCoreAsync(asynchronous, cancellationToken);
+    }
+
     // False mode has only completed awaits: transport is selected before any async refill call.
-    private async ValueTask<int> RawPeekAsync(bool asynchronous, CancellationToken cancellationToken)
+    private async ValueTask<int> RawPeekCoreAsync(bool asynchronous, CancellationToken cancellationToken)
     {
         if (asynchronous) cancellationToken.ThrowIfCancellationRequested();
         RejectReentrancy();
@@ -298,9 +308,11 @@ internal sealed class ParserInput : IDisposable
         throw error;
     }
 
+    private bool AccessBusy => _inCallback || Volatile.Read(ref _asyncRefill) != 0;
+
     private void RejectReentrancy()
     {
-        if (_inCallback || Volatile.Read(ref _asyncRefill) != 0)
+        if (AccessBusy)
             Throw(ParserErrorCode.ReentrantOperation, "Reentrant parser input operation.");
     }
 

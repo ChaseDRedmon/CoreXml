@@ -1,0 +1,250 @@
+using BenchmarkDotNet.Attributes;
+using BenchmarkDotNet.Configs;
+using BenchmarkDotNet.Exporters.Json;
+using BenchmarkDotNet.Running;
+using System.Reflection;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Xml;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
+using System.Xml;
+using NativeSerializer = System.Xml.Serialization.XmlSerializer;
+using StxSerializer = System.Text.Xml.XmlSerializer;
+using StxAttribute = System.Text.Xml.Serialization.XmlAttributeAttribute;
+using NativeAttribute = System.Xml.Serialization.XmlAttributeAttribute;
+
+namespace P4Performance;
+
+internal static class BdnSuite
+{
+    internal static int Run(string[] args)
+    {
+        if (!args.Contains("--filter", StringComparer.Ordinal))
+            throw new ArgumentException("Use --bdn --filter <benchmark pattern> (or '*' for all cases).");
+        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench)])
+            .Run(args, DefaultConfig.Instance.AddExporter(JsonExporter.Full)).ToArray();
+        return summaries.Length != 0 && summaries.All(s => !s.HasCriticalValidationErrors &&
+            s.Reports.Any() && s.Reports.All(r => r.Success)) ? 0 : 1;
+    }
+
+    internal static void Verify(string[] args)
+    {
+        if (args.Length != 0) throw new ArgumentException("--bdn-verify takes no additional arguments.");
+        new FlatBench().Setup();
+        new AttributeBench().Setup();
+        new NestedBench { Items = 3 }.Setup();
+        new NestedBench { Items = 10 }.Setup();
+        Console.WriteLine("BDN-VERIFY: 4/4 fixture preflights passed (no timing measurements).");
+    }
+}
+
+public abstract class SerializerBench<T> where T : class
+{
+    private T _sample = null!;
+    private byte[] _wire = null!;
+    private XmlSerializerOptions _reflection = null!;
+    private DefaultContext _default = null!;
+    private MetadataContext _metadata = null!;
+    private NativeSerializer _native = null!;
+    private System.Xml.Serialization.XmlSerializerNamespaces _namespaces = null!;
+    private XmlWriterSettings _writerSettings = null!;
+
+    protected abstract T Create();
+    protected abstract string ExpectedXml { get; }
+    protected abstract void Check(T? value);
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        _sample = Create();
+        _wire = new UTF8Encoding(false, true).GetBytes(ExpectedXml);
+        _reflection = new() { TypeInfoResolver = ReflectionXmlTypeInfoResolver.Instance };
+        _default = new DefaultContext();
+        _metadata = new MetadataContext();
+        // BCL uses its genuine decoder/reader, not the nonshipping Core-to-framework bridge
+        // used by the older string smoke probe. Match the exact string-array item mapping.
+        if (typeof(T) == typeof(Order))
+        {
+            var overrides = new System.Xml.Serialization.XmlAttributeOverrides();
+            var tags = new System.Xml.Serialization.XmlAttributes();
+            tags.XmlArrayItems.Add(new System.Xml.Serialization.XmlArrayItemAttribute("Item", typeof(string)));
+            overrides.Add(typeof(Order), nameof(Order.Tags), tags);
+            _native = new NativeSerializer(typeof(T), overrides);
+        }
+        else _native = new NativeSerializer(typeof(T));
+        _namespaces = new();
+        _namespaces.Add("", "");
+        _writerSettings = new()
+        {
+            Encoding = new UTF8Encoding(false, true), OmitXmlDeclaration = true, Indent = false,
+            CloseOutput = false, CheckCharacters = true, NewLineHandling = NewLineHandling.Entitize,
+            ConformanceLevel = ConformanceLevel.Document
+        };
+        foreach (var bytes in new[] { NativeWrite(), ReflectionWrite(), GeneratedDefaultWrite(), GeneratedMetadataWrite() })
+            if (!bytes.AsSpan().SequenceEqual(_wire))
+                throw new InvalidOperationException($"{typeof(T).Name}: literal byte oracle mismatch.");
+        Check(NativeRead()); Check(ReflectionRead()); Check(GeneratedDefaultRead()); Check(GeneratedMetadataRead());
+
+        var defaultInfo = _default.GetTypeInfo(typeof(T)) ?? throw new InvalidOperationException("Missing Default metadata.");
+        var metadataInfo = _metadata.GetTypeInfo(typeof(T)) ?? throw new InvalidOperationException("Missing Metadata metadata.");
+        var handler = typeof(XmlTypeInfo).GetProperty("SerializeHandler", BindingFlags.Instance | BindingFlags.NonPublic);
+        if (handler?.GetValue(metadataInfo) is not null)
+            throw new InvalidOperationException("Metadata mode unexpectedly exposes a direct writer.");
+        string handlerStatus = handler is null ? "unavailable" : (handler.GetValue(defaultInfo) is not null).ToString();
+        Console.WriteLine($"BDN-PREFLIGHT model={typeof(T).Name} bytes={_wire.Length} sha256={Convert.ToHexString(SHA256.HashData(_wire))} " +
+            $"coreSha256={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(StxSerializer).Assembly.Location)))} " +
+            $"defaultWriteHandler={handlerStatus} outputs=4/4 values=4/4");
+    }
+
+    [Benchmark(Baseline = true), BenchmarkCategory("Write")]
+    public byte[] NativeWrite()
+    {
+        using var stream = new MemoryStream();
+        using (var writer = XmlWriter.Create(stream, _writerSettings))
+            _native.Serialize(writer, _sample, _namespaces);
+        return stream.ToArray();
+    }
+
+    [Benchmark, BenchmarkCategory("Write")]
+    public byte[] ReflectionWrite() => StxSerializer.SerializeToUtf8Bytes(_sample, _reflection);
+
+    [Benchmark, BenchmarkCategory("Write")]
+    public byte[] GeneratedDefaultWrite() => StxSerializer.SerializeToUtf8Bytes(_sample, _default);
+
+    [Benchmark, BenchmarkCategory("Write")]
+    public byte[] GeneratedMetadataWrite() => StxSerializer.SerializeToUtf8Bytes(_sample, _metadata);
+
+    [Benchmark(Baseline = true), BenchmarkCategory("Read")]
+    public T NativeRead()
+    {
+        using var stream = new MemoryStream(_wire, false);
+        return (T)_native.Deserialize(stream)!;
+    }
+
+    [Benchmark, BenchmarkCategory("Read")]
+    public T ReflectionRead() => StxSerializer.Deserialize<T>(_wire.AsSpan(), _reflection)!;
+
+    [Benchmark, BenchmarkCategory("Read")]
+    public T GeneratedDefaultRead() => StxSerializer.Deserialize<T>(_wire.AsSpan(), _default)!;
+
+    [Benchmark, BenchmarkCategory("Read")]
+    public T GeneratedMetadataRead() => StxSerializer.Deserialize<T>(_wire.AsSpan(), _metadata)!;
+}
+
+[MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory)]
+public class FlatBench : SerializerBench<Flat>
+{
+    protected override Flat Create() => new() { Id = 42, Name = "Ω & Co", Active = true };
+    protected override string ExpectedXml => "<Flat><Id>42</Id><Name>Ω &amp; Co</Name><Active>true</Active></Flat>";
+    protected override void Check(Flat? value)
+    {
+        if (value is null || (value.Id, value.Name, value.Active) != (42, "Ω & Co", true))
+            throw new InvalidOperationException("Flat value oracle mismatch.");
+    }
+}
+
+[MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory)]
+public class AttributeBench : SerializerBench<AttrItem>
+{
+    protected override AttrItem Create() => new() { Id = "a<b", Count = 3, Name = "W & D" };
+    protected override string ExpectedXml => "<AttrItem Id=\"a&lt;b\" Count=\"3\"><Name>W &amp; D</Name></AttrItem>";
+    protected override void Check(AttrItem? value)
+    {
+        if (value is null || (value.Id, value.Count, value.Name) != ("a<b", 3, "W & D"))
+            throw new InvalidOperationException("Attribute value oracle mismatch.");
+    }
+}
+
+[MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory, BenchmarkLogicalGroupRule.ByParams)]
+public class NestedBench : SerializerBench<Order>
+{
+    [Params(3, 10)] public int Items { get; set; }
+
+    protected override Order Create()
+    {
+        var order = new Order
+        {
+            Id = 42, Name = "Order Co", Total = 123.45m, Weight = 1.5, Active = true,
+            CreatedAt = new DateTime(2025, 1, 15, 10, 30, 0, DateTimeKind.Utc), Tags = ["alpha", "beta", "gamma"],
+            Address = new() { Street = "1 Main St", City = "Springfield", Zip = "12345" }
+        };
+        for (int i = 1; i <= Items; i++)
+            order.Items.Add(new() { Sku = i, Price = (double)(i * 10 - 0.01m), Code = ((char)('A' + i - 1)).ToString() });
+        return order;
+    }
+
+    private const string FirstThree = "<Item><Sku>1</Sku><Price>9.99</Price><Code>A</Code></Item>" +
+        "<Item><Sku>2</Sku><Price>19.99</Price><Code>B</Code></Item>" +
+        "<Item><Sku>3</Sku><Price>29.99</Price><Code>C</Code></Item>";
+    private const string LastSeven = "<Item><Sku>4</Sku><Price>39.99</Price><Code>D</Code></Item>" +
+        "<Item><Sku>5</Sku><Price>49.99</Price><Code>E</Code></Item>" +
+        "<Item><Sku>6</Sku><Price>59.99</Price><Code>F</Code></Item>" +
+        "<Item><Sku>7</Sku><Price>69.99</Price><Code>G</Code></Item>" +
+        "<Item><Sku>8</Sku><Price>79.99</Price><Code>H</Code></Item>" +
+        "<Item><Sku>9</Sku><Price>89.99</Price><Code>I</Code></Item>" +
+        "<Item><Sku>10</Sku><Price>99.99</Price><Code>J</Code></Item>";
+    private static readonly (int Sku, double Price, string Code)[] ExpectedItems =
+        [(1, 9.99, "A"), (2, 19.99, "B"), (3, 29.99, "C"), (4, 39.99, "D"), (5, 49.99, "E"),
+         (6, 59.99, "F"), (7, 69.99, "G"), (8, 79.99, "H"), (9, 89.99, "I"), (10, 99.99, "J")];
+
+    protected override string ExpectedXml =>
+        "<Order><Id>42</Id><Name>Order Co</Name><Total>123.45</Total><Weight>1.5</Weight><Active>true</Active><CreatedAt>2025-01-15T10:30:00Z</CreatedAt><Tags><Item>alpha</Item><Item>beta</Item><Item>gamma</Item></Tags><Items>" +
+        (Items switch { 3 => FirstThree, 10 => FirstThree + LastSeven, _ => throw new InvalidOperationException("Unsupported item count.") }) +
+        "</Items><Address><Street>1 Main St</Street><City>Springfield</City><Zip>12345</Zip></Address></Order>";
+
+    protected override void Check(Order? value)
+    {
+        if (value is null || value.Id != 42 || value.Name != "Order Co" || value.Total != 123.45m || value.Weight != 1.5 ||
+            !value.Active || value.CreatedAt != new DateTime(2025, 1, 15, 10, 30, 0, DateTimeKind.Utc) || value.CreatedAt.Kind != DateTimeKind.Utc ||
+            !value.Tags.SequenceEqual(new[] { "alpha", "beta", "gamma" }) || value.Items.Count != Items ||
+            (value.Address.Street, value.Address.City, value.Address.Zip) != ("1 Main St", "Springfield", "12345"))
+            throw new InvalidOperationException("Nested value oracle mismatch.");
+        if (!value.Items.Select(item => (item.Sku, item.Price, item.Code)).SequenceEqual(ExpectedItems.Take(Items)))
+            throw new InvalidOperationException("Nested item oracle mismatch.");
+    }
+}
+
+public sealed class Flat
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public bool Active { get; set; }
+}
+public sealed class AttrItem
+{
+    [StxAttribute("Id"), NativeAttribute("Id")] public string Id { get; set; } = "";
+    [StxAttribute("Count"), NativeAttribute("Count")] public int Count { get; set; }
+    public string Name { get; set; } = "";
+}
+public class Order
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = "";
+    public decimal Total { get; set; }
+    public double Weight { get; set; }
+    public bool Active { get; set; }
+    public DateTime CreatedAt { get; set; }
+    public string[] Tags { get; set; } = [];
+    public List<Item> Items { get; set; } = [];
+    public Address Address { get; set; } = new();
+}
+public class Item
+{
+    public int Sku { get; set; }
+    public double Price { get; set; }
+    public string Code { get; set; } = "";
+}
+public class Address
+{
+    public string Street { get; set; } = "";
+    public string City { get; set; } = "";
+    public string Zip { get; set; } = "";
+}
+
+[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address))]
+public partial class DefaultContext : XmlSerializerContext;
+
+[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address))]
+[XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+public partial class MetadataContext : XmlSerializerContext;
