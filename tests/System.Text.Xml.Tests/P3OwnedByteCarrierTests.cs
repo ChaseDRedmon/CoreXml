@@ -96,6 +96,56 @@ public sealed class P3OwnedByteCarrierTests
         }
     }
 
+    [Theory]
+    [InlineData(Xml10Edition.Fourth)]
+    [InlineData(Xml10Edition.Fifth)]
+    public void Generated_attributes_keep_literal_bytes_and_attribute_first_getter_order(Xml10Edition edition)
+    {
+        const string wire = "<mixed enabled=\"true\" count=\"-7\" label=\"é&lt;&amp;&quot;&#xD;&#xA;&#x9;\"><Value xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></mixed>";
+        string[] order = ["Enabled", "Count", "Label", "Missing", "Value"];
+        var generated = new P4AttributeDefaultContext().P4MixedAttributes;
+        var metadata = new P4AttributeMetadataContext().P4MixedAttributes;
+        Assert.NotNull(generated.SerializeHandler);
+        Assert.Null(metadata.SerializeHandler);
+        int handlers = 0;
+        var observed = new XmlTypeInfo<P4MixedAttributes>(generated.RootName.Name, () => new(), generated.Properties,
+            generated.RootName.Namespace, (writer, value) =>
+            {
+                handlers++;
+                generated.SerializeHandler!(writer, value);
+            });
+        foreach (var info in new[] { observed, metadata })
+        {
+            var value = new P4MixedAttributes();
+            var options = new XmlSerializerOptions { XmlEdition = edition };
+            Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, options, info));
+            Assert.Equal(order, value.Calls);
+        }
+        var fallback = new P4MixedAttributes();
+        var fallbackOptions = P3PublicWriterProfileTests.NativeOptions(new XmlSerializerOptions { XmlEdition = edition });
+        Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(fallback, fallbackOptions, observed));
+        Assert.Equal(order, fallback.Calls);
+        Assert.Equal(1, handlers);
+        var context = new P4AttributeDefaultContext(new XmlSerializerOptions { XmlEdition = edition });
+        var contextual = new P4MixedAttributes();
+        Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(contextual, context));
+        Assert.Equal(order, contextual.Calls);
+        var reflected = new P4MixedAttributes();
+        Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(reflected, new XmlSerializerOptions { XmlEdition = edition }));
+        Assert.Equal(order, reflected.Calls);
+    }
+
+    [Fact]
+    public void Generated_numeric_attribute_only_root_preserves_empty_element_spelling()
+    {
+        var context = new P4AttributeDefaultContext();
+        Assert.NotNull(context.P4NumericAttributes.SerializeHandler);
+        var value = new P4NumericAttributes { Count = -7, Enabled = true };
+        byte[] expected = Encoding.UTF8.GetBytes("<numbers Count=\"-7\" Enabled=\"true\" />");
+        Assert.Equal(expected, S.SerializeToUtf8Bytes(value, context));
+        Assert.Equal(expected, S.SerializeToUtf8Bytes(value));
+    }
+
     private static byte[] Write(int route, P3OwnedPayload value, XmlSerializerOptions options,
         XmlTypeInfo info, XmlSerializerContext? context) => route switch
     {
@@ -129,3 +179,33 @@ public partial class P3OwnedDefaultContext : XmlSerializerContext;
 [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
 [XmlSerializable(typeof(P3OwnedPayload))]
 public partial class P3OwnedMetadataContext : XmlSerializerContext;
+
+[XmlRoot("mixed")]
+public sealed class P4MixedAttributes
+{
+    internal readonly List<string> Calls = [];
+    [XmlPropertyOrder(-5)]
+    public string? Value { get { Calls.Add(nameof(Value)); return null; } set { } }
+    [XmlAttribute("count"), XmlPropertyOrder(0)]
+    public int Count { get { Calls.Add(nameof(Count)); return -7; } set { } }
+    [XmlAttribute("label")]
+    public string Label { get { Calls.Add(nameof(Label)); return "é<&\"\r\n\t"; } set { } }
+    [XmlAttribute("enabled"), XmlPropertyOrder(-1)]
+    public bool Enabled { get { Calls.Add(nameof(Enabled)); return true; } set { } }
+    [XmlAttribute("missing"), XmlPropertyOrder(2)]
+    public string? Missing { get { Calls.Add(nameof(Missing)); return null; } set { } }
+}
+
+[XmlRoot("numbers")]
+public sealed class P4NumericAttributes
+{
+    [XmlAttribute("Count")] public int Count { get; set; }
+    [XmlAttribute("Enabled")] public bool Enabled { get; set; }
+}
+
+[XmlSerializable(typeof(P4MixedAttributes)), XmlSerializable(typeof(P4NumericAttributes))]
+public partial class P4AttributeDefaultContext : XmlSerializerContext;
+
+[XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+[XmlSerializable(typeof(P4MixedAttributes))]
+public partial class P4AttributeMetadataContext : XmlSerializerContext;
