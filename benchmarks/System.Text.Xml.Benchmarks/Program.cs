@@ -12,6 +12,22 @@ using XmlTools.Shared;
 using Serializer = System.Text.Xml.XmlSerializer;
 using BclSerializer = System.Xml.Serialization.XmlSerializer;
 
+if (args.Length > 0 && args[0] == "--bdn-verify")
+{
+    P4Performance.BdnSuite.Verify(args[1..]);
+    return;
+}
+
+if (args.Length > 0 && args[0] == "--bdn")
+{
+#if DEBUG
+    throw new InvalidOperationException("BenchmarkDotNet measurements require a Release build.");
+#else
+    Environment.ExitCode = P4Performance.BdnSuite.Run(args[1..]);
+    return;
+#endif
+}
+
 if (args.Length > 0 && args[0] == "--verify-generated-utf8")
 {
     GeneratedUtf8Verification.Run(args[1..]);
