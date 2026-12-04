@@ -12,7 +12,8 @@ internal sealed partial class CandidateXmlReader
         string Prefix = "", string NamespaceUri = "", string Value = "", int Depth = 0,
         bool Empty = false, SourceLocation Location = default)
     {
-        internal List<AttributeNode> Attributes { get; init; } = [];
+        // Only attribute-bearing nodes own mutable lists. Empty nodes share a zero-length array.
+        internal IList<AttributeNode> Attributes { get; init; } = Array.Empty<AttributeNode>();
         internal UnresolvedEntityReference? Reference { get; init; }
     }
     private sealed record AttributeNode(string Name, string LocalName, string Prefix, string NamespaceUri,
@@ -83,6 +84,7 @@ internal sealed partial class CandidateXmlReader
     private readonly int _elementDepthLimit;
     private Node _node = new();
     private Node? _pendingReference;
+    private StringBuilder? _textScratch;
     private CoreXmlReadState _state;
     private int _attributeIndex = -1;
     private bool _attributeValue, _reading, _pendingPop, _rootSeen, _doctypeSeen, _atStart = true;
@@ -350,51 +352,61 @@ internal sealed partial class CandidateXmlReader
 
     private async ValueTask ReadTextAsync(SourceLocation origin, bool asynchronous, CancellationToken cancellationToken)
     {
-        var value = new StringBuilder();
-        int brackets = 0;
-        while (true)
+        var value = _textScratch ?? new StringBuilder();
+        _textScratch = null; // The active operation exclusively owns this builder until it settles.
+        value.Clear();
+        try
         {
-            long entityId = _input.Location.EntityId;
-            if (!await EnsureContentAsync(asynchronous, cancellationToken).ConfigureAwait(false) || await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '<') break;
-            if (_input.Location.EntityId != entityId) brackets = 0;
-            int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-            if (ch == '&')
+            int brackets = 0;
+            while (true)
             {
-                if (_elements.Count == 0) Error("References are not allowed outside the document element.");
-                long previousId = _input.Location.EntityId;
-                var referenceLocation = _observeChildrenContent ? _input.Location : default;
-                int previousLength = _observeChildrenContent ? value.Length : 0;
-                if ((asynchronous ? await _lexer.ReadValueReferenceAsync(value, EntityReferenceContext.Content, cancellationToken).ConfigureAwait(false) : _lexer.ReadValueReference(value, EntityReferenceContext.Content)) is { } reference)
+                long entityId = _input.Location.EntityId;
+                if (!await EnsureContentAsync(asynchronous, cancellationToken).ConfigureAwait(false) || await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '<') break;
+                if (_input.Location.EntityId != entityId) brackets = 0;
+                int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                if (ch == '&')
                 {
-                    if (_observeChildrenContent) ChildrenContentEvidenceIncomplete = true;
-                    var node = ReferenceNode(reference, _elements.Count);
-                    if (value.Length == 0) { _node = node; return; }
-                    _pendingReference = node;
-                    break;
+                    if (_elements.Count == 0) Error("References are not allowed outside the document element.");
+                    long previousId = _input.Location.EntityId;
+                    var referenceLocation = _observeChildrenContent ? _input.Location : default;
+                    int previousLength = _observeChildrenContent ? value.Length : 0;
+                    if ((asynchronous ? await _lexer.ReadValueReferenceAsync(value, EntityReferenceContext.Content, cancellationToken).ConfigureAwait(false) : _lexer.ReadValueReference(value, EntityReferenceContext.Content)) is { } reference)
+                    {
+                        if (_observeChildrenContent) ChildrenContentEvidenceIncomplete = true;
+                        var node = ReferenceNode(reference, _elements.Count);
+                        if (value.Length == 0) { _node = node; return; }
+                        _pendingReference = node;
+                        break;
+                    }
+                    if (_input.Location.EntityId != previousId)
+                        _entityBoundaries.Push((_input.Location.EntityId, _elements.Count));
+                    else if (_observeChildrenContent && value.Length > previousLength)
+                        ObserveChildrenContent(ChildrenContentViolationKind.ReferenceCharacterData, referenceLocation);
+                    brackets = 0;
+                    continue;
                 }
-                if (_input.Location.EntityId != previousId)
-                    _entityBoundaries.Push((_input.Location.EntityId, _elements.Count));
-                else if (_observeChildrenContent && value.Length > previousLength)
-                    ObserveChildrenContent(ChildrenContentViolationKind.ReferenceCharacterData, referenceLocation);
-                brackets = 0;
-                continue;
+                if (ch == '>' && brackets >= 2) Error("']]>' is forbidden in character data.");
+                brackets = ch == ']' ? Math.Min(brackets + 1, 2) : 0;
+                if (_observeChildrenContent && FirstChildrenContentViolation is null && ch is not (' ' or '\t' or '\r' or '\n'))
+                {
+                    var location = _input.Location;
+                    await _lexer.ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
+                    ObserveChildrenContent(ChildrenContentViolationKind.NonWhitespaceLiteral, location);
+                }
+                else await _lexer.ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
             }
-            if (ch == '>' && brackets >= 2) Error("']]>' is forbidden in character data.");
-            brackets = ch == ']' ? Math.Min(brackets + 1, 2) : 0;
-            if (_observeChildrenContent && FirstChildrenContentViolation is null && ch is not (' ' or '\t' or '\r' or '\n'))
-            {
-                var location = _input.Location;
-                await _lexer.ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
-                ObserveChildrenContent(ChildrenContentViolationKind.NonWhitespaceLiteral, location);
-            }
-            else await _lexer.ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
+            if (value.Length == 0) return;
+            bool whitespace = IsXmlWhitespace(value);
+            if (_elements.Count == 0 && !whitespace) Error("Only whitespace is allowed outside the document element.");
+            CoreXmlNodeType kind = !whitespace ? CoreXmlNodeType.Text
+                : XmlSpace == CoreXmlSpace.Preserve ? CoreXmlNodeType.SignificantWhitespace : CoreXmlNodeType.Whitespace;
+            _node = ValueNode(kind, value.ToString(), origin);
         }
-        if (value.Length == 0) return;
-        bool whitespace = IsXmlWhitespace(value);
-        if (_elements.Count == 0 && !whitespace) Error("Only whitespace is allowed outside the document element.");
-        CoreXmlNodeType kind = !whitespace ? CoreXmlNodeType.Text
-            : XmlSpace == CoreXmlSpace.Preserve ? CoreXmlNodeType.SignificantWhitespace : CoreXmlNodeType.Whitespace;
-        _node = ValueNode(kind, value.ToString(), origin);
+        finally
+        {
+            // Retain only modest scratch capacity; large values never make the reader a large-buffer cache.
+            if (value.Capacity <= 1024) _textScratch = value;
+        }
     }
 
     private static bool IsXmlWhitespace(StringBuilder value)
@@ -411,8 +423,8 @@ internal sealed partial class CandidateXmlReader
         if (_elements.Count >= _elementDepthLimit)
             _input.Throw(ParserErrorCode.ElementNestingLimit, "XML element nesting limit exceeded.");
         string name = (asynchronous ? await _lexer.ReadQNameAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadQName());
-        var attributes = new List<AttributeNode>();
-        var lexicalNames = new HashSet<string>(StringComparer.Ordinal);
+        List<AttributeNode>? attributes = null;
+        HashSet<string>? lexicalNames = null;
         bool empty;
         while (true)
         {
@@ -428,7 +440,7 @@ internal sealed partial class CandidateXmlReader
             if (!separated) Error("Whitespace required between attributes.");
             var location = _input.Location;
             string attributeName = (asynchronous ? await _lexer.ReadQNameAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadQName());
-            if (!lexicalNames.Add(attributeName)) Error("Duplicate attribute name.");
+            if (!(lexicalNames ??= new(StringComparer.Ordinal)).Add(attributeName)) Error("Duplicate attribute name.");
             await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await ExpectAsync('=', asynchronous, cancellationToken).ConfigureAwait(false); await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             char quote = (char)await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             bool tokenized = Dtd is not null && Dtd.Attributes.TryGetValue((name, attributeName), out var declaration) &&
@@ -439,37 +451,42 @@ internal sealed partial class CandidateXmlReader
             if (asynchronous)
                 (value, parts, normalizationChanged) = await _lexer.ReadAttributeLiteralAsync(tokenized, EntityReferenceContext.AttributeValue, cancellationToken: cancellationToken).ConfigureAwait(false);
             else value = _lexer.ReadAttributeLiteral(tokenized, EntityReferenceContext.AttributeValue, out parts, out normalizationChanged);
-            attributes.Add(Attribute(attributeName, value, false, quote, location) with
+            (attributes ??= []).Add(Attribute(attributeName, value, false, quote, location) with
                 { ValueParts = parts, TokenizedNormalizationChanged = normalizationChanged });
         }
         if (_defaults is not null)
             foreach (var declaration in _defaults[name])
-                if (declaration.DefaultValue is not null && lexicalNames.Add(declaration.Name))
-                    attributes.Add(Attribute(declaration.Name, declaration.DefaultValue, true, '\0', declaration.Origin.Location)
+                if (declaration.DefaultValue is not null && (lexicalNames ??= new(StringComparer.Ordinal)).Add(declaration.Name))
+                    (attributes ??= []).Add(Attribute(declaration.Name, declaration.DefaultValue, true, '\0', declaration.Origin.Location)
                         with { ValueParts = declaration.ValueParts });
 
-        foreach (var attribute in attributes)
+        IList<AttributeNode> visibleAttributes = attributes is null ? Array.Empty<AttributeNode>() : attributes;
+        for (int i = 0; i < visibleAttributes.Count; i++)
+        {
+            var attribute = visibleAttributes[i];
             if (attribute.ValueParts is not null && (attribute.Name == "xmlns" || attribute.Prefix == "xmlns" ||
                 attribute.Prefix == "xml" && (attribute.LocalName is "space" or "lang")))
                 _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
                     "Unresolved references in namespace or XML context attributes are unsupported.", attribute.Location);
+        }
         _namespaces.PushScope();
-        foreach (var attribute in attributes)
+        for (int i = 0; i < visibleAttributes.Count; i++)
         {
+            var attribute = visibleAttributes[i];
             if (attribute.Name == "xmlns") AddNamespace("", attribute.Value);
             else if (attribute.Prefix == "xmlns") AddNamespace(attribute.LocalName, attribute.Value);
         }
-        var expandedNames = new HashSet<(string, string)>();
+        HashSet<(string, string)>? expandedNames = null;
         string lang = XmlLang;
         CoreXmlSpace space = XmlSpace;
-        for (int i = 0; i < attributes.Count; i++)
+        for (int i = 0; i < visibleAttributes.Count; i++)
         {
-            var attribute = attributes[i];
+            var attribute = visibleAttributes[i];
             string uri = attribute.Name == "xmlns" || attribute.Prefix == "xmlns" ? XmlnsUri
                 : attribute.Prefix.Length == 0 ? "" : ResolvePrefix(attribute.Prefix);
             attribute = attribute with { NamespaceUri = Atom(uri) };
-            attributes[i] = attribute;
-            if (!expandedNames.Add((attribute.LocalName, uri))) Error("Duplicate expanded attribute name.");
+            visibleAttributes[i] = attribute;
+            if (!(expandedNames ??= new()).Add((attribute.LocalName, uri))) Error("Duplicate expanded attribute name.");
             if (uri == XmlUri && attribute.LocalName == "lang") lang = attribute.Value;
             if (uri == XmlUri && attribute.LocalName == "space")
                 space = attribute.Value.AsSpan().Trim(" \t\r\n") switch
@@ -483,7 +500,7 @@ internal sealed partial class CandidateXmlReader
         if (prefix == "xmlns") Error("The xmlns prefix cannot name an element.");
         _node = new Node(CoreXmlNodeType.Element, Atom(name), Atom(local), Atom(prefix),
             Atom(ResolvePrefix(prefix)), Depth: _elements.Count, Empty: empty, Location: origin)
-            { Attributes = attributes };
+            { Attributes = visibleAttributes };
         _elements.Push(new ElementFrame(_node, origin.EntityId, lang, space));
         _rootSeen = true;
         _pendingPop = empty;
@@ -502,7 +519,7 @@ internal sealed partial class CandidateXmlReader
             _input.Throw(ParserErrorCode.EntityBoundaryMismatch,
                 "End element does not match its start element/entity.", origin,
                 entityBoundaryReason: EntityBoundaryFailureReason.MatchingEndTagCrossesEntity);
-        _node = frame.Start with { Type = CoreXmlNodeType.EndElement, Empty = false, Location = origin, Attributes = [] };
+        _node = frame.Start with { Type = CoreXmlNodeType.EndElement, Empty = false, Location = origin, Attributes = Array.Empty<AttributeNode>() };
         _pendingPop = true;
     }
 
