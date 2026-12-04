@@ -1,5 +1,5 @@
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;
 using Xunit;
@@ -434,9 +434,13 @@ public sealed class CandidateReaderTests
     public void Experimental_assembly_does_not_shadow_framework_xml_types_or_depend_on_production()
     {
         var assembly = typeof(ParserInput).Assembly;
-        Assert.Empty(assembly.GetExportedTypes());
-        Assert.DoesNotContain(assembly.GetReferencedAssemblies(), a => a.Name == "System.Text.Xml");
-        Assert.Equal(typeof(XmlException), typeof(ParserFailure).BaseType);
+        // Identity-only migration: the historical parser is now internal to shipping Core.
+        Assert.Same(typeof(System.Text.Xml.CoreXmlReader).Assembly, assembly);
+        Assert.False(typeof(ParserInput).IsVisible);
+        Assert.DoesNotContain(assembly.GetExportedTypes(), type => type.Namespace is
+            "System.Xml" or "System.Text.Xml.Internal.Reader");
+        Assert.DoesNotContain(assembly.GetReferencedAssemblies(), a => a.Name == "System.Text.Xml.Reader.Experimental");
+        Assert.Equal(typeof(System.Text.Xml.XmlProcessingException), typeof(ParserFailure).BaseType);
     }
 
     [Theory]

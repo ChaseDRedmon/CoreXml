@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
@@ -159,12 +159,12 @@ public sealed class Utf8TokenVersionNumberTests
         await Check(bytes, error: typeof(R.PolicyException), message: "Unsupported declaration.");
         // Separate full-fixture decoded candidate control; no deletion of the DTD or version rewrite.
         using var text = new StringReader(new UTF8Encoding(false, true).GetString(bytes));
-        using var candidate = new CandidateXmlReader(text, allowDtd: true);
+        using var candidate = new CandidateXmlReader(text, allowDtd: true, historicalExperimentalSemantics: true);
         var elements = new List<string>();
         while (candidate.Read())
-            if (candidate.NodeType == XmlNodeType.Element) elements.Add(candidate.Name);
+            if (candidate.NodeType == CoreXmlNodeType.Element) elements.Add(candidate.Name);
         Assert.Equal(new[] { "foo" }, elements);
-        Assert.Equal(ReadState.EndOfFile, candidate.ReadState);
+        Assert.Equal(CoreXmlReadState.EndOfFile, candidate.ReadState);
     }
 
     private static async Task Check(byte[] bytes, R.Token[]? expected = null, Type? error = null, bool allow = true, string? message = null)

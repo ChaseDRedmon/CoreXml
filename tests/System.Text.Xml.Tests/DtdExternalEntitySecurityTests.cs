@@ -1,6 +1,6 @@
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml.Internal.Reader;
+using System.Text.Xml;
 using Xunit;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
 
@@ -92,8 +92,8 @@ public sealed class DtdExternalEntitySecurityTests
         {
             using var source = new RecordingReader(document, 1);
             using var stream = new OneByteStream(Encoding.UTF8.GetBytes(document));
-            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer)
-                : new CandidateXmlReader(source, true, bufferSize: buffer);
+            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer, historicalExperimentalSemantics: true)
+                : new CandidateXmlReader(source, true, bufferSize: buffer, historicalExperimentalSemantics: true);
             // A raw alias EntityValue is checked before instance use; direct unparsed use is a WFC.
             var code = unparsed ? (subset.Contains("<!ENTITY alias", StringComparison.Ordinal)
                     ? ParserErrorCode.UnparsedEntityInEntityValue : ParserErrorCode.UnparsedEntityReference)
@@ -101,7 +101,7 @@ public sealed class DtdExternalEntitySecurityTests
                     ? ParserErrorCode.ExternalParsedEntityInAttributeValue : ParserErrorCode.ExternalResource;
             Assert.Equal(code, Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
             int calls = bytes ? stream.ReadCalls : source.Requests.Count;
-            Assert.Equal(ReadState.Error, reader.ReadState); Assert.Equal(XmlNodeType.None, reader.NodeType);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
             Assert.Equal(0, reader.Input.EntityDepth);
             Assert.False(reader.Read()); Assert.False(reader.Read());
             reader.Close(); reader.Close();
@@ -229,7 +229,7 @@ public sealed class DtdExternalEntitySecurityTests
         Assert.Equal(calls, source.ReadCalls); Assert.False(source.IsDisposed);
     }
 
-    private static void Drain(XmlReader reader) { while (reader.Read()) { } }
+    private static void Drain(CoreXmlReader reader) { while (reader.Read()) { } }
     private static void AssertInputTerminal(ParserInput input, RecordingReader source)
     {
         int calls = source.Requests.Count;

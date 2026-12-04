@@ -1,7 +1,8 @@
 using System.Buffers;
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
-using System.Text.Xml.Experimental.Writer;
+using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
+using System.Text.Xml.Internal.Writer;
 using System.Xml;
 using System.Xml.Linq;
 using Xunit;
@@ -62,13 +63,13 @@ public sealed class FifthEditionGeneratedPrefixTests
         w.WriteStartElement("r");
         w.WriteAttributeString("", "lang", Xml, "en");
         w.WriteAttributeString("", "space", Xml, "preserve");
-        Assert.Equal("en", w.XmlLang); Assert.Equal(XmlSpace.Preserve, w.XmlSpace);
+        Assert.Equal("en", w.XmlLang); Assert.Equal(CoreXmlSpace.Preserve, w.XmlSpace);
         w.WriteStartElement("c");
         w.WriteAttributeString("", "lang", Xml, "fr");
         w.WriteAttributeString("", "space", Xml, "default");
-        Assert.Equal("fr", w.XmlLang); Assert.Equal(XmlSpace.Default, w.XmlSpace);
+        Assert.Equal("fr", w.XmlLang); Assert.Equal(CoreXmlSpace.Default, w.XmlSpace);
         w.WriteEndElement();
-        Assert.Equal("en", w.XmlLang); Assert.Equal(XmlSpace.Preserve, w.XmlSpace);
+        Assert.Equal("en", w.XmlLang); Assert.Equal(CoreXmlSpace.Preserve, w.XmlSpace);
         w.WriteEndElement();
         Wire(sink, "<r xml:lang=\"en\" xml:space=\"preserve\"><c xml:lang=\"fr\" xml:space=\"default\"/></r>",
             "E|r||", "A|lang|" + Xml + "|en", "A|space|" + Xml + "|preserve", "E|c||", "A|lang|" + Xml + "|fr", "A|space|" + Xml + "|default");
@@ -80,7 +81,7 @@ public sealed class FifthEditionGeneratedPrefixTests
         var tree = new XElement("r", new XAttribute(XNamespace.Get("u") + "a", "<&"));
         Assert.DoesNotContain(tree.Attributes(), a => a.IsNamespaceDeclaration);
         var sink = new ArrayBufferWriter<byte>();
-        using (var w = Create(sink)) tree.WriteTo(w);
+        using (var w = Create(sink)) tree.WriteTo(new CoreXmlFrameworkWriter(w));
         Wire(sink, "<r xmlns:p1=\"u\" p1:a=\"&lt;&amp;\"/>", "E|r||", "A|a|u|<&");
     }
 
@@ -125,7 +126,7 @@ public sealed class FifthEditionGeneratedPrefixTests
         byte[] prefix = sink.WrittenSpan.ToArray(); // Namespace-free mode already emitted <r.
         Assert.NotNull(Xunit.Record.Exception(() => w.WriteAttributeString("", "a", "u", "v")));
         Assert.Equal(prefix, sink.WrittenSpan.ToArray());
-        Assert.Equal(WriteState.Error, w.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
     }
 
     [Fact]
@@ -153,7 +154,7 @@ public sealed class FifthEditionGeneratedPrefixTests
         }
         Assert.IsType<InvalidOperationException>(failure);
         Assert.Equal(before, sink.WrittenSpan.ToArray());
-        Assert.Equal(WriteState.Error, w.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
         Assert.Throws<InvalidOperationException>(() => w.Flush());
         w.Close(); w.Close();
         Assert.Equal(before, sink.WrittenSpan.ToArray());
@@ -168,7 +169,7 @@ public sealed class FifthEditionGeneratedPrefixTests
         var w = Create(sink, attributes, bytes, name);
         var error = Xunit.Record.Exception(() => action(w));
         Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException, error?.ToString());
-        Assert.Equal(WriteState.Error, w.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
         Assert.Empty(sink.WrittenSpan.ToArray());
         Assert.Throws<InvalidOperationException>(() => w.Flush());
         w.Close(); w.Close();
@@ -179,11 +180,11 @@ public sealed class FifthEditionGeneratedPrefixTests
     {
         byte[] bytes = sink.WrittenSpan.ToArray();
         Assert.Equal(Encoding.UTF8.GetBytes(literal), bytes);
-        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1);
+        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
         var trace = new List<string>();
         while (reader.Read())
         {
-            if (reader.NodeType != XmlNodeType.Element) continue;
+            if (reader.NodeType != CoreXmlNodeType.Element) continue;
             trace.Add($"E|{reader.LocalName}|{reader.NamespaceURI}|");
             while (reader.MoveToNextAttribute())
                 if (reader.NamespaceURI != Xmlns) trace.Add($"A|{reader.LocalName}|{reader.NamespaceURI}|{reader.Value}");

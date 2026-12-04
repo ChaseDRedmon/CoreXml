@@ -14,7 +14,7 @@ internal static class Program
     private static int assertions,passed;private static readonly List<(string Name,string Error)> failures=[];
     private static void Check(bool value){if(!value)throw new Exception("Assertion "+(assertions+1));assertions++;}
     private static void Case(string name,Action action){try{action();passed++;}catch(Exception e){failures.Add((name,e.ToString()));}}
-    private static T Throws<T>(Action action)where T:Exception{try{action();}catch(T e){assertions++;return e;}throw new Exception("Expected "+typeof(T));}
+    private static T Throws<T>(Action action)where T:Exception{try{action();}catch(T e) when (typeof(T) != typeof(XmlProcessingException) || e.GetType() == typeof(XmlProcessingException)){assertions++;return e;}throw new Exception("Expected "+typeof(T));}
     public static int Main(string[]args)
     {
         if(args.Length!=5)throw new ArgumentException("profile inputCore sha commit report");var version=typeof(S).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!.InformationalVersion;if(Environment.Version.ToString()!="10.0.8"||Convert.ToHexStringLower(SHA256.HashData(File.ReadAllBytes(args[1])))!=args[2]||!version.EndsWith("+"+args[3],StringComparison.Ordinal))throw new Exception("Input/runtime mismatch");
@@ -49,8 +49,8 @@ internal static class Program
                 Check(S.Serialize(new TextValue(),context)=="<TextValue>0</TextValue>");
                 var nil=XElement.Parse(S.Serialize(new RequiredReference(),context));
                 Check((string?)nil.Element("Name")!.Attribute(XName.Get("nil","http://www.w3.org/2001/XMLSchema-instance"))=="true");
-                Throws<XmlException>(()=>S.Serialize(new RequiredAttribute(),context));
-                Throws<XmlException>(()=>S.Serialize(new NullText(),context));
+                Throws<XmlProcessingException>(()=>S.Serialize(new RequiredAttribute(),context));
+                Throws<XmlProcessingException>(()=>S.Serialize(new NullText(),context));
                 Check(S.Deserialize<TextValue>("<TextValue>0</TextValue>",context)!.Value==0);
             });
             Case(mode+"-reads-seeds-and-input-only-occurrence",()=>{
@@ -59,7 +59,7 @@ internal static class Program
                 Check(S.Serialize(new Argument(0),context)=="<Argument />");
                 var options=new XmlSerializerOptions{DefaultIgnoreCondition=XmlIgnoreCondition.WhenWritingDefault,RespectRequiredConstructorParameters=true};
                 var info=context.GetTypeInfo(typeof(Argument))!;Check(info.RequiredConstructorParameters.Count==1&&!info.Properties.Single().IsRequired);
-                Throws<XmlException>(()=>S.Deserialize("<Argument/>",options,info));
+                Throws<XmlProcessingException>(()=>S.Deserialize("<Argument/>",options,info));
                 Check(((Argument)S.Deserialize("<Argument><Value>0</Value></Argument>",options,info)!).Value==0);
             });
             Case(mode+"-transports-and-owned-streams",()=>{
@@ -77,9 +77,9 @@ internal static class Program
                 Check(context.Options.DefaultIgnoreCondition==XmlIgnoreCondition.WhenWritingDefault);
             });
             Case(mode+"-DTD-quota-and-nullability",()=>{
-                Throws<XmlException>(()=>S.Deserialize<Seed>("<!DOCTYPE Seed [<!ENTITY x 'x'>]><Seed/>",context));
+                Throws<XmlProcessingException>(()=>S.Deserialize<Seed>("<!DOCTYPE Seed [<!ENTITY x 'x'>]><Seed/>",context));
                 var quota=new XmlSerializerOptions{DefaultIgnoreCondition=XmlIgnoreCondition.WhenWritingDefault,MaxCharactersInDocument=5};
-                Throws<XmlException>(()=>S.Deserialize("<Seed/>",quota,context.GetTypeInfo(typeof(Seed))!));
+                Throws<XmlProcessingException>(()=>S.Deserialize("<Seed/>",quota,context.GetTypeInfo(typeof(Seed))!));
                 var nrt=new XmlSerializerOptions{RespectNullableAnnotations=true,DefaultIgnoreCondition=XmlIgnoreCondition.WhenWritingNull};
                 Check(S.Serialize(new Nonnull(),nrt,context.GetTypeInfo(typeof(Nonnull))!)=="<Nonnull />");
                 Check(S.Deserialize<OptionsPacket>("<OptionsPacket><Name xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></OptionsPacket>",context)!.Name==null);

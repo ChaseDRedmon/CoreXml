@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Text;
-using System.Text.Xml.Experimental.Writer;
+using System.Text.Xml;
+using System.Text.Xml.Internal.Writer;
 using System.Xml;
 using Xunit;
 
@@ -143,7 +144,7 @@ public sealed class FifthEditionWriteNameContentTests
         var sink = new Sink();
         using (var w = new FifthEditionXmlWriter(sink, nameContent: true))
         {
-            w.WriteStartElement("r"); w.WriteName("a"); Assert.Equal(WriteState.Content, w.WriteState);
+            w.WriteStartElement("r"); w.WriteName("a"); Assert.Equal(CoreXmlWriteState.Content, w.WriteState);
             w.WriteString(" "); w.WriteStartElement("c"); w.WriteEndElement(); w.WriteName("p:b"); w.WriteEndElement();
         }
         Wire(sink, "<r>a <c/>p:b</r>");
@@ -233,11 +234,11 @@ public sealed class FifthEditionWriteNameContentTests
 
     private static void Faulted(FifthEditionXmlWriter w, Sink sink)
     {
-        Assert.Equal(WriteState.Error, w.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
         Assert.Throws<InvalidOperationException>(() => w.WriteName("late"));
         Assert.Throws<InvalidOperationException>(() => w.Flush());
-        w.Close(); w.Close(); Assert.Equal(WriteState.Closed, w.WriteState);
+        w.Close(); w.Close(); Assert.Equal(CoreXmlWriteState.Closed, w.WriteState);
         Unchanged(sink, before, calls); Assert.False(sink.Disposed);
     }
 

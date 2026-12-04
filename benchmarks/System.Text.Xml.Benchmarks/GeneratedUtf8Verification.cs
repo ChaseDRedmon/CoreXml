@@ -136,9 +136,9 @@ internal static class GeneratedUtf8Verification
 
     private sealed class UnusedGuidConverter : XmlConverter<Guid>
     {
-        public override Guid Read(XmlReader reader, XmlSerializerOptions options) =>
+        public override Guid Read(CoreXmlReader reader, XmlSerializerOptions options) =>
             throw new InvalidOperationException("Unrelated native-control converter must not run.");
-        public override void Write(XmlWriter writer, Guid value, XmlSerializerOptions options) =>
+        public override void Write(CoreXmlWriter writer, Guid value, XmlSerializerOptions options) =>
             throw new InvalidOperationException("Unrelated native-control converter must not run.");
     }
 

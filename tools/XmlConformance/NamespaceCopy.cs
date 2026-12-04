@@ -5,6 +5,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 using System.Text.Xml;
 using System.Xml;
+using XmlTools.Shared.HistoricalNativeReader;
 
 namespace XmlConformance;
 
@@ -88,6 +89,9 @@ internal static class NamespaceCopy
             var report = new
             {
                 Mode = "namespace-copy", Schema = "namespace-copy-v1",
+                RoutingContract = MatrixEngineIdentity.RoutingContract,
+                ReaderBackend = publicReader ? MatrixEngineIdentity.OwnedBackend : MatrixEngineIdentity.HistoricalBackend,
+                EngineIdentity = MatrixEngineIdentity.Capture("production", productionNativeReader: !publicReader),
                 CatalogSha256 = "c853f87e10180879e95bd1f924e91c9abd3d277acb654259d4479094dcb4d54e",
                 Projection = "Root subtree only, including explicit xmlns, attributes and whitespace; empty elements normalized to start/end. Prolog, outside-root comments and whitespace omitted.",
                 Limitations = "Ten pinned originals, two with source-only internal subsets omitted from projection; syntax and namespace semantics only, not DTD validity; not a generic translator, experimental writer adoption, backend readiness or certification.",
@@ -97,6 +101,7 @@ internal static class NamespaceCopy
             if (publicReader) selectedReport = new
             {
                 report.Mode, Schema = "namespace-copy-public-v1", Profile = "public-default-reader",
+                report.RoutingContract, report.ReaderBackend, report.EngineIdentity,
                 report.CatalogSha256, report.Projection, report.Limitations, report.Results
             };
             using var bounded = new MatrixSnapshot.BoundedReport();
@@ -115,13 +120,7 @@ internal static class NamespaceCopy
         }
     }
 
-    private static XmlSerializerOptions ReaderOptions(bool allowDtd, bool publicReader)
-    {
-        var options = new XmlSerializerOptions { AllowDtd = allowDtd, MaxDepth = 8 };
-        // Preserve the actual public default in the opt-in profile; v1 is an explicit native control.
-        if (!publicReader) options.UseNativeReader = true;
-        return options;
-    }
+    private static XmlSerializerOptions ReaderOptions(bool allowDtd) => new() { AllowDtd = allowDtd, MaxDepth = 8 };
 
     private static RouteResult Execute(Pin pin, byte[] bytes, string route, bool streamOutput, bool syncTokenReread, bool publicReader)
     {
@@ -134,10 +133,12 @@ internal static class NamespaceCopy
         try
         {
             // CreateReader uses the production rejecting resolver and unchanged bounded defaults.
-            var options = ReaderOptions(pin.DocumentType is not null, publicReader);
+            var options = ReaderOptions(pin.DocumentType is not null);
             using Stream input = route == "nonseekable-short-read" ? new ShortReadStream(bytes, 3) : new MemoryStream(bytes, false);
             using var text = new StringReader(new UTF8Encoding(false, true).GetString(bytes));
-            using var reader = route == "text-reader-strict-utf8" ? options.CreateReader(text) : options.CreateReader(input);
+            using var reader = publicReader
+                ? route == "text-reader-strict-utf8" ? options.CreateReader(text) : options.CreateReader(input)
+                : route == "text-reader-strict-utf8" ? HistoricalNativeReaderFactory.CreateReader(text, options) : HistoricalNativeReaderFactory.CreateReader(input, options);
             var sink = new Sink();
             var writer = new Utf8XmlWriter(sink, 8, 128, 8, 4096, namespaceMode: true);
             Capture(reader, source, writer, pin.DocumentType);
@@ -145,14 +146,15 @@ internal static class NamespaceCopy
             if (streamOutput) streamed = ReplayAsync(source, expected, syncTokenReread, publicReader).GetAwaiter().GetResult();
             writer.Complete();
             output = sink.Bytes();
-            var outputOptions = ReaderOptions(false, publicReader);
-            using var reread = outputOptions.CreateReader(new MemoryStream(output, false));
+            var outputOptions = ReaderOptions(false);
+            using var outputInput = new MemoryStream(output, false);
+            using var reread = publicReader ? outputOptions.CreateReader(outputInput) : HistoricalNativeReaderFactory.CreateReader(outputInput, outputOptions);
             Capture(reread, emitted, null);
             bool matched = source.SequenceEqual(expected) && emitted.SequenceEqual(expected);
             return new(route, Convert.ToBase64String(output), matched,
                 matched ? "Independent source and output oracle matched through EOF." : "Independent semantic oracle mismatch.", source.ToArray(), emitted.ToArray(), streamed);
         }
-        catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException)
+        catch (Exception e) when (e is XmlProcessingException or XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException)
         {
             return new(route, output is null ? null : Convert.ToBase64String(output), false, e.Message, source.ToArray(), emitted.ToArray(), streamed);
         }
@@ -187,9 +189,9 @@ internal static class NamespaceCopy
             tokenReread = await RereadTokensAsync(destination, expected);
             if (syncTokenReread) synchronousReread = await RereadTokensAsync(destination, expected, synchronous: true);
             // Selected-profile reread and writer counters remain mandatory even if token reread failed.
-            var options = ReaderOptions(false, publicReader);
+            var options = ReaderOptions(false);
             destination.Position = 0;
-            using var reader = options.CreateReader(destination);
+            using var reader = publicReader ? options.CreateReader(destination) : HistoricalNativeReaderFactory.CreateReader(destination, options);
             Capture(reader, emitted, null);
             matched = source.SequenceEqual(expected) && emitted.SequenceEqual(expected)
                 && writer.BytesWritten == writer.CompletedWriteBytes
@@ -197,7 +199,7 @@ internal static class NamespaceCopy
             detail = matched ? "Independent stream output oracle and byte counters matched through EOF."
                 : "Independent stream output oracle or byte counter mismatch.";
         }
-        catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException or NotSupportedException or FormatException)
+        catch (Exception e) when (e is XmlProcessingException or XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException or NotSupportedException or FormatException)
         {
             detail = e.Message;
         }
@@ -220,7 +222,7 @@ internal static class NamespaceCopy
             while ((synchronous ? reader.Read() : await reader.ReadAsync()) is { } batch) tokens.AddRange(batch);
             eof = true; // Only the actual terminal null establishes successful EOF.
         }
-        catch (Exception e) when (e is XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException or NotSupportedException or FormatException)
+        catch (Exception e) when (e is XmlProcessingException or XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException or NotSupportedException or FormatException)
         {
             fault = e.Message;
         }
@@ -250,7 +252,7 @@ internal static class NamespaceCopy
             observations, reader.BytesProcessed, reader.CompletedReadBytes, reader.HasUtf8Preamble);
     }
 
-    private static void Capture(XmlReader r, List<Event> events, Utf8XmlWriter? writer, string? documentType = null)
+    private static void Capture(CoreXmlReader r, List<Event> events, Utf8XmlWriter? writer, string? documentType = null)
     {
         bool sawDocumentType = false;
         bool sawRoot = false;
@@ -260,14 +262,14 @@ internal static class NamespaceCopy
         {
             switch (r.NodeType)
             {
-                case XmlNodeType.DocumentType:
+                case CoreXmlNodeType.DocumentType:
                     Require(documentType is not null && !sawDocumentType && !sawRoot && r.Depth == 0
                         && r.Name == documentType, "Unexpected DocumentType.");
                     Require(r.GetAttribute("PUBLIC") is null && r.GetAttribute("SYSTEM") is null,
                         "External DocumentType identifiers are prohibited.");
                     sawDocumentType = true;
                     break; // The authenticated internal subset is not part of the root projection.
-                case XmlNodeType.Element:
+                case CoreXmlNodeType.Element:
                     if (r.Depth == 0)
                     {
                         Require(!sawRoot && (documentType is null || sawDocumentType), "Missing or misplaced DocumentType/root.");
@@ -283,11 +285,11 @@ internal static class NamespaceCopy
                     }
                     if (empty) { Add("end"); writer?.EndElement(); }
                     break;
-                case XmlNodeType.EndElement:
+                case CoreXmlNodeType.EndElement:
                     Add("end"); writer?.EndElement(); break;
-                case XmlNodeType.Text:
-                case XmlNodeType.Whitespace:
-                case XmlNodeType.SignificantWhitespace:
+                case CoreXmlNodeType.Text:
+                case CoreXmlNodeType.Whitespace:
+                case CoreXmlNodeType.SignificantWhitespace:
                     if (r.Depth > 0)
                     {
                         events.Add(new("text", "", "", "", "", r.Value, r.Depth,
@@ -295,8 +297,8 @@ internal static class NamespaceCopy
                         writer?.Text(r.Value);
                     }
                     break;
-                case XmlNodeType.XmlDeclaration:
-                case XmlNodeType.Comment:
+                case CoreXmlNodeType.XmlDeclaration:
+                case CoreXmlNodeType.Comment:
                     Require(r.Depth == 0, "Unexpected in-root lexical node."); break;
                 default: throw new InvalidDataException("Unexpected node: " + r.NodeType);
             }

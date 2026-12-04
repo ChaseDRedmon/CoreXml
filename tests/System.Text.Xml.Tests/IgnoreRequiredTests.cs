@@ -49,8 +49,8 @@ public sealed class IgnoreRequiredTests
         string xml = Serializer.Serialize(value, type, options);
         Assert.Contains("nil=\"true\"", xml);
         Assert.NotNull(Serializer.Deserialize(xml, type, options));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize("<wire xmlns='urn:root'/>", type, options));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize("<wire xmlns='urn:root'><required xmlns='urn:member'>a</required><required xmlns='urn:member'>b</required></wire>", type, options));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize("<wire xmlns='urn:root'/>", type, options));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize("<wire xmlns='urn:root'><required xmlns='urn:member'>a</required><required xmlns='urn:member'>b</required></wire>", type, options));
         var populated = Serializer.Deserialize("<wire xmlns='urn:root'><required xmlns='urn:member'>ok</required></wire>", type, options)!;
         Assert.Equal("ok", type.GetProperty("Value")!.GetValue(populated));
         Assert.Equal(0, Gets); Assert.Equal(0, Sets); // only ignored/nonadmitted throwing accessors use these counters.
@@ -130,14 +130,14 @@ public sealed class IgnoreRequiredTests
 
     private sealed class MemberConverter : XmlConverter<string>
     {
-        public override string Read(XmlReader reader, XmlSerializerOptions options) { ConverterReads++; throw new Exception("member read"); }
-        public override void Write(XmlWriter writer, string value, XmlSerializerOptions options) { ConverterWrites++; throw new Exception("member write"); }
+        public override string Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { ConverterReads++; throw new Exception("member read"); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, string value, XmlSerializerOptions options) { ConverterWrites++; throw new Exception("member write"); }
     }
     private sealed class RootConverter : XmlConverter<Direct>
     {
         internal int Reads, Writes;
-        public override Direct Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("handled", reader.ReadElementContentAsString()); return new Direct(); }
-        public override void Write(XmlWriter writer, Direct value, XmlSerializerOptions options) { Writes++; writer.WriteString("handled"); }
+        public override Direct Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("handled", reader.ReadElementContentAsString()); return new Direct(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Direct value, XmlSerializerOptions options) { Writes++; writer.WriteString("handled"); }
     }
     private sealed class ManualResolver : IXmlTypeInfoResolver
     { public XmlTypeInfo? GetTypeInfo(Type type) => new XmlTypeInfo<Direct>("Manual", () => new Direct(), []); }

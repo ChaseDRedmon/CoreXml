@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Xml;
 using Xunit;
@@ -48,12 +49,12 @@ public sealed class GeneratedSettingsTests
         var context = AllSettingsContext.Default; var options = Configured();
         string nil = Serializer.Serialize(new RequiredRecord(), context); Assert.Contains("nil=\"true\"", nil); Assert.Equal(Serializer.Serialize(new RequiredRecord(), options), nil);
         Assert.Null(Serializer.Deserialize<RequiredRecord>(nil, context)!.Value);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<RequiredRecord>("<RequiredRecord/>", context));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<RequiredRecord>("<RequiredRecord><Value/><Value/></RequiredRecord>", context));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<RequiredRecord>("<RequiredRecord/>", context));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<RequiredRecord>("<RequiredRecord><Value/><Value/></RequiredRecord>", context));
         var value = new Record { Label = "namespace", Id = 2 };
         string xml = Serializer.Serialize(value, context); Assert.Equal(Serializer.Serialize(value, Configured()), xml);
         Assert.Contains("urn:field", xml); Assert.Equal("namespace", Serializer.Deserialize<Record>(xml, context)!.Label);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Record>("<record xmlns='urn:root'><label xmlns='urn:wrong'>x</label></record>", context));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Record>("<record xmlns='urn:root'><label xmlns='urn:wrong'>x</label></record>", context));
     }
 
     [Fact]
@@ -83,7 +84,7 @@ public sealed class GeneratedSettingsTests
                 default: Assert.Equal(7, Serializer.Deserialize<ContextOptionsModel>("<wire" + attribute + "><Value>7</Value></wire>", context)!.Value); break;
             }
         }
-        Assert.Throws<XmlException>(() => Read(AllSettingsContext.Default)); Read(SkipSettingsContext.Default);
+        Assert.Throws<XmlProcessingException>(() => Read(AllSettingsContext.Default)); Read(SkipSettingsContext.Default);
     }
 
     [Fact]
@@ -91,31 +92,41 @@ public sealed class GeneratedSettingsTests
     {
         const string xml = "<Dictionary><Entry key='k' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='false'><Value>7</Value></Entry></Dictionary>";
         foreach (XmlSerializerContext context in new XmlSerializerContext[] { AllSettingsContext.Default, SkipSettingsContext.Default })
-            Assert.Contains("The xsi:nil attribute is not supported on this element.", Assert.Throws<XmlException>(() => Serializer.Deserialize<Dictionary<string, int>>(xml, context)).Message);
+            Assert.Contains("The xsi:nil attribute is not supported on this element.", Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Dictionary<string, int>>(xml, context)).Message);
     }
 
     [Theory]
     [InlineData("dtd")] [InlineData("depth-skipped")] [InlineData("document-skipped")] [InlineData("entities-skipped")] [InlineData("external")] [InlineData("external-subset")]
     public void Generated_reader_limits_cover_skipped_content_and_keep_external_denial_and_ownership(string policy)
     {
-        XmlSerializerContext context = policy is "depth-skipped" or "document-skipped" or "entities-skipped"
-            ? new NativeSkipSettingsContext() : SkipSettingsContext.Default; string xml, message;
+        XmlSerializerContext context = SkipSettingsContext.Default; string xml, message;
         switch (policy) {
             case "dtd": context = NoDtdSettingsContext.Default; xml = "<!DOCTYPE wire [<!ENTITY e '7'>]><wire><Value>&e;</Value></wire>"; message = "DTD"; break;
-            case "depth-skipped": xml = "<wire><ignored><a><b/></a></ignored></wire>"; message = "XML depth exceeds the limit of 3"; break;
-            case "document-skipped": xml = "<wire><ignored>" + new string('x', 300) + "</ignored></wire>"; message = "MaxCharactersInDocument"; break;
-            case "entities-skipped": xml = "<!DOCTYPE wire [<!ENTITY e '12345'>]><wire><ignored>&e;</ignored></wire>"; message = "MaxCharactersFromEntities"; break;
+            case "depth-skipped": xml = "<wire><ignored><a><b/></a></ignored></wire>"; message = "XML element nesting limit exceeded."; break;
+            case "document-skipped": xml = "<wire><ignored>" + new string('x', 300) + "</ignored></wire>"; message = "XML document character limit exceeded."; break;
+            case "entities-skipped": xml = "<!DOCTYPE wire [<!ENTITY e '12345'>]><wire><ignored>&e;</ignored></wire>"; message = "XML expanded entity character limit exceeded."; break;
             case "external": xml = "<!DOCTYPE wire [<!ENTITY e SYSTEM 'urn:stx:blocked'>]><wire><Value>&e;</Value></wire>"; message = "External XML entities and DTDs are not permitted."; break;
             default: xml = "<!DOCTYPE wire SYSTEM 'urn:stx:blocked'><wire/>"; message = "External XML entities and DTDs are not permitted."; break;
         }
+        void CheckPolicy(Action read)
+        {
+            var error = Assert.Throws<XmlProcessingException>(read);
+            Assert.Contains(message, error.Message);
+            ParserErrorCode? code = policy switch { "depth-skipped" => ParserErrorCode.ElementNestingLimit, "document-skipped" => ParserErrorCode.DocumentLimit, "entities-skipped" => ParserErrorCode.EntityLimit, _ => null };
+            if (code is { } quota)
+            {
+                var failure = Assert.IsType<ParserFailure>(error.InnerException);
+                Assert.Equal(quota, failure.Code); Assert.Equal(message, failure.RawMessage);
+            }
+        }
         foreach (bool bytes in new[] { false, true }) {
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml)); using var text = new StringReader(xml);
-            var error = Assert.Throws<XmlException>(() => { using var reader = bytes ? context.Options.CreateReader(stream) : context.Options.CreateReader(text); while (reader.Read()) { } });
-            Assert.Contains(message, error.Message); Assert.True(stream.CanRead); _ = text.Peek();
+            CheckPolicy(() => { using var reader = bytes ? context.Options.CreateReader(stream) : context.Options.CreateReader(text); while (reader.Read()) { } });
+            Assert.True(stream.CanRead); _ = text.Peek();
         }
-        Assert.Contains(message, Assert.Throws<XmlException>(() => Serializer.Deserialize<ContextOptionsModel>(xml, context)).Message);
+        CheckPolicy(() => Serializer.Deserialize<ContextOptionsModel>(xml, context));
         using var input = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-        Assert.Contains(message, Assert.Throws<XmlException>(() => Serializer.Deserialize<ContextOptionsModel>(input, context)).Message); Assert.True(input.CanRead);
+        CheckPolicy(() => Serializer.Deserialize<ContextOptionsModel>(input, context)); Assert.True(input.CanRead);
     }
 
     [Fact]
@@ -124,18 +135,18 @@ public sealed class GeneratedSettingsTests
         var context = SkipSettingsContext.Default;
         Assert.Equal(7, Serializer.Deserialize<ContextOptionsModel>("<!DOCTYPE wire [<!ENTITY e '7'>]><wire><Value>&e;</Value></wire>", context)!.Value);
         string xml = Serializer.Serialize(new ContextOptionsModel { Label = new string('x', 300) }, context); Assert.True(xml.Length > context.Options.MaxCharactersInDocument);
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<ContextOptionsModel>(xml, context));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<ContextOptionsModel>(xml, context));
         var value = new Child { Next = new Child { Next = new Child() } };
-        Assert.Contains("XML depth exceeds the limit of 3", Assert.Throws<XmlException>(() => Serializer.Serialize(value, context)).Message);
+        Assert.Contains("XML depth exceeds the limit of 3", Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(value, context)).Message);
     }
 
     [Fact]
     public void Generated_character_budget_counts_UTF16_not_bytes_and_stream_decoding_remains_native()
     {
         const string xml = "<r>😀</r>"; Assert.Equal(9, xml.Length); Assert.Equal(11, Encoding.UTF8.GetByteCount(xml));
-        var generated = new NativeCharacterSettingsContext(); var below = new CharacterSettingsContext(new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = 8 });
-        var bootstrap = new CharacterSettingsContext(new XmlSerializerOptions { UseNativeReader = true, MaxCharactersInDocument = 11 });
-        // Retained test identity has a native UTF8 bootstrap exception: provisional SafeAscii decoding charges 11, not the final 9 units.
+        var generated = new CharacterSettingsContext(); var below = new CharacterSettingsContext(new XmlSerializerOptions { MaxCharactersInDocument = 8 });
+        var bootstrap = new CharacterSettingsContext(new XmlSerializerOptions { MaxCharactersInDocument = 11 });
+        // Legacy name retained: only the independent BCL UTF8 bootstrap charges 11; the owned reader charges 9 decoded UTF16 units.
         foreach (int encoding in new[] { 0, 1, 2 }) {
             byte[] bytes = encoding == 2 ? Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(xml)).ToArray() : Encoding.UTF8.GetBytes(xml);
             foreach (var context in new[] { generated, below, bootstrap }) {
@@ -143,34 +154,34 @@ public sealed class GeneratedSettingsTests
                 using var nativeText = new StringReader(xml); using var nativeStream = new MemoryStream(bytes);
                 void Read(bool native) {
                     var settings = new XmlReaderSettings { MaxCharactersInDocument = context.Options.MaxCharactersInDocument, DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null, CloseInput = false };
-                    using var reader = native ? (encoding == 0 ? XmlReader.Create(nativeText, settings) : XmlReader.Create(nativeStream, settings)) :
-                        (encoding == 0 ? context.Options.CreateReader(text) : context.Options.CreateReader(stream));
-                    reader.MoveToContent(); Assert.Equal("😀", reader.ReadElementContentAsString()); Assert.False(reader.Read());
+                    if (native)
+                    {
+                        using var reader = encoding == 0 ? XmlReader.Create(nativeText, settings) : XmlReader.Create(nativeStream, settings);
+                        reader.MoveToContent(); Assert.Equal("😀", reader.ReadElementContentAsString()); Assert.False(reader.Read());
+                    }
+                    else
+                    {
+                        using var reader = encoding == 0 ? context.Options.CreateReader(text) : context.Options.CreateReader(stream);
+                        reader.MoveToContent(); Assert.Equal("😀", reader.ReadElementContentAsString()); Assert.False(reader.Read());
+                    }
                 }
                 var nativeError = Xunit.Record.Exception(() => Read(true)); var error = Xunit.Record.Exception(() => Read(false));
-                bool accepts = context.Options.MaxCharactersInDocument >= (encoding == 1 ? 11 : 9);
-                if (accepts) { Assert.Null(nativeError); Assert.Null(error); }
-                else { var expectedError = Assert.IsType<XmlException>(nativeError); var actualError = Assert.IsType<XmlException>(error); Assert.Equal(expectedError.Message, actualError.Message); Assert.Contains("MaxCharactersInDocument", actualError.Message); }
+                bool nativeAccepts = context.Options.MaxCharactersInDocument >= (encoding == 1 ? 11 : 9);
+                if (nativeAccepts) Assert.Null(nativeError);
+                else Assert.Contains("MaxCharactersInDocument", Assert.IsType<XmlException>(nativeError).Message);
+                if (context.Options.MaxCharactersInDocument >= 9) Assert.Null(error);
+                else
+                {
+                    var actualError = Assert.IsType<XmlProcessingException>(error);
+                    Assert.Contains("XML document character limit exceeded.", actualError.Message);
+                    var failure = Assert.IsType<ParserFailure>(actualError.InnerException);
+                    Assert.Equal(ParserErrorCode.DocumentLimit, failure.Code);
+                    Assert.Equal("XML document character limit exceeded.", failure.RawMessage);
+                }
                 Assert.True(stream.CanRead); Assert.True(nativeStream.CanRead); _ = text.Peek(); _ = nativeText.Peek();
             }
         }
         Assert.Equal(9, generated.Options.MaxCharactersInDocument); Assert.Equal(8, below.Options.MaxCharactersInDocument); Assert.Equal(11, bootstrap.Options.MaxCharactersInDocument);
-    }
-
-    // Keep the real generated defaults factory; select the native reader before context binding freezes its result.
-    private sealed class NativeSkipSettingsContext : SkipSettingsContext
-    {
-        protected override XmlSerializerOptions? CreateGeneratedOptions()
-        {
-            var options = base.CreateGeneratedOptions()!; options.UseNativeReader = true; return options;
-        }
-    }
-    private sealed class NativeCharacterSettingsContext : CharacterSettingsContext
-    {
-        protected override XmlSerializerOptions? CreateGeneratedOptions()
-        {
-            var options = base.CreateGeneratedOptions()!; options.UseNativeReader = true; return options;
-        }
     }
 
     private static XmlSerializerOptions Configured() => new() { WriteIndented = true, IgnoreNullValues = true, AllowDtd = true, MaxDepth = 8,

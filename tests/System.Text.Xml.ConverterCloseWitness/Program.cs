@@ -78,13 +78,13 @@ static CaseResult Run(string name, string xml, string route, string mode, string
     bool correct = expected switch
     {
         "value" => error is null && value == 42,
-        "xml" => error is XmlException && value is null,
-        "original" => error is XmlException && ReferenceEquals(error, converter.FirstFailure),
+        "xml" => error?.GetType() == typeof(XmlProcessingException) && value is null,
+        "original" => error?.GetType() == typeof(XmlProcessingException) && ReferenceEquals(error, converter.FirstFailure),
         "primary" => ReferenceEquals(error, converter.Primary),
         _ => false
     };
     return new(name, xml, route, mode, expected, value, error?.GetType().FullName, error?.Message,
-        (error as XmlException)?.LineNumber, (error as XmlException)?.LinePosition,
+        (error as XmlProcessingException)?.LineNumber, (error as XmlProcessingException)?.LinePosition,
         converter.Calls, converter.Returns, converter.StateBeforeClose, converter.StateAfterClose, converter.EofAfterClose,
         converter.FirstFailure is not null && ReferenceEquals(error, converter.FirstFailure),
         ReferenceEquals(error, converter.Primary), borrowed, stream?.Disposals, correct && borrowed && callbacks);
@@ -127,18 +127,18 @@ static ParentResult ObserveParent()
 sealed class ProbeConverter(string mode) : XmlConverter<int>
 {
     internal int Calls, Returns;
-    internal XmlException? FirstFailure;
+    internal XmlProcessingException? FirstFailure;
     internal readonly InvalidOperationException Primary = new("converter primary");
     internal string? StateBeforeClose, StateAfterClose;
     internal bool? EofAfterClose;
-    public override int Read(XmlReader reader, XmlSerializerOptions options)
+    public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
     {
         Calls++;
         if (mode == "consume") { while (reader.Read()) { } }
         if (mode == "capture")
         {
             try { while (reader.Read()) { } }
-            catch (XmlException error) { FirstFailure = error; }
+            catch (XmlProcessingException error) when (error.GetType() == typeof(XmlProcessingException)) { FirstFailure = error; }
         }
         if (mode is "close" or "capture" or "primary")
         {
@@ -151,7 +151,7 @@ sealed class ProbeConverter(string mode) : XmlConverter<int>
         Returns++;
         return 42;
     }
-    public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) => throw new NotSupportedException();
+    public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => throw new NotSupportedException();
 }
 
 sealed class ObservedStream(string xml) : MemoryStream(Encoding.UTF8.GetBytes(xml), writable: false)

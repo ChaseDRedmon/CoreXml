@@ -18,7 +18,7 @@ internal static class Program
     private static void Check(bool condition) { if (!condition) throw new Exception("Assertion " + (assertions + 1)); assertions++; }
     private static T Throws<T>(Action action) where T : Exception
     {
-        try { action(); } catch (T e) { assertions++; return e; }
+        try { action(); } catch (T e) when (typeof(T) != typeof(XmlProcessingException) || e.GetType() == typeof(XmlProcessingException)) { assertions++; return e; }
         throw new Exception("Expected " + typeof(T));
     }
     private static void Case(string mode, string name, Action action)
@@ -98,7 +98,7 @@ internal static class Program
             int before = Packet.Created;
             Throws<FormatException>(() => S.Deserialize<Packet>("<packet><a>bad</a></packet>", context.Options, info));
             foreach (string xml in new[] { "<packet><a>1</a><a>2</a></packet>", "<packet><a>1", "<!DOCTYPE packet [<!ENTITY x 'x'>]><packet/>" })
-                Throws<XmlException>(() => S.Deserialize<Packet>(xml, context.Options, info));
+                Throws<XmlProcessingException>(() => S.Deserialize<Packet>(xml, context.Options, info));
             Check(Packet.Created == before);
             Check(S.Deserialize<Packet>("<packet xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>", context.Options, info) is null && Packet.Created == before);
         });

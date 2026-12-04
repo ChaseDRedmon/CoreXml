@@ -66,7 +66,7 @@ public sealed class ImmutableSetInterfaceTests
         Assert.Null(S.Deserialize<ImmutableSetInterfaceEnvelope>($"<Envelope><Values xmlns:i='{Xsi}' i:nil='true'/></Envelope>")!.Values);
         foreach (string empty in new[] { "<IImmutableSet/>", "<IImmutableSet></IImmutableSet>" }) Assert.Same(ImmutableHashSet<int>.Empty, S.Deserialize<IImmutableSet<int>>(empty)!);
         Assert.Null(S.Deserialize<IImmutableSet<int>>($"<IImmutableSet xmlns:i='{Xsi}' i:nil='true'/>"));
-        Assert.Throws<XmlException>(() => S.Deserialize<IImmutableSet<int>>($"<IImmutableSet xmlns:i='{Xsi}'><Item i:nil='true'/></IImmutableSet>"));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableSet<int>>($"<IImmutableSet xmlns:i='{Xsi}'><Item i:nil='true'/></IImmutableSet>"));
         var source = ImmutableHashSet.Create(1, 3); var changed = source.Add(9); Members(source, 1, 3); Members(changed, 1, 3, 9);
         Assert.True(((ICollection<int>)source).IsReadOnly); Assert.Throws<NotSupportedException>(() => ((ICollection<int>)source).Add(9));
         var insensitive = ImmutableHashSet.Create(StringComparer.OrdinalIgnoreCase, "A");
@@ -106,7 +106,7 @@ public sealed class ImmutableSetInterfaceTests
                 Assert.True(value.Values.TryGetValue(new Token(1, "probe"), out var retained)); Assert.Same(converter.Tokens[0], retained);
                 retained!.Text = "mutated"; Assert.Contains("mutated", S.Serialize(value.Values, options));
                 converter.Reads = 0; assignments = 0;
-                Assert.Throws<XmlException>(() => S.Deserialize(xml + "<extra/>", options, info));
+                Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml + "<extra/>", options, info));
                 Assert.Equal(3, converter.Reads); Assert.Equal(1, assignments); // Completed child is not rolled back.
             }
             else
@@ -118,7 +118,7 @@ public sealed class ImmutableSetInterfaceTests
         var partial = new TokenConverter(); int hashesBefore = 0;
         partial.Hash = () => hashesBefore++;
         var partialOptions = new XmlSerializerOptions(); partialOptions.Converters.Add(partial);
-        Assert.Throws<XmlException>(() => S.Deserialize<IImmutableSet<Token>>("<IImmutableSet><Item>1:a</Item><Item>2:b</Item>", partialOptions));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableSet<Token>>("<IImmutableSet><Item>1:a</Item><Item>2:b</Item>", partialOptions));
         Assert.Equal(2, partial.Reads); Assert.Equal(0, hashesBefore);
         var malformed = new TokenConverter(); int malformedHashes = 0; malformed.Hash = () => malformedHashes++;
         var malformedOptions = new XmlSerializerOptions(); malformedOptions.Converters.Add(malformed);
@@ -134,20 +134,20 @@ public sealed class ImmutableSetInterfaceTests
         Assert.Throws<NotSupportedException>(() => S.Deserialize("<GetterOnly><Values><Item>1</Item></Values></GetterOnly>", new XmlSerializerOptions(), getterInfo));
         Members(getter.Values, 42);
         Members(S.Deserialize<IImmutableSet<int>>(RootWire, new XmlSerializerOptions { MaxCharactersInDocument = RootWire.Length })!, 1, 3);
-        Assert.Throws<XmlException>(() => S.Deserialize<IImmutableSet<int>>(RootWire, new XmlSerializerOptions { MaxCharactersInDocument = RootWire.Length - 1 }));
-        Assert.Throws<XmlException>(() => S.Deserialize<IImmutableSet<IImmutableSet<int>>>("<IImmutableSet><Item><Item>1</Item></Item></IImmutableSet>", new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableSet<int>>(RootWire, new XmlSerializerOptions { MaxCharactersInDocument = RootWire.Length - 1 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableSet<IImmutableSet<int>>>("<IImmutableSet><Item><Item>1</Item></Item></IImmutableSet>", new XmlSerializerOptions { MaxDepth = 2 }));
         foreach (string bad in new[] { "<IImmutableSet xmlns='urn:wrong'/>", "<IImmutableSet bad='1'/>", "<IImmutableSet><x:Item xmlns:x='urn:wrong'>1</x:Item></IImmutableSet>", "<IImmutableSet><Item>&#0;</Item></IImmutableSet>", RootWire + "<extra/>" })
         {
             using var input = new MemoryStream(Encoding.UTF8.GetBytes(bad));
-            Assert.Throws<XmlException>(() => S.Deserialize<IImmutableSet<int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableSet<int>>(input, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })); Assert.True(input.CanRead);
         }
         Assert.Throws<FormatException>(() => S.Deserialize<IImmutableSet<int>>("<IImmutableSet><Item>bad</Item></IImmutableSet>"));
         const string dtd = "<!DOCTYPE IImmutableSet [<!ENTITY e '3'>]><IImmutableSet><Item>&e;</Item></IImmutableSet>";
-        Assert.Throws<XmlException>(() => S.Deserialize<IImmutableSet<int>>(dtd));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableSet<int>>(dtd));
         Members(S.Deserialize<IImmutableSet<int>>(dtd, new XmlSerializerOptions { AllowDtd = true })!, 3);
         foreach (string external in new[] { "<!DOCTYPE IImmutableSet SYSTEM 'urn:blocked'><IImmutableSet/>", "<!DOCTYPE IImmutableSet [<!ENTITY e SYSTEM 'urn:blocked'>]><IImmutableSet><Item>&e;</Item></IImmutableSet>" })
-            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlException>(() => S.Deserialize<IImmutableSet<int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
-        Assert.Throws<XmlException>(() => S.Deserialize<IImmutableSet<string>>("<!DOCTYPE IImmutableSet [<!ENTITY e 'abc'>]><IImmutableSet><Item>&e;</Item></IImmutableSet>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
+            Assert.Contains("External XML entities and DTDs are not permitted.", Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableSet<int>>(external, new XmlSerializerOptions { AllowDtd = true })).ToString());
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<IImmutableSet<string>>("<!DOCTYPE IImmutableSet [<!ENTITY e 'abc'>]><IImmutableSet><Item>&e;</Item></IImmutableSet>", new XmlSerializerOptions { AllowDtd = true, MaxCharactersFromEntities = 2 }));
     }
 
 
@@ -227,14 +227,14 @@ public sealed class ImmutableSetInterfaceTests
     private sealed class ConcreteConverter : XmlConverter<ImmutableHashSet<int>>
     {
         internal int Reads;
-        public override ImmutableHashSet<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; throw new InvalidOperationException("wrong declared converter"); }
-        public override void Write(XmlWriter writer, ImmutableHashSet<int> value, XmlSerializerOptions options) => throw new InvalidOperationException("wrong declared converter");
+        public override ImmutableHashSet<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; throw new InvalidOperationException("wrong declared converter"); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, ImmutableHashSet<int> value, XmlSerializerOptions options) => throw new InvalidOperationException("wrong declared converter");
     }
     private sealed class WriteIntConverter : XmlConverter<int>
     {
         internal bool Fail; internal Action? OnWrite; internal readonly InvalidOperationException Failure = new("child conversion");
-        public override int Read(XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt();
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { if (Fail) throw Failure; OnWrite?.Invoke(); writer.WriteValue(value); }
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt();
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { if (Fail) throw Failure; OnWrite?.Invoke(); writer.WriteValue(value); }
     }
 
     private static void Members<T>(IImmutableSet<T> set, params T[] expected) { Assert.IsType<ImmutableHashSet<T>>(set); Assert.Equal(expected.Length, set.Count); Assert.True(set.SetEquals(expected)); }
@@ -252,18 +252,18 @@ public sealed class ImmutableSetInterfaceTests
     private sealed class TokenConverter : XmlConverter<Token>
     {
         internal int Reads; internal Action? Hash, Equal; internal readonly List<Token> Tokens = []; internal readonly InvalidOperationException Failure = new("bad duplicate payload");
-        public override Token Read(XmlReader reader, XmlSerializerOptions options)
+        public override Token Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         {
             Reads++; var parts = reader.ReadElementContentAsString().Split(':'); if (parts[1] == "bad") throw Failure;
             var token = new Token(int.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture), parts[1]) { Hash = Hash, Equal = Equal }; Tokens.Add(token); return token;
         }
-        public override void Write(XmlWriter writer, Token value, XmlSerializerOptions options) => writer.WriteString(value.Text);
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Token value, XmlSerializerOptions options) => writer.WriteString(value.Text);
     }
     private sealed class WholeConverter : XmlConverter<IImmutableSet<int>>
     {
         internal int Reads, Writes;
-        public override IImmutableSet<int> Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableHashSet.Create(99); }
-        public override void Write(XmlWriter writer, IImmutableSet<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
+        public override IImmutableSet<int> Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return ImmutableHashSet.Create(99); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, IImmutableSet<int> value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); }
     }
 }
 

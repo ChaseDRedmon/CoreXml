@@ -1,8 +1,133 @@
 # Normative rule reference inventory
 
 Issue #4 / #148. This is a reference inventory, not an implementation, coverage,
-conformance or certification claim. It neither changes the System.Xml backend
-nor admits XML 1.1.
+conformance or certification claim. It does not select a backend or admit XML 1.1.
+The 262-entry inventory includes Fourth Edition identities, but `rule-index.py`
+still indexes only the original Fifth Edition and Namespaces Third Edition targets
+(140 rules). Adding the profile changes the registry input digest, not those reports'
+rule/evidence mappings. The separate Fourth-only finite index is opt-in on
+`verify-fourth-edition.py` after the normal pinned archive and dual-transport checks:
+
+```sh
+python3 -I -S -B tools/XmlConformance/verify-fourth-edition.py \
+  --archive original.zip --ordinary fourth-ordinary.json --capped fourth-capped.json \
+  --registry tools/XmlConformance/rules/registry.json --rule-index-output new-fourth-index.json
+```
+
+The output retains all 122 Fourth rules and the actual ordinary/capped records for
+twenty-one independently reviewed positive originals: `document` [1], `Char` [2], `S` [3],
+and five XML declaration originals linked to `XMLDecl` [23], `VersionInfo` [24],
+`Eq` [25] and `VersionNum` [26]. The latter witness both quote styles and all four
+presence/absence combinations of ASCII spaces around `=`, with literal version `1.0`.
+The actual input spelling, not the inconsistent P25 catalog description, determines
+spacing relevance. The existing P01 document also witnesses the two `element` [39]
+alternatives, `STag` [40], actual `Attribute` [41], `ETag` [42], nested/text `content` [43]
+and zero-attribute `EmptyElemTag` [44]. This is not evidence of every optional tag
+form or content alternative. P01 also supplies literal `CharData` [14], complete
+`Comment` [15], and a prolog `PI` [16] / `PITarget` [17]; P02 supplies an internal-subset
+PI with the actual target `NAME_09-`. P18 supplies `CDSect` [18], `CDStart` [19],
+`CData` [20] and `CDEnd` [21] with literal angle brackets in the body. These do not
+prove empty CData, target-only PI, every delimiter/context, normalization or event
+publication. P01/P02/P18 also supply bounded internal `prolog` [22], `Misc` [27],
+`doctypedecl` [28], `DeclSep` [28a] (S only), `intSubset` [28b], and `markupdecl` [29]
+(element/attribute-list declarations, Comment and PI). P01 supplies double-quoted
+`standalone="yes"` (`SDDecl` [32]); no standalone validity effect is claimed.
+External subsets [30–31], PEReference DeclSep, omitted/empty subsets and remaining
+alternatives are not covered by these links. P01 additionally witnesses `elementdecl` [45],
+`contentspec` [46], `children` [47], `cp` [48], `choice` [49] and `Mixed` [51]. Two
+explicitly pinned non-IBM originals (`valid-sa-053`, `o-p46pass1`) witness singleton
+and comma `seq` [50] and the latter's zero-name starred Mixed form. These links concern
+declaration syntax, not validity, model determinism or every instance alternative.
+P01 and three additional pinned OASIS originals also witness internal attribute
+declarations [52–60]: actual StringType, all seven TokenizedType keywords, enumeration
+and NOTATION branches, and the four default-declaration forms. Notation identifiers
+remain inert; these are declaration-syntax links, not token-value delivery, default
+insertion, fixed enforcement or validity observations. The OASIS bracket citations
+remain historically edition-unspecified. Existing XMLTEST/P01/OASIS originals and
+one additional P66 original give positive `EntityValue` [9], `AttValue` [10],
+`CharRef` [66], `Reference` [67], `EntityRef` [68], `EntityDecl` [70], `GEDecl` [71]
+and `EntityDef` [73] syntax: ordinary quoted literals, both character-reference
+spellings and a simple internal general declaration/reference. No replacement
+correctness, reference-containing literal, PE or external-definition claim.
+P01/P02, P56v07, XMLTEST 058 and retained Appendix B positive originals also
+link Fourth `NameChar` [4], `Name` [5], `Names` [6], `Nmtoken` [7], `Nmtokens` [8]
+and normative character classes [84–89]. Actual historical class membership,
+PI targets and typed lexical name lists are kept distinct from Fifth numbering,
+delivered normalization, IDREF resolution and exhaustive name coverage.
+P01/P02 also witness `EncodingDecl` [80] and `EncName` [81] with two UTF-8
+casings. P57 and P76 supply inert `SystemLiteral` [11], `PubidLiteral` [12],
+`PubidChar` [13], `ExternalID` [75], `NDataDecl` [76], `NotationDecl` [82] and
+`PublicID` [83] spellings. P76's PUBLIC notation without system literal is not the
+PUBLIC ExternalID alternative; neither unparsed entity is referenced. These are
+finite declaration-syntax observations, not external access, resolver or metadata
+delivery, complete encoding-family or validity evidence. There are 132 fixture-rule
+links across 72 rules; 50 rules have none.
+The exact input hashes, full original attributes,
+archive member bytes/hash and processing policy remain separate from curated relevance.
+No original `SECTIONS` citation is elevated to exact Fourth attribution; the historical
+309-case applicability cohort is not citation-edition evidence. `TYPE=valid` is catalog
+metadata, not a validation observation. No output is created for invalid inputs or
+mismatch/harness/transport disagreement. Existing default verifier and Fifth/NS report
+contracts remain unchanged.
+
+## Separate historical internal validity evidence
+
+[`sealed-validity-453d668.json`](sealed-validity-453d668.json) projects the sealed
+package witness at revision `453d668a43e9bfb4a02110a83d2447814c0f5a92`, not a
+new runtime run or a corpus citation index. It retains 984 metadata-only records
+(123 fixtures, eight axes); row offsets refer to the raw `observations` array.
+Per edition there are 264 complete Valid, 212 complete Invalid, 12 Incomplete
+and four syntax-exception observations. All 26 dated named VCs have dispositions:
+22 representative complete-invalid targets, two bounded structural dispositions
+(one with a directly linked positive package fixture), one conditional-section
+exclusion and one separate incomplete-invalid E13 disposition with no package row.
+Deterministic content models are separately linked to normative §3.2.1 prose,
+not counted as a named VC. Shared `AttributeValueType` rows are counted only once
+as observations; fixture-specific links to ID, Name Token and default-value
+constraints overlap. An accompanying citation alone does not establish a rule
+outcome. Controls, exclusions, structural dispositions and E13 do not become
+complete validity passes. No XML payloads are included. TextReader axes are
+already decoded, not original-byte evidence. The positive Fourth syntax index
+and Fifth/NS corpus indexes are unchanged.
+
+Verify with the exact retained witness report and receipt (both SHA-256 pinned):
+
+```sh
+python3 -I -S -B tools/XmlConformance/verify-sealed-validity.py observations.json receipt.json
+```
+
+This compares the regenerated metadata projection to the tracked artifact. An
+optional `--output` creates a new file exclusively. Prior processor and PE-nesting
+adjudication identities are retained as decision digests, not package observations.
+
+## Bounded processor obligations
+
+The separate [processor-obligation ledger](processor-obligations-453d668.md)
+identifies 120 closure and 72 mandatory encoding observations at the qualified
+historical implementation revision. It retains exact report/receipt identities,
+fixture offsets, carrier distinctions and bounded normative clause relevance,
+without replay or transferring qualification to current source. Of 192 matches,
+146 are byte inputs and 46 are decoded controls; none establishes a complete
+processor class.
+
+## Remaining Fourth named identities
+
+The [remaining-disposition ledger](fourth-remaining-dispositions.md) accounts for
+all 12 unlinked Fourth productions and 12 WFCs without converting structural
+relevance, exclusions, historical contract-only observations or unassessed
+rules into passes. Together with the 72 linked production rules and 26 named
+VC dispositions, all 122 Fourth identities have traceable locations. Coverage
+and qualification counts are unchanged; the broader obligations remain open.
+
+## Fifth and Namespaces Third inventory reconciliation
+
+The [namespace-disposition ledger](namespace-third-remaining-dispositions.md)
+accounts for the 14 unlinked NS Third Edition productions using three retained
+positive originals and explicit profile-specific observation bindings. It also
+identifies the sole unlinked Fifth VC's existing separate structural disposition.
+Together with the unchanged historical index and validity ledger, all 117 Fifth
+and 23 NS Third identities have traceable locations, not new normative passes
+or exhaustive conformance claims.
 
 ## Pinned recommendations
 
@@ -10,6 +135,7 @@ nor admits XML 1.1.
 | --- | --- | ---: | ---: | ---: | ---: |
 | XML10-ed5 | [XML 1.0 Fifth Edition, 26 November 2008](https://www.w3.org/TR/2008/REC-xml-20081126/) | 79 | 12 | 26 | 0 |
 | NS10-ed3 | [Namespaces in XML 1.0 Third Edition, 8 December 2009](https://www.w3.org/TR/2009/REC-xml-names-20091208/) | 19 | 0 | 0 | 4 |
+| XML10-ed4 | [XML 1.0 Fourth Edition, 16 August 2006](https://www.w3.org/TR/2006/REC-xml-20060816/) | 84 | 12 | 26 | 0 |
 
 `registry.json` contains only `Profiles`; each profile contains `Id`,
 `RecommendationUri`, `SourceSha256` and `Rules`. Each rule contains
@@ -27,19 +153,21 @@ against that profile's `RecommendationUri`. Identity is profile + kind + key.
 Every retained anchor identifies exactly one source element (matching `id`
 and `name` on the same element count once). Rules follow source order.
 
-XML and namespace production numbers are independent: XML [4] is
-`NameStartChar`, XML [4a] is `NameChar`, and NS [4] is `NCName`.
+XML editions and namespace production numbers are independent: Fourth XML [4]
+is `NameChar`; Fifth XML [4] is `NameStartChar` and [4a] is `NameChar`;
+NS [4] is `NCName`. Fourth Appendix B [84–89] is normative and retained.
 NS productions that revise XML grammar remain NS rules, not replacements in
 the XML profile. Both Entity Declared constraints remain separate (WFC
 `wf-entdeclared` and VC `vc-entdeclared`).
 
 ## Deliberate omissions and limits
 
-- XML appendix B, Character Classes, explicitly says its productions are
+- Fifth Edition XML appendix B, Character Classes, explicitly says its productions are
   orphaned and no longer used to determine name characters. Omit [84] Letter,
   [85] BaseChar, [86] Ideographic, [87] CombiningChar, [88] Digit and [89]
   Extender. Appendix B explicitly states that it is non-normative; these
-  historical productions are not current name-character rules.
+  historical productions are not current Fifth Edition name-character rules. The
+  Fourth profile retains the independently extracted original six definitions.
 - NS appendix F, Orphaned Productions (Non-Normative), retains historical [5]
   NCNameChar and [6] NCNameStartChar solely for old cross-references. Omit both.
 - Do not fill XML numbering gaps [33]–[38] or [79], or reuse old-edition

@@ -18,7 +18,7 @@ internal static class Program
     private static void Check(bool condition) { if (!condition) throw new Exception("Assertion " + (assertions + 1)); assertions++; }
     private static void Case(string name, Action action) { try { action(); passed++; } catch (Exception e) { failures.Add((name, e.ToString())); } }
     private static T Throws<T>(Action action) where T : Exception
-    { try { action(); } catch (T e) { assertions++; return e; } throw new Exception("Expected " + typeof(T)); }
+    { try { action(); } catch (T e) when (typeof(T) != typeof(XmlProcessingException) || e.GetType() == typeof(XmlProcessingException)) { assertions++; return e; } throw new Exception("Expected " + typeof(T)); }
     private static Packet Create(object?[] a) => new((int)a[2]!, (string?)a[4], (bool)a[5]!, (int?)a[1], (PacketState)a[0]!, (byte[]?)a[3]);
     private static XmlTypeInfo<Packet> Info(Func<object?[], Packet>? creator = null, Action<object>? before = null, Action<object>? after = null, bool required = false)
     {
@@ -64,16 +64,16 @@ internal static class Program
             var p = S.Deserialize<Packet>("<packet enabled='false'><text xmlns='urn:c0'/><maybe>0</maybe><state>None</state><bytes/></packet>", new(), info)!;
             Check(p.Text == "" && p.Maybe == 0 && !p.Enabled && p.State == PacketState.None && p.Bytes is { Length: 0 });
         });
-        Case("required-before-creator", () => { int c = creates; var req = Info(_ => { creates++; throw new Exception("must not create"); }, required: true); Throws<XmlException>(() => S.Deserialize<Packet>("<packet/>", new(), req)); Check(c == creates); });
+        Case("required-before-creator", () => { int c = creates; var req = Info(_ => { creates++; throw new Exception("must not create"); }, required: true); Throws<XmlProcessingException>(() => S.Deserialize<Packet>("<packet/>", new(), req)); Check(c == creates); });
         Case("malformed-dtd-unknown-before-creator", () =>
         {
             int c = creates; var strict = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
-            foreach (var xml in new[] { "<packet><state>Ready", "<packet><unknown/></packet>", "<!DOCTYPE packet [<!ENTITY x 'x'>]><packet/>" }) Throws<XmlException>(() => S.Deserialize<Packet>(xml, strict, info)); Check(c == creates);
+            foreach (var xml in new[] { "<packet><state>Ready", "<packet><unknown/></packet>", "<!DOCTYPE packet [<!ENTITY x 'x'>]><packet/>" }) Throws<XmlProcessingException>(() => S.Deserialize<Packet>(xml, strict, info)); Check(c == creates);
         });
         Case("converter-duplicate-precedence", () =>
         {
             var converter = new TextConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter); int c = creates;
-            Throws<XmlException>(() => S.Deserialize<Packet>("<packet><text xmlns='urn:c0'>a</text><text xmlns='urn:c0'>b</text></packet>", options, info)); Check(converter.Reads == 1 && c == creates);
+            Throws<XmlProcessingException>(() => S.Deserialize<Packet>("<packet><text xmlns='urn:c0'>a</text><text xmlns='urn:c0'>b</text></packet>", options, info)); Check(converter.Reads == 1 && c == creates);
             converter.Failure = new ApplicationException("owned converter"); Check(ReferenceEquals(converter.Failure, Throws<ApplicationException>(() => S.Deserialize<Packet>(Wire, options, info)))); Check(c == creates);
         });
         Case("creator-retains-throwing-array", () =>
@@ -105,8 +105,8 @@ internal static class Program
     private sealed class TextConverter : XmlConverter<string>
     {
         public int Reads; public ApplicationException? Failure;
-        public override string Read(XmlReader r, XmlSerializerOptions o) { Reads++; if (Failure is not null) throw Failure; return r.ReadElementContentAsString(); }
-        public override void Write(XmlWriter w, string v, XmlSerializerOptions o) => w.WriteString(v);
+        public override string Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { Reads++; if (Failure is not null) throw Failure; return r.ReadElementContentAsString(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter w, string v, XmlSerializerOptions o) => w.WriteString(v);
     }
     private sealed class FailedRead : Stream
     {

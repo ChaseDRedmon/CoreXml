@@ -37,7 +37,7 @@ public sealed class OptionalConstructorTests
         const string xml = "<o:optional xmlns:o='urn:optional' n='0'><v:wire xmlns:v='urn:values'></v:wire><Maybe xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/><Mode>None</Mode></o:optional>";
         var row = S.Deserialize<OptionalRow>(xml)!; Assert.Equal(0, row.Count); Assert.Equal("", row.Label); Assert.Null(row.Maybe); Assert.Equal(OptionalState.None, row.Mode);
         var nil = S.Deserialize<OptionalRow>("<optional xmlns='urn:optional'><wire xmlns='urn:values' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></optional>")!; Assert.Null(nil.Label); Assert.Equal(17, nil.Maybe);
-        Assert.Throws<XmlException>(() => S.Deserialize<OptionalRow>("<optional xmlns='urn:optional'><Money xmlns='' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></optional>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<OptionalRow>("<optional xmlns='urn:optional'><Money xmlns='' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></optional>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
         Assert.Throws<FormatException>(() => S.Deserialize<OptionalRow>("<optional xmlns='urn:optional'><Money xmlns=''/></optional>"));
     }
     [Fact]
@@ -53,13 +53,13 @@ public sealed class OptionalConstructorTests
     public void Required_security_duplicate_and_user_fault_phases_do_not_turn_defaults_into_recovery()
     {
         int before = OptionalRequired.Created;
-        Assert.Throws<XmlException>(() => S.Deserialize<OptionalRequired>("<OptionalRequired/>")); Assert.Equal(before, OptionalRequired.Created);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<OptionalRequired>("<OptionalRequired/>")); Assert.Equal(before, OptionalRequired.Created);
         Assert.Equal(0, S.Deserialize<OptionalRequired>("<OptionalRequired n='0'/>")!.Count); Assert.Equal(before + 1, OptionalRequired.Created);
         foreach (var xml in new[] { "<!DOCTYPE OptionalRequired><OptionalRequired n='1'/>", "<OptionalRequired n='1'><other/></OptionalRequired>", "<OptionalRequired n='1'>" })
-            Assert.Throws<XmlException>(() => S.Deserialize<OptionalRequired>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<OptionalRequired>(xml, new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
         Assert.Equal(before + 1, OptionalRequired.Created);
         Assert.Same(OptionalFault.Failure, Assert.Throws<ApplicationException>(() => S.Deserialize<OptionalFault>("<OptionalFault/>")));
-        Assert.Throws<XmlException>(() => S.Deserialize<OptionalRow>("<optional xmlns='urn:optional'><Money xmlns=''>1</Money><Money xmlns=''>2</Money></optional>"));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<OptionalRow>("<optional xmlns='urn:optional'><Money xmlns=''>1</Money><Money xmlns=''>2</Money></optional>"));
         Assert.Throws<NotSupportedException>(() => S.Deserialize<OptionalAttributeOnly>("<OptionalAttributeOnly/>"));
     }
     [Fact]
