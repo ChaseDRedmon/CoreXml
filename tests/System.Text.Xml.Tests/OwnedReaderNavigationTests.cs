@@ -11,6 +11,45 @@ public sealed class OwnedReaderNavigationTests
     [Theory]
     [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
     [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
+    public void Attribute_free_nodes_do_not_share_mutable_attribute_values(bool bytes, Xml10Edition edition)
+    {
+        using var reader = Public("<r a='abc'><empty/><with a='XYZ'>text</with><tail/></r>", bytes, edition);
+        Assert.Equal(CoreXmlNodeType.Element, reader.MoveToContent());
+        Assert.Equal(1, reader.AttributeCount);
+        Assert.True(reader.MoveToAttribute("a"));
+        char[] one = new char[1];
+        Assert.Equal(1, reader.ReadValueChunk(one, 0, one.Length));
+        Assert.Equal('a', one[0]);
+        Assert.Equal("bc", reader.Value);
+        Assert.True(reader.MoveToElement());
+        reader.ReadStartElement();
+        Assert.Equal("empty", reader.LocalName);
+        Assert.Equal(0, reader.AttributeCount);
+        Assert.Null(reader.GetAttribute("a"));
+        Assert.False(reader.MoveToFirstAttribute());
+        reader.ReadStartElement();
+        Assert.Equal("with", reader.LocalName);
+        Assert.Equal(1, reader.AttributeCount);
+        Assert.Equal("XYZ", reader.GetAttribute("a"));
+        reader.ReadStartElement();
+        Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
+        Assert.Equal("text", reader.Value);
+        Assert.Equal(0, reader.AttributeCount);
+        Assert.True(reader.Read());
+        Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
+        Assert.Equal(0, reader.AttributeCount);
+        reader.ReadEndElement();
+        Assert.Equal("tail", reader.LocalName);
+        Assert.Equal(0, reader.AttributeCount);
+        reader.ReadStartElement();
+        Assert.Equal(0, reader.AttributeCount);
+        reader.ReadEndElement();
+        Assert.True(reader.EOF);
+    }
+
+    [Theory]
+    [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
+    [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
     public void Content_start_end_and_start_queries_match_native_and_literal_cursors(bool bytes, Xml10Edition edition)
     {
         const string xml = " <!--before--><?pi value?><r xmlns:p='urn:p' a='v'><p:c>text</p:c><e/></r> ";

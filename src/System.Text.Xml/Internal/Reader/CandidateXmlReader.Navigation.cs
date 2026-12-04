@@ -180,16 +180,22 @@ internal sealed partial class CandidateXmlReader : global::System.Text.Xml.CoreX
     public override string? GetAttribute(string name)
     {
         ArgumentNullException.ThrowIfNull(name);
-        foreach (var attribute in _node.Attributes)
+        for (int i = 0; i < _node.Attributes.Count; i++)
+        {
+            var attribute = _node.Attributes[i];
             if (attribute.Name == name) return CompleteAttributeValue(attribute);
+        }
         return null;
     }
 
     public override string? GetAttribute(string name, string? namespaceURI)
     {
         ArgumentNullException.ThrowIfNull(name);
-        foreach (var attribute in _node.Attributes)
+        for (int i = 0; i < _node.Attributes.Count; i++)
+        {
+            var attribute = _node.Attributes[i];
             if (attribute.LocalName == name && attribute.NamespaceUri == (namespaceURI ?? string.Empty)) return CompleteAttributeValue(attribute);
+        }
         return null;
     }
 
