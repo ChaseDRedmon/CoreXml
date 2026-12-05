@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Text.Xml.Serialization;
@@ -470,6 +471,13 @@ public sealed class XmlSerializerOptions
     }
 
     internal CoreXmlWriter CreateCandidateWriter(TextWriter output)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        MakeReadOnly();
+        return Internal.Writer.FifthEditionXmlWriter.Create(output, this);
+    }
+
+    internal CoreXmlWriter CreateCandidateWriter(IBufferWriter<byte> output)
     {
         ArgumentNullException.ThrowIfNull(output);
         MakeReadOnly();

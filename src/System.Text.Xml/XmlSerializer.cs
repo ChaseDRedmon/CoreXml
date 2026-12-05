@@ -41,6 +41,9 @@ public static partial class XmlSerializer
     private static CoreXmlWriter CreateOwnedWriter(TextWriter output, XmlSerializerOptions options)
         => options.CreateCandidateWriter(output);
 
+    private static CoreXmlWriter CreateOwnedWriter(IBufferWriter<byte> output, XmlSerializerOptions options)
+        => options.CreateCandidateWriter(output);
+
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static string Serialize<T>(T value, XmlSerializerOptions? options = null) => Serialize(value, typeof(T), options);
@@ -162,9 +165,9 @@ public static partial class XmlSerializer
             // Keep the original explicit-root authority. Implicit lookup above uses the same cached
             // instance as RootName/ResolveTypeInfo below, including misses/faults; never retry a resolver.
         }
-        using var stream = new MemoryStream();
-        WriteRoot(CreateOwnedWriter(stream, options), value, type, options, rootInfo);
-        return stream.ToArray();
+        var output = new ArrayBufferWriter<byte>();
+        WriteRoot(CreateOwnedWriter(output, options), value, type, options, rootInfo);
+        return output.WrittenSpan.ToArray();
     }
 
     /// <summary>Writes UTF-8 without a BOM with explicit options and operation-local metadata; leaves the stream open. Errors may leave partial output.</summary>
