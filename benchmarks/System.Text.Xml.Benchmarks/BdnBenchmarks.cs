@@ -22,7 +22,7 @@ internal static class BdnSuite
     {
         if (!args.Contains("--filter", StringComparer.Ordinal))
             throw new ArgumentException("Use --bdn --filter <benchmark pattern> (or '*' for all cases).");
-        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench)])
+        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench)])
             .Run(args, DefaultConfig.Instance.AddExporter(JsonExporter.Full)).ToArray();
         return summaries.Length != 0 && summaries.All(s => !s.HasCriticalValidationErrors &&
             s.Reports.Any() && s.Reports.All(r => r.Success)) ? 0 : 1;
@@ -43,7 +43,9 @@ internal static class BdnSuite
             new TextContentBench { Length = length }.Setup();
             new AttributedTextContentBench { Length = length }.Setup();
         }
-        Console.WriteLine("BDN-VERIFY: 13/13 fixture preflights passed (no timing measurements).");
+        new DefaultNamespaceBench().Setup();
+        new MixedNamespaceBench().Setup();
+        Console.WriteLine("BDN-VERIFY: 15/15 fixture preflights passed (no timing measurements).");
     }
 }
 
@@ -61,6 +63,7 @@ public abstract class SerializerBench<T> where T : class
     protected abstract T Create();
     protected abstract string ExpectedXml { get; }
     protected virtual string ExpectedNativeXml => ExpectedXml;
+    protected virtual string NativeDefaultNamespace => "";
     protected abstract void Check(T? value);
 
     [GlobalSetup]
@@ -83,7 +86,7 @@ public abstract class SerializerBench<T> where T : class
         }
         else _native = new NativeSerializer(typeof(T));
         _namespaces = new();
-        _namespaces.Add("", "");
+        _namespaces.Add("", NativeDefaultNamespace);
         _writerSettings = new()
         {
             Encoding = new UTF8Encoding(false, true), OmitXmlDeclaration = true, Indent = false,
@@ -363,9 +366,54 @@ public sealed class AttributedTextContent
     public string Value { get; set; } = "";
 }
 
-[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent))]
+[MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory)]
+public class DefaultNamespaceBench : SerializerBench<DefaultNamespaceItem>
+{
+    protected override DefaultNamespaceItem Create() => new() { Id = 42, Name = "Ω & Co", Active = true };
+    protected override string NativeDefaultNamespace => "urn:root";
+    protected override string ExpectedXml => "<record xmlns=\"urn:root\"><Id>42</Id><Name>Ω &amp; Co</Name><Active>true</Active></record>";
+    protected override void Check(DefaultNamespaceItem? value)
+    {
+        if (value is null || (value.Id, value.Name, value.Active) != (42, "Ω & Co", true))
+            throw new InvalidOperationException("Default namespace oracle mismatch.");
+    }
+}
+
+[System.Text.Xml.Serialization.XmlRoot("record", Namespace = "urn:root"), System.Xml.Serialization.XmlRoot("record", Namespace = "urn:root")]
+public sealed class DefaultNamespaceItem
+{
+    [System.Text.Xml.Serialization.XmlElement("Id", Namespace = "urn:root"), System.Xml.Serialization.XmlElement("Id", Namespace = "urn:root")] public int Id { get; set; }
+    [System.Text.Xml.Serialization.XmlElement("Name", Namespace = "urn:root"), System.Xml.Serialization.XmlElement("Name", Namespace = "urn:root")] public string Name { get; set; } = "";
+    [System.Text.Xml.Serialization.XmlElement("Active", Namespace = "urn:root"), System.Xml.Serialization.XmlElement("Active", Namespace = "urn:root")] public bool Active { get; set; }
+}
+
+[MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory)]
+public class MixedNamespaceBench : SerializerBench<MixedNamespaceItem>
+{
+    protected override MixedNamespaceItem Create() => new() { Id = 7, Same = 42, Other = "W & D", Plain = false, Again = "last" };
+    protected override string NativeDefaultNamespace => "urn:root";
+    private const string Content = "<Same>42</Same><Other xmlns=\"urn:other\">W &amp; D</Other><Plain xmlns=\"\">false</Plain><Again>last</Again></record>";
+    protected override string ExpectedXml => "<record id=\"7\" xmlns=\"urn:root\">" + Content;
+    protected override void Check(MixedNamespaceItem? value)
+    {
+        if (value is null || (value.Id, value.Same, value.Other, value.Plain, value.Again) != (7, 42, "W & D", false, "last"))
+            throw new InvalidOperationException("Mixed namespace oracle mismatch.");
+    }
+}
+
+[System.Text.Xml.Serialization.XmlRoot("record", Namespace = "urn:root"), System.Xml.Serialization.XmlRoot("record", Namespace = "urn:root")]
+public sealed class MixedNamespaceItem
+{
+    [StxAttribute("id"), NativeAttribute("id")] public int Id { get; set; }
+    [System.Text.Xml.Serialization.XmlElement("Same", Namespace = "urn:root"), System.Xml.Serialization.XmlElement("Same", Namespace = "urn:root")] public int Same { get; set; }
+    [System.Text.Xml.Serialization.XmlElement("Other", Namespace = "urn:other"), System.Xml.Serialization.XmlElement("Other", Namespace = "urn:other")] public string Other { get; set; } = "";
+    [System.Text.Xml.Serialization.XmlElement("Plain", Namespace = ""), System.Xml.Serialization.XmlElement("Plain", Namespace = "")] public bool Plain { get; set; }
+    [System.Text.Xml.Serialization.XmlElement("Again", Namespace = "urn:root"), System.Xml.Serialization.XmlElement("Again", Namespace = "urn:root")] public string Again { get; set; } = "";
+}
+
+[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent)), XmlSerializable(typeof(DefaultNamespaceItem)), XmlSerializable(typeof(MixedNamespaceItem))]
 public partial class DefaultContext : XmlSerializerContext;
 
-[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent))]
+[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent)), XmlSerializable(typeof(DefaultNamespaceItem)), XmlSerializable(typeof(MixedNamespaceItem))]
 [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
 public partial class MetadataContext : XmlSerializerContext;
