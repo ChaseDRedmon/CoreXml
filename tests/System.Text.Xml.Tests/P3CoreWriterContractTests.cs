@@ -183,6 +183,46 @@ public sealed class P3CoreWriterContractTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
+    public void Prefix_lookup_preserves_implicit_and_shadowed_history_with_lazy_tracking(bool text)
+    {
+        using var sink = new Destination(text);
+        using var writer = sink.Create();
+        const string xml = "http://www.w3.org/XML/1998/namespace", xmlns = "http://www.w3.org/2000/xmlns/";
+        Assert.Equal("", writer.LookupPrefix(""));
+        Assert.Equal("xml", writer.LookupPrefix(xml));
+        Assert.Equal("xmlns", writer.LookupPrefix(xmlns));
+        Assert.Null(writer.LookupPrefix("urn:absent"));
+        writer.WriteStartElement("q", "r", "urn:a");
+        writer.WriteAttributeString("xmlns", "p", null, "urn:a");
+        Assert.Equal("p", writer.LookupPrefix("urn:a"));
+        writer.WriteStartElement("p", "shadow", "urn:b");
+        Assert.Equal("p", writer.LookupPrefix("urn:b"));
+        // Native stops at the newest URI match, even when another alias is visible.
+        Assert.Null(writer.LookupPrefix("urn:a"));
+        writer.WriteEndElement();
+        Assert.Equal("p", writer.LookupPrefix("urn:a"));
+        writer.WriteStartElement(null, "inherited", "urn:a");
+        writer.WriteEndElement();
+        writer.WriteStartElement("", "defaulted", "urn:d");
+        Assert.Equal("", writer.LookupPrefix("urn:d"));
+        Assert.Equal("p", writer.LookupPrefix("urn:a"));
+        Assert.Null(writer.LookupPrefix(""));
+        writer.WriteStartElement("", "reset", "");
+        Assert.Equal("", writer.LookupPrefix(""));
+        Assert.Null(writer.LookupPrefix("urn:d"));
+        writer.WriteEndElement();
+        Assert.Equal("", writer.LookupPrefix("urn:d"));
+        writer.WriteEndElement();
+        Assert.Equal("", writer.LookupPrefix(""));
+        Assert.Equal("xml", writer.LookupPrefix(xml));
+        Assert.Equal("xmlns", writer.LookupPrefix(xmlns));
+        writer.WriteEndDocument();
+        sink.AssertOutput("<q:r xmlns:p=\"urn:a\" xmlns:q=\"urn:a\"><p:shadow xmlns:p=\"urn:b\" /><p:inherited /><defaulted xmlns=\"urn:d\"><reset xmlns=\"\" /></defaulted></q:r>");
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     public void Automatic_declarations_are_newest_first_and_explicit_confirmation_is_promoted(bool text)
     {
         using var sink = new Destination(text);
