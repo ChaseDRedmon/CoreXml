@@ -1396,10 +1396,19 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             c.DeclaredAccessibility == Accessibility.Public && !c.IsVararg && !IsErrorObsolete(c));
         if (zero is null || !CanEmitConstructor(coreAssembly, module, binding, model, zero)) return null;
         var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
+        bool hasText = properties.Any(p => GetKind(coreAssembly, p) == "Text");
         if (properties.Length == 0 || properties.Any(p => p.RefKind != RefKind.None ||
-            GetKind(coreAssembly, p) is not ("Element" or "Attribute") || GetNamespace(coreAssembly, p).Length != 0 ||
+            GetKind(coreAssembly, p) is not ("Element" or "Attribute" or "Text") || GetNamespace(coreAssembly, p).Length != 0 ||
             ScalarKind(p) is not (SpecialType.System_Int32 or SpecialType.System_Boolean or SpecialType.System_String) ||
-            (NullableScalar(p) && GetKind(coreAssembly, p) != "Element"))) return null;
+            (NullableScalar(p) && GetKind(coreAssembly, p) != "Element") ||
+            (GetKind(coreAssembly, p) == "Text" && p.Type.SpecialType != SpecialType.System_String) ||
+            (hasText && GetKind(coreAssembly, p) == "Attribute" && p.Type.SpecialType == SpecialType.System_String))) return null;
+        if (hasText && (properties.Count(p => GetKind(coreAssembly, p) == "Text") != 1 ||
+            properties.Any(p => GetKind(coreAssembly, p) == "Element") ||
+            coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo")
+                ?.GetMembers("SupportsDirectTextHandlers").OfType<IFieldSymbol>().SingleOrDefault() is not
+                { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true }))
+            return null;
 
         // Nullable elements use the same constructor but need explicit admission by the actual Core.
         if (properties.Any(NullableScalar) &&
@@ -1432,6 +1441,23 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             !CanEmitType(binding, writer) ||
             !CanEmitType(binding, action.Construct(writer, model))) return null;
         var text = compilation.GetSpecialType(SpecialType.System_String);
+        if (hasText)
+        {
+            // Null text has no ordinary wire representation. Bind the actual Core's error constructor,
+            // including all optional arguments explicitly, before emitting a handler that can throw it.
+            var failure = coreAssembly.GetTypeByMetadataName("System.Text.Xml.XmlProcessingException");
+            var exception = Framework("System.Exception");
+            var integer = compilation.GetSpecialType(SpecialType.System_Int32);
+            var constructor = Bound(SyntaxFactory.ParseExpression("new global::System.Text.Xml.XmlProcessingException(\"\", null, 0, 0, null)"));
+            if (failure is not { TypeKind: TypeKind.Class, DeclaredAccessibility: Accessibility.Public } || exception is null ||
+                !SymbolEqualityComparer.Default.Equals(failure.BaseType, exception) || !IsFrameworkType(module, exception, "System.Exception") ||
+                !CanEmitType(binding, failure) || IsErrorObsolete(failure) ||
+                constructor is not { MethodKind: MethodKind.Constructor, DeclaredAccessibility: Accessibility.Public, IsVararg: false } ||
+                IsErrorObsolete(constructor) || !SymbolEqualityComparer.Default.Equals(constructor.ContainingType, failure) ||
+                !constructor.Parameters.All(p => p.RefKind == RefKind.None && !p.IsParams) ||
+                !constructor.Parameters.Select(p => p.Type).SequenceEqual(new ITypeSymbol[] { text, exception, integer, integer, text }, SymbolEqualityComparer.Default))
+                return null;
+        }
         const string invariant = "global::System.Globalization.CultureInfo.InvariantCulture";
         IMethodSymbol? intFormat = null;
         if (properties.Any(p => ScalarKind(p) == SpecialType.System_Int32))
@@ -1502,6 +1528,13 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     SpecialType.System_Boolean => "member ? \"true\" : \"false\"",
                     _ => "member.ToString(" + invariant + ")"
                 }).Append("); }");
+                continue;
+            }
+            if (GetKind(coreAssembly, property) == "Text")
+            {
+                b.Append("if (member is null) throw new global::System.Text.Xml.XmlProcessingException(")
+                    .Append(Literal($"Null text '{GetMemberName(coreAssembly, property)}' has no unambiguous XML representation; use an element member."))
+                    .Append(", null, 0, 0, null); writer.Text(member); }");
                 continue;
             }
             b.Append("writer.StartElement(").Append(name).Append("); ");

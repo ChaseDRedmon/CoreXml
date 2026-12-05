@@ -22,7 +22,7 @@ internal static class BdnSuite
     {
         if (!args.Contains("--filter", StringComparer.Ordinal))
             throw new ArgumentException("Use --bdn --filter <benchmark pattern> (or '*' for all cases).");
-        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench)])
+        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench)])
             .Run(args, DefaultConfig.Instance.AddExporter(JsonExporter.Full)).ToArray();
         return summaries.Length != 0 && summaries.All(s => !s.HasCriticalValidationErrors &&
             s.Reports.Any() && s.Reports.All(r => r.Success)) ? 0 : 1;
@@ -38,7 +38,12 @@ internal static class BdnSuite
         new NullableBench { Nil = false }.Setup();
         new NullableBench { Nil = true }.Setup();
         foreach (string shape in new[] { "Plain", "Escaped", "Unicode" }) new LongTextBench { Shape = shape }.Setup();
-        Console.WriteLine("BDN-VERIFY: 9/9 fixture preflights passed (no timing measurements).");
+        foreach (int length in new[] { 80, 500 })
+        {
+            new TextContentBench { Length = length }.Setup();
+            new AttributedTextContentBench { Length = length }.Setup();
+        }
+        Console.WriteLine("BDN-VERIFY: 13/13 fixture preflights passed (no timing measurements).");
     }
 }
 
@@ -306,9 +311,61 @@ public sealed class TextPayload
     public string Value { get; set; } = "";
 }
 
-[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload))]
+internal static class TextContentFixture
+{
+    internal static string Value(int length) => string.Concat(Enumerable.Repeat("abc&<", length / 5));
+    internal static string Literal(int length) => string.Concat(Enumerable.Repeat("abc&amp;&lt;", length / 5));
+    internal static bool Matches(string? value, int length)
+    {
+        if (value is null || value.Length != length) return false;
+        for (int i = 0; i < length; i += 5)
+            if (!value.AsSpan(i, 5).SequenceEqual("abc&<")) return false;
+        return true;
+    }
+}
+
+[MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory, BenchmarkLogicalGroupRule.ByParams)]
+public class TextContentBench : SerializerBench<TextContent>
+{
+    [Params(80, 500)] public int Length { get; set; }
+    protected override TextContent Create() => new() { Value = TextContentFixture.Value(Length) };
+    protected override string ExpectedXml => "<TextContent>" + TextContentFixture.Literal(Length) + "</TextContent>";
+    protected override void Check(TextContent? value)
+    {
+        if (!TextContentFixture.Matches(value?.Value, Length)) throw new InvalidOperationException("Text content oracle mismatch.");
+    }
+}
+
+[MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory, BenchmarkLogicalGroupRule.ByParams)]
+public class AttributedTextContentBench : SerializerBench<AttributedTextContent>
+{
+    [Params(80, 500)] public int Length { get; set; }
+    protected override AttributedTextContent Create() => new() { Id = 7, Active = true, Value = TextContentFixture.Value(Length) };
+    protected override string ExpectedXml => "<AttributedTextContent id=\"7\" active=\"true\">" + TextContentFixture.Literal(Length) + "</AttributedTextContent>";
+    protected override void Check(AttributedTextContent? value)
+    {
+        if (value is null || value.Id != 7 || !value.Active || !TextContentFixture.Matches(value.Value, Length))
+            throw new InvalidOperationException("Attributed text content oracle mismatch.");
+    }
+}
+
+public sealed class TextContent
+{
+    [System.Text.Xml.Serialization.XmlText, System.Xml.Serialization.XmlText]
+    public string Value { get; set; } = "";
+}
+
+public sealed class AttributedTextContent
+{
+    [StxAttribute("id"), NativeAttribute("id")] public int Id { get; set; }
+    [StxAttribute("active"), NativeAttribute("active")] public bool Active { get; set; }
+    [System.Text.Xml.Serialization.XmlText, System.Xml.Serialization.XmlText]
+    public string Value { get; set; } = "";
+}
+
+[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent))]
 public partial class DefaultContext : XmlSerializerContext;
 
-[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload))]
+[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent))]
 [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
 public partial class MetadataContext : XmlSerializerContext;

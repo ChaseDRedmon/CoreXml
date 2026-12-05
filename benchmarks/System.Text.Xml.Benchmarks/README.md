@@ -6,12 +6,14 @@ Metadata byte-array/span operations to a cached **genuine** `System.Xml.Serializ
 The native read uses its own decoder/reader; it does not use the compatibility bridge.
 The complete native write includes stream/writer construction, close and returned array copy.
 
-The matrix is 72 cases: flat scalar (69 bytes), flat attributed (65 bytes),
+The matrix is 104 cases: flat scalar (69 bytes), flat attributed (65 bytes),
 nested three-item (494 bytes), nested ten-item (908 bytes), nullable scalar
 values (65 bytes) and nulls (185 owned bytes, 181 native bytes), and long Plain,
 Escaped and Unicode text (10,042, 27,542 and 17,542 UTF-8 bytes respectively).
-Each long-text payload contains 10,000 UTF-16 code units. Each fixture has four
-read and four complete byte-array write operations. Every setup validates independently authored literal UTF-8
+Each long-text payload contains 10,000 UTF-16 code units. Text-content-only and
+numeric-attributed text fixtures contain 80 or 500 UTF-16 code units (219/1227
+and 260/1268 UTF-8 bytes respectively). Each fixture has four read and four
+complete byte-array write operations. Every setup validates independently authored literal UTF-8
 and every expected typed value for all four routes before timing. Native null output
 uses `p2:nil` rather than `xsi:nil`; both exact literals are checked separately.
 Null-write comparisons therefore use equivalent XML, not identical output bytes. Generated Default
@@ -30,7 +32,7 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
 readiness only; default out-of-process warm jobs provide measured results, and
 native is the per-operation baseline within each read/write category. `--bdn-verify`
-only executes the nine preflights, and is the portable CI gate in both configurations;
+only executes the thirteen preflights, and is the portable CI gate in both configurations;
 it produces **no timing acceptance**. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core
