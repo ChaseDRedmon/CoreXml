@@ -22,7 +22,7 @@ internal static class BdnSuite
     {
         if (!args.Contains("--filter", StringComparer.Ordinal))
             throw new ArgumentException("Use --bdn --filter <benchmark pattern> (or '*' for all cases).");
-        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench)])
+        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench), typeof(NumericIndentBench)])
             .Run(args, DefaultConfig.Instance.AddExporter(JsonExporter.Full)).ToArray();
         return summaries.Length != 0 && summaries.All(s => !s.HasCriticalValidationErrors &&
             s.Reports.Any() && s.Reports.All(r => r.Success)) ? 0 : 1;
@@ -52,7 +52,9 @@ internal static class BdnSuite
             var borrowedNested = new BorrowedNestedBench { Items = items };
             borrowedNested.Setup(); borrowedNested.Cleanup();
         }
-        Console.WriteLine("BDN-VERIFY: 18/18 fixture/carrier preflights passed (no timing measurements).");
+        new NumericIndentBench { Indented = false }.Setup();
+        new NumericIndentBench { Indented = true }.Setup();
+        Console.WriteLine("BDN-VERIFY: 20/20 fixture/carrier preflights passed (no timing measurements).");
     }
 }
 
@@ -71,6 +73,7 @@ public abstract class SerializerBench<T> where T : class
     protected abstract string ExpectedXml { get; }
     protected virtual string ExpectedNativeXml => ExpectedXml;
     protected virtual string NativeDefaultNamespace => "";
+    protected virtual bool IndentOutput => false;
     protected abstract void Check(T? value);
 
     internal void PrepareFixture()
@@ -78,8 +81,18 @@ public abstract class SerializerBench<T> where T : class
         _sample = Create();
         _wire = new UTF8Encoding(false, true).GetBytes(ExpectedXml);
         _reflection = new() { TypeInfoResolver = ReflectionXmlTypeInfoResolver.Instance };
-        _default = new DefaultContext();
-        _metadata = new MetadataContext();
+        if (IndentOutput)
+        {
+            _reflection.WriteIndented = true;
+            _reflection.NewLine = "\n";
+            _default = new DefaultContext(new XmlSerializerOptions { WriteIndented = true, NewLine = "\n" });
+            _metadata = new MetadataContext(new XmlSerializerOptions { WriteIndented = true, NewLine = "\n" });
+        }
+        else
+        {
+            _default = new DefaultContext();
+            _metadata = new MetadataContext();
+        }
         // BCL uses its genuine decoder/reader, not the nonshipping Core-to-framework bridge
         // used by the older string smoke probe. Match the exact string-array item mapping.
         if (typeof(T) == typeof(Order))
@@ -99,6 +112,12 @@ public abstract class SerializerBench<T> where T : class
             CloseOutput = false, CheckCharacters = true, NewLineHandling = NewLineHandling.Entitize,
             ConformanceLevel = ConformanceLevel.Document
         };
+        if (IndentOutput)
+        {
+            _writerSettings.Indent = true;
+            _writerSettings.IndentChars = "  ";
+            _writerSettings.NewLineChars = "\n";
+        }
     }
 
     [GlobalSetup]
@@ -447,9 +466,33 @@ public sealed class MixedNamespaceItem
     [System.Text.Xml.Serialization.XmlElement("Again", Namespace = "urn:root"), System.Xml.Serialization.XmlElement("Again", Namespace = "urn:root")] public string Again { get; set; } = "";
 }
 
-[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent)), XmlSerializable(typeof(DefaultNamespaceItem)), XmlSerializable(typeof(MixedNamespaceItem))]
+[MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory, BenchmarkLogicalGroupRule.ByParams)]
+public class NumericIndentBench : SerializerBench<NumericIndentItem>
+{
+    [Params(false, true)] public bool Indented { get; set; }
+    protected override bool IndentOutput => Indented;
+    protected override NumericIndentItem Create() => new() { Number = -7, Flag = true, Count = 42, Enabled = false };
+    protected override string ExpectedXml => Indented
+        ? "<NumericIndentItem>\n  <Number>-7</Number>\n  <Flag>true</Flag>\n  <Count>42</Count>\n  <Enabled>false</Enabled>\n</NumericIndentItem>"
+        : "<NumericIndentItem><Number>-7</Number><Flag>true</Flag><Count>42</Count><Enabled>false</Enabled></NumericIndentItem>";
+    protected override void Check(NumericIndentItem? value)
+    {
+        if (value is null || (value.Number, value.Flag, value.Count, value.Enabled) != (-7, true, 42, false))
+            throw new InvalidOperationException("Numeric indent oracle mismatch.");
+    }
+}
+
+public sealed class NumericIndentItem
+{
+    public int Number { get; set; }
+    public bool Flag { get; set; }
+    public int Count { get; set; }
+    public bool Enabled { get; set; } = true;
+}
+
+[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent)), XmlSerializable(typeof(DefaultNamespaceItem)), XmlSerializable(typeof(MixedNamespaceItem)), XmlSerializable(typeof(NumericIndentItem))]
 public partial class DefaultContext : XmlSerializerContext;
 
-[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent)), XmlSerializable(typeof(DefaultNamespaceItem)), XmlSerializable(typeof(MixedNamespaceItem))]
+[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent)), XmlSerializable(typeof(DefaultNamespaceItem)), XmlSerializable(typeof(MixedNamespaceItem)), XmlSerializable(typeof(NumericIndentItem))]
 [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
 public partial class MetadataContext : XmlSerializerContext;

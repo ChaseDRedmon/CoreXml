@@ -300,6 +300,94 @@ public sealed class P3OwnedByteCarrierTests
         Assert.Equal(1, handlers);
     }
 
+    [Theory]
+    [InlineData(Xml10Edition.Fourth, '\t', 1, "\r\n")]
+    [InlineData(Xml10Edition.Fifth, ' ', 2, "\n")]
+    [InlineData(Xml10Edition.Fourth, ' ', 0, "\r\n")]
+    [InlineData(Xml10Edition.Fifth, '\t', 127, "\n")]
+    public void Generated_flat_numeric_indent_uses_actual_options_and_once_getters(Xml10Edition edition, char character, int size, string newline)
+    {
+        string indent = new(character, size);
+        byte[] expected = Encoding.UTF8.GetBytes("<r>" + newline + indent + "<A>1</A>" + newline + indent + "<B>true</B>" + newline + "</r>");
+        var generated = new P4IndentDefaultContext().P4IndentPayload;
+        var metadata = new P4IndentMetadataContext().P4IndentPayload;
+        Assert.NotNull(generated.SerializeHandler);
+        Assert.Null(metadata.SerializeHandler);
+        int handlers = 0;
+        var observed = new XmlTypeInfo<P4IndentPayload>(generated.RootName.Name, () => new(), generated.Properties,
+            generated.RootName.Namespace, (writer, value) => { handlers++; generated.SerializeHandler!(writer, value); });
+        XmlSerializerOptions Options() => new() { XmlEdition = edition, WriteIndented = true, IndentCharacter = character, IndentSize = size, NewLine = newline };
+        string[] calls = ["A", "B"];
+        foreach (var info in new[] { observed, metadata })
+        {
+            var options = Options();
+            var value = new P4IndentPayload { OperationOptions = options };
+            Assert.Equal(expected, S.SerializeToUtf8Bytes(value, options, info));
+            Assert.Equal(calls, value.Calls);
+        }
+        Assert.Equal(1, handlers);
+        var context = new P4IndentDefaultContext(Options());
+        Assert.Equal(expected, S.SerializeToUtf8Bytes(new P4IndentPayload { OperationOptions = context.Options }, context));
+        var fallbackOptions = P3PublicWriterProfileTests.NativeOptions(Options());
+        var fallback = new P4IndentPayload { OperationOptions = fallbackOptions };
+        Assert.Equal(expected, S.SerializeToUtf8Bytes(fallback, fallbackOptions, observed));
+        Assert.Equal(calls, fallback.Calls);
+        Assert.Equal(1, handlers);
+        var failure = new InvalidOperationException("ordinary indent getter failure");
+        var failed = new P4IndentPayload { Failure = failure };
+        Assert.Same(failure, Xunit.Record.Exception(() => S.SerializeToUtf8Bytes(failed, Options(), observed)));
+        Assert.Equal(calls, failed.Calls);
+        Assert.Equal(2, handlers);
+        var compact = new P4IndentPayload();
+        Assert.Equal(Encoding.UTF8.GetBytes("<r><A>1</A><B>true</B></r>"), S.SerializeToUtf8Bytes(compact, new XmlSerializerOptions(), observed));
+        Assert.Equal(calls, compact.Calls);
+        Assert.Equal(3, handlers);
+    }
+
+    [Fact]
+    public void Indented_custom_resolver_keeps_ordinary_metadata_and_effect_order()
+    {
+        var generated = new P4IndentDefaultContext().P4IndentPayload;
+        Assert.NotNull(generated.SerializeHandler);
+        int handlers = 0;
+        var observed = new XmlTypeInfo<P4IndentPayload>(generated.RootName.Name, () => new(), generated.Properties,
+            generated.RootName.Namespace, (writer, value) => { handlers++; generated.SerializeHandler!(writer, value); });
+        var value = new P4IndentPayload();
+        var options = new XmlSerializerOptions { WriteIndented = true, NewLine = "\n", TypeInfoResolver = new IndentResolver(type =>
+        {
+            Assert.Equal(typeof(P4IndentPayload), type);
+            value.Calls.Add("resolve");
+            return observed;
+        }) };
+        value.OperationOptions = options;
+        Assert.Equal(Encoding.UTF8.GetBytes("<r>\n  <A>1</A>\n  <B>true</B>\n</r>"), S.SerializeToUtf8Bytes(value, options));
+        Assert.Equal(new[] { "resolve", "A", "B" }, value.Calls);
+        Assert.Equal(0, handlers);
+    }
+
+    private sealed class IndentResolver(Func<Type, XmlTypeInfo?> query) : IXmlTypeInfoResolver
+    { public XmlTypeInfo? GetTypeInfo(Type type) => query(type); }
+
+    [Fact]
+    public void Indented_excluded_direct_shapes_keep_ordinary_metadata_spelling()
+    {
+        void Check<T>(XmlTypeInfo<T> generated, T value, string wire) where T : class
+        {
+            Assert.NotNull(generated.SerializeHandler);
+            int handlers = 0;
+            var observed = new XmlTypeInfo<T>(generated.RootName.Name, () => throw new InvalidOperationException(), generated.Properties,
+                generated.RootName.Namespace, (writer, payload) => { handlers++; generated.SerializeHandler!(writer, payload); });
+            Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, new XmlSerializerOptions { WriteIndented = true, NewLine = "\n" }, observed));
+            Assert.Equal(0, handlers);
+        }
+        Check(new P4AttributeDefaultContext().P4NumericAttributes, new P4NumericAttributes { Count = -7, Enabled = true }, "<numbers Count=\"-7\" Enabled=\"true\" />");
+        Check(new P4TextDefaultContext().P4TextPayload, new P4TextPayload { Value = "a&<" }, "<message enabled=\"true\" count=\"-7\">a&amp;&lt;</message>");
+        Check(new P4NullableDefaultContext().P4NullableElements, new P4NullableElements { Number = null, Flag = true },
+            "<optional count=\"3\">\n  <Number xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />\n  <Flag>true</Flag>\n</optional>");
+        Check(new P4NamespaceDefaultContext().P4NumericNamespacePayload, new P4NumericNamespacePayload { Value = 3, Flag = false },
+            "<r a=\"1\" b=\"2\" c=\"3\" d=\"4\" xmlns=\"urn:r\">\n  <v>3</v>\n  <n xmlns=\"\">false</n>\n</r>");
+    }
+
     [Fact]
     public void Generated_numeric_attribute_only_root_preserves_empty_element_spelling()
     {
@@ -495,3 +583,18 @@ public partial class P4NamespaceDefaultContext : XmlSerializerContext;
 
 [XmlSerializable(typeof(P4NamespacePayload)), XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
 public partial class P4NamespaceMetadataContext : XmlSerializerContext;
+
+[XmlRoot("r")]
+public sealed class P4IndentPayload
+{
+    internal readonly List<string> Calls = [];
+    internal XmlSerializerOptions? OperationOptions;
+    internal Exception? Failure;
+    public int A { get { if (OperationOptions is not null) Assert.True(OperationOptions.IsReadOnly); Calls.Add(nameof(A)); return 1; } set { } }
+    public bool B { get { Calls.Add(nameof(B)); if (Failure is not null) throw Failure; return true; } set { } }
+}
+
+[XmlSerializable(typeof(P4IndentPayload))]
+public partial class P4IndentDefaultContext : XmlSerializerContext;
+[XmlSerializable(typeof(P4IndentPayload)), XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+public partial class P4IndentMetadataContext : XmlSerializerContext;
