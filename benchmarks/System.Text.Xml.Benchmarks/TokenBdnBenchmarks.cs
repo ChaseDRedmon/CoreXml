@@ -50,8 +50,11 @@ public class NamespaceTokenBench
         foreach (var tokens in new[] { NativeStreamRead(), PublicStreamRead(), PublicSpanRead(), PublicSequenceRead() })
             if (!tokens.SequenceEqual(expected)) throw new InvalidOperationException("Token read ordered event mismatch.");
         if (!_wire.AsSpan().SequenceEqual(original)) throw new InvalidOperationException("Token input changed.");
+        // XML cannot contain NUL. Hash four NUL-separated UTF-8 fields per event,
+        // allowing the verification runner to independently derive exact fixture pins.
+        byte[] eventBytes = Utf8.GetBytes(string.Join('\0', expected.SelectMany(t => new[] { t.Kind.ToString(), t.Name, t.Value, t.NamespaceUri })));
         Console.WriteLine($"BDN-TOKEN-PREFLIGHT items={Items} bytes={original.Length} sha256={Convert.ToHexString(SHA256.HashData(original))} " +
-            $"events={expected.Count} eventSha256={Convert.ToHexString(SHA256.HashData(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(expected)))} " +
+            $"events={expected.Count} eventSha256={Convert.ToHexString(SHA256.HashData(eventBytes))} " +
             $"coreSha256={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(Utf8XmlReader).Assembly.Location)))} " +
             "outputs=2/2 events=4/4 namespace-aware=pass input-preserved=pass completion=pass segment-bytes=31 stream-buffer=4096");
     }

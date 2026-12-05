@@ -11,6 +11,8 @@ qualified element/attribute names, namespace declaration, text/reference values,
 empty full ends and expanded namespaces are checked against independent literals.
 All six operations per fixture materialize equivalent owned `byte[]` or complete
 ordered `Token[]`; preflight verifies exact bytes/events and input preservation.
+Event hashes encode four NUL-separated UTF-8 fields (kind, name, value, URI)
+per event; XML cannot contain NUL. Wire and event pins can be independently derived.
 
 - Write: native MemoryStream and public IBufferWriter-backed output, construction,
   completion/disposal and returned array copy included; identical literal bytes.
