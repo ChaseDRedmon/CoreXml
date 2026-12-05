@@ -53,7 +53,16 @@ The separate namespace-aware token matrix adds 18 cases / three preflights
 ([token matrix details](TOKENS.md#benchmarkdotnet-namespace-aware-token-matrix-157)).
 It measures ordered token arrays, not an object binder: owned UTF-8 writes,
 stream reads against genuine native `XmlReader`, and span/segmented sequence push
-reads (no native push equivalent). The total is 242 cases / 34 fixture-carrier
+reads (no native push equivalent). The separate dictionary object matrix adds 18 library-only cases: 4, 256 and 4096
+`Dictionary<string, int>` entries (256, 14,561 and 236,948 UTF-8 bytes). Keys contain
+escaped ampersands and Unicode; signed integer values and every key/value are checked
+against a deterministic fixture, including independently pinned literal wire hashes.
+All six complete owned byte-array write/span read routes use public APIs with warmed
+reflection or actual generated Default/Metadata contexts. Both generated modes use
+metadata for this collection-bearing contract. BCL `XmlSerializer` does not support
+`IDictionary` members, so no native result or ratio is fabricated; reflection is the
+baseline within each read/write category. These are ordinary object graphs, not raw
+token or concurrent dictionary measurements. The total is 260 cases / 37 fixture-carrier
 preflights; setup correctness is not per-invocation validation during measurement.
 Compare only like carriers.
 
@@ -68,7 +77,7 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
 readiness only; default out-of-process warm jobs provide measured results, and
 native is the baseline within comparable synchronous native/library categories;
-span is the token push baseline. `--bdn-verify` only executes the thirty-four preflights, and is the portable CI gate in both configurations;
+span is the token push baseline and reflection is the dictionary baseline. `--bdn-verify` only executes the thirty-seven preflights, and is the portable CI gate in both configurations;
 it produces **no timing acceptance**. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core
