@@ -6,7 +6,7 @@ Metadata byte-array/span operations to a cached **genuine** `System.Xml.Serializ
 The native read uses its own decoder/reader; it does not use the compatibility bridge.
 The complete native write includes stream/writer construction, close and returned array copy.
 
-The owned-byte/span matrix is 136 cases: flat scalar (69 bytes), flat attributed (65 bytes),
+The owned-byte/span matrix is 176 cases: flat scalar (69 bytes), flat attributed (65 bytes),
 nested three-item (494 bytes), nested ten-item (908 bytes), nullable scalar
 values (65 bytes) and nulls (185 owned bytes, 181 native bytes), and long Plain,
 Escaped and Unicode text (10,042, 27,542 and 17,542 UTF-8 bytes respectively).
@@ -16,6 +16,9 @@ and 260/1268 UTF-8 bytes respectively). Ordinary default-namespace elements
 and mixed inherited/changed/reset namespaces with a numeric attribute add two
 fixtures (90 and 146 UTF-8 bytes, identical owned and native literals). Numeric element-only
 flat contracts add compact and two-space/LF indented fixtures (116 and 129 UTF-8 bytes).
+Optional null omission adds all-null/mixed/present and attributed present/null fixtures
+(16/75/161 and 96/33 UTF-8 bytes). Native uses its standard `ShouldSerialize` convention
+for equivalent omission; the owned library uses local `WhenWritingNull` member conditions.
 Each fixture has four read and four complete byte-array write operations. Every setup validates independently authored literal UTF-8
 and every expected typed value for all four routes before timing. Native null output
 uses `p2:nil` rather than `xsi:nil`; both exact literals are checked separately.
@@ -32,7 +35,7 @@ disposes a genuine `XmlWriter`; reads create/dispose a genuine `XmlReader` and c
 completion. Both implementations leave the caller stream open. Setup exercises the same
 operation bodies twice per route, verifies independent literal bytes and typed values,
 stream position/length, open ownership, input bytes unchanged and stale-output truncation.
-The total is 160 cases / 20 fixture-carrier preflights; setup correctness is not per-invocation
+The total is 200 cases / 25 fixture-carrier preflights; setup correctness is not per-invocation
 validation during measurement. Compare only like carriers.
 
 ```sh
@@ -46,7 +49,7 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
 readiness only; default out-of-process warm jobs provide measured results, and
 native is the per-operation baseline within each read/write category. `--bdn-verify`
-only executes the twenty preflights, and is the portable CI gate in both configurations;
+only executes the twenty-five preflights, and is the portable CI gate in both configurations;
 it produces **no timing acceptance**. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core
