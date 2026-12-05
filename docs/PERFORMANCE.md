@@ -8,7 +8,9 @@ stream matrices use genuine native BCL reads and writes plus reflection, generat
 and generated Metadata. The separate eight async API cases use completed in-memory I/O
 and no fabricated native async peer. The separate 18 namespace-aware token cases
 compare native/public complete stream reads and owned writes, plus public span/sequence
-push reads. Across 242 cases, fixture/carrier preflights check literal-byte, typed-value
+push reads. The 18 dictionary object cases compare reflection and actual generated metadata
+routes separately, with no native `XmlSerializer` peer for dictionary members. Across 260 cases,
+fixture/carrier preflights check literal-byte, typed-value
 and/or ordered expanded-name event oracles for the applicable operations, record loaded Core
 and fixture hashes, and export raw BenchmarkDotNet results with allocated bytes/op.
 CI gates preflight correctness, not timing. The separate process-fresh Flat probe
