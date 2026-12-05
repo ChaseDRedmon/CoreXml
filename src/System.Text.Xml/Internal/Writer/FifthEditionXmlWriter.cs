@@ -140,6 +140,15 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             CreateSettings(output.Encoding, options), options.FourthEdition);
     }
 
+    // Owned in-memory output uses the same synchronous profile without an intermediate stream.
+    internal static FifthEditionXmlWriter Create(IBufferWriter<byte> output, XmlSerializerOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(output);
+        if (!options.IsReadOnly) throw new InvalidOperationException("Writer qualification requires frozen options.");
+        return Create(output, options.MaxDepth,
+            CreateSettings(new UTF8Encoding(false, true), options), options.FourthEdition, flush: null);
+    }
+
     // Encoding only: the caller owns the fixed stage and all awaited transport.
     internal static FifthEditionXmlWriter CreateAsyncStage(IBufferWriter<byte> sink, XmlSerializerOptions options)
     {

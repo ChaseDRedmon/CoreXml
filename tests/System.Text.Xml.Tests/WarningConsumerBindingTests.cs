@@ -231,14 +231,17 @@ public sealed class WarningConsumerBindingTests
                 serializer, reflection, new RouteSource(compilation, new[] { changed }.Concat(partialTrees).ToArray()), resolverRoot));
             Assert.StartsWith("chain:", error.Message);
         }
-        foreach (var sink in new[] { "Stream", "TextWriter" })
+        foreach (var (sink, wrongOutput, expectedSink) in new[] {
+            ("Stream", "Stream.Null", "System.IO.Stream"),
+            ("TextWriter", "TextWriter.Null", "System.IO.TextWriter"),
+            ("IBufferWriter<byte>", "new ArrayBufferWriter<byte>()", "System.Buffers.IBufferWriter<byte>") })
         {
             var writerRoot = sourceTree.GetRoot();
             var helper = writerRoot.DescendantNodes().OfType<MethodDeclarationSyntax>()
                 .Single(m => MethodKey(m) == $"CreateOwnedWriter({sink},XmlSerializerOptions)");
             var factoryCall = (InvocationExpressionSyntax)helper.ExpressionBody!.Expression;
             var wrongSink = sourceTree.WithRootAndOptions(writerRoot.ReplaceNode(factoryCall,
-                SyntaxFactory.ParseExpression($"options.CreateCandidateWriter({sink}.Null)").WithTriviaFrom(factoryCall)),
+                SyntaxFactory.ParseExpression($"options.CreateCandidateWriter({wrongOutput})").WithTriviaFrom(factoryCall)),
                 sourceTree.Options);
             var sinkError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
                 serializer, reflection, new RouteSource(compilation, new[] { wrongSink }.Concat(partialTrees).ToArray()), resolverRoot));
@@ -263,7 +266,7 @@ public sealed class WarningConsumerBindingTests
             Assert.Equal(0, fakeWriterSymbol.Arity);
             Assert.Equal(Accessibility.Internal, fakeWriterSymbol.DeclaredAccessibility);
             var fakeParameter = Assert.Single(fakeWriterSymbol.Parameters);
-            Assert.Equal("System.IO." + sink, fakeParameter.Type.ToDisplayString());
+            Assert.Equal(expectedSink, fakeParameter.Type.ToDisplayString());
             Assert.Equal(RefKind.None, fakeParameter.RefKind);
             Assert.False(fakeParameter.IsOptional);
             Assert.Equal("System.Text.Xml.CoreXmlWriter", fakeWriterSymbol.ReturnType.ToDisplayString());
@@ -531,7 +534,7 @@ public sealed class WarningConsumerBindingTests
                         !boundCall.IsStatic && boundCall.Arity == 0 &&
                         boundCall.Parameters is [{ RefKind: RefKind.None, IsOptional: false }] &&
                         SymbolEqualityComparer.Default.Equals(boundCall.Parameters[0].Type, helper.Parameters[0].Type) &&
-                        boundCall.Parameters[0].Type.ToDisplayString() is "System.IO.Stream" or "System.IO.TextWriter" &&
+                        boundCall.Parameters[0].Type.ToDisplayString() is "System.IO.Stream" or "System.IO.TextWriter" or "System.Buffers.IBufferWriter<byte>" &&
                         boundCall.ReturnType.ToDisplayString() == "System.Text.Xml.CoreXmlWriter",
                         "chain", "wrong owned writer factory signature: " + call);
                     Require(call.Expression is MemberAccessExpressionSyntax member &&
