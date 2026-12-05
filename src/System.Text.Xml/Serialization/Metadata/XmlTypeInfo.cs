@@ -181,6 +181,10 @@ public class XmlTypeInfo
     /// <summary>Indicates direct UTF-8 handler support for optional nullable scalar element null omission.</summary>
     public const bool SupportsDirectNullOmissionHandlers = true;
 
+    /// <summary>Indicates direct UTF-8 handler support for namespace-free Int64 and Decimal elements,
+    /// nullable elements and nonnullable attributes in flat non-text contracts.</summary>
+    public const bool SupportsDirectWideNumericHandlers = true;
+
     internal readonly Dictionary<(string, string, XmlMemberKind), int> Lookup = new();
     internal const string DiscriminatorNamespace = "urn:system-text-xml:polymorphism:v1";
     internal XmlTypeInfo? PolymorphicBase { get; }
@@ -289,6 +293,8 @@ public class XmlTypeInfo
     {
         ArgumentNullException.ThrowIfNull(serializeHandler);
         bool defaultNamespace = namespaceUri.Length != 0;
+        if ((defaultNamespace || TextIndex >= 0) && Properties.Any(p => WideNumeric(p.PropertyType)))
+            throw new NotSupportedException("Direct Int64/Decimal handlers require namespace-free non-text contracts.");
         if (defaultNamespace && (!DirectNamespace(namespaceUri) || TextIndex >= 0 ||
             !Properties.Any(p => p.Kind == XmlMemberKind.Element) ||
             Properties.Any(p => p.Kind == XmlMemberKind.Attribute
@@ -297,8 +303,9 @@ public class XmlTypeInfo
             throw new NotSupportedException("Direct default namespace handlers require ordinary flat int/bool/string elements and namespace-free int/bool attributes.");
         if (Properties.Any(p => p.IgnoreCondition == XmlIgnoreCondition.WhenWritingNull &&
             (defaultNamespace || TextIndex >= 0 || p.Kind != XmlMemberKind.Element || p.IsRequired ||
-             (p.PropertyType != typeof(string) && p.PropertyType != typeof(int?) && p.PropertyType != typeof(bool?)))))
-            throw new NotSupportedException("Direct null omission requires optional namespace-free string or nullable int/bool elements in a flat non-text contract.");
+             (p.PropertyType != typeof(string) && p.PropertyType != typeof(int?) && p.PropertyType != typeof(bool?) &&
+              p.PropertyType != typeof(long?) && p.PropertyType != typeof(decimal?)))))
+            throw new NotSupportedException("Direct null omission requires optional namespace-free string or nullable int/bool/long/decimal elements in a flat non-text contract.");
         if (!type.IsClass || !type.IsPublic || !type.IsSealed || type.IsAbstract || type.IsNested || type.IsGenericType ||
             type.BaseType != typeof(object) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ||
             Properties.Count == 0 ||
@@ -307,11 +314,16 @@ public class XmlTypeInfo
                 (p.Kind == XmlMemberKind.Text && p.PropertyType != typeof(string)) ||
                 (TextIndex >= 0 && p.Kind == XmlMemberKind.Attribute && p.PropertyType == typeof(string)) ||
                 (p.PropertyType != typeof(int) && p.PropertyType != typeof(bool) && p.PropertyType != typeof(string) &&
-                 !(p.Kind == XmlMemberKind.Element && (p.PropertyType == typeof(int?) || p.PropertyType == typeof(bool?)))) ||
+                 p.PropertyType != typeof(long) && p.PropertyType != typeof(decimal) &&
+                 !(p.Kind == XmlMemberKind.Element && (p.PropertyType == typeof(int?) || p.PropertyType == typeof(bool?) ||
+                    p.PropertyType == typeof(long?) || p.PropertyType == typeof(decimal?)))) ||
                 p.IgnoreCondition is not (null or XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenWritingNull) || p.ShouldSerialize is not null ||
                 p.ObjectCreationHandling != XmlObjectCreationHandling.Replace))
-            throw new NotSupportedException("Direct UTF-8 handlers require a public sealed nonnested nongeneric direct-object class with nonempty namespace-free int/bool/string elements or attributes, nullable int/bool elements, or one string text member with optional int/bool attributes, and no unsupported omission or predicates.");
+            throw new NotSupportedException("Direct UTF-8 handlers require a public sealed nonnested nongeneric direct-object class with nonempty namespace-free int/bool/string/long/decimal elements or attributes, nullable int/bool/long/decimal elements, or one string text member with optional int/bool attributes, and no unsupported omission or predicates.");
         SerializeHandler = serializeHandler;
+
+        static bool WideNumeric(Type type) => type == typeof(long) || type == typeof(decimal) ||
+            type == typeof(long?) || type == typeof(decimal?);
 
         // Keep direct admission conservative; other URI spellings retain ordinary metadata binding.
         static bool DirectNamespace(string uri) => uri is not ("http://www.w3.org/XML/1998/namespace" or "http://www.w3.org/2000/xmlns/") &&
