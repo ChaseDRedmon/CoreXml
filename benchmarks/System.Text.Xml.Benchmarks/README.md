@@ -6,7 +6,7 @@ Metadata byte-array/span operations to a cached **genuine** `System.Xml.Serializ
 The native read uses its own decoder/reader; it does not use the compatibility bridge.
 The complete native write includes stream/writer construction, close and returned array copy.
 
-The owned-byte/span matrix is 176 cases: flat scalar (69 bytes), flat attributed (65 bytes),
+The owned-byte/span matrix is 192 cases: flat scalar (69 bytes), flat attributed (65 bytes),
 nested three-item (494 bytes), nested ten-item (908 bytes), nullable scalar
 values (65 bytes) and nulls (185 owned bytes, 181 native bytes), and long Plain,
 Escaped and Unicode text (10,042, 27,542 and 17,542 UTF-8 bytes respectively).
@@ -19,6 +19,8 @@ flat contracts add compact and two-space/LF indented fixtures (116 and 129 UTF-8
 Optional null omission adds all-null/mixed/present and attributed present/null fixtures
 (16/75/161 and 96/33 UTF-8 bytes). Native uses its standard `ShouldSerialize` convention
 for equivalent omission; the owned library uses local `WhenWritingNull` member conditions.
+Wide numeric Int64/Decimal attribute/element and nullable cases add two fixtures
+(228 bytes present, 331 owned/327 native bytes for nil), including independent decimal scale checks.
 Each fixture has four read and four complete byte-array write operations. Every setup validates independently authored literal UTF-8
 and every expected typed value for all four routes before timing. Native null output
 uses `p2:nil` rather than `xsi:nil`; both exact literals are checked separately.
@@ -51,7 +53,7 @@ The separate namespace-aware token matrix adds 18 cases / three preflights
 ([token matrix details](TOKENS.md#benchmarkdotnet-namespace-aware-token-matrix-157)).
 It measures ordered token arrays, not an object binder: owned UTF-8 writes,
 stream reads against genuine native `XmlReader`, and span/segmented sequence push
-reads (no native push equivalent). The total is 226 cases / 32 fixture-carrier
+reads (no native push equivalent). The total is 242 cases / 34 fixture-carrier
 preflights; setup correctness is not per-invocation validation during measurement.
 Compare only like carriers.
 
@@ -66,7 +68,7 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
 readiness only; default out-of-process warm jobs provide measured results, and
 native is the baseline within comparable synchronous native/library categories;
-span is the token push baseline. `--bdn-verify` only executes the thirty-two preflights, and is the portable CI gate in both configurations;
+span is the token push baseline. `--bdn-verify` only executes the thirty-four preflights, and is the portable CI gate in both configurations;
 it produces **no timing acceptance**. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core

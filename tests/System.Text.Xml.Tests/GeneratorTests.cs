@@ -272,6 +272,58 @@ public sealed class GeneratorTests
     }
 
     [Theory]
+    [InlineData("long", "Default")] [InlineData("long", "Metadata")]
+    [InlineData("decimal", "Default")] [InlineData("decimal", "Metadata")]
+    [InlineData("mixed", "Default")] [InlineData("mixed", "Metadata")]
+    public void Generated_wide_numeric_formatters_bind_only_the_used_framework_overloads(string shape, string mode)
+    {
+        string members = shape == "mixed" ? "public long Number {get;set;} public decimal Amount {get;set;}" : $"public {shape} Value {{get;set;}}";
+        var (output, run) = Generate("public sealed class Model { " + members + " }",
+            contextDeclaration: "[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode." + mode + ")] public partial class Context : XmlSerializerContext");
+        Assert.Empty(run.Diagnostics); var result = Assert.Single(run.Results); Assert.Null(result.Exception);
+        var generated = Assert.Single(result.GeneratedSources); string source = generated.SourceText.ToString();
+        bool direct = mode == "Default";
+        Assert.Equal(direct, source.Contains("static (global::System.Text.Xml.Utf8XmlWriter writer, global::Model value) =>", StringComparison.Ordinal));
+        Assert.Equal(direct && shape != "decimal", source.Contains("global::System.Globalization.CultureInfo.InvariantCulture", StringComparison.Ordinal));
+        Assert.Equal(direct && shape != "long", source.Contains("global::System.Globalization.NumberFormatInfo.InvariantInfo", StringComparison.Ordinal));
+        var semantic = output.GetSemanticModel(generated.SyntaxTree);
+        var calls = generated.SyntaxTree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.InvocationExpressionSyntax>()
+            .Where(n => n.Expression.ToString().EndsWith(".ToString", StringComparison.Ordinal) && n.ArgumentList.Arguments.Count == 1).ToArray();
+        Assert.Equal(direct ? shape == "mixed" ? 2 : 1 : 0, calls.Length);
+        foreach (var call in calls)
+        {
+            var method = Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(call).Symbol);
+            Assert.True(method.ContainingType.SpecialType is SpecialType.System_Int64 or SpecialType.System_Decimal);
+            Assert.Equal("System.IFormatProvider", Assert.Single(method.Parameters).Type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString());
+            var provider = Assert.IsAssignableFrom<IPropertySymbol>(semantic.GetSymbolInfo(call.ArgumentList.Arguments[0].Expression).Symbol);
+            Assert.Equal(method.ContainingType.SpecialType == SpecialType.System_Decimal ? "System.Globalization.NumberFormatInfo.InvariantInfo" : "System.Globalization.CultureInfo.InvariantCulture",
+                provider.ContainingType.ToDisplayString() + "." + provider.Name);
+            Assert.False(provider.Locations.Any(l => l.IsInSource));
+        }
+        Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+        using var pe = new MemoryStream(); var emitted = output.Emit(pe);
+        Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics));
+    }
+
+    [Theory]
+    [InlineData("long", "CultureInfo", "InvariantCulture", false)]
+    [InlineData("decimal", "NumberFormatInfo", "InvariantInfo", false)]
+    [InlineData("long", "NumberFormatInfo", "InvariantInfo", true)]
+    [InlineData("decimal", "CultureInfo", "InvariantCulture", true)]
+    public void Wide_numeric_formatter_shadows_reject_only_the_used_provider(string scalar, string shadow, string property, bool direct)
+    {
+        string model = $"public sealed class Model {{ public {scalar} Value {{get;set;}} }} namespace System.Globalization {{ public sealed class {shadow} {{ public static {shadow} {property} => new(); }} }}";
+        var (output, run) = Generate(model);
+        Assert.Empty(run.Diagnostics); var result = Assert.Single(run.Results); Assert.Null(result.Exception);
+        string source = Assert.Single(result.GeneratedSources).SourceText.ToString();
+        Assert.Equal(direct, source.Contains("static (global::System.Text.Xml.Utf8XmlWriter writer, global::Model value) =>", StringComparison.Ordinal));
+        Assert.DoesNotContain("global::System.Globalization." + shadow + "." + property, source);
+        Assert.DoesNotContain(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error);
+        using var pe = new MemoryStream(); var emitted = output.Emit(pe);
+        Assert.True(emitted.Success, string.Join("\n", emitted.Diagnostics));
+    }
+
+    [Theory]
     [InlineData("Default")]
     [InlineData("Metadata")]
     public void Generated_Boolean_and_string_only_formatting_has_no_incidental_culture_dependency(string mode)
