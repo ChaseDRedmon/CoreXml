@@ -28,6 +28,7 @@ internal sealed partial class CandidateXmlReader : global::System.Text.Xml.CoreX
             value = value[_valueOffset..];
             if (_attributeValueNode is not null) _attributeValueNode = _attributeValueNode with { Value = value };
             else if (_attributeIndex >= 0) _node.Attributes[_attributeIndex] = CurrentAttribute with { Value = value };
+            else if (ReferenceEquals(_node, _transientNode)) _node.Value = value;
             else _node = _node with { Value = value };
             _valueOffset = 0;
             return value;

@@ -64,6 +64,65 @@ public sealed class OwnedReaderNavigationTests
     }
 
     [Theory]
+    [InlineData(false, Xml10Edition.Fourth, false)] [InlineData(true, Xml10Edition.Fourth, false)]
+    [InlineData(false, Xml10Edition.Fifth, false)] [InlineData(true, Xml10Edition.Fifth, false)]
+    [InlineData(false, Xml10Edition.Fourth, true)] [InlineData(true, Xml10Edition.Fourth, true)]
+    [InlineData(false, Xml10Edition.Fifth, true)] [InlineData(true, Xml10Edition.Fifth, true)]
+    public async Task Transient_text_and_end_cursor_preserves_snapshots_and_subtree_parent(bool bytes, Xml10Edition edition, bool asynchronous)
+    {
+        const string xml = "<r xmlns:p='urn:p' a='abc' xml:lang='en'><p:e>first</p:e><p:e>second</p:e></r>";
+        using var reader = Public(xml, bytes, edition);
+        using var other = Public("<other>stable</other>", bytes, edition);
+        async Task<bool> Advance(CoreXmlReader r) => asynchronous ? await r.ReadAsync() : r.Read();
+        Assert.True(await Advance(other)); Assert.True(await Advance(other));
+        string otherText = other.Value;
+        Assert.True(await Advance(reader));
+        string attribute = reader.GetAttribute("a")!;
+        Assert.True(reader.MoveToAttribute("a")); Assert.True(reader.ReadAttributeValue());
+        string attributeSnapshot = reader.Value;
+        Assert.True(reader.MoveToElement());
+        Assert.True(await Advance(reader));
+        string name = reader.Name, ns = reader.NamespaceURI;
+        string first, remainder;
+        using (var subtree = reader.ReadSubtree())
+        {
+            Assert.True(await Advance(subtree)); Assert.True(await Advance(subtree));
+            Assert.Equal(CoreXmlNodeType.Text, subtree.NodeType);
+            first = subtree.Value;
+            char[] chunk = new char[1];
+            Assert.Equal(1, asynchronous ? await subtree.ReadValueChunkAsync(chunk, 0, 1) : subtree.ReadValueChunk(chunk, 0, 1));
+            Assert.Equal('f', chunk[0]);
+            remainder = subtree.Value;
+            Assert.True(await Advance(subtree));
+            Assert.Equal((CoreXmlNodeType.EndElement, "p:e", 0), (subtree.NodeType, subtree.Name, subtree.Depth));
+            Assert.False(await Advance(subtree)); Assert.True(subtree.EOF);
+            subtree.Close();
+        }
+        Assert.Equal((CoreXmlNodeType.EndElement, "p:e", "urn:p", 1, "en", 1, xml.IndexOf("</p:e>", StringComparison.Ordinal) + 1),
+            (reader.NodeType, reader.Name, reader.NamespaceURI, reader.Depth, reader.XmlLang, reader.LineNumber, reader.LinePosition));
+        Assert.Equal("", reader.Value); Assert.Equal(0, reader.AttributeCount);
+        Assert.True(await Advance(reader)); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
+        Assert.True(await Advance(reader)); Assert.Equal("second", reader.Value); Assert.Equal("", reader.Name);
+        Assert.True(await Advance(reader)); Assert.Equal((CoreXmlNodeType.EndElement, "p:e"), (reader.NodeType, reader.Name));
+        Assert.True(await Advance(reader)); Assert.Equal((CoreXmlNodeType.EndElement, "r", 0), (reader.NodeType, reader.Name, reader.Depth));
+        Assert.False(await Advance(reader)); Assert.True(reader.EOF);
+        Assert.Equal((CoreXmlNodeType.None, "", "", "", 0), (reader.NodeType, reader.Name, reader.NamespaceURI, reader.Value, reader.AttributeCount));
+        reader.Close(); Assert.Equal(CoreXmlReadState.Closed, reader.ReadState);
+        Assert.Equal((CoreXmlNodeType.None, "", ""), (reader.NodeType, reader.Name, reader.Value));
+        Assert.Equal(("abc", "abc", "p:e", "urn:p", "first", "irst", "stable", "stable"),
+            (attribute, attributeSnapshot, name, ns, first, remainder, otherText, other.Value));
+
+        using var spaces = Public("<r><a> </a><b xml:space='preserve'>  </b><c>x</c></r>", bytes, edition);
+        var values = new List<(CoreXmlNodeType Type, string Name, string Value)>();
+        while (await Advance(spaces))
+            if (spaces.NodeType is CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace or CoreXmlNodeType.Text)
+                values.Add((spaces.NodeType, spaces.Name, spaces.Value));
+        Assert.Equal(new[] { (CoreXmlNodeType.Whitespace, "", " "), (CoreXmlNodeType.SignificantWhitespace, "", "  "),
+            (CoreXmlNodeType.Text, "", "x") }, values);
+        Assert.True(spaces.EOF);
+    }
+
+    [Theory]
     [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
     [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
     public void Empty_node_observations_and_attribute_value_snapshots_remain_independent(bool bytes, Xml10Edition edition)
