@@ -116,6 +116,29 @@ internal sealed class ParserInput : IDisposable
         return false;
     }
 
+    // I/O-free XML 1.0 physical text consumption for the synchronous content loop only.
+    // The buffer was charged on refill. Keep normalization, references, brackets and all
+    // other characters in the existing grammar/character path.
+    internal bool TryAppendBufferedPrintableText(StringBuilder value)
+    {
+        if (Xml11 || AccessBusy || State != ParserInputState.Active || _capture is not null ||
+            _current is not { Entity: null } frame)
+            return false;
+        // Consume the same safe prefix as the per-character path if column capacity runs out.
+        int limit = Math.Min(frame.Length - frame.Position, int.MaxValue - frame.Location.Column);
+        if (limit <= 0) return false;
+        ReadOnlySpan<char> span = frame.Buffer.Span.Slice(frame.Position, limit);
+        int count = 0;
+        while (count < span.Length && span[count] is >= ' ' and <= '~' and not ('<' or '&' or ']' or '>')) count++;
+        if (count == 0) return false;
+        value.Append(span[..count]);
+        frame.Position += count;
+        frame.PreviousCr = false;
+        frame.SkipXml11Lf = false;
+        frame.Location = frame.Location with { Column = frame.Location.Column + count };
+        return true;
+    }
+
     // False mode has only completed awaits: transport is selected before any async refill call.
     private async ValueTask<int> RawPeekCoreAsync(bool asynchronous, CancellationToken cancellationToken)
     {
