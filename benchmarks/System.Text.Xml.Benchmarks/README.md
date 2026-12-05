@@ -47,8 +47,13 @@ truncation. This intentionally measures completed in-memory I/O, not suspended-a
 scheduling or physical I/O throughput; the wrapper's returned Task is included.
 There is no native XmlSerializer async peer, so these rows are **not comparable** to
 native async; reflection is the write baseline within this separate family.
-The total is 208 cases / 29 fixture-carrier preflights; setup correctness is not per-invocation
-validation during measurement. Compare only like carriers.
+The separate namespace-aware token matrix adds 18 cases / three preflights
+([token matrix details](TOKENS.md#benchmarkdotnet-namespace-aware-token-matrix-157)).
+It measures ordered token arrays, not an object binder: owned UTF-8 writes,
+stream reads against genuine native `XmlReader`, and span/segmented sequence push
+reads (no native push equivalent). The total is 226 cases / 32 fixture-carrier
+preflights; setup correctness is not per-invocation validation during measurement.
+Compare only like carriers.
 
 ```sh
 dotnet restore System.Text.Xml.slnx
@@ -60,8 +65,8 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 
 Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
 readiness only; default out-of-process warm jobs provide measured results, and
-native is the per-operation baseline within each synchronous read/write category. `--bdn-verify`
-only executes the twenty-nine preflights, and is the portable CI gate in both configurations;
+native is the baseline within comparable synchronous native/library categories;
+span is the token push baseline. `--bdn-verify` only executes the thirty-two preflights, and is the portable CI gate in both configurations;
 it produces **no timing acceptance**. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core
@@ -74,7 +79,7 @@ hardware. Treat out-of-process warm timing and allocated B/op separately; compar
 confidence intervals and native-control drift, not selected best samples. Do not infer
 CPU counters, peak heap or general serializer superiority from these rows.
 
-This is a durable subset of #156/#158/#160. Genuinely suspended async transport, raw tokens,
+This is a durable subset of #156/#157/#158/#160. Genuinely suspended async transport, broader raw token profiles,
 option/shape extensions, deployment measurements and predeclared
 controlled-machine regression budgets remain separate acceptance work; no arbitrary
 latency threshold is imposed on ordinary hosted CI. Existing smoke commands below are
