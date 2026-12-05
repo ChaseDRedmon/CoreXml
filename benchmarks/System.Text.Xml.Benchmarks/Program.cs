@@ -28,6 +28,22 @@ if (args.Length > 0 && args[0] == "--cold-flat")
 #endif
 }
 
+if (args.Length > 0 && args[0] == "--nested-retention-verify")
+{
+    P4Performance.NestedRetentionProbe.Verify(args[1..]);
+    return;
+}
+
+if (args.Length > 0 && args[0] == "--nested-retention")
+{
+#if DEBUG
+    throw new InvalidOperationException("Retention observations require a Release build.");
+#else
+    P4Performance.NestedRetentionProbe.Run(args[1..]);
+    return;
+#endif
+}
+
 if (args.Length > 0 && args[0] == "--bdn-verify")
 {
     P4Performance.BdnSuite.Verify(args[1..]);
