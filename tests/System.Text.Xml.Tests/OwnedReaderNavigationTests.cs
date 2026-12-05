@@ -26,6 +26,44 @@ public sealed class OwnedReaderNavigationTests
     }
 
     [Theory]
+    [InlineData(Xml10Edition.Fourth, 4096)]
+    [InlineData(Xml10Edition.Fifth, 4096)]
+    [InlineData(Xml10Edition.Fourth, 65536)]
+    [InlineData(Xml10Edition.Fifth, 65536)]
+    public void Buffered_printable_text_keeps_public_values_budget_and_following_location(Xml10Edition edition, int length)
+    {
+        string prefix = new('a', length), suffix = "2025-01-15T10:30:00Z";
+        const string middle = " ordinary ] text > &amp; é😀\r\n";
+        string content = prefix + middle + suffix;
+        string expected = prefix + " ordinary ] text > & é😀\n" + suffix;
+        string xml = "<String>" + content + "</String>";
+        var options = new XmlSerializerOptions { XmlEdition = edition, MaxCharactersInDocument = xml.Length };
+        Assert.Equal(expected, System.Text.Xml.XmlSerializer.Deserialize<string>(xml.AsSpan(), options));
+        byte[] bytes = Encoding.UTF8.GetBytes(xml);
+        Assert.Equal(expected, System.Text.Xml.XmlSerializer.Deserialize<string>(bytes.AsSpan(), options));
+        using var stream = new MemoryStream(bytes, writable: false);
+        Assert.Equal(expected, System.Text.Xml.XmlSerializer.Deserialize<string>(stream, options));
+        Assert.True(stream.CanRead);
+        Assert.Equal(stream.Length, stream.Position);
+        foreach (bool byteInput in new[] { false, true })
+        {
+            using var reader = Public("<r><e>" + content + "</e><last/></r>", byteInput, edition);
+            reader.MoveToContent(); reader.ReadStartElement(); reader.MoveToContent();
+            Assert.Equal(("e", 1, 4), (reader.LocalName, reader.LineNumber, reader.LinePosition));
+            Assert.Equal(expected, reader.ReadElementContentAsString());
+            reader.MoveToContent();
+            Assert.Equal(("last", 2, suffix.Length + 5), (reader.LocalName, reader.LineNumber, reader.LinePosition));
+            reader.ReadStartElement(); reader.ReadEndElement();
+            Assert.True(reader.EOF);
+            string spaces = new(' ', 4096);
+            using var preserved = Public("<r xml:space='preserve'>" + spaces + "</r>", byteInput, edition);
+            Assert.True(preserved.Read()); Assert.True(preserved.Read());
+            Assert.Equal(CoreXmlNodeType.SignificantWhitespace, preserved.NodeType);
+            Assert.Equal(spaces, preserved.Value);
+        }
+    }
+
+    [Theory]
     [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
     [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
     public void Empty_node_observations_and_attribute_value_snapshots_remain_independent(bool bytes, Xml10Edition edition)

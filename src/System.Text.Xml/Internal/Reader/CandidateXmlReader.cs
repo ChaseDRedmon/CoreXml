@@ -359,8 +359,14 @@ internal sealed partial class CandidateXmlReader
         try
         {
             int brackets = 0;
+            bool bufferedText = !asynchronous && !EventObservation && !_observeChildrenContent && !_observeDtdValidation && _elements.Count != 0;
             while (true)
             {
+                if (bufferedText && _input.TryAppendBufferedPrintableText(value))
+                {
+                    brackets = 0;
+                    continue;
+                }
                 long entityId = _input.Location.EntityId;
                 if (!await EnsureContentAsync(asynchronous, cancellationToken).ConfigureAwait(false) || await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '<') break;
                 if (_input.Location.EntityId != entityId) brackets = 0;
