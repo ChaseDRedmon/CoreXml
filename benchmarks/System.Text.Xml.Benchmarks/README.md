@@ -106,6 +106,41 @@ controlled-machine regression budgets remain separate acceptance work; no arbitr
 latency threshold is imposed on ordinary hosted CI. Existing smoke commands below are
 unchanged and have different measurement boundaries.
 
+## Package-consumer benchmark mode (#158)
+
+The default harness builds shipping Core and SourceGeneration from project references.
+To exercise actual packaged artifacts with the **same** fixtures and timed operations,
+set `STX_BENCHMARK_PACKAGE_VERSION` in the process environment to an exact matching
+Core and SourceGeneration package version. Only those two shipping references switch
+to exact-version PackageReferences; the nonshipping benchmark helper generator remains
+source-based. Keep this environment in scope for the complete BenchmarkDotNet process
+tree: setting a property only on the initial `dotnet run` does not establish that the
+rebuilt child consumed packages.
+
+For local package qualification, use a fresh isolated checkout/output tree and package
+cache, with an absolute offline NuGet configuration containing only explicitly staged
+local feeds. Include both selected STX packages, BenchmarkDotNet 0.15.8 and its transitive
+package closure; pin their archive hashes. For example, from that checkout:
+
+```sh
+export STX_BENCHMARK_PACKAGE_VERSION=0.0.0-local
+export NUGET_PACKAGES=/absolute/evidence/private-packages
+export RestoreConfigFile=/absolute/evidence/NuGet.Config
+export NuGetAudit=false
+dotnet restore benchmarks/System.Text.Xml.Benchmarks --configfile "$RestoreConfigFile"
+dotnet build benchmarks/System.Text.Xml.Benchmarks -c Release --no-restore
+dotnet benchmarks/System.Text.Xml.Benchmarks/bin/Release/net10.0/System.Text.Xml.Benchmarks.dll --bdn-verify
+dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build -- --bdn --filter '*FlatBench*' --noOverwrite --keepFiles
+```
+
+The local config must clear inherited sources and fallback folders; missing dependencies
+should fail offline. Do not reuse source-mode outputs or a cache from another build of a
+local version. Inspect actual BDN child restore assets and compiler inputs: no shipping
+project references, exact package identities, packaged analyzer used for fresh generated
+contexts, and loaded Core PE hash equal to the selected package payload. Retain child
+project/assets/generated sources and raw results. A package-mode preflight or result does
+not qualify arbitrary package versions, production deployment, or trimming/AOT.
+
 ## Process-fresh flat first-operation probe (#158)
 
 Do not use the warm BDN setup or a Dry job as first-call timing: setup calls all
