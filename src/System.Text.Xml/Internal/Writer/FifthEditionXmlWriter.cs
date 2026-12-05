@@ -817,18 +817,21 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         chargeVisits |= _asyncStage; // Async queries must not bypass cumulative scan accounting.
         if (_settings is not null)
         {
-            var shadowed = new HashSet<string>(StringComparer.Ordinal);
+            // An empty history or newest-binding match cannot have a shadowed alias.
+            // Allocate only when a missed binding requires tracking for older entries.
+            HashSet<string>? shadowed = null;
             for (int i = _namespaceHistory.Count - 1; i >= 0; i--)
             {
                 var binding = _namespaceHistory[i];
                 if (chargeVisits) { ChargeUriWork(binding.Prefix.Length); ChargeUriWork(1); }
-                bool visible = shadowed.Add(binding.Prefix);
+                bool visible = shadowed?.Add(binding.Prefix) ?? true;
                 // Native stops at the newest URI match, even if that alias is shadowed.
                 if (SameUri(binding.Uri, ns)) return visible ? binding.Prefix : null;
+                shadowed ??= new HashSet<string>(StringComparer.Ordinal) { binding.Prefix };
             }
-            if (ns == XmlNamespace) return shadowed.Contains("xml") ? null : "xml";
-            if (ns == XmlnsNamespace) return shadowed.Contains("xmlns") ? null : "xmlns";
-            return ns.Length == 0 && !shadowed.Contains(string.Empty) ? string.Empty : null;
+            if (ns == XmlNamespace) return shadowed?.Contains("xml") == true ? null : "xml";
+            if (ns == XmlnsNamespace) return shadowed?.Contains("xmlns") == true ? null : "xmlns";
+            return ns.Length == 0 && shadowed?.Contains(string.Empty) != true ? string.Empty : null;
         }
         if (ns == XmlNamespace) return "xml";
         var seen = new HashSet<string>(StringComparer.Ordinal) { "xml" };
