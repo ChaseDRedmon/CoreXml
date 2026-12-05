@@ -97,23 +97,26 @@ public abstract class SerializerBench<T> where T : class
     protected virtual bool IndentOutput => false;
     protected abstract void Check(T? value);
 
-    internal void PrepareFixture()
+    internal void PrepareFixture(string? backend = null)
     {
         _sample = Create();
         _wire = new UTF8Encoding(false, true).GetBytes(ExpectedXml);
-        _reflection = new() { TypeInfoResolver = ReflectionXmlTypeInfoResolver.Instance };
-        if (IndentOutput)
+        // Normal BDN and carrier preflights still prepare all routes. The retention
+        // probe prepares only the selected backend to avoid unrelated cache roots.
+        if (backend is null or "reflection")
         {
-            _reflection.WriteIndented = true;
-            _reflection.NewLine = "\n";
-            _default = new DefaultContext(new XmlSerializerOptions { WriteIndented = true, NewLine = "\n" });
-            _metadata = new MetadataContext(new XmlSerializerOptions { WriteIndented = true, NewLine = "\n" });
+            _reflection = new() { TypeInfoResolver = ReflectionXmlTypeInfoResolver.Instance };
+            if (IndentOutput)
+            {
+                _reflection.WriteIndented = true;
+                _reflection.NewLine = "\n";
+            }
         }
-        else
-        {
-            _default = new DefaultContext();
-            _metadata = new MetadataContext();
-        }
+        if (backend is null or "default")
+            _default = IndentOutput ? new DefaultContext(new XmlSerializerOptions { WriteIndented = true, NewLine = "\n" }) : new DefaultContext();
+        if (backend is null or "metadata")
+            _metadata = IndentOutput ? new MetadataContext(new XmlSerializerOptions { WriteIndented = true, NewLine = "\n" }) : new MetadataContext();
+        if (backend is not (null or "native")) return;
         // BCL uses its genuine decoder/reader, not the nonshipping Core-to-framework bridge
         // used by the older string smoke probe. Match the exact string-array item mapping.
         if (typeof(T) == typeof(Order))
