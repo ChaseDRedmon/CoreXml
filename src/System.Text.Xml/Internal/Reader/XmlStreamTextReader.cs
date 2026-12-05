@@ -11,7 +11,7 @@ internal sealed class XmlStreamTextReader : TextReader
     private readonly bool _strictUtf8Utf16;
     private readonly bool _allowLatin1AndWindows1252;
     private readonly bool _historicalExperimentalSemantics;
-    private readonly byte[] _bytes = new byte[4096];
+    private readonly byte[] _bytes;
     private readonly char[] _characters = new char[2];
     private ParserInput? _input;
     private Encoding? _encoding;
@@ -25,9 +25,11 @@ internal sealed class XmlStreamTextReader : TextReader
     private bool _reading;
 
     internal XmlStreamTextReader(Stream source, bool strictUtf8Utf16 = false, bool historicalExperimentalSemantics = false,
-        bool allowLatin1AndWindows1252 = false)
+        bool allowLatin1AndWindows1252 = false, int byteBufferSize = 4096)
     {
         _source = source ?? throw new ArgumentNullException(nameof(source));
+        if (byteBufferSize is < 4 or > 4096) throw new ArgumentOutOfRangeException(nameof(byteBufferSize));
+        _bytes = new byte[byteBufferSize];
         _strictUtf8Utf16 = strictUtf8Utf16;
         _historicalExperimentalSemantics = historicalExperimentalSemantics;
         _allowLatin1AndWindows1252 = allowLatin1AndWindows1252;

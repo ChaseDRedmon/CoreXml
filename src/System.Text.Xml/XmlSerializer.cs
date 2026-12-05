@@ -3,6 +3,7 @@ using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 
@@ -359,7 +360,7 @@ public static partial class XmlSerializer
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions? options = null)
     {
-        using var stream = new MemoryStream(utf8Xml.ToArray(), false);
+        using var stream = new OwnedByteInput(utf8Xml);
         return Deserialize<T>(stream, options);
     }
 
@@ -371,7 +372,7 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(returnType);
         _ = ValidateRootType(returnType);
-        using var stream = new MemoryStream(utf8Xml.ToArray(), false);
+        using var stream = new OwnedByteInput(utf8Xml);
         return Deserialize(stream, returnType, options);
     }
 
@@ -382,7 +383,7 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
-        using var stream = new MemoryStream(utf8Xml.ToArray(), false);
+        using var stream = new OwnedByteInput(utf8Xml);
         return Deserialize(stream, options, typeInfo);
     }
 
@@ -394,7 +395,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         _ = ValidateRootType(typeInfo.Type);
-        using var stream = new MemoryStream(utf8Xml.ToArray(), false);
+        using var stream = new OwnedByteInput(utf8Xml);
         return Deserialize(stream, options, typeInfo);
     }
 

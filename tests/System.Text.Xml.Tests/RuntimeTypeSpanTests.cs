@@ -69,6 +69,29 @@ public sealed class RuntimeTypeSpanTests
         Assert.Throws<XmlProcessingException>(() => S.Deserialize(default(ReadOnlySpan<byte>), typeof(int)));
     }
 
+    [Theory]
+    [InlineData(25)] [InlineData(4095)] [InlineData(4096)] [InlineData(4097)]
+    public void Owned_span_capacity_boundaries_preserve_all_six_routes_and_exact_character_budget(int byteCount)
+    {
+        string tail = new('x', byteCount - 25);
+        string xml = "<String>Ω😀\r\n" + tail + "</String>";
+        string expected = "Ω😀\n" + tail;
+        byte[] bytes = Encoding.UTF8.GetBytes(xml);
+        Assert.Equal(byteCount, bytes.Length);
+        var options = new XmlSerializerOptions { MaxCharactersInDocument = xml.Length };
+        var info = new XmlTypeInfo<string>("String", null, []);
+        var context = new TestContext(new XmlSerializerOptions { MaxCharactersInDocument = xml.Length });
+        Assert.Equal(expected, S.Deserialize<string>(bytes.AsSpan(), options));
+        Assert.Equal(expected, S.Deserialize(bytes.AsSpan(), typeof(string), options));
+        Assert.Equal(expected, S.Deserialize(bytes.AsSpan(), options, info));
+        Assert.Equal(expected, S.Deserialize(bytes.AsSpan(), options, (XmlTypeInfo)info));
+        Assert.Equal(expected, S.Deserialize<string>(bytes.AsSpan(), context));
+        Assert.Equal(expected, S.Deserialize(bytes.AsSpan(), typeof(string), context));
+        using var stream = new MemoryStream(bytes, writable: false);
+        Assert.Equal(expected, S.Deserialize<string>(stream, options));
+        Assert.True(stream.CanRead);
+    }
+
     [Fact]
     public void Resolver_mutation_after_copy_cannot_change_parser_input()
     {

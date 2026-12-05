@@ -792,10 +792,22 @@ public sealed class WarningConsumerBindingTests
                     anchors.Add(property);
                 }
                 foreach (var creation in body.DescendantNodesAndSelf().OfType<ObjectCreationExpressionSyntax>()
-                    .Where(c => c.Type.ToString() == "MemoryStream"))
+                    .Where(c => c.Type.ToString() is "MemoryStream" or "OwnedByteInput"))
                 {
-                    Require(Model.GetSymbolInfo(creation).Symbol is IMethodSymbol c &&
-                        c.ContainingType.ToDisplayString() == "System.IO.MemoryStream", "chain", "unbound stream acquisition");
+                    var constructor = Model.GetSymbolInfo(creation).Symbol as IMethodSymbol;
+                    if (creation.Type.ToString() == "OwnedByteInput")
+                    {
+                        Require(constructor is { MethodKind: MethodKind.Constructor, DeclaredAccessibility: Accessibility.Internal } &&
+                            SymbolEqualityComparer.Default.Equals(constructor.ContainingType,
+                                Compilation.GetTypeByMetadataName("System.Text.Xml.Internal.Reader.OwnedByteInput")) &&
+                            constructor.Parameters is [{ RefKind: RefKind.None, IsOptional: false } parameter] &&
+                            parameter.Type.ToDisplayString() == "System.ReadOnlySpan<byte>" &&
+                            creation.ArgumentList?.Arguments is [var argument] &&
+                            SymbolEqualityComparer.Default.Equals(Model.GetSymbolInfo(argument.Expression).Symbol,
+                                Model.GetDeclaredSymbol(current)!.Parameters.Single(p => p.Name == "utf8Xml")),
+                            "chain", "unbound owned byte acquisition");
+                    }
+                    else Require(constructor?.ContainingType.ToDisplayString() == "System.IO.MemoryStream", "chain", "unbound stream acquisition");
                     anchors.Add(creation);
                 }
                 chain.Add(new JsonObject
