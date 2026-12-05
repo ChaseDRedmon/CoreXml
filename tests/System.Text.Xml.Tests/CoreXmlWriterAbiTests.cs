@@ -37,7 +37,7 @@ public sealed class CoreXmlWriterAbiTests
         Assert.NotNull(write); Assert.True(write.IsPublic); Assert.True(write.IsAbstract); Assert.False(write.IsStatic);
         Assert.Equal(typeof(void), write.ReturnType);
         Assert.Equal(new[] { writer, typeof(int), typeof(XmlSerializerOptions) }, write.GetParameters().Select(p => p.ParameterType).ToArray());
-        foreach (Type input in new[] { typeof(Stream), typeof(TextWriter) })
+        foreach (Type input in new[] { typeof(Stream), typeof(TextWriter), typeof(System.Buffers.IBufferWriter<byte>) })
         {
             var factory = typeof(XmlSerializerOptions).GetMethod("CreateCandidateWriter",
                 BindingFlags.Instance | BindingFlags.NonPublic, null, [input], null);
@@ -131,6 +131,12 @@ public sealed class CoreXmlWriterAbiTests
         Assert.Equal(System.Text.Encoding.UTF8.GetBytes(expected), stream.ToArray());
         Assert.True(stream.CanWrite);
         Assert.Equal(2, converter.Calls);
+        byte[] owned = Serializer.SerializeToUtf8Bytes(42, options);
+        Assert.Equal(System.Text.Encoding.UTF8.GetBytes(expected), owned);
+        Assert.Equal(3, converter.Calls);
+        owned[0] = 0;
+        Assert.Equal(System.Text.Encoding.UTF8.GetBytes(expected), Serializer.SerializeToUtf8Bytes(42, options));
+        Assert.Equal(4, converter.Calls);
     }
 
     private sealed class SiblingScopeConverter : XmlConverter<int>
@@ -160,6 +166,7 @@ public sealed class CoreXmlWriterAbiTests
             Assert.Equal("p8", writer.LookupPrefix("urn:8"));
             writer.WriteEndElement();
             Assert.Null(writer.LookupPrefix("urn:8"));
+            writer.Flush();
             writer.WriteStartElement("", "plain", "");
             Assert.Null(writer.LookupPrefix("urn:0"));
             writer.WriteEndElement();
