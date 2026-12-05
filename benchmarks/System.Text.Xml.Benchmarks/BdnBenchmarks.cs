@@ -22,7 +22,7 @@ internal static class BdnSuite
     {
         if (!args.Contains("--filter", StringComparer.Ordinal))
             throw new ArgumentException("Use --bdn --filter <benchmark pattern> (or '*' for all cases).");
-        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench), typeof(NumericIndentBench)])
+        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench), typeof(NumericIndentBench), typeof(OmissionBench), typeof(AttributedOmissionBench)])
             .Run(args, DefaultConfig.Instance.AddExporter(JsonExporter.Full)).ToArray();
         return summaries.Length != 0 && summaries.All(s => !s.HasCriticalValidationErrors &&
             s.Reports.Any() && s.Reports.All(r => r.Success)) ? 0 : 1;
@@ -54,7 +54,10 @@ internal static class BdnSuite
         }
         new NumericIndentBench { Indented = false }.Setup();
         new NumericIndentBench { Indented = true }.Setup();
-        Console.WriteLine("BDN-VERIFY: 20/20 fixture/carrier preflights passed (no timing measurements).");
+        foreach (string shape in new[] { "AllNull", "Mixed", "Present" }) new OmissionBench { Shape = shape }.Setup();
+        new AttributedOmissionBench { Nil = false }.Setup();
+        new AttributedOmissionBench { Nil = true }.Setup();
+        Console.WriteLine("BDN-VERIFY: 25/25 fixture/carrier preflights passed (no timing measurements).");
     }
 }
 
@@ -490,9 +493,75 @@ public sealed class NumericIndentItem
     public bool Enabled { get; set; } = true;
 }
 
-[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent)), XmlSerializable(typeof(DefaultNamespaceItem)), XmlSerializable(typeof(MixedNamespaceItem)), XmlSerializable(typeof(NumericIndentItem))]
+[MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory, BenchmarkLogicalGroupRule.ByParams)]
+public class OmissionBench : SerializerBench<OmissionItem>
+{
+    [Params("AllNull", "Mixed", "Present")] public string Shape { get; set; } = "AllNull";
+    protected override OmissionItem Create() => Shape switch
+    {
+        "AllNull" => new(),
+        "Mixed" => new() { Name = "W & D", Enabled = false },
+        "Present" => new() { Name = new string('a', 80), Count = 0, Enabled = true },
+        _ => throw new InvalidOperationException()
+    };
+    protected override string ExpectedXml => Shape switch
+    {
+        "AllNull" => "<OmissionItem />",
+        "Mixed" => "<OmissionItem><Name>W &amp; D</Name><Enabled>false</Enabled></OmissionItem>",
+        "Present" => "<OmissionItem><Name>" + new string('a', 80) + "</Name><Count>0</Count><Enabled>true</Enabled></OmissionItem>",
+        _ => throw new InvalidOperationException()
+    };
+    protected override void Check(OmissionItem? value)
+    {
+        (string?, int?, bool?) expected = Shape switch
+        {
+            "AllNull" => (null, null, null),
+            "Mixed" => ("W & D", null, false),
+            "Present" => (new string('a', 80), 0, true),
+            _ => throw new InvalidOperationException()
+        };
+        if (value is null || (value.Name, value.Count, value.Enabled) != expected) throw new InvalidOperationException("Omission oracle mismatch.");
+    }
+}
+
+public sealed class OmissionItem
+{
+    [System.Text.Xml.Serialization.XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)] public string? Name { get; set; }
+    [System.Text.Xml.Serialization.XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)] public int? Count { get; set; }
+    [System.Text.Xml.Serialization.XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)] public bool? Enabled { get; set; }
+    // Native XmlSerializer's standard ShouldSerialize convention supplies equivalent null omission.
+    public bool ShouldSerializeName() => Name is not null;
+    public bool ShouldSerializeCount() => Count.HasValue;
+    public bool ShouldSerializeEnabled() => Enabled.HasValue;
+}
+
+[MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory, BenchmarkLogicalGroupRule.ByParams)]
+public class AttributedOmissionBench : SerializerBench<AttributedOmissionItem>
+{
+    [Params(false, true)] public bool Nil { get; set; }
+    protected override AttributedOmissionItem Create() => new() { Id = 7, Name = Nil ? null : "Ω & Co", Count = Nil ? (int?)null : 0 };
+    protected override string ExpectedXml => Nil
+        ? "<AttributedOmissionItem id=\"7\" />"
+        : "<AttributedOmissionItem id=\"7\"><Name>Ω &amp; Co</Name><Count>0</Count></AttributedOmissionItem>";
+    protected override void Check(AttributedOmissionItem? value)
+    {
+        if (value is null || value.Id != 7 || value.Name != (Nil ? null : "Ω & Co") || value.Count != (Nil ? (int?)null : 0))
+            throw new InvalidOperationException("Attributed omission oracle mismatch.");
+    }
+}
+
+public sealed class AttributedOmissionItem
+{
+    [StxAttribute("id"), NativeAttribute("id")] public int Id { get; set; }
+    [System.Text.Xml.Serialization.XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)] public string? Name { get; set; }
+    [System.Text.Xml.Serialization.XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)] public int? Count { get; set; }
+    public bool ShouldSerializeName() => Name is not null;
+    public bool ShouldSerializeCount() => Count.HasValue;
+}
+
+[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent)), XmlSerializable(typeof(DefaultNamespaceItem)), XmlSerializable(typeof(MixedNamespaceItem)), XmlSerializable(typeof(NumericIndentItem)), XmlSerializable(typeof(OmissionItem)), XmlSerializable(typeof(AttributedOmissionItem))]
 public partial class DefaultContext : XmlSerializerContext;
 
-[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent)), XmlSerializable(typeof(DefaultNamespaceItem)), XmlSerializable(typeof(MixedNamespaceItem)), XmlSerializable(typeof(NumericIndentItem))]
+[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent)), XmlSerializable(typeof(DefaultNamespaceItem)), XmlSerializable(typeof(MixedNamespaceItem)), XmlSerializable(typeof(NumericIndentItem)), XmlSerializable(typeof(OmissionItem)), XmlSerializable(typeof(AttributedOmissionItem))]
 [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
 public partial class MetadataContext : XmlSerializerContext;

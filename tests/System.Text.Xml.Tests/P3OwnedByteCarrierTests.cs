@@ -388,6 +388,85 @@ public sealed class P3OwnedByteCarrierTests
             "<r a=\"1\" b=\"2\" c=\"3\" d=\"4\" xmlns=\"urn:r\">\n  <v>3</v>\n  <n xmlns=\"\">false</n>\n</r>");
     }
 
+    [Theory]
+    [InlineData(Xml10Edition.Fourth, null, null, null, "<omit />")]
+    [InlineData(Xml10Edition.Fifth, "", 0, false, "<omit><Name></Name><Count>0</Count><Enabled>false</Enabled></omit>")]
+    [InlineData(Xml10Edition.Fourth, "a&<", null, true, "<omit><Name>a&amp;&lt;</Name><Enabled>true</Enabled></omit>")]
+    [InlineData(Xml10Edition.Fifth, null, -7, null, "<omit><Count>-7</Count></omit>")]
+    public void Generated_optional_null_omission_keeps_literal_bytes_and_once_getters(Xml10Edition edition, string? name, int? count, bool? enabled, string wire)
+    {
+        var generated = new P4OmissionDefaultContext().P4NullOmissionPayload;
+        var metadata = new P4OmissionMetadataContext().P4NullOmissionPayload;
+        Assert.NotNull(generated.SerializeHandler); Assert.Null(metadata.SerializeHandler);
+        int handlers = 0;
+        var observed = new XmlTypeInfo<P4NullOmissionPayload>(generated.RootName.Name, () => new(), generated.Properties,
+            generated.RootName.Namespace, (writer, value) => { handlers++; generated.SerializeHandler!(writer, value); });
+        foreach (var (info, respect, global) in new[] { (observed, false, XmlIgnoreCondition.Never), (metadata, false, XmlIgnoreCondition.Never),
+            (observed, true, XmlIgnoreCondition.Never), (observed, false, XmlIgnoreCondition.WhenWritingNull) })
+        {
+            var options = new XmlSerializerOptions { XmlEdition = edition, RespectNullableAnnotations = respect, DefaultIgnoreCondition = global };
+            var value = new P4NullOmissionPayload { Name = name, Count = count, Enabled = enabled, OperationOptions = options };
+            Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, options, info));
+            Assert.Equal(new[] { "Name", "Count", "Enabled" }, value.Calls);
+        }
+        Assert.Equal(1, handlers);
+        var context = new P4OmissionDefaultContext(new XmlSerializerOptions { XmlEdition = edition });
+        Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(new P4NullOmissionPayload { Name = name, Count = count, Enabled = enabled }, context));
+        var failure = new InvalidOperationException("ordinary omission getter failure");
+        var failed = new P4NullOmissionPayload { Name = name, Failure = failure };
+        Assert.Same(failure, Xunit.Record.Exception(() => S.SerializeToUtf8Bytes(failed, new XmlSerializerOptions { XmlEdition = edition }, observed)));
+        Assert.Equal(new[] { "Name", "Count" }, failed.Calls); Assert.Equal(2, handlers);
+    }
+
+    [Fact]
+    public void Generated_null_omission_keeps_attributes_first_and_excluded_metadata()
+    {
+        var context = new P4OmissionDefaultContext();
+        var generated = context.P4OmissionAttributes;
+        Assert.NotNull(generated.SerializeHandler);
+        int handlers = 0;
+        var observed = new XmlTypeInfo<P4OmissionAttributes>(generated.RootName.Name, () => new(), generated.Properties,
+            generated.RootName.Namespace, (writer, value) => { handlers++; generated.SerializeHandler!(writer, value); });
+        foreach (var (name, wire) in new (string?, string)[] { (null, "<attr id=\"7\" />"), ("", "<attr id=\"7\"><Name></Name></attr>") })
+        {
+            var value = new P4OmissionAttributes { Name = name };
+            Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, new XmlSerializerOptions(), observed));
+            Assert.Equal(new[] { "Id", "Name" }, value.Calls);
+            var reflected = new P4OmissionAttributes { Name = name };
+            Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(reflected));
+            Assert.Equal(new[] { "Id", "Name" }, reflected.Calls);
+        }
+        Assert.Equal(2, handlers);
+        Assert.Null(context.P4RequiredOmission.SerializeHandler);
+        Assert.Null(context.P4AttributeOmission.SerializeHandler);
+        Assert.Equal(Encoding.UTF8.GetBytes("<required><Value>present</Value></required>"), S.SerializeToUtf8Bytes(new P4RequiredOmission { Value = "present" }, context));
+        Assert.Equal(Encoding.UTF8.GetBytes("<attribute />"), S.SerializeToUtf8Bytes(new P4AttributeOmission(), context));
+        Assert.Null(context.P4NamespacedOmission.SerializeHandler);
+        Assert.Equal(Encoding.UTF8.GetBytes("<namespaced xmlns=\"urn:r\" />"), S.SerializeToUtf8Bytes(new P4NamespacedOmission(), context));
+        Reject(context.P4RequiredOmission); Reject(context.P4AttributeOmission); Reject(context.P4NamespacedOmission);
+
+        static void Reject<T>(XmlTypeInfo<T> info) where T : class =>
+            Assert.Throws<NotSupportedException>(() => new XmlTypeInfo<T>(info.RootName.Name, null, info.Properties, info.RootName.Namespace, (_, _) => { }));
+    }
+
+    [Fact]
+    public void Generated_omission_keeps_unannotated_nil_and_nullability_precedence()
+    {
+        var generated = new P4OmissionDefaultContext().P4MixedOmission;
+        Assert.NotNull(generated.SerializeHandler);
+        int handlers = 0;
+        var observed = new XmlTypeInfo<P4MixedOmission>(generated.RootName.Name, () => new(), generated.Properties,
+            generated.RootName.Namespace, (writer, value) => { handlers++; generated.SerializeHandler!(writer, value); });
+        byte[] expected = Encoding.UTF8.GetBytes("<mixed><Keep xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></mixed>");
+        foreach (bool respect in new[] { false, true })
+        {
+            var value = new P4MixedOmission();
+            Assert.Equal(expected, S.SerializeToUtf8Bytes(value, new XmlSerializerOptions { RespectNullableAnnotations = respect }, observed));
+            Assert.Equal(new[] { "Omit", "Keep" }, value.Calls);
+        }
+        Assert.Equal(1, handlers);
+    }
+
     [Fact]
     public void Generated_numeric_attribute_only_root_preserves_empty_element_spelling()
     {
@@ -598,3 +677,58 @@ public sealed class P4IndentPayload
 public partial class P4IndentDefaultContext : XmlSerializerContext;
 [XmlSerializable(typeof(P4IndentPayload)), XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
 public partial class P4IndentMetadataContext : XmlSerializerContext;
+
+[XmlRoot("omit")]
+public sealed class P4NullOmissionPayload
+{
+    internal readonly List<string> Calls = [];
+    internal Exception? Failure;
+    internal XmlSerializerOptions? OperationOptions;
+    private string? _name;
+    private int? _count;
+    private bool? _enabled;
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull), XmlPropertyOrder(-2)]
+    public string? Name { get { if (OperationOptions is not null) Assert.True(OperationOptions.IsReadOnly); Calls.Add("Name"); return _name; } set => _name = value; }
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull), XmlPropertyOrder(-1)]
+    public int? Count { get { Calls.Add("Count"); if (Failure is not null) throw Failure; return _count; } set => _count = value; }
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
+    public bool? Enabled { get { Calls.Add("Enabled"); return _enabled; } set => _enabled = value; }
+}
+
+[XmlRoot("attr")]
+public sealed class P4OmissionAttributes
+{
+    internal readonly List<string> Calls = [];
+    private string? _name;
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull), XmlPropertyOrder(-1)]
+    public string? Name { get { Calls.Add("Name"); return _name; } set => _name = value; }
+    [XmlAttribute("id")] public int Id { get { Calls.Add("Id"); return 7; } set { } }
+}
+
+[XmlRoot("required")]
+public sealed class P4RequiredOmission
+{
+    [XmlRequired, XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)] public string? Value { get; set; }
+}
+[XmlRoot("attribute")]
+public sealed class P4AttributeOmission
+{
+    [XmlAttribute("value"), XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)] public string? Value { get; set; }
+}
+[XmlRoot("namespaced", Namespace = "urn:r")]
+public sealed class P4NamespacedOmission
+{
+    [XmlElement("Value", Namespace = "urn:r"), XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)] public string? Value { get; set; }
+}
+[XmlRoot("mixed")]
+public sealed class P4MixedOmission
+{
+    internal readonly List<string> Calls = [];
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull), XmlPropertyOrder(-1)]
+    public string Omit { get { Calls.Add("Omit"); return null!; } set { } }
+    public string? Keep { get { Calls.Add("Keep"); return null; } set { } }
+}
+[XmlSerializable(typeof(P4NullOmissionPayload)), XmlSerializable(typeof(P4OmissionAttributes)), XmlSerializable(typeof(P4RequiredOmission)), XmlSerializable(typeof(P4AttributeOmission)), XmlSerializable(typeof(P4NamespacedOmission)), XmlSerializable(typeof(P4MixedOmission))]
+public partial class P4OmissionDefaultContext : XmlSerializerContext;
+[XmlSerializable(typeof(P4NullOmissionPayload)), XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+public partial class P4OmissionMetadataContext : XmlSerializerContext;

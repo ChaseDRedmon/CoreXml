@@ -5,7 +5,7 @@
 See [the benchmark program documentation](../benchmarks/System.Text.Xml.Benchmarks/README.md#benchmarkdotnet-comparable-public-serializer-operations-p4)
 for `--bdn` and `--bdn-verify`. The warm owned byte-array/span and synchronous borrowed
 stream matrices use genuine native BCL reads and writes plus reflection, generated Default
-and generated Metadata. All 160 cases require complete literal-byte and typed-value preflights,
+and generated Metadata. All 200 cases require complete literal-byte and typed-value preflights,
 record loaded Core and fixture hashes, and export raw BenchmarkDotNet results with allocated
 bytes/op. CI gates preflight correctness, not timing. Cold, incremental/raw, async,
 expanded model/profile and repeatable-hardware regression policies remain open; this
