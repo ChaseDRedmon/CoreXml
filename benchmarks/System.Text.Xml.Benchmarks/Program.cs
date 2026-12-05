@@ -12,6 +12,22 @@ using XmlTools.Shared;
 using Serializer = System.Text.Xml.XmlSerializer;
 using BclSerializer = System.Xml.Serialization.XmlSerializer;
 
+if (args.Length > 0 && args[0] == "--cold-flat-verify")
+{
+    P4Performance.ColdFlatProbe.Verify(args[1..]);
+    return;
+}
+
+if (args.Length > 0 && args[0] == "--cold-flat")
+{
+#if DEBUG
+    throw new InvalidOperationException("Cold-flat measurements require a Release build.");
+#else
+    P4Performance.ColdFlatProbe.Run(args[1..]);
+    return;
+#endif
+}
+
 if (args.Length > 0 && args[0] == "--bdn-verify")
 {
     P4Performance.BdnSuite.Verify(args[1..]);

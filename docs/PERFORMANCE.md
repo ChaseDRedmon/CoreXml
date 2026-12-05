@@ -9,8 +9,11 @@ and generated Metadata. The separate eight async API cases use completed in-memo
 and no fabricated native async peer. Across 208 cases, fixture/carrier preflights check
 literal-byte and/or typed-value oracles for the applicable operations, record loaded Core
 and fixture hashes, and export raw BenchmarkDotNet results with allocated bytes/op.
-CI gates preflight correctness, not timing. Cold, incremental/raw, suspended async transport,
-expanded model/profile and repeatable-hardware regression policies remain open; this
+CI gates preflight correctness, not timing. The separate process-fresh Flat probe
+covers initialization plus one first public operation per child, excluding runtime
+startup; see the [cold-flat documentation](../benchmarks/System.Text.Xml.Benchmarks/README.md#process-fresh-flat-first-operation-probe-158).
+Broader cold, incremental/raw, suspended async transport, expanded model/profile
+and repeatable-hardware regression policies remain open; this
 harness is not a library-wide performance acceptance or a controlled release baseline.
 
 See the [accepted per-revision P4 measurement snapshot through PR322](PERFORMANCE-P4-PR322.md)
