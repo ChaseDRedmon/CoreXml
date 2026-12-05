@@ -22,7 +22,7 @@ internal static class BdnSuite
     {
         if (!args.Contains("--filter", StringComparer.Ordinal))
             throw new ArgumentException("Use --bdn --filter <benchmark pattern> (or '*' for all cases).");
-        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench), typeof(NumericIndentBench), typeof(OmissionBench), typeof(AttributedOmissionBench), typeof(AsyncFlatWriteBench), typeof(AsyncLongTextWriteBench), typeof(AsyncScalarReadBench), typeof(NamespaceTokenBench), typeof(WideNumericBench), typeof(DictionaryBench), typeof(StringFlatBench), typeof(StringNestedBench), typeof(SuspendedAsyncFlatWriteBench), typeof(SuspendedAsyncScalarReadBench), typeof(NullableAttributeBench)])
+        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench), typeof(NumericIndentBench), typeof(OmissionBench), typeof(AttributedOmissionBench), typeof(AsyncFlatWriteBench), typeof(AsyncLongTextWriteBench), typeof(AsyncScalarReadBench), typeof(NamespaceTokenBench), typeof(WideNumericBench), typeof(DictionaryBench), typeof(StringFlatBench), typeof(StringNestedBench), typeof(SuspendedAsyncFlatWriteBench), typeof(SuspendedAsyncScalarReadBench), typeof(NullableAttributeBench), typeof(IntegralWidthBench)])
             .Run(args, DefaultConfig.Instance.AddExporter(JsonExporter.Full)).ToArray();
         return summaries.Length != 0 && summaries.All(s => !s.HasCriticalValidationErrors &&
             s.Reports.Any() && s.Reports.All(r => r.Success)) ? 0 : 1;
@@ -73,7 +73,8 @@ internal static class BdnSuite
         using (var read = new SuspendedAsyncScalarReadBench()) read.Setup().GetAwaiter().GetResult();
         new NullableAttributeBench { Nil = false }.Setup();
         new NullableAttributeBench { Nil = true }.Setup();
-        Console.WriteLine("BDN-VERIFY: 46/46 fixture/carrier preflights passed (no timing measurements).");
+        new IntegralWidthBench().Setup();
+        Console.WriteLine("BDN-VERIFY: 47/47 fixture/carrier preflights passed (no timing measurements).");
     }
 }
 
@@ -455,6 +456,34 @@ public sealed class WideNumericItem
     public decimal? OptionalDecimal { get; set; }
 }
 
+[MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory)]
+public class IntegralWidthBench : SerializerBench<IntegralWidthItem>
+{
+    protected override IntegralWidthItem Create() => new()
+    {
+        Code = uint.MaxValue, Id = ulong.MaxValue, SignedByte = sbyte.MinValue, Byte = byte.MaxValue,
+        Short = short.MinValue, UnsignedShort = ushort.MaxValue
+    };
+    protected override string ExpectedXml => "<IntegralWidthItem code=\"4294967295\" id=\"18446744073709551615\">" +
+        "<SignedByte>-128</SignedByte><Byte>255</Byte><Short>-32768</Short><UnsignedShort>65535</UnsignedShort></IntegralWidthItem>";
+    protected override void Check(IntegralWidthItem? value)
+    {
+        if (value is null || value.Code != uint.MaxValue || value.Id != ulong.MaxValue || value.SignedByte != sbyte.MinValue ||
+            value.Byte != byte.MaxValue || value.Short != short.MinValue || value.UnsignedShort != ushort.MaxValue)
+            throw new InvalidOperationException("Integral width value oracle mismatch.");
+    }
+}
+
+public sealed class IntegralWidthItem
+{
+    [StxAttribute("code"), NativeAttribute("code")] public uint Code { get; set; }
+    [StxAttribute("id"), NativeAttribute("id")] public ulong Id { get; set; }
+    public sbyte SignedByte { get; set; }
+    public byte Byte { get; set; }
+    public short Short { get; set; }
+    public ushort UnsignedShort { get; set; }
+}
+
 [MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory, BenchmarkLogicalGroupRule.ByParams)]
 public class LongTextBench : SerializerBench<TextPayload>
 {
@@ -674,9 +703,9 @@ public sealed class AttributedOmissionItem
     public bool ShouldSerializeCount() => Count.HasValue;
 }
 
-[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent)), XmlSerializable(typeof(DefaultNamespaceItem)), XmlSerializable(typeof(MixedNamespaceItem)), XmlSerializable(typeof(NumericIndentItem)), XmlSerializable(typeof(OmissionItem)), XmlSerializable(typeof(AttributedOmissionItem)), XmlSerializable(typeof(WideNumericItem))]
+[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent)), XmlSerializable(typeof(DefaultNamespaceItem)), XmlSerializable(typeof(MixedNamespaceItem)), XmlSerializable(typeof(NumericIndentItem)), XmlSerializable(typeof(OmissionItem)), XmlSerializable(typeof(AttributedOmissionItem)), XmlSerializable(typeof(WideNumericItem)), XmlSerializable(typeof(IntegralWidthItem))]
 public partial class DefaultContext : XmlSerializerContext;
 
-[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent)), XmlSerializable(typeof(DefaultNamespaceItem)), XmlSerializable(typeof(MixedNamespaceItem)), XmlSerializable(typeof(NumericIndentItem)), XmlSerializable(typeof(OmissionItem)), XmlSerializable(typeof(AttributedOmissionItem)), XmlSerializable(typeof(WideNumericItem))]
+[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent)), XmlSerializable(typeof(DefaultNamespaceItem)), XmlSerializable(typeof(MixedNamespaceItem)), XmlSerializable(typeof(NumericIndentItem)), XmlSerializable(typeof(OmissionItem)), XmlSerializable(typeof(AttributedOmissionItem)), XmlSerializable(typeof(WideNumericItem)), XmlSerializable(typeof(IntegralWidthItem))]
 [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
 public partial class MetadataContext : XmlSerializerContext;

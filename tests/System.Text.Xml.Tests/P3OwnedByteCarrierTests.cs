@@ -211,6 +211,60 @@ public sealed class P3OwnedByteCarrierTests
     }
 
     [Theory]
+    [InlineData(Xml10Edition.Fourth)] [InlineData(Xml10Edition.Fifth)]
+    public void Generated_integral_widths_preserve_invariant_extremes_and_getter_order(Xml10Edition edition)
+    {
+        const string start = "<widths code=\"4294967295\" id=\"18446744073709551615\">";
+        const string wire = start + "<SignedByte>-128</SignedByte><Byte>255</Byte><Short>-32768</Short><UnsignedShort>65535</UnsignedShort></widths>";
+        const string indented = start + "\n   <SignedByte>-128</SignedByte>\n   <Byte>255</Byte>\n   <Short>-32768</Short>\n   <UnsignedShort>65535</UnsignedShort>\n</widths>";
+        var generated = new P4IntegralDefaultContext().P4IntegralWidthPayload;
+        var metadata = new P4IntegralMetadataContext().P4IntegralWidthPayload;
+        Assert.NotNull(generated.SerializeHandler); Assert.Null(metadata.SerializeHandler);
+        int handlers = 0;
+        var observed = new XmlTypeInfo<P4IntegralWidthPayload>(generated.RootName.Name, () => new(), generated.Properties, "", (writer, value) =>
+        { handlers++; generated.SerializeHandler!(writer, value); });
+        string[] order = ["Code", "Id", "SignedByte", "Byte", "Short", "UnsignedShort"];
+        var previous = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            var culture = (System.Globalization.CultureInfo)new System.Globalization.CultureInfo("fr-FR").Clone();
+            culture.NumberFormat.NegativeSign = "minus";
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+            foreach (var info in new[] { observed, metadata })
+            {
+                var value = new P4IntegralWidthPayload();
+                Assert.Equal(wire, Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(value, new XmlSerializerOptions { XmlEdition = edition }, info)));
+                Assert.Equal(order, value.Calls);
+            }
+            var reflected = new P4IntegralWidthPayload();
+            Assert.Equal(wire, Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(reflected, new XmlSerializerOptions { XmlEdition = edition })));
+            Assert.Equal(order, reflected.Calls);
+            var pretty = new P4IntegralWidthPayload();
+            Assert.Equal(indented, Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(pretty, new XmlSerializerOptions { XmlEdition = edition, WriteIndented = true, NewLine = "\n", IndentSize = 3 }, observed)));
+            Assert.Equal(order, pretty.Calls); Assert.Equal(1, handlers);
+            var failed = new P4IntegralWidthPayload { Failure = new InvalidOperationException("integral getter") };
+            Assert.Same(failed.Failure, Xunit.Record.Exception(() => S.SerializeToUtf8Bytes(failed, new XmlSerializerOptions { XmlEdition = edition }, observed)));
+            Assert.Equal(order[..4], failed.Calls); Assert.Equal(2, handlers);
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = previous; }
+    }
+
+    [Fact]
+    public void Integral_width_unsupported_profiles_keep_metadata()
+    {
+        var context = new P4IntegralDefaultContext();
+        Reject(context.P4IntegralNullablePayload);
+        Reject(context.P4IntegralNamespacedPayload);
+        Reject(context.P4IntegralTextPayload);
+        static void Reject<T>(XmlTypeInfo<T> info) where T : class, new()
+        {
+            Assert.Null(info.SerializeHandler);
+            Assert.Throws<NotSupportedException>(() => new XmlTypeInfo<T>(info.RootName.Name, () => new(), info.Properties,
+                info.RootName.Namespace, (writer, value) => { }));
+        }
+    }
+
+    [Theory]
     [InlineData(Xml10Edition.Fourth, -7, false)] [InlineData(Xml10Edition.Fourth, null, null)]
     [InlineData(Xml10Edition.Fifth, -7, null)] [InlineData(Xml10Edition.Fifth, null, true)]
     public void Generated_nullable_elements_keep_values_nil_spelling_and_getter_order(Xml10Edition edition, int? number, bool? flag)
@@ -679,6 +733,36 @@ public partial class P4AttributeDefaultContext : XmlSerializerContext;
 [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
 [XmlSerializable(typeof(P4MixedAttributes))]
 public partial class P4AttributeMetadataContext : XmlSerializerContext;
+
+[XmlRoot("widths")]
+public sealed class P4IntegralWidthPayload
+{
+    internal readonly List<string> Calls = [];
+    internal Exception? Failure;
+    [XmlPropertyOrder(-4)] public sbyte SignedByte { get { Calls.Add(nameof(SignedByte)); return sbyte.MinValue; } set { } }
+    [XmlPropertyOrder(-3)] public byte Byte { get { Calls.Add(nameof(Byte)); if (Failure is not null) throw Failure; return byte.MaxValue; } set { } }
+    [XmlPropertyOrder(-2)] public short Short { get { Calls.Add(nameof(Short)); return short.MinValue; } set { } }
+    [XmlPropertyOrder(-1)] public ushort UnsignedShort { get { Calls.Add(nameof(UnsignedShort)); return ushort.MaxValue; } set { } }
+    [XmlAttribute("code")] public uint Code { get { Calls.Add(nameof(Code)); return uint.MaxValue; } set { } }
+    [XmlAttribute("id"), XmlPropertyOrder(1)] public ulong Id { get { Calls.Add(nameof(Id)); return ulong.MaxValue; } set { } }
+}
+
+public sealed class P4IntegralNullablePayload { public uint? Value { get; set; } }
+
+[XmlRoot("quantity", Namespace = "urn:widths")]
+public sealed class P4IntegralNamespacedPayload { [XmlElement("Value", Namespace = "urn:widths")] public ushort Value { get; set; } }
+
+public sealed class P4IntegralTextPayload
+{
+    [XmlAttribute("code")] public byte Code { get; set; }
+    [XmlText] public string? Value { get; set; }
+}
+
+[XmlSerializable(typeof(P4IntegralWidthPayload)), XmlSerializable(typeof(P4IntegralNullablePayload)), XmlSerializable(typeof(P4IntegralNamespacedPayload)), XmlSerializable(typeof(P4IntegralTextPayload))]
+public partial class P4IntegralDefaultContext : XmlSerializerContext;
+
+[XmlSerializable(typeof(P4IntegralWidthPayload)), XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+public partial class P4IntegralMetadataContext : XmlSerializerContext;
 
 [XmlRoot("optional")]
 public sealed class P4NullableElements

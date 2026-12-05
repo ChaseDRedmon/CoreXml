@@ -17,7 +17,8 @@ without timed UTF-8 transcoding or byte-handler claims. Six library-only nullabl
 attribute owned writes distinguish direct generated output from metadata without a
 fabricated native peer. The nested owned-byte/span size ladder includes 256- and
 32,768-item graphs (19,814 and 2,632,314 UTF-8 bytes), with genuine native peers
-and full value/byte oracles. Across 310 cases,
+and full value/byte oracles. Eight comparable flat integral-width cases add signed/unsigned
+extreme values in attributes and elements, with identical native and owned literals. Across 318 cases,
 fixture/carrier preflights check literal-byte/string, typed-value
 and/or ordered expanded-name event oracles for the applicable operations, record loaded Core
 and fixture hashes, and export raw BenchmarkDotNet results with allocated bytes/op.
