@@ -122,7 +122,7 @@ public sealed class CoreXmlWriterAbiTests
         var options = new XmlSerializerOptions { XmlEdition = edition };
         var converter = new SiblingScopeConverter();
         options.Converters.Add(converter);
-        const string expected = "<Int32><a xmlns=\"urn:a\"><p:nested xmlns:p=\"urn:p\" /></a><b xmlns=\"urn:b\"></b>" +
+        const string expected = "<Int32><a xmlns=\"urn:a\"><p:nested xmlns:p=\"urn:p\" /></a><b xmlns=\"urn:b\"><q:nested xmlns:q=\"urn:q\" /><inherited /></b>" +
             "<wide xmlns:p0=\"urn:0\" xmlns:p1=\"urn:1\" xmlns:p2=\"urn:2\" xmlns:p3=\"urn:3\" xmlns:p4=\"urn:4\" xmlns:p5=\"urn:5\" xmlns:p6=\"urn:6\" xmlns:p7=\"urn:7\" xmlns:p8=\"urn:8\" /><plain /></Int32>";
         Assert.Equal(expected, Serializer.Serialize(42, options));
         Assert.Equal(1, converter.Calls);
@@ -159,6 +159,18 @@ public sealed class CoreXmlWriterAbiTests
             Assert.Equal("", writer.LookupPrefix("urn:b"));
             Assert.Null(writer.LookupPrefix("urn:a"));
             Assert.Null(writer.LookupPrefix("urn:p"));
+            // Two previously retired scopes are now active concurrently, with different bindings.
+            writer.WriteStartElement("q", "nested", "urn:q");
+            Assert.Equal("q", writer.LookupPrefix("urn:q"));
+            Assert.Equal("", writer.LookupPrefix("urn:b"));
+            Assert.Null(writer.LookupPrefix("urn:a"));
+            Assert.Null(writer.LookupPrefix("urn:p"));
+            writer.WriteEndElement();
+            Assert.Null(writer.LookupPrefix("urn:q"));
+            Assert.Equal("", writer.LookupPrefix("urn:b"));
+            // Resolve the default namespace from the remaining parent, not the retired child.
+            writer.WriteStartElement("", "inherited", null);
+            writer.WriteEndElement();
             writer.WriteFullEndElement();
             Assert.Null(writer.LookupPrefix("urn:b"));
             writer.WriteStartElement("", "wide", "");

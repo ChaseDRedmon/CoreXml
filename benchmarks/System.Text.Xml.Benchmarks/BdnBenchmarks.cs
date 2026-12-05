@@ -22,7 +22,7 @@ internal static class BdnSuite
     {
         if (!args.Contains("--filter", StringComparer.Ordinal))
             throw new ArgumentException("Use --bdn --filter <benchmark pattern> (or '*' for all cases).");
-        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench)])
+        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench)])
             .Run(args, DefaultConfig.Instance.AddExporter(JsonExporter.Full)).ToArray();
         return summaries.Length != 0 && summaries.All(s => !s.HasCriticalValidationErrors &&
             s.Reports.Any() && s.Reports.All(r => r.Success)) ? 0 : 1;
@@ -45,7 +45,14 @@ internal static class BdnSuite
         }
         new DefaultNamespaceBench().Setup();
         new MixedNamespaceBench().Setup();
-        Console.WriteLine("BDN-VERIFY: 15/15 fixture preflights passed (no timing measurements).");
+        var borrowedFlat = new BorrowedFlatBench();
+        borrowedFlat.Setup(); borrowedFlat.Cleanup();
+        foreach (int items in new[] { 3, 10 })
+        {
+            var borrowedNested = new BorrowedNestedBench { Items = items };
+            borrowedNested.Setup(); borrowedNested.Cleanup();
+        }
+        Console.WriteLine("BDN-VERIFY: 18/18 fixture/carrier preflights passed (no timing measurements).");
     }
 }
 
@@ -66,8 +73,7 @@ public abstract class SerializerBench<T> where T : class
     protected virtual string NativeDefaultNamespace => "";
     protected abstract void Check(T? value);
 
-    [GlobalSetup]
-    public void Setup()
+    internal void PrepareFixture()
     {
         _sample = Create();
         _wire = new UTF8Encoding(false, true).GetBytes(ExpectedXml);
@@ -93,6 +99,12 @@ public abstract class SerializerBench<T> where T : class
             CloseOutput = false, CheckCharacters = true, NewLineHandling = NewLineHandling.Entitize,
             ConformanceLevel = ConformanceLevel.Document
         };
+    }
+
+    [GlobalSetup]
+    public void Setup()
+    {
+        PrepareFixture();
         byte[] nativeWire = Encoding.UTF8.GetBytes(ExpectedNativeXml);
         if (!NativeWrite().AsSpan().SequenceEqual(nativeWire))
             throw new InvalidOperationException($"{typeof(T).Name}: native literal byte oracle mismatch.");
@@ -111,6 +123,30 @@ public abstract class SerializerBench<T> where T : class
             $"coreSha256={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(StxSerializer).Assembly.Location)))} " +
             $"defaultWriteHandler={handlerStatus} nativeBytes={nativeWire.Length} nativeSha256={Convert.ToHexString(SHA256.HashData(nativeWire))} outputs=4/4 values=4/4");
     }
+
+    // Borrowed benchmarks reuse this exact fixture/mapping without inheriting its owned-byte methods.
+    internal byte[] Wire => _wire;
+    internal byte[] NativeWire => Encoding.UTF8.GetBytes(ExpectedNativeXml);
+    internal void CheckValue(T? value) => Check(value);
+    internal void NativeStreamWrite(Stream stream)
+    {
+        using var writer = XmlWriter.Create(stream, _writerSettings);
+        _native.Serialize(writer, _sample, _namespaces);
+    }
+    internal void ReflectionStreamWrite(Stream stream) => StxSerializer.Serialize(stream, _sample, _reflection);
+    internal void DefaultStreamWrite(Stream stream) => StxSerializer.Serialize(stream, _sample, _default);
+    internal void MetadataStreamWrite(Stream stream) => StxSerializer.Serialize(stream, _sample, _metadata);
+    internal T NativeStreamRead(Stream stream, XmlReaderSettings settings)
+    {
+        using var reader = XmlReader.Create(stream, settings);
+        var value = (T)_native.Deserialize(reader)!;
+        if (reader.MoveToContent() != XmlNodeType.None || !reader.EOF)
+            throw new InvalidOperationException("Native reader did not complete the document.");
+        return value;
+    }
+    internal T ReflectionStreamRead(Stream stream) => StxSerializer.Deserialize<T>(stream, _reflection)!;
+    internal T DefaultStreamRead(Stream stream) => StxSerializer.Deserialize<T>(stream, _default)!;
+    internal T MetadataStreamRead(Stream stream) => StxSerializer.Deserialize<T>(stream, _metadata)!;
 
     [Benchmark(Baseline = true), BenchmarkCategory("Write")]
     public byte[] NativeWrite()
