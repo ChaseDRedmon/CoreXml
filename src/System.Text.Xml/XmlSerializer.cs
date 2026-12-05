@@ -147,7 +147,9 @@ public static partial class XmlSerializer
             {
                 VerifySelectedEditionName(info.RootName.Name, options);
                 VerifySelectedEditionMemberNames(info, options);
+                bool defaultNamespace = info.RootName.Namespace.Length != 0;
                 int maxNameLength = hasNullable ? Math.Max(info.RootName.Name.Length, "xmlns:xsi".Length) : info.RootName.Name.Length;
+                if (defaultNamespace) maxNameLength = Math.Max(maxNameLength, "xmlns".Length);
                 int attributeCount = 0;
                 foreach (var property in info.Properties)
                 {
@@ -156,9 +158,9 @@ public static partial class XmlSerializer
                 }
                 var buffer = new ArrayBufferWriter<byte>();
                 var writer = new Utf8XmlWriter(buffer, options.MaxDepth, maxNameLength,
-                    maxAttributes: Math.Max(attributeCount, hasNullable ? 2 : 0), maxDocumentBytes: long.MaxValue,
-                    namespaceMode: hasNullable, lexicalMode: false, maxPendingTagBytes: long.MaxValue,
-                    spaceBeforeEmptyClose: hasNullable || attributeCount != 0, fourthEdition: options.FourthEdition);
+                    maxAttributes: Math.Max(attributeCount, hasNullable ? 2 : 0) + (defaultNamespace ? 1 : 0), maxDocumentBytes: long.MaxValue,
+                    namespaceMode: hasNullable || defaultNamespace, lexicalMode: false, maxPendingTagBytes: long.MaxValue,
+                    spaceBeforeEmptyClose: hasNullable || defaultNamespace || attributeCount != 0, fourthEdition: options.FourthEdition);
                 handler(writer, value);
                 writer.Complete();
                 return buffer.WrittenSpan.ToArray();
