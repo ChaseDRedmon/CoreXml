@@ -62,6 +62,30 @@ public sealed class P3AwaitedReaderClosureTests
     }
 
     [Theory]
+    [InlineData(Xml10Edition.Fourth, 17, 8)]
+    [InlineData(Xml10Edition.Fifth, 31, 22)]
+    [InlineData(Xml10Edition.Fourth, 4096, 4087)]
+    [InlineData(Xml10Edition.Fifth, 4096, 4087)]
+    public async Task Configured_ASCII_runs_preserve_split_supplementary_text_and_exact_budget(Xml10Edition edition, int chunk, int prefixLength)
+    {
+        string prefix = new('a', prefixLength), suffix = new('z', 64);
+        string xml = "<?xml version='1.0' encoding='utf-8'?><String>" + prefix + "😀" + suffix + "&amp;\r\n</String>";
+        string expected = prefix + "😀" + suffix + "&\n";
+        byte[] bytes = Encoding.UTF8.GetBytes(xml);
+        var options = new XmlSerializerOptions { XmlEdition = edition, MaxCharactersInDocument = xml.Length };
+        Assert.Equal(expected, XmlSerializer.Deserialize<string>(bytes.AsSpan(), options));
+        var gates = new P3RefillGates();
+        using var stream = new P3AwaitedStream(xml, gates, chunk);
+        var pending = XmlSerializer.DeserializeAsync<string>(stream, options).AsTask();
+        await gates.Drive(pending);
+        Assert.Equal(expected, await pending);
+        Assert.True(gates.Eof);
+        Assert.True(gates.Reads > 10);
+        Assert.Equal(0, gates.Active);
+        Assert.False(stream.Closed);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task Cancellation_waits_for_the_borrowed_refill_to_settle(bool bytes)
