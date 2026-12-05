@@ -68,6 +68,32 @@ public sealed class LifecycleTests
     }
 
     [Theory]
+    [InlineData(0)] [InlineData(1)] [InlineData(2)]
+    public void Writer_visits_sorted_attributes_before_content_and_each_predicate_once(int route)
+    {
+        var value = new Model();
+        XmlPropertyInfo Member(string name, XmlMemberKind kind, int order, int number, bool include = true) =>
+            new(name, typeof(int), o => { ((Model)o).Trace.Add("get-" + name); return number; },
+                (o, v) => ((Model)o).V = (int)v!, kind, "", false, order,
+                (o, v) => { Assert.Equal(number, Assert.IsType<int>(v)); ((Model)o).Trace.Add("predicate-" + name); return include; });
+        var info = new XmlTypeInfo<Model>("m", () => new Model(), [
+            Member("last", XmlMemberKind.Element, 0, 3),
+            Member("b", XmlMemberKind.Attribute, 20, 2),
+            Member("skip", XmlMemberKind.Element, -5, 9, false),
+            Member("a", XmlMemberKind.Attribute, 10, 1),
+            Member("first", XmlMemberKind.Element, -10, 4)], "",
+            o => ((Model)o).Trace.Add("before"), o => ((Model)o).Trace.Add("after"), null, null);
+        var options = new XmlSerializerOptions { TypeInfoResolver = XmlTypeInfoResolver.Combine() };
+        for (int i = 0; i < 2; i++)
+        {
+            value.Trace.Clear();
+            Assert.Equal("<m a=\"1\" b=\"2\"><first>4</first><last>3</last></m>", Write(route, true, value, options, info));
+            Assert.Equal(new[] { "before", "get-a", "predicate-a", "get-b", "predicate-b", "get-first", "predicate-first",
+                "get-skip", "predicate-skip", "get-last", "predicate-last", "after" }, value.Trace);
+        }
+    }
+
+    [Theory]
     [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)]
     public void Callback_faults_and_cancellation_keep_identity_and_never_retry_or_run_later_hooks(int slot)
     {
