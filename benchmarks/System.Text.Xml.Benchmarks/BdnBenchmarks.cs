@@ -22,7 +22,7 @@ internal static class BdnSuite
     {
         if (!args.Contains("--filter", StringComparer.Ordinal))
             throw new ArgumentException("Use --bdn --filter <benchmark pattern> (or '*' for all cases).");
-        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench)])
+        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench)])
             .Run(args, DefaultConfig.Instance.AddExporter(JsonExporter.Full)).ToArray();
         return summaries.Length != 0 && summaries.All(s => !s.HasCriticalValidationErrors &&
             s.Reports.Any() && s.Reports.All(r => r.Success)) ? 0 : 1;
@@ -37,7 +37,8 @@ internal static class BdnSuite
         new NestedBench { Items = 10 }.Setup();
         new NullableBench { Nil = false }.Setup();
         new NullableBench { Nil = true }.Setup();
-        Console.WriteLine("BDN-VERIFY: 6/6 fixture preflights passed (no timing measurements).");
+        foreach (string shape in new[] { "Plain", "Escaped", "Unicode" }) new LongTextBench { Shape = shape }.Setup();
+        Console.WriteLine("BDN-VERIFY: 9/9 fixture preflights passed (no timing measurements).");
     }
 }
 
@@ -273,9 +274,41 @@ public sealed class NullableItem
     public bool? Flag { get; set; }
 }
 
-[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem))]
+[MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory, BenchmarkLogicalGroupRule.ByParams)]
+public class LongTextBench : SerializerBench<TextPayload>
+{
+    [Params("Plain", "Escaped", "Unicode")] public string Shape { get; set; } = "Plain";
+    protected override TextPayload Create() => new() { Value = Shape switch
+    {
+        "Plain" => new string('a', 10000),
+        "Escaped" => string.Concat(Enumerable.Repeat("a&<z", 2500)),
+        "Unicode" => string.Concat(Enumerable.Repeat("Ω😀x", 2500)),
+        _ => throw new InvalidOperationException()
+    } };
+    protected override string ExpectedXml => "<TextPayload><Value>" + (Shape switch
+    {
+        "Plain" => new string('a', 10000),
+        "Escaped" => string.Concat(Enumerable.Repeat("a&amp;&lt;z", 2500)),
+        "Unicode" => string.Concat(Enumerable.Repeat("Ω😀x", 2500)),
+        _ => throw new InvalidOperationException()
+    }) + "</Value></TextPayload>";
+    protected override void Check(TextPayload? value)
+    {
+        if (value is null || value.Value.Length != 10000) throw new InvalidOperationException("LongText value length mismatch.");
+        string unit = Shape switch { "Plain" => "aaaa", "Escaped" => "a&<z", "Unicode" => "Ω😀x", _ => throw new InvalidOperationException() };
+        for (int i = 0; i < value.Value.Length; i += 4)
+            if (!value.Value.AsSpan(i, 4).SequenceEqual(unit)) throw new InvalidOperationException("LongText value mismatch.");
+    }
+}
+
+public sealed class TextPayload
+{
+    public string Value { get; set; } = "";
+}
+
+[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload))]
 public partial class DefaultContext : XmlSerializerContext;
 
-[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem))]
+[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload))]
 [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
 public partial class MetadataContext : XmlSerializerContext;
