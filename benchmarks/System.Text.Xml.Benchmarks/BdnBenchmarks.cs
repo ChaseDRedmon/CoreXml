@@ -22,7 +22,7 @@ internal static class BdnSuite
     {
         if (!args.Contains("--filter", StringComparer.Ordinal))
             throw new ArgumentException("Use --bdn --filter <benchmark pattern> (or '*' for all cases).");
-        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench), typeof(NumericIndentBench), typeof(OmissionBench), typeof(AttributedOmissionBench), typeof(AsyncFlatWriteBench), typeof(AsyncLongTextWriteBench), typeof(AsyncScalarReadBench), typeof(NamespaceTokenBench), typeof(WideNumericBench), typeof(DictionaryBench), typeof(StringFlatBench), typeof(StringNestedBench), typeof(SuspendedAsyncFlatWriteBench), typeof(SuspendedAsyncScalarReadBench)])
+        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench), typeof(NumericIndentBench), typeof(OmissionBench), typeof(AttributedOmissionBench), typeof(AsyncFlatWriteBench), typeof(AsyncLongTextWriteBench), typeof(AsyncScalarReadBench), typeof(NamespaceTokenBench), typeof(WideNumericBench), typeof(DictionaryBench), typeof(StringFlatBench), typeof(StringNestedBench), typeof(SuspendedAsyncFlatWriteBench), typeof(SuspendedAsyncScalarReadBench), typeof(NullableAttributeBench)])
             .Run(args, DefaultConfig.Instance.AddExporter(JsonExporter.Full)).ToArray();
         return summaries.Length != 0 && summaries.All(s => !s.HasCriticalValidationErrors &&
             s.Reports.Any() && s.Reports.All(r => r.Success)) ? 0 : 1;
@@ -72,7 +72,9 @@ internal static class BdnSuite
         foreach (int items in new[] { 3, 10 }) new StringNestedBench { Items = items }.Setup();
         using (var write = new SuspendedAsyncFlatWriteBench()) write.Setup().GetAwaiter().GetResult();
         using (var read = new SuspendedAsyncScalarReadBench()) read.Setup().GetAwaiter().GetResult();
-        Console.WriteLine("BDN-VERIFY: 42/42 fixture/carrier preflights passed (no timing measurements).");
+        new NullableAttributeBench { Nil = false }.Setup();
+        new NullableAttributeBench { Nil = true }.Setup();
+        Console.WriteLine("BDN-VERIFY: 44/44 fixture/carrier preflights passed (no timing measurements).");
     }
 }
 

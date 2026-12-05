@@ -13,7 +13,9 @@ compare native/public complete stream reads and owned writes, plus public span/s
 push reads. The 18 dictionary object cases compare reflection and actual generated metadata
 routes separately, with no native `XmlSerializer` peer for dictionary members. The separate
 24 string API cases match complete owned string operations against genuine native peers,
-without timed UTF-8 transcoding or byte-handler claims. Across 288 cases,
+without timed UTF-8 transcoding or byte-handler claims. Six library-only nullable
+attribute owned writes distinguish direct generated output from metadata without a
+fabricated native peer. Across 294 cases,
 fixture/carrier preflights check literal-byte/string, typed-value
 and/or ordered expanded-name event oracles for the applicable operations, record loaded Core
 and fixture hashes, and export raw BenchmarkDotNet results with allocated bytes/op.
