@@ -35,7 +35,19 @@ disposes a genuine `XmlWriter`; reads create/dispose a genuine `XmlReader` and c
 completion. Both implementations leave the caller stream open. Setup exercises the same
 operation bodies twice per route, verifies independent literal bytes and typed values,
 stream position/length, open ownership, input bytes unchanged and stale-output truncation.
-The total is 200 cases / 25 fixture-carrier preflights; setup correctness is not per-invocation
+The separate async API matrix adds eight cases: three flat writes (69 bytes), three
+long escaped-text object writes (27,542 bytes), and two built-in scalar string reads
+(28 and 22,017 UTF-8 bytes). Writes compare reflection with actual generated Default
+and Metadata context options; these are metadata-driven async writers, not direct
+handler measurements. Scalar reads have no distinct generated binder. All await the
+public async operation to completion using caller-owned MemoryStreams, reset inside
+the timed invocation. Setup repeats each body twice, checks literal bytes or typed
+values, document completion/stream ownership and input preservation or output
+truncation. This intentionally measures completed in-memory I/O, not suspended-await
+scheduling or physical I/O throughput; the wrapper's returned Task is included.
+There is no native XmlSerializer async peer, so these rows are **not comparable** to
+native async; reflection is the write baseline within this separate family.
+The total is 208 cases / 29 fixture-carrier preflights; setup correctness is not per-invocation
 validation during measurement. Compare only like carriers.
 
 ```sh
@@ -48,8 +60,8 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 
 Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
 readiness only; default out-of-process warm jobs provide measured results, and
-native is the per-operation baseline within each read/write category. `--bdn-verify`
-only executes the twenty-five preflights, and is the portable CI gate in both configurations;
+native is the per-operation baseline within each synchronous read/write category. `--bdn-verify`
+only executes the twenty-nine preflights, and is the portable CI gate in both configurations;
 it produces **no timing acceptance**. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core
@@ -62,7 +74,7 @@ hardware. Treat out-of-process warm timing and allocated B/op separately; compar
 confidence intervals and native-control drift, not selected best samples. Do not infer
 CPU counters, peak heap or general serializer superiority from these rows.
 
-This is a durable subset of #156/#158/#160. Cold starts, async carriers, raw tokens,
+This is a durable subset of #156/#158/#160. Cold starts, genuinely suspended async transport, raw tokens,
 option/shape extensions, deployment measurements and predeclared
 controlled-machine regression budgets remain separate acceptance work; no arbitrary
 latency threshold is imposed on ordinary hosted CI. Existing smoke commands below are

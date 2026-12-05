@@ -22,7 +22,7 @@ internal static class BdnSuite
     {
         if (!args.Contains("--filter", StringComparer.Ordinal))
             throw new ArgumentException("Use --bdn --filter <benchmark pattern> (or '*' for all cases).");
-        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench), typeof(NumericIndentBench), typeof(OmissionBench), typeof(AttributedOmissionBench)])
+        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench), typeof(NumericIndentBench), typeof(OmissionBench), typeof(AttributedOmissionBench), typeof(AsyncFlatWriteBench), typeof(AsyncLongTextWriteBench), typeof(AsyncScalarReadBench)])
             .Run(args, DefaultConfig.Instance.AddExporter(JsonExporter.Full)).ToArray();
         return summaries.Length != 0 && summaries.All(s => !s.HasCriticalValidationErrors &&
             s.Reports.Any() && s.Reports.All(r => r.Success)) ? 0 : 1;
@@ -57,7 +57,14 @@ internal static class BdnSuite
         foreach (string shape in new[] { "AllNull", "Mixed", "Present" }) new OmissionBench { Shape = shape }.Setup();
         new AttributedOmissionBench { Nil = false }.Setup();
         new AttributedOmissionBench { Nil = true }.Setup();
-        Console.WriteLine("BDN-VERIFY: 25/25 fixture/carrier preflights passed (no timing measurements).");
+        using (var flat = new AsyncFlatWriteBench()) flat.Setup().GetAwaiter().GetResult();
+        using (var text = new AsyncLongTextWriteBench()) text.Setup().GetAwaiter().GetResult();
+        foreach (int repetitions in new[] { 1, 2000 })
+        {
+            using var read = new AsyncScalarReadBench { Repetitions = repetitions };
+            read.Setup().GetAwaiter().GetResult();
+        }
+        Console.WriteLine("BDN-VERIFY: 29/29 fixture/carrier preflights passed (no timing measurements).");
     }
 }
 
@@ -158,6 +165,9 @@ public abstract class SerializerBench<T> where T : class
     internal void ReflectionStreamWrite(Stream stream) => StxSerializer.Serialize(stream, _sample, _reflection);
     internal void DefaultStreamWrite(Stream stream) => StxSerializer.Serialize(stream, _sample, _default);
     internal void MetadataStreamWrite(Stream stream) => StxSerializer.Serialize(stream, _sample, _metadata);
+    internal Task ReflectionStreamWriteAsync(Stream stream) => StxSerializer.SerializeAsync(stream, _sample, _reflection);
+    internal Task DefaultStreamWriteAsync(Stream stream) => StxSerializer.SerializeAsync(stream, _sample, _default.Options);
+    internal Task MetadataStreamWriteAsync(Stream stream) => StxSerializer.SerializeAsync(stream, _sample, _metadata.Options);
     internal T NativeStreamRead(Stream stream, XmlReaderSettings settings)
     {
         using var reader = XmlReader.Create(stream, settings);
