@@ -122,7 +122,7 @@ internal sealed partial class InternalSubsetReader
         }
     }
 
-    internal string ReadQName() => ParserInput.Complete(ReadQNameCoreAsync(false, default));
+    internal string ReadQName(bool bufferedContinuation = false) => ParserInput.Complete(ReadQNameCoreAsync(false, default, bufferedContinuation));
 
     internal async ValueTask<string> ReadQNameAsync(CancellationToken cancellationToken = default)
     {
@@ -131,13 +131,13 @@ internal sealed partial class InternalSubsetReader
         catch { _input.Fault(); throw; }
     }
 
-    private async ValueTask<string> ReadQNameCoreAsync(bool asynchronous, CancellationToken cancellationToken)
+    private async ValueTask<string> ReadQNameCoreAsync(bool asynchronous, CancellationToken cancellationToken, bool bufferedContinuation = false)
     {
-        string name = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
+        string name = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken, bufferedContinuation).ConfigureAwait(false);
         if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == ':')
         {
             await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-            return name + ":" + await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
+            return name + ":" + await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken, bufferedContinuation).ConfigureAwait(false);
         }
         return name;
     }

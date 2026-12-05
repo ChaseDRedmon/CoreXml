@@ -442,7 +442,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         ParserInput.Complete(ReadNameTokenAsync(nmtoken, context, false, default));
 
     private async ValueTask<string> ReadNameTokenAsync(bool nmtoken, NameTokenContext context,
-        bool asynchronous, CancellationToken cancellationToken)
+        bool asynchronous, CancellationToken cancellationToken, bool bufferedContinuation = false)
     {
         var name = _nameScratch ?? new System.Text.StringBuilder();
         _nameScratch = null; // The active operation exclusively owns this builder until it settles.
@@ -451,6 +451,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         {
             while (true)
             {
+                if (bufferedContinuation && name.Length != 0 && _input.TryAppendBufferedNameContinuation(name)) continue;
                 await RejectContentModelParameterReferenceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
                 int scalar = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
                 if (scalar < 0)
