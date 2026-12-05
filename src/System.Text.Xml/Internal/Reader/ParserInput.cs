@@ -139,6 +139,28 @@ internal sealed class ParserInput : IDisposable
         return true;
     }
 
+    // Only the ordinary synchronous QName scanner may request a continuation, after
+    // it has consumed a valid first scalar. The existing edition predicate remains authoritative.
+    internal bool TryAppendBufferedNameContinuation(StringBuilder value)
+    {
+        if (Xml11 || AccessBusy || State != ParserInputState.Active || _capture is not null ||
+            _current is not { Entity: null } frame)
+            return false;
+        int limit = Math.Min(frame.Length - frame.Position, int.MaxValue - frame.Location.Column);
+        if (limit <= 0) return false;
+        ReadOnlySpan<char> span = frame.Buffer.Span.Slice(frame.Position, limit);
+        int count = 0;
+        while (count < span.Length && span[count] <= '\x7f' && span[count] != ':' &&
+            XmlNameCharacters.IsCharacter(span[count], FourthEdition)) count++;
+        if (count == 0) return false;
+        value.Append(span[..count]);
+        frame.Position += count;
+        frame.PreviousCr = false;
+        frame.SkipXml11Lf = false;
+        frame.Location = frame.Location with { Column = frame.Location.Column + count };
+        return true;
+    }
+
     // False mode has only completed awaits: transport is selected before any async refill call.
     private async ValueTask<int> RawPeekCoreAsync(bool asynchronous, CancellationToken cancellationToken)
     {
