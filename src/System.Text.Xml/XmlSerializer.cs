@@ -142,12 +142,14 @@ public static partial class XmlSerializer
         {
             var info = rootInfo ?? options.GetTypeInfoCore(type);
             bool hasNullable = info.Properties.Any(p => p.PropertyType == typeof(string) ||
-                p.PropertyType == typeof(int?) || p.PropertyType == typeof(bool?));
+                p.PropertyType == typeof(int?) || p.PropertyType == typeof(bool?) ||
+                p.PropertyType == typeof(long?) || p.PropertyType == typeof(decimal?));
             if (info.Type == type && info.SerializeHandler is { } handler &&
                 (!hasNullable || !options.RespectNullableAnnotations) &&
                 (!options.WriteIndented || (info.RootName.Namespace.Length == 0 && info.Properties.All(p =>
                     p.Kind == XmlMemberKind.Element && p.NamespaceUri.Length == 0 &&
-                    (p.PropertyType == typeof(int) || p.PropertyType == typeof(bool))))))
+                    (p.PropertyType == typeof(int) || p.PropertyType == typeof(bool) ||
+                     p.PropertyType == typeof(long) || p.PropertyType == typeof(decimal))))))
             {
                 VerifySelectedEditionName(info.RootName.Name, options);
                 VerifySelectedEditionMemberNames(info, options);

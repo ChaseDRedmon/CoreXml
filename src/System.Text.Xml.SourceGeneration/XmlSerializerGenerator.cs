@@ -1399,6 +1399,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         string rootNamespace = GetRootNamespace(coreAssembly, model);
         bool defaultNamespace = rootNamespace.Length != 0;
         bool hasText = properties.Any(p => GetKind(coreAssembly, p) == "Text");
+        if (properties.Any(p => ScalarKind(p) is SpecialType.System_Int64 or SpecialType.System_Decimal) &&
+            (defaultNamespace || hasText || coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo")
+                ?.GetMembers("SupportsDirectWideNumericHandlers").OfType<IFieldSymbol>().SingleOrDefault() is not
+                { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true }))
+            return null;
         var nullOmitted = AllProperties(model).Where(p => GetIgnoreCondition(coreAssembly, p) == 3).ToArray();
         if (nullOmitted.Length != 0 && (defaultNamespace || hasText ||
             nullOmitted.Any(p => !properties.Contains(p, SymbolEqualityComparer.Default) || GetKind(coreAssembly, p) != "Element" ||
@@ -1419,7 +1424,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (properties.Length == 0 || properties.Any(p => p.RefKind != RefKind.None ||
             GetKind(coreAssembly, p) is not ("Element" or "Attribute" or "Text") ||
             (!defaultNamespace && GetNamespace(coreAssembly, p).Length != 0) ||
-            ScalarKind(p) is not (SpecialType.System_Int32 or SpecialType.System_Boolean or SpecialType.System_String) ||
+            ScalarKind(p) is not (SpecialType.System_Int32 or SpecialType.System_Int64 or SpecialType.System_Decimal or SpecialType.System_Boolean or SpecialType.System_String) ||
             (NullableScalar(p) && GetKind(coreAssembly, p) != "Element") ||
             (GetKind(coreAssembly, p) == "Text" && p.Type.SpecialType != SpecialType.System_String) ||
             (hasText && GetKind(coreAssembly, p) == "Attribute" && p.Type.SpecialType == SpecialType.System_String))) return null;
@@ -1479,17 +1484,21 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 return null;
         }
         const string invariant = "global::System.Globalization.CultureInfo.InvariantCulture";
-        IMethodSymbol? intFormat = null;
-        if (properties.Any(p => ScalarKind(p) == SpecialType.System_Int32))
+        const string invariantNumber = "global::System.Globalization.NumberFormatInfo.InvariantInfo";
+        var formats = new Dictionary<SpecialType, IMethodSymbol>();
+        foreach (var kind in properties.Select(ScalarKind).Where(k => k is SpecialType.System_Int32 or SpecialType.System_Int64 or SpecialType.System_Decimal).Distinct())
         {
-            var integer = compilation.GetSpecialType(SpecialType.System_Int32);
+            var scalar = compilation.GetSpecialType(kind);
+            string scalarName = kind switch { SpecialType.System_Int32 => "System.Int32", SpecialType.System_Int64 => "System.Int64", _ => "System.Decimal" };
+            string cultureName = kind == SpecialType.System_Decimal ? "System.Globalization.NumberFormatInfo" : "System.Globalization.CultureInfo";
+            string invariantExpression = kind == SpecialType.System_Decimal ? invariantNumber : invariant;
             var provider = Framework("System.IFormatProvider");
-            var culture = Framework("System.Globalization.CultureInfo");
-            if (!FormatterType(integer, "System.Int32") ||
+            var culture = Framework(cultureName);
+            if (!FormatterType(scalar, scalarName) ||
                 provider is not { TypeKind: TypeKind.Interface } || !FormatterType(provider, "System.IFormatProvider") ||
-                culture is not { TypeKind: TypeKind.Class } || !FormatterType(culture, "System.Globalization.CultureInfo") ||
+                culture is not { TypeKind: TypeKind.Class } || !FormatterType(culture, cultureName) ||
                 !culture.AllInterfaces.Contains(provider, SymbolEqualityComparer.Default) ||
-                binding.Model.GetSpeculativeSymbolInfo(binding.Position, SyntaxFactory.ParseExpression(invariant),
+                binding.Model.GetSpeculativeSymbolInfo(binding.Position, SyntaxFactory.ParseExpression(invariantExpression),
                     SpeculativeBindingOption.BindAsExpression).Symbol is not IPropertySymbol invariantProperty ||
                 !SymbolEqualityComparer.Default.Equals(invariantProperty.ContainingType, culture) ||
                 !SymbolEqualityComparer.Default.Equals(invariantProperty.Type, culture) ||
@@ -1497,11 +1506,13 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 invariantProperty.IsIndexer || invariantProperty.RefKind != RefKind.None || IsErrorObsolete(invariantProperty) ||
                 invariantProperty.GetMethod is not { IsStatic: true, MethodKind: MethodKind.PropertyGet, Parameters.Length: 0 } getter ||
                 !Ordinary(getter) || !SymbolEqualityComparer.Default.Equals(getter.ReturnType, culture)) return null;
-            intFormat = Bound(SyntaxFactory.ParseExpression("default(int).ToString(" + invariant + ")"));
-            if (intFormat is null || !Ordinary(intFormat) || intFormat.MethodKind != MethodKind.Ordinary || intFormat.IsStatic ||
-                !SymbolEqualityComparer.Default.Equals(intFormat.ContainingType, integer) ||
-                !SymbolEqualityComparer.Default.Equals(intFormat.ReturnType, text) || intFormat.Parameters.Length != 1 ||
-                !SymbolEqualityComparer.Default.Equals(intFormat.Parameters[0].Type, provider)) return null;
+            string keyword = kind switch { SpecialType.System_Int32 => "int", SpecialType.System_Int64 => "long", _ => "decimal" };
+            var format = Bound(SyntaxFactory.ParseExpression("default(" + keyword + ").ToString(" + invariantExpression + ")"));
+            if (format is null || !Ordinary(format) || format.MethodKind != MethodKind.Ordinary || format.IsStatic ||
+                !SymbolEqualityComparer.Default.Equals(format.ContainingType, scalar) ||
+                !SymbolEqualityComparer.Default.Equals(format.ReturnType, text) || format.Parameters.Length != 1 ||
+                !SymbolEqualityComparer.Default.Equals(format.Parameters[0].Type, provider)) return null;
+            formats.Add(kind, format);
         }
         var members = compilation.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T).Construct(propertyInfo);
         ITypeSymbol[] expected = [text, func.Construct(model), members, text, action.Construct(writer, model)];
@@ -1534,9 +1545,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             bool isString = property.Type.SpecialType == SpecialType.System_String;
             bool nullable = NullableScalar(property);
             SpecialType scalarKind = ScalarKind(property);
-            if (scalarKind == SpecialType.System_Int32 &&
-                !SymbolEqualityComparer.Default.Equals(intFormat,
-                    Bound(SyntaxFactory.ParseExpression(access + (nullable ? ".Value" : "") + ".ToString(" + invariant + ")")))) return null;
+            string formatProvider = scalarKind == SpecialType.System_Decimal ? invariantNumber : invariant;
+            if (formats.TryGetValue(scalarKind, out var format) &&
+                !SymbolEqualityComparer.Default.Equals(format,
+                    Bound(SyntaxFactory.ParseExpression(access + (nullable ? ".Value" : "") + ".ToString(" + formatProvider + ")")))) return null;
             if (defaultNamespace && !rootNamespaceWritten && GetKind(coreAssembly, property) != "Attribute")
             {
                 b.Append("writer.Attribute(\"xmlns\", ").Append(Literal(rootNamespace)).Append("); ");
@@ -1552,7 +1564,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 {
                     SpecialType.System_String => "member",
                     SpecialType.System_Boolean => "member ? \"true\" : \"false\"",
-                    _ => "member.ToString(" + invariant + ")"
+                    _ => "member.ToString(" + formatProvider + ")"
                 }).Append("); }");
                 continue;
             }
@@ -1573,7 +1585,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             {
                 b.Append(isString ? "writer.Text(member);" : scalarKind == SpecialType.System_Boolean
                     ? "writer.Text(member.Value ? \"true\" : \"false\");"
-                    : "writer.Text(member.Value.ToString(" + invariant + "));");
+                    : "writer.Text(member.Value.ToString(" + formatProvider + "));");
             }
             else if (isString)
             {
@@ -1585,13 +1597,13 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             else if (nullable)
             {
                 b.Append("if (member is { } scalar) writer.Text(")
-                    .Append(scalarKind == SpecialType.System_Boolean ? "scalar ? \"true\" : \"false\"" : "scalar.ToString(" + invariant + ")")
+                    .Append(scalarKind == SpecialType.System_Boolean ? "scalar ? \"true\" : \"false\"" : "scalar.ToString(" + formatProvider + ")")
                     .Append("); else { writer.Attribute(\"xsi:nil\", \"true\"); writer.Attribute(\"xmlns:xsi\", \"http://www.w3.org/2001/XMLSchema-instance\"); }");
             }
             else if (scalarKind == SpecialType.System_Boolean)
                 b.Append(declaration).Append("writer.Text(member ? \"true\" : \"false\");");
             else
-                b.Append(declaration).Append("writer.Text(member.ToString(").Append(invariant).Append("));");
+                b.Append(declaration).Append("writer.Text(member.ToString(").Append(formatProvider).Append("));");
             b.Append(" writer.EndElement(); }");
             if (omitNull) b.Append(" }");
         }
