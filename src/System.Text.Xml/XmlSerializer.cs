@@ -134,7 +134,8 @@ public static partial class XmlSerializer
     {
         // Do not probe converters (including factories) or metadata ahead of their native precedence.
         // Options are the actual frozen operation options, not defaults inferred from a context or handler.
-        if (options.Converters.Count == 0 && !options.WriteIndented && !options.IgnoreNullValues &&
+        if (options.Converters.Count == 0 && !options.IgnoreNullValues &&
+            (!options.WriteIndented || rootInfo?.SerializeHandler is not null || options.TypeInfoResolver is XmlSerializerContext) &&
             options.DefaultIgnoreCondition == XmlIgnoreCondition.Never && !options.IgnoreReferenceCycles &&
             options.MaxDepth >= 2 && value is not null && value.GetType() == type &&
             !Scalar.IsSupported(type) && options.GetCollection(type).ItemType is null)
@@ -143,7 +144,10 @@ public static partial class XmlSerializer
             bool hasNullable = info.Properties.Any(p => p.PropertyType == typeof(string) ||
                 p.PropertyType == typeof(int?) || p.PropertyType == typeof(bool?));
             if (info.Type == type && info.SerializeHandler is { } handler &&
-                (!hasNullable || !options.RespectNullableAnnotations))
+                (!hasNullable || !options.RespectNullableAnnotations) &&
+                (!options.WriteIndented || (info.RootName.Namespace.Length == 0 && info.Properties.All(p =>
+                    p.Kind == XmlMemberKind.Element && p.NamespaceUri.Length == 0 &&
+                    (p.PropertyType == typeof(int) || p.PropertyType == typeof(bool))))))
             {
                 VerifySelectedEditionName(info.RootName.Name, options);
                 VerifySelectedEditionMemberNames(info, options);
@@ -160,7 +164,8 @@ public static partial class XmlSerializer
                 var writer = new Utf8XmlWriter(buffer, options.MaxDepth, maxNameLength,
                     maxAttributes: Math.Max(attributeCount, hasNullable ? 2 : 0) + (defaultNamespace ? 1 : 0), maxDocumentBytes: long.MaxValue,
                     namespaceMode: hasNullable || defaultNamespace, lexicalMode: false, maxPendingTagBytes: long.MaxValue,
-                    spaceBeforeEmptyClose: hasNullable || defaultNamespace || attributeCount != 0, fourthEdition: options.FourthEdition);
+                    spaceBeforeEmptyClose: hasNullable || defaultNamespace || attributeCount != 0, fourthEdition: options.FourthEdition,
+                    flatChildLayout: options.WriteIndented ? GetLayout(CoreXmlSpace.None, 1, options) : null);
                 handler(writer, value);
                 writer.Complete();
                 return buffer.WrittenSpan.ToArray();

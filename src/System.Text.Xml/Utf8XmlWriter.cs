@@ -22,6 +22,8 @@ public sealed class Utf8XmlWriter
     private readonly bool _lexicalMode;
     private readonly bool _fourthEdition;
     private readonly bool _spaceBeforeEmptyClose;
+    // Only the serializer's trusted flat numeric handler supplies a validated newline + indent.
+    private readonly string? _flatChildLayout;
     private bool _operationStarted;
     private readonly int _maxDepth;
     private readonly int _maxNameLength;
@@ -85,7 +87,7 @@ public sealed class Utf8XmlWriter
     internal Utf8XmlWriter(IBufferWriter<byte> sink, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, bool namespaceMode, bool lexicalMode,
         long maxPendingTagBytes, bool spaceBeforeEmptyClose = false, bool deferAutomaticDeclarations = false,
-        bool fourthEdition = false)
+        bool fourthEdition = false, string? flatChildLayout = null)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPendingTagBytes);
         ArgumentNullException.ThrowIfNull(sink);
@@ -97,6 +99,7 @@ public sealed class Utf8XmlWriter
         _lexicalMode = lexicalMode;
         _fourthEdition = fourthEdition;
         _spaceBeforeEmptyClose = spaceBeforeEmptyClose;
+        _flatChildLayout = flatChildLayout;
         _maxDepth = maxDepth;
         _maxNameLength = maxNameLength;
         _maxAttributes = maxAttributes;
@@ -124,6 +127,7 @@ public sealed class Utf8XmlWriter
             if (_rootStarted && _elements.Count == 0)
                 throw new InvalidOperationException("Only one root element is allowed.");
             CloseStart();
+            if (_flatChildLayout is not null && _elements.Count == 1) Write(_flatChildLayout);
             if (_namespaceScope is null)
             {
                 Write("<");
@@ -645,6 +649,11 @@ public sealed class Utf8XmlWriter
         {
             if (_elements.Count == 0)
                 throw new InvalidOperationException("There is no element to close.");
+            if (_flatChildLayout is not null && _elements.Count == 1 && !_startOpen)
+            {
+                // The prepared child layout begins with the actual LF or CRLF option.
+                Write(_flatChildLayout.AsSpan(0, _flatChildLayout[0] == '\r' ? 2 : 1));
+            }
             if (full) CloseStart(fullEnd: true);
             if (_startOpen)
             {
