@@ -6,7 +6,7 @@ Metadata byte-array/span operations to a cached **genuine** `System.Xml.Serializ
 The native read uses its own decoder/reader; it does not use the compatibility bridge.
 The complete native write includes stream/writer construction, close and returned array copy.
 
-The matrix is 120 cases: flat scalar (69 bytes), flat attributed (65 bytes),
+The owned-byte/span matrix is 120 cases: flat scalar (69 bytes), flat attributed (65 bytes),
 nested three-item (494 bytes), nested ten-item (908 bytes), nullable scalar
 values (65 bytes) and nulls (185 owned bytes, 181 native bytes), and long Plain,
 Escaped and Unicode text (10,042, 27,542 and 17,542 UTF-8 bytes respectively).
@@ -23,6 +23,17 @@ and Metadata are distinct; the preflight logs the observed Default direct-write
 handler availability, not a claim that a direct read or all generated operations
 are fast paths. Generated source review and current dispatch tests remain authoritative.
 
+The separate synchronous borrowed-stream matrix adds 24 cases (Flat, Nested3, Nested10;
+eight routes each). Caller-owned input/output `MemoryStream`s are allocated once in setup,
+then reset inside every timed invocation. Writes include completion of the public
+serialization operation and return length, not an owned array copy. Native creates and
+disposes a genuine `XmlWriter`; reads create/dispose a genuine `XmlReader` and check document
+completion. Both implementations leave the caller stream open. Setup exercises the same
+operation bodies twice per route, verifies independent literal bytes and typed values,
+stream position/length, open ownership, input bytes unchanged and stale-output truncation.
+The total is 144 cases / 18 fixture-carrier preflights; setup correctness is not per-invocation
+validation during measurement. Compare only like carriers.
+
 ```sh
 dotnet restore System.Text.Xml.slnx
 dotnet build System.Text.Xml.slnx -c Release --no-restore
@@ -34,7 +45,7 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
 readiness only; default out-of-process warm jobs provide measured results, and
 native is the per-operation baseline within each read/write category. `--bdn-verify`
-only executes the fifteen preflights, and is the portable CI gate in both configurations;
+only executes the eighteen preflights, and is the portable CI gate in both configurations;
 it produces **no timing acceptance**. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core
@@ -47,8 +58,8 @@ hardware. Treat out-of-process warm timing and allocated B/op separately; compar
 confidence intervals and native-control drift, not selected best samples. Do not infer
 CPU counters, peak heap or general serializer superiority from these rows.
 
-This is the first durable subset of #156/#158/#160. Cold starts, borrowed and async
-carriers, raw tokens, option/shape extensions, deployment measurements and predeclared
+This is a durable subset of #156/#158/#160. Cold starts, async carriers, raw tokens,
+option/shape extensions, deployment measurements and predeclared
 controlled-machine regression budgets remain separate acceptance work; no arbitrary
 latency threshold is imposed on ordinary hosted CI. Existing smoke commands below are
 unchanged and have different measurement boundaries.

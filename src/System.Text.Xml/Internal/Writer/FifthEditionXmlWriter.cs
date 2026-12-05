@@ -31,9 +31,9 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     private readonly HashSet<string> _generatedDeclarations = new(StringComparer.Ordinal);
     private string? _declarationPrefix;
     private int _generatedPrefixNumber;
-    // Only active depth and the current tag are retained, plus one small empty spare.
+    // Only active depth and the current tag are retained, plus at most two small empty spares.
     private readonly List<Dictionary<string, string>> _scopes = new();
-    private Dictionary<string, string>? _spareScope;
+    private Dictionary<string, string>? _spareScope, _secondSpareScope;
     // One snapshot per active element; inherited strings are shared, not copied.
     private readonly List<(string Lang, CoreXmlSpace Space)> _contexts = new();
     private readonly int _maxNameLength, _maxAttributes;
@@ -465,7 +465,8 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         if (_namespaceAware)
         {
             _scopes.Add(_spareScope ?? new Dictionary<string, string>(StringComparer.Ordinal));
-            _spareScope = null;
+            _spareScope = _secondSpareScope;
+            _secondSpareScope = null;
             if (_settings is not null) _namespaceScopeStarts.Add(_namespaceHistory.Count);
             Bind(prefix ?? string.Empty, ns ?? string.Empty);
             _contexts.Add(_contexts.Count == 0 ? (string.Empty, CoreXmlSpace.None) : _contexts[^1]);
@@ -499,10 +500,11 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             var retired = _scopes[^1];
             _scopes.RemoveAt(_scopes.Count - 1);
             _contexts.RemoveAt(_contexts.Count - 1);
-            // Retain only a small dictionary; wide namespace tags do not enlarge the spare.
-            if (_spareScope is null && retired.Count <= 8)
+            // Retain at most two small dictionaries; wide namespace tags do not enlarge either spare.
+            if (_secondSpareScope is null && retired.Count <= 8)
             {
                 retired.Clear();
+                _secondSpareScope = _spareScope;
                 _spareScope = retired;
             }
         }
