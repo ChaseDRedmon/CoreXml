@@ -1398,7 +1398,15 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
         if (properties.Length == 0 || properties.Any(p => p.RefKind != RefKind.None ||
             GetKind(coreAssembly, p) is not ("Element" or "Attribute") || GetNamespace(coreAssembly, p).Length != 0 ||
-            p.Type.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Boolean or SpecialType.System_String))) return null;
+            ScalarKind(p) is not (SpecialType.System_Int32 or SpecialType.System_Boolean or SpecialType.System_String) ||
+            (NullableScalar(p) && GetKind(coreAssembly, p) != "Element"))) return null;
+
+        // Nullable elements use the same constructor but need explicit admission by the actual Core.
+        if (properties.Any(NullableScalar) &&
+            coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo")
+                ?.GetMembers("SupportsDirectNullableElementHandlers").OfType<IFieldSymbol>().SingleOrDefault() is not
+                { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true })
+            return null;
 
         // The original handler constructor also exists on older Core binaries, but their
         // metadata guard allows elements only. Don't emit the widened contract against them.
@@ -1426,7 +1434,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var text = compilation.GetSpecialType(SpecialType.System_String);
         const string invariant = "global::System.Globalization.CultureInfo.InvariantCulture";
         IMethodSymbol? intFormat = null;
-        if (properties.Any(p => p.Type.SpecialType == SpecialType.System_Int32))
+        if (properties.Any(p => ScalarKind(p) == SpecialType.System_Int32))
         {
             var integer = compilation.GetSpecialType(SpecialType.System_Int32);
             var provider = Framework("System.IFormatProvider");
@@ -1456,7 +1464,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (constructors.Length != 1) return null;
         string full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         string writerName = writer.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        bool needsAttribute = properties.Any(p => p.Type.SpecialType == SpecialType.System_String || GetKind(coreAssembly, p) == "Attribute");
+        bool needsAttribute = properties.Any(p => p.Type.SpecialType == SpecialType.System_String || NullableScalar(p) || GetKind(coreAssembly, p) == "Attribute");
         foreach (string name in needsAttribute ? new[] { "StartElement", "Text", "EndElement", "Attribute" } : new[] { "StartElement", "Text", "EndElement" })
         {
             var call = SyntaxFactory.ParseExpression("default(" + writerName + ")!." + name +
@@ -1477,9 +1485,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (!SymbolEqualityComparer.Default.Equals(property, binding.Model.GetSpeculativeSymbolInfo(binding.Position,
                 SyntaxFactory.ParseExpression(access), SpeculativeBindingOption.BindAsExpression).Symbol)) return null;
             bool isString = property.Type.SpecialType == SpecialType.System_String;
-            if (property.Type.SpecialType == SpecialType.System_Int32 &&
+            bool nullable = NullableScalar(property);
+            SpecialType scalarKind = ScalarKind(property);
+            if (scalarKind == SpecialType.System_Int32 &&
                 !SymbolEqualityComparer.Default.Equals(intFormat,
-                    Bound(SyntaxFactory.ParseExpression(access + ".ToString(" + invariant + ")")))) return null;
+                    Bound(SyntaxFactory.ParseExpression(access + (nullable ? ".Value" : "") + ".ToString(" + invariant + ")")))) return null;
             // Match ordinary serialization: evaluate the getter once, before emitting its member.
             b.Append("{ var member = value.").Append(Escape(property.Name)).Append("; ");
             string name = Literal(GetMemberName(coreAssembly, property));
@@ -1497,7 +1507,13 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.Append("writer.StartElement(").Append(name).Append("); ");
             if (isString)
                 b.Append("if (member is not null) writer.Text(member); else { writer.Attribute(\"xsi:nil\", \"true\"); writer.Attribute(\"xmlns:xsi\", \"http://www.w3.org/2001/XMLSchema-instance\"); }");
-            else if (property.Type.SpecialType == SpecialType.System_Boolean)
+            else if (nullable)
+            {
+                b.Append("if (member is { } scalar) writer.Text(")
+                    .Append(scalarKind == SpecialType.System_Boolean ? "scalar ? \"true\" : \"false\"" : "scalar.ToString(" + invariant + ")")
+                    .Append("); else { writer.Attribute(\"xsi:nil\", \"true\"); writer.Attribute(\"xmlns:xsi\", \"http://www.w3.org/2001/XMLSchema-instance\"); }");
+            }
+            else if (scalarKind == SpecialType.System_Boolean)
                 b.Append("writer.Text(member ? \"true\" : \"false\");");
             else
                 b.Append("writer.Text(member.ToString(").Append(invariant).Append("));");
@@ -1509,6 +1525,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             Literal(GetRoot(coreAssembly, model)) + ", static () => new " + full +
             "(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[0], \"\", " + handler + ")");
         return SymbolEqualityComparer.Default.Equals(constructors[0], Bound(creation)) ? handler : null;
+
+        static bool NullableScalar(IPropertySymbol p) => p.Type is INamedTypeSymbol
+            { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
+        static SpecialType ScalarKind(IPropertySymbol p) => NullableScalar(p)
+            ? ((INamedTypeSymbol)p.Type).TypeArguments[0].SpecialType : p.Type.SpecialType;
 
         // References remain trusted inputs, not authenticated publishers. Require genuine framework
         // definitions and their exact global spellings, never a source or name-only formatter.

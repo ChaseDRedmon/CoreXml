@@ -135,6 +135,44 @@ public sealed class P3OwnedByteCarrierTests
         Assert.Equal(order, reflected.Calls);
     }
 
+    [Theory]
+    [InlineData(Xml10Edition.Fourth, -7, false)] [InlineData(Xml10Edition.Fourth, null, null)]
+    [InlineData(Xml10Edition.Fifth, -7, null)] [InlineData(Xml10Edition.Fifth, null, true)]
+    public void Generated_nullable_elements_keep_values_nil_spelling_and_getter_order(Xml10Edition edition, int? number, bool? flag)
+    {
+        const string nilAttribute = " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />";
+        string numberXml = number is null ? "<Number" + nilAttribute : "<Number>-7</Number>";
+        string flagXml = flag is null ? "<Flag" + nilAttribute : flag.Value ? "<Flag>true</Flag>" : "<Flag>false</Flag>";
+        string wire = "<optional count=\"3\">" + numberXml + flagXml + "</optional>";
+        var generated = new P4NullableDefaultContext().P4NullableElements;
+        var metadata = new P4NullableMetadataContext().P4NullableElements;
+        Assert.NotNull(generated.SerializeHandler);
+        Assert.Null(metadata.SerializeHandler);
+        Assert.Null(new P4NullableDefaultContext().P4NullableAttributes.SerializeHandler);
+        int handlers = 0;
+        var observed = new XmlTypeInfo<P4NullableElements>(generated.RootName.Name, () => new(), generated.Properties, "", (writer, value) =>
+        {
+            handlers++;
+            generated.SerializeHandler!(writer, value);
+        });
+        foreach (var (info, respect) in new[] { (observed, false), (metadata, false), (observed, true) })
+        {
+            var value = new P4NullableElements { Number = number, Flag = flag };
+            var options = new XmlSerializerOptions { XmlEdition = edition, RespectNullableAnnotations = respect };
+            Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, options, info));
+            Assert.Equal(new[] { "Count", "Number", "Flag" }, value.Calls);
+        }
+        var omitted = new P4NullableElements();
+        Assert.Equal(Encoding.UTF8.GetBytes("<optional count=\"3\" />"), S.SerializeToUtf8Bytes(omitted,
+            new XmlSerializerOptions { XmlEdition = edition, IgnoreNullValues = true }, observed));
+        Assert.Equal(new[] { "Count", "Number", "Flag" }, omitted.Calls);
+        Assert.Equal(1, handlers);
+        var contextual = new P4NullableElements { Number = number, Flag = flag };
+        Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(contextual,
+            new P4NullableDefaultContext(new XmlSerializerOptions { XmlEdition = edition })));
+        Assert.Equal(new[] { "Count", "Number", "Flag" }, contextual.Calls);
+    }
+
     [Fact]
     public void Generated_numeric_attribute_only_root_preserves_empty_element_spelling()
     {
@@ -209,3 +247,28 @@ public partial class P4AttributeDefaultContext : XmlSerializerContext;
 [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
 [XmlSerializable(typeof(P4MixedAttributes))]
 public partial class P4AttributeMetadataContext : XmlSerializerContext;
+
+[XmlRoot("optional")]
+public sealed class P4NullableElements
+{
+    internal readonly List<string> Calls = [];
+    private int? _number;
+    private bool? _flag;
+    [XmlPropertyOrder(-1)]
+    public int? Number { get { Calls.Add(nameof(Number)); return _number; } set => _number = value; }
+    public bool? Flag { get { Calls.Add(nameof(Flag)); return _flag; } set => _flag = value; }
+    [XmlAttribute("count")]
+    public int Count { get { Calls.Add(nameof(Count)); return 3; } set { } }
+}
+
+public sealed class P4NullableAttributes
+{
+    [XmlAttribute("count")] public int? Count { get; set; }
+}
+
+[XmlSerializable(typeof(P4NullableElements)), XmlSerializable(typeof(P4NullableAttributes))]
+public partial class P4NullableDefaultContext : XmlSerializerContext;
+
+[XmlSerializable(typeof(P4NullableElements))]
+[XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+public partial class P4NullableMetadataContext : XmlSerializerContext;

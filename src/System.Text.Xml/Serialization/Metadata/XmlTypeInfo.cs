@@ -169,6 +169,9 @@ public class XmlTypeInfo
     /// Generators use this capability to retain metadata-only binding against earlier Core versions.</summary>
     public const bool SupportsDirectAttributeHandlers = true;
 
+    /// <summary>Indicates direct UTF-8 handler support for namespace-free nullable int/bool elements.</summary>
+    public const bool SupportsDirectNullableElementHandlers = true;
+
     internal readonly Dictionary<(string, string, XmlMemberKind), int> Lookup = new();
     internal const string DiscriminatorNamespace = "urn:system-text-xml:polymorphism:v1";
     internal XmlTypeInfo? PolymorphicBase { get; }
@@ -280,10 +283,11 @@ public class XmlTypeInfo
             type.BaseType != typeof(object) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ||
             namespaceUri.Length != 0 || Properties.Count == 0 ||
             Properties.Any(p => p.Kind is not (XmlMemberKind.Element or XmlMemberKind.Attribute) || p.NamespaceUri.Length != 0 ||
-                (p.PropertyType != typeof(int) && p.PropertyType != typeof(bool) && p.PropertyType != typeof(string)) ||
+                (p.PropertyType != typeof(int) && p.PropertyType != typeof(bool) && p.PropertyType != typeof(string) &&
+                 !(p.Kind == XmlMemberKind.Element && (p.PropertyType == typeof(int?) || p.PropertyType == typeof(bool?)))) ||
                 p.IgnoreCondition is not (null or XmlIgnoreCondition.Never) || p.ShouldSerialize is not null ||
                 p.ObjectCreationHandling != XmlObjectCreationHandling.Replace))
-            throw new NotSupportedException("Direct UTF-8 handlers require a public sealed nonnested nongeneric direct-object class with nonempty namespace-free int/bool/string elements or attributes and no omission or predicates.");
+            throw new NotSupportedException("Direct UTF-8 handlers require a public sealed nonnested nongeneric direct-object class with nonempty namespace-free int/bool/string elements or attributes, nullable int/bool elements and no omission or predicates.");
         SerializeHandler = serializeHandler;
     }
 
@@ -430,15 +434,15 @@ public sealed class XmlTypeInfo<T> : XmlTypeInfo
 
     /// <summary>Constructs immutable metadata with a trusted synchronous UTF-8 document handler.</summary>
     /// <remarks>The definition must describe a public sealed nonnested nongeneric class directly based on object,
-    /// not an enumerable, with at least one int/bool/string element or attribute. The handler is trusted executable metadata, not
+    /// not an enumerable, with at least one int/bool/string element or attribute or nullable int/bool element. The handler is trusted executable metadata, not
     /// inspected or proven equivalent to the getters. It must write the complete declared root, attributes before elements,
     /// in definition order within each group, invoking each getter once, with the same getter effects,
     /// values and compact XML representation as ordinary serialization. It must not retain or complete the writer;
     /// the serializer calls Complete. Failures propagate without retry. Only owned synchronous byte output may use
     /// it, for a nonnull exact-type value with actual compact, default-omission, default-cycle options, no converters
-    /// and MaxDepth at least two. Definitions containing string members additionally require
-    /// RespectNullableAnnotations=false. Nonnull string elements, including empty strings, use Text and full end tags;
-    /// null string elements use xsi:nil="true" followed by the xmlns:xsi declaration for the XML Schema instance URI
+    /// and MaxDepth at least two. Definitions containing string or nullable members additionally require
+    /// RespectNullableAnnotations=false. Nonnull elements use Text and full end tags, including empty strings;
+    /// null elements use xsi:nil="true" followed by the xmlns:xsi declaration for the XML Schema instance URI
     /// and a spaced empty close. Null string attributes are omitted. Attribute-only roots use a spaced empty close.
     /// Other operations use ordinary metadata. Mapped namespaces, other member types,
     /// omission and predicates are unsupported; wrapping metadata does not inherit the handler.</remarks>
