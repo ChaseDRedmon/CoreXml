@@ -74,11 +74,44 @@ hardware. Treat out-of-process warm timing and allocated B/op separately; compar
 confidence intervals and native-control drift, not selected best samples. Do not infer
 CPU counters, peak heap or general serializer superiority from these rows.
 
-This is a durable subset of #156/#158/#160. Cold starts, genuinely suspended async transport, raw tokens,
+This is a durable subset of #156/#158/#160. Genuinely suspended async transport, raw tokens,
 option/shape extensions, deployment measurements and predeclared
 controlled-machine regression budgets remain separate acceptance work; no arbitrary
 latency threshold is imposed on ordinary hosted CI. Existing smoke commands below are
 unchanged and have different measurement boundaries.
+
+## Process-fresh flat first-operation probe (#158)
+
+Do not use the warm BDN setup or a Dry job as first-call timing: setup calls all
+routes, and allocation diagnostics may invoke the workload again. The separate
+`--cold-flat <route>` entry measures **one** public operation in a fresh process.
+The checked-in runner starts a new process for each of eight read/write routes
+(native, reflection, Default, Metadata) on the same 69-byte Flat literal. It
+prepares only the literal and sample before timing; new options/context/native
+serializer, operation-owned I/O, initialization and the first API call are inside
+the interval. It validates the actual retained result after timing, without a
+second serialization. `--cold-flat-verify` separately checks all eight routes,
+with no timings (also run in both hosted configurations).
+
+```sh
+dotnet build benchmarks/System.Text.Xml.Benchmarks -c Release
+dotnet benchmarks/System.Text.Xml.Benchmarks/bin/Release/net10.0/System.Text.Xml.Benchmarks.dll --cold-flat-verify
+taskset -c 2 python3 benchmarks/System.Text.Xml.Benchmarks/run-cold-flat.py --launches 5 --output /tmp/stx-cold-flat-run
+```
+
+Build from a clean committed tree immediately before running. The evidence
+folder must be new and outside the checkout. Each sample retains command,
+stdout/stderr, exit status, timestamp delta/frequency, calling-thread managed
+allocation delta, and loaded XML assembly paths/hashes/MVIDs. The runner pins the
+source revision, archives compiled assemblies and generated sources, records SDK and
+affinity, rotates route order
+and stops on failure. Runtime startup and literal/sample preparation are **not**
+measured; neither filesystem caches nor runtime precompilation are disabled.
+This is process-fresh initialization plus first-operation latency, not OS-cold
+startup, CPU counters, peak heap or total process allocations (calling-thread
+allocation excludes JIT/native and other-thread memory). Do not mix with warm
+BDN results. Five launches are a bounded observation, not a release regression
+budget or general speedup guarantee.
 
 ## Fixed scalar write-cost probes
 
