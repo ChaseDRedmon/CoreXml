@@ -136,6 +136,81 @@ public sealed class P3OwnedByteCarrierTests
     }
 
     [Theory]
+    [InlineData(Xml10Edition.Fourth, false)] [InlineData(Xml10Edition.Fourth, true)]
+    [InlineData(Xml10Edition.Fifth, false)] [InlineData(Xml10Edition.Fifth, true)]
+    public void Generated_wide_numerics_preserve_scale_nil_omission_and_getter_order(Xml10Edition edition, bool nil)
+    {
+        const string nilTag = " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />";
+        string wire = "<wide id=\"9223372036854775807\" rate=\"1.2300\"><Number>-9223372036854775808</Number><Amount>-79228162514264337593543950335</Amount>" +
+            (nil ? "<OptionalLong" + nilTag + "<OptionalDecimal" + nilTag :
+                "<OptionalLong>0</OptionalLong><OptionalDecimal>0.000</OptionalDecimal><OmitLong>-7</OmitLong><OmitDecimal>2.500</OmitDecimal>") + "</wide>";
+        var generated = new P4WideDefaultContext().P4WideNumericPayload;
+        var metadata = new P4WideMetadataContext().P4WideNumericPayload;
+        Assert.NotNull(generated.SerializeHandler); Assert.Null(metadata.SerializeHandler);
+        int handlers = 0;
+        var observed = new XmlTypeInfo<P4WideNumericPayload>(generated.RootName.Name, () => new(), generated.Properties, "", (writer, value) =>
+        { handlers++; generated.SerializeHandler!(writer, value); });
+        string[] order = ["Id", "Rate", "Number", "Amount", "OptionalLong", "OptionalDecimal", "OmitLong", "OmitDecimal"];
+        var previous = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            var culture = (System.Globalization.CultureInfo)new System.Globalization.CultureInfo("fr-FR").Clone();
+            culture.NumberFormat.NegativeSign = "~";
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+            foreach (var (info, respect) in new[] { (observed, false), (metadata, false), (observed, true) })
+            {
+                var value = NewValue();
+                Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, new XmlSerializerOptions { XmlEdition = edition, RespectNullableAnnotations = respect }, info));
+                Assert.Equal(order, value.Calls);
+            }
+            var reflected = NewValue();
+            Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(reflected, new XmlSerializerOptions { XmlEdition = edition }));
+            Assert.Equal(order, reflected.Calls); Assert.Equal(1, handlers);
+            var failed = NewValue(); failed.Failure = new InvalidOperationException("numeric getter");
+            Assert.Same(failed.Failure, Xunit.Record.Exception(() => S.SerializeToUtf8Bytes(failed, new XmlSerializerOptions { XmlEdition = edition }, observed)));
+            Assert.Equal(order[..4], failed.Calls); Assert.Equal(2, handlers);
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = previous; }
+        P4WideNumericPayload NewValue() => new() { OptionalLong = nil ? null : 0, OptionalDecimal = nil ? null : 0.000m,
+            OmitLong = nil ? null : -7, OmitDecimal = nil ? null : 2.500m };
+    }
+
+    [Fact]
+    public void Each_wide_nullable_type_independently_admits_nil_and_respects_actual_annotation_options()
+    {
+        const string nil = " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />";
+        var context = new P4WideDefaultContext();
+        Check(context.P4WideNullableLong, new P4WideNullableLong(), "<WideLong><Value" + nil + "</WideLong>");
+        Check(context.P4WideNullableDecimal, new P4WideNullableDecimal(), "<WideDecimal><Value" + nil + "</WideDecimal>");
+        static void Check<T>(XmlTypeInfo<T> generated, T value, string wire) where T : class, new()
+        {
+            Assert.NotNull(generated.SerializeHandler);
+            int handlers = 0;
+            var observed = new XmlTypeInfo<T>(generated.RootName.Name, () => new T(), generated.Properties, "", (writer, item) =>
+            { handlers++; generated.SerializeHandler!(writer, item); });
+            Assert.Equal(wire, Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(value, new XmlSerializerOptions(), observed)));
+            Assert.Equal(wire, Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(value, new XmlSerializerOptions { RespectNullableAnnotations = true }, observed)));
+            Assert.Equal(1, handlers);
+        }
+    }
+
+    [Fact]
+    public void Generated_wide_numeric_indentation_and_excluded_profiles_use_actual_metadata()
+    {
+        var generated = new P4WideDefaultContext().P4WideIndentPayload;
+        Assert.NotNull(generated.SerializeHandler);
+        Assert.Null(new P4WideDefaultContext().P4WideNamespacedPayload.SerializeHandler);
+        Assert.Null(new P4WideDefaultContext().P4WideTextPayload.SerializeHandler);
+        int handlers = 0;
+        var observed = new XmlTypeInfo<P4WideIndentPayload>(generated.RootName.Name, () => new(), generated.Properties, "", (writer, value) =>
+        { handlers++; generated.SerializeHandler!(writer, value); });
+        var options = new XmlSerializerOptions { WriteIndented = true, NewLine = "\n", IndentSize = 3 };
+        Assert.Equal("<wide-indent>\n   <Number>9223372036854775807</Number>\n   <Amount>1.2300</Amount>\n</wide-indent>",
+            Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(new P4WideIndentPayload(), options, observed)));
+        Assert.Equal(1, handlers);
+    }
+
+    [Theory]
     [InlineData(Xml10Edition.Fourth, -7, false)] [InlineData(Xml10Edition.Fourth, null, null)]
     [InlineData(Xml10Edition.Fifth, -7, null)] [InlineData(Xml10Edition.Fifth, null, true)]
     public void Generated_nullable_elements_keep_values_nil_spelling_and_getter_order(Xml10Edition edition, int? number, bool? flag)
@@ -732,3 +807,43 @@ public sealed class P4MixedOmission
 public partial class P4OmissionDefaultContext : XmlSerializerContext;
 [XmlSerializable(typeof(P4NullOmissionPayload)), XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
 public partial class P4OmissionMetadataContext : XmlSerializerContext;
+
+[XmlRoot("wide")]
+public sealed class P4WideNumericPayload
+{
+    internal readonly List<string> Calls = [];
+    internal Exception? Failure;
+    private long? _optionalLong, _omitLong;
+    private decimal? _optionalDecimal, _omitDecimal;
+    [XmlAttribute("id"), XmlPropertyOrder(0)] public long Id { get { Calls.Add("Id"); return long.MaxValue; } set { } }
+    [XmlAttribute("rate"), XmlPropertyOrder(1)] public decimal Rate { get { Calls.Add("Rate"); return 1.2300m; } set { } }
+    [XmlPropertyOrder(-6)] public long Number { get { Calls.Add("Number"); return long.MinValue; } set { } }
+    [XmlPropertyOrder(-5)] public decimal Amount { get { Calls.Add("Amount"); if (Failure is not null) throw Failure; return decimal.MinValue; } set { } }
+    [XmlPropertyOrder(-4)] public long? OptionalLong { get { Calls.Add("OptionalLong"); return _optionalLong; } set => _optionalLong = value; }
+    [XmlPropertyOrder(-3)] public decimal? OptionalDecimal { get { Calls.Add("OptionalDecimal"); return _optionalDecimal; } set => _optionalDecimal = value; }
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull), XmlPropertyOrder(-2)]
+    public long? OmitLong { get { Calls.Add("OmitLong"); return _omitLong; } set => _omitLong = value; }
+    [XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull), XmlPropertyOrder(-1)]
+    public decimal? OmitDecimal { get { Calls.Add("OmitDecimal"); return _omitDecimal; } set => _omitDecimal = value; }
+}
+
+[XmlRoot("wide-indent")]
+public sealed class P4WideIndentPayload
+{
+    public long Number { get; set; } = long.MaxValue;
+    public decimal Amount { get; set; } = 1.2300m;
+}
+[XmlRoot("wide-namespace", Namespace = "urn:wide")]
+public sealed class P4WideNamespacedPayload { public long Number { get; set; } }
+[XmlRoot("wide-text")]
+public sealed class P4WideTextPayload
+{
+    [XmlAttribute("number")] public long Number { get; set; }
+    [XmlText] public string Text { get; set; } = "text";
+}
+[XmlRoot("WideLong")] public sealed class P4WideNullableLong { public long? Value { get; set; } }
+[XmlRoot("WideDecimal")] public sealed class P4WideNullableDecimal { public decimal? Value { get; set; } }
+[XmlSerializable(typeof(P4WideNumericPayload)), XmlSerializable(typeof(P4WideIndentPayload)), XmlSerializable(typeof(P4WideNamespacedPayload)), XmlSerializable(typeof(P4WideTextPayload)), XmlSerializable(typeof(P4WideNullableLong)), XmlSerializable(typeof(P4WideNullableDecimal))]
+public partial class P4WideDefaultContext : XmlSerializerContext;
+[XmlSerializable(typeof(P4WideNumericPayload)), XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+public partial class P4WideMetadataContext : XmlSerializerContext;

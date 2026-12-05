@@ -22,7 +22,7 @@ internal static class BdnSuite
     {
         if (!args.Contains("--filter", StringComparer.Ordinal))
             throw new ArgumentException("Use --bdn --filter <benchmark pattern> (or '*' for all cases).");
-        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench), typeof(NumericIndentBench), typeof(OmissionBench), typeof(AttributedOmissionBench), typeof(AsyncFlatWriteBench), typeof(AsyncLongTextWriteBench), typeof(AsyncScalarReadBench), typeof(NamespaceTokenBench)])
+        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench), typeof(NumericIndentBench), typeof(OmissionBench), typeof(AttributedOmissionBench), typeof(AsyncFlatWriteBench), typeof(AsyncLongTextWriteBench), typeof(AsyncScalarReadBench), typeof(NamespaceTokenBench), typeof(WideNumericBench)])
             .Run(args, DefaultConfig.Instance.AddExporter(JsonExporter.Full)).ToArray();
         return summaries.Length != 0 && summaries.All(s => !s.HasCriticalValidationErrors &&
             s.Reports.Any() && s.Reports.All(r => r.Success)) ? 0 : 1;
@@ -65,7 +65,9 @@ internal static class BdnSuite
             read.Setup().GetAwaiter().GetResult();
         }
         foreach (int items in new[] { 2, 160, 10000 }) new NamespaceTokenBench { Items = items }.Setup();
-        Console.WriteLine("BDN-VERIFY: 32/32 fixture/carrier preflights passed (no timing measurements).");
+        new WideNumericBench { Nil = false }.Setup();
+        new WideNumericBench { Nil = true }.Setup();
+        Console.WriteLine("BDN-VERIFY: 34/34 fixture/carrier preflights passed (no timing measurements).");
     }
 }
 
@@ -352,6 +354,40 @@ public sealed class NullableItem
 }
 
 [MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory, BenchmarkLogicalGroupRule.ByParams)]
+public class WideNumericBench : SerializerBench<WideNumericItem>
+{
+    [Params(false, true)] public bool Nil { get; set; }
+    protected override WideNumericItem Create() => new() { Id = long.MaxValue, Rate = 1.2300m, Number = long.MinValue,
+        Amount = decimal.MinValue, OptionalLong = Nil ? null : 0, OptionalDecimal = Nil ? null : 2.500m };
+    private const string Start = "<WideNumericItem id=\"9223372036854775807\" rate=\"1.2300\"><Number>-9223372036854775808</Number><Amount>-79228162514264337593543950335</Amount>";
+    protected override string ExpectedXml => Start + (Nil
+        ? "<OptionalLong xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /><OptionalDecimal xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />"
+        : "<OptionalLong>0</OptionalLong><OptionalDecimal>2.500</OptionalDecimal>") + "</WideNumericItem>";
+    protected override string ExpectedNativeXml => Start + (Nil
+        ? "<OptionalLong p2:nil=\"true\" xmlns:p2=\"http://www.w3.org/2001/XMLSchema-instance\" /><OptionalDecimal p2:nil=\"true\" xmlns:p2=\"http://www.w3.org/2001/XMLSchema-instance\" />"
+        : "<OptionalLong>0</OptionalLong><OptionalDecimal>2.500</OptionalDecimal>") + "</WideNumericItem>";
+    protected override void Check(WideNumericItem? value)
+    {
+        if (value is null || value.Id != long.MaxValue || value.Rate != 1.2300m || value.Number != long.MinValue ||
+            value.Amount != decimal.MinValue || value.OptionalLong != (Nil ? (long?)null : 0) ||
+            value.OptionalDecimal != (Nil ? (decimal?)null : 2.500m) ||
+            !decimal.GetBits(value.Rate).SequenceEqual(decimal.GetBits(1.2300m)) ||
+            (!Nil && !decimal.GetBits(value.OptionalDecimal!.Value).SequenceEqual(decimal.GetBits(2.500m))))
+            throw new InvalidOperationException("Wide numeric value/scale oracle mismatch.");
+    }
+}
+
+public sealed class WideNumericItem
+{
+    [StxAttribute("id"), NativeAttribute("id")] public long Id { get; set; }
+    [StxAttribute("rate"), NativeAttribute("rate")] public decimal Rate { get; set; }
+    public long Number { get; set; }
+    public decimal Amount { get; set; }
+    public long? OptionalLong { get; set; }
+    public decimal? OptionalDecimal { get; set; }
+}
+
+[MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory, BenchmarkLogicalGroupRule.ByParams)]
 public class LongTextBench : SerializerBench<TextPayload>
 {
     [Params("Plain", "Escaped", "Unicode")] public string Shape { get; set; } = "Plain";
@@ -570,9 +606,9 @@ public sealed class AttributedOmissionItem
     public bool ShouldSerializeCount() => Count.HasValue;
 }
 
-[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent)), XmlSerializable(typeof(DefaultNamespaceItem)), XmlSerializable(typeof(MixedNamespaceItem)), XmlSerializable(typeof(NumericIndentItem)), XmlSerializable(typeof(OmissionItem)), XmlSerializable(typeof(AttributedOmissionItem))]
+[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent)), XmlSerializable(typeof(DefaultNamespaceItem)), XmlSerializable(typeof(MixedNamespaceItem)), XmlSerializable(typeof(NumericIndentItem)), XmlSerializable(typeof(OmissionItem)), XmlSerializable(typeof(AttributedOmissionItem)), XmlSerializable(typeof(WideNumericItem))]
 public partial class DefaultContext : XmlSerializerContext;
 
-[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent)), XmlSerializable(typeof(DefaultNamespaceItem)), XmlSerializable(typeof(MixedNamespaceItem)), XmlSerializable(typeof(NumericIndentItem)), XmlSerializable(typeof(OmissionItem)), XmlSerializable(typeof(AttributedOmissionItem))]
+[XmlSerializable(typeof(Flat)), XmlSerializable(typeof(AttrItem)), XmlSerializable(typeof(Order)), XmlSerializable(typeof(Item)), XmlSerializable(typeof(Address)), XmlSerializable(typeof(NullableItem)), XmlSerializable(typeof(TextPayload)), XmlSerializable(typeof(TextContent)), XmlSerializable(typeof(AttributedTextContent)), XmlSerializable(typeof(DefaultNamespaceItem)), XmlSerializable(typeof(MixedNamespaceItem)), XmlSerializable(typeof(NumericIndentItem)), XmlSerializable(typeof(OmissionItem)), XmlSerializable(typeof(AttributedOmissionItem)), XmlSerializable(typeof(WideNumericItem))]
 [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
 public partial class MetadataContext : XmlSerializerContext;
