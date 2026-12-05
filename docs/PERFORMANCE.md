@@ -15,7 +15,9 @@ routes separately, with no native `XmlSerializer` peer for dictionary members. T
 24 string API cases match complete owned string operations against genuine native peers,
 without timed UTF-8 transcoding or byte-handler claims. Six library-only nullable
 attribute owned writes distinguish direct generated output from metadata without a
-fabricated native peer. Across 294 cases,
+fabricated native peer. The nested owned-byte/span size ladder includes 256- and
+32,768-item graphs (19,814 and 2,632,314 UTF-8 bytes), with genuine native peers
+and full value/byte oracles. Across 310 cases,
 fixture/carrier preflights check literal-byte/string, typed-value
 and/or ordered expanded-name event oracles for the applicable operations, record loaded Core
 and fixture hashes, and export raw BenchmarkDotNet results with allocated bytes/op.
