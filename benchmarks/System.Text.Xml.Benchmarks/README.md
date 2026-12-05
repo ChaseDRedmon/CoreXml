@@ -97,7 +97,14 @@ both optional `int?`/`bool?` attributes present or absent and one integer elemen
 Setup checks literal bytes, round-trip values and actual Core capability/handler
 selection; an earlier Core keeps generated Default metadata-only. Native nullable
 value attributes have no ordinary equivalent, so no native comparison is made.
-The total is 318 cases / 47 fixture-carrier preflights; setup correctness is not
+The eight InitRequired cases compare complete positive owned-byte writes/span reads
+of a mixed init-only and settable scalar model with `[XmlRequired]` on its init-only
+integer. All members are present; exact literal bytes and values must match all four
+routes. The native comparison is for that ordinary document only: it does not
+establish native enforcement of the library's `XmlRequired` policy or equivalent
+construction/callback ordering. This is not C# `required` keyword coverage. Setup
+records actual generated writer availability; generated reads use metadata.
+The total is 326 cases / 48 fixture-carrier preflights; setup correctness is not
 per-invocation validation during measurement.
 Compare only like carriers.
 
@@ -112,7 +119,7 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
 readiness only; default out-of-process warm jobs provide measured results, and
 native is the baseline within comparable synchronous native/library categories;
-span is the token push baseline and reflection is the dictionary baseline. `--bdn-verify` only executes the forty-seven preflights, and is the portable CI gate in both configurations;
+span is the token push baseline and reflection is the dictionary baseline. `--bdn-verify` only executes the forty-eight preflights, and is the portable CI gate in both configurations;
 it produces **no timing acceptance**. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core
