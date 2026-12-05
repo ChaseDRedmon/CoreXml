@@ -1421,11 +1421,19 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 ?.GetMembers("SupportsDirectDefaultNamespaceHandlers").OfType<IFieldSymbol>().SingleOrDefault() is not
                 { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true }))
             return null;
+        var nullableAttributes = properties.Where(p => GetKind(coreAssembly, p) == "Attribute" && NullableScalar(p)).ToArray();
+        if (nullableAttributes.Length != 0 && (defaultNamespace || hasText ||
+            nullableAttributes.Any(p => ScalarKind(p) is not (SpecialType.System_Int32 or SpecialType.System_Boolean) ||
+                Find(coreAssembly, p, Required) is not null) ||
+            coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo")
+                ?.GetMembers("SupportsDirectNullableAttributeHandlers").OfType<IFieldSymbol>().SingleOrDefault() is not
+                { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true }))
+            return null;
         if (properties.Length == 0 || properties.Any(p => p.RefKind != RefKind.None ||
             GetKind(coreAssembly, p) is not ("Element" or "Attribute" or "Text") ||
             (!defaultNamespace && GetNamespace(coreAssembly, p).Length != 0) ||
             ScalarKind(p) is not (SpecialType.System_Int32 or SpecialType.System_Int64 or SpecialType.System_Decimal or SpecialType.System_Boolean or SpecialType.System_String) ||
-            (NullableScalar(p) && GetKind(coreAssembly, p) != "Element") ||
+            (NullableScalar(p) && GetKind(coreAssembly, p) == "Text") ||
             (GetKind(coreAssembly, p) == "Text" && p.Type.SpecialType != SpecialType.System_String) ||
             (hasText && GetKind(coreAssembly, p) == "Attribute" && p.Type.SpecialType == SpecialType.System_String))) return null;
         if (hasText && (properties.Count(p => GetKind(coreAssembly, p) == "Text") != 1 ||
@@ -1436,7 +1444,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             return null;
 
         // Nullable elements use the same constructor but need explicit admission by the actual Core.
-        if (properties.Any(NullableScalar) &&
+        if (properties.Any(p => NullableScalar(p) && GetKind(coreAssembly, p) == "Element") &&
             coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo")
                 ?.GetMembers("SupportsDirectNullableElementHandlers").OfType<IFieldSymbol>().SingleOrDefault() is not
                 { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true })
@@ -1559,12 +1567,13 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             string name = Literal(GetMemberName(coreAssembly, property));
             if (GetKind(coreAssembly, property) == "Attribute")
             {
-                if (isString) b.Append("if (member is not null) ");
-                b.Append("writer.Attribute(").Append(name).Append(", ").Append(property.Type.SpecialType switch
+                if (isString || nullable) b.Append("if (member is not null) ");
+                string attributeValue = nullable ? "member.Value" : "member";
+                b.Append("writer.Attribute(").Append(name).Append(", ").Append(scalarKind switch
                 {
-                    SpecialType.System_String => "member",
-                    SpecialType.System_Boolean => "member ? \"true\" : \"false\"",
-                    _ => "member.ToString(" + formatProvider + ")"
+                    SpecialType.System_String => attributeValue,
+                    SpecialType.System_Boolean => attributeValue + " ? \"true\" : \"false\"",
+                    _ => attributeValue + ".ToString(" + formatProvider + ")"
                 }).Append("); }");
                 continue;
             }

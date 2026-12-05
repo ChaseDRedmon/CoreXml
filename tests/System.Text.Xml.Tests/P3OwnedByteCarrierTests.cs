@@ -223,7 +223,7 @@ public sealed class P3OwnedByteCarrierTests
         var metadata = new P4NullableMetadataContext().P4NullableElements;
         Assert.NotNull(generated.SerializeHandler);
         Assert.Null(metadata.SerializeHandler);
-        Assert.Null(new P4NullableDefaultContext().P4NullableAttributes.SerializeHandler);
+        Assert.NotNull(new P4NullableDefaultContext().P4NullableAttributes.SerializeHandler);
         int handlers = 0;
         var observed = new XmlTypeInfo<P4NullableElements>(generated.RootName.Name, () => new(), generated.Properties, "", (writer, value) =>
         {
@@ -246,6 +246,69 @@ public sealed class P3OwnedByteCarrierTests
         Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(contextual,
             new P4NullableDefaultContext(new XmlSerializerOptions { XmlEdition = edition })));
         Assert.Equal(new[] { "Count", "Number", "Flag" }, contextual.Calls);
+    }
+
+    [Theory]
+    [InlineData(Xml10Edition.Fourth, -7, false)] [InlineData(Xml10Edition.Fourth, null, null)]
+    [InlineData(Xml10Edition.Fifth, -7, null)] [InlineData(Xml10Edition.Fifth, null, true)]
+    public void Generated_nullable_attributes_omit_nulls_and_preserve_getter_order(Xml10Edition edition, int? count, bool? flag)
+    {
+        var generated = new P4NullableDefaultContext().P4NullableAttributes;
+        var metadata = new P4NullableMetadataContext().P4NullableAttributes;
+        Assert.NotNull(generated.SerializeHandler);
+        Assert.Null(metadata.SerializeHandler);
+        int handlers = 0;
+        var observed = new XmlTypeInfo<P4NullableAttributes>(generated.RootName.Name, () => new(), generated.Properties, "", (writer, value) =>
+        { handlers++; generated.SerializeHandler!(writer, value); });
+        var wire = "<P4NullableAttributes" + (count is null ? "" : " count=\"-7\"") +
+            (flag is null ? "" : flag.Value ? " flag=\"true\"" : " flag=\"false\"") + " />";
+        foreach (var (info, respect, indent) in new[] { (observed, false, false), (metadata, false, false), (observed, true, false), (observed, false, true) })
+        {
+            var value = new P4NullableAttributes { Count = count, Flag = flag };
+            var options = new XmlSerializerOptions { XmlEdition = edition, RespectNullableAnnotations = respect, WriteIndented = indent };
+            Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, options, info));
+            Assert.Equal(new[] { "Count", "Flag" }, value.Calls);
+        }
+        Assert.Equal(1, handlers);
+        var contextual = new P4NullableAttributes { Count = count, Flag = flag };
+        Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(contextual,
+            new P4NullableDefaultContext(new XmlSerializerOptions { XmlEdition = edition })));
+        Assert.Equal(new[] { "Count", "Flag" }, contextual.Calls);
+    }
+
+    [Fact]
+    public void Nullable_attribute_and_element_getters_are_ordered_and_invariant()
+    {
+        var prior = System.Globalization.CultureInfo.CurrentCulture;
+        try
+        {
+            var culture = (System.Globalization.CultureInfo)new System.Globalization.CultureInfo("fr-FR").Clone();
+            culture.NumberFormat.NegativeSign = "minus";
+            System.Globalization.CultureInfo.CurrentCulture = culture;
+            var direct = new P4NullableDefaultContext().P4NullableAttributeWithElement;
+            var metadata = new P4NullableMetadataContext().P4NullableAttributeWithElement;
+            Assert.NotNull(direct.SerializeHandler);
+            foreach (var info in new[] { direct, metadata })
+            {
+                var item = new P4NullableAttributeWithElement();
+                Assert.Equal("<P4NullableAttributeWithElement count=\"-7\"><Value>17</Value></P4NullableAttributeWithElement>",
+                    Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(item, new XmlSerializerOptions(), info)));
+                Assert.Equal(new[] { "Count", "Value" }, item.Calls);
+            }
+        }
+        finally { System.Globalization.CultureInfo.CurrentCulture = prior; }
+    }
+
+    [Fact]
+    public void Direct_nullable_attribute_admission_retains_required_metadata_authority()
+    {
+        var info = new P4NullableDefaultContext().P4RequiredNullableAttribute;
+        Assert.Null(info.SerializeHandler);
+        Assert.Throws<NotSupportedException>(() => new XmlTypeInfo<P4RequiredNullableAttribute>(info.RootName.Name,
+            () => new(), info.Properties, "", (writer, value) => { }));
+        Assert.Equal("<P4RequiredNullableAttribute count=\"3\" />", Encoding.UTF8.GetString(
+            S.SerializeToUtf8Bytes(new P4RequiredNullableAttribute { Count = 3 }, new XmlSerializerOptions(), info)));
+        Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(new P4RequiredNullableAttribute(), new XmlSerializerOptions(), info));
     }
 
     [Theory]
@@ -632,13 +695,31 @@ public sealed class P4NullableElements
 
 public sealed class P4NullableAttributes
 {
-    [XmlAttribute("count")] public int? Count { get; set; }
+    internal readonly List<string> Calls = [];
+    private int? _count;
+    private bool? _flag;
+    [XmlAttribute("count"), XmlPropertyOrder(-1)]
+    public int? Count { get { Calls.Add(nameof(Count)); return _count; } set => _count = value; }
+    [XmlAttribute("flag")]
+    public bool? Flag { get { Calls.Add(nameof(Flag)); return _flag; } set => _flag = value; }
 }
 
-[XmlSerializable(typeof(P4NullableElements)), XmlSerializable(typeof(P4NullableAttributes))]
+public sealed class P4RequiredNullableAttribute
+{
+    [XmlAttribute("count"), XmlRequired] public int? Count { get; set; }
+}
+
+public sealed class P4NullableAttributeWithElement
+{
+    internal readonly List<string> Calls = [];
+    [XmlPropertyOrder(-1)] public int Value { get { Calls.Add(nameof(Value)); return 17; } set { } }
+    [XmlAttribute("count")] public int? Count { get { Calls.Add(nameof(Count)); return -7; } set { } }
+}
+
+[XmlSerializable(typeof(P4NullableElements)), XmlSerializable(typeof(P4NullableAttributes)), XmlSerializable(typeof(P4RequiredNullableAttribute)), XmlSerializable(typeof(P4NullableAttributeWithElement))]
 public partial class P4NullableDefaultContext : XmlSerializerContext;
 
-[XmlSerializable(typeof(P4NullableElements))]
+[XmlSerializable(typeof(P4NullableElements)), XmlSerializable(typeof(P4NullableAttributes)), XmlSerializable(typeof(P4NullableAttributeWithElement))]
 [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
 public partial class P4NullableMetadataContext : XmlSerializerContext;
 
