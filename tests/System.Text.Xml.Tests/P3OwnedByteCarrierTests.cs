@@ -173,6 +173,72 @@ public sealed class P3OwnedByteCarrierTests
         Assert.Equal(new[] { "Count", "Number", "Flag" }, contextual.Calls);
     }
 
+    [Theory]
+    [InlineData(Xml10Edition.Fourth, "Ω & <😀\r")] [InlineData(Xml10Edition.Fourth, null)]
+    [InlineData(Xml10Edition.Fifth, "")] [InlineData(Xml10Edition.Fifth, null)]
+    public void Generated_string_text_matches_metadata_bytes_null_error_and_getter_order(Xml10Edition edition, string? text)
+    {
+        var generated = new P4TextDefaultContext().P4TextPayload;
+        var metadata = new P4TextMetadataContext().P4TextPayload;
+        Assert.NotNull(generated.SerializeHandler);
+        Assert.Null(metadata.SerializeHandler);
+        Assert.Null(new P4TextDefaultContext().P4TextWithStringAttribute.SerializeHandler);
+        Assert.Null(new P4TextDefaultContext().P4TextWithNullableAttribute.SerializeHandler);
+        Assert.Null(new P4TextDefaultContext().P4NumericTextPayload.SerializeHandler);
+        int handlers = 0;
+        var observed = new XmlTypeInfo<P4TextPayload>(generated.RootName.Name, () => new(), generated.Properties, "", (writer, value) =>
+        {
+            handlers++;
+            generated.SerializeHandler!(writer, value);
+        });
+        foreach (var (info, respect) in new[] { (observed, false), (metadata, false), (observed, true) })
+        {
+            var options = new XmlSerializerOptions { XmlEdition = edition, RespectNullableAnnotations = respect };
+            var model = new P4TextPayload { Value = text };
+            if (text is null)
+            {
+                var error = Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(model, options, info));
+                Assert.Equal("Null text 'Value' has no unambiguous XML representation; use an element member.", error.Message);
+                Assert.Equal(0, error.LineNumber);
+                Assert.Equal(0, error.LinePosition);
+            }
+            else
+            {
+                string content = text.Length == 0 ? "" : "Ω &amp; &lt;😀&#xD;";
+                Assert.Equal(Encoding.UTF8.GetBytes("<message enabled=\"true\" count=\"-7\">" + content + "</message>"), S.SerializeToUtf8Bytes(model, options, info));
+            }
+            Assert.Equal(new[] { "Enabled", "Count", "Value" }, model.Calls);
+            var failure = new InvalidOperationException("ordinary text getter failure");
+            var failed = new P4TextPayload { Failure = failure };
+            Assert.Same(failure, Xunit.Record.Exception(() => S.SerializeToUtf8Bytes(failed, options, info)));
+            Assert.Equal(new[] { "Enabled", "Count", "Value" }, failed.Calls);
+        }
+        Assert.Equal(2, handlers);
+    }
+
+    [Fact]
+    public void Nonnullable_text_annotation_failure_falls_back_before_getter_effects()
+    {
+        var generated = new P4TextDefaultContext().P4NonNullableTextPayload;
+        Assert.NotNull(generated.SerializeHandler);
+        int handlers = 0;
+        var observed = new XmlTypeInfo<P4NonNullableTextPayload>(generated.RootName.Name, () => new(), generated.Properties, "", (writer, value) =>
+        {
+            handlers++;
+            generated.SerializeHandler!(writer, value);
+        });
+        var value = new P4NonNullableTextPayload();
+        var error = Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(value,
+            new XmlSerializerOptions { RespectNullableAnnotations = true }, observed));
+        Assert.Equal("Member 'Value' does not allow a null getter result.", error.Message);
+        Assert.Equal(1, value.Calls);
+        Assert.Equal(0, handlers);
+        error = Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(value, new XmlSerializerOptions(), observed));
+        Assert.Equal("Null text 'Value' has no unambiguous XML representation; use an element member.", error.Message);
+        Assert.Equal(2, value.Calls);
+        Assert.Equal(1, handlers);
+    }
+
     [Fact]
     public void Generated_numeric_attribute_only_root_preserves_empty_element_spelling()
     {
@@ -272,3 +338,47 @@ public partial class P4NullableDefaultContext : XmlSerializerContext;
 [XmlSerializable(typeof(P4NullableElements))]
 [XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
 public partial class P4NullableMetadataContext : XmlSerializerContext;
+
+[XmlRoot("message")]
+public sealed class P4TextPayload
+{
+    internal readonly List<string> Calls = [];
+    internal Exception? Failure;
+    private string? _value;
+    [XmlText, XmlPropertyOrder(-5)]
+    public string? Value { get { Calls.Add(nameof(Value)); if (Failure is not null) throw Failure; return _value; } set => _value = value; }
+    [XmlAttribute("count")]
+    public int Count { get { Calls.Add(nameof(Count)); return -7; } set { } }
+    [XmlAttribute("enabled"), XmlPropertyOrder(-1)]
+    public bool Enabled { get { Calls.Add(nameof(Enabled)); return true; } set { } }
+}
+
+public sealed class P4TextWithStringAttribute
+{
+    [XmlText] public string? Value { get; set; }
+    [XmlAttribute("name")] public string? Name { get; set; }
+}
+
+public sealed class P4TextWithNullableAttribute
+{
+    [XmlText] public string? Value { get; set; }
+    [XmlAttribute("count")] public int? Count { get; set; }
+}
+
+public sealed class P4NumericTextPayload
+{
+    [XmlText] public int Value { get; set; }
+}
+
+public sealed class P4NonNullableTextPayload
+{
+    internal int Calls;
+    [XmlText] public string Value { get { Calls++; return null!; } set { } }
+}
+
+[XmlSerializable(typeof(P4TextPayload)), XmlSerializable(typeof(P4TextWithStringAttribute))]
+[XmlSerializable(typeof(P4TextWithNullableAttribute)), XmlSerializable(typeof(P4NumericTextPayload)), XmlSerializable(typeof(P4NonNullableTextPayload))]
+public partial class P4TextDefaultContext : XmlSerializerContext;
+
+[XmlSerializable(typeof(P4TextPayload)), XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+public partial class P4TextMetadataContext : XmlSerializerContext;
