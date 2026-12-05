@@ -122,7 +122,11 @@ internal sealed partial class InternalSubsetReader
         }
     }
 
-    internal string ReadQName(bool bufferedContinuation = false) => ParserInput.Complete(ReadQNameCoreAsync(false, default, bufferedContinuation));
+    internal string ReadQName(bool bufferedContinuation = false)
+    {
+        if (bufferedContinuation && _input.TryReadBufferedUnprefixedName(out string? name)) return name;
+        return ParserInput.Complete(ReadQNameCoreAsync(false, default, bufferedContinuation));
+    }
 
     internal async ValueTask<string> ReadQNameAsync(CancellationToken cancellationToken = default)
     {

@@ -196,6 +196,38 @@ public sealed class OwnedReaderNavigationTests
     }
 
     [Theory]
+    [InlineData(false, Xml10Edition.Fourth, 12)] [InlineData(true, Xml10Edition.Fourth, 12)]
+    [InlineData(false, Xml10Edition.Fifth, 12)] [InlineData(true, Xml10Edition.Fifth, 12)]
+    [InlineData(false, Xml10Edition.Fourth, 4092)] [InlineData(true, Xml10Edition.Fourth, 4092)]
+    [InlineData(false, Xml10Edition.Fifth, 4092)] [InlineData(true, Xml10Edition.Fifth, 4092)]
+    [InlineData(false, Xml10Edition.Fourth, 8193)] [InlineData(true, Xml10Edition.Fourth, 8193)]
+    [InlineData(false, Xml10Edition.Fifth, 8193)] [InlineData(true, Xml10Edition.Fifth, 8193)]
+    public void Complete_buffered_unprefixed_names_keep_boundaries_and_fallbacks(bool bytes, Xml10Edition edition, int length)
+    {
+        // Name starts at index4; length4092 places the delimiter at the ordinary 4096 boundary.
+        string name = new('n', length), attribute = "a-09._" + new string('x', Math.Min(length, 32));
+        string xml = "<r><" + name + " " + attribute + " \t= '7'>9</" + name + "><tail/><p:node xmlns:p='urn:p' p:a='8'/><é a雪='v'/></r>";
+        using var reader = Public(xml, bytes, edition);
+        Assert.True(reader.Read()); Assert.Equal("r", reader.LocalName);
+        Assert.True(reader.Read());
+        Assert.Equal((CoreXmlNodeType.Element, name, name, "", "", 1, 4),
+            (reader.NodeType, reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI, reader.LineNumber, reader.LinePosition));
+        Assert.True(reader.MoveToAttribute(attribute));
+        Assert.Equal((attribute, attribute, "", "", "7", 1, xml.IndexOf(" " + attribute, StringComparison.Ordinal) + 2),
+            (reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI, reader.Value, reader.LineNumber, reader.LinePosition));
+        Assert.True(reader.MoveToElement()); Assert.True(reader.Read()); Assert.Equal("9", reader.Value);
+        Assert.True(reader.Read());
+        Assert.Equal((CoreXmlNodeType.EndElement, name, 1, xml.IndexOf("</" + name, StringComparison.Ordinal) + 1),
+            (reader.NodeType, reader.LocalName, reader.LineNumber, reader.LinePosition));
+        Assert.True(reader.Read()); Assert.Equal("tail", reader.LocalName); Assert.True(reader.IsEmptyElement);
+        Assert.True(reader.Read()); Assert.Equal(("p:node", "node", "p", "urn:p", "8"),
+            (reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI, reader.GetAttribute("a", "urn:p")));
+        Assert.True(reader.Read()); Assert.Equal(("é", "v"), (reader.LocalName, reader.GetAttribute("a雪")));
+        Assert.True(reader.Read()); Assert.Equal((CoreXmlNodeType.EndElement, "r"), (reader.NodeType, reader.LocalName));
+        Assert.False(reader.Read()); Assert.True(reader.EOF);
+    }
+
+    [Theory]
     [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
     [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
     public void Short_and_long_names_and_values_keep_independent_strings(bool bytes, Xml10Edition edition)
