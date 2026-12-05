@@ -6,10 +6,13 @@ Metadata byte-array/span operations to a cached **genuine** `System.Xml.Serializ
 The native read uses its own decoder/reader; it does not use the compatibility bridge.
 The complete native write includes stream/writer construction, close and returned array copy.
 
-The initial matrix is 32 cases: flat scalar (69 bytes), flat attributed (65 bytes),
-nested three-item (494 bytes) and nested ten-item (908 bytes), each with four read
+The matrix is 48 cases: flat scalar (69 bytes), flat attributed (65 bytes),
+nested three-item (494 bytes), nested ten-item (908 bytes), and nullable scalar
+values (65 bytes) and nulls (185 owned bytes, 181 native bytes), each with four read
 and four write operations. Every setup validates independently authored literal UTF-8
-and every expected typed value for all four routes before timing. Generated Default
+and every expected typed value for all four routes before timing. Native null output
+uses `p2:nil` rather than `xsi:nil`; both exact literals are checked separately.
+Null-write comparisons therefore use equivalent XML, not identical output bytes. Generated Default
 and Metadata are distinct; the preflight logs the observed Default direct-write
 handler availability, not a claim that a direct read or all generated operations
 are fast paths. Generated source review and current dispatch tests remain authoritative.
@@ -25,7 +28,7 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
 readiness only; default out-of-process warm jobs provide measured results, and
 native is the per-operation baseline within each read/write category. `--bdn-verify`
-only executes the four preflights, and is the portable CI gate in both configurations;
+only executes the six preflights, and is the portable CI gate in both configurations;
 it produces **no timing acceptance**. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core
