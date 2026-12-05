@@ -96,6 +96,7 @@ internal sealed partial class CandidateXmlReader
     private Node _node = EmptyNode;
     private Node? _transientNode, _pendingReference;
     private bool ReuseTransientNode => !EventObservation && !_input.Xml11 && !_observeChildrenContent;
+    private bool BufferedQNameContinuation => !EventObservation && !_input.Xml11 && !_allowDtd && !_observeChildrenContent;
     private StringBuilder? _textScratch;
     private CoreXmlReadState _state;
     private int _attributeIndex = -1;
@@ -448,7 +449,7 @@ internal sealed partial class CandidateXmlReader
         if (_elements.Count == 0 && _rootSeen) Error("Multiple document elements.");
         if (_elements.Count >= _elementDepthLimit)
             _input.Throw(ParserErrorCode.ElementNestingLimit, "XML element nesting limit exceeded.");
-        string name = (asynchronous ? await _lexer.ReadQNameAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadQName());
+        string name = (asynchronous ? await _lexer.ReadQNameAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadQName(BufferedQNameContinuation));
         List<AttributeNode>? attributes = null;
         HashSet<string>? lexicalNames = null;
         bool empty;
@@ -465,7 +466,7 @@ internal sealed partial class CandidateXmlReader
             }
             if (!separated) Error("Whitespace required between attributes.");
             var location = _input.Location;
-            string attributeName = (asynchronous ? await _lexer.ReadQNameAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadQName());
+            string attributeName = (asynchronous ? await _lexer.ReadQNameAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadQName(BufferedQNameContinuation));
             if (!(lexicalNames ??= new(StringComparer.Ordinal)).Add(attributeName)) Error("Duplicate attribute name.");
             await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await ExpectAsync('=', asynchronous, cancellationToken).ConfigureAwait(false); await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             char quote = (char)await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
@@ -535,7 +536,7 @@ internal sealed partial class CandidateXmlReader
     private async ValueTask ReadEndElementAsync(SourceLocation origin, bool asynchronous, CancellationToken cancellationToken)
     {
         await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-        string name = (asynchronous ? await _lexer.ReadQNameAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadQName());
+        string name = (asynchronous ? await _lexer.ReadQNameAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadQName(BufferedQNameContinuation));
         await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         if (_elements.Count == 0) Error("Unexpected end element.");
         var frame = _elements.Peek();

@@ -165,6 +165,37 @@ public sealed class OwnedReaderNavigationTests
     }
 
     [Theory]
+    [InlineData(false, Xml10Edition.Fourth, 12)] [InlineData(true, Xml10Edition.Fourth, 12)]
+    [InlineData(false, Xml10Edition.Fifth, 12)] [InlineData(true, Xml10Edition.Fifth, 12)]
+    [InlineData(false, Xml10Edition.Fourth, 4094)] [InlineData(true, Xml10Edition.Fourth, 4094)]
+    [InlineData(false, Xml10Edition.Fifth, 4094)] [InlineData(true, Xml10Edition.Fifth, 4094)]
+    public void Buffered_qname_continuations_keep_expanded_names_and_locations(bool bytes, Xml10Edition edition, int length)
+    {
+        string prefix = (length == 12 ? "p-é" : "π") + new string('x', length);
+        const string local = "node-09._é-tail", attributeLocal = "attribute-2._é";
+        string name = prefix + ":" + local, attributeName = prefix + ":" + attributeLocal;
+        string xml = "<r xmlns:" + prefix + "='urn:p'><" + name + " " + attributeName + "='7'>9</" + name + "><last/></r>";
+        using var reader = Public(xml, bytes, edition);
+        Assert.True(reader.Read()); Assert.Equal("urn:p", reader.LookupNamespace(prefix));
+        Assert.True(reader.Read());
+        Assert.Equal((CoreXmlNodeType.Element, name, local, prefix, "urn:p", 1, xml.IndexOf("<" + name, StringComparison.Ordinal) + 1),
+            (reader.NodeType, reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI, reader.LineNumber, reader.LinePosition));
+        Assert.Equal("7", reader.GetAttribute(attributeLocal, "urn:p"));
+        Assert.True(reader.MoveToAttribute(attributeLocal, "urn:p"));
+        Assert.Equal((attributeName, attributeLocal, prefix, "urn:p", "7", 1, xml.IndexOf(" " + attributeName, StringComparison.Ordinal) + 2),
+            (reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI, reader.Value, reader.LineNumber, reader.LinePosition));
+        Assert.True(reader.MoveToElement());
+        Assert.True(reader.Read()); Assert.Equal("9", reader.Value);
+        Assert.True(reader.Read());
+        Assert.Equal((CoreXmlNodeType.EndElement, name, local, prefix, "urn:p", 1, xml.IndexOf("</" + name, StringComparison.Ordinal) + 1),
+            (reader.NodeType, reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI, reader.LineNumber, reader.LinePosition));
+        Assert.True(reader.Read());
+        Assert.Equal(("last", 1, xml.IndexOf("<last/>", StringComparison.Ordinal) + 1), (reader.LocalName, reader.LineNumber, reader.LinePosition));
+        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
+        Assert.False(reader.Read()); Assert.True(reader.EOF);
+    }
+
+    [Theory]
     [InlineData(false, Xml10Edition.Fourth)] [InlineData(true, Xml10Edition.Fourth)]
     [InlineData(false, Xml10Edition.Fifth)] [InlineData(true, Xml10Edition.Fifth)]
     public void Short_and_long_names_and_values_keep_independent_strings(bool bytes, Xml10Edition edition)
