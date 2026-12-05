@@ -84,7 +84,12 @@ actual Default/Metadata context options and the metadata binder, not byte-only d
 handlers. Setup repeats all eight operations, checks exact literal strings and complete
 model values, and logs the independently pinned UTF-8 fixture identity. No UTF-8 transcode
 is timed; report string latency and managed B/op separately from byte/stream throughput.
-The total is 288 cases / 42 fixture-carrier preflights; setup correctness is not
+The six library-only nullable attribute cases measure complete owned writes with
+both optional `int?`/`bool?` attributes present or absent and one integer element.
+Setup checks literal bytes, round-trip values and actual Core capability/handler
+selection; an earlier Core keeps generated Default metadata-only. Native nullable
+value attributes have no ordinary equivalent, so no native comparison is made.
+The total is 294 cases / 44 fixture-carrier preflights; setup correctness is not
 per-invocation validation during measurement.
 Compare only like carriers.
 
