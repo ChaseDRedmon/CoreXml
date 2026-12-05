@@ -175,6 +175,9 @@ public class XmlTypeInfo
     /// <summary>Indicates direct UTF-8 handler support for a string text member with optional int/bool attributes.</summary>
     public const bool SupportsDirectTextHandlers = true;
 
+    /// <summary>Indicates direct UTF-8 handler support for flat ordinary default namespace mappings.</summary>
+    public const bool SupportsDirectDefaultNamespaceHandlers = true;
+
     internal readonly Dictionary<(string, string, XmlMemberKind), int> Lookup = new();
     internal const string DiscriminatorNamespace = "urn:system-text-xml:polymorphism:v1";
     internal XmlTypeInfo? PolymorphicBase { get; }
@@ -282,10 +285,18 @@ public class XmlTypeInfo
         : this(type, rootName, createObject, properties, namespaceUri)
     {
         ArgumentNullException.ThrowIfNull(serializeHandler);
+        bool defaultNamespace = namespaceUri.Length != 0;
+        if (defaultNamespace && (!DirectNamespace(namespaceUri) || TextIndex >= 0 ||
+            !Properties.Any(p => p.Kind == XmlMemberKind.Element) ||
+            Properties.Any(p => p.Kind == XmlMemberKind.Attribute
+                ? p.NamespaceUri.Length != 0 || (p.PropertyType != typeof(int) && p.PropertyType != typeof(bool))
+                : !DirectNamespace(p.NamespaceUri) || Nullable.GetUnderlyingType(p.PropertyType) is not null)))
+            throw new NotSupportedException("Direct default namespace handlers require ordinary flat int/bool/string elements and namespace-free int/bool attributes.");
         if (!type.IsClass || !type.IsPublic || !type.IsSealed || type.IsAbstract || type.IsNested || type.IsGenericType ||
             type.BaseType != typeof(object) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ||
-            namespaceUri.Length != 0 || Properties.Count == 0 ||
-            Properties.Any(p => p.Kind is not (XmlMemberKind.Element or XmlMemberKind.Attribute or XmlMemberKind.Text) || p.NamespaceUri.Length != 0 ||
+            Properties.Count == 0 ||
+            Properties.Any(p => p.Kind is not (XmlMemberKind.Element or XmlMemberKind.Attribute or XmlMemberKind.Text) ||
+                (!defaultNamespace && p.NamespaceUri.Length != 0) ||
                 (p.Kind == XmlMemberKind.Text && p.PropertyType != typeof(string)) ||
                 (TextIndex >= 0 && p.Kind == XmlMemberKind.Attribute && p.PropertyType == typeof(string)) ||
                 (p.PropertyType != typeof(int) && p.PropertyType != typeof(bool) && p.PropertyType != typeof(string) &&
@@ -294,6 +305,10 @@ public class XmlTypeInfo
                 p.ObjectCreationHandling != XmlObjectCreationHandling.Replace))
             throw new NotSupportedException("Direct UTF-8 handlers require a public sealed nonnested nongeneric direct-object class with nonempty namespace-free int/bool/string elements or attributes, nullable int/bool elements, or one string text member with optional int/bool attributes, and no omission or predicates.");
         SerializeHandler = serializeHandler;
+
+        // Keep direct admission conservative; other URI spellings retain ordinary metadata binding.
+        static bool DirectNamespace(string uri) => uri is not ("http://www.w3.org/XML/1998/namespace" or "http://www.w3.org/2000/xmlns/") &&
+            uri.All(static c => c is >= '!' and <= '~');
     }
 
     /// <summary>Constructs an ordinary-class definition with object-local lifecycle callbacks.</summary>
@@ -452,7 +467,10 @@ public sealed class XmlTypeInfo<T> : XmlTypeInfo
     /// and a spaced empty close. Null string attributes are omitted. A string text member is written directly,
     /// including empty text with a full end tag; null text throws the ordinary binding error.
     /// Attribute-only roots use a spaced empty close.
-    /// Other operations use ordinary metadata. Mapped namespaces, other member types,
+    /// A nonempty ordinary default namespace root may have flat int/bool/string elements with inherited,
+    /// changed or reset default namespaces and namespace-free int/bool attributes. Direct namespace URI
+    /// spellings are restricted to visible ASCII, excluding the reserved xml/xmlns URIs.
+    /// Other operations use ordinary metadata. Other namespace shapes, member types,
     /// omission and predicates are unsupported; wrapping metadata does not inherit the handler.</remarks>
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
         Action<Utf8XmlWriter, T> serializeHandler)
