@@ -1,6 +1,8 @@
 // Portions adapted from .NET runtime. Licensed under the MIT license.
 // See DOTNET-LICENSE.txt and PROVENANCE.md in this directory.
 
+using System.Buffers;
+
 namespace System.Text.Xml.Internal.Reader;
 
 // Strict, non-owning byte bridge. CandidateXmlReader remains the only declaration parser.
@@ -20,6 +22,7 @@ internal sealed class XmlStreamTextReader : TextReader
     private Kind _kind;
     private int _bytePosition, _byteLength, _characterPosition, _characterLength;
     private bool _initialized, _configured, _bom, _eof, _closed;
+    private bool _utf8ScalarBoundary;
     private volatile bool _failed;
     private readonly object _operationGate = new();
     private bool _reading;
@@ -119,10 +122,29 @@ internal sealed class XmlStreamTextReader : TextReader
                 _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
             if (_bytePosition == _byteLength && !_eof)
                 return written > 0;
+            // Only configured UTF-8 at a proven empty scalar state can widen ASCII directly.
+            // Stop before every non-ASCII byte; all other decoding retains the strict prefix behavior.
+            if (_configured && _utf8ScalarBoundary)
+            {
+                int available = Math.Min(_byteLength - _bytePosition, buffer.Length - written);
+                if (available >= 16)
+                {
+                    ReadOnlySpan<byte> bytes = _bytes.AsSpan(_bytePosition, available);
+                    int ascii = bytes.IndexOfAnyExceptInRange((byte)0, (byte)0x7f);
+                    if (ascii < 0) ascii = available;
+                    if (ascii >= 16)
+                    {
+                        if (Ascii.ToUtf16(bytes[..ascii], buffer.Slice(written, ascii), out int converted) != OperationStatus.Done || converted != ascii)
+                            throw new InvalidOperationException("ASCII decoding did not complete.");
+                        _bytePosition += ascii;
+                        written += ascii;
+                        continue;
+                    }
+                }
+            }
             // Convert does not report a valid prefix when strict fallback throws. Feed one byte
             // so only the failing scalar can be unpublished, including across raw-read boundaries.
             // Before selection this also prevents decoding past the declaration's final '>'.
-            // ponytail: one Convert per byte; batch only with strict prefix-preserving decoding if profiling warrants it.
             int offered = Math.Min(1, _byteLength - _bytePosition);
             bool staged = !_configured || buffer.Length - written == 1;
             Span<char> destination = staged ? _characters : buffer[written..];
@@ -141,6 +163,9 @@ internal sealed class XmlStreamTextReader : TextReader
                 _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", error);
                 throw;
             }
+            // One offered byte and room for an entire scalar: output after consuming a byte
+            // proves that scalar is complete. A consumed byte with no output may be pending.
+            if (_kind == Kind.Utf8 && bytesUsed != 0) _utf8ScalarBoundary = charsUsed != 0;
             _bytePosition += bytesUsed;
             if (staged)
             {
@@ -368,6 +393,7 @@ internal sealed class XmlStreamTextReader : TextReader
             _ => throw new InvalidOperationException("Unknown XML encoding kind.")
         };
         _decoder = _encoding.GetDecoder();
+        _utf8ScalarBoundary = kind == Kind.Utf8;
     }
 
     private static Encoding Strict(Encoding encoding)
@@ -396,6 +422,7 @@ internal sealed class XmlStreamTextReader : TextReader
         Array.Clear(_bytes);
         Array.Clear(_characters);
         _decoder = null;
+        _utf8ScalarBoundary = false;
         _decodingError = null;
     }
     protected override void Dispose(bool disposing)
