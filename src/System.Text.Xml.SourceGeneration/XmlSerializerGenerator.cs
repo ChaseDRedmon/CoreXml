@@ -1384,7 +1384,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             model.BaseType?.SpecialType != SpecialType.System_Object ||
             model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
             MappedFields(coreAssembly, model).Any() || UnmappedAttribute(model, coreAssembly) is not null ||
-            GetRootNamespace(coreAssembly, model).Length != 0 || ScalarConstructor(coreAssembly, module, model, out _) is not null ||
+            ScalarConstructor(coreAssembly, module, model, out _) is not null ||
             model.InstanceConstructors.Any(c => Find(coreAssembly, c, Constructor) is not null) ||
             AllProperties(model).Any(p => p.IsRequired || p.SetMethod?.IsInitOnly == true ||
                 GetCreationHandling(coreAssembly, p) is not null || GetIgnoreCondition(coreAssembly, p) is not (null or 0)) ||
@@ -1396,9 +1396,21 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             c.DeclaredAccessibility == Accessibility.Public && !c.IsVararg && !IsErrorObsolete(c));
         if (zero is null || !CanEmitConstructor(coreAssembly, module, binding, model, zero)) return null;
         var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
+        string rootNamespace = GetRootNamespace(coreAssembly, model);
+        bool defaultNamespace = rootNamespace.Length != 0;
         bool hasText = properties.Any(p => GetKind(coreAssembly, p) == "Text");
+        if (defaultNamespace && (!DirectNamespace(rootNamespace) || hasText ||
+            !properties.Any(p => GetKind(coreAssembly, p) == "Element") ||
+            properties.Any(p => GetKind(coreAssembly, p) == "Attribute"
+                ? GetNamespace(coreAssembly, p).Length != 0 || p.Type.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Boolean)
+                : !DirectNamespace(GetNamespace(coreAssembly, p)) || NullableScalar(p)) ||
+            coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo")
+                ?.GetMembers("SupportsDirectDefaultNamespaceHandlers").OfType<IFieldSymbol>().SingleOrDefault() is not
+                { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true }))
+            return null;
         if (properties.Length == 0 || properties.Any(p => p.RefKind != RefKind.None ||
-            GetKind(coreAssembly, p) is not ("Element" or "Attribute" or "Text") || GetNamespace(coreAssembly, p).Length != 0 ||
+            GetKind(coreAssembly, p) is not ("Element" or "Attribute" or "Text") ||
+            (!defaultNamespace && GetNamespace(coreAssembly, p).Length != 0) ||
             ScalarKind(p) is not (SpecialType.System_Int32 or SpecialType.System_Boolean or SpecialType.System_String) ||
             (NullableScalar(p) && GetKind(coreAssembly, p) != "Element") ||
             (GetKind(coreAssembly, p) == "Text" && p.Type.SpecialType != SpecialType.System_String) ||
@@ -1490,7 +1502,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (constructors.Length != 1) return null;
         string full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         string writerName = writer.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        bool needsAttribute = properties.Any(p => p.Type.SpecialType == SpecialType.System_String || NullableScalar(p) || GetKind(coreAssembly, p) == "Attribute");
+        bool needsAttribute = defaultNamespace || properties.Any(p => p.Type.SpecialType == SpecialType.System_String || NullableScalar(p) || GetKind(coreAssembly, p) == "Attribute");
         foreach (string name in needsAttribute ? new[] { "StartElement", "Text", "EndElement", "Attribute" } : new[] { "StartElement", "Text", "EndElement" })
         {
             var call = SyntaxFactory.ParseExpression("default(" + writerName + ")!." + name +
@@ -1503,6 +1515,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         }
         var b = new StringBuilder("static (" + writerName + " writer, " + full + " value) => { writer.StartElement(");
         b.Append(Literal(GetRoot(coreAssembly, model))).Append(");");
+        bool rootNamespaceWritten = false;
         // Ordinary binding evaluates all attributes before content, preserving the metadata order within each group.
         foreach (var property in properties.OrderBy(p => GetKind(coreAssembly, p) != "Attribute")
                      .ThenBy(p => Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0))
@@ -1516,6 +1529,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (scalarKind == SpecialType.System_Int32 &&
                 !SymbolEqualityComparer.Default.Equals(intFormat,
                     Bound(SyntaxFactory.ParseExpression(access + (nullable ? ".Value" : "") + ".ToString(" + invariant + ")")))) return null;
+            if (defaultNamespace && !rootNamespaceWritten && GetKind(coreAssembly, property) != "Attribute")
+            {
+                b.Append("writer.Attribute(\"xmlns\", ").Append(Literal(rootNamespace)).Append("); ");
+                rootNamespaceWritten = true;
+            }
             // Match ordinary serialization: evaluate the getter once, before emitting its member.
             b.Append("{ var member = value.").Append(Escape(property.Name)).Append("; ");
             string name = Literal(GetMemberName(coreAssembly, property));
@@ -1538,8 +1556,16 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 continue;
             }
             b.Append("writer.StartElement(").Append(name).Append("); ");
+            string memberNamespace = GetNamespace(coreAssembly, property);
+            string declaration = defaultNamespace && memberNamespace != rootNamespace
+                ? "writer.Attribute(\"xmlns\", " + Literal(memberNamespace) + "); " : "";
             if (isString)
-                b.Append("if (member is not null) writer.Text(member); else { writer.Attribute(\"xsi:nil\", \"true\"); writer.Attribute(\"xmlns:xsi\", \"http://www.w3.org/2001/XMLSchema-instance\"); }");
+            {
+                if (declaration.Length == 0)
+                    b.Append("if (member is not null) writer.Text(member); else { writer.Attribute(\"xsi:nil\", \"true\"); writer.Attribute(\"xmlns:xsi\", \"http://www.w3.org/2001/XMLSchema-instance\"); }");
+                else
+                    b.Append("if (member is not null) { ").Append(declaration).Append("writer.Text(member); } else { writer.Attribute(\"xsi:nil\", \"true\"); writer.Attribute(\"xmlns:xsi\", \"http://www.w3.org/2001/XMLSchema-instance\"); ").Append(declaration).Append("}");
+            }
             else if (nullable)
             {
                 b.Append("if (member is { } scalar) writer.Text(")
@@ -1547,18 +1573,20 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     .Append("); else { writer.Attribute(\"xsi:nil\", \"true\"); writer.Attribute(\"xmlns:xsi\", \"http://www.w3.org/2001/XMLSchema-instance\"); }");
             }
             else if (scalarKind == SpecialType.System_Boolean)
-                b.Append("writer.Text(member ? \"true\" : \"false\");");
+                b.Append(declaration).Append("writer.Text(member ? \"true\" : \"false\");");
             else
-                b.Append("writer.Text(member.ToString(").Append(invariant).Append("));");
+                b.Append(declaration).Append("writer.Text(member.ToString(").Append(invariant).Append("));");
             b.Append(" writer.EndElement(); }");
         }
         b.Append("writer.EndElement(); }");
         string handler = b.ToString();
         var creation = SyntaxFactory.ParseExpression("new global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<" + full + ">(" +
             Literal(GetRoot(coreAssembly, model)) + ", static () => new " + full +
-            "(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[0], \"\", " + handler + ")");
+            "(), new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo[0], " + Literal(rootNamespace) + ", " + handler + ")");
         return SymbolEqualityComparer.Default.Equals(constructors[0], Bound(creation)) ? handler : null;
 
+        static bool DirectNamespace(string uri) => uri is not ("http://www.w3.org/XML/1998/namespace" or "http://www.w3.org/2000/xmlns/") &&
+            uri.All(static c => c is >= '!' and <= '~');
         static bool NullableScalar(IPropertySymbol p) => p.Type is INamedTypeSymbol
             { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
         static SpecialType ScalarKind(IPropertySymbol p) => NullableScalar(p)

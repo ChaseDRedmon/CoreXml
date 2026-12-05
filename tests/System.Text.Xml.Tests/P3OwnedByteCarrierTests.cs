@@ -239,6 +239,67 @@ public sealed class P3OwnedByteCarrierTests
         Assert.Equal(1, handlers);
     }
 
+    [Theory]
+    [InlineData(Xml10Edition.Fourth)] [InlineData(Xml10Edition.Fifth)]
+    public void Generated_default_namespace_siblings_inherit_switch_reset_and_nil_in_order(Xml10Edition edition)
+    {
+        const string nil = " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"";
+        const string wire = "<r a=\"7\" xmlns=\"urn:r&amp;x\"><Same>1</Same><Other xmlns=\"urn:o&amp;x\">true</Other><Reset" + nil + " xmlns=\"\" /><NilOther" + nil + " xmlns=\"urn:nil\" /><Content>a&lt;&amp;</Content><Again></Again></r>";
+        var generated = new P4NamespaceDefaultContext().P4NamespacePayload;
+        var metadata = new P4NamespaceMetadataContext().P4NamespacePayload;
+        Assert.NotNull(generated.SerializeHandler);
+        Assert.Null(metadata.SerializeHandler);
+        Assert.Null(new P4NamespaceDefaultContext().P4QualifiedAttributePayload.SerializeHandler);
+        int handlers = 0;
+        var observed = new XmlTypeInfo<P4NamespacePayload>(generated.RootName.Name, () => new(), generated.Properties,
+            generated.RootName.Namespace, (writer, value) => { handlers++; generated.SerializeHandler!(writer, value); });
+        foreach (var (info, respect) in new[] { (observed, false), (metadata, false), (observed, true) })
+        {
+            var options = new XmlSerializerOptions { XmlEdition = edition, RespectNullableAnnotations = respect };
+            var value = new P4NamespacePayload { OperationOptions = options };
+            Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, options, info));
+            Assert.Equal(new[] { "Count", "Same", "Other", "Reset", "NilOther", "Content", "Again" }, value.Calls);
+            var failure = new InvalidOperationException("ordinary namespace getter failure");
+            var failed = new P4NamespacePayload { Failure = failure, OperationOptions = options };
+            Assert.Same(failure, Xunit.Record.Exception(() => S.SerializeToUtf8Bytes(failed, options, info)));
+            Assert.Equal(new[] { "Count", "Same", "Other" }, failed.Calls);
+        }
+        Assert.Equal(2, handlers);
+        var context = new P4NamespaceDefaultContext(new XmlSerializerOptions { XmlEdition = edition });
+        var numericInfo = context.P4NumericNamespacePayload;
+        Assert.NotNull(numericInfo.SerializeHandler);
+        int numericHandlers = 0;
+        var observedNumeric = new XmlTypeInfo<P4NumericNamespacePayload>(numericInfo.RootName.Name, () => new(), numericInfo.Properties,
+            numericInfo.RootName.Namespace, (writer, value) => { numericHandlers++; numericInfo.SerializeHandler!(writer, value); });
+        var numeric = new P4NumericNamespacePayload { Value = 3, Flag = false };
+        Assert.Equal(Encoding.UTF8.GetBytes("<r a=\"1\" b=\"2\" c=\"3\" d=\"4\" xmlns=\"urn:r\"><v>3</v><n xmlns=\"\">false</n></r>"),
+            S.SerializeToUtf8Bytes(numeric, context.Options, observedNumeric));
+        Assert.Equal(1, numericHandlers);
+        var reflectionOptions = new XmlSerializerOptions { XmlEdition = edition };
+        var reflected = new P4NamespacePayload { OperationOptions = reflectionOptions };
+        Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(reflected, reflectionOptions));
+        Assert.Equal(new[] { "Count", "Same", "Other", "Reset", "NilOther", "Content", "Again" }, reflected.Calls);
+    }
+
+    [Fact]
+    public void Namespace_handler_respects_nonnullable_runtime_null_annotation_before_effects()
+    {
+        var generated = new P4NamespaceDefaultContext().P4NamespaceNonNullablePayload;
+        Assert.NotNull(generated.SerializeHandler);
+        int handlers = 0;
+        var info = new XmlTypeInfo<P4NamespaceNonNullablePayload>(generated.RootName.Name, () => new(), generated.Properties,
+            generated.RootName.Namespace, (writer, value) => { handlers++; generated.SerializeHandler!(writer, value); });
+        var value = new P4NamespaceNonNullablePayload();
+        var error = Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(value, new XmlSerializerOptions { RespectNullableAnnotations = true }, info));
+        Assert.Equal("Member 'Value' does not allow a null getter result.", error.Message);
+        Assert.Equal(1, value.Calls);
+        Assert.Equal(0, handlers);
+        Assert.Equal(Encoding.UTF8.GetBytes("<r xmlns=\"urn:r\"><Value xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /></r>"),
+            S.SerializeToUtf8Bytes(value, new XmlSerializerOptions(), info));
+        Assert.Equal(2, value.Calls);
+        Assert.Equal(1, handlers);
+    }
+
     [Fact]
     public void Generated_numeric_attribute_only_root_preserves_empty_element_spelling()
     {
@@ -382,3 +443,55 @@ public partial class P4TextDefaultContext : XmlSerializerContext;
 
 [XmlSerializable(typeof(P4TextPayload)), XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
 public partial class P4TextMetadataContext : XmlSerializerContext;
+
+[XmlRoot("r", Namespace = "urn:r&x")]
+public sealed class P4NamespacePayload
+{
+    internal readonly List<string> Calls = [];
+    internal Exception? Failure;
+    internal XmlSerializerOptions? OperationOptions;
+    [XmlElement("Same", Namespace = "urn:r&x"), XmlPropertyOrder(-2)]
+    public int Same { get { Calls.Add(nameof(Same)); return 1; } set { } }
+    [XmlElement("Other", Namespace = "urn:o&x"), XmlPropertyOrder(-1)]
+    public bool Other { get { Calls.Add(nameof(Other)); if (Failure is not null) throw Failure; return true; } set { } }
+    public string? Reset { get { Calls.Add(nameof(Reset)); return null; } set { } }
+    [XmlElement("NilOther", Namespace = "urn:nil"), XmlPropertyOrder(1)]
+    public string? NilOther { get { Calls.Add(nameof(NilOther)); return null; } set { } }
+    [XmlElement("Content", Namespace = "urn:r&x"), XmlPropertyOrder(2)]
+    public string Content { get { Calls.Add(nameof(Content)); return "a<&"; } set { } }
+    [XmlElement("Again", Namespace = "urn:r&x"), XmlPropertyOrder(3)]
+    public string Again { get { Calls.Add(nameof(Again)); return ""; } set { } }
+    [XmlAttribute("a"), XmlPropertyOrder(4)]
+    public int Count { get { if (OperationOptions is not null) Assert.True(OperationOptions.IsReadOnly); Calls.Add(nameof(Count)); return 7; } set { } }
+}
+
+[XmlRoot("r", Namespace = "urn:r")]
+public sealed class P4NumericNamespacePayload
+{
+    [XmlAttribute("a")] public int A { get; set; } = 1;
+    [XmlAttribute("b")] public int B { get; set; } = 2;
+    [XmlAttribute("c")] public int C { get; set; } = 3;
+    [XmlAttribute("d")] public int D { get; set; } = 4;
+    [XmlElement("v", Namespace = "urn:r")] public int Value { get; set; }
+    [XmlElement("n")] public bool Flag { get; set; }
+}
+
+[XmlRoot("r", Namespace = "urn:r")]
+public sealed class P4QualifiedAttributePayload
+{
+    [XmlAttribute("a", Namespace = "urn:attr")] public int Count { get; set; }
+    public int Value { get; set; }
+}
+
+[XmlRoot("r", Namespace = "urn:r")]
+public sealed class P4NamespaceNonNullablePayload
+{
+    internal int Calls;
+    [XmlElement("Value", Namespace = "urn:r")] public string Value { get { Calls++; return null!; } set { } }
+}
+
+[XmlSerializable(typeof(P4NamespacePayload)), XmlSerializable(typeof(P4NumericNamespacePayload)), XmlSerializable(typeof(P4QualifiedAttributePayload)), XmlSerializable(typeof(P4NamespaceNonNullablePayload))]
+public partial class P4NamespaceDefaultContext : XmlSerializerContext;
+
+[XmlSerializable(typeof(P4NamespacePayload)), XmlSourceGenerationOptions(GenerationMode = XmlSourceGenerationMode.Metadata)]
+public partial class P4NamespaceMetadataContext : XmlSerializerContext;
