@@ -62,8 +62,18 @@ reflection or actual generated Default/Metadata contexts. Both generated modes u
 metadata for this collection-bearing contract. BCL `XmlSerializer` does not support
 `IDictionary` members, so no native result or ratio is fabricated; reflection is the
 baseline within each read/write category. These are ordinary object graphs, not raw
-token or concurrent dictionary measurements. The total is 260 cases / 37 fixture-carrier
-preflights; setup correctness is not per-invocation validation during measurement.
+token or concurrent dictionary measurements. The separate string API matrix adds 24 cases
+(Flat, Nested3, Nested10, 68/494/908 UTF-16 code units, or 69/494/908 UTF-8 bytes for
+fixture identity only). It compares complete public `Serialize`/`Deserialize(string)`
+operations with cached genuine native XmlSerializer using a new StringWriter/XmlWriter or
+StringReader/XmlReader per invocation. Native writes include writer completion and returned
+string; native reads verify document completion. Public generated string operations use
+actual Default/Metadata context options and the metadata binder, not byte-only direct
+handlers. Setup repeats all eight operations, checks exact literal strings and complete
+model values, and logs the independently pinned UTF-8 fixture identity. No UTF-8 transcode
+is timed; report string latency and managed B/op separately from byte/stream throughput.
+The total is 284 cases / 40 fixture-carrier preflights; setup correctness is not
+per-invocation validation during measurement.
 Compare only like carriers.
 
 ```sh
@@ -77,7 +87,7 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
 readiness only; default out-of-process warm jobs provide measured results, and
 native is the baseline within comparable synchronous native/library categories;
-span is the token push baseline and reflection is the dictionary baseline. `--bdn-verify` only executes the thirty-seven preflights, and is the portable CI gate in both configurations;
+span is the token push baseline and reflection is the dictionary baseline. `--bdn-verify` only executes the forty preflights, and is the portable CI gate in both configurations;
 it produces **no timing acceptance**. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core
