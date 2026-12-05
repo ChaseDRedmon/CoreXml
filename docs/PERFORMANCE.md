@@ -15,7 +15,10 @@ without timed UTF-8 transcoding or byte-handler claims. Across 284 cases,
 fixture/carrier preflights check literal-byte/string, typed-value
 and/or ordered expanded-name event oracles for the applicable operations, record loaded Core
 and fixture hashes, and export raw BenchmarkDotNet results with allocated bytes/op.
-CI gates preflight correctness, not timing. The separate process-fresh Flat probe
+CI gates preflight correctness, not timing. The same harness can opt into exact-version
+local Core and SourceGeneration packages using the [package-consumer mode](../benchmarks/System.Text.Xml.Benchmarks/README.md#package-consumer-benchmark-mode-158);
+actual child package/PE/analyzer provenance is required for package-consumer measurements.
+The separate process-fresh Flat probe
 covers initialization plus one first public operation per child, excluding runtime
 startup; see the [cold-flat documentation](../benchmarks/System.Text.Xml.Benchmarks/README.md#process-fresh-flat-first-operation-probe-158).
 Broader cold, incremental/raw and peak-memory coverage, suspended async transport, expanded model/profile
