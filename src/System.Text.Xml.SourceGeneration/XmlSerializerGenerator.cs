@@ -1404,6 +1404,12 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 ?.GetMembers("SupportsDirectWideNumericHandlers").OfType<IFieldSymbol>().SingleOrDefault() is not
                 { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true }))
             return null;
+        if (properties.Any(p => AdditionalIntegral(ScalarKind(p))) &&
+            (defaultNamespace || hasText || properties.Any(p => AdditionalIntegral(ScalarKind(p)) && NullableScalar(p)) ||
+             coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo")
+                ?.GetMembers("SupportsDirectIntegralWidthHandlers").OfType<IFieldSymbol>().SingleOrDefault() is not
+                { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true }))
+            return null;
         var nullOmitted = AllProperties(model).Where(p => GetIgnoreCondition(coreAssembly, p) == 3).ToArray();
         if (nullOmitted.Length != 0 && (defaultNamespace || hasText ||
             nullOmitted.Any(p => !properties.Contains(p, SymbolEqualityComparer.Default) || GetKind(coreAssembly, p) != "Element" ||
@@ -1432,7 +1438,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (properties.Length == 0 || properties.Any(p => p.RefKind != RefKind.None ||
             GetKind(coreAssembly, p) is not ("Element" or "Attribute" or "Text") ||
             (!defaultNamespace && GetNamespace(coreAssembly, p).Length != 0) ||
-            ScalarKind(p) is not (SpecialType.System_Int32 or SpecialType.System_Int64 or SpecialType.System_Decimal or SpecialType.System_Boolean or SpecialType.System_String) ||
+            (ScalarKind(p) is not (SpecialType.System_Int32 or SpecialType.System_Int64 or SpecialType.System_Decimal or SpecialType.System_Boolean or SpecialType.System_String) &&
+                !AdditionalIntegral(ScalarKind(p))) ||
             (NullableScalar(p) && GetKind(coreAssembly, p) == "Text") ||
             (GetKind(coreAssembly, p) == "Text" && p.Type.SpecialType != SpecialType.System_String) ||
             (hasText && GetKind(coreAssembly, p) == "Attribute" && p.Type.SpecialType == SpecialType.System_String))) return null;
@@ -1494,10 +1501,17 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         const string invariant = "global::System.Globalization.CultureInfo.InvariantCulture";
         const string invariantNumber = "global::System.Globalization.NumberFormatInfo.InvariantInfo";
         var formats = new Dictionary<SpecialType, IMethodSymbol>();
-        foreach (var kind in properties.Select(ScalarKind).Where(k => k is SpecialType.System_Int32 or SpecialType.System_Int64 or SpecialType.System_Decimal).Distinct())
+        foreach (var kind in properties.Select(ScalarKind).Where(k => k is SpecialType.System_Int32 or SpecialType.System_Int64 or SpecialType.System_Decimal || AdditionalIntegral(k)).Distinct())
         {
             var scalar = compilation.GetSpecialType(kind);
-            string scalarName = kind switch { SpecialType.System_Int32 => "System.Int32", SpecialType.System_Int64 => "System.Int64", _ => "System.Decimal" };
+            string scalarName = kind switch
+            {
+                SpecialType.System_Int32 => "System.Int32", SpecialType.System_Int64 => "System.Int64",
+                SpecialType.System_SByte => "System.SByte", SpecialType.System_Byte => "System.Byte",
+                SpecialType.System_Int16 => "System.Int16", SpecialType.System_UInt16 => "System.UInt16",
+                SpecialType.System_UInt32 => "System.UInt32", SpecialType.System_UInt64 => "System.UInt64",
+                _ => "System.Decimal"
+            };
             string cultureName = kind == SpecialType.System_Decimal ? "System.Globalization.NumberFormatInfo" : "System.Globalization.CultureInfo";
             string invariantExpression = kind == SpecialType.System_Decimal ? invariantNumber : invariant;
             var provider = Framework("System.IFormatProvider");
@@ -1514,7 +1528,14 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 invariantProperty.IsIndexer || invariantProperty.RefKind != RefKind.None || IsErrorObsolete(invariantProperty) ||
                 invariantProperty.GetMethod is not { IsStatic: true, MethodKind: MethodKind.PropertyGet, Parameters.Length: 0 } getter ||
                 !Ordinary(getter) || !SymbolEqualityComparer.Default.Equals(getter.ReturnType, culture)) return null;
-            string keyword = kind switch { SpecialType.System_Int32 => "int", SpecialType.System_Int64 => "long", _ => "decimal" };
+            string keyword = kind switch
+            {
+                SpecialType.System_Int32 => "int", SpecialType.System_Int64 => "long",
+                SpecialType.System_SByte => "sbyte", SpecialType.System_Byte => "byte",
+                SpecialType.System_Int16 => "short", SpecialType.System_UInt16 => "ushort",
+                SpecialType.System_UInt32 => "uint", SpecialType.System_UInt64 => "ulong",
+                _ => "decimal"
+            };
             var format = Bound(SyntaxFactory.ParseExpression("default(" + keyword + ").ToString(" + invariantExpression + ")"));
             if (format is null || !Ordinary(format) || format.MethodKind != MethodKind.Ordinary || format.IsStatic ||
                 !SymbolEqualityComparer.Default.Equals(format.ContainingType, scalar) ||
@@ -1625,6 +1646,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
 
         static bool DirectNamespace(string uri) => uri is not ("http://www.w3.org/XML/1998/namespace" or "http://www.w3.org/2000/xmlns/") &&
             uri.All(static c => c is >= '!' and <= '~');
+        static bool AdditionalIntegral(SpecialType kind) => kind is SpecialType.System_SByte or SpecialType.System_Byte or
+            SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_UInt32 or SpecialType.System_UInt64;
         static bool NullableScalar(IPropertySymbol p) => p.Type is INamedTypeSymbol
             { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T };
         static SpecialType ScalarKind(IPropertySymbol p) => NullableScalar(p)

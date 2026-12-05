@@ -188,6 +188,10 @@ public class XmlTypeInfo
     /// nullable elements and nonnullable attributes in flat non-text contracts.</summary>
     public const bool SupportsDirectWideNumericHandlers = true;
 
+    /// <summary>Indicates direct UTF-8 handler support for namespace-free nonnullable sbyte, byte,
+    /// short, ushort, uint and ulong elements and attributes in flat non-text contracts.</summary>
+    public const bool SupportsDirectIntegralWidthHandlers = true;
+
     internal readonly Dictionary<(string, string, XmlMemberKind), int> Lookup = new();
     internal const string DiscriminatorNamespace = "urn:system-text-xml:polymorphism:v1";
     internal XmlTypeInfo? PolymorphicBase { get; }
@@ -298,6 +302,8 @@ public class XmlTypeInfo
         bool defaultNamespace = namespaceUri.Length != 0;
         if ((defaultNamespace || TextIndex >= 0) && Properties.Any(p => WideNumeric(p.PropertyType)))
             throw new NotSupportedException("Direct Int64/Decimal handlers require namespace-free non-text contracts.");
+        if ((defaultNamespace || TextIndex >= 0) && Properties.Any(p => AdditionalIntegral(p.PropertyType)))
+            throw new NotSupportedException("Direct additional integral handlers require namespace-free non-text contracts.");
         if (defaultNamespace && (!DirectNamespace(namespaceUri) || TextIndex >= 0 ||
             !Properties.Any(p => p.Kind == XmlMemberKind.Element) ||
             Properties.Any(p => p.Kind == XmlMemberKind.Attribute
@@ -317,18 +323,20 @@ public class XmlTypeInfo
                 (p.Kind == XmlMemberKind.Text && p.PropertyType != typeof(string)) ||
                 (TextIndex >= 0 && p.Kind == XmlMemberKind.Attribute && p.PropertyType == typeof(string)) ||
                 (p.PropertyType != typeof(int) && p.PropertyType != typeof(bool) && p.PropertyType != typeof(string) &&
-                 p.PropertyType != typeof(long) && p.PropertyType != typeof(decimal) &&
+                 p.PropertyType != typeof(long) && p.PropertyType != typeof(decimal) && !AdditionalIntegral(p.PropertyType) &&
                  !(p.Kind == XmlMemberKind.Element && (p.PropertyType == typeof(int?) || p.PropertyType == typeof(bool?) ||
                     p.PropertyType == typeof(long?) || p.PropertyType == typeof(decimal?))) &&
                  !(p.Kind == XmlMemberKind.Attribute && !defaultNamespace && TextIndex < 0 && !p.IsRequired &&
                     (p.PropertyType == typeof(int?) || p.PropertyType == typeof(bool?)))) ||
                 p.IgnoreCondition is not (null or XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenWritingNull) || p.ShouldSerialize is not null ||
                 p.ObjectCreationHandling != XmlObjectCreationHandling.Replace))
-            throw new NotSupportedException("Direct UTF-8 handlers require a public sealed nonnested nongeneric direct-object class with nonempty namespace-free int/bool/string/long/decimal elements or attributes, nullable int/bool/long/decimal elements, optional nullable int/bool attributes in flat non-text contracts, or one string text member with optional int/bool attributes, and no unsupported omission or predicates.");
+            throw new NotSupportedException("Direct UTF-8 handlers require a public sealed nonnested nongeneric direct-object class with nonempty namespace-free int/bool/string/long/decimal elements or attributes, nullable int/bool/long/decimal elements, optional nullable int/bool attributes and nonnullable sbyte/byte/short/ushort/uint/ulong elements or attributes in flat non-text contracts, or one string text member with optional int/bool attributes, and no unsupported omission or predicates.");
         SerializeHandler = serializeHandler;
 
         static bool WideNumeric(Type type) => type == typeof(long) || type == typeof(decimal) ||
             type == typeof(long?) || type == typeof(decimal?);
+        static bool AdditionalIntegral(Type type) => type == typeof(sbyte) || type == typeof(byte) || type == typeof(short) ||
+            type == typeof(ushort) || type == typeof(uint) || type == typeof(ulong);
 
         // Keep direct admission conservative; other URI spellings retain ordinary metadata binding.
         static bool DirectNamespace(string uri) => uri is not ("http://www.w3.org/XML/1998/namespace" or "http://www.w3.org/2000/xmlns/") &&
@@ -496,6 +504,8 @@ public sealed class XmlTypeInfo<T> : XmlTypeInfo
     /// in flat non-text contracts are omitted. A string text member is written directly,
     /// including empty text with a full end tag; null text throws the ordinary binding error.
     /// Attribute-only roots use a spaced empty close.
+    /// Namespace-free flat non-text contracts may also use nonnullable sbyte/byte/short/ushort/uint/ulong
+    /// elements and attributes, formatted with invariant numeric text; their indented operations use metadata.
     /// A nonempty ordinary default namespace root may have flat int/bool/string elements with inherited,
     /// changed or reset default namespaces and namespace-free int/bool attributes. Direct namespace URI
     /// spellings are restricted to visible ASCII, excluding the reserved xml/xmlns URIs.
