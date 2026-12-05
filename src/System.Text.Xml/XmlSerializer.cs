@@ -775,8 +775,10 @@ public static partial class XmlSerializer
                     layoutContent = options.WriteIndented && info.TextIndex < 0;
                     info.OnSerializing?.Invoke(value);
                     // Attributes must precede content regardless of CLR declaration order.
-                    foreach (var p in info.Properties)
+                    var properties = info.Properties;
+                    for (int i = 0; i < properties.Count; i++)
                     {
+                        var p = properties[i];
                         if (p.Kind != XmlMemberKind.Attribute) continue;
                         var member = p.Get(value);
                         if (!ShouldWriteMember(p, value, member, options)) continue;
@@ -788,8 +790,9 @@ public static partial class XmlSerializer
                         writer.WriteAttributeString(p.Name, p.NamespaceUri,
                             NormalizeAttributeText(p.Name, p.NamespaceUri, Scalar.FormatDeclared(member, p.PropertyType)));
                     }
-                    foreach (var p in info.Properties)
+                    for (int i = 0; i < properties.Count; i++)
                     {
+                        var p = properties[i];
                         if (p.Kind == XmlMemberKind.Attribute) continue;
                         var member = p.Get(value);
                         if (!ShouldWriteMember(p, value, member, options)) continue;
