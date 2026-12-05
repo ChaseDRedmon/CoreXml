@@ -138,6 +138,44 @@ controlled-machine regression budgets remain separate acceptance work; no arbitr
 latency threshold is imposed on ordinary hosted CI. Existing smoke commands below are
 unchanged and have different measurement boundaries.
 
+## Managed retention observations (#158)
+
+`--nested-retention-verify` checks all eight positive Nested32768 fixture routes
+(2,632,314 UTF-8 bytes), exact wire/full values and initial weak-reference identity
+without collecting or measuring heap size. The separate Release-only
+`--nested-retention <route>` process prepares only its selected cached backend,
+using the same complete owned-byte writes/span reads and genuine native operations
+as NestedBench. Each process retains the fixture, input and selected cached backend,
+plus preallocated weak handles/counters, across both observations. It validates every
+operation, warms five times, takes a baseline after two explicit full blocking GCs
+(with finalizer settlement between them), completes twenty further operations,
+then takes another post-collection observation. The returned byte array or read root,
+first/last item and their Code strings are tracked weakly; no output is intentionally
+kept strongly across the collections. Record alive counts for every sampled slot,
+not just the root. The weak witnesses are nonexhaustive; zero survivors do not prove
+that the whole output graph or every internal allocation was reclaimed.
+
+```sh
+# Build from a clean exact source-mode Release checkout first.
+dotnet benchmarks/System.Text.Xml.Benchmarks/bin/Release/net10.0/System.Text.Xml.Benchmarks.dll --nested-retention-verify
+python3 benchmarks/System.Text.Xml.Benchmarks/run-nested-retention.py --output /path/outside/checkout/new-retention-evidence --launches 3
+```
+
+The runner launches one process per route and rotates route order each round,
+retaining raw JSON, distinct child PIDs, exact fixture identity, loaded assembly
+hashes/MVIDs, built binaries and generated sources. Use the same runtime/GC settings
+and repeatable hardware for comparisons. Report both observations and their signed
+`GC.GetTotalMemory(false)` estimated managed-heap delta, `GetGCMemoryInfo(FullBlocking)`
+heap size, fragmentation, committed bytes, collection indices/counts and weak survivor
+counts. The approximate heap observations include fixture and harness roots,
+validation, selected serializer/context caches and runtime managed state; do not
+attribute their difference solely to the serializer or equate committed bytes to
+live bytes. Native/Default/Metadata cache construction is outside the baseline
+window. This intentionally is not peak heap, process RSS, unmanaged retention,
+per-operation allocation, GC pause time, leak detection or elapsed timing. Post-GC
+zero or negative deltas are valid observations. CI checks fixture correctness only;
+no heap threshold or timing acceptance is implied.
+
 ## Package-consumer benchmark mode (#158)
 
 The default harness builds shipping Core and SourceGeneration from project references.
