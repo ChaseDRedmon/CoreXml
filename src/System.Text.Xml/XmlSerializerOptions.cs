@@ -412,9 +412,11 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
+        int byteBufferSize = input is Internal.Reader.OwnedByteInput owned ? owned.BufferSize : 4096;
         var candidate = new Internal.Reader.CandidateXmlReader(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
+            byteBufferSize: byteBufferSize,
             contentModelDepthLimit: CandidateContentModelDepthLimit, strictUtf8Utf16: true,
             eventObservation: eventObservation, fourthEdition: FourthEdition, allowLatin1AndWindows1252: AllowLatin1AndWindows1252);
         return new DepthLimitedXmlReader(candidate, this, normalizeParserFailures: true);
