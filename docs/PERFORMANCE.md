@@ -11,6 +11,10 @@ bytes/op. CI gates preflight correctness, not timing. Cold, incremental/raw, asy
 expanded model/profile and repeatable-hardware regression policies remain open; this
 harness is not a library-wide performance acceptance or a controlled release baseline.
 
+See the [accepted per-revision P4 measurement snapshot through PR322](PERFORMANCE-P4-PR322.md)
+for individual matched results, raw evidence pointers, recent native controls and the
+remaining controlled regression-gate work.
+
 ## Historical equivalent-XML string benchmark correctness foundation (#5)
 
 Historical tool profile: `equivalent-xml-string-api-v1`. Run from the repository root:
