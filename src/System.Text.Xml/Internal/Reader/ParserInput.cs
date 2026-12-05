@@ -139,6 +139,33 @@ internal sealed class ParserInput : IDisposable
         return true;
     }
 
+    // Only the ordinary synchronous QName scanner may request a complete buffered
+    // unprefixed name. A witnessed delimiter is required; partial/qualified/non-ASCII
+    // names return without changing the input and use the ordinary scanner.
+    internal bool TryReadBufferedUnprefixedName([NotNullWhen(true)] out string? name)
+    {
+        name = null;
+        if (Xml11 || AccessBusy || State != ParserInputState.Active || _capture is not null ||
+            _current is not { Entity: null } frame)
+            return false;
+        int limit = Math.Min(frame.Length - frame.Position, int.MaxValue - frame.Location.Column);
+        if (limit < 2) return false;
+        ReadOnlySpan<char> span = frame.Buffer.Span.Slice(frame.Position, limit);
+        if (span[0] > '\x7f' || span[0] == ':' || !XmlNameCharacters.IsStart(span[0], FourthEdition)) return false;
+        int count = 1;
+        while (count < span.Length && span[count] <= '\x7f' && span[count] != ':' &&
+            XmlNameCharacters.IsCharacter(span[count], FourthEdition)) count++;
+        if (count == span.Length || span[count] is not (' ' or '\t' or '\r' or '\n' or '/' or '>' or '=')) return false;
+
+        // Physical characters were charged on refill; leave the delimiter unread.
+        frame.Position += count;
+        frame.PreviousCr = false;
+        frame.SkipXml11Lf = false;
+        frame.Location = frame.Location with { Column = frame.Location.Column + count };
+        name = new string(span[..count]);
+        return true;
+    }
+
     // Only the ordinary synchronous QName scanner may request a continuation, after
     // it has consumed a valid first scalar. The existing edition predicate remains authoritative.
     internal bool TryAppendBufferedNameContinuation(StringBuilder value)
