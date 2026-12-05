@@ -178,6 +178,9 @@ public class XmlTypeInfo
     /// <summary>Indicates direct UTF-8 handler support for flat ordinary default namespace mappings.</summary>
     public const bool SupportsDirectDefaultNamespaceHandlers = true;
 
+    /// <summary>Indicates direct UTF-8 handler support for optional nullable scalar element null omission.</summary>
+    public const bool SupportsDirectNullOmissionHandlers = true;
+
     internal readonly Dictionary<(string, string, XmlMemberKind), int> Lookup = new();
     internal const string DiscriminatorNamespace = "urn:system-text-xml:polymorphism:v1";
     internal XmlTypeInfo? PolymorphicBase { get; }
@@ -292,6 +295,10 @@ public class XmlTypeInfo
                 ? p.NamespaceUri.Length != 0 || (p.PropertyType != typeof(int) && p.PropertyType != typeof(bool))
                 : !DirectNamespace(p.NamespaceUri) || Nullable.GetUnderlyingType(p.PropertyType) is not null)))
             throw new NotSupportedException("Direct default namespace handlers require ordinary flat int/bool/string elements and namespace-free int/bool attributes.");
+        if (Properties.Any(p => p.IgnoreCondition == XmlIgnoreCondition.WhenWritingNull &&
+            (defaultNamespace || TextIndex >= 0 || p.Kind != XmlMemberKind.Element || p.IsRequired ||
+             (p.PropertyType != typeof(string) && p.PropertyType != typeof(int?) && p.PropertyType != typeof(bool?)))))
+            throw new NotSupportedException("Direct null omission requires optional namespace-free string or nullable int/bool elements in a flat non-text contract.");
         if (!type.IsClass || !type.IsPublic || !type.IsSealed || type.IsAbstract || type.IsNested || type.IsGenericType ||
             type.BaseType != typeof(object) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ||
             Properties.Count == 0 ||
@@ -301,9 +308,9 @@ public class XmlTypeInfo
                 (TextIndex >= 0 && p.Kind == XmlMemberKind.Attribute && p.PropertyType == typeof(string)) ||
                 (p.PropertyType != typeof(int) && p.PropertyType != typeof(bool) && p.PropertyType != typeof(string) &&
                  !(p.Kind == XmlMemberKind.Element && (p.PropertyType == typeof(int?) || p.PropertyType == typeof(bool?)))) ||
-                p.IgnoreCondition is not (null or XmlIgnoreCondition.Never) || p.ShouldSerialize is not null ||
+                p.IgnoreCondition is not (null or XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenWritingNull) || p.ShouldSerialize is not null ||
                 p.ObjectCreationHandling != XmlObjectCreationHandling.Replace))
-            throw new NotSupportedException("Direct UTF-8 handlers require a public sealed nonnested nongeneric direct-object class with nonempty namespace-free int/bool/string elements or attributes, nullable int/bool elements, or one string text member with optional int/bool attributes, and no omission or predicates.");
+            throw new NotSupportedException("Direct UTF-8 handlers require a public sealed nonnested nongeneric direct-object class with nonempty namespace-free int/bool/string elements or attributes, nullable int/bool elements, or one string text member with optional int/bool attributes, and no unsupported omission or predicates.");
         SerializeHandler = serializeHandler;
 
         // Keep direct admission conservative; other URI spellings retain ordinary metadata binding.
@@ -460,10 +467,14 @@ public sealed class XmlTypeInfo<T> : XmlTypeInfo
     /// in definition order within each group, invoking each getter once, with the same getter effects,
     /// values and compact XML representation as ordinary serialization. It must not retain or complete the writer;
     /// the serializer calls Complete. Failures propagate without retry. Only owned synchronous byte output may use
-    /// it, for a nonnull exact-type value with actual compact, default-omission, default-cycle options, no converters
-    /// and MaxDepth at least two. Definitions containing string or nullable members additionally require
-    /// RespectNullableAnnotations=false. Nonnull elements use Text and full end tags, including empty strings;
-    /// null elements use xsi:nil="true" followed by the xmlns:xsi declaration for the XML Schema instance URI
+    /// it, for a nonnull exact-type value with actual default-omission, default-cycle options, no converters
+    /// and MaxDepth at least two. Indentation is supported only for namespace-free int/bool element-only
+    /// definitions (the Core writer applies layout); other definitions require compact output.
+    /// Definitions containing string or nullable members additionally require RespectNullableAnnotations=false.
+    /// Nonnull elements use Text and full end tags, including empty strings. Optional namespace-free string or
+    /// nullable int/bool elements in a flat non-text contract may specify WhenWritingNull; the handler must
+    /// evaluate the getter once and omit the entire element when null. Otherwise null elements use
+    /// xsi:nil="true" followed by the xmlns:xsi declaration for the XML Schema instance URI
     /// and a spaced empty close. Null string attributes are omitted. A string text member is written directly,
     /// including empty text with a full end tag; null text throws the ordinary binding error.
     /// Attribute-only roots use a spaced empty close.
@@ -471,7 +482,7 @@ public sealed class XmlTypeInfo<T> : XmlTypeInfo
     /// changed or reset default namespaces and namespace-free int/bool attributes. Direct namespace URI
     /// spellings are restricted to visible ASCII, excluding the reserved xml/xmlns URIs.
     /// Other operations use ordinary metadata. Other namespace shapes, member types,
-    /// omission and predicates are unsupported; wrapping metadata does not inherit the handler.</remarks>
+    /// other omission conditions and predicates are unsupported; wrapping metadata does not inherit the handler.</remarks>
     public XmlTypeInfo(string rootName, Func<T>? createObject, IEnumerable<XmlPropertyInfo> properties, string namespaceUri,
         Action<Utf8XmlWriter, T> serializeHandler)
         : base(typeof(T), rootName, createObject is null ? null : () => createObject()!, properties, namespaceUri,
