@@ -12,6 +12,16 @@ internal sealed partial class CandidateXmlReader
         string Prefix = "", string NamespaceUri = "", string Value = "", int Depth = 0,
         bool Empty = false, SourceLocation Location = default)
     {
+        // These setters belong only to the per-reader transient text/end cursor.
+        // Retained start/reference/attribute-value nodes and the shared EmptyNode are never mutated.
+        public CoreXmlNodeType Type { get; set; } = Type;
+        public string Name { get; set; } = Name;
+        public string LocalName { get; set; } = LocalName;
+        public string Prefix { get; set; } = Prefix;
+        public string NamespaceUri { get; set; } = NamespaceUri;
+        public string Value { get; set; } = Value;
+        public int Depth { get; set; } = Depth;
+        public SourceLocation Location { get; set; } = Location;
         // Only attribute-bearing nodes own mutable lists. Empty nodes share a zero-length array.
         internal IList<AttributeNode> Attributes { get; init; } = Array.Empty<AttributeNode>();
         internal UnresolvedEntityReference? Reference { get; init; }
@@ -84,7 +94,8 @@ internal sealed partial class CandidateXmlReader
     private readonly int _elementDepthLimit;
     private static readonly Node EmptyNode = new();
     private Node _node = EmptyNode;
-    private Node? _pendingReference;
+    private Node? _transientNode, _pendingReference;
+    private bool ReuseTransientNode => !EventObservation && !_input.Xml11 && !_observeChildrenContent;
     private StringBuilder? _textScratch;
     private CoreXmlReadState _state;
     private int _attributeIndex = -1;
@@ -314,7 +325,13 @@ internal sealed partial class CandidateXmlReader
 
     private void ResetNode()
     {
+        var previous = _node;
         _node = EmptyNode;
+        if (ReferenceEquals(previous, _transientNode))
+        {
+            previous.Name = previous.LocalName = previous.Prefix = previous.NamespaceUri = previous.Value = "";
+            previous.Location = default;
+        }
         _attributeIndex = -1;
         _attributeValue = false;
         _attributeValueNode = null;
@@ -407,7 +424,9 @@ internal sealed partial class CandidateXmlReader
             if (_elements.Count == 0 && !whitespace) Error("Only whitespace is allowed outside the document element.");
             CoreXmlNodeType kind = !whitespace ? CoreXmlNodeType.Text
                 : XmlSpace == CoreXmlSpace.Preserve ? CoreXmlNodeType.SignificantWhitespace : CoreXmlNodeType.Whitespace;
-            _node = ValueNode(kind, value.ToString(), origin);
+            string text = value.ToString();
+            if (ReuseTransientNode) PublishTransientNode(kind, text, origin);
+            else _node = ValueNode(kind, text, origin);
         }
         finally
         {
@@ -526,7 +545,8 @@ internal sealed partial class CandidateXmlReader
             _input.Throw(ParserErrorCode.EntityBoundaryMismatch,
                 "End element does not match its start element/entity.", origin,
                 entityBoundaryReason: EntityBoundaryFailureReason.MatchingEndTagCrossesEntity);
-        _node = frame.Start with { Type = CoreXmlNodeType.EndElement, Empty = false, Location = origin, Attributes = Array.Empty<AttributeNode>() };
+        if (ReuseTransientNode) PublishTransientNode(CoreXmlNodeType.EndElement, "", origin, frame.Start);
+        else _node = frame.Start with { Type = CoreXmlNodeType.EndElement, Empty = false, Location = origin, Attributes = Array.Empty<AttributeNode>() };
         _pendingPop = true;
     }
 
@@ -744,6 +764,22 @@ internal sealed partial class CandidateXmlReader
     private Node ReferenceNode(UnresolvedEntityReference reference, int depth) =>
         new(CoreXmlNodeType.EntityReference, Atom(reference.Name), Atom(reference.Name), Depth: depth,
             Location: reference.Location) { Reference = reference };
+
+    // Only ordinary text/whitespace and end-element events enter this cursor. Its empty
+    // attributes, absent reference and nonempty-element flag are never changed.
+    private void PublishTransientNode(CoreXmlNodeType type, string value, SourceLocation location, Node? start = null)
+    {
+        var node = _transientNode ??= new Node();
+        node.Type = type;
+        node.Name = start?.Name ?? "";
+        node.LocalName = start?.LocalName ?? "";
+        node.Prefix = start?.Prefix ?? "";
+        node.NamespaceUri = start?.NamespaceUri ?? "";
+        node.Value = value;
+        node.Depth = start?.Depth ?? _elements.Count;
+        node.Location = location;
+        _node = node;
+    }
 
     private Node ValueNode(CoreXmlNodeType type, string value, SourceLocation location) =>
         new(type, Value: value, Depth: _elements.Count, Location: location);
