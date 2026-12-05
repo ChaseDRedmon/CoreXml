@@ -49,6 +49,18 @@ truncation. This intentionally measures completed in-memory I/O, not suspended-a
 scheduling or physical I/O throughput; the wrapper's returned Task is included.
 There is no native XmlSerializer async peer, so these rows are **not comparable** to
 native async; reflection is the write baseline within this separate family.
+The separate single-suspension synthetic-memory family adds four cases: three Flat
+writes (69 bytes) and one built-in scalar read (28 bytes). Each invocation resets a
+borrowed memory stream, retains the actual memory for its first nonempty async transfer,
+requires the public operation to return incomplete, then queues release and awaits full
+completion. Remaining transfers and flush complete in memory. Setup repeats each timed
+body twice and checks one gate/release per call, exact bytes/values, no retained memory,
+completed flush/read EOF, position/length, input preservation and open ownership. This
+measures end-to-end synthetic suspended-memory invocation including gate allocation,
+thread-pool release and continuations, not isolated serializer overhead or physical I/O.
+No native async peer; reflection is the write baseline. BDN managed B/op includes the
+harness operation's reported allocations, not exact cross-thread or peak-memory attribution.
+Multiple suspended awaits, suspended flush, backpressure and real transports remain separate.
 The separate namespace-aware token matrix adds 18 cases / three preflights
 ([token matrix details](TOKENS.md#benchmarkdotnet-namespace-aware-token-matrix-157)).
 It measures ordered token arrays, not an object binder: owned UTF-8 writes,
@@ -72,7 +84,7 @@ actual Default/Metadata context options and the metadata binder, not byte-only d
 handlers. Setup repeats all eight operations, checks exact literal strings and complete
 model values, and logs the independently pinned UTF-8 fixture identity. No UTF-8 transcode
 is timed; report string latency and managed B/op separately from byte/stream throughput.
-The total is 284 cases / 40 fixture-carrier preflights; setup correctness is not
+The total is 288 cases / 42 fixture-carrier preflights; setup correctness is not
 per-invocation validation during measurement.
 Compare only like carriers.
 
@@ -87,7 +99,7 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
 readiness only; default out-of-process warm jobs provide measured results, and
 native is the baseline within comparable synchronous native/library categories;
-span is the token push baseline and reflection is the dictionary baseline. `--bdn-verify` only executes the forty preflights, and is the portable CI gate in both configurations;
+span is the token push baseline and reflection is the dictionary baseline. `--bdn-verify` only executes the forty-two preflights, and is the portable CI gate in both configurations;
 it produces **no timing acceptance**. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core
@@ -100,7 +112,7 @@ hardware. Treat out-of-process warm timing and allocated B/op separately; compar
 confidence intervals and native-control drift, not selected best samples. Do not infer
 CPU counters, peak heap or general serializer superiority from these rows.
 
-This is a durable subset of #156/#157/#158/#160. Genuinely suspended async transport, broader raw token profiles,
+This is a durable subset of #156/#157/#158/#160. Real and multiply suspended async transport, broader raw token profiles,
 option/shape extensions, deployment measurements and predeclared
 controlled-machine regression budgets remain separate acceptance work; no arbitrary
 latency threshold is imposed on ordinary hosted CI. Existing smoke commands below are
