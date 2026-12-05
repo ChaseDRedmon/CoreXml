@@ -1,5 +1,41 @@
 # Equivalent UTF-8 token probe (#9 / #155)
 
+## BenchmarkDotNet namespace-aware token matrix (#157)
+
+The separate `P4Performance.NamespaceTokenBench` family in `--bdn` uses the
+public `Utf8XmlReader`, `Utf8XmlStreamReader` and `Utf8XmlWriter`, and genuine
+native `System.Xml.XmlReader`/`XmlWriter` (no serializer or Core bridge). Three
+namespace-aware, escaped Unicode fixtures have 2/160/10,000 repeated items,
+253/17,317/1,080,037 UTF-8 bytes, and 15/963/60,003 ordered events. Root binding,
+qualified element/attribute names, namespace declaration, text/reference values,
+empty full ends and expanded namespaces are checked against independent literals.
+All six operations per fixture materialize equivalent owned `byte[]` or complete
+ordered `Token[]`; preflight verifies exact bytes/events and input preservation.
+
+- Write: native MemoryStream and public IBufferWriter-backed output, construction,
+  completion/disposal and returned array copy included; identical literal bytes.
+- ReadStream: both construct an operation-local MemoryStream over the same input,
+  native reader projects complete tokens, public reader collects all batches with
+  its 4096-byte buffer; each checks successful EOF and borrowed reader ownership
+  before disposing the stream it owns. Both return a complete event array.
+- ReadPush: public span and caller-owned stable 31-byte `ReadOnlySequence` segments,
+  one final feed with all bytes consumed. Segment chain construction is outside
+  timing; native has no direct push equivalent (do not treat stream as an identical
+  carrier). Span is the push baseline, native is the stream/write baseline.
+
+```sh
+dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build -- --bdn --filter 'P4Performance.NamespaceTokenBench.*' --job Dry --noOverwrite --keepFiles
+dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build -- --bdn --filter 'P4Performance.NamespaceTokenBench.*' --noOverwrite --keepFiles
+```
+
+BDN `MemoryDiagnoser` and full JSON record warmed elapsed means/variation and
+allocated B/op, not peak heap; retain wire bytes to derive MiB/s. No physical I/O,
+async/backpressure, stream-writer adapter, isolated ASCII or multi-MiB/peak-memory
+claim. Byte vs character quota machinery is not identical; fixtures stay within
+both admitted profiles. The calibrated legacy probe below is unchanged, a distinct
+namespace-free workload and not directly comparable to these timings.
+
+
 Source-only addition; not executed or approved as a performance gate.
 After the coordinator's separate Release build, invoke the built application directly
 (no build/restore implicit in these commands):

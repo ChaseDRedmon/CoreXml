@@ -6,13 +6,15 @@ See [the benchmark program documentation](../benchmarks/System.Text.Xml.Benchmar
 for `--bdn` and `--bdn-verify`. The warm owned byte-array/span and synchronous borrowed
 stream matrices use genuine native BCL reads and writes plus reflection, generated Default
 and generated Metadata. The separate eight async API cases use completed in-memory I/O
-and no fabricated native async peer. Across 208 cases, fixture/carrier preflights check
-literal-byte and/or typed-value oracles for the applicable operations, record loaded Core
+and no fabricated native async peer. The separate 18 namespace-aware token cases
+compare native/public complete stream reads and owned writes, plus public span/sequence
+push reads. Across 226 cases, fixture/carrier preflights check literal-byte, typed-value
+and/or ordered expanded-name event oracles for the applicable operations, record loaded Core
 and fixture hashes, and export raw BenchmarkDotNet results with allocated bytes/op.
 CI gates preflight correctness, not timing. The separate process-fresh Flat probe
 covers initialization plus one first public operation per child, excluding runtime
 startup; see the [cold-flat documentation](../benchmarks/System.Text.Xml.Benchmarks/README.md#process-fresh-flat-first-operation-probe-158).
-Broader cold, incremental/raw, suspended async transport, expanded model/profile
+Broader cold, incremental/raw and peak-memory coverage, suspended async transport, expanded model/profile
 and repeatable-hardware regression policies remain open; this
 harness is not a library-wide performance acceptance or a controlled release baseline.
 
