@@ -22,7 +22,7 @@ internal static class BdnSuite
     {
         if (!args.Contains("--filter", StringComparer.Ordinal))
             throw new ArgumentException("Use --bdn --filter <benchmark pattern> (or '*' for all cases).");
-        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench), typeof(NumericIndentBench), typeof(OmissionBench), typeof(AttributedOmissionBench), typeof(AsyncFlatWriteBench), typeof(AsyncLongTextWriteBench), typeof(AsyncScalarReadBench), typeof(NamespaceTokenBench), typeof(WideNumericBench), typeof(DictionaryBench)])
+        var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench), typeof(NumericIndentBench), typeof(OmissionBench), typeof(AttributedOmissionBench), typeof(AsyncFlatWriteBench), typeof(AsyncLongTextWriteBench), typeof(AsyncScalarReadBench), typeof(NamespaceTokenBench), typeof(WideNumericBench), typeof(DictionaryBench), typeof(StringFlatBench), typeof(StringNestedBench)])
             .Run(args, DefaultConfig.Instance.AddExporter(JsonExporter.Full)).ToArray();
         return summaries.Length != 0 && summaries.All(s => !s.HasCriticalValidationErrors &&
             s.Reports.Any() && s.Reports.All(r => r.Success)) ? 0 : 1;
@@ -68,7 +68,9 @@ internal static class BdnSuite
         new WideNumericBench { Nil = false }.Setup();
         new WideNumericBench { Nil = true }.Setup();
         foreach (int entries in new[] { 4, 256, 4096 }) new DictionaryBench { Entries = entries }.Setup();
-        Console.WriteLine("BDN-VERIFY: 37/37 fixture/carrier preflights passed (no timing measurements).");
+        new StringFlatBench().Setup();
+        foreach (int items in new[] { 3, 10 }) new StringNestedBench { Items = items }.Setup();
+        Console.WriteLine("BDN-VERIFY: 40/40 fixture/carrier preflights passed (no timing measurements).");
     }
 }
 
@@ -166,6 +168,29 @@ public abstract class SerializerBench<T> where T : class
         using var writer = XmlWriter.Create(stream, _writerSettings);
         _native.Serialize(writer, _sample, _namespaces);
     }
+    // String operations preserve the actual public string carrier, not UTF-8 transcoding.
+    internal string NativeStringWrite()
+    {
+        using var output = new StringWriter(System.Globalization.CultureInfo.InvariantCulture);
+        using (var writer = XmlWriter.Create(output, _writerSettings))
+            _native.Serialize(writer, _sample, _namespaces);
+        return output.ToString();
+    }
+    internal string ReflectionStringWrite() => StxSerializer.Serialize(_sample, _reflection);
+    internal string DefaultStringWrite() => StxSerializer.Serialize(_sample, _default);
+    internal string MetadataStringWrite() => StxSerializer.Serialize(_sample, _metadata);
+    internal T NativeStringRead(string xml, XmlReaderSettings settings)
+    {
+        using var input = new StringReader(xml);
+        using var reader = XmlReader.Create(input, settings);
+        var value = (T)_native.Deserialize(reader)!;
+        if (reader.MoveToContent() != XmlNodeType.None || !reader.EOF)
+            throw new InvalidOperationException("Native string reader did not complete the document.");
+        return value;
+    }
+    internal T ReflectionStringRead(string xml) => StxSerializer.Deserialize<T>(xml, _reflection)!;
+    internal T DefaultStringRead(string xml) => StxSerializer.Deserialize<T>(xml, _default)!;
+    internal T MetadataStringRead(string xml) => StxSerializer.Deserialize<T>(xml, _metadata)!;
     internal void ReflectionStreamWrite(Stream stream) => StxSerializer.Serialize(stream, _sample, _reflection);
     internal void DefaultStreamWrite(Stream stream) => StxSerializer.Serialize(stream, _sample, _default);
     internal void MetadataStreamWrite(Stream stream) => StxSerializer.Serialize(stream, _sample, _metadata);

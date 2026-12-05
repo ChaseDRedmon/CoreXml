@@ -9,8 +9,10 @@ and generated Metadata. The separate eight async API cases use completed in-memo
 and no fabricated native async peer. The separate 18 namespace-aware token cases
 compare native/public complete stream reads and owned writes, plus public span/sequence
 push reads. The 18 dictionary object cases compare reflection and actual generated metadata
-routes separately, with no native `XmlSerializer` peer for dictionary members. Across 260 cases,
-fixture/carrier preflights check literal-byte, typed-value
+routes separately, with no native `XmlSerializer` peer for dictionary members. The separate
+24 string API cases match complete owned string operations against genuine native peers,
+without timed UTF-8 transcoding or byte-handler claims. Across 284 cases,
+fixture/carrier preflights check literal-byte/string, typed-value
 and/or ordered expanded-name event oracles for the applicable operations, record loaded Core
 and fixture hashes, and export raw BenchmarkDotNet results with allocated bytes/op.
 CI gates preflight correctness, not timing. The separate process-fresh Flat probe
