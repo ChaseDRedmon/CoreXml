@@ -33,8 +33,7 @@ internal static class BdnSuite
         if (args.Length != 0) throw new ArgumentException("--bdn-verify takes no additional arguments.");
         new FlatBench().Setup();
         new AttributeBench().Setup();
-        new NestedBench { Items = 3 }.Setup();
-        new NestedBench { Items = 10 }.Setup();
+        foreach (int items in new[] { 3, 10, 256, 32768 }) new NestedBench { Items = items }.Setup();
         new NullableBench { Nil = false }.Setup();
         new NullableBench { Nil = true }.Setup();
         foreach (string shape in new[] { "Plain", "Escaped", "Unicode" }) new LongTextBench { Shape = shape }.Setup();
@@ -74,7 +73,7 @@ internal static class BdnSuite
         using (var read = new SuspendedAsyncScalarReadBench()) read.Setup().GetAwaiter().GetResult();
         new NullableAttributeBench { Nil = false }.Setup();
         new NullableAttributeBench { Nil = true }.Setup();
-        Console.WriteLine("BDN-VERIFY: 44/44 fixture/carrier preflights passed (no timing measurements).");
+        Console.WriteLine("BDN-VERIFY: 46/46 fixture/carrier preflights passed (no timing measurements).");
     }
 }
 
@@ -275,7 +274,9 @@ public class AttributeBench : SerializerBench<AttrItem>
 [MemoryDiagnoser, GroupBenchmarksBy(BenchmarkLogicalGroupRule.ByCategory, BenchmarkLogicalGroupRule.ByParams)]
 public class NestedBench : SerializerBench<Order>
 {
-    [Params(3, 10)] public int Items { get; set; }
+    [Params(3, 10, 256, 32768)] public int Items { get; set; }
+
+    private bool Large => Items is 256 or 32768;
 
     protected override Order Create()
     {
@@ -286,7 +287,9 @@ public class NestedBench : SerializerBench<Order>
             Address = new() { Street = "1 Main St", City = "Springfield", Zip = "12345" }
         };
         for (int i = 1; i <= Items; i++)
-            order.Items.Add(new() { Sku = i, Price = (double)(i * 10 - 0.01m), Code = ((char)('A' + i - 1)).ToString() });
+            order.Items.Add(Large
+                ? new() { Sku = i, Price = i + 0.5, Code = LargeCode(i) }
+                : new() { Sku = i, Price = (double)(i * 10 - 0.01m), Code = ((char)('A' + i - 1)).ToString() });
         return order;
     }
 
@@ -304,10 +307,36 @@ public class NestedBench : SerializerBench<Order>
         [(1, 9.99, "A"), (2, 19.99, "B"), (3, 29.99, "C"), (4, 39.99, "D"), (5, 49.99, "E"),
          (6, 59.99, "F"), (7, 69.99, "G"), (8, 79.99, "H"), (9, 89.99, "I"), (10, 99.99, "J")];
 
-    protected override string ExpectedXml =>
-        "<Order><Id>42</Id><Name>Order Co</Name><Total>123.45</Total><Weight>1.5</Weight><Active>true</Active><CreatedAt>2025-01-15T10:30:00Z</CreatedAt><Tags><Item>alpha</Item><Item>beta</Item><Item>gamma</Item></Tags><Items>" +
-        (Items switch { 3 => FirstThree, 10 => FirstThree + LastSeven, _ => throw new InvalidOperationException("Unsupported item count.") }) +
-        "</Items><Address><Street>1 Main St</Street><City>Springfield</City><Zip>12345</Zip></Address></Order>";
+    private static string LargeCode(int i) => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"part-{i:D5}&Ω");
+
+    private string LargeItemsXml()
+    {
+        var xml = new StringBuilder();
+        for (int i = 1; i <= Items; i++)
+            xml.Append(System.Globalization.CultureInfo.InvariantCulture,
+                $"<Item><Sku>{i}</Sku><Price>{i}.5</Price><Code>part-{i:D5}&amp;Ω</Code></Item>");
+        return xml.ToString();
+    }
+
+    protected override string ExpectedXml
+    {
+        get
+        {
+            string xml = "<Order><Id>42</Id><Name>Order Co</Name><Total>123.45</Total><Weight>1.5</Weight><Active>true</Active><CreatedAt>2025-01-15T10:30:00Z</CreatedAt><Tags><Item>alpha</Item><Item>beta</Item><Item>gamma</Item></Tags><Items>" +
+                (Items switch { 3 => FirstThree, 10 => FirstThree + LastSeven, 256 or 32768 => LargeItemsXml(), _ => throw new InvalidOperationException("Unsupported item count.") }) +
+                "</Items><Address><Street>1 Main St</Street><City>Springfield</City><Zip>12345</Zip></Address></Order>";
+            if (Large)
+            {
+                var (length, hash) = Items == 256
+                    ? (19814, "38F678680739ADD52851C2BCB43B319E0A95BACDF7FB558E9BBA6F448E2337EB")
+                    : (2632314, "1ED3BF4A1465D0EDF36DBB59BD6C565551F4970885AC0F90C93EB2874D303A7A");
+                byte[] bytes = Encoding.UTF8.GetBytes(xml);
+                if (bytes.Length != length || Convert.ToHexString(SHA256.HashData(bytes)) != hash)
+                    throw new InvalidOperationException("Large nested fixture identity mismatch.");
+            }
+            return xml;
+        }
+    }
 
     protected override void Check(Order? value)
     {
@@ -316,7 +345,16 @@ public class NestedBench : SerializerBench<Order>
             !value.Tags.SequenceEqual(new[] { "alpha", "beta", "gamma" }) || value.Items.Count != Items ||
             (value.Address.Street, value.Address.City, value.Address.Zip) != ("1 Main St", "Springfield", "12345"))
             throw new InvalidOperationException("Nested value oracle mismatch.");
-        if (!value.Items.Select(item => (item.Sku, item.Price, item.Code)).SequenceEqual(ExpectedItems.Take(Items)))
+        if (Large)
+        {
+            for (int i = 1; i <= Items; i++)
+            {
+                var item = value.Items[i - 1];
+                if ((item.Sku, item.Price, item.Code) != (i, i + 0.5, LargeCode(i)))
+                    throw new InvalidOperationException("Large nested item oracle mismatch.");
+            }
+        }
+        else if (!value.Items.Select(item => (item.Sku, item.Price, item.Code)).SequenceEqual(ExpectedItems.Take(Items)))
             throw new InvalidOperationException("Nested item oracle mismatch.");
     }
 }

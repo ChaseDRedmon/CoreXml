@@ -6,8 +6,9 @@ Metadata byte-array/span operations to a cached **genuine** `System.Xml.Serializ
 The native read uses its own decoder/reader; it does not use the compatibility bridge.
 The complete native write includes stream/writer construction, close and returned array copy.
 
-The owned-byte/span matrix is 192 cases: flat scalar (69 bytes), flat attributed (65 bytes),
-nested three-item (494 bytes), nested ten-item (908 bytes), nullable scalar
+The comparable owned-byte/span matrix is 208 cases: flat scalar (69 bytes), flat attributed (65 bytes),
+nested three-item (494 bytes), nested ten-item (908 bytes), medium nested 256-item
+(19,814 bytes) and large nested 32,768-item (2,632,314 bytes), nullable scalar
 values (65 bytes) and nulls (185 owned bytes, 181 native bytes), and long Plain,
 Escaped and Unicode text (10,042, 27,542 and 17,542 UTF-8 bytes respectively).
 Each long-text payload contains 10,000 UTF-16 code units. Text-content-only and
@@ -21,7 +22,12 @@ Optional null omission adds all-null/mixed/present and attributed present/null f
 for equivalent omission; the owned library uses local `WhenWritingNull` member conditions.
 Wide numeric Int64/Decimal attribute/element and nullable cases add two fixtures
 (228 bytes present, 331 owned/327 native bytes for nil), including independent decimal scale checks.
-Each fixture has four read and four complete byte-array write operations. Every setup validates independently authored literal UTF-8
+The two larger `Order` graphs retain the same root, array and address fields as the small
+fixtures, with unique item numbers, exactly representable half-integer prices and escaped
+ampersand/Unicode codes. Their full literal UTF-8 hashes are independently pinned; both
+native and library routes use identical bytes and verify every item. These add only owned
+byte/span cases (no new borrowed or string cases), not peak-heap measurements.
+Each comparable fixture has four read and four complete byte-array write operations. Every setup validates independently authored literal UTF-8
 and every expected typed value for all four routes before timing. Native null output
 uses `p2:nil` rather than `xsi:nil`; both exact literals are checked separately.
 Null-write comparisons therefore use equivalent XML, not identical output bytes. Generated Default
@@ -89,7 +95,7 @@ both optional `int?`/`bool?` attributes present or absent and one integer elemen
 Setup checks literal bytes, round-trip values and actual Core capability/handler
 selection; an earlier Core keeps generated Default metadata-only. Native nullable
 value attributes have no ordinary equivalent, so no native comparison is made.
-The total is 294 cases / 44 fixture-carrier preflights; setup correctness is not
+The total is 310 cases / 46 fixture-carrier preflights; setup correctness is not
 per-invocation validation during measurement.
 Compare only like carriers.
 
@@ -104,7 +110,7 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
 readiness only; default out-of-process warm jobs provide measured results, and
 native is the baseline within comparable synchronous native/library categories;
-span is the token push baseline and reflection is the dictionary baseline. `--bdn-verify` only executes the forty-two preflights, and is the portable CI gate in both configurations;
+span is the token push baseline and reflection is the dictionary baseline. `--bdn-verify` only executes the forty-six preflights, and is the portable CI gate in both configurations;
 it produces **no timing acceptance**. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core
