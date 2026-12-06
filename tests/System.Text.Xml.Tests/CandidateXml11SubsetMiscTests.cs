@@ -139,10 +139,10 @@ public sealed class CandidateXml11SubsetMiscTests
         }
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Pinned_IBM_unused_entity_is_admitted_not_included()
     {
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root));
         byte[] original = File.ReadAllBytes(Path.Combine(root, "ibm", "xml-1.1", "valid", "P02", "ibm02v03.xml"));
         Assert.Equal(656, original.Length);

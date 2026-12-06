@@ -11,10 +11,10 @@ public sealed class CandidateXml11ReferencedControlTests
 {
     private const string Declaration = "<?xml version='1.1'?>";
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_rmt_054_includes_actual_form_feed_not_reference_spelling()
     {
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root));
         byte[] Pin(string path, int length, string hash)
         {
@@ -100,10 +100,10 @@ public sealed class CandidateXml11ReferencedControlTests
         Assert.Null(reader.Dtd);
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_IBM_comment_after_unused_entity_is_admitted()
     {
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root));
         byte[] original = File.ReadAllBytes(Path.Combine(root, "ibm", "xml-1.1", "valid", "P02", "ibm02v03.xml"));
         Assert.Equal(656, original.Length);

@@ -28,13 +28,13 @@ public sealed class NativeEntityFrameCapabilityTests(ITestOutputHelper output)
         CheckControl(Nested, 2);
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_not_wf_sa_074_must_be_rejected_by_native_or_explicit_frame_guard()
     {
         // Positive controls are mandatory even when running only the corpus test.
         CheckControl(Balanced, 1);
         CheckControl(Nested, 2);
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root), "Corpus root must be absolute.");
         string path = Path.GetFullPath(Path.Combine(root, "xmltest/not-wf/sa/074.xml"));
         using var file = File.OpenRead(path);

@@ -291,10 +291,10 @@ public sealed class DtdEntityValueReferenceTests
         Assert.Equal(subset.Length, input.Budget.DocumentCharacters); Assert.Equal(0, input.Budget.EntityCharacters);
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_E55_error_fixture_reports_the_deferred_reference_without_a_corpus_expectation_change()
     {
-        string root = Path.GetFullPath(Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!);
+        string root = CorpusRepository.CorpusRoot;
         string path = XmlConformance.LocalCatalogResolver.CheckedPath(root,
             new Uri(Path.Combine(root, "eduni/errata-2e/E55.xml")));
         byte[] bytes = new byte[174];

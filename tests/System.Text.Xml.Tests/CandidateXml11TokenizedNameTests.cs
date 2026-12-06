@@ -10,10 +10,10 @@ namespace SystemTextXml.Tests;
 
 public sealed class CandidateXml11TokenizedNameTests
 {
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_IBM_inputs_have_actual_event_values_and_all_eight_profile_outcomes()
     {
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root));
         foreach (var pin in new[]
         {

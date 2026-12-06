@@ -9,7 +9,7 @@ namespace SystemTextXml.Tests;
 
 public sealed class StandaloneWhitespaceControlTests
 {
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Each_direct_whitespace_group_independently_triggers_validation()
     {
         var pin = DtdValidationOracle.Cases.Single(p => p.Id == "ibm-invalid-P32-ibm32i04.xml");
@@ -17,7 +17,7 @@ public sealed class StandaloneWhitespaceControlTests
         byte[] Read(DtdFilePin file)
         {
             Assert.StartsWith("xmlconf/", file.Path);
-            var bytes = File.ReadAllBytes(Path.Combine(Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!, file.Path[8..]));
+            var bytes = File.ReadAllBytes(Path.Combine(CorpusRepository.CorpusRoot, file.Path[8..]));
             Assert.Equal(file.Length, bytes.Length);
             Assert.Equal(file.Sha256, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
             return bytes;

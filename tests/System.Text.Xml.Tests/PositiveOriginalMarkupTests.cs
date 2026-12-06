@@ -7,7 +7,7 @@ namespace SystemTextXml.Tests;
 
 public sealed class PositiveOriginalMarkupTests
 {
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_internal_processing_instruction_delivers_exact_metadata_not_document_event()
     {
         byte[] original = ReadOriginal(new DtdCasePin("ibm-valid-P02-ibm02v01.xml", "valid", "XML 1.0 §§2.2, 2.6, 2.11",
@@ -23,7 +23,7 @@ public sealed class PositiveOriginalMarkupTests
             [(CoreXmlNodeType.Element, "book", "")]);
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_cdata_preserves_comment_order_text_and_whitespace_boundaries()
     {
         byte[] original = ReadOriginal(new DtdCasePin("ibm-valid-P18-ibm18v01.xml", "valid", "XML 1.0 §§2.4, 2.5, 2.7, 2.10",

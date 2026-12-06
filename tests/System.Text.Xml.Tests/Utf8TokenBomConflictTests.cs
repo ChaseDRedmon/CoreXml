@@ -82,11 +82,11 @@ public sealed class Utf8TokenBomConflictTests
             FailureAtEverySplit(Bytes(xml, bom), typeof(FormatException));
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public async Task Original_hst_lhs_007_bytes_are_pinned_and_rejected_at_every_split()
     {
         // Original corpus bytes, not decoded/re-encoded text or canonical output.
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root));
         byte[] bytes = File.ReadAllBytes(Path.Combine(root, "eduni/misc/007.xml"));
         Assert.Equal(51, bytes.Length);

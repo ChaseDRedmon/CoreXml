@@ -1,9 +1,45 @@
+using System.IO.Compression;
+using System.Security.Cryptography;
+
 namespace SystemTextXml.Tests;
 
 internal static class CorpusRepository
 {
     internal const string SourceRootVariable = "STX_XML_TEST_SOURCE_ROOT";
     internal static string Root => Find(Environment.GetEnvironmentVariable(SourceRootVariable), AppContext.BaseDirectory);
+
+    private static readonly Lazy<(string Root, string Archive)> Corpus = new(ProvisionCorpus);
+    internal static string CorpusRoot => Corpus.Value.Root;
+    internal static string ArchivePath => Corpus.Value.Archive;
+
+    private static (string Root, string Archive) ProvisionCorpus()
+    {
+        string? externalRoot = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT");
+        string? externalArchive = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ARCHIVE");
+        if (externalRoot is not null)
+        {
+            if (!Path.IsPathFullyQualified(externalRoot)) throw new ArgumentException("Corpus root must be absolute.");
+            return (externalRoot, externalArchive ?? Path.Combine(Directory.GetParent(externalRoot)!.FullName, "original.zip"));
+        }
+
+        // Authenticate the unchanged local fixture before creating any extraction directory.
+        using Stream source = externalArchive is not null
+            ? File.OpenRead(externalArchive)
+            : typeof(CorpusRepository).Assembly.GetManifestResourceStream("W3cCorpus.Original.zip")
+                ?? throw new InvalidOperationException("Stage the pinned local W3C archive at artifacts/w3c-20130923.zip and rebuild, or set STX_XML5_CORPUS_ARCHIVE to the pinned archive.");
+        const int length = 1574648;
+        if (source.Length != length) throw new InvalidDataException("Pinned W3C corpus archive length mismatch.");
+        byte[] bytes = new byte[length];
+        source.ReadExactly(bytes);
+        if (source.ReadByte() != -1 || Convert.ToHexStringLower(SHA256.HashData(bytes)) !=
+            "f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb")
+            throw new InvalidDataException("Pinned W3C corpus archive identity mismatch.");
+        string directory = Directory.CreateTempSubdirectory("stx-corpus-").FullName;
+        string archive = Path.Combine(directory, "original.zip");
+        File.WriteAllBytes(archive, bytes);
+        ZipFile.ExtractToDirectory(archive, directory);
+        return (Path.Combine(directory, "xmlconf"), archive);
+    }
 
     internal static string ReportRoot => FindReportRoot(Environment.GetEnvironmentVariable("STX_XML_TEST_IMAGE_ROOT"), Root);
 

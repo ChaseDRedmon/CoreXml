@@ -247,10 +247,10 @@ public sealed class DtdUnresolvedReferenceTests
         AssertStable(other, error); Assert.False(source.IsDisposed); Assert.False(otherSource.IsDisposed);
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_E13_keeps_its_unresolved_content_and_acceptance_mismatch_without_empty_substitution()
     {
-        string root = Path.GetFullPath(Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!);
+        string root = CorpusRepository.CorpusRoot;
         string path = XmlConformance.LocalCatalogResolver.CheckedPath(root, new Uri(Path.Combine(root, "eduni/errata-3e/E13.xml")));
         byte[] bytes = new byte[252];
         using (var file = File.OpenRead(path)) { file.ReadExactly(bytes); Assert.Equal(-1, file.ReadByte()); }

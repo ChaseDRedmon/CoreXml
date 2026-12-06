@@ -16,11 +16,11 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
     private const int MaxInputBytes = 16 * 1024 * 1024;
     private static readonly int[] Buffers = [1, 7, 64];
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Fifth_edition_stream_corpus_discovery_accounts_for_every_case_and_buffer()
     {
         string repository = CorpusRepository.Root;
-        string root = Path.GetFullPath(Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!);
+        string root = CorpusRepository.CorpusRoot;
         string manifest = Path.Combine(root, "xmlconf.xml");
         Assert.True(File.Exists(manifest), $"Missing corpus manifest: {manifest}");
         byte[] manifestBytes;

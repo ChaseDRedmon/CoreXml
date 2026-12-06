@@ -25,10 +25,10 @@ public sealed class SelectedDiagnosticsCanonicalOverlayTests
         AssertOverlay(document.RootElement);
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Canonical_overlay_reports_both_original_encoding_conflicts_without_copying_or_mutating_inputs()
     {
-        string root = Path.GetFullPath(Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!);
+        string root = CorpusRepository.CorpusRoot;
         string manifest = Path.Combine(root, "xmlconf.xml");
         string[] originals = [manifest, Path.Combine(root, "eduni/misc/ht-bh.xml"),
             Path.Combine(root, "eduni/misc/007.xml"), Path.Combine(root, "eduni/misc/008.xml")];
