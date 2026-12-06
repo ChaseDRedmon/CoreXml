@@ -2,17 +2,38 @@
 
 Issue #4 / #148. This is a reference inventory, not an implementation, coverage,
 conformance or certification claim. It does not select a backend or admit XML 1.1.
-The 262-entry inventory includes Fourth Edition identities, but `rule-index.py`
-still indexes only the original Fifth Edition and Namespaces Third Edition targets
+The 262-entry inventory includes Fourth Edition identities, but `RuleIndexMetadataAudit`
+indexes only the original Fifth Edition and Namespaces Third Edition targets
 (140 rules). Adding the profile changes the registry input digest, not those reports'
-rule/evidence mappings. The separate Fourth-only finite index is opt-in on
-`verify-fourth-edition.py` after the normal pinned archive and dual-transport checks:
+rule/evidence mappings. The separate Fourth-only finite index is emitted by
+`FourthMatrixAudit` after pinned archive and dual-transport checks. The former
+standalone Python Fourth verifier, arbitrary output path, optional index flags
+and exit codes are retired, not emulated by a new CLI.
+
+The corpus suite now exercises the current Fourth matrix and finite positive index
+in-process. `FourthMatrixAuditContractTests` retains the archived policy, input
+binding, outcome and finite index metadata controls. To verify an existing genuine
+historical pair without replaying its XML, supply the absolute directory containing
+`fourth-ordinary.json` and `fourth-capped.json`:
 
 ```sh
-python3 -I -S -B tools/XmlConformance/verify-fourth-edition.py \
-  --archive original.zip --ordinary fourth-ordinary.json --capped fourth-capped.json \
-  --registry tools/XmlConformance/rules/registry.json --rule-index-output new-fourth-index.json
+STX_XML_TEST_FOURTH_REPORT_ROOT=/approved/fourth-reports \
+  dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj \
+  --filter FullyQualifiedName~FourthMatrixAuditContractTests
 ```
+
+This optional lane authenticates the original archive and reprojects the report
+pair, preserving its own routing generation and raw report identities. It does
+not identify historical loaded binaries or establish new execution. The C# lane
+validates both report hashes from the parsed bytes, checks the pinned registry
+profile and finite original source-link projection, and validates the full pair
+before creating bounded, exclusive summary/index outputs in a fresh directory.
+Existing outputs are refused; filesystem errors may leave partial files, which
+are not valid evidence. This is a trusted local test lane, not a replacement
+untrusted-file launcher. The former Python selftests and live-table drift guard
+were retired with the source table after independent current/archive parity and
+actual invalid-archive, invalid binding, transport disagreement, invalid registry
+and existing-output controls.
 
 The output retains all 122 Fourth rules and the actual ordinary/capped records for
 twenty-one independently reviewed positive originals: `document` [1], `Char` [2], `S` [3],
@@ -90,14 +111,24 @@ complete validity passes. No XML payloads are included. TextReader axes are
 already decoded, not original-byte evidence. The positive Fourth syntax index
 and Fifth/NS corpus indexes are unchanged.
 
-Verify with the exact retained witness report and receipt (both SHA-256 pinned):
+`SealedValidityAuditTests` checks the pinned tracked projection, all literal
+rule dispositions and metadata refusal controls in the corpus test suite. This
+mandatory lane reconstructs metadata only; it does not authenticate the absent
+original report/receipt or execute historical XML.
+
+To independently reproject the exact retained `observations.json` and
+`receipt.json` (both SHA-256 pinned), supply their absolute parent directory:
 
 ```sh
-python3 -I -S -B tools/XmlConformance/verify-sealed-validity.py observations.json receipt.json
+STX_XML_TEST_SEALED_VALIDITY_ROOT=/approved/evidence \
+  dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj \
+  --filter FullyQualifiedName~SealedValidityAuditTests
 ```
 
-This compares the regenerated metadata projection to the tracked artifact. An
-optional `--output` creates a new file exclusively. Prior processor and PE-nesting
+The optional test lane compares the full regenerated projection to the tracked
+artifact and creates a separate `sealed-validity.json` in a fresh report directory
+under the corpus report root. This replaces the standalone Python verifier and
+its arbitrary named `--output` launcher option. Prior processor and PE-nesting
 adjudication identities are retained as decision digests, not package observations.
 
 ## Bounded processor obligations

@@ -11,6 +11,9 @@
     <ProjectReference Include="../../src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />
     <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll" Private="true" />
     <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" Private="true" />
+    <!-- Original corpus remains a local, untracked fixture pending redistribution review. -->
+    <EmbeddedResource Include="../../artifacts/w3c-20130923.zip" LogicalName="W3cCorpus.Original.zip"
+                      Condition="Exists('../../artifacts/w3c-20130923.zip')" />
     <EmbeddedResource Include="../System.Text.Xml.WarningConsumers/NegativeConsumer.cs" LogicalName="WarningConsumers.Negative.cs" />
     <EmbeddedResource Include="../System.Text.Xml.WarningConsumers/expected.json" LogicalName="WarningConsumers.expected.json" />
     <EmbeddedResource Include="../System.Text.Xml.WarningConsumers/route-policy.json" LogicalName="WarningConsumers.route-policy.json" />

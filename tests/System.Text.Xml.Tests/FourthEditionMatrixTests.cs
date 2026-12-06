@@ -150,15 +150,14 @@ public sealed class FourthEditionMatrixTests
         finally { Console.SetError(previous); }
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Selected_originals_execute_only_in_Fourth_and_NS3_targets_without_rewriting_metadata()
     {
         string registry = JsonSerializer.Serialize(EditionProfiles.All);
         string defaultPolicy = JsonSerializer.Serialize(EditionMatrix.CandidateProductionPolicy());
-        string root = Path.GetFullPath(Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!);
+        string root = CorpusRepository.CorpusRoot;
         string manifest = Path.Combine(root, "xmlconf.xml");
-        string archive = Path.GetFullPath(Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ARCHIVE")
-            ?? Path.Combine(Directory.GetParent(root)!.FullName, "original.zip"));
+        string archive = CorpusRepository.ArchivePath;
         string overlay = Path.Combine(CorpusRepository.Root, "tools/XmlConformance/overlays/w3c-20130923-paths.json");
         string report = Path.Combine(Path.GetTempPath(), "stx-fourth-selected-" + Guid.NewGuid().ToString("N") + ".json");
         string[] ids = ["rmt-014", "rmt-016", "rmt-019", "x-rmt-008b", "rmt-ns10-012", "rmt-e3e-13", "valid-sa-001"];

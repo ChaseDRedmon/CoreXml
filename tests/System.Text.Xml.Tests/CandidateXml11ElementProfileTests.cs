@@ -12,10 +12,10 @@ public sealed class CandidateXml11ElementProfileTests
     private const string Declaration = "<?xml version='1.1'?>";
 
     // Original archive xmlconf/eduni/xml-1.1 inputs, not transformed fixtures.
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_element_only_documents_have_independent_value_and_body_failure_oracles()
     {
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root));
         byte[] catalogBytes = Pinned(root, "xml11.xml", 13748,
             "b37e310e974b07b0084215932dfe591b969035da84787af122a9877a85923d96");

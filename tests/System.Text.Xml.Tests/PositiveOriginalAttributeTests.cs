@@ -7,7 +7,7 @@ namespace SystemTextXml.Tests;
 
 public sealed class PositiveOriginalAttributeTests
 {
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_fixed_default_and_equal_explicit_attribute_preserve_provenance()
     {
         byte[] original = ReadOriginal(new DtdCasePin("o-p60pass1", "valid", "XML 1.0 §3.3.2",
@@ -21,7 +21,7 @@ public sealed class PositiveOriginalAttributeTests
             new("c", true, [new("att", "value", false)]));
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_explicit_tokenized_attribute_delivers_normalized_value()
     {
         byte[] original = ReadOriginal(new DtdCasePin("valid-sa-058", "valid", "XML 1.0 §3.3.3",

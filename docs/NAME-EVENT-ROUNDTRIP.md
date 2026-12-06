@@ -1,6 +1,6 @@
 # Finite original-name report verifier
 
-## Namespace-copy public reader profile (#7 / #9 / #148, source only)
+## Namespace-copy public reader profile (#7 / #9 / #148)
 
 ```text
 XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json> [--public-reader] [--stream-output [--sync-token-reread]]
@@ -9,9 +9,9 @@ XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json>
 Without `--public-reader`, the existing `namespace-copy-v1` schema, omitted
 optional fields and exit semantics are preserved. Its source Stream,
 nonseekable short-read Stream and strictly decoded TextReader factories, baseline
-output reread and optional stream-output reread now explicitly set
-`UseNativeReader=true`: these remain genuine native controls despite the changed
-public default. The independent async/sync token rereads remain token controls.
+output reread and optional stream-output reread select the nonshipping
+`HistoricalNativeReaderFactory`: these remain genuine native controls despite
+the changed public default. The independent async/sync token rereads remain token controls.
 
 The standalone `--public-reader` option needs no other flag. It selects
 `namespace-copy-public-v1` with `Profile="public-default-reader"`, and can precede
@@ -33,11 +33,11 @@ counters retain their exact expectations. Any required mismatch still exits 1;
 validation/I/O refusals exit 2 and success exits 0. Existing destinations are
 never overwritten.
 
-```text
-python3 tools/XmlConformance/verify-namespace-copy.py REPORT --archive ZIP --corpus DIR [--public-reader] [--stream-output [--sync-token-reread]]
-```
-
-The verifier requires the explicitly requested schema/profile, not a profile
+The former offline Python verifier is replaced by the in-process
+`NamespaceCopyCorpusAudit`, the namespace-copy facts in `CorpusRoundTripTests`,
+and `NamespaceCopyAuditContractTests`. The tests bind the approved original ZIP
+and extracted fixture explicitly. They require the explicitly requested
+schema/profile, not a profile
 inferred from outcomes. Public reports require the exact top-level, row, route,
 stream and token-record shape for the selected options; historical v1 rejects a
 public `Profile` claim and retains its existing oracle rules. Public verification
@@ -46,17 +46,16 @@ not source/output agreement alone. It authenticates retained data consistency,
 not producer execution or provenance. Public results earn no native-control or
 tree credit; they do not add writer coverage beyond these same ten originals.
 
-Deferred coordinator fixtures must retain all historical v1 cases and mutation
-checks, then cover standalone public selection and both stream combinations,
-exact profile/shape, cross-schema rejection, malformed/repeated/reordered flags,
-missing/extra optional records and unchanged event/byte/token mutations. Public
-fixtures must include the actual required descriptive fields rather than copying
-the historical minimal fixture shape. No fixture, verifier, runtime, test or
-build execution accompanies this source-only change. Fresh independent review
-and coordinator-authorized gates remain required; this is ordinary finite
-conformance work, not backend readiness or XML certification.
+The C# tests retain all historical v1 cases and mutation checks, cover all six
+profile/option combinations, exact public shapes, cross-schema rejection,
+unmarked/marked archived metadata, bounded reads and actual producer argument
+refusals. The retired Python CLI's report/`--archive`/`--corpus` argument syntax
+is no longer an executable test interface. Raw current reports and private
+refusal evidence are retained; archived metadata copies do not assert current
+file hashes. This remains finite conformance regression work, not backend
+readiness or XML certification.
 
-## Current public-name evidence (source only)
+## Current public-name evidence
 
 ```text
 XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> --public-name-evidence
@@ -122,23 +121,32 @@ wire bytes, hashes, sentinel identities, ordered events and terminal EOF. Histor
 schemas retain their previous verifier rules, including genuine observed constructor
 rejections where present; successful current construction is not relabeled rejection.
 
+`NameEventCorpusAuditTests` now runs the public profile in-process in the corpus
+suite. `tools/XmlConformance/rules/original-name-events.json` freezes the independent
+five-template lexical oracle's exact ordered source identities, name/event and
+witness records, wire lengths/SHA-256 and native capture boundaries. The audit
+checks the pinned archive and all original bytes before execution, exact output
+payload identities, literal typed sentinel wires, live historical component-file
+hashes and all owned/native routes. This preserves native rejections as
+observations only. The same suite now executes all twelve remaining producer
+schemas in-process and checks their exact opt-in fields, historical native routes,
+root/member/scalar identity and shipping-writer completion evidence. The frozen
+oracle includes independent shipping wire lengths, hashes and capture boundaries
+separate from the direct-copy baseline (two original cases have different wires).
+`NameEventAuditContractTests` retains the former fifteen metadata tests and all
+five source-only wire self-test samples. Its finite string projection also checks
+every authenticated original's baseline wire identity. Optional archived report
+verification checks unmarked, v1-marked and v2-marked routing metadata without
+asserting current component-file identity or historical execution.
+
 Legacy dependency and output-reread modes now explicitly select native readers to
 preserve their native control meaning despite the changed public default. Historical
 metadata modes still invoke the actual constructors and report actual outcomes.
 New fields are omitted outside this mode. The historical sections below describe
-source-era boundaries; their statements that the verifier supports only v1 are
-superseded by the actual schema table in `verify-name-events.py`, which supports
-all listed historical modes plus this distinct current mode.
-
-Mandatory deferred fixture migration: `test_verify_name_events.py` enumerates
-`SCHEMAS`; its report factory must construct all new required public-v1 fields,
-including nested native controls, exact native name/output observations and actual
-retained bounded scalar/member wire evidence. Preserve all existing historical
-schema fixtures/mutation checks, add independent current-schema controls, and do
-not skip the new schema or weaken checks merely to avoid missing-key failures.
-
-This is source authorship, not executed evidence. Tests, builds, verifier execution
-and fresh independent review are deferred to the coordinator. Scope is finite
+source-era boundaries; their verifier limitations are superseded by the independent
+C# audit of all thirteen exact schemas and the archived metadata contracts.
+The separate Python verifier and its selftests have been retired after independent
+actual report and metadata parity. Scope is finite
 literal public reader admission, explicit metadata/sentinel roundtrips and output
 reread separation; no original-document typed binding, broader generator adoption,
 DOM fidelity, async transport, backend readiness or XML certification is claimed.
@@ -602,20 +610,27 @@ memory-transport observations establish neither asynchronous transport timing
 nor production adoption, fidelity, performance or backend readiness. Tests and
 .NET/build execution remain deferred to coordinator-authorized verification.
 
-## Existing v1 verifier
+## Archived report verifier
+
+The default corpus tests exercise all thirteen current producer schemas and the
+metadata-only historical contracts. To independently verify the genuine retained
+historical report inventory, provide the absolute directory containing the thirteen
+named reports:
 
 ```sh
-python3 tools/XmlConformance/verify-name-events.py \
-  --archive /var/tmp/stx-p3-corpuszip01/original.zip \
-  --report /path/to/name-event-roundtrip.json
+STX_XML_TEST_NAME_EVENT_REPORT_ROOT=/approved/name-reports \
+  dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj \
+  --filter FullyQualifiedName~NameEventAuditContractTests
 ```
 
-The report must use a schema listed in `SCHEMAS` in
-`tools/XmlConformance/verify-name-events.py`, including historical
-`name-event-roundtrip-v1` and current `name-event-roundtrip-public-v1`.
-No SDK is invoked by this Python verifier. Missing or insufficient reports fail;
-provide complete ordered `Results`, `SourceEvents`, `OutputEvents`, and
-`ObservedLocations`, not merely acceptance, event hashes, or source/output equality.
+Expected filenames (each with `.json`) are `public-v1`, `v1`, `dependency-v2`,
+`dependency-v3-linq`, `dependency-v4-text`, `metadata-v1`, `metadata-v2-root`,
+`scalar-v1`, `member-v1`, `production-output-v1`, `production-output-v2-text`,
+`utf8-writer-v1` and `utf8-writer-v2-stream`. This replaces the old standalone
+Python arbitrary-report launcher syntax; parser and writer execution is not
+replayed in the archived lane. Missing or insufficient reports fail. Complete
+ordered `Results`, `SourceEvents`, `OutputEvents` and `ObservedLocations` must
+match the independently pinned original projection, not merely one another.
 
 Do not substitute the 313 `not-wf/P85`–`not-wf/P89` rows from the IBM XML 1.0 catalog for this probe. Comparing those rows with `docs/evidence/candidate-name-corpus-pins.json` yields **zero shared case IDs and zero shared input SHA-256 values**. Of the IBM rows, 307 specify editions 1–4; the remaining six omit `EDITION`. Equal counts do not establish equal inputs or Fifth Edition outcomes.
 
@@ -625,8 +640,9 @@ finite lexical derivation is frozen by SHA256
 `a4600bafaffe7de45b32fb5eccbcffe03c24892a13d7056b93f422997dd83093`:
 canonical JSON of the full ordered oracle rows, ASCII escaped, sorted object keys,
 compact separators, UTF8, no trailing newline. This includes pin identities,
-cohorts, ordered roles, locations, literal targets and code points. No hundreds
-of duplicated fixture literals or verbose oracle file are produced.
+cohorts, ordered roles, locations, literal targets and code points. The compact
+`tools/XmlConformance/rules/original-name-events.json` retains that independent
+projection and wire/capture identities, not redistributed source XML inputs.
 
 Both event streams must independently equal literal PI targets, XML end-of-line
 normalized PI data, element/end names, depths and other projected event fields.
@@ -645,8 +661,10 @@ this is not faithful full-document or canonical roundtrip verification.
 
 Archive, manifest and report snapshots are bounded at 64 MiB, 1 MiB and 32 MiB;
 selected ZIP members are bounded at 1 MiB. Duplicate members, identity drift,
-oracle drift, malformed data and event/role tampering fail nonzero. Success emits
-only a compact summary. The verifier decodes the retained `OutputBase64`, checks `OutputSha256`, and compares the wire bytes against the independently derived finite projection. Hashes prove
+oracle drift, malformed data and event/role tampering fail the C# test. The current
+facts retain raw reports and compact summaries. The audit decodes retained
+`OutputBase64`, checks `OutputSha256`, and compares the wire identity against the
+independently derived finite projection. Hashes prove
 consistency, not upstream authenticity or execution provenance. No backend
 adoption, XML certification, production readiness or independent review follows
 from this finite check.

@@ -39,10 +39,10 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
     // be NCNames), even though the declarations are unused. 044's catalog/comment
     // says "entity"; its actual declaration is a NOTATION, not an entity reference.
     // https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_negative_visibility_is_not_a_standards_pass()
     {
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root), "Corpus root must be absolute.");
         foreach (var original in Originals)
             CheckOriginal(root, original.Id, original.Path, original.Length, original.Sha);

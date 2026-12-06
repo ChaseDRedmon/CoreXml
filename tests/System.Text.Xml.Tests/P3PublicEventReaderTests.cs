@@ -134,7 +134,7 @@ public sealed class P3PublicEventReaderTests
         reader.Close(); Assert.Equal(0, stream.Disposals); Assert.Equal(0, text.Disposals);
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_E13_has_a_public_reference_witness_but_not_a_complete_value_or_complete_validity_result()
     {
         var pin = DtdValidationOracle.ProductionEntityDeclaredCase;

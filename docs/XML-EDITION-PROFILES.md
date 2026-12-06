@@ -130,6 +130,18 @@ both transports with/without historical authentication, original bytes and overl
 identity, E13 policy, structured outcomes, limits, and legacy report/oracle/exit
 regression. Source authorship is not execution readiness or acceptance.
 
+The current corpus suite now reuses `FastCorpusRegressionTests`' authenticated
+ordinary Fourth report and executes the existing three-byte short-read profile.
+`FourthMatrixAudit` independently checks all twelve original catalog inventories,
+applicability/structured outcomes, exact selected-snapshot members and ordinary /
+capped agreement. The finite positive index binds the 21 reviewed originals and
+132 rule links from `rules/fourth-positive-fixtures.json` to the exact dated
+registry and both actual reports. These are bounded syntax observations and
+reviewed fixture relevance, not exact original citation attribution, validity or
+complete edition conformance. The standalone Fourth verifier/index CLI and its
+metadata/negative preflight tests remain; a metadata-only live-table guard checks
+the frozen C# fixture projection while that tool is retained.
+
 ## Machine-readable support and compatibility disposition (#149 / #150)
 
 The table below describes the unchanged registry/default invocation. The explicit
@@ -321,23 +333,21 @@ execution readiness or acceptance.
 
 ## Offline production transport comparison
 
-`tools/XmlConformance/compare-production-transports.py` compares an ordinary
-production edition-matrix report with the corresponding
-`--production-short-read` report (nonseekable original bytes, at most three bytes
-per read). Invoke with explicit local files and a **new** output path:
+`ProductionTransportAudit` compares an ordinary production edition-matrix report
+with the corresponding `--production-short-read` report (nonseekable original
+bytes, at most three bytes per read). The current corpus tests build these reports
+in-process; `ProductionTransportArchiveTests` optionally verifies two explicitly
+supplied retained reports without replaying the readers (see the archived-report
+command below).
 
-```sh
-python3 -I tools/XmlConformance/compare-production-transports.py \
-  --ordinary ordinary.json --short-read short-read.json --output comparison.json
-```
-
-This is a bounded offline comparator, not a runner or full matrix validator.
-It uses the fixed sibling `rule-index.py` pins, duplicate-key rejecting JSON
-loader, regular-file/no-final-symlink bounded reads and compact encoder. It never
-opens paths or URIs supplied inside reports, downloads data or loads report-selected
-code. Stable trusted local directories and the trusted sibling module are required;
-this is not a race-proof sandbox. Each input is limited to 128 MiB and encoded
-output to 32 MiB. Existing output is never overwritten.
+This bounded test-only comparator uses independent catalog/archive pins and the
+shared duplicate-key rejecting report loader. It never opens paths or URIs supplied
+inside reports or loads report-selected code. Stable trusted local directories are
+required; this is not an untrusted-file CLI or a race-proof sandbox. The former
+standalone Python arbitrary-output/exit and regular-file/no-final-symlink loader
+contract is retired, not emulated. The C# test lane accepts bounded producer
+reports (64 MiB) and caps comparison output at 32 MiB. Outputs use fresh report
+directories and exclusive creation; existing evidence is never overwritten.
 
 The supported pair requires production XML10-ed5/NS10-ed3 nonvalidating,
 namespace-aware, internal-DTD-only semantics, pinned archive/manifest assertions,
@@ -353,21 +363,20 @@ execution counts, work reservation and acceptance summaries.
 Differences retain the original `Status`, `ExecutionStatus`, `CoverageStatus`,
 `CoverageReason` and `Reason`, ordered by profile then case ordinal and keyed by
 profile plus case ID. Compact status counts retain preexisting failures and harness
-errors; equal failing observations do not become successful ones. Exit **0** means
-agreement only, **1** means differing outcomes with a new comparison report, and
-**2** means invalid/uncomparable inputs (no comparison output). Output creation or
-write failures also return 2; a filesystem write failure can leave a partial new
-file, which is not valid evidence. Unknown CLI flags are rejected. Optional `--archive PATH` independently binds attempted
-catalog-selected input member identity to the supplied pinned archive. Binding runs
-only after both reports validate and their snapshots, ordered identities/attributes,
-and per-row `InputSha256` values agree. It binds once using the ordinary report; the
-comparison proves matching input identities, not matching outcomes. The canonical
-overlay remains required. The bounded `ArchiveBinding` summary reports archive SHA-256
+errors; equal failing observations do not become successful ones. The result's
+`Agreement` is a comparison disposition, not a test or producer exit meaning.
+Invalid/uncomparable reports fail validation before output creation; exclusive
+creation refuses existing evidence. As before a filesystem write failure may leave
+an invalid partial file. The archive-bound lane independently binds attempted
+catalog-selected input member identities in both reports to the pinned archive.
+The retained-report test first validates metadata and ordered matching identities,
+then binds both reports before output. The comparison proves matching input
+identities, not matching outcomes. The canonical overlay remains required. The bounded `ArchiveBinding` summary reports archive SHA-256
 and bound input counts per supported profile. It makes no static-fixture or retrieval
 claim and does not authenticate loaded binaries or runtime behavior. Both reports may
 share failures or differ in outcomes.
 
-Without `--archive`, provenance verification flags are report assertions only. The comparator does not authenticate source revision, build
+In strict unbound comparison, provenance verification flags are report assertions only. The comparator does not authenticate source revision, build
 custody or loaded images: component hashes describe observed on-disk files only.
 It does not reproduce classification, parser execution, all diagnostic checks or
 canonical/validity oracles. Agreement, including agreement on failures, is neither
@@ -445,19 +454,11 @@ No new message parsing or normalization is introduced; existing policy attributi
 and all old oracles remain unchanged. The existing private `Evaluate` signature
 and tuple return, and the internal decoded evaluator APIs, are retained.
 
-```sh
-python3 -I tools/XmlConformance/compare-production-transports.py \
-  --ordinary new-ordinary.json --short-read new-short-read.json \
-  --equivalence status-location --archive /path/to/pinned-archive.zip \
-  --output new-status-location-comparison.json
-```
-
-Default comparison (also explicit `--equivalence strict`) retains schema version 1,
-raw-Reason-sensitive agreement and the existing 0/1/2 exit contract. The new mode
-requires both opt-in markers, the structured fields and actual pinned archive
-binding through the existing canonical-overlay/catalog-member authentication.
-Missing/invalid fields or archive authentication produce exit 2 without a comparison
-report. All existing input, schema, catalog, profile, selection, status, count,
+Strict comparison retains schema version 1 and raw-Reason-sensitive `Agreement`.
+Status/location comparison requires both opt-in markers, the structured fields and
+actual pinned archive binding through the canonical-overlay/catalog-member
+authentication. Missing/invalid fields or archive authentication fail validation
+without a comparison report. All existing input, schema, catalog, profile, selection, status, count,
 runtime/component and provenance checks remain; structured outcomes are additionally
 checked against expectation/status and cached-row coherence.
 
@@ -466,8 +467,8 @@ policies and equal ordered case rows, then independently calls `index.bind_archi
 before awarding any agreement. Each executed observation must join the returned
 real binding on exact `(profile, ordinal, ID, input SHA-256)`, not merely find its
 hash somewhere in the snapshot. Equal report provenance assertions alone are
-insufficient. Binding one report suffices only because both validated snapshots,
-profiles and ordered case identities have already been proved equal.
+insufficient. Both reports are bound independently and their validated snapshots,
+profiles and ordered case identities must agree.
 
 Comparison retains exact `Status`, `ExecutionStatus`, `CoverageStatus` and
 `CoverageReason` comparisons and compares the entire structured observation exactly,
@@ -481,9 +482,9 @@ unknown or unbound profile. Null, empty string and nonempty string remain distin
 no URI is fabricated from a catalog or archive member, and no report or producer
 schema is changed. Unknown, zero or absent rejection coordinates, missing/wrong
 binding identities, attempted indeterminate outcomes and harness failures (including
-before input hashing) cannot earn agreement: insufficient evidence yields exit 1
-even if both sides lack the same evidence. Archive/identity validation failures
-instead yield exit 2 without output. Unexecuted records require exact raw Reason
+before input hashing) cannot earn agreement: insufficient evidence makes
+`Agreement=false` even if both sides lack the same evidence. Archive/identity
+validation failures instead fail the test before output. Unexecuted records require exact raw Reason
 correspondence and are excluded from outcome agreement counts. Policy agreement
 requires exact raw Reason equality and is reported separately from EOF acceptance
 and syntax rejection, not as syntax success.
@@ -504,6 +505,37 @@ images. Equal coordinates prove only reported coordinate agreement on the same
 original input under the admitted policies, not that the diagnostic identifies the
 correct normative error or location. Identical exceptions can be identically wrong.
 Existing bounded I/O, exclusive output creation and limitations still apply.
+
+The current corpus suite now reuses the authenticated Fifth ordinary report and
+executes the existing three-byte short-read profile. A distinct historical native
+pair exercises the actual nonshipping native reader rather than a synthesized
+negative control. `ProductionTransportAudit` validates both bounded original
+matrices and their same-member input bindings, and emits both strict and
+status/location comparison results with raw report hashes. Native expectation
+failures and insufficient-location/raw-reason differences remain observations,
+not public-profile acceptance. The C# audit also exercises actual selected
+original reports with and without structured outcomes; strict metadata-only
+comparison emits no authenticated archive binding and status/location requires
+both authentication and explicit structured opt-ins.
+
+For retained archived reports, supply the two absolute report paths to the
+metadata audit without replaying either reader:
+
+```sh
+STX_XML_TEST_TRANSPORT_ORDINARY=/approved/ordinary.json \
+STX_XML_TEST_TRANSPORT_CAPPED=/approved/capped.json \
+  dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj \
+  --filter FullyQualifiedName~ProductionTransportArchiveTests.Archived_production_transport_metadata
+```
+
+This verifies the reports' own unmarked/v1/v2 identity generation, same-member
+original binding and both permitted comparison modes. It never authenticates
+historical loaded binaries. `ProductionTransportContractTests` retains all 22
+former metadata methods, including actual invalid binding before output and
+exclusive creation controls. The standalone Python comparator and its selftests
+were retired after independent actual and archived report parity; the old mocked
+CLI preflight is not claimed as live-process acceptance. Its shared synthetic
+matrix metadata fixture remains for the live rule-index API tests.
 
 ### Remaining actual E13 and encoding scope
 
@@ -1118,18 +1150,19 @@ independent source review and authorized execution remain required.
 
 ## Offline hosted CI smoke (#147)
 
-After the existing Release solution build, the manual workflow runs once:
+The manual workflow runs `CorpusEditionAuditTests` as part of the C# regression.
+Run the same check locally after staging the pinned original fixture and building:
 
 ```sh
-python3 tools/XmlConformance/verify-ci.py artifacts/edition-matrix-ci
+dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --no-build \
+  --filter FullyQualifiedName~CorpusEditionAuditTests
 ```
 
-Run the same command from the repository root locally, with the already fetched
-`corpus/w3c-20130923/xmlconf` and compiled Release tool present. The output
-folder must be new. The script neither fetches nor builds. It records exact
-CLI commands and retains both reports, process logs and scope metadata. Two
-bounded invocations (inventory and seven selected production IDs, each with a
-120-second process timeout) stay within the existing matrix budgets. Selection
+It invokes the existing edition matrix directly in the test process, retaining
+both reports under a fresh `CorpusRepository.ReportRoot/edition-matrix-ci-*` directory.
+Two bounded invocations (inventory and seven selected production IDs) retain the
+existing matrix budgets. They are now governed by the surrounding test run rather
+than a separate 120-second subprocess timeout. Selection
 uses fixed IDs: `valid-sa-001`, `not-wf-sa-001`, the three
 `rmt-ns-e1.0-13a/b/c` NE13 negatives, `not-wf-sa-140` (unresolved), and
 `not-wf-sa-081` (declared external, policy-excluded). Expected coverage and
@@ -1143,8 +1176,8 @@ The pin was computed independently from retained raw/overlay reports as
 No local catalog resolver or result-driven representative selection is used.
 Exit status or aggregate counts alone are never acceptance.
 
-The current fetcher validates the pinned ZIP before extraction but does not
-retain it. This smoke therefore explicitly verifies **local catalog scope**,
+The current fetcher validates and retains the pinned ZIP. This smoke deliberately
+omits the archive argument and therefore explicitly verifies **local catalog scope**,
 not archive-bound consumed bytes. The historical pin verifies ordered IDs and
 effective attributes only; it does not authenticate physical input bytes.
 Execution hashes describe local consumed bytes. No historical report is needed
@@ -1327,13 +1360,13 @@ It never returns exit 0 or claims whole-matrix acceptance. Default byte-producti
 token and decoded engines, exit thresholds and serialized schemas remain unchanged
 when this flag is absent.
 
-For the historical native profile, `compare-production-transports.py` admits
+For the historical native profile, `ProductionTransportAudit` admits
 only `Stream` versus original-byte short-read, `Dtd=internal-allowed` and their
 exact processing axes. The default candidate has its own exact byte profile above. Both strict and status/location modes therefore reject this
-route as invalid/uncomparable (exit 2), rather than claiming equivalence. The
+route as invalid/uncomparable rather than claiming equivalence. The
 routing update also admits exact candidate byte pairs, never this observer.
 Admitting decoded-versus-byte
-comparison would require a separately authorized change to that file with an
+comparison would require a separately authorized change to the audit with an
 explicit different-policy contract; this source addition does not authorize it.
 
 Source authorship only: no synthetic fixtures, tests, build, harness/runtime or
@@ -1460,7 +1493,7 @@ Authored against `8cda060b92a40435e0b9886f61fdc2a4fa90aea1`. The inspected
 It is an edition-matrix report, not the two-positional-argument runner's schema.
 This pin identifies the inspected report only; it does not authenticate its run.
 
-`rule-index.py` additionally admits the full `all-applicable` public candidate
+The former Python index admitted the full `all-applicable` public candidate
 ordinary original-byte Stream profile described above, requiring the report's
 explicit `ProductionStructuredOutcomes=true`. Short-read/capped, decoded,
 selected-ID, inventory, mixed-policy/role/axis and supplementary-probe profiles
@@ -1469,9 +1502,9 @@ budgets, twelve ordered profiles and all 2,585 ordered ordinals/IDs/effective
 attribute dictionaries are checked. Only XML10-ed5 and NS10-ed3 may have hashed
 executions; shared ordinal observations must agree.
 
-Both the API `build(matrix, registry, archive=<explicit ZIP path>,
-fixture_outputs=False)` and CLI `--archive <explicit ZIP path>` require the real
-pinned archive for this candidate branch. Before returning an index or creating
+The C# `RuleIndexMetadataAudit.Build` and trusted local file audit require the real
+pinned archive for this candidate branch, preserving the former API/CLI's report
+shape and binding expectations. Before returning an index or creating
 an output file, the existing archive/catalog helper binds each non-null input
 to its exact catalog-selected member/hash/length and selected-snapshot record,
 with only the existing nine-case overlay. Every supplied selected-snapshot
@@ -1494,19 +1527,14 @@ credit. These are supplied observations, not authenticated execution or provenan
 The old native ordinary branch retains its prior historical-identity requirement,
 schema/output and optional archive binding; native observations are not relabeled.
 
-Deferred coordinator follow-through in `tools/XmlConformance/test_rule_index.py`:
-qualify this exact report through API and CLI with the shared pinned archive and
-fresh outputs, retaining raw evaluations, baseline flags and fixture OUTPUTs;
-verify old native output/oracles unchanged. Add refusal controls for missing or
-wrong archive, snapshot/member/hash/length/manifest drift, ordinal/ID/attribute/
-profile drift, every policy/axis/limit/role mismatch, capped/decoded/mixed reports,
-missing structured opt-in, malformed/null/contradictory outcomes, exception types,
-boolean/partial/out-of-range coordinates, and both null and non-null SourceUri.
-Check valid/invalid/not-wf EOF/rejection scoring and policy noncredit, including
-no output file on refusal. Fresh independent source/evidence review is required.
-No tests or fixtures were authored, and no test, build, tool runtime or network
-execution was performed for this source change. No acceptance, certification,
-source/binary authentication or execution-readiness claim follows.
+The subsequent C# corpus migration independently verifies current ordinary and
+genuine archived complete index reports, the old legacy assertion-only branch,
+three synthetic observations with real original member binding, and metadata and
+actual file refusal controls in `RuleIndexValidationContractTests` and
+`RuleIndexFileContractTests`. The old standalone Python index and smoke launcher
+were retired after actual CLI and independent semantic parity. The local test
+lane is not an arbitrary-file CLI or process supervisor; no historical execution,
+source/binary authentication, certification or conformance claim follows.
 
 ## Source handoff evidence
 
