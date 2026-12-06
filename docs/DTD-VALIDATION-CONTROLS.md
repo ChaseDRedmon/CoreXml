@@ -180,33 +180,44 @@ migration is authorized. This addition is source-only: no corpus content access,
 tests, build, runtime or network verification. A fresh independent verifier owns
 tests and coordinator-authorized execution; this source is not gate approval.
 
-## P-production-DTD-verifier: independent offline launcher (source only)
+## Current C# production DTD audit migration
 
-`tools/XmlConformance/verify-production-dtd-validation.py` is a separate,
-standard-library-only launcher for a **trusted, previously compiled** producer.
-It does not change the native verifier, native comparison-only opt-in, oracle,
-producer, parser or any historical report. No tests are authored by this slice.
-The following is the deferred invocation contract, **not an executed receipt**:
+`CorpusRoundTripTests.Production_internal_DTD_validity_originals` now invokes the
+validator and both E13 event routes in-process through `ProductionDtdCorpusAudit`.
+It independently binds the 35-case C# oracle to the historical Python oracle and
+43 ordered authentication records by frozen hashes, verifies actual original
+archive members, exact policy/limits, structured verdicts and exceptions,
+ordinary/capped parity, classification/summary flags and the E13 event report's
+catalog, snapshot and identity. Run it with the local pinned fixture:
 
-```text
-python3 -I tools/XmlConformance/verify-production-dtd-validation.py \
-  --host /absolute/dotnet --dll /absolute/XmlConformance.dll \
-  --zip /absolute/shared/original.zip --evidence /absolute/new-evidence \
-  --corpus /absolute/shared/xmlconf
+```sh
+dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --no-build \
+  --filter 'FullyQualifiedName~CorpusRoundTripTests.Production_internal_DTD_validity_originals|FullyQualifiedName~ProductionDtdAuditContractTests'
 ```
 
-`--host`, `--dll`, `--zip`, `--evidence` are required. `--corpus` is also
-required by this complete gate, for the existing public event-reader route;
-it names the shared read-only extraction, not another extraction or download.
-All operands are absolute. The evidence parent must exist and the evidence
-directory must not exist. Python isolation is mandatory; option abbreviation
-is disabled. No build, restore, network, derived fixture, dependency supply,
-resolver, adversarial control or native validating invocation is performed.
+The live C# auditor requires current v2 routing and actual on-disk assembly
+hashes. The offline metadata branch retains unmarked and marked historical
+report compatibility, with no current PE assertion for archived identities.
+Five grouped C# facts cover the former nine verifier selftests; the integration
+fact additionally rechecks metadata-only archived copies of both actual E13
+transport reports. The retired Python launcher and its selftests were replaced
+by the C# regression (the separate native DTD comparison remains unchanged).
+Raw reports and test results replace command/comparison receipts from the old
+launcher. The in-process route uses existing producer budgets and the surrounding
+test runner rather than individual 60-second subprocess deadlines.
 
-The independent oracle comes from the existing Python `verify-dtd-validation.py`
+## P-production-DTD-verifier: historical independent offline launcher (retired)
+
+The former `verify-production-dtd-validation.py` launched a trusted, previously
+compiled producer. The following contract descriptions and earlier report
+references are retained as historical evidence, not runnable instructions for
+the retired script. The test-only replacement above preserves finite validator
+and event observations without reconstructing or modifying original inputs.
+
+The independent oracle came from the former Python native DTD verifier's
 original `PINS`, historical ordered expected-error metadata (zero means valid),
-and `NEW_ERRORS`; Required2 expectations/pins come from `rule-index.py`
-`CURATED_PRODUCTIONS`; E13 expectation/hash/member come from `CURATED_NAMED`,
+and `NEW_ERRORS`; Required2 expectations/pins came from the former rule index's
+`CURATED_PRODUCTIONS`; E13 expectation/hash/member came from `CURATED_NAMED`,
 with its independently documented 252-byte length. Nothing expected is imported
 from producer C# or inferred from a producer verdict. Ordered historical32,
 Required2 valid-then-invalid and E13 yield 35 rows, 28 normative candidates,
@@ -271,7 +282,7 @@ and has 108 unrelated path harness errors. Its producer exit is 1 and the retain
 comparison fails `event unexpected execution/error` after ProductionQualified=true.
 These failed artifacts are preserved, not reclassified as successful evidence.
 
-Each command has a 60-second timeout, closed stdin, direct argv (no shell),
+The retired launcher gave each command a 60-second timeout, closed stdin, direct argv (no shell),
 exclusive `.stdout`, `.stderr`, and `.command.json` files retaining exact argv,
 cwd, UTC start/end, exit code (null if not returned), timeout/error and log paths.
 Production JSON is bounded to 4 MiB; each event report to 64 MiB before parsing.
@@ -283,7 +294,7 @@ only from comparison), ProductionQualified/ProducerExitCode and the separate
 EventObservation/EventReportSha256 when reached. Failure preserves available
 partial comparison evidence without upgrading it to acceptance.
 
-Launcher exit 0 requires all 28 qualified normative agreements, seven separate
+Historical launcher exit 0 required all 28 qualified normative agreements, seven separate
 denials, producer exit 0 and both qualified original event reports with exit 0.
 Producer exit 1 is accepted only as an accurately reported failing comparison,
 never launcher success; other exits, timeout, missing/oversized report or failed
@@ -321,13 +332,14 @@ observations retain original input pins and catalog expectations independently.
 No external requests or Third Form are admitted. Native contradictions remain failures
 with actual diagnostics; they do not change the REC oracle.
 
-Only explicit `verify-dtd-validation.py --native-comparison` additionally admits the
+Only explicit native comparison mode (formerly the Python verifier's
+`--native-comparison` flag, now `CheckOriginals(..., nativeComparison: true)`) admits the
 original E9b row's observed single Error with exact message
 `The default value of 'bar' attribute is invalid according to its datatype.` and
 integer Line=0, Position=0. This is missing-location comparison evidence, **not**
 positive diagnostic-location credit. Raw report text and coordinates are neither
 rewritten nor synthesized; paired validating originals must still exactly equal
-the legacy validating rows. The no-flag verifier and all syntax/repair controls
+the legacy validating rows. The strict report oracle and all syntax/repair controls
 retain the existing strict positive-location requirement, as do all other original
 rows. The current retained native `validation.json` under
 `/var/tmp/stx-p3-final-0edd78b-normative01/native/` confirms this exact scalar state;
@@ -337,6 +349,46 @@ correction has not been executed; fresh independent review and coordinator-autho
 gates remain required.
 Inputs came only from the shared pinned archive documented below; no SDK, tests or
 build were run for this source addition.
+
+## In-process native comparison: original, derived and paired report audit
+
+`NativeDtdCorpusAuditTests` now checks the same 32 originals and the opt-in
+32 paired nonvalidating observations in C#. It binds the independent 40-member
+and 15-catalog pin inventory, the expected validity counts and rule labels,
+ordered resolver receipts, observed default attributes and nine independently
+pinned Third Form outputs. The two permitted native E15 misses remain failures;
+E9b's exact missing-location diagnostic remains comparison-only evidence. Removing
+only the paired field and changing the mode must reproduce the ordinary report
+exactly. Report-only metadata controls verify that agreement alone cannot replace
+independent resolver or output evidence. No corpus bytes are changed.
+
+`NativeDtdDerivedAudit` now also checks the unchanged 18 single repairs, four
+compound observations and one omission observation (41 derived observations in
+all). Independent source-byte hashes and exact catalog-entry identities bind
+the existing controls, including the dependency-only repair and the separate
+compound diagnostic cause/position relationship. Strict diagnostic locations,
+actual default provenance, rule identity and derived Third Form exclusions are
+checked without introducing new parser inputs. Metadata-only mutations exercise
+these assertions separately from the original outcome.
+
+`NativeDtdAuditContractTests` retains the six launcher refusal checks, including
+a private archive drift that fails authentication before XML processing, existing
+report non-overwrite, and invalid paired option arrays. It retains each invocation's
+arguments/exit code and reports in the private evidence root rather than separate
+subprocess logs/deadlines. The original audit additionally checks strict-positive
+synthetic report metadata, the comparison-only E15/E9b dispositions, all paired
+rows' metadata/identity refusals and the historical 22/30 pin fingerprint. Local
+rule source shapes and independent Required2 cohort identities remain separate.
+
+`NativeDtdMetadataMutations` now groups the remaining metadata-only falsifications
+of original and derived witnesses, rule/default/request fields, exact counters,
+compound and omission proofs, and Third Form identities. Independent original and
+repair hashes, unchanged byte/flag relationships, and authenticated historical
+OUTPUT bytes preserve the old byte oracle. Self-consistent inert wrong-byte
+markers replace the old alternative output/repair variants; no new XML inputs
+are generated. The former native Python verifier and its metadata selftests have
+been retired with their duplicate CI invocations. Native comparison never
+substitutes for production validation or normative acceptance.
 
 ## Separate Required Attribute local-rule cohort (#4/#148; source only)
 

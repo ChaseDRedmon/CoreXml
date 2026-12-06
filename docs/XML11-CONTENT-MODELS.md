@@ -53,14 +53,23 @@ No inputs are rewritten or stripped.
 
 ## Separate report verification
 
-Preserve separate immutable report paths for default, simple-attribute,
-content-model-only, and combined selections. After coordinator-authorized
-execution, verify each saved report against the original archive using:
+Preserve separate immutable report paths for all eight attribute/model/text-entity
+selections. `Xml11MatrixAuditTests` verifies the current producer reports in-process.
+To verify a genuine archived cohort without replaying its XML, supply the absolute
+directory containing the eight reports named `xml11-0.json` through `xml11-7.json`
+(mask bits 1=attributes, 2=models, 4=text entities):
 
+```sh
+STX_XML_TEST_XML11_REPORT_ROOT=/approved/xml11-reports \
+  dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj \
+  --filter FullyQualifiedName~Xml11AuditContractTests
 ```
-python3 -I tools/XmlConformance/verify-xml11-matrix.py --report /absolute/content-only.json --zip /var/tmp/stx-p3-corpuszip01/original.zip --content-models
-python3 -I tools/XmlConformance/verify-xml11-matrix.py --report /absolute/combined.json --zip /var/tmp/stx-p3-corpuszip01/original.zip --content-models --simple-attributes
-```
+
+This replaces the former arbitrary-report Python launcher syntax, not CLI API
+compatibility. The archived lane authenticates the same private original archive,
+checks the report's own routing generation and emits an audit summary with raw
+report identities. It does not execute the historical parser or compare its PE
+metadata with current component files.
 
 The verifier requires `DecodedPolicy.Xml11ContentModels=true` only when
 selected. The Dtd axis is `element-content-model-declarations` or
@@ -68,7 +77,17 @@ selected. The Dtd axis is `element-content-model-declarations` or
 047/049 must be pass with their fixed hashes when selected, policy-excluded
 with the same hashes otherwise; inventory-only rows remain unexecuted.
 Existing 16 original pins and simple-attribute controls are retained.
-The verifier is Python stdlib-only and never starts the SDK. Its self-test
-is synthetic consistency evidence, not a parser or corpus run. Source authorship
-and Python checks do not establish compilation, runtime readiness or conformance;
-.NET gates and independent review remain coordinator-owned.
+`Xml11AuditContractTests` preserves the six former metadata methods and synthetic
+self-test controls, including the exact lexical declaration samples. These
+metadata samples never enter an XML parser.
+
+The current corpus suite now exercises all eight independent attribute/model/
+text-entity selections through `Xml11MatrixAuditTests`. The C# report audit binds
+all original catalog identities and selected snapshot members, the 32 explicit
+source/refinement controls in `rules/xml11-original-pins.json`, exact optional
+policy fields and actual observation dispositions. Historical outcome signatures
+are separate regression evidence, not normative source expectations. The Python
+verifier, its selftests and its now-unneeded live-table drift guard were retired
+after independent actual and archived report parity.
+These finite decoded-reader observations do not establish a shipping XML 1.1
+profile, full conformance or historical execution authentication.

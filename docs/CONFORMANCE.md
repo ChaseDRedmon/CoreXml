@@ -464,7 +464,31 @@ redistribution permission is asserted. The corpus is deliberately gitignored, no
 
 ## Corpus tests with isolated outputs
 
-Opt-in corpus facts use `STX_XML5_CORPUS_ROOT` for the unchanged pinned corpus directory.
+Corpus facts use one shared original-byte fixture per test process. For local development,
+stage the unchanged W3C archive once as `artifacts/w3c-20130923.zip` before building.
+It is embedded into the test assembly only (not the shipping library). The fixture is
+ignored, because the downloaded corpus remains unvendored pending redistribution review.
+C# authenticates the exact pinned archive and extracts it once into a fresh private
+system temporary directory; no checkout-local `corpus/` directory, network or Python
+is required for the tests. The extracted fixture is retained in the temporary area,
+not deleted by the tests. Existing external overrides still work: set
+`STX_XML5_CORPUS_ARCHIVE` alone for another pinned archive, or
+`STX_XML5_CORPUS_ROOT` for an existing extraction with adjacent `original.zip`.
+Missing fixture data now fails explicitly rather than silently skipping corpus checks.
+For a fresh checkout, use the existing pinned downloader once (the ZIP is downloaded
+from W3C, not redistributed by this repository). From the repository root, after
+building the workflow CLI:
+
+```sh
+mkdir -p artifacts
+fixture_root="$(mktemp -d)"
+tools/stx-workflow/target/release/stx-workflow --root "$fixture_root" fetch-conformance \
+  --keep-archive "$PWD/artifacts/w3c-20130923.zip"
+```
+
+The downloader authenticates and extracts into the temporary root, not the checkout.
+The regular CI path similarly stages its archive and legacy audit extraction under
+`RUNNER_TEMP`. Subsequent local test runs need neither a download nor a Python process.
 Their source evidence/overlay/report root is separate. In-tree binaries discover that source root
 through binary ancestors. For external bin/obj output, set `STX_XML_TEST_SOURCE_ROOT` to the
 absolute checkout matching the tested source; both tracked evidence and overlay markers must exist.
@@ -483,6 +507,74 @@ STX_XML5_CORPUS_ROOT=/absolute/xmlconf STX_XML_TEST_SOURCE_ROOT=/absolute/checko
 
 The SDK partitions external intermediates/binaries by project. Root selection does not change corpus
 expectations, enable missing corpus input, turn lookup errors into skips, or establish conformance.
+
+## Fast in-process W3C corpus regression
+
+For routine parser development, the same pinned corpus is tested in C# without any
+external runner. With the local fixture staged as described above, select all
+corpus-backed C# tests (including syntax, validity, namespace round-trip and canonical):
+
+```sh
+unset STX_XML5_CORPUS_ROOT STX_XML5_CORPUS_ARCHIVE
+dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --no-restore \
+  --filter 'Category=Corpus'
+```
+
+For repeat runs of an unchanged build, add `--no-build`. The test uses the same
+in-process edition matrix, original bytes, pinned archive and catalog correction;
+no decoded string substitutions or extra corpus copies. It inventories all 2,585
+catalog cases across the 12 recommendation profiles and exercises the supported
+Fourth and Fifth XML 1.0/Namespaces Third nonvalidating public byte-reader routes
+(1,652 and 1,718 attempts, respectively). It asserts the ordered case identities,
+coverage/execution categories, consumed input hashes and structured outcomes against
+frozen signatures from the independently qualified `9a98880` ordinary reports
+(SHA-256 `c94d2a0013f73cb9d724c2e2911e1651eb10c69db79cf26ce94c0c0ac2048051`
+and `5ffcc8ed3a126d9613c1f10aec9be6728a11328d2f19e566eafb3f6c9b9316a1`).
+The signatures are SHA-256 of UTF-8 lines in catalog order, with tab-separated
+ordinal, ID, status, coverage status, execution status, input hash and outcome
+(null is empty), LF terminated. Full per-case reports remain available under
+`CorpusRepository.ReportRoot` for diagnosis. The additional C# checks exercise 35
+pinned validity originals on ordinary/capped inputs (28 supported, seven dependency
+policy exclusions); ten namespace originals across 30 stream/short-read/text routes
+with exact writer bytes and stream/token re-reads; and 227 Second Form original
+OUTPUT comparisons (225 matches and the two known historical mismatches retained
+exactly). The latter checks reuse the existing independently accepted original
+oracles rather than creating replacement golden XML strings.
+
+`DiagnosticCorpusAuditTests` additionally runs the current historical diagnostic
+transport selections in-process: 54 calls, including six expected no-report
+exits, 24 ordinary/short-read report pairs and 45 selected original rows.
+Exact independent source, catalog and span fingerprints bind the original
+bytes; the actual reports must match the old observation, identity, metadata,
+transport counter and parity contracts. Known staged private inputs are removed
+nonrecursively; the reports are retained. The 27 CLI input/report-integrity refusals are also C# checks. Same-length
+positive documents exercise the original identity fence without manufacturing
+malformed XML. Four grouped `DiagnosticAuditContractTests` facts cover the old
+historical metadata selftests and archived unmarked/marked routing checks. The
+live route binds current on-disk assembly hashes; archived metadata checks do
+not. The historical Python diagnostic gate has been retired. The surrounding
+test runner replaces the old per-call subprocess deadlines; raw reports, refusal
+receipts and TRX are retained.
+
+`PublicDiagnosticCorpusTests` runs the separate current public diagnostic routes
+on the existing sixteen pinned originals. `PublicDiagnosticCorpusAudit` checks
+actual archive/source definition pins, raw recursive errors, independently
+recomputed policy/rule evidence, 32 capped transport counters/flags and exact
+cross-report metadata. It retains a report-only comparison JSON: the producer's
+historical exit 1 remains unchanged, and report consistency never supplies
+normative acceptance or authenticated execution/source provenance. Seven grouped
+`PublicDiagnosticAuditContractTests` facts retain the former Python comparison's
+legacy exception/routing generations, report shape, inert archive identity,
+recursive cause and URI comparisons, independent rule/policy evidence, and malformed
+metadata controls. Routing refusals precede definition and archive access. The
+public Python verifier and its migrated import/selftest callers have been retired.
+
+Policy exclusions, optional and unsupported profiles are not counted as parser
+passes. `invalid` does not mean malformed XML for a nonvalidating reader. The quick
+regression covers these finite syntax/validity/round-trip/OUTPUT operations, not
+unrestricted normative, diagnostic or transport certification. The independent
+report/rule and other specialist audits remain separate until equivalent C# assertions
+for their broader contracts are verified. They are not required for routine tests.
 
 ## Classification
 

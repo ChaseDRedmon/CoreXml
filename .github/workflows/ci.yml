@@ -42,19 +42,22 @@ jobs:
           sha256sum "$roslyn/csc.dll" "$roslyn/Microsoft.CodeAnalysis.dll" "$roslyn/Microsoft.CodeAnalysis.CSharp.dll"
       - run: cargo test --locked --release --manifest-path tools/stx-workflow/Cargo.toml
       - run: dotnet restore System.Text.Xml.slnx
-      - name: Fetch pinned corpus and retain original archive for both configurations
+      - name: Fetch pinned corpus into private runner temporary storage
         shell: bash
-        run: tools/stx-workflow/target/release/stx-workflow fetch-conformance --keep-archive "$RUNNER_TEMP/stx-original.zip"
+        run: |
+          set -euo pipefail
+          fixture_root="$(mktemp -d "$RUNNER_TEMP/stx-fixture.XXXXXXXX")"
+          tools/stx-workflow/target/release/stx-workflow --root "$fixture_root" fetch-conformance --keep-archive "$RUNNER_TEMP/stx-original.zip"
+          printf 'STX_XML5_CORPUS_ROOT=%s\nSTX_XML5_CORPUS_ARCHIVE=%s\n' "$fixture_root/corpus/w3c-20130923/xmlconf" "$RUNNER_TEMP/stx-original.zip" >> "$GITHUB_ENV"
       - name: Run complete regression with pinned corpus and private image root
         shell: bash
         env:
           STX_XML_TEST_SOURCE_ROOT: ${{ github.workspace }}
-          STX_XML5_CORPUS_ROOT: ${{ github.workspace }}/corpus/w3c-20130923/xmlconf
-          STX_XML5_CORPUS_ARCHIVE: ${{ runner.temp }}/stx-original.zip
         run: |
           set -euo pipefail
           STX_XML_TEST_IMAGE_ROOT="$(mktemp -d "$RUNNER_TEMP/stx-images.XXXXXXXX")"
           export STX_XML_TEST_IMAGE_ROOT
+          printf 'STX_XML_TEST_IMAGE_ROOT=%s\n' "$STX_XML_TEST_IMAGE_ROOT" >> "$GITHUB_ENV"
           dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c ${{ matrix.configuration }} --no-restore
       - run: dotnet build System.Text.Xml.slnx -c ${{ matrix.configuration }} --no-restore
       - name: Verify generated UTF-8 writes against native bytes and model values
@@ -67,48 +70,5 @@ jobs:
         run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --cold-nested-verify
       - name: Verify nested retention fixture routes (no heap measurements)
         run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --nested-retention-verify
-      - name: Compare selected native-control XML diagnostics on nonseekable short reads
-        run: >-
-          dotnet tools/XmlConformance/bin/${{ matrix.configuration }}/net10.0/XmlConformance.dll
-          --diagnostics corpus/w3c-20130923/xmlconf/xmlconf.xml "$RUNNER_TEMP/diagnostic-transport.json"
-          --transport-parity --case not-wf-sa-102 --case o-p26fail1 --case o-p26fail2 --case rmt-ns-e1.0-13c
-          --case rmt-ns10-043 --case rmt-ns10-044 --case rmt-ns10-012
-      - name: Verify namespace semantics across native-control copy routes
-        run: >-
-          dotnet tools/XmlConformance/bin/${{ matrix.configuration }}/net10.0/XmlConformance.dll
-          --namespace-copy "$GITHUB_WORKSPACE/corpus/w3c-20130923/xmlconf" "$RUNNER_TEMP/namespace-copy.json"
-      - name: Verify byte-encoding diagnostics and decoded controls against the original archive
-        if: matrix.configuration == 'Release'
-        run: >-
-          python3 -I -S -B tests/System.Text.Xml.Tests/verify-diagnostic-transport.py
-          --host "$(command -v dotnet)" --dll "$GITHUB_WORKSPACE/tools/XmlConformance/bin/Release/net10.0/XmlConformance.dll"
-          --corpus "$GITHUB_WORKSPACE/corpus/w3c-20130923/xmlconf" --zip "$RUNNER_TEMP/stx-original.zip"
-          --overlay "$GITHUB_WORKSPACE/tools/XmlConformance/overlays/w3c-20130923-paths.json"
-          --evidence "$RUNNER_TEMP/stx-diagnostic-transport"
-      - name: Gate normative production internal DTD validity and E13 event evidence
-        if: matrix.configuration == 'Release'
-        run: >-
-          python3 -I -S -B tools/XmlConformance/verify-production-dtd-validation.py
-          --host "$(command -v dotnet)" --dll "$GITHUB_WORKSPACE/tools/XmlConformance/bin/Release/net10.0/XmlConformance.dll"
-          --zip "$RUNNER_TEMP/stx-original.zip" --corpus "$GITHUB_WORKSPACE/corpus/w3c-20130923/xmlconf"
-          --evidence "$RUNNER_TEMP/stx-production-dtd-validation"
-      - name: Verify independent native DTD comparison evidence (not normative acceptance)
-        if: matrix.configuration == 'Release'
-        run: >-
-          python3 -I -S -B tools/XmlConformance/verify-dtd-validation.py --native-comparison
-          --host "$(command -v dotnet)" --dll "$GITHUB_WORKSPACE/tools/XmlConformance/bin/Release/net10.0/XmlConformance.dll"
-          --zip "$RUNNER_TEMP/stx-original.zip" --evidence "$RUNNER_TEMP/stx-dtd-validation"
-      - name: Verify edition matrix identity and bounded execution offline
-        if: matrix.configuration == 'Release'
-        run: python3 tools/XmlConformance/verify-ci.py artifacts/edition-matrix-ci
-      - name: Verify rule-tool unit tests and offline smoke provenance boundary
-        if: matrix.configuration == 'Release'
-        run: |
-          export STX_NAMESPACE_COPY_ARCHIVE="$RUNNER_TEMP/stx-original.zip"
-          python3 -m unittest discover -s tools/XmlConformance -p test_rule_index.py
-          python3 -m unittest discover -s tools/XmlConformance -p test_verify_rule_ci.py
-          python3 -m unittest discover -s tools/XmlConformance -p test_verify_canonical_corpus.py
-          python3 -I -S -B tools/XmlConformance/test_verify_dtd_validation.py
-          python3 tools/XmlConformance/verify-rule-ci.py artifacts/edition-matrix-ci/selected-production.json artifacts/rule-index-ci
       - run: tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-${{ matrix.configuration }}-Release --configuration ${{ matrix.configuration }} --consumer-configuration Release
       - run: tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-${{ matrix.configuration }}-Debug --configuration ${{ matrix.configuration }} --consumer-configuration Debug

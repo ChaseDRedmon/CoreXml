@@ -146,10 +146,10 @@ public sealed class Utf8TokenVersionNumberTests
         }
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public async Task Original_x_rmt_008b_reaches_unsupported_dtd_not_version_exclusion()
     {
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root));
         byte[] bytes = File.ReadAllBytes(Path.Combine(root, "eduni/errata-4e/008.xml"));
         Assert.Equal(110, bytes.Length);

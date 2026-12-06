@@ -6,12 +6,12 @@ namespace SystemTextXml.Tests;
 
 public sealed class DtdDependencyOrderTests
 {
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Derived_dependency_cannot_be_relabelled_or_changed_before_delivery()
     {
         var pin = DtdValidationOracle.Cases.Single(p => p.Id == "ibm-invalid-P49-ibm49i01.xml") with { Expected = "valid" };
         var dep = Assert.Single(pin.Dependencies);
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         var files = new[] { pin.Input, dep }.ToDictionary(p => p.Path,
             p => File.ReadAllBytes(Path.Combine(root, p.Path["xmlconf/".Length..])));
         var fixture = new DtdValidationComparison.Fixture(pin, files, RepairedDependency: true);

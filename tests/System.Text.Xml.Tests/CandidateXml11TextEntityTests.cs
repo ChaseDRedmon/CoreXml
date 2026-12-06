@@ -10,10 +10,10 @@ public sealed class CandidateXml11TextEntityTests
 {
     private const string Declaration = "<?xml version='1.1'?>";
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_bytes_have_context_specific_values_not_validity_errors()
     {
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root));
         foreach (var pin in new[]
         {

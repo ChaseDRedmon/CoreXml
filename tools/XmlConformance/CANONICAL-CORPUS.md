@@ -1,37 +1,52 @@
 # Opt-in original canonical OUTPUT coverage (#148)
 
-`verify-canonical-corpus.py` is an offline companion to the existing exact-ID
-`--canonical-dtd` CLI. It does not change #153 selection, the parser, default
-conformance runs, or Third Canonical Form support. It never builds, downloads,
-extracts, retries, or normalizes golden bytes.
+The in-process canonical corpus audit is a test-only companion to the existing
+exact-ID `--canonical-dtd` CLI. It replaces the former Python launcher and its
+metadata selftests. It does not change #153 selection, the parser, default
+conformance runs, or Third Canonical Form support. Golden bytes are never
+normalized.
 
-After coordinator-authorized build and review, invoke with an already-built tool:
+The current in-process `CorpusCanonicalTests` / `CanonicalCorpusAudit` covers
+all 2,585 original catalog mappings and exclusion dispositions, authenticated
+consumed catalog bytes, all 12 inventory coverage profiles, and the 227 selected
+original OUTPUT comparisons. Independent frozen catalog/path and coverage
+fingerprints come from the previous Expat/qualified reference, not the current
+producer. Golden member names are bound before comparison to returned paths;
+225 exact matches and the two known mismatches remain distinct. Original
+inventory and summary JSON are retained along with each report.
+
+The everyday test does not require the old external historical report. It checks
+`Baseline.IdentityVerified=false`, authenticated consumed snapshot bytes, and the
+frozen reference metadata. Set `STX_XML_TEST_CANONICAL_BASELINE` to the absolute
+path of the exact pinned historical report to additionally verify historical
+identity; absence is never claimed as historical verification. The test runner
+and bounded producer/report reads replace per-child subprocess deadlines and
+Linux file-size limits in this in-process lane. `CanonicalAuditContractTests`
+retains the strict metadata and selection-boundary controls, including archived
+routing generations and refusal before selection. The former Python report
+auditors used a shared non-launcher catalog helper; their current C# replacements
+use the authenticated original catalog projection.
+
+Run the in-process facts with an approved private original fixture, for example:
 
 ```sh
-python3 tools/XmlConformance/verify-canonical-corpus.py \
-  --archive /approved/original.zip \
-  --baseline-report /approved/conformance-next-overlay.json \
-  --overlay tools/XmlConformance/overlays/w3c-20130923-paths.json \
-  --manifest /approved/xmlconf/xmlconf.xml \
-  --tool tools/XmlConformance/bin/Release/net10.0/XmlConformance.dll \
-  --output /approved/new-canonical-evidence
+dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --filter 'FullyQualifiedName~CorpusCanonicalTests|FullyQualifiedName~CanonicalAuditContractTests'
 ```
 
-Inputs must remain stable and trusted throughout execution, as with the existing
-CLI. The output directory must not exist. Do not point it at sealed evidence.
-Linux only. Children must be trusted local CLI processes whose descendants remain
-in the inherited process group; deliberate session escape is outside this contract.
-This is not a sandbox for malicious code, arbitrary process memory, or a mutable
-corpus tree.
+Inputs must remain stable and trusted throughout execution. The tests retain
+reports in a new private evidence directory; do not point fixture settings at
+mutable or untrusted inputs. This is not a filesystem or memory sandbox.
 
 ## Selection and oracle
 
-The driver snapshots the ZIP (64 MiB maximum), verifies SHA-256
+The audit snapshots the ZIP (64 MiB maximum), verifies SHA-256
 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`,
 and requires its actual 3,697-entry layout. Only those authenticated bytes are
-parsed with stdlib Expat. Catalog external entities resolve exclusively inside
-the ZIP; DTD defaults and the original ancestor `xml:base` chain are retained.
-There is no generic untrusted ZIP extraction or network resolver.
+parsed by the former independent Expat oracle; the current test binds its
+full catalog mapping fingerprint and independently authenticates the actual
+consumed catalog bytes using the bounded local snapshot. DTD defaults and the
+original ancestor `xml:base` chain are retained. There is no generic untrusted
+ZIP extraction or network resolver.
 
 Source inspection of that archive found 2,585 original TEST IDs, 366 valid IDs
 with OUTPUT (330 XML1.0, 34 XML1.1, two XML1.0-errata2e). All 366 input and
@@ -44,9 +59,10 @@ Every run requires exactly 227 targets and accounts for all 366 valid OUTPUT IDs
 unknown coverage statuses or any selected-set drift fail before canonical batches.
 
 Every invocation generates its own reference edition inventory using explicit
-`--archive`, `--baseline-report` and overlay. Historical report bytes are pinned;
-the overlay scenario requires the retained overlay report. The reference must
-confirm historical identity and consumed-snapshot archive verification. Ordered
+`--archive` and overlay. The optional historical mode additionally supplies
+`--baseline-report` and requires the exact retained overlay-report hash. The
+reference must confirm consumed-snapshot archive verification; only that optional
+mode claims historical identity verification. Ordered
 IDs and all effective TEST attributes must equal the independently parsed
 original archive inventory. Eligibility requires original TYPE=valid, nonempty
 original OUTPUT and actual XML10-ed5 CoverageStatus=applicable, not merely a
@@ -187,7 +203,7 @@ exclusions, accepted passes, W3C C14N conformance or closure of #148/#4. This
 source-only documentation adjudication runs no tests, runtime or build and
 confers no execution/readiness approval.
 
-## Separate finite draft-rule observations (historical source contract)
+## Separate finite draft-rule observations
 
 `CanonicalComparison --canonical-dtd` additionally accepts
 `--actual-bytes <new-json>` for only `ibm-valid-P29-ibm29v01.xml` and/or `sa02`,
@@ -202,32 +218,24 @@ With it the ordinary comparison still uses raw original OUTPUT and retains its
 original pass/mismatch/unsupported status and exit (including exit 1 for a
 mismatch), independently of any subsequent rule observation.
 
-After separate coordinator authorization, using the shared extraction and an
-already-built candidate, a future capture/observation invocation is:
+`CorpusCanonicalTests` invokes the same two-case capture directly in-process.
+`CanonicalDraftRulesAudit` replaces the former Python observer and retains the
+raw ordinary comparison and capture along with `draft-observations.json` and
+`draft-missing-evidence.json`. `CanonicalDraftRulesContractTests` retains all six
+old metadata/independent literal controls. The standalone capture option remains
+available for the existing exact-ID CLI; its historical comparison exit 1 remains
+an honest mismatch, not a success relabeling.
 
-```sh
-dotnet /approved/XmlConformance.dll --canonical-dtd \
-  /approved/xmlconf/xmlconf.xml /approved/new-original-comparison.json \
-  --actual-bytes /approved/new-actual-bytes.json \
-  --case ibm-valid-P29-ibm29v01.xml OUTPUT --case sa02 OUTPUT
-# Preserve the comparison's exit, even when it is 1; do not relabel it success.
-python3 tools/XmlConformance/verify-canonical-draft-rules.py \
-  --archive /approved/original.zip \
-  --report /approved/new-original-comparison.json \
-  --actual-bytes /approved/new-actual-bytes.json \
-  --output /approved/new-draft-observations.json
-```
-
-The Python observer never invokes the CLI, builds, extracts, downloads or resolves
-external resources. It reuses the existing pinned archive inventory traversal and
-comparison-integrity checks. Archive/layout, `sun/cxml.html`, both inputs and both
+The C# observer does not build, extract, download or resolve external resources.
+It reuses the independently verified pinned archive inventory and exact
+comparison-integrity assertions. Archive/layout, `sun/cxml.html`, both inputs and both
 original OUTPUT length/hash pins are mandatory and unchanged. Effective target
 attributes, original catalog member paths and report input/OUTPUT identities must
 match. The capture must bind to the exact comparison report; decoded payloads
 must match its Actual identity **and** reproduce its original OUTPUT status and
 first differing byte. Trusted stable local inputs/CLI are required, as for the
-existing driver; hashes do not authenticate arbitrary producers or source-to-binary
-identity. Missing capture is allowed only as explicit `missing-evidence`, never a
+existing in-process audit; hashes do not authenticate arbitrary producers or
+source-to-binary identity. Missing capture is allowed only as explicit `missing-evidence`, never a
 rule match. Unsupported actual sa02 is reported as `unsupported`, with the actual
 renderer detail and no invented bytes. Other render failures are `not-evaluated`.
 
@@ -299,25 +307,21 @@ this documentation reconciliation.
 
 ## Bounds and outcomes
 
-Canonical batches contain 1–32 explicit `--case ID OUTPUT` triples; default 32.
-`--batch-size` may reduce this. Each subprocess has a default 120-second timeout
-(`--timeout` accepts 1–600), with SIGKILL of the process group on completion or
-timeout. Linux RLIMIT_FSIZE caps each child-created file (including reports and
-redirected stdout/stderr) at 64 MiB or less. Combined child reports/stdout/stderr
-have a 256 MiB cumulative budget; each next invocation receives at most one third
-of the remaining budget per file. At most 228 invocations are possible. These
-limits assume the trusted CLI writes only its report and redirected streams;
-they are not an arbitrary filesystem or memory sandbox.
-The existing evaluator retains its 4 MiB/file and
-64 MiB aggregate snapshot/output bounds. No failed batch is retried. Input,
-identity, process and timeout failures stop the driver; already captured artifacts
-remain, without a successful summary. This is deliberately fail-closed.
+Canonical batches contain 1–32 explicit `--case ID OUTPUT` triples; the test
+uses batches of 32. The evaluator retains its 4 MiB/file and 64 MiB aggregate
+snapshot/output bounds. The audit bounds report reads to 64 MiB and cumulative
+report files to 256 MiB. The test runner replaces the old subprocess 120-second
+timeouts/process-group cleanup and Linux RLIMIT_FSIZE receipts; these older
+launcher-only guarantees are not claimed for in-process execution. No failed
+batch is retried; invalid input or identity fails the test.
 
 `inventory.json` is written before canonical execution and preserves every
-original. Each subprocess retains argv, stdout, stderr, exit and JSON report.
-`summary.json` adds per-original outcomes, counts, and separate errors,
-mismatches and non-evaluated totals. Exit 0 requires every selected target to
-pass; zero-target success is impossible. Report profile, manifest identity,
+original. Current raw reports and test results replace historical argv/stdout/
+stderr/subprocess receipts. `summary.json` retains per-original outcomes,
+counts, and separate errors, mismatches and non-evaluated totals. The producer
+still returns exit 1 for mismatches; regression acceptance checks the exact 225
+matches and two known mismatches, never promoting those mismatches to passes.
+Zero-target success is impossible. Report profile, manifest identity,
 overlay and historical overlay scenario are checked. Pass requires exact
 Expected/Actual identity equality and no first difference; mismatch requires
 unequal identities and a valid first-difference offset. Inconsistent metadata
