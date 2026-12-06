@@ -79,7 +79,16 @@ borrowed ownership. This measures two staged deferred memory operations includin
 harness scheduling and continuations, not proof of two particular state-machine
 await registrations, physical I/O or backpressure. Actual generated writes are
 metadata-driven; no native async peer, reflection is the comparison baseline.
-Multiple deferred reads, real transports and backpressure remain separate.
+A separate scalar read case uses the same 28-byte positive String document and
+independently deferred nonempty memory reads twice. The first queued release
+returns at most four bytes; the second gate is observed while the public operation
+is still incomplete after the first transfer settled. Both releases and the full
+operation are awaited. Remaining reads complete in memory to EOF. Setup repeats
+the operation twice, checks both positive transfers/cleared memory, exact value,
+input identity/position/length and borrowed-open ownership. The timed invocation
+includes synthetic gate and readiness coordination; it does not measure exact
+await-registration counts, physical I/O, real backpressure or cancellation. Scalar
+reads have no separate generated binder or native async peer.
 The separate namespace-aware token matrix adds 18 cases / three preflights
 ([token matrix details](TOKENS.md#benchmarkdotnet-namespace-aware-token-matrix-157)).
 It measures ordered token arrays, not an object binder: owned UTF-8 writes,
@@ -115,7 +124,7 @@ routes. The native comparison is for that ordinary document only: it does not
 establish native enforcement of the library's `XmlRequired` policy or equivalent
 construction/callback ordering. This is not C# `required` keyword coverage. Setup
 records actual generated writer availability; generated reads use metadata.
-The total is 329 cases / 49 fixture-carrier preflights; setup correctness is not
+The total is 330 cases / 50 fixture-carrier preflights; setup correctness is not
 per-invocation validation during measurement.
 Compare only like carriers.
 
