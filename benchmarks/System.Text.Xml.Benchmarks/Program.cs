@@ -28,6 +28,22 @@ if (args.Length > 0 && args[0] == "--cold-flat")
 #endif
 }
 
+if (args.Length > 0 && args[0] == "--cold-nested-verify")
+{
+    P4Performance.ColdNestedProbe.Verify(args[1..]);
+    return;
+}
+
+if (args.Length > 0 && args[0] == "--cold-nested")
+{
+#if DEBUG
+    throw new InvalidOperationException("Cold-nested measurements require a Release build.");
+#else
+    P4Performance.ColdNestedProbe.Run(args[1..]);
+    return;
+#endif
+}
+
 if (args.Length > 0 && args[0] == "--nested-retention-verify")
 {
     P4Performance.NestedRetentionProbe.Verify(args[1..]);
