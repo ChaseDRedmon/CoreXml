@@ -100,8 +100,18 @@ public abstract class SerializerBench<T> where T : class
 
     internal void PrepareFixture(string? backend = null)
     {
+        PrepareInput();
+        PrepareBackend(backend);
+    }
+
+    internal void PrepareInput()
+    {
         _sample = Create();
         _wire = new UTF8Encoding(false, true).GetBytes(ExpectedXml);
+    }
+
+    internal void PrepareBackend(string? backend, bool initializeWriter = true)
+    {
         // Normal BDN and carrier preflights still prepare all routes. The retention
         // probe prepares only the selected backend to avoid unrelated cache roots.
         if (backend is null or "reflection")
@@ -129,6 +139,7 @@ public abstract class SerializerBench<T> where T : class
             _native = new NativeSerializer(typeof(T), overrides);
         }
         else _native = new NativeSerializer(typeof(T));
+        if (!initializeWriter) return; // A cold native read needs no writer settings or namespaces.
         _namespaces = new();
         _namespaces.Add("", NativeDefaultNamespace);
         _writerSettings = new()

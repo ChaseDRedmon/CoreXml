@@ -63,6 +63,8 @@ jobs:
         run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --bdn-verify
       - name: Verify cold-flat fixture routes (no timings)
         run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --cold-flat-verify
+      - name: Verify cold-nested fixture routes (no timings)
+        run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --cold-nested-verify
       - name: Verify nested retention fixture routes (no heap measurements)
         run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --nested-retention-verify
       - name: Compare selected native-control XML diagnostics on nonseekable short reads
