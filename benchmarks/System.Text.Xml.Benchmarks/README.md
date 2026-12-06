@@ -68,7 +68,18 @@ measures end-to-end synthetic suspended-memory invocation including gate allocat
 thread-pool release and continuations, not isolated serializer overhead or physical I/O.
 No native async peer; reflection is the write baseline. BDN managed B/op includes the
 harness operation's reported allocations, not exact cross-thread or peak-memory attribution.
-Multiple suspended awaits, suspended flush, backpressure and real transports remain separate.
+The separate three Flat write routes with a deferred flush reuse the same first
+nonempty transfer gate, and independently defer the one public `FlushAsync`
+request until its gate has been observed. The controller observes the public
+operation incomplete with the transfer pending before queuing its release, then
+observes it incomplete with the flush pending after the transfer has settled
+before queuing the second release. Setup repeats each route twice and checks
+both gate settlements, exact literal bytes, position/length, truncation and
+borrowed ownership. This measures two staged deferred memory operations including
+harness scheduling and continuations, not proof of two particular state-machine
+await registrations, physical I/O or backpressure. Actual generated writes are
+metadata-driven; no native async peer, reflection is the comparison baseline.
+Multiple deferred reads, real transports and backpressure remain separate.
 The separate namespace-aware token matrix adds 18 cases / three preflights
 ([token matrix details](TOKENS.md#benchmarkdotnet-namespace-aware-token-matrix-157)).
 It measures ordered token arrays, not an object binder: owned UTF-8 writes,
@@ -104,7 +115,7 @@ routes. The native comparison is for that ordinary document only: it does not
 establish native enforcement of the library's `XmlRequired` policy or equivalent
 construction/callback ordering. This is not C# `required` keyword coverage. Setup
 records actual generated writer availability; generated reads use metadata.
-The total is 326 cases / 48 fixture-carrier preflights; setup correctness is not
+The total is 329 cases / 49 fixture-carrier preflights; setup correctness is not
 per-invocation validation during measurement.
 Compare only like carriers.
 
@@ -119,7 +130,7 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
 readiness only; default out-of-process warm jobs provide measured results, and
 native is the baseline within comparable synchronous native/library categories;
-span is the token push baseline and reflection is the dictionary baseline. `--bdn-verify` only executes the forty-eight preflights, and is the portable CI gate in both configurations;
+span is the token push baseline and reflection is the dictionary baseline. `--bdn-verify` only executes the forty-nine preflights, and is the portable CI gate in both configurations;
 it produces **no timing acceptance**. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core

@@ -242,7 +242,7 @@ public class SuspendedAsyncScalarReadBench : IDisposable
 
 internal static class SuspendedAsyncPreflight
 {
-    internal static void Report(string model, byte[] wire, string counts)
+    internal static void Report(string model, byte[] wire, string counts, string transport = "memory-one-suspension")
     {
         string hash = Convert.ToHexString(SHA256.HashData(wire));
         var expected = model switch
@@ -254,6 +254,6 @@ internal static class SuspendedAsyncPreflight
         if ((wire.Length, hash) != expected) throw new InvalidOperationException("Suspended fixture identity mismatch.");
         Console.WriteLine($"BDN-SUSPENDED-PREFLIGHT model={model} bytes={wire.Length} sha256={hash} " +
             $"coreSha256={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(StxSerializer).Assembly.Location)))} " +
-            $"{counts} transport=memory-one-suspension ownership=pass native=not-comparable");
+            $"{counts} transport={transport} ownership=pass native=not-comparable");
     }
 }
