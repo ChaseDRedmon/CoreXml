@@ -15,19 +15,32 @@ public default candidate for all source/output rereads and the distinct
 independent event, token and byte-counter checks are unchanged. Legacy
 `--stream-output` behavior and raw native route arrays are unchanged;
 `SyncTokenReread` is omitted, not null. Both current schemas add
-`RoutingContract: "historical-native-reader-source-v1"`, `ReaderBackend` and
-`EngineIdentity`. Backend is `nonshipping-historical-native-reader` without
+`RoutingContract: "consolidated-core-reader-source-v2"`, `ReaderBackend` and
+`EngineIdentity` (the earlier marked generation was
+`historical-native-reader-source-v1`). Backend is `nonshipping-historical-native-reader` without
 `--public-reader`, or `owned-core-reader` with it. Historical identity roles are
 `nonshipping-historical-native-reader-guard` (XmlConformance), `System.Xml-parser`
 (the actual XmlReader assembly), and `historical-owned-reader-base`
 (System.Text.Xml), in that order. Owned identity roles stay unchanged.
 These additions label provenance; they confer no execution/readiness credit.
 
-The verifier source now checks marked-current metadata for both schemas,
-retains the unmarked legacy checks and all original fixture/wire oracles, and
-checks the exact backend/role/assembly combinations. Pass the matching
-`--public-reader` option to `verify-namespace-copy.py` for the public profile;
-current metadata fixtures and actual verification are still pending. See
+`NamespaceCopyCorpusAudit` now checks current marked metadata and original
+fixture provenance in-process for all six native/public ordinary, stream and
+stream-sync combinations. Its independent source-event fingerprints come from
+the retained Expat oracle over the pinned originals. Bounded framework output
+parsing is checked against those independent lexical-name, scope, attribute and
+text fingerprints; token counters and observations are checked against the same
+oracle. Live component-file hashes are bound without claiming source/binary or
+loaded-image authentication. The original public stream-sync exact-wire signature
+is retained. The ordinary historical operation now runs in the corpus tests
+instead of a duplicate CI command.
+
+`NamespaceCopyAuditContractTests` retains unmarked/marked-v1/marked-v2 metadata
+compatibility, the independent original root-slice controls, exact optional
+shape and byte/token mutations, private input drift, bounded reads and actual
+producer option refusals. Archived component hashes are metadata only. The
+former Python verifier and its selftest module have been retired; explicit
+fixture binding replaces the old offline verifier CLI input syntax. See
 [the complete routing field/role deltas and migration list](ENGINE-IDENTITY.md#current-historical-source-routing-contract-7-source-only).
 
 Offline, finite harness for only the original `eduni/namespaces/1.0/020.xml`,

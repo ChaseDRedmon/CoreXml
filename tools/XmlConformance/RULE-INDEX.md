@@ -3,8 +3,8 @@
 ### Sun standalone originals: §2.9, not catalog prose
 
 The 13 `inv-not-sa01`, `02`, `04`–`14` originals are pinned to XML10-ed5
-VC `vc-check-rmd`. Source: the shared primary archive
-`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`
+VC `vc-check-rmd`. Source: the private pinned original archive
+`STX_XML5_CORPUS_ARCHIVE`
 (1,574,648 bytes, SHA-256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`).
 Catalog `xmlconf/sun/sun-invalid.xml`: 15,563 bytes, SHA-256
 `4aa482d6450add2c8fc9e8dbf7dae7e479894ca02e9c148540e518f4243ef132`.
@@ -66,7 +66,7 @@ No new resolver, cohort, test, SDK or harness is introduced; all old oracles rem
 
 ## Observation consistency
 
-With or without `--archive`, the index and production transport comparator share
+Bound and legacy-unbound index projections and the production transport comparator share
 observation-status consistency checks. A `pass` or `fail` requires an input hash.
 A hashed observation permits only `pass`, `fail`, `policy-excluded`, `unverified`
 or `harness-error`, with applicable coverage in its catalog recommendation family
@@ -90,8 +90,8 @@ shared failures, do not change the output schema and do not authenticate executi
 
 ## Opt-in evidence summary
 
-Add `--evidence-summary` to include `EvidenceSummary` in each existing profile.
-It derives only from `build()`'s validated `Cases` and `Rules`, with no new I/O
+The `-summary.json` test report variants include `EvidenceSummary` in each profile.
+It derives only from the validated index `Cases` and `Rules`, with no new I/O
 or tracker. `StatusCounts` lists observed Status values lexicographically;
 each case contributes exactly once to `WithCuratedFixtureEvidence` or
 `WithoutCuratedFixtureEvidence`, regardless of link count. Raw citations are
@@ -103,15 +103,58 @@ by Kind then Key; raw citations do not remove a rule from this list.
 Cases and observations remain unchanged. Unknown/indeterminate, optional and
 policy statuses are not passes; counts infer neither applicability beyond
 Status, completeness, adjudication nor conformance. The supplied historical
-matrix is not a fresh run. Without the flag, all prior report shapes remain
-unchanged, including `--archive` and `--fixture-outputs` behavior; the summary
-is independent of both archive options.
+matrix is not a fresh run. Reports without `-summary` omit it, independently
+of the bound/unbound and optional historical OUTPUT variants.
+
+The C# corpus suite independently checks the ordered 262-rule registry inventory,
+strict citation qualification, and summary counting. `RuleIndexMetadataAudit`
+projects all 5,170 target rows from the existing archive-bound Fifth report,
+including unchanged observation fields, qualified citations, full ordered curated
+fixture evidence, all 140 reverse rules and per-profile evidence summaries. The
+new `original-curated-details.json` contains only previously reviewed source
+metadata (omitted default attributes, rationale, expectation, flags and related
+recommendation links). Original identities, raw catalog attributes and companion
+hashes are independently derived from the private pinned archive; rule keys and
+member presence reuse the existing compact projections. The source-only lane
+checks all 1,592 identities and 2,494 links with null input hashes. Optional
+`STX_XML_TEST_REC_ROOT` checks both exact dated recommendations and all named-rule
+and related anchors. Raw report and registry hashes identify actual projected
+inputs. The C# finite actual-report lane now emits the complete index schema for
+the ordinary archive-bound candidate, with each combination of optional evidence
+summary and historical OUTPUT identities. The retained noncandidate historical
+case also emits the legacy assertion-only output without `ArchiveBinding`, and
+separate archive-bound outputs without a selected-snapshot authentication claim.
+To reproject a genuine retained ordinary report, use its absolute path:
+
+```sh
+STX_XML_TEST_RULE_INDEX_REPORT=/approved/ordinary.json \
+  dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj \
+  --filter FullyQualifiedName~RuleIndexArchiveProjectionTests
+```
+
+This test-only lane uses the authentic original archive even when checking legacy
+unbound output shape; it does not authenticate historical execution. Its shared
+index API validates the old ordinary candidate's own metadata and registry shape,
+including partial supplied observations under all-applicable selection (not the
+stronger transport comparison requirements). Synthetic metadata controls retain
+three supplied observations, a four-member authenticated snapshot, independent
+registry/route variants and refusal-before-output tests. `RuleIndexFileAudit`
+checks trusted local files with bounded duplicate-key rejecting reads and exclusive
+output. Actual unauthenticated smoke, selected/capped and unverified native reports
+are refused before output; the full original/candidate index is retained.
+
+The standalone Python index and smoke launcher, their CLI syntax, exit-code and
+child-process contracts are retired after independent current/archived/metadata
+parity and actual CLI refusal checks. The C# test path is not an arbitrary-file CLI,
+atomic no-follow sandbox, or process supervisor. Historical `--archive`,
+`--fixture-outputs` and `--evidence-summary` references below describe the retired
+interface and its preserved report shapes, not runnable commands.
 
 ## IBM P56 originals — XML10-ed5 TokenizedType
 
 All 34 catalog rows: 7 not-wf, 17 invalid (no cataloged i04), 10 valid.
 Original ZIP members, not inferred filenames, supply the full TEST attributes in
-`rule-index.py`; OUTPUT is explicitly absent for the seven not-wf rows.
+the reviewed original-source pins; OUTPUT is explicitly absent for the seven not-wf rows.
 The table paths are relative to `xmlconf/ibm/`. OUTPUT columns pin historical
 bytes only, not a comparison oracle or execution result.
 
@@ -260,19 +303,21 @@ processing credit, SDK, tests or harness execution is claimed; old oracles,
 observations and schema are unchanged.
 
 
-```
-python3 tools/XmlConformance/rule-index.py --matrix /explicit/production.json \
-  --registry /explicit/rules/registry.json --output /new/rule-index.json
-python3 -B -m unittest discover -s tools/XmlConformance -p test_rule_index.py
+```sh
+STX_XML_TEST_SOURCE_ROOT="$PWD" dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj \
+  --filter 'FullyQualifiedName~FastCorpusRegressionTests.Fifth|FullyQualifiedName~RuleIndexOriginalCorpusTests|FullyQualifiedName~RuleIndexArchiveProjectionTests|FullyQualifiedName~CorpusEditionAuditTests'
 ```
 
-Python standard library only. No SDK invocation, network, subprocess,
-archive extraction or following paths/URLs from reports. By default no XML or
-ZIP parsing occurs and only the two explicit input files are opened. Each must be a regular non-symlink file, at most 128 MiB;
-output is at most 32 MiB and created exclusively. Existing output is never
-replaced. Parent directories must exist. JSON duplicate keys are rejected.
-Bounds limit serialized bytes, not Python heap usage or CPU time. An interrupted
-write can leave a partial output; preserve it and choose a new output path.
+The C# test-only audit uses the pinned private fixture and explicit trusted local
+report paths, never follows paths/URLs selected by reports, and runs no index child
+process. File preflight rejects directories, final links and empty files before
+opening; stable trusted directories are required. Index inputs are bounded to
+128 MiB, JSON duplicate keys rejected; output is bounded to 32 MiB and created
+exclusively (existing output is never replaced). Bounds limit serialized bytes,
+not heap or CPU time. An interrupted write can leave a partial invalid output.
+The retired Python launcher formerly enforced atomic no-final-symlink opens,
+nonblocking regular-file admission and process-group timeout/log limits; those
+standalone process/CLI promises are not emulated by this local test lane.
 
 ## Inputs and trust
 
@@ -299,14 +344,49 @@ No arbitrary report-level `pass` or exit code is used as acceptance evidence.
 
 ## Opt-in original archive member binding
 
-Add `--archive /explicit/pinned-original.zip` to authenticate original catalog
-and input identities. The archive must be a regular non-symlink file. It is
+The private original archive authenticates catalog and input identities. It is
 snapshotted once (64 MiB bound), then its SHA-256 must match the fixed original
 pin **before** ZIP or XML parsing. Parsing consumes those same retained bytes,
-not a reopened file. The fixed repository sibling `verify-canonical-corpus.py`
-is loaded by explicit importlib path for its existing `catalog()` parser; this
-also supports Python `-I -S -B`, without relying on module search paths.
-No verifier main, child process or binary is executed.
+not a reopened file. C# `CanonicalCorpusAudit.BindCatalog` and `RuleIndexArchiveAudit`
+replace the former Python catalog/binding call. No verifier child process or external
+binary is executed by the index audit.
+
+`RuleIndexOriginalCorpusTests` independently verifies the original catalog tuple
+fingerprint, all 1,587 curated original identities and raw TEST attributes, and
+five literal validity-control entries against the private pinned archive. A
+compact independently pinned selection mask avoids duplicating the full curated
+source tables. The former live-table drift guards passed before their source
+retirement; C# independently pinned projections remain. Optional dated REC bytes
+require explicit `STX_XML_TEST_REC_ROOT`; absence is reported, not claimed verified.
+No checkout-local original fallback. The actual emitted unauthenticated-smoke is
+refused in `CorpusEditionAuditTests` by the same index file/API path, preserving
+unchanged input bytes and no index output.
+
+`RuleIndexArchiveAudit` additionally checks the existing full Fifth Edition
+report and the canonical reference inventory in-process. A compact independent
+metadata mapping binds the reviewed 1,131 static originals, 179 companion
+receipts and 277 existing historical OUTPUT identities (other fixtures retain
+explicit null in output mode). Old independent complete binding fingerprints
+fix both with/without-OUTPUT schemas, including the exact 1,670 + 48 observed
+Fifth input bindings and all-null inventory. Each supplied snapshot member is
+checked against the pinned archive; a separate metadata-only witness refuses a
+hash present under the wrong name even without full-snapshot verification.
+`RuleIndexArchiveContractTests` retains the direct binding metadata controls,
+including explicit/null/omitted historical OUTPUT declarations, strict identity
+fields, exact nine corrected overlay receipts and same-member snapshot refusal.
+The independent static fixture digest pins membership/companion/output declarations;
+the superseded Python projection and direct binding tests have been retired.
+
+`RuleIndexCoverageAudit` retains the full finite source-coverage test: mandatory
+1,670 XML/48 namespace original identities, the disjoint 1,352 curated + five
+transport + 313 name-pin partition, original source hashes, and 1,592 linked
+cases / 2,494 links / 125 rule records. Both forward/reverse projections and
+nonexecution summaries match the independently pinned old source-only index.
+The compact graph and independently captured former link/hash projections are separately pinned.
+This source-only projection is not execution evidence; no source link supplies
+runtime credit. The separate C# index builder checks actual observations and
+citations. The former Python API/CLI and process-safety tests passed before the
+standalone tool and launcher were retired.
 
 Both target rows must match the original 2,585 ordered catalog IDs and full
 attributes. Every non-null input hash must match the bytes and length of its
@@ -2122,7 +2202,7 @@ approval follows from this static curation.
 
 Eleven originals were read directly from the shared primary ZIP (SHA-256
 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`).
-The compact P39 mapping in `rule-index.py` pins each original hash and exact
+The reviewed P39 source mapping pins each original hash and exact
 explicit catalog attributes: `URI="{category}/P39/ibm39{suffix}.xml"`,
 `TYPE="{category}"`, `ID="ibm-{category}-P39-ibm39{suffix}.xml"`,
 `ENTITIES="none"`, `SECTIONS="3"`. Category is not-wf for n01–06,

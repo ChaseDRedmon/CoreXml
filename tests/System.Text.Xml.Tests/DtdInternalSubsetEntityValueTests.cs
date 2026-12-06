@@ -170,10 +170,10 @@ public sealed class DtdInternalSubsetEntityValueTests
         }
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_valid_sa_114_accepts_entity_supplied_CDATA_without_resolving_its_text()
     {
-        string root = Path.GetFullPath(Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!);
+        string root = CorpusRepository.CorpusRoot;
         string path = XmlConformance.LocalCatalogResolver.CheckedPath(root, new Uri(Path.Combine(root, "xmltest/valid/sa/114.xml")));
         byte[] bytes = new byte[96];
         using (var source = File.OpenRead(path)) { source.ReadExactly(bytes); Assert.Equal(-1, source.ReadByte()); }

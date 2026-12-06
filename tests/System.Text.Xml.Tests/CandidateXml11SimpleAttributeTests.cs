@@ -11,10 +11,10 @@ public sealed class CandidateXml11SimpleAttributeTests
 {
     private const string Declaration = "<?xml version='1.1'?>";
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_inputs_and_outputs_are_pinned_and_attribute_values_are_observed()
     {
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root));
         var catalog = XElement.Parse(new UTF8Encoding(false, true).GetString(Pinned(root, "xml11.xml", 13748,
             "b37e310e974b07b0084215932dfe591b969035da84787af122a9877a85923d96")));

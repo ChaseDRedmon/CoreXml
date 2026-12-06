@@ -1,10 +1,21 @@
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using Xunit;
 
 namespace SystemTextXml.Tests;
 
 public sealed class CorpusRepositoryTests
 {
+    [CorpusFact, Trait("Category", "Corpus")]
+    public async Task Pinned_fixture_is_shared_by_concurrent_callers()
+    {
+        var roots = await Task.WhenAll(Enumerable.Range(0, 4).Select(_ => Task.Run(() => CorpusRepository.CorpusRoot)));
+        Assert.All(roots, root => Assert.Equal(roots[0], root));
+        Assert.True(File.Exists(Path.Combine(roots[0], "xmlconf.xml")));
+        Assert.Equal("f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb",
+            Convert.ToHexStringLower(SHA256.HashData(await File.ReadAllBytesAsync(CorpusRepository.ArchivePath))));
+    }
+
     [Fact]
     public void Unconfigured_discovery_uses_only_binary_ancestors()
     {

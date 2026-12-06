@@ -17,7 +17,7 @@ public sealed class PositiveOriginalNamespaceTests
         ("c", "http://example.org/Wine")
     ];
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_case_distinct_namespace_uris_preserve_expanded_attribute_identity()
     {
         byte[] original = ReadOriginal(new DtdCasePin("rmt-ns10-007", "valid", "Namespaces in XML 1.0 Third Edition §2.3",

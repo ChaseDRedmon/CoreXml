@@ -32,10 +32,10 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
             "XML 1.0 4.3.3: UTF8 BOM conflicts with iso-8859-1 declaration", false)
     ];
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_negative_witnesses_preserve_transport_scope_and_syntax_expectations()
     {
-        string configured = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string configured = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(configured), "Corpus root must be absolute.");
         foreach (var pin in Pins)
         {
@@ -145,10 +145,10 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
         }
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_invalid_no_prolog_witness_is_accepted_nonvalidating_with_ordered_events()
     {
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root), "Corpus root must be absolute.");
         byte[] bytes = File.ReadAllBytes(Path.Combine(root, "oasis/p01pass1.xml"));
         Assert.Equal(33, bytes.Length);

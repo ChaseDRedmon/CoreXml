@@ -390,7 +390,7 @@ public sealed class P3InternalDtdValidationTests
         Assert.True(stream.CanRead);
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_E9_and_E15_controls_keep_their_independent_ordinary_validity_expectations()
     {
         // Existing pinned originals only; no derived payloads or native validation substitution.
@@ -456,7 +456,7 @@ public sealed class P3InternalDtdValidationTests
     internal static byte[] ReadOriginal(DtdCasePin pin)
     {
         Assert.Empty(pin.Dependencies);
-        string root = Path.GetFullPath(Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!);
+        string root = CorpusRepository.CorpusRoot;
         string path = LocalCatalogResolver.CheckedPath(root, new Uri(Path.Combine(root, pin.Input.Path["xmlconf/".Length..])));
         byte[] original = File.ReadAllBytes(path);
         Assert.Equal(pin.Input.Length, original.Length);

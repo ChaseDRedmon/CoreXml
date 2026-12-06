@@ -208,10 +208,10 @@ public sealed class CandidateXml11ProfileTests
         else Assert.Equal(-1, text.Read());
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_dtd_free_xml11_names_and_ns11_negatives_keep_byte_pins()
     {
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root));
         var catalogs = new Dictionary<string, XElement>();
         foreach (var catalog in new[]

@@ -98,9 +98,10 @@ Exact current identity/field deltas:
   Provenance describes available routing, not evidence that every optional
   route was requested or reached.
 
-### Strict verifier migration (source implementation; execution pending)
+### Strict verifier migration (C# corpus audits)
 
-The shared offline `reader-routing.py` contract and its verifier callers preserve
+The shared offline routing contract, formerly used by the Python verifiers, and
+its C# audit replacements preserve
 strict **unmarked legacy** schemas/oracles and add an explicit exact
 **marked current** branch; reject unknown/malformed markers, mismatched backend,
 old/new policy mixtures, shipping-wrapper claims and incorrect role/assembly
@@ -108,40 +109,51 @@ combinations. Do not normalize current reports into legacy provenance or loosen
 checks to accept arbitrary fields/roles. Retain independent wire/event/value,
 input authentication, exception/location, selection and count checks.
 
-1. `rule-index.py` identity/policy consumers and `test_rule_index.py`: retain
+1. C# `RuleIndexMetadataAudit` / `RuleIndexValidationContractTests`, replacing
+   the retired Python rule index and smoke launcher: retain
    old native two-role identity, require current historical three-role identity
    and guard/tool assembly agreement; preserve owned exception and decoded roles.
-2. `compare-production-transports.py`, `test_compare_production_transports.py`
-   and `verify-ci.py`: recognize marker/label metadata, current historical role
+2. C# `ProductionTransportAudit` / `ProductionTransportContractTests` (replacing
+   the former transport comparator/selftests) and the former `verify-ci.py`
+   (now `CorpusEditionAuditTests`): recognize marker/label metadata, current historical role
    order and actual assemblies; accept `ReaderBackend` only in the marked owned
    policy. Preserve exact old `UseNativeReader` policies for unmarked inputs.
-3. `verify-fourth-edition.py`, `test_verify_fourth_edition.py`,
-   `verify-production-dtd-validation.py`, and
-   `test_verify_production_dtd_validation.py`: migrate exact current top-level
+3. C# `FourthMatrixAudit` / `FourthMatrixAuditContractTests` (replacing the
+   former Fourth verifier/selftests),
+   the former `verify-production-dtd-validation.py` and
+   `test_verify_production_dtd_validation.py` (now C# production DTD audit and metadata tests): migrate exact current top-level
    fields and owned policy key, without changing old fixtures/oracles or the
    event/validator identity comparison. Ordinary corpus consumers also require
    the newly explicit historical identity/backend.
-4. `verify-name-events.py` / `test_verify_name_events.py` and
-   `verify-namespace-copy.py` / `test_verify_namespace_copy.py`: branch strict
+4. C# `NameEventCorpusAudit` / `NameEventAuditContractTests` and
+   `NamespaceCopyCorpusAudit` / `NamespaceCopyAuditContractTests` (replacing the
+   former name-event and namespace-copy Python verifiers/selftests): branch strict
    top-level shapes for the marker and exact provenance fields (including old
    schema names emitted by current code). Preserve every raw row/route/token
    shape, optional omission, independent wire oracle and public/native split.
-5. The dedicated `tests/System.Text.Xml.Tests/verify-diagnostic-transport.py`
-   and `verify-public-diagnostic-transport.py` validate the exact historical
+5. C# `DiagnosticCorpusAuditTests` / `DiagnosticAuditContractTests` and
+   `PublicDiagnosticCorpusTests` / `PublicDiagnosticAuditContractTests`
+   replace the historical and public Python diagnostic verifiers and validate the exact historical
    provenance and cross-report routing generation/metadata while keeping
    `production-secure` as the legacy logical key in original, capped and
    decoded-control arrays. Never treat it as owned/binder evidence. Keep public
    candidate, decoded and experimental observations intact.
-6. `verify-xml11-matrix.py` requires the existing owned reader-base contract in
-   marked reports and validates additive matrix routing/label metadata while
-   preserving all decoded/experimental component roles and policy/oracle checks.
-   `verify-canonical-corpus.py` checks the marked reference inventory identity and
-   absence of ordinary or supplementary execution evidence before selection.
+6. C# `Xml11MatrixAudit` / `Xml11AuditContractTests` replace the former XML11
+   Python verifier/selftests. They require the existing owned reader-base contract
+   in marked reports and validate generation-specific routing/label metadata while
+   preserving decoded/experimental component roles and policy/oracle checks.
+   C# `CanonicalCorpusAudit` / `CanonicalAuditContractTests` replace the former
+   canonical Python launcher and check the marked reference inventory identity
+   and absence of ordinary or supplementary execution evidence before selection.
 
-Fresh independent source review, current verifier metadata fixtures, all other
-consumer migrations, and coordinator-authorized compilation/runtime gates are
-still required. No build, regression, runtime probe, or actual report execution
-evidence accompanies these source changes.
+`ReaderRoutingAudit` shares exact marked/unmarked prefixes across the actual
+matrix and specialist audits. `ReaderRoutingContractTests` preserves the nine
+former routing metadata methods, including both routing generations, all eight
+route identities, actual current on-disk component hashes and mixed-generation
+refusals. The former Python routing, catalog and synthetic fixture helpers and
+their final metadata selftest were retired after independent review and direct
+control parity. Historical source-handoff notes retain their original execution
+scope; the current local and hosted qualification gates are recorded separately.
 
 ## Archive-required XML 1.1 subset
 
@@ -272,14 +284,12 @@ Without the flag, the old fields/labels and element-only policy are unchanged;
 the retained baseline report remains the comparison oracle.
 Matching coordinator regression evidence is required, not inference from source.
 
-At the authorized gate, write two separate new reports using identical pinned
-archive, manifest, overlay and all-applicable selection: one without the flag,
-one with it. Validate them separately (no matrix baseline-report mode):
-
-```sh
-python3 -I tools/XmlConformance/verify-xml11-matrix.py --report /absolute/element-only.json --zip /absolute/original.zip
-python3 -I tools/XmlConformance/verify-xml11-matrix.py --simple-attributes --report /absolute/simple-attributes.json --zip /absolute/original.zip
-```
+The current corpus suite writes all eight separate reports using the identical
+pinned archive, manifest, overlay and all-applicable selection (no matrix
+baseline-report mode). For genuine historical report metadata, the optional
+`STX_XML_TEST_XML11_REPORT_ROOT` lane described in
+[XML11-CONTENT-MODELS.md](../../docs/XML11-CONTENT-MODELS.md) verifies each
+of the eight named report files without replaying historical XML.
 
 The verifier requires rmt-031/rmt-033 to be executed policy exclusions in the
 first report and passes in the second, and retains all 16 original pinned
