@@ -255,6 +255,39 @@ allocation excludes JIT/native and other-thread memory). Do not mix with warm
 BDN results. Five launches are a bounded observation, not a release regression
 budget or general speedup guarantee.
 
+## Process-fresh nested first-operation probe (#158)
+
+The separate `--cold-nested <route> <items>` lane extends first-operation coverage
+without changing the flat probe: Nested10 (908 bytes) and Nested256 (19,814 bytes),
+all eight native/reflection/Default/Metadata complete owned-byte write/span read
+routes per size. It prepares only the model and fixed literal before the timestamp.
+Inside the interval, construct the one selected cached backend and call its first
+public operation, including the genuine native array-item override construction,
+operation-owned I/O and generated/reflection metadata initialization. A native
+read does not construct writer settings or namespaces. The retained first result
+is checked for exact literal bytes or every typed value after timing; input identity
+is checked before and after. No repeat operation is used as the oracle. Generated
+nested reads/writes are metadata-driven. `--cold-nested-verify` checks all 16 fixture
+routes without timing, in both hosted configurations.
+
+```sh
+# Clean exact source-mode Release build first, as for the flat probe.
+dotnet benchmarks/System.Text.Xml.Benchmarks/bin/Release/net10.0/System.Text.Xml.Benchmarks.dll --cold-nested-verify
+taskset -c 2 python3 benchmarks/System.Text.Xml.Benchmarks/run-cold-nested.py --launches 3 --output /tmp/stx-cold-nested-run
+```
+
+The runner records each actual child PID, command, raw stdout/stderr, exit, elapsed
+timestamp ticks/frequency, calling-thread allocated bytes, fixture hash, assembly
+paths/MVIDs/hashes (including loaded CoreLib), exact built/generated sources, dotnet
+host hash, SDK/affinity and source revision. Retain compiler invocation evidence
+from the exact build when qualifying compiler provenance.
+It rotates size/route order and stops on failure. Three launches per size/route
+are 48 distinct processes, not warm BDN or post-GC samples. Runtime/process startup
+or fixture preparation is excluded; JIT/loader work within the selected first
+operation is included. No OS-cold/cache-reset promise, CPU-counter time, peak heap,
+whole-process allocation or approved regression threshold. Report raw samples and
+variation; do not mix with the flat probe or warm measurements as one controlled ratio.
+
 ## Fixed scalar write-cost probes
 
 `--write-cost [--verify-only]` retains the original
