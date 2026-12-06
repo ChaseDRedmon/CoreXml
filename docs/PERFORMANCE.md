@@ -18,23 +18,27 @@ attribute owned writes distinguish direct generated output from metadata without
 fabricated native peer. The nested owned-byte/span size ladder includes 256- and
 32,768-item graphs (19,814 and 2,632,314 UTF-8 bytes), with genuine native peers
 and full value/byte oracles. Eight comparable flat integral-width cases add signed/unsigned
-extreme values in attributes and elements, with identical native and owned literals. Across 318 cases,
-fixture/carrier preflights check literal-byte/string, typed-value
+extreme values in attributes and elements, with identical native and owned literals. Eight positive
+init-only/required-present cases compare the same all-present native document, not required-policy parity.
+Three additional synthetic deferred transfer/flush writes and one staged two-deferred-input scalar read
+remain library-only async cases. Across 330 cases, 50 fixture/carrier preflights check literal-byte/string, typed-value
 and/or ordered expanded-name event oracles for the applicable operations, record loaded Core
 and fixture hashes, and export raw BenchmarkDotNet results with allocated bytes/op.
 CI gates preflight correctness, not timing. The same harness can opt into exact-version
 local Core and SourceGeneration packages using the [package-consumer mode](../benchmarks/System.Text.Xml.Benchmarks/README.md#package-consumer-benchmark-mode-158);
 actual child package/PE/analyzer provenance is required for package-consumer measurements.
-The separate process-fresh Flat probe
-covers initialization plus one first public operation per child, excluding runtime
-startup; see the [cold-flat documentation](../benchmarks/System.Text.Xml.Benchmarks/README.md#process-fresh-flat-first-operation-probe-158).
-Broader cold, incremental/raw and peak-memory coverage, real or multiply suspended async transport, expanded model/profile
-and repeatable-hardware regression policies remain open; this
+The separate process-fresh Flat and Nested10/256 probes cover selected initialization
+plus one first public operation per child, excluding runtime startup; see the
+[cold-flat](../benchmarks/System.Text.Xml.Benchmarks/README.md#process-fresh-flat-first-operation-probe-158)
+and [cold-nested documentation](../benchmarks/System.Text.Xml.Benchmarks/README.md#process-fresh-nested-first-operation-probe-158).
+A separate bounded [Nested32768 post-full-GC observation](../benchmarks/System.Text.Xml.Benchmarks/README.md#managed-retention-observations-158)
+checks sampled weak identities, not whole-graph retention or peak memory. Broader cold, incremental/raw and peak-memory
+coverage, real transport/backpressure, expanded model/profile and repeatable-hardware regression policies remain open; this
 harness is not a library-wide performance acceptance or a controlled release baseline.
 
 See the [accepted per-revision P4 measurement snapshot through PR322](PERFORMANCE-P4-PR322.md),
-[supplement through PR327](PERFORMANCE-P4-PR327.md), and [supplement through PR338](PERFORMANCE-P4-PR338.md)
-for individual matched results, raw evidence pointers, native controls, carrier/package
+[supplement through PR327](PERFORMANCE-P4-PR327.md), [supplement through PR338](PERFORMANCE-P4-PR338.md),
+and [supplement through PR344](PERFORMANCE-P4-PR344.md) for individual matched results, raw evidence pointers, native controls, carrier/package
 baselines, held experiments, and the remaining controlled regression-gate work.
 
 ## Historical equivalent-XML string benchmark correctness foundation (#5)
