@@ -24,7 +24,7 @@ public class NamespaceTokenBench
     private byte[] _wire = null!;
     private ReadOnlySequence<byte> _sequence;
 
-    [Params(2, 160, 10000)] public int Items { get; set; }
+    [Params(2, 160, 10000, 40000, 100000)] public int Items { get; set; }
 
     [GlobalSetup]
     public void Setup()
@@ -53,8 +53,22 @@ public class NamespaceTokenBench
         // XML cannot contain NUL. Hash four NUL-separated UTF-8 fields per event,
         // allowing the verification runner to independently derive exact fixture pins.
         byte[] eventBytes = Utf8.GetBytes(string.Join('\0', expected.SelectMany(t => new[] { t.Kind.ToString(), t.Name, t.Value, t.NamespaceUri })));
-        Console.WriteLine($"BDN-TOKEN-PREFLIGHT items={Items} bytes={original.Length} sha256={Convert.ToHexString(SHA256.HashData(original))} " +
-            $"events={expected.Count} eventSha256={Convert.ToHexString(SHA256.HashData(eventBytes))} " +
+        string wireHash = Convert.ToHexString(SHA256.HashData(original));
+        string eventHash = Convert.ToHexString(SHA256.HashData(eventBytes));
+        // Independent fixed literal/event pins; do not regenerate from measured outputs.
+        var pin = Items switch
+        {
+            2 => (253, 15, "79092AEFE33EA86E3938D7899351295A97BCCB12F6C9C4037A231BA386F2DFB1", "CAF6C7050B6A558397983B5BFE68D8EE0DB887B5626B06279FD22F3925E52C5D"),
+            160 => (17317, 963, "7BB634FF395C8C237A6224089B4280FFFB82D3408FA512EBE4F07035215C52E3", "2AA6E0EEDF95C13D5D340806423C38183A0298D1B99DB132D050E35526528AAA"),
+            10000 => (1080037, 60003, "979E6ED2A4C3BB731C215763E177D708E7F04DB839C234AE3CD56D298486EFF7", "1FF1236429F26993D758D38D8FB6C7E44CCFC06ED8E4311825008D6C7BD8579D"),
+            40000 => (4320037, 240003, "A27D68F4E6B79F4DCABEA31BAE5CAE5CBA4E165EF719D7D19C16A617C3A6BD33", "C7C46B8AF2DDE452664DB293D202119A54A783790B44B41057994EF06B827297"),
+            100000 => (10800037, 600003, "B21E21218227DE6F391AC5916B43714A7FFA11FD428A1CC8791193B83127704A", "B769A73C1DA87CE6C6CA39745F65005492F4CDE131AA94CB58D46F54EA550EEA"),
+            _ => throw new InvalidOperationException("Unknown token benchmark size.")
+        };
+        if ((original.Length, expected.Count, wireHash, eventHash) != pin)
+            throw new InvalidOperationException("Token fixture identity mismatch.");
+        Console.WriteLine($"BDN-TOKEN-PREFLIGHT items={Items} bytes={original.Length} sha256={wireHash} " +
+            $"events={expected.Count} eventSha256={eventHash} " +
             $"coreSha256={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(Utf8XmlReader).Assembly.Location)))} " +
             "outputs=2/2 events=4/4 namespace-aware=pass input-preserved=pass completion=pass segment-bytes=31 stream-buffer=4096");
     }
