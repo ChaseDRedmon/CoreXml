@@ -3,14 +3,15 @@
 ## BenchmarkDotNet namespace-aware token matrix (#157)
 
 The separate `P4Performance.NamespaceTokenBench` family in `--bdn` uses the
-public `Utf8XmlReader`, `Utf8XmlStreamReader` and `Utf8XmlWriter`, and genuine
+public `Utf8XmlReader`, `Utf8XmlStreamReader`, `Utf8XmlWriter` and
+`Utf8XmlStreamWriter`, and genuine
 native `System.Xml.XmlReader`/`XmlWriter` (no serializer or Core bridge). Five
 namespace-aware, escaped Unicode fixtures have 2/160/10,000/40,000/100,000 repeated items,
 253/17,317/1,080,037/4,320,037/10,800,037 UTF-8 bytes, and
 15/963/60,003/240,003/600,003 ordered events. Root binding,
 qualified element/attribute names, namespace declaration, text/reference values,
 empty full ends and expanded namespaces are checked against independent literals.
-All six operations per fixture materialize equivalent owned `byte[]` or complete
+All seven operations per fixture materialize equivalent owned `byte[]` or complete
 ordered `Token[]`; preflight verifies exact bytes/events and input preservation.
 Event hashes encode four NUL-separated UTF-8 fields (kind, name, value, URI)
 per event; XML cannot contain NUL. Setup verifies fixed wire and event SHA-256
@@ -19,8 +20,17 @@ The two multi-MiB fixtures retain 3,920,075/9,800,075 UTF-16 event-output units
 and 139,357/348,389 caller-owned segments, within the existing byte/event/output
 limits; no increased quota or alternate scanning path.
 
-- Write: native MemoryStream and public IBufferWriter-backed output, construction,
-  completion/disposal and returned array copy included; identical literal bytes.
+- Write: synchronous native MemoryStream and public IBufferWriter-backed output,
+  plus public async `Utf8XmlStreamWriter` over a new operation-local MemoryStream.
+  All three include construction, completion/disposal as applicable and returned
+  array copy; identical literal bytes. The async route serially awaits every token
+  operation, `CompleteAsync` then explicit `FlushAsync`, with a fixed 4096-byte
+  stage. Setup checks the actual returned bytes and repeats the same writer path
+  on a separate tracking sink, verifying staged/completed byte counts, exactly one
+  async flush (no extra implicit or sync flush), borrowed-open ownership and full
+  output. Tracking is outside timing. The native baseline is synchronous; the
+  public async route measures completed-memory transport and API overhead, not
+  native async parity, physical I/O or an incomplete await.
 - ReadStream: both construct an operation-local MemoryStream over the same input,
   native reader projects complete tokens, public reader collects all batches with
   its 4096-byte buffer; each checks successful EOF and borrowed reader ownership
@@ -37,9 +47,9 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 
 BDN `MemoryDiagnoser` and full JSON record warmed elapsed means/variation and
 allocated B/op, not peak heap; the throughput companion uses actual document bytes.
-All 30 cases return whole owned results, including the multi-MiB size ladder, not
-bounded-memory streaming. No physical I/O, async/backpressure, stream-writer
-adapter, isolated ASCII or peak-memory claim. Byte vs character quota machinery is not identical; fixtures stay within
+All 35 cases return whole owned results, including the multi-MiB size ladder, not
+bounded-memory streaming. No physical I/O, suspended transport/backpressure,
+isolated ASCII or peak-memory claim. Byte vs character quota machinery is not identical; fixtures stay within
 both admitted profiles. The calibrated legacy probe below is unchanged, a distinct
 namespace-free workload and not directly comparable to these timings.
 
@@ -77,6 +87,41 @@ full JSON/CSV/Markdown, all raw observations including BDN outlier removals,
 throughput rows. CPU affinity and explicitly configured runtime settings do not
 establish controlled hardware or per-method JIT promotion. No peak memory,
 physical transport, optimization gain, or release-regression threshold claim.
+
+### Completed-memory async Stream write observations
+
+Measured benchmark source `9d36753cee0f78e48f5f79256b284bafee7c526d`, tree
+`d25ddba75142c605e883b3533011c3f20b7375ff`. BDN 0.15.8 DefaultJob, SDK10.0.300 /
+.NET10.0.8, Ryzen 5900X Linux x64 CPU2, concurrent workstation GC; observed child
+settings TieredCompilation=1, TieredPGO=1, QuickJit=1, QuickJitForLoops=0,
+ReadyToRun=1. All ten fresh matched native synchronous/public async Stream write
+cases, using the same five independent positive fixtures and whole owned results.
+Mean elapsed µs ± BDN 99.9% CI half-width, actual-byte MiB/s and managed B/op:
+
+| Items | Route | Mean µs ± error | MiB/s | B/op |
+|---:|---|---:|---:|---:|
+| 2 | Native synchronous | 0.893 ± 0.011 | 270.172 | 8,248 |
+| 2 | Public async Stream | 2.770 ± 0.025 | 87.089 | 6,248 |
+| 160 | Native synchronous | 33.394 ± 0.614 | 494.543 | 68,136 |
+| 160 | Public async Stream | 142.874 ± 0.490 | 115.590 | 88,504 |
+| 10,000 | Native synchronous | 2,428.326 ± 36.416 | 424.162 | 4,229,118 |
+| 10,000 | Public async Stream | 9,416.649 ± 82.303 | 109.381 | 5,280,916 |
+| 40,000 | Native synchronous | 10,058.351 ± 145.778 | 409.601 | 16,909,516 |
+| 40,000 | Public async Stream | 37,150.118 ± 174.155 | 110.899 | 21,103,096 |
+| 100,000 | Native synchronous | 22,808.495 ± 120.232 | 451.574 | 35,975,963 |
+| 100,000 | Public async Stream | 91,516.375 ± 854.150 | 112.545 | 44,360,336 |
+
+Fresh public/native elapsed ratios (quotient of retained means) are
+3.102/4.278/3.878/3.693/4.012; allocation ratios are
+0.758/1.299/1.249/1.248/1.233. Raw private evidence
+`/var/tmp/stx-p4-token-stream-write01-evidence/` retains full JSON/CSV/Markdown,
+12–16 retained Result samples per case, GC counts and outlier removals,
+actual byte/lifecycle preflights, compiler/PE/PDB/runtime pins and independently
+recomputed throughput. One launch per case, fixed benchmark order, configured
+runtime settings (not demonstrated per-method Tier1/PGO) and CPU affinity do not
+establish controlled hardware. These are descriptive complete-operation costs,
+not historical speedups, native async parity, physical I/O, suspended transport,
+peak heap or release-budget acceptance.
 
 ## Legacy namespace-free probe
 

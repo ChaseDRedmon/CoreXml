@@ -8,9 +8,12 @@ stream matrices use genuine native BCL reads and writes plus reflection, generat
 and generated Metadata. The separate eight async API cases use completed in-memory I/O
 and no fabricated native async peer. Four additional async cases guarantee one incomplete
 synthetic memory-transport await, including release scheduling and full public completion;
-these are not physical I/O or backpressure measurements. The separate 30 namespace-aware token cases
+these are not physical I/O or backpressure measurements. The separate 35 namespace-aware token cases
 compare native/public complete stream reads and owned writes, plus public span/sequence
-push reads, through 4,320,037- and 10,800,037-byte documents. The 18 dictionary object cases compare reflection and actual generated metadata
+push reads, through 4,320,037- and 10,800,037-byte documents. The token owned-write
+category includes the public async Stream adapter with a 4096-byte stage, completed
+MemoryStream transport, explicit completion/flush and owned byte-array output;
+its genuine native peer is synchronous. The 18 dictionary object cases compare reflection and actual generated metadata
 routes separately, with no native `XmlSerializer` peer for dictionary members. The separate
 24 string API cases match complete owned string operations against genuine native peers,
 without timed UTF-8 transcoding or byte-handler claims. Six library-only nullable
@@ -21,7 +24,7 @@ and full value/byte oracles. Eight comparable flat integral-width cases add sign
 extreme values in attributes and elements, with identical native and owned literals. Eight positive
 init-only/required-present cases compare the same all-present native document, not required-policy parity.
 Three additional synthetic deferred transfer/flush writes and one staged two-deferred-input scalar read
-remain library-only async cases. Across 342 cases, 52 fixture/carrier preflights check literal-byte/string, typed-value
+remain library-only async cases. Across 347 cases, 52 fixture/carrier preflights check literal-byte/string, typed-value
 and/or ordered expanded-name event oracles for the applicable operations, record loaded Core
 and fixture hashes, and export raw BenchmarkDotNet results with allocated bytes/op.
 CI gates preflight correctness, not timing. Warm jobs also export actual per-case
