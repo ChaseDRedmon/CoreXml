@@ -196,6 +196,33 @@ controller, full projection/materialization and reader disposal. Not a compariso
 to the earlier operation-local MemoryStream routes, real I/O/backpressure,
 isolated await cost or bounded-memory read.
 
+Measured benchmark source `0d4f79884294d035fc23526206dc52b7cb332472`, tree
+`d47211747a606142b418525a2074be5b873c65d2`. SDK10.0.300/.NET10.0.8,
+BDN0.15.8 DefaultJob, Ryzen 5900X Linux x64 CPU2, concurrent workstation GC;
+observed child settings TieredCompilation=1, TieredPGO=1, QuickJit=1,
+QuickJitForLoops=0, ReadyToRun=1. Both actual native/public routes passed the
+unchanged strict memory-only async carrier with all four setup repetitions and
+both literal/event pins. Official runtime v10.0.8 source supports the native
+memory ReadAsync path; no fallback was needed in actual execution. Native
+`GetValueAsync` costs are included: this is the genuine async value-retrieval
+route, not a comparison against every possible optimized native alternative.
+Mean elapsed µs ± BDN 99.9% CI half-width:
+
+| Route | Mean µs ± error | MiB/s | B/op |
+|---|---:|---:|---:|
+| Native async | 217.139 ± 3.760 | 76.056 | 419,243 |
+| Public async | 185.366 ± 1.484 | 89.093 | 148,320 |
+
+Public/native quotient of retained means is 0.854; allocation ratio 0.354.
+Native/public retained Result samples 34/14, with seven/one BDN outliers removed.
+Raw private evidence `/var/tmp/stx-p4-token-suspended-read01-evidence/` retains
+all measurements, actual fixture/child/compiler/runtime pins and independently
+recomputed statistics/GC/throughput. One launch per case, fixed order, configured
+runtime settings (not proven per-method optimization) and CPU affinity do not
+establish controlled hardware. These are descriptive scheduling-inclusive complete
+read results, not general native superiority, historical speedup, real backpressure,
+bounded heap or release-budget acceptance.
+
 ## Legacy namespace-free probe
 
 Historical source-only addition; not executed or approved as a performance gate by
