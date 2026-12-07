@@ -584,10 +584,10 @@ fn negative_causes(name: &str) -> Result<Vec<Value>, Box<dyn Error>> {
     let mut causes = Vec::new();
     let contexts: Vec<(&str, usize)> = match name {
         "missing-analyzer-build" => vec![
-            ("PackageContext", 609), ("PackageNamedDefaultContext", 619),
-            ("PackageNamedMetadataContext", 622), ("PackageLayoutDefaultContext", 640),
-            ("PackageLayoutMetadataContext", 643), ("PackageFormatDefaultContext", 647),
-            ("PackageFormatMetadataContext", 650),
+            ("PackageContext", 631), ("PackageNamedDefaultContext", 641),
+            ("PackageNamedMetadataContext", 644), ("PackageLayoutDefaultContext", 662),
+            ("PackageLayoutMetadataContext", 665), ("PackageFormatDefaultContext", 669),
+            ("PackageFormatMetadataContext", 672),
         ],
         "invalid-setting-build" => {
             causes.push(json!({"id":"STXG005","line":5,"column":29,
@@ -762,6 +762,10 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         ("tool-project", root.join("tools/stx-workflow/Cargo.toml"), false, false),
         ("tool-dependencies", root.join("tools/stx-workflow/Cargo.lock"), false, false),
         ("runtime-source", root.join("src").join(RUNTIME), true, true),
+        // Both role-specific source fences now point to Core-owned directories
+        // also covered by the runtime-source membership fence.
+        ("reader-source", root.join("src/System.Text.Xml/Internal/Reader"), true, true),
+        ("writer-source", root.join("src/System.Text.Xml/Internal/Writer"), true, true),
         ("generator-source", root.join("src").join(GENERATOR), true, true),
     ] {
         required_package_input(&path, directory)?;
@@ -771,6 +775,23 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         "tools/stx-workflow/src/main.rs", "tools/stx-workflow/src/packages.rs",
         "tools/stx-workflow/src/process.rs", "tools/stx-workflow/fixtures/consumer.cs",
         "tools/stx-workflow/fixtures/invalid.cs", "src/System.Text.Xml/System.Text.Xml.csproj",
+        "src/System.Text.Xml/DOTNET-LICENSE.txt",
+        "src/System.Text.Xml/Internal/Reader/CandidateXmlReader.cs",
+        "src/System.Text.Xml/Internal/Reader/CandidateXmlReader.Navigation.cs",
+        "src/System.Text.Xml/Internal/Reader/ReaderNamespaceContext.cs",
+        "src/System.Text.Xml/Internal/Reader/DtdModel.cs",
+        "src/System.Text.Xml/Internal/Reader/InternalSubsetReader.cs",
+        "src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Attributes.cs",
+        "src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Elements.cs",
+        "src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Entities.cs",
+        "src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Markup.cs",
+        "src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Notations.cs",
+        "src/System.Text.Xml/Internal/Reader/ParserContracts.cs",
+        "src/System.Text.Xml/Internal/Reader/ParserInput.cs",
+        "src/System.Text.Xml/Internal/Reader/XmlStreamTextReader.cs",
+        "src/System.Text.Xml/Internal/Reader/PROVENANCE.md",
+        "src/System.Text.Xml/Internal/Reader/DOTNET-LICENSE.txt",
+        "src/System.Text.Xml/Internal/Writer/FifthEditionXmlWriter.cs",
         "src/System.Text.Xml/XmlSerializer.cs", "src/System.Text.Xml/Serialization/Attributes.cs",
         "src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs",
         "src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj",
@@ -867,6 +888,19 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             readme == fs::read(root.join("README.md"))?,
             format!("Package readme differs from repository README.md: {name}"),
         )?;
+        if name == RUNTIME {
+            require(
+                names.iter().filter(|n| n.as_str() == "DOTNET-LICENSE.txt").count() == 1,
+                "Core package must contain exactly one root DOTNET-LICENSE.txt",
+            )?;
+            let mut notice = Vec::new();
+            zip.by_name("DOTNET-LICENSE.txt")?.read_to_end(&mut notice)?;
+            require(
+                notice == fs::read(root.join("src/System.Text.Xml/DOTNET-LICENSE.txt"))?
+                    && notice == fs::read(root.join("src/System.Text.Xml/Internal/Reader/DOTNET-LICENSE.txt"))?,
+                "Core package MIT notice differs from runtime or reader source notice",
+            )?;
+        }
         if name == GENERATOR {
             require(
                 !names.iter().any(|n| {
@@ -1153,7 +1187,7 @@ fn command_with_evidence(
         require(project.file_name().is_some_and(|n| n == "Consumer.csproj"), "Wrong negative project")?;
         let dir = project.parent().ok_or("Missing negative directory")?;
         let (fixture, expected_hash) = if name == "missing-analyzer-build" {
-            (CONSUMER, "dd5fae289b57d3d70830df97273a836ba47ce7cefde8cc1d620d1de1e9500a5a")
+            (CONSUMER, "25e14b7c28200ff92b168b820019aa092b0c55d1699317cca3632590cbaf4d75")
         } else {
             (INVALID, "6f011842a9a3f729263c0a8ded85e9157e091bdb57fd0f6bf3988dd3bb2577c8")
         };

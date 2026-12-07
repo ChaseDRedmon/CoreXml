@@ -1,5 +1,6 @@
-using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml.Internal;
+using System.Text.Xml.Internal.Reader;
+using System.Text.Xml;
 using Xunit;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
 
@@ -47,9 +48,9 @@ public sealed class CandidateNameTests
         string document = $"<?{name} data?><!DOCTYPE {name} [{subset}]><{name} xmlns:p='urn:p' p:{name}='q' {name}=' &{name}; '><{name}/></{name}>";
         foreach (int buffer in new[] { 1, 2, 7, 64 })
         {
-            using var reader = new CandidateXmlReader(new StringReader(document), true, bufferSize: buffer);
+            using var reader = new CandidateXmlReader(new StringReader(document), true, bufferSize: buffer, historicalExperimentalSemantics: true);
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.ProcessingInstruction, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.ProcessingInstruction, reader.NodeType);
             Assert.Equal(name, reader.Name);
             Assert.True(reader.Read());
             Assert.Equal(name, reader.Name);
@@ -69,7 +70,7 @@ public sealed class CandidateNameTests
             Assert.True(reader.IsEmptyElement);
             Assert.Equal(name, reader.Name);
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
             Assert.Equal(name, reader.Name);
             Assert.False(reader.Read());
         }
@@ -136,10 +137,14 @@ public sealed class CandidateNameTests
     [Fact]
     public void Colons_in_entity_notation_and_PI_names_are_still_namespace_malformed()
     {
-        foreach (string document in new[] { "<!DOCTYPE r [<!ENTITY p:n 'x'>]><r/>",
-            "<!DOCTYPE r [<!ENTITY % p:n 'x'>]><r/>", "<!DOCTYPE r [<!NOTATION p:n SYSTEM 'inert'>]><r/>",
-            "<!DOCTYPE r [<!ATTLIST r a NOTATION (p:n) #IMPLIED>]><r/>", "<?p:n data?><r/>", "<r>&p:n;</r>" })
-            Reject(document, 1);
+        foreach (var (document, code) in new[] {
+            ("<!DOCTYPE r [<!ENTITY p:n 'x'>]><r/>", ParserErrorCode.ColonInDtdDeclarationName),
+            ("<!DOCTYPE r [<!ENTITY % p:n 'x'>]><r/>", ParserErrorCode.ColonInDtdDeclarationName),
+            ("<!DOCTYPE r [<!NOTATION p:n SYSTEM 'inert'>]><r/>", ParserErrorCode.ColonInDtdDeclarationName),
+            ("<!DOCTYPE r [<!ATTLIST r a NOTATION (p:n) #IMPLIED>]><r/>", ParserErrorCode.ColonInNotationAttributeMember),
+            ("<?p:n data?><r/>", ParserErrorCode.ColonInProcessingInstructionTarget),
+            ("<r>&p:n;</r>", ParserErrorCode.ColonInGeneralEntityReference) })
+            Reject(document, 1, code);
     }
 
     [Fact]
@@ -148,7 +153,7 @@ public sealed class CandidateNameTests
         const string prefix = "\u200C";
         const string composed = "\u00E9", decomposed = "e\u0301";
         string document = $"<{prefix}:r xmlns:{prefix}='urn:n' {composed}='first' {decomposed}='second'/>";
-        using var reader = new CandidateXmlReader(new StringReader(document), bufferSize: 1);
+        using var reader = new CandidateXmlReader(new StringReader(document), bufferSize: 1, historicalExperimentalSemantics: true);
         Assert.True(reader.Read());
         Assert.Equal(prefix, reader.Prefix);
         Assert.Equal("urn:n", reader.NamespaceURI);
@@ -169,15 +174,15 @@ public sealed class CandidateNameTests
         string name = char.ConvertFromUtf32(0x10000), value = char.ConvertFromUtf32(0x10001);
         string document = $"<!DOCTYPE {name} [<!ENTITY {name} '{value}'>]><{name}>&{name};</{name}>";
         using var exact = new CandidateXmlReader(new StringReader(document), true,
-            documentLimit: document.Length + 2, entityLimit: 2, bufferSize: buffer);
+            documentLimit: document.Length + 2, entityLimit: 2, bufferSize: buffer, historicalExperimentalSemantics: true);
         while (exact.Read()) { }
         Assert.Equal(document.Length + 2, exact.Input.Budget.DocumentCharacters);
         Assert.Equal(2, exact.Input.Budget.EntityCharacters);
         using var shortEntity = new CandidateXmlReader(new StringReader(document), true,
-            documentLimit: document.Length + 2, entityLimit: 1, bufferSize: buffer);
+            documentLimit: document.Length + 2, entityLimit: 1, bufferSize: buffer, historicalExperimentalSemantics: true);
         Assert.Equal(ParserErrorCode.EntityLimit, Assert.Throws<ParserFailure>(() => { while (shortEntity.Read()) { } }).Code);
         using var shortDocument = new CandidateXmlReader(new StringReader(document), true,
-            documentLimit: document.Length + 1, entityLimit: 2, bufferSize: buffer);
+            documentLimit: document.Length + 1, entityLimit: 2, bufferSize: buffer, historicalExperimentalSemantics: true);
         Assert.Equal(ParserErrorCode.DocumentLimit, Assert.Throws<ParserFailure>(() => { while (shortDocument.Read()) { } }).Code);
     }
 
@@ -218,7 +223,7 @@ public sealed class CandidateNameTests
     public void Characters_above_the_name_ceiling_remain_legal_in_literal_content()
     {
         string value = char.ConvertFromUtf32(0xF0000) + char.ConvertFromUtf32(0x10FFFF);
-        using var reader = new CandidateXmlReader(new StringReader("<r>" + value + "</r>"), bufferSize: 1);
+        using var reader = new CandidateXmlReader(new StringReader("<r>" + value + "</r>"), bufferSize: 1, historicalExperimentalSemantics: true);
         Assert.True(reader.Read()); Assert.True(reader.Read());
         Assert.Equal(value, reader.Value);
         Assert.True(reader.Read()); Assert.False(reader.Read());
@@ -230,13 +235,14 @@ public sealed class CandidateNameTests
         return false;
     }
     private static string CodePoint(int scalar) => scalar <= 0xFFFF ? new string((char)scalar, 1) : char.ConvertFromUtf32(scalar);
-    private static void Reject(string document, int buffer)
+    private static void Reject(string document, int buffer, ParserErrorCode? expected = null)
     {
         using var source = new RecordingReader(document);
-        using var reader = new CandidateXmlReader(source, true, bufferSize: buffer);
+        using var reader = new CandidateXmlReader(source, true, bufferSize: buffer, historicalExperimentalSemantics: true);
         var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
-        Assert.True(error.Code is ParserErrorCode.MalformedSubset or ParserErrorCode.MalformedDocument);
-        Assert.Equal(ReadState.Error, reader.ReadState);
+        if (expected is { } code) Assert.Equal(code, error.Code);
+        else Assert.True(error.Code is ParserErrorCode.MalformedSubset or ParserErrorCode.MalformedDocument);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         Assert.Equal(0, reader.Input.EntityDepth);
         int calls = source.Requests.Count;
         Assert.False(reader.Read());

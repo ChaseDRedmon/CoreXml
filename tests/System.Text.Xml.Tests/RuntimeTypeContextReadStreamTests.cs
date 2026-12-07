@@ -2,12 +2,15 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
+using XmlTools.Shared.HistoricalNativeReader;
 using Xunit;
+using static SystemTextXml.Tests.OwnedReaderFailureAssertions;
 using S = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
@@ -113,7 +116,7 @@ public sealed class RuntimeTypeContextReadStreamTests
         var context = new ProbeContext(options, _ => info, Defaults);
         byte[] bytes = "<b><value>17</value></b>"u8.ToArray();
         using var input = new SpyStream(bytes);
-        Assert.Contains("Unmapped XML member '{}value'.", Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(Base), context)).Message);
+        Assert.Contains("Unmapped XML member '{}value'.", Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(Base), context)).Message);
         Assert.Same(options, context.Options); Assert.False(options.PropertyNameCaseInsensitive); Assert.True(options.IsReadOnly);
         Assert.Equal(0, context.FactoryCalls); AssertOpenReadOnly(input);
         var lazy = new ProbeContext(resolver: _ => info, factory: Defaults); using var accepted = new SpyStream(bytes);
@@ -148,7 +151,7 @@ public sealed class RuntimeTypeContextReadStreamTests
         var info = new XmlTypeInfo(typeof(Base), "custom", () => new Base(), []);
         var context = new ProbeContext(resolver: _ => { queries++; return info; });
         using var wrong = new SpyStream("<Base/>"u8.ToArray());
-        Assert.Contains("Expected root", Assert.Throws<XmlException>(() => S.Deserialize(wrong, typeof(Base), context)).Message);
+        Assert.Contains("Expected root", Assert.Throws<XmlProcessingException>(() => S.Deserialize(wrong, typeof(Base), context)).Message);
         Assert.Equal(1, queries); Assert.Equal(1, context.Queries); AssertOpenReadOnly(wrong);
     }
 
@@ -238,6 +241,7 @@ public sealed class RuntimeTypeContextReadStreamTests
 
     [Theory]
     [InlineData("utf8")][InlineData("utf8bom")][InlineData("utf16le")][InlineData("utf16be")][InlineData("latin1")]
+    // Former native-selected coverage now uses the owned shipping reader.
     public void Native_encodings_are_detected_without_predecode(string profile)
     {
         Encoding encoding = profile switch { "utf16le" => Encoding.Unicode, "utf16be" => Encoding.BigEndianUnicode,
@@ -247,7 +251,23 @@ public sealed class RuntimeTypeContextReadStreamTests
         byte[] bytes = (profile is "utf8bom" or "utf16le" or "utf16be" ? encoding.GetPreamble() : [])
             .Concat(encoding.GetBytes(declaration + $"<String>{value}</String>")).ToArray();
         using var input = new SpyStream(bytes, maxRead: 1);
-        Assert.Equal(value, S.Deserialize(input, typeof(string), TestContext.Default)); AssertOpenReadOnly(input);
+        // Retain the Latin1 row/value through the genuine historical reader, not a shipping fallback.
+        if (profile == "latin1")
+        {
+            using var historicalInput = new SpyStream(bytes, maxRead: 1);
+            using (var historical = HistoricalNativeReaderFactory.CreateReader(historicalInput, new XmlSerializerOptions()))
+            {
+                Assert.Equal(CoreXmlNodeType.Element, historical.MoveToContent());
+                Assert.Equal("String", historical.LocalName); Assert.Empty(historical.NamespaceURI);
+                Assert.Equal(value, historical.ReadElementContentAsString());
+                Assert.Equal(CoreXmlNodeType.None, historical.MoveToContent());
+                Assert.True(historical.EOF);
+            }
+            AssertOpenReadOnly(historicalInput);
+            AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(string), new TestContext(new XmlSerializerOptions()))), ParserErrorCode.UnsupportedEncoding, "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.");
+        }
+        else Assert.Equal(value, S.Deserialize(input, typeof(string), new TestContext(new XmlSerializerOptions())));
+        AssertOpenReadOnly(input);
     }
 
     [Theory]
@@ -258,7 +278,7 @@ public sealed class RuntimeTypeContextReadStreamTests
             .Concat(new byte[] { 0x00, 0xd8 }).Concat(Encoding.Unicode.GetBytes("</String>")).ToArray()
             : [60,83,116,114,105,110,103,62,0xc0,0xaf,60,47,83,116,114,105,110,103,62];
         using var input = new SpyStream(bytes, maxRead: 1);
-        Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(string), TestContext.Default)); AssertOpenReadOnly(input);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(string), TestContext.Default)); AssertOpenReadOnly(input);
     }
 
     [Theory]
@@ -267,7 +287,7 @@ public sealed class RuntimeTypeContextReadStreamTests
     public void Full_document_errors_are_rejected(string xml)
     {
         using var input = new SpyStream(Encoding.UTF8.GetBytes(xml), maxRead: 1);
-        Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(int), TestContext.Default)); AssertOpenReadOnly(input);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(int), TestContext.Default)); AssertOpenReadOnly(input);
     }
 
     [Fact]
@@ -276,7 +296,7 @@ public sealed class RuntimeTypeContextReadStreamTests
         int effects = 0; var info = new XmlTypeInfo(typeof(Base), "r", () => { effects++; return new Base(); }, [], "", null, null, _ => effects++, _ => effects++);
         var denied = new ProbeContext(resolver: _ => info);
         using var input = new SpyStream("<!DOCTYPE r [<!ENTITY e 'x'>]><r/>"u8.ToArray(), maxRead: 1);
-        Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(Base), denied)); Assert.Equal(0, effects); AssertOpenReadOnly(input);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(Base), denied)); Assert.Equal(0, effects); AssertOpenReadOnly(input);
         var enabledOptions = new XmlSerializerOptions { AllowDtd = true };
         var enabled = new ProbeContext(enabledOptions, resolver: _ => new XmlTypeInfo(typeof(string), "String", null, []));
         using var admitted = new SpyStream("<!DOCTYPE String [<!ENTITY e 'value'>]><String>&e;</String>"u8.ToArray());
@@ -286,15 +306,16 @@ public sealed class RuntimeTypeContextReadStreamTests
     [Theory]
     [InlineData("<!DOCTYPE String SYSTEM 'urn:blocked'><String>x</String>")]
     [InlineData("<!DOCTYPE String [<!ENTITY e SYSTEM 'urn:blocked'>]><String>&e;</String>")]
+    // Former native-selected coverage now uses the owned shipping reader.
     public void External_subset_and_entity_are_rejected_with_same_reason(string xml)
     {
         var context = new ProbeContext(new XmlSerializerOptions { AllowDtd = true }); using var input = new SpyStream(Encoding.UTF8.GetBytes(xml));
-        Assert.Contains("External XML entities and DTDs are not permitted.",
-            Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(string), context)).ToString()); AssertOpenReadOnly(input);
+        AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(string), context)), ParserErrorCode.ExternalResource, "External XML entities and DTDs are not permitted."); AssertOpenReadOnly(input);
     }
 
     [Theory]
     [InlineData(true, false)][InlineData(false, false)][InlineData(true, true)][InlineData(false, true)]
+    // Former native-selected coverage now uses the owned shipping reader.
     public void Character_quota_uses_xml_characters_not_physical_utf16_bytes(bool documentQuota, bool utf16)
     {
         string xml = documentQuota ? "<String>123456789</String>" : "<!DOCTYPE String [<!ENTITY e '123456789'>]><String>&e;</String>";
@@ -303,12 +324,11 @@ public sealed class RuntimeTypeContextReadStreamTests
         var context = new ProbeContext(options);
         byte[] bytes = utf16 ? Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(xml)).ToArray() : Encoding.UTF8.GetBytes(xml);
         using var bad = new SpyStream(bytes);
-        Assert.Contains(documentQuota ? "MaxCharactersInDocument" : "MaxCharactersFromEntities",
-            Assert.Throws<XmlException>(() => S.Deserialize(bad, typeof(string), context)).Message); AssertOpenReadOnly(bad);
+        AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(bad, typeof(string), context)), documentQuota ? ParserErrorCode.DocumentLimit : ParserErrorCode.EntityLimit, documentQuota ? "XML document character limit exceeded." : "XML expanded entity character limit exceeded."); AssertOpenReadOnly(bad);
         var relaxedOptions = new XmlSerializerOptions { AllowDtd = true };
         if (utf16)
         {
-            // Native UTF-8 bootstrap can overcharge; only this UTF-16 profile asserts exact character boundaries.
+            // Retain the historical finite UTF-16 control; do not broaden its quota conditions.
             if (documentQuota) relaxedOptions.MaxCharactersInDocument = xml.Length; else relaxedOptions.MaxCharactersFromEntities = 9;
             Assert.Equal(2 + 2 * xml.Length, bytes.Length); Assert.True(bytes.Length > (documentQuota ? xml.Length : 9));
         }
@@ -317,11 +337,12 @@ public sealed class RuntimeTypeContextReadStreamTests
     }
 
     [Fact]
+    // Former native-selected coverage now uses the owned shipping reader.
     public void Depth_limit_failure_and_existing_relaxed_limit_are_preserved()
     {
         byte[] bytes = S.SerializeToUtf8Bytes(new Record { Children = [new Child { Name = "x" }] }, TestContext.Default.Options);
         using var shallow = new SpyStream(bytes);
-        Assert.Contains("depth", Assert.Throws<XmlException>(() => S.Deserialize(shallow, typeof(Record), new ProbeContext(new XmlSerializerOptions { MaxDepth = 2 }))).Message, StringComparison.OrdinalIgnoreCase);
+        AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(shallow, typeof(Record), new ProbeContext(new XmlSerializerOptions { MaxDepth = 2 }))), ParserErrorCode.ElementNestingLimit, "XML element nesting limit exceeded.");
         AssertOpenReadOnly(shallow);
         using var deep = new SpyStream(bytes);
         Assert.Equal("x", Assert.Single(Assert.IsType<Record>(S.Deserialize(deep, typeof(Record), new ProbeContext(new XmlSerializerOptions { MaxDepth = 64 }))).Children).Name); AssertOpenReadOnly(deep);
@@ -337,11 +358,12 @@ public sealed class RuntimeTypeContextReadStreamTests
     }
 
     [Fact]
+    // Owned transport faults escape as IOException without wrapping or retry.
     public void Transport_fault_is_not_retried_and_stream_is_not_closed()
     {
         using var input = new SpyStream("<Int32>17</Int32>"u8.ToArray(), maxRead: 1, failAfterReads: true);
-        var error = Xunit.Record.Exception(() => S.Deserialize(input, typeof(int), TestContext.Default));
-        Assert.True(error is IOException or XmlException { InnerException: IOException }, error?.ToString());
+        var error = Assert.Throws<IOException>(() => S.Deserialize(input, typeof(int), TestContext.Default));
+        Assert.Equal("transport read", error.Message);
         Assert.True(input.TransportFaultRaised); Assert.True(input.Reads > 1); AssertOpenReadOnly(input);
     }
 
@@ -357,7 +379,7 @@ public sealed class RuntimeTypeContextReadStreamTests
         ], "", null, null, _ => before++, _ => after++);
         var context = new ProbeContext(new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, _ => info);
         using var input = new SpyStream(Encoding.UTF8.GetBytes(xml), maxRead: 1);
-        Assert.Contains(message, Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(Base), context)).Message);
+        Assert.Contains(message, Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(Base), context)).Message);
         Assert.Equal(1, factories); Assert.Equal(1, before); Assert.Equal(0, after); AssertOpenReadOnly(input);
     }
 
@@ -370,7 +392,7 @@ public sealed class RuntimeTypeContextReadStreamTests
         ], "", null, null, _ => trace.Add("before"), _ => trace.Add("after"));
         var context = new ProbeContext(resolver: _ => info);
         using var input = new SpyStream("<r><value>17</value></r><!--ok--><broken"u8.ToArray(), maxRead: 1);
-        Assert.Throws<XmlException>(() => S.Deserialize(input, typeof(Base), context));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(Base), context));
         Assert.Equal(new[] { "factory", "before", "set", "after" }, trace); AssertOpenReadOnly(input);
     }
 
@@ -424,9 +446,9 @@ public sealed class RuntimeTypeContextReadStreamTests
     private sealed class IntConverter : XmlConverter<int>
     {
         public int Reads, Writes; public XmlSerializerOptions? Options;
-        public override int Read(XmlReader reader, XmlSerializerOptions options)
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options)
         { Reads++; Options = options; return XmlConvert.ToInt32(reader.ReadElementContentAsString()); }
-        public override void Write(XmlWriter writer, int value, XmlSerializerOptions options) { Writes++; }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) { Writes++; }
     }
     private sealed class SpyStream(byte[] bytes, int maxRead = int.MaxValue, bool failAfterReads = false) : Stream
     {

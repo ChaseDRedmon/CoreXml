@@ -2,6 +2,7 @@ using System.Reflection;
 using System.Runtime.Loader;
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using System.Text.Xml.SourceGeneration;
@@ -85,11 +86,11 @@ public sealed class ContextSerializerOverloadsTests
         var context = OwnedOptionsContext.Default;
         Assert.Throws<ArgumentException>(() => Serializer.Serialize("not an integer", typeof(int), context));
         Assert.Throws<NotSupportedException>(() => Serializer.Serialize<ContextOptionsModel>(new ContextOverloadDerived(), context));
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<ContextOptionsModel>("<other/>", context));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize<ContextOptionsModel>("<other/>", context));
         Assert.Null(Serializer.Deserialize<ContextOptionsModel>(Serializer.Serialize<ContextOptionsModel?>(null, context), context));
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<int>("<Int32 xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>", context));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize<int>("<Int32 xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>", context));
         var options = new XmlSerializerOptions(); options.Converters.Add(new NonconsumingConverter());
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<int>("<Int32>1</Int32>", new OwnedOptionsContext(options)));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize<int>("<Int32>1</Int32>", new OwnedOptionsContext(options)));
     }
 
     [Fact]
@@ -107,18 +108,29 @@ public sealed class ContextSerializerOverloadsTests
         switch (policy)
         {
             case "dtd": xml = "<!DOCTYPE String [<!ENTITY x 'value'>]><String>&x;</String>"; expected = "DTD"; break;
-            case "depth": options.MaxDepth = 1; xml = "<String><child/></String>"; expected = "XML depth exceeds the limit of 1"; break;
-            case "document": options.MaxCharactersInDocument = 32; xml = "<String>" + new string('x', 64) + "</String>"; expected = "MaxCharactersInDocument"; break;
-            case "entities": options.AllowDtd = true; options.MaxCharactersFromEntities = 4; xml = "<!DOCTYPE String [<!ENTITY x '12345'>]><String>&x;</String>"; expected = "MaxCharactersFromEntities"; break;
+            case "depth": options.MaxDepth = 1; xml = "<String><child/></String>"; expected = "XML element nesting limit exceeded."; break;
+            case "document": options.MaxCharactersInDocument = 32; xml = "<String>" + new string('x', 64) + "</String>"; expected = "XML document character limit exceeded."; break;
+            case "entities": options.AllowDtd = true; options.MaxCharactersFromEntities = 4; xml = "<!DOCTYPE String [<!ENTITY x '12345'>]><String>&x;</String>"; expected = "XML expanded entity character limit exceeded."; break;
             case "external": options.AllowDtd = true; xml = "<!DOCTYPE String [<!ENTITY x SYSTEM 'urn:stx:blocked'>]><String>&x;</String>"; expected = "External XML entities and DTDs are not permitted."; break;
             default: options.AllowDtd = true; xml = "<!DOCTYPE String SYSTEM 'urn:stx:blocked'><String/>"; expected = "External XML entities and DTDs are not permitted."; break;
         }
+        void CheckPolicy(Action read)
+        {
+            var error = Assert.Throws<XmlProcessingException>(read);
+            Assert.Contains(expected, error.Message);
+            ParserErrorCode? code = policy switch { "depth" => ParserErrorCode.ElementNestingLimit, "document" => ParserErrorCode.DocumentLimit, "entities" => ParserErrorCode.EntityLimit, _ => null };
+            if (code is { } quota)
+            {
+                var failure = Assert.IsType<ParserFailure>(error.InnerException);
+                Assert.Equal(quota, failure.Code); Assert.Equal(expected, failure.RawMessage);
+            }
+        }
         var context = new OwnedOptionsContext(options); byte[] bytes = Encoding.UTF8.GetBytes(xml);
-        Assert.Contains(expected, Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<string>(xml, context)).Message);
-        Assert.Contains(expected, Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize(xml, typeof(string), context)).Message);
+        CheckPolicy(() => Serializer.Deserialize<string>(xml, context));
+        CheckPolicy(() => Serializer.Deserialize(xml, typeof(string), context));
         using var input = new MemoryStream(bytes);
-        Assert.Contains(expected, Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<string>(input, context)).Message); Assert.True(input.CanRead);
-        Assert.Contains(expected, Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<string>(bytes.AsSpan(), context)).Message);
+        CheckPolicy(() => Serializer.Deserialize<string>(input, context)); Assert.True(input.CanRead);
+        CheckPolicy(() => Serializer.Deserialize<string>(bytes.AsSpan(), context));
     }
 
     [Fact]
@@ -126,10 +138,11 @@ public sealed class ContextSerializerOverloadsTests
     {
         var context = new OwnedOptionsContext(new XmlSerializerOptions { MaxDepth = 1 });
         using var output = new MemoryStream();
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Serialize(output, new ContextOptionsModel { Value = 1 }, context));
-        Assert.True(output.CanWrite); Assert.NotEmpty(output.ToArray());
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Serialize(output, new ContextOptionsModel { Value = 1 }, context));
+        // WriteElement rejects child depth before layout/start; healthy disposal closes the pending root.
+        Assert.True(output.CanWrite); Assert.Equal(Encoding.UTF8.GetBytes("<wire />"), output.ToArray());
         using var input = new MemoryStream(Encoding.UTF8.GetBytes("<wrong/>"));
-        Assert.Throws<System.Xml.XmlException>(() => Serializer.Deserialize<ContextOptionsModel>(input, context)); Assert.True(input.CanRead);
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize<ContextOptionsModel>(input, context)); Assert.True(input.CanRead);
     }
 
     [Theory]
@@ -384,13 +397,13 @@ public sealed class ContextSerializerOverloadsTests
     }
     private sealed class OffsetConverter : XmlConverter<int>
     {
-        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
-        public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
     }
     private sealed class NonconsumingConverter : XmlConverter<int>
     {
-        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options) => 1;
-        public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => 1;
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);
     }
 }
 public class ContextOverloadDerived : ContextOptionsModel;

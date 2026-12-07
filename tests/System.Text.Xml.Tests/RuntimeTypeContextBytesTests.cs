@@ -185,14 +185,14 @@ public sealed class RuntimeTypeContextBytesTests
     {
         var value = new Record { Count = 17 };
         var shallow = new OptionsContext(new XmlSerializerOptions { MaxDepth = 1 });
-        Assert.Contains("depth", Assert.Throws<XmlException>(() => S.SerializeToUtf8Bytes(value, typeof(Record), shallow)).Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("depth", Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(value, typeof(Record), shallow)).Message, StringComparison.OrdinalIgnoreCase);
         Assert.NotEmpty(S.SerializeToUtf8Bytes(value, typeof(Record), new OptionsContext(new XmlSerializerOptions { MaxDepth = 64 })));
         var text = new OptionsContext();
         Assert.Throws<ArgumentException>(() => S.SerializeToUtf8Bytes("\ud800", typeof(string), text)); Assert.True(text.Options.IsReadOnly);
         var node = new Node(); node.Next = node;
         var info = new XmlTypeInfo(typeof(Node), "node", null, [new XmlPropertyInfo("Next", typeof(Node), o => ((Node)o).Next, null)]);
         var cycle = new SelectiveContext(_ => info);
-        Assert.Contains("cycle", Assert.Throws<XmlException>(() => S.SerializeToUtf8Bytes(node, typeof(Node), cycle)).Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("cycle", Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(node, typeof(Node), cycle)).Message, StringComparison.OrdinalIgnoreCase);
         Assert.True(cycle.Options.IsReadOnly);
     }
 
@@ -233,8 +233,8 @@ public sealed class RuntimeTypeContextBytesTests
     private sealed class Converter : XmlConverter<Base>
     {
         public int Reads, Writes; public XmlSerializerOptions? Options; public Exception? Fault;
-        public override Base? Read(XmlReader reader, XmlSerializerOptions options) { Reads++; throw new NotSupportedException(); }
-        public override void Write(XmlWriter writer, Base value, XmlSerializerOptions options)
+        public override Base? Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; throw new NotSupportedException(); }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Base value, XmlSerializerOptions options)
         { Writes++; Options = options; writer.WriteString(XmlConvert.ToString(value.Value)); if (Fault is not null) throw Fault; }
     }
 }

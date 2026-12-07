@@ -1,6 +1,6 @@
 using System.Security.Cryptography;
 using System.Text.Json;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;
 using XmlConformance;
@@ -16,11 +16,11 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
     private const int MaxInputBytes = 16 * 1024 * 1024;
     private static readonly int[] Buffers = [1, 7, 64];
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Fifth_edition_stream_corpus_discovery_accounts_for_every_case_and_buffer()
     {
         string repository = CorpusRepository.Root;
-        string root = Path.GetFullPath(Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!);
+        string root = CorpusRepository.CorpusRoot;
         string manifest = Path.Combine(root, "xmlconf.xml");
         Assert.True(File.Exists(manifest), $"Missing corpus manifest: {manifest}");
         byte[] manifestBytes;
@@ -87,25 +87,13 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
                 {
                     using var input = new MemoryStream(bytes, writable: false);
                     using var candidate = new CandidateXmlReader(input, true,
-                        elementDepthLimit: 1024, bufferSize: buffer);
+                        elementDepthLimit: 1024, bufferSize: buffer, historicalExperimentalSemantics: true);
                     while (candidate.Read()) { }
                     records.Add(new(id, buffer, kind, expected, "accept", expected == "accept" ? "pass" : "mismatch", "", hash));
                 }
                 catch (ParserFailure e)
                 {
-                    string outcome = e.Code switch
-                    {
-                        ParserErrorCode.DocumentLimit or ParserErrorCode.EntityLimit or ParserErrorCode.EntityNestingLimit or
-                        ParserErrorCode.ElementNestingLimit or ParserErrorCode.ContentModelNestingLimit or ParserErrorCode.ExternalResource or
-                        ParserErrorCode.DtdProhibited or ParserErrorCode.LocationLimit or ParserErrorCode.UnsupportedDtdProfile => "not-run",
-                        ParserErrorCode.UnsupportedEncoding => "not-run",
-                        ParserErrorCode.MalformedSubset or ParserErrorCode.MalformedDocument or ParserErrorCode.TruncatedToken or
-                        ParserErrorCode.InvalidEncoding or ParserErrorCode.RecursiveEntity => "reject",
-                        _ => "unexpected-error"
-                    };
-                    string status = e.Code == ParserErrorCode.UnsupportedDtdProfile ? "unsupported" :
-                        outcome == "not-run" && e.Code != ParserErrorCode.UnsupportedEncoding ? "policy/quota" :
-                        outcome == "not-run" ? "unsupported" : outcome == "reject" ? (expected == "reject" ? "pass" : "mismatch") : "unexpected-error";
+                    var (outcome, status) = ClassifyFailure(e, expected);
                     records.Add(new(id, buffer, kind, expected, outcome, status, e.Code + ": " + e.Message, hash));
                 }
                 catch (NotSupportedException e)
@@ -161,6 +149,73 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
         if (length <= limit) Assert.Equal(bytes, snapshot);
         else Assert.Null(snapshot);
         Assert.Equal(Math.Min(length, limit + 1), source.Position);
+    }
+
+    // Discovery is not an XML-alone oracle: optional reports and paired namespace
+    // constraints must not silently become malformed-subset syntax credit.
+    private static (string Actual, string Status) ClassifyFailure(ParserFailure error, string expected)
+    {
+        string result = expected == "reject" ? "pass" : "mismatch";
+        return error.Code switch
+        {
+            ParserErrorCode.InvalidXmlSpace => ("unverified", "optional-report"),
+            ParserErrorCode.UnparsedEntityInEntityValue or ParserErrorCode.MissingPriorParameterEntityBinding or
+                ParserErrorCode.SystemIdentifierFragment => ("unverified", "unverified"),
+            ParserErrorCode.ColonInProcessingInstructionTarget or ParserErrorCode.ColonInDtdDeclarationName or
+                ParserErrorCode.ColonInNDataNotationName or ParserErrorCode.ColonInNotationAttributeMember or
+                ParserErrorCode.ColonInGeneralEntityReference => ("reject", "namespace-" + result),
+            ParserErrorCode.EntityBoundaryMismatch => error.IsInGeneralEntityReplacement == true &&
+                error.Location.EntityId > 0 && error.Location.Line > 0 && error.Location.Column > 0
+                    ? ("reject", result) : ("unverified", "unverified"),
+            ParserErrorCode.UnparsedEntityReference or ParserErrorCode.ExternalParsedEntityInAttributeValue or
+                ParserErrorCode.MalformedSubset or ParserErrorCode.MalformedDocument or ParserErrorCode.TruncatedToken or
+                ParserErrorCode.InvalidEncoding or ParserErrorCode.RecursiveEntity => ("reject", result),
+            ParserErrorCode.DocumentLimit or ParserErrorCode.EntityLimit or ParserErrorCode.EntityNestingLimit or
+                ParserErrorCode.ElementNestingLimit or ParserErrorCode.ContentModelNestingLimit or ParserErrorCode.ExternalResource or
+                ParserErrorCode.DtdProhibited or ParserErrorCode.LocationLimit => ("not-run", "policy/quota"),
+            ParserErrorCode.UnsupportedDtdProfile or ParserErrorCode.UnsupportedXml11Profile or
+                ParserErrorCode.UnsupportedEncoding => ("not-run", "unsupported"),
+            _ => ("unexpected-error", "unexpected-error")
+        };
+    }
+
+    [Theory]
+    [InlineData("InvalidXmlSpace", "unverified", "optional-report")]
+    [InlineData("UnparsedEntityInEntityValue", "unverified", "unverified")]
+    [InlineData("MissingPriorParameterEntityBinding", "unverified", "unverified")]
+    [InlineData("SystemIdentifierFragment", "unverified", "unverified")]
+    [InlineData("ColonInProcessingInstructionTarget", "reject", "namespace-pass")]
+    [InlineData("ColonInDtdDeclarationName", "reject", "namespace-pass")]
+    [InlineData("ColonInNDataNotationName", "reject", "namespace-pass")]
+    [InlineData("ColonInNotationAttributeMember", "reject", "namespace-pass")]
+    [InlineData("ColonInGeneralEntityReference", "reject", "namespace-pass")]
+    [InlineData("ExternalParsedEntityInAttributeValue", "reject", "pass")]
+    [InlineData("UnparsedEntityReference", "reject", "pass")]
+    [InlineData("EntityBoundaryMismatch", "unverified", "unverified")]
+    [InlineData("MalformedSubset", "reject", "pass")]
+    [InlineData("ReentrantOperation", "unexpected-error", "unexpected-error")]
+    public void Discovery_classifies_exact_codes_without_promoting_optional_reports(string code, string actual, string status)
+    {
+        var error = new ParserFailure(Enum.Parse<ParserErrorCode>(code), "not a classifier input", new("", 1, 1, 0));
+        Assert.Equal((actual, status), ClassifyFailure(error, "reject"));
+        if (actual == "reject")
+            Assert.Equal((actual, status.Replace("pass", "mismatch", StringComparison.Ordinal)), ClassifyFailure(error, "accept"));
+    }
+
+    [Theory]
+    [InlineData(true, 1L, 1, 1, true)]
+    [InlineData(false, 1L, 1, 1, false)]
+    [InlineData(null, 1L, 1, 1, false)]
+    [InlineData(true, 0L, 1, 1, false)]
+    [InlineData(true, 1L, 0, 1, false)]
+    [InlineData(true, 1L, 1, 0, false)]
+    public void Boundary_classification_requires_general_entity_and_valid_location(bool? inGeneralEntity,
+        long entityId, int line, int column, bool qualified)
+    {
+        var error = new ParserFailure(ParserErrorCode.EntityBoundaryMismatch, "not a classifier input",
+            new("", line, column, entityId), isInGeneralEntityReplacement: inGeneralEntity);
+        Assert.Equal(qualified ? ("reject", "pass") : ("unverified", "unverified"), ClassifyFailure(error, "reject"));
+        Assert.Equal(qualified ? ("reject", "mismatch") : ("unverified", "unverified"), ClassifyFailure(error, "accept"));
     }
 
     private static byte[]? ReadBoundedSnapshot(Stream input, int limit)

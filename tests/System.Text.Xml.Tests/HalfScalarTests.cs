@@ -135,7 +135,7 @@ public sealed class HalfScalarTests
         Assert.Equal(dictionary, Serializer.Serialize(new Dictionary<string, Half> { ["k"] = Half.NegativeInfinity }));
         Assert.Equal(Half.NegativeInfinity, Serializer.Deserialize<Dictionary<string, Half>>(dictionary)!["k"]);
         Assert.Null(Serializer.Deserialize<Half?>("<Half" + nil + "/>"));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Half>("<Half" + nil + "/>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Half>("<Half" + nil + "/>"));
     }
 
     [Theory]
@@ -158,8 +158,8 @@ public sealed class HalfScalarTests
             Assert.Equal("<Half>-1.5</Half>", Serializer.Serialize((Half)(-1.5)));
         }
         finally { CultureInfo.CurrentCulture = previous; }
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Half>("<!DOCTYPE Half [<!ENTITY n '1.5'>]><Half>&n;</Half>"));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Half>("<Half>1.5</Half>", new XmlSerializerOptions { MaxCharactersInDocument = 8 }));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Half>("<!DOCTYPE Half [<!ENTITY n '1.5'>]><Half>&n;</Half>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Half>("<Half>1.5</Half>", new XmlSerializerOptions { MaxCharactersInDocument = 8 }));
     }
 
     [Fact]
@@ -186,13 +186,13 @@ public sealed class HalfScalarTests
     private sealed class NullableHalfConverter : XmlConverter<Half?>
     {
         internal int Reads, Writes;
-        public override Half? Read(XmlReader reader, XmlSerializerOptions options)
+        public override Half? Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         {
             Reads++;
             Assert.Equal("custom", reader.ReadElementContentAsString());
             return (Half)0.5;
         }
-        public override void Write(XmlWriter writer, Half? value, XmlSerializerOptions options)
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Half? value, XmlSerializerOptions options)
         {
             Writes++;
             writer.WriteString("custom");

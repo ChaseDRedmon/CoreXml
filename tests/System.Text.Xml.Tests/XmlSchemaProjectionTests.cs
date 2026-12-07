@@ -61,6 +61,53 @@ public sealed class XmlSchemaProjectionTests
         Assert.True(Valid(schemas, Encoding.UTF8.GetString(stream.ToArray())));
     }
 
+    // Literal wire contracts: no declaration or indentation, fixed xmlns/attribute order,
+    // and a space before each empty-element close, as in the prior framework output.
+    [Fact]
+    public void Empty_projection_has_literal_schema_output()
+    {
+        Assert.Equal(
+            """<xs:schema elementFormDefault="unqualified" attributeFormDefault="unqualified" xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="record"><xs:complexType><xs:sequence /></xs:complexType></xs:element></xs:schema>""",
+            XmlSchemaProjection.Export(Info(), new()));
+    }
+
+    [Fact]
+    public void Ordered_elements_and_attributes_have_literal_schema_output()
+    {
+        var info = Info(Property("last", typeof(int), 3, order: 10),
+            Property("z", typeof(bool), true, XmlMemberKind.Attribute, required: true, order: 20),
+            Property("b", typeof(int), 2), Property("a", typeof(int), 1),
+            Property("first", typeof(bool), false, order: -10),
+            Property("label", typeof(string), "ok", XmlMemberKind.Attribute, order: -20));
+        Assert.Equal(
+            """<xs:schema elementFormDefault="unqualified" attributeFormDefault="unqualified" xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="record"><xs:complexType><xs:sequence><xs:element name="first" type="xs:boolean" minOccurs="1" nillable="false" /><xs:element name="b" type="xs:int" minOccurs="1" nillable="false" /><xs:element name="a" type="xs:int" minOccurs="1" nillable="false" /><xs:element name="last" type="xs:int" minOccurs="1" nillable="false" /></xs:sequence><xs:attribute name="label" type="xs:string" use="optional" /><xs:attribute name="z" type="xs:boolean" use="required" /></xs:complexType></xs:element></xs:schema>""",
+            XmlSchemaProjection.Export(info, new()));
+    }
+
+    [Fact]
+    public void Omitted_conditional_and_nillable_members_have_literal_schema_output()
+    {
+        var info = Info(Property("omitted", typeof(int), 5, ignore: XmlIgnoreCondition.WhenWriting),
+            Property("hidden", typeof(bool), true, XmlMemberKind.Attribute, ignore: XmlIgnoreCondition.WhenWriting),
+            Property("conditional", typeof(int), 1, predicate: (_, _) => false),
+            Property("nil", typeof(string), null),
+            Property("optional", typeof(int?), null, ignore: XmlIgnoreCondition.WhenWritingNull),
+            Property("required", typeof(bool?), null, required: true, ignore: XmlIgnoreCondition.WhenWriting));
+        Assert.Equal(
+            """<xs:schema elementFormDefault="unqualified" attributeFormDefault="unqualified" xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="record"><xs:complexType><xs:sequence><xs:element name="conditional" type="xs:int" minOccurs="0" nillable="false" /><xs:element name="nil" type="xs:string" minOccurs="1" nillable="true" /><xs:element name="optional" type="xs:int" minOccurs="0" nillable="false" /><xs:element name="required" type="xs:boolean" minOccurs="1" nillable="true" /></xs:sequence></xs:complexType></xs:element></xs:schema>""",
+            XmlSchemaProjection.Export(info, new()));
+    }
+
+    [Fact]
+    public void Fourth_edition_Bmp_names_have_literal_schema_output()
+    {
+        var info = Info(Property("café", typeof(string), "ok"),
+            Property("état", typeof(bool), true, XmlMemberKind.Attribute));
+        Assert.Equal(
+            """<xs:schema elementFormDefault="unqualified" attributeFormDefault="unqualified" xmlns:xs="http://www.w3.org/2001/XMLSchema"><xs:element name="record"><xs:complexType><xs:sequence><xs:element name="café" type="xs:string" minOccurs="1" nillable="true" /></xs:sequence><xs:attribute name="état" type="xs:boolean" use="optional" /></xs:complexType></xs:element></xs:schema>""",
+            XmlSchemaProjection.Export(info, new() { XmlEdition = Xml10Edition.Fourth }));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -146,9 +193,9 @@ public sealed class XmlSchemaProjectionTests
             var info = Info(property);
             var options = new XmlSerializerOptions { RespectNullableAnnotations = true };
             _ = Compile(info, options);
-            Assert.Throws<XmlException>(() => Serializer.Serialize(new ProjectionModel(), options, info));
+            Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(new ProjectionModel(), options, info));
             using var stream = new MemoryStream();
-            await Assert.ThrowsAsync<XmlException>(() => Serializer.SerializeAsync(stream, new ProjectionModel(), options, info));
+            await Assert.ThrowsAsync<XmlProcessingException>(() => Serializer.SerializeAsync(stream, new ProjectionModel(), options, info));
         }
     }
 
@@ -167,6 +214,34 @@ public sealed class XmlSchemaProjectionTests
             using var stream = new MemoryStream();
             await Assert.ThrowsAsync<ArgumentException>(() => Serializer.SerializeAsync(stream, new ProjectionModel(), options, info));
         }
+    }
+
+    [Theory]
+    [InlineData(typeof(int))]
+    [InlineData(typeof(bool))]
+    public async Task Null_from_declared_value_getters_matches_optional_attribute_and_legacy_element_omission(Type type)
+    {
+        var info = Info(Property("attribute", type, null, XmlMemberKind.Attribute),
+            Property("element", type, null));
+        var options = new XmlSerializerOptions { IgnoreNullValues = true };
+        var schemas = Compile(info, options);
+        Assert.Equal("<record />", Serializer.Serialize(new ProjectionModel(), options, info));
+        await AssertOutputs(schemas, info, options, new());
+        Assert.True(Valid(schemas, "<record/>"));
+        Assert.False(Valid(schemas, $"<record><element{Nil}/></record>"));
+
+        // Without legacy omission the value-typed element is still required and non-nillable.
+        var strictSchemas = Compile(info, new XmlSerializerOptions());
+        Assert.False(Valid(strictSchemas, "<record/>"));
+        Assert.False(Valid(strictSchemas, $"<record><element{Nil}/></record>"));
+        var required = Info(Property("attribute", type, null, XmlMemberKind.Attribute, required: true));
+        var requiredOptions = new XmlSerializerOptions { IgnoreNullValues = true };
+        var requiredSchemas = Compile(required, requiredOptions);
+        Assert.False(Valid(requiredSchemas, "<record/>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(new ProjectionModel(), requiredOptions, required));
+        using var stream = new MemoryStream();
+        await Assert.ThrowsAsync<XmlProcessingException>(() => Serializer.SerializeAsync(stream, new ProjectionModel(), requiredOptions, required));
+        Assert.True(stream.CanWrite);
     }
 
     [Fact]

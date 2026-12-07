@@ -18,10 +18,10 @@ public sealed class CanonicalSubsetPiTests
     public void Ordinary_reader_does_not_expose_subset_PIs_as_document_nodes()
     {
         using var input = new StringReader("<?before?><!DOCTYPE r [<?hidden?>]><r><?inside?></r><?after?>");
-        using var reader = new System.Text.Xml.Experimental.Reader.CandidateXmlReader(input, allowDtd: true);
+        using var reader = new System.Text.Xml.Internal.Reader.CandidateXmlReader(input, allowDtd: true, historicalExperimentalSemantics: true);
         var names = new List<string>();
         while (reader.Read())
-            if (reader.NodeType == System.Xml.XmlNodeType.ProcessingInstruction) names.Add(reader.Name);
+            if (reader.NodeType == System.Text.Xml.CoreXmlNodeType.ProcessingInstruction) names.Add(reader.Name);
         Assert.Equal(new[] { "before", "inside", "after" }, names);
     }
 
@@ -85,7 +85,7 @@ public sealed class CanonicalSubsetPiTests
     {
         byte[]? actual = null;
         var error = Assert.Throws<TargetInvocationException>(() => actual = Render(input, 4096));
-        Assert.IsType<System.Text.Xml.Experimental.Reader.ParserFailure>(error.InnerException);
+        Assert.IsType<System.Text.Xml.Internal.Reader.ParserFailure>(error.InnerException);
         Assert.Null(actual);
         JsonElement row = RunCli(input, "unused"u8.ToArray(), 1);
         Assert.Equal("parse-error", row.GetProperty("Status").GetString());
@@ -99,7 +99,7 @@ public sealed class CanonicalSubsetPiTests
         MethodInfo method = typeof(Catalog).Assembly.GetType("XmlConformance.CandidateCanonicalOutput", true)!
             .GetMethod("Render", BindingFlags.Public | BindingFlags.Static)!;
         return (byte[])method.Invoke(null,
-            [new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(input)), budget, true, "input.xml"])!;
+            [new ReadOnlyMemory<byte>(Encoding.UTF8.GetBytes(input)), budget, true, "input.xml", null])!;
     }
 
     private static JsonElement RunCli(string input, byte[] expected, int exit)

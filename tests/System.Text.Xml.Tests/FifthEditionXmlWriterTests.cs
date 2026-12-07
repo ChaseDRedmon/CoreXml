@@ -1,7 +1,8 @@
 using System.Buffers;
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
-using System.Text.Xml.Experimental.Writer;
+using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
+using System.Text.Xml.Internal.Writer;
 using System.Xml;
 using Xunit;
 using TokenReader = System.Text.Xml.Utf8XmlReader;
@@ -35,7 +36,7 @@ public sealed class FifthEditionXmlWriterTests
         string literal = $"<{element} {attribute}=\"first&lt;&amp;&quot;\">é😀&lt;&amp;&gt;<{attribute} {element}=\"second\"></{attribute}></{element}>";
         byte[] bytes = sink.WrittenSpan.ToArray();
         Assert.Equal(Encoding.UTF8.GetBytes(literal), bytes);
-        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1);
+        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
         Assert.True(reader.Read());
         Assert.Equal(element, reader.Name);
         Assert.Equal("first<&\"", reader.GetAttribute(attribute));
@@ -46,7 +47,7 @@ public sealed class FifthEditionXmlWriterTests
         Assert.Equal("second", reader.GetAttribute(element));
         Assert.False(reader.IsEmptyElement);
         Assert.True(reader.Read());
-        Assert.Equal(XmlNodeType.EndElement, reader.NodeType);
+        Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType);
         Assert.Equal(attribute, reader.Name);
         Assert.True(reader.Read());
         Assert.Equal(element, reader.Name);
@@ -77,12 +78,17 @@ public sealed class FifthEditionXmlWriterTests
     public void Native_metadata_rejects_names_that_token_routes_preserve(string name)
     {
         Assert.Throws<System.Xml.XmlException>(() => System.Xml.XmlConvert.VerifyNCName(name));
-        Assert.Throws<System.Xml.XmlException>(() => new System.Text.Xml.Serialization.Metadata.XmlTypeInfo(
-            typeof(object), name, () => new object(), []));
+        var metadata = new System.Text.Xml.Serialization.Metadata.XmlTypeInfo(
+            typeof(object), name, () => new object(), []);
+        Assert.Equal(name, metadata.RootName.Name);
         foreach (var kind in new[] { System.Text.Xml.Serialization.Metadata.XmlMemberKind.Element,
             System.Text.Xml.Serialization.Metadata.XmlMemberKind.Attribute })
-            Assert.Throws<System.Xml.XmlException>(() => new System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(
-                name, typeof(int), _ => 1, null, kind));
+        {
+            var property = new System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(
+                name, typeof(int), _ => 1, null, kind);
+            Assert.Equal(name, property.Name);
+            Assert.Equal(kind, property.Kind);
+        }
 
         using (var native = XmlWriter.Create(new StringBuilder(), new XmlWriterSettings { OmitXmlDeclaration = true }))
             Assert.ThrowsAny<ArgumentException>(() => native.WriteStartElement(name));
@@ -115,9 +121,9 @@ public sealed class FifthEditionXmlWriterTests
     {
         var sink = new ArrayBufferWriter<byte>();
         using var writer = new FifthEditionXmlWriter(sink);
-        Assert.Equal(WriteState.Start, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Start, writer.WriteState);
         writer.WriteStartElement("r");
-        Assert.Equal(WriteState.Element, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Element, writer.WriteState);
         writer.WriteStartElement("empty"); writer.WriteEndElement();
         writer.WriteStartElement("full"); writer.WriteFullEndElement();
         writer.WriteEndElement(); writer.Flush();
@@ -131,11 +137,11 @@ public sealed class FifthEditionXmlWriterTests
         using var writer = new FifthEditionXmlWriter(sink);
         writer.WriteStartElement("r");
         writer.WriteStartAttribute("a");
-        Assert.Equal(WriteState.Attribute, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Attribute, writer.WriteState);
         writer.WriteString("\r\n"); writer.WriteString("\t<&\"é😀"); writer.WriteEndAttribute();
         writer.WriteString("\r\n\t<&>é😀"); writer.WriteFullEndElement(); writer.Flush();
         Assert.Equal(Encoding.UTF8.GetBytes("<r a=\"&#xD;&#xA;&#x9;&lt;&amp;&quot;é😀\">&#xD;\n\t&lt;&amp;&gt;é😀</r>"), sink.WrittenSpan.ToArray());
-        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1);
+        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1, historicalExperimentalSemantics: true);
         Assert.True(reader.Read()); Assert.Equal("\r\n\t<&\"é😀", reader.GetAttribute("a"));
         Assert.True(reader.Read()); Assert.Equal("\r\n\t<&>é😀", reader.Value);
     }
@@ -227,7 +233,7 @@ public sealed class FifthEditionXmlWriterTests
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         writer.Flush(); Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray());
         writer.Close(); writer.Close();
-        Assert.Equal(WriteState.Closed, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
         Assert.False(sink.Disposed);
         Assert.Throws<InvalidOperationException>(() => writer.WriteStartElement("late"));
         sink.GetSpan(1)[0] = (byte)'!'; sink.Advance(1);
@@ -242,12 +248,12 @@ public sealed class FifthEditionXmlWriterTests
         var error = Xunit.Record.Exception(() => operation(writer));
         Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException,
             $"Expected a contract rejection, got {error?.GetType().FullName ?? "no exception"}.");
-        Assert.Equal(WriteState.Error, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
         byte[] before = sink.WrittenSpan.ToArray();
         Assert.Throws<InvalidOperationException>(() => writer.WriteStartElement("after"));
         Assert.Equal(before, sink.WrittenSpan.ToArray());
         writer.Close();
-        Assert.Equal(WriteState.Closed, writer.WriteState);
+        Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
     }
 
     private sealed class BorrowedSink : IBufferWriter<byte>, IDisposable

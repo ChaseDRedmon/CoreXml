@@ -74,9 +74,17 @@ public sealed class Utf8StreamReaderBoundaryTests
             var expected = new[] { new Utf8XmlReader.Token(Utf8XmlReader.TokenKind.StartElement, "r", "") };
             Assert.Equal(expected, batch);
             // Exact type excludes policy/limit failures, decoder exceptions and transport failures.
-            await Assert.ThrowsAsync<FormatException>(() => Pull(reader, stream, caller.Token, 1, tail.Length));
+            int detectionReads = scenario == "scalar" ? 2 : tail.Length;
+            await Assert.ThrowsAsync<FormatException>(() => Pull(reader, stream, caller.Token, 1, detectionReads));
             int calls = stream.ReadCalls;
-            Assert.Equal(chunks.Length, calls);
+            Assert.Equal(1 + detectionReads, calls);
+            if (scenario == "scalar")
+            {
+                Assert.Equal(new byte[] { 0x80 }, tail[2]); // Original final continuation remains unread.
+                Assert.False(stream.Entered[3].Task.IsCompleted);
+                Assert.Equal(5L, reader.BytesProcessed);
+                Assert.Equal(5UL, reader.CompletedReadBytes);
+            }
             await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadAsync(caller.Token).AsTask().WaitAsync(Watchdog));
             using var canceled = new CancellationTokenSource();
             canceled.Cancel();

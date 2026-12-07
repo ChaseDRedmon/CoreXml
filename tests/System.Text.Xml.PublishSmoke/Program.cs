@@ -150,12 +150,12 @@ internal static class Program
     private sealed class OffsetIntConverter : XmlConverter<int>
     {
         public int Reads, Writes;
-        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options)
+        public override int Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         {
             Reads++;
             return reader.ReadElementContentAsInt() - 100;
         }
-        public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options)
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options)
         {
             Writes++;
             writer.WriteValue(value + 100);

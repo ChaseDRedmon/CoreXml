@@ -27,7 +27,9 @@ public sealed class WriterPrimaryFailureTests
             var context = new Context(options);
             using var sink = new Sink(cleanup, secondary);
             var observed = Xunit.Record.Exception(() => Write(route, sink, options, info, context));
-            if (failOperation)
+            // A physical write can fail inside WriteString before the converter throws.
+            if (cleanup == 1) Assert.Same(secondary, observed);
+            else if (failOperation)
             {
                 Assert.Same(primary, observed);
                 Assert.Contains(nameof(ThrowPrimary), observed!.StackTrace);
@@ -43,10 +45,11 @@ public sealed class WriterPrimaryFailureTests
             Assert.True(options.IsReadOnly);
             Assert.Equal(0, context.Resolutions);
             Assert.True(sink.CanWrite); Assert.False(sink.Disposed);
-            if (cleanup == 0) Assert.Equal(0, sink.Failures);
-            else Assert.True(sink.Failures > 0);
-            Assert.True(sink.Writes > 0);
-            if (cleanup != 1) Assert.True(sink.Flushes > 0);
+            Assert.Equal(cleanup == 0 ? 0 : 1, sink.Failures);
+            Assert.Equal(cleanup == 1 ? 1 : 7, sink.Writes);
+            Assert.Equal(cleanup == 1 ? 0 : 1, sink.Flushes);
+            string selectedRoot = route is 2 or 3 ? "r" : "Payload";
+            Assert.Equal(cleanup == 1 ? "" : $"<{selectedRoot}>value</{selectedRoot}>", Encoding.UTF8.GetString(sink.ToArray()));
         }
     }
 
@@ -69,14 +72,25 @@ public sealed class WriterPrimaryFailureTests
                 }, null)], "", scenario == "callback" ? _ => ThrowPrimary(primary) : null, null, null, null);
             using var sink = new Sink(cleanup, secondary);
             var observed = Xunit.Record.Exception(() => S.Serialize(sink, new Payload(), options, info));
-            if (scenario is "getter" or "callback")
+            bool earlyTransport = cleanup == 1 && (scenario is "getter" or "characters");
+            if (earlyTransport) Assert.Same(secondary, observed);
+            else if (scenario is "getter" or "callback")
             {
                 Assert.Same(primary, observed);
                 Assert.Contains(nameof(ThrowPrimary), observed!.StackTrace);
             }
             else if (scenario == "characters") Assert.IsType<ArgumentException>(observed);
-            else Assert.IsType<XmlException>(observed);
-            Assert.True(sink.Failures > 0);
+            else Assert.IsType<XmlProcessingException>(observed);
+            bool terminalCharacters = scenario == "characters" && cleanup == 2;
+            Assert.Equal(terminalCharacters ? 0 : 1, sink.Failures);
+            Assert.Equal(earlyTransport || cleanup == 1 || terminalCharacters ? 0 : 1, sink.Flushes);
+            Assert.Equal(cleanup == 1 ? 1 : scenario is "callback" or "depth" ? 3 : scenario == "characters" ? 10 : 13, sink.Writes);
+            Assert.Equal(cleanup == 1 ? "" : scenario switch
+            {
+                "callback" or "depth" => "<r />",
+                "characters" => "<r><first>ok</first>",
+                _ => "<r><first>ok</first></r>"
+            }, Encoding.UTF8.GetString(sink.ToArray()));
             Assert.False(sink.Disposed); Assert.True(sink.CanWrite);
         }
     }
@@ -148,8 +162,8 @@ public sealed class WriterPrimaryFailureTests
     private sealed class Converter(Exception? failure) : XmlConverter<Payload>
     {
         internal int Writes;
-        public override Payload Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, Payload value, XmlSerializerOptions options)
+        public override Payload Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Payload value, XmlSerializerOptions options)
         {
             Writes++; writer.WriteString("value");
             if (failure is not null) ThrowPrimary(failure);
@@ -169,6 +183,14 @@ public sealed class WriterPrimaryFailureTests
             Writes++;
             if (cleanup == 1) { Failures++; throw failure; }
             base.Write(buffer, offset, count);
+        }
+        public override void Write(ReadOnlySpan<byte> buffer)
+        {
+            // Count the actual owned transport call once, without MemoryStream redispatch.
+            Writes++;
+            if (cleanup == 1) { Failures++; throw failure; }
+            byte[] bytes = buffer.ToArray();
+            base.Write(bytes, 0, bytes.Length);
         }
         public override void Flush()
         {

@@ -2,9 +2,12 @@ using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Text;
 using System.Text.Xml;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
+using XmlTools.Shared.HistoricalNativeReader;
 using Xunit;
+using static SystemTextXml.Tests.OwnedReaderFailureAssertions;
 using S = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
@@ -79,8 +82,49 @@ public sealed class TypedMetadataIoTests
         Encoding codec = encoding switch { 2 => Encoding.Unicode, 3 => Encoding.BigEndianUnicode, 4 => Encoding.Latin1, _ => Encoding.UTF8 };
         byte[] preamble = encoding is 1 or 2 or 3 ? codec.GetPreamble() : [];
         byte[] bytes = preamble.Concat(codec.GetBytes(xml)).ToArray(); var info = new XmlTypeInfo<string>("r", null, []); var options = new XmlSerializerOptions();
+        if (encoding == 4) {
+            // Keep the original Latin1 bytes/value on the direct historical factory, not a binder clone.
+            using var historicalInput = new BorrowedStream(bytes);
+            using (var historical = HistoricalNativeReaderFactory.CreateReader(historicalInput, new XmlSerializerOptions())) {
+                Assert.Equal(CoreXmlNodeType.Element, historical.MoveToContent());
+                Assert.Equal("r", historical.LocalName); Assert.Empty(historical.NamespaceURI);
+                Assert.Equal(value, historical.ReadElementContentAsString());
+                Assert.False(historical.Read());
+                Assert.True(historical.EOF);
+            }
+            Assert.False(historicalInput.Closed);
+            using var rejected = new BorrowedStream(bytes);
+            AssertOwnedFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(rejected, options, info)), ParserErrorCode.UnsupportedEncoding);
+            Assert.False(rejected.Closed);
+            AssertOwnedFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes.AsSpan(), options, info)), ParserErrorCode.UnsupportedEncoding);
+            return;
+        }
         using var stream = new BorrowedStream(bytes); Assert.Equal(value, S.Deserialize(stream, options, info));
         Assert.False(stream.Closed); Assert.Equal(value, S.Deserialize(bytes.AsSpan(), options, info));
+    }
+
+    [Theory]
+    [InlineData("utf-8")][InlineData("utf-16")][InlineData("utf-16BE")]
+    public void Default_stream_and_span_accept_supported_encoding_declarations(string declaration)
+    {
+        Encoding encoding = declaration switch { "utf-16" => Encoding.Unicode, "utf-16BE" => Encoding.BigEndianUnicode, _ => Encoding.UTF8 };
+        byte[] bytes = encoding.GetPreamble().Concat(encoding.GetBytes($"<?xml version='1.0' encoding='{declaration}'?><r>éΩ😀</r>")).ToArray();
+        var info = new XmlTypeInfo<string>("r", null, []); var options = new XmlSerializerOptions();
+        using var stream = new BorrowedStream(bytes);
+        Assert.Equal("éΩ😀", S.Deserialize(stream, options, info));
+        Assert.False(stream.Closed); Assert.Equal(0, stream.Seeks);
+        Assert.Equal("éΩ😀", S.Deserialize(bytes.AsSpan(), options, info));
+    }
+
+    [Fact]
+    public void Default_stream_and_span_reject_unsupported_Latin1_declaration()
+    {
+        byte[] bytes = Encoding.Latin1.GetBytes("<?xml version='1.0' encoding='iso-8859-1'?><r>é</r>");
+        var info = new XmlTypeInfo<string>("r", null, []); var options = new XmlSerializerOptions();
+        using var stream = new BorrowedStream(bytes);
+        AssertOwnedFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(stream, options, info)), ParserErrorCode.UnsupportedEncoding);
+        Assert.False(stream.Closed); Assert.Equal(0, stream.Seeks);
+        AssertOwnedFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes.AsSpan(), options, info)), ParserErrorCode.UnsupportedEncoding);
     }
 
     [Fact]
@@ -88,7 +132,7 @@ public sealed class TypedMetadataIoTests
     {
         ReadOnlySpan<byte> bytes = stackalloc byte[] { 60, 114, 47, 62 }; var info = Definition();
         Assert.NotNull(S.Deserialize(bytes, new XmlSerializerOptions(), info));
-        Assert.Throws<XmlException>(() => S.Deserialize(default(ReadOnlySpan<byte>), new XmlSerializerOptions(), info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(default(ReadOnlySpan<byte>), new XmlSerializerOptions(), info));
     }
 
     [Theory]
@@ -105,10 +149,19 @@ public sealed class TypedMetadataIoTests
         var info = Definition(); var scalar = new XmlTypeInfo<string>("r", null, []); using var stream = new BorrowedStream(bytes);
         Action readStream = message == "depth" ? () => S.Deserialize(stream, options, info) : () => S.Deserialize(stream, options, scalar);
         Action readSpan = message == "depth" ? () => S.Deserialize(bytes.AsSpan(), options, info) : () => S.Deserialize(bytes.AsSpan(), options, scalar);
-        var first = Assert.Throws<XmlException>(readStream); Assert.False(stream.Closed);
-        var second = Assert.Throws<XmlException>(readSpan);
+        var first = Assert.Throws<XmlProcessingException>(readStream); Assert.False(stream.Closed);
+        var second = Assert.Throws<XmlProcessingException>(readSpan);
+        // Legacy row labels select the same binding/relaxed oracles, not native diagnostics.
+        ParserErrorCode reason = message switch {
+            "depth" => ParserErrorCode.ElementNestingLimit,
+            "MaxCharactersInDocument" => ParserErrorCode.DocumentLimit,
+            "MaxCharactersFromEntities" => ParserErrorCode.EntityLimit,
+            "DTD" => ParserErrorCode.DtdProhibited,
+            "" => ParserErrorCode.ExternalResource,
+            _ => throw new ArgumentOutOfRangeException(nameof(message))
+        };
+        AssertOwnedFailure(first, reason); AssertOwnedFailure(second, reason);
         if (message.Length != 0) {
-            Assert.Contains(message, first.Message, StringComparison.OrdinalIgnoreCase); Assert.Contains(message, second.Message, StringComparison.OrdinalIgnoreCase);
             var relaxed = new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 1024 };
             using var control = new BorrowedStream(bytes);
             if (message == "depth") { Assert.NotNull(S.Deserialize(control, relaxed, info)); Assert.NotNull(S.Deserialize(bytes.AsSpan(), relaxed, info)); }
@@ -122,8 +175,8 @@ public sealed class TypedMetadataIoTests
     public void Rejected_documents_do_not_take_ownership_or_become_successful_prefixes(string xml)
     {
         byte[] bytes = Encoding.UTF8.GetBytes(xml); using var stream = new BorrowedStream(bytes); var info = Definition(); var options = new XmlSerializerOptions();
-        Assert.Throws<XmlException>(() => S.Deserialize(stream, options, info)); Assert.False(stream.Closed);
-        Assert.Throws<XmlException>(() => S.Deserialize(bytes.AsSpan(), options, info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(stream, options, info)); Assert.False(stream.Closed);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes.AsSpan(), options, info));
     }
 
     [Fact]
@@ -133,8 +186,8 @@ public sealed class TypedMetadataIoTests
         byte[] valid = Encoding.UTF8.GetBytes("<!DOCTYPE r [<!ENTITY e 'ok'>]><r>&e;</r>");
         using var input = new BorrowedStream(valid); Assert.Equal("ok", S.Deserialize(input, options, info)); Assert.Equal("ok", S.Deserialize(valid.AsSpan(), options, info));
         byte[] invalid = [60, 114, 62, 0xc0, 0xaf, 60, 47, 114, 62]; using var bad = new BorrowedStream(invalid);
-        Assert.Throws<XmlException>(() => S.Deserialize(bad, options, info)); Assert.False(bad.Closed);
-        Assert.Throws<XmlException>(() => S.Deserialize(invalid.AsSpan(), options, info));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(bad, options, info)); Assert.False(bad.Closed);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize(invalid.AsSpan(), options, info));
     }
 
     [Fact]

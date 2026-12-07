@@ -1,6 +1,6 @@
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml.Internal.Reader;
+using System.Text.Xml;
 using Xunit;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
 
@@ -32,7 +32,7 @@ public sealed class DtdEntityValueReferenceTests
             var lexer = new InternalSubsetReader(input);
             var failure = Assert.Throws<ParserFailure>(() => result = projection ? lexer.ReadAll() : lexer.ReadModel());
             Assert.Null(result);
-            Assert.Equal(ParserErrorCode.MalformedSubset, failure.Code);
+            Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, failure.Code);
             Assert.Contains("EntityValue cannot reference unparsed entity 'u'", failure.Message);
             AssertTerminal(input, source);
         }
@@ -78,7 +78,7 @@ public sealed class DtdEntityValueReferenceTests
             using var input = new ParserInput(new StringReader(subset), bufferSize: buffer);
             var lexer = new InternalSubsetReader(input);
             if (first == 2)
-                Assert.Equal(ParserErrorCode.MalformedSubset, Assert.Throws<ParserFailure>(() => lexer.ReadModel()).Code);
+                Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, Assert.Throws<ParserFailure>(() => lexer.ReadModel()).Code);
             else
             {
                 var model = lexer.ReadModel();
@@ -135,7 +135,7 @@ public sealed class DtdEntityValueReferenceTests
             using var source = new RecordingReader(subset, 1);
             using var input = new ParserInput(source, bufferSize: buffer, baseUri: "not a URI []");
             var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
-            Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Null(error.UnresolvedReference);
+            Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, error.Code); Assert.Null(error.UnresolvedReference);
             Assert.Contains("EntityValue cannot reference unparsed entity 'v'.", error.Message);
             Assert.Equal(new SourceLocation("not a URI []", 2, 2, 0), error.Location);
             Assert.Equal(2, error.LineNumber); Assert.Equal(2, error.LinePosition);
@@ -153,7 +153,7 @@ public sealed class DtdEntityValueReferenceTests
             using var source = new RecordingReader(subset, 1);
             using var input = new ParserInput(source, bufferSize: buffer, baseUri: "not a URI []");
             var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
-            Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Null(error.UnresolvedReference);
+            Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, error.Code); Assert.Null(error.UnresolvedReference);
             Assert.Contains("EntityValue cannot reference unparsed entity 'v'.", error.Message);
             Assert.Equal(new SourceLocation("not a URI []", 2, 2, 0), error.Location);
             Assert.Equal(2, error.LineNumber); Assert.Equal(2, error.LinePosition);
@@ -190,13 +190,13 @@ public sealed class DtdEntityValueReferenceTests
         {
             using var text = new RecordingReader(document, 1);
             using var stream = new OneByteStream(Encoding.UTF8.GetBytes(document));
-            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer, baseUri: "document")
-                : new CandidateXmlReader(text, true, bufferSize: buffer, baseUri: "document");
+            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer, baseUri: "document", historicalExperimentalSemantics: true)
+                : new CandidateXmlReader(text, true, bufferSize: buffer, baseUri: "document", historicalExperimentalSemantics: true);
             var error = Assert.Throws<ParserFailure>(() => reader.Read());
             Assert.Equal(new SourceLocation("document", 1, document.IndexOf("&u;", StringComparison.Ordinal) + 1, 0), error.Location);
-            Assert.Equal(ParserErrorCode.MalformedSubset, error.Code);
-            Assert.Null(reader.Dtd); Assert.Equal(XmlNodeType.None, reader.NodeType);
-            Assert.Equal(ReadState.Error, reader.ReadState); Assert.Equal(0, reader.Input.EntityDepth);
+            Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, error.Code);
+            Assert.Null(reader.Dtd); Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
+            Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.Equal(0, reader.Input.EntityDepth);
             int calls = bytes ? stream.ReadCalls : text.Requests.Count;
             Assert.False(reader.Read()); Assert.False(reader.Read());
             reader.Close(); reader.Close();
@@ -206,17 +206,17 @@ public sealed class DtdEntityValueReferenceTests
     }
 
     [Theory]
-    [InlineData("<!ENTITY a '&#38;u;'><!ENTITY u SYSTEM 'unused' NDATA n>", "MalformedSubset")]
+    [InlineData("<!ENTITY a '&#38;u;'><!ENTITY u SYSTEM 'unused' NDATA n>", "UnparsedEntityReference")]
     [InlineData("<!ENTITY a '&u;'><!ENTITY u SYSTEM 'unused'>", "ExternalResource")]
     [InlineData("<!ENTITY a '&a;'>", "RecursiveEntity")]
     [InlineData("<!ENTITY a '&missing;'>", "MalformedSubset")]
     public void Publication_does_not_replace_later_expansion_guards(string subset, string code)
     {
-        using var reader = new CandidateXmlReader(new StringReader("<!DOCTYPE r [" + subset + "]><r>&a;</r>"), true, bufferSize: 1);
+        using var reader = new CandidateXmlReader(new StringReader("<!DOCTYPE r [" + subset + "]><r>&a;</r>"), true, bufferSize: 1, historicalExperimentalSemantics: true);
         if (subset == "<!ENTITY a '&missing;'>")
         {
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Element, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
             var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
             Assert.Equal(Enum.Parse<ParserErrorCode>(code), error.Code);
             var reference = Assert.IsType<UnresolvedEntityReference>(error.UnresolvedReference);
@@ -224,12 +224,12 @@ public sealed class DtdEntityValueReferenceTests
             Assert.Equal(new SourceLocation("", 1, "<!DOCTYPE r [<!ENTITY a '".Length + 1, 1), error.Location);
             Assert.Equal(error.Location, reference.Location); Assert.False(reference.HasParameterEntityReferences); Assert.False(reference.IsInParameterEntity);
             Assert.Contains("Undefined content entity 'missing'.", error.Message);
-            Assert.NotNull(reader.Dtd); Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read()); return;
+            Assert.NotNull(reader.Dtd); Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read()); return;
         }
-        Assert.True(reader.Read()); Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
-        Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Element, reader.NodeType);
+        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
+        Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
         Assert.Equal(Enum.Parse<ParserErrorCode>(code), Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } }).Code);
-        Assert.Equal(ReadState.Error, reader.ReadState); Assert.False(reader.Read());
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
     }
 
     [Theory]
@@ -245,7 +245,7 @@ public sealed class DtdEntityValueReferenceTests
             using var exact = new ParserInput(new StringReader(subset), documentLimit: subset.Length + replacement.Length,
                 entityLimit: replacement.Length, bufferSize: buffer);
             var lexer = new InternalSubsetReader(exact);
-            if (recognized) Assert.Equal(ParserErrorCode.MalformedSubset, Assert.Throws<ParserFailure>(() => lexer.ReadModel()).Code);
+            if (recognized) Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, Assert.Throws<ParserFailure>(() => lexer.ReadModel()).Code);
             else Assert.Equal("&u;", lexer.ReadModel().Entities[("owner", false)].Text);
             Assert.Equal(subset.Length + replacement.Length, exact.Budget.DocumentCharacters);
             Assert.Equal(replacement.Length, exact.Budget.EntityCharacters);
@@ -291,10 +291,10 @@ public sealed class DtdEntityValueReferenceTests
         Assert.Equal(subset.Length, input.Budget.DocumentCharacters); Assert.Equal(0, input.Budget.EntityCharacters);
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_E55_error_fixture_reports_the_deferred_reference_without_a_corpus_expectation_change()
     {
-        string root = Path.GetFullPath(Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!);
+        string root = CorpusRepository.CorpusRoot;
         string path = XmlConformance.LocalCatalogResolver.CheckedPath(root,
             new Uri(Path.Combine(root, "eduni/errata-2e/E55.xml")));
         byte[] bytes = new byte[174];
@@ -308,12 +308,12 @@ public sealed class DtdEntityValueReferenceTests
         foreach (int buffer in new[] { 1, 7, 64 })
         {
             using var source = new MemoryStream(bytes);
-            using var reader = new CandidateXmlReader(source, true, bufferSize: buffer);
+            using var reader = new CandidateXmlReader(source, true, bufferSize: buffer, historicalExperimentalSemantics: true);
             var error = Assert.Throws<ParserFailure>(() => reader.Read());
-            Assert.Equal(ParserErrorCode.MalformedSubset, error.Code);
+            Assert.Equal(ParserErrorCode.UnparsedEntityInEntityValue, error.Code);
             Assert.Contains("EntityValue cannot reference unparsed entity 'unparsed'", error.Message);
             Assert.Equal(3, error.Location.Line); Assert.Equal(16, error.Location.Column);
-            Assert.Null(reader.Dtd); Assert.Equal(ReadState.Error, reader.ReadState);
+            Assert.Null(reader.Dtd); Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         }
     }
 

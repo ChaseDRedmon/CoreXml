@@ -36,9 +36,14 @@ fn package(root: &Path, name: &str, configuration: &str) {
         "XML-first serialization with cached and generated contracts."
     };
     let mut zip = ZipWriter::new(fs::File::create(root.join(format!("{name}.nupkg"))).unwrap());
+    // Deliberately non-runtime mock DLL bytes, not a compiled package consumer.
     let fixture = format!("{configuration}-{name}");
     for(path,bytes)in[(dll,fixture.as_bytes()),("README.md".into(),b"fixture readme".as_slice()),(format!("{name}.nuspec"),format!("<package xmlns=\"urn:nuget\"><metadata><id>{name}</id><version>0.0.0-local</version><readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/System.Text.Xml\"/><description>{description}</description></metadata></package>").as_bytes())] {
         zip.start_file(path,SimpleFileOptions::default()).unwrap();zip.write_all(bytes).unwrap();
+    }
+    if name == RUNTIME {
+        zip.start_file("DOTNET-LICENSE.txt", SimpleFileOptions::default()).unwrap();
+        zip.write_all(&fs::read(root.join("src/System.Text.Xml/DOTNET-LICENSE.txt")).unwrap()).unwrap();
     }
     zip.finish().unwrap();
     let built = root
@@ -133,7 +138,7 @@ case "$1" in
     if [ "$MOCK_LEAK" = opposite ]; then case "$configuration" in Release) other=Debug;; *) other=Release;; esac; /bin/mkdir -p "$directory/bin/$other/net10.0"; printf control > "$directory/bin/$other/net10.0/Consumer.dll"; fi
     case "$directory" in
      *missing-analyzer)
-      for entry in '609 PackageContext' '619 PackageNamedDefaultContext' '622 PackageNamedMetadataContext' '640 PackageLayoutDefaultContext' '643 PackageLayoutMetadataContext' '647 PackageFormatDefaultContext' '650 PackageFormatMetadataContext'; do
+      for entry in '631 PackageContext' '641 PackageNamedDefaultContext' '644 PackageNamedMetadataContext' '662 PackageLayoutDefaultContext' '665 PackageLayoutMetadataContext' '669 PackageFormatDefaultContext' '672 PackageFormatMetadataContext'; do
        set -- $entry
        printf "%s/Program.cs(%s,22): error CS0534: '%s' does not implement inherited abstract member 'XmlSerializerContext.GetTypeInfo(Type)' [%s/Consumer.csproj]\n" "$directory" "$1" "$2" "$directory"
       done;;
@@ -291,6 +296,10 @@ fn mock_cli_preview_version_flows_and_stale_assets_stop_dependents() {
 }
 
 fn alter_readme(root: &Path, name: &str, missing: bool) {
+    alter_package_payload(root, name, "README.md", missing, b"wrong readme");
+}
+
+fn alter_package_payload(root: &Path, name: &str, payload: &str, missing: bool, replacement: &[u8]) {
     let path = root.join(format!("{name}.nupkg"));
     let mut original = ZipArchive::new(fs::File::open(&path).unwrap()).unwrap();
     let mut entries = Vec::new();
@@ -299,11 +308,11 @@ fn alter_readme(root: &Path, name: &str, missing: bool) {
         let mut bytes = Vec::new();
         entry.read_to_end(&mut bytes).unwrap();
         let name = entry.name().unwrap().into_owned();
-        if name == "README.md" {
+        if name == payload {
             if missing {
                 continue;
             }
-            bytes = b"wrong readme".to_vec();
+            bytes = replacement.to_vec();
         }
         entries.push((name, bytes));
     }
@@ -338,6 +347,60 @@ fn mock_cli_missing_or_wrong_readme_payload_stops_before_consumer() {
             assert!(!root.join("output/consumer-restore-attempt.json").exists());
             assert!(!root.join("output/result.json").exists());
         }
+    }
+}
+
+#[test]
+fn mock_cli_missing_linked_source_or_notice_stops_before_pack() {
+    for &(relative, _) in common::LINKED_PACKAGE_INPUTS {
+        let root = setup("Release");
+        fs::remove_file(root.join(relative)).unwrap();
+        let output = invoke(&root, "Release", "Release", &[]);
+        assert!(!output.status.success(), "accepted missing {relative}");
+        assert!(!root.join("pack-argv.txt").exists());
+        assert!(!root.join("output/pack-System.Text.Xml-attempt.json").exists());
+        assert!(!root.join("output/commands.json").exists());
+        assert!(!root.join("output/consumer-restore-attempt.json").exists());
+        assert!(!root.join("output/result.json").exists());
+    }
+}
+
+#[test]
+fn mock_cli_missing_or_wrong_core_notice_payload_stops_before_consumer() {
+    for missing in [false, true] {
+        let root = setup("Release");
+        alter_package_payload(&root, RUNTIME, "DOTNET-LICENSE.txt", missing, b"wrong notice");
+        let output = invoke(&root, "Release", "Release", &[]);
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains(if missing {
+            "exactly one root DOTNET-LICENSE.txt"
+        } else {
+            "Core package MIT notice differs"
+        }), "{error}");
+        assert_eq!(load(&root, "commands.json").as_array().unwrap().len(), 1);
+        assert!(!root.join("output/pack-System.Text.Xml.SourceGeneration-attempt.json").exists());
+        assert!(!root.join("output/consumer-restore-attempt.json").exists());
+        assert!(!root.join("output/result.json").exists());
+    }
+}
+
+#[test]
+fn mock_cli_core_notice_must_match_both_source_notices() {
+    for relative in [
+        "src/System.Text.Xml/DOTNET-LICENSE.txt",
+        "src/System.Text.Xml/Internal/Reader/DOTNET-LICENSE.txt",
+    ] {
+        let root = setup("Release");
+        fs::write(root.join(relative), b"wrong source notice").unwrap();
+        let output = invoke(&root, "Release", "Release", &[]);
+        assert!(!output.status.success());
+        let error = String::from_utf8_lossy(&output.stderr);
+        assert!(error.contains("Core package MIT notice differs"), "{error}");
+        assert_eq!(load(&root, "commands.json").as_array().unwrap().len(), 1);
+        assert!(!root.join("output/pack-System.Text.Xml.SourceGeneration-attempt.json").exists());
+        assert!(!root.join("output/consumer-restore-attempt.json").exists());
+        assert!(!root.join("output/result.json").exists());
     }
 }
 

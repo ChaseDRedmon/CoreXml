@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using System.Xml.Linq;
 using XmlConformance;
@@ -15,11 +15,11 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
     private const string ManifestHash = "a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52";
     private const int ExpectedCases = 313;
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Fifth_edition_name_cases_match_without_policy_or_unsupported_passes()
     {
         string repository = CorpusRepository.Root;
-        string root = Path.GetFullPath(Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!);
+        string root = CorpusRepository.CorpusRoot;
         string manifest = Path.Combine(root, "xmlconf.xml");
         Assert.True(File.Exists(manifest), $"Missing corpus manifest: {manifest}");
         Assert.Equal(ManifestHash, Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(manifest))).ToLowerInvariant());
@@ -69,7 +69,7 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
                 string actual, reason = "", status = "";
                 try
                 {
-                    using var candidate = new CandidateXmlReader(new StringReader(text), allowDtd: true, bufferSize: buffer);
+                    using var candidate = new CandidateXmlReader(new StringReader(text), allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true);
                     while (candidate.Read()) { }
                     actual = "accept";
                 }
@@ -105,11 +105,5 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
 
 }
 
-public sealed class CorpusFactAttribute : FactAttribute
-{
-    public CorpusFactAttribute()
-    {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")))
-            Skip = "Set STX_XML5_CORPUS_ROOT to a local pinned XML corpus.";
-    }
-}
+// Corpus facts now use the shared pinned fixture, without discovery-time opt-in.
+public sealed class CorpusFactAttribute : FactAttribute { }

@@ -1,10 +1,11 @@
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using Xunit;
 using Xunit.Abstractions;
+using XmlTools.Shared.HistoricalNativeReader;
 
 namespace SystemTextXml.Tests;
 
@@ -38,10 +39,10 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
     // be NCNames), even though the declarations are unused. 044's catalog/comment
     // says "entity"; its actual declaration is a NOTATION, not an entity reference.
     // https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_negative_visibility_is_not_a_standards_pass()
     {
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root), "Corpus root must be absolute.");
         foreach (var original in Originals)
             CheckOriginal(root, original.Id, original.Path, original.Length, original.Sha);
@@ -89,7 +90,7 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
                 Assert.False(result.Accepted);
                 Assert.Equal(id == "rmt-ns10-012"
                     ? ParserErrorCode.MalformedDocument
-                    : ParserErrorCode.MalformedSubset, result.FailureCode);
+                    : ParserErrorCode.ColonInDtdDeclarationName, result.FailureCode);
             }
             // Legacy outcome is measured, not guessed from its Normalization switch.
             output.WriteLine($"{route}: accepted={result.Accepted}; declarations exposed as structured events={result.Declarations}");
@@ -134,7 +135,7 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
             Assert.Equal(0, result.Declarations);
         }
         using var input = new StringReader(Control);
-        using var candidate = new CandidateXmlReader(input, allowDtd: true, documentLimit: 2048, entityLimit: 128);
+        using var candidate = new CandidateXmlReader(input, allowDtd: true, documentLimit: 2048, entityLimit: 128, historicalExperimentalSemantics: true);
         while (candidate.Read()) { }
         var dtd = Assert.IsType<DtdModel>(candidate.Dtd);
         Assert.Equal(DtdAttributeType.CData, dtd.Attributes[("r", "c")].Type);
@@ -211,12 +212,12 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
             using var input = new StringReader(literal);
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
             var options = new XmlSerializerOptions { AllowDtd = true, MaxCharactersInDocument = 100000 };
-            using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(input);
+            using var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, options) : HistoricalNativeReaderFactory.CreateReader(input, options);
             bool sawDtd = false, sawRoot = false;
             while (reader.Read())
             {
-                sawDtd |= reader.NodeType == XmlNodeType.DocumentType;
-                sawRoot |= reader.NodeType == XmlNodeType.Element && reader.Name == "r";
+                sawDtd |= reader.NodeType == CoreXmlNodeType.DocumentType;
+                sawRoot |= reader.NodeType == CoreXmlNodeType.Element && reader.Name == "r";
             }
             Assert.True(sawDtd);
             Assert.True(sawRoot);
@@ -236,14 +237,14 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
             using var text = new StringReader(literal);
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
             var options = new XmlSerializerOptions { AllowDtd = true };
-            using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
-            Assert.Equal(ReadState.Initial, reader.ReadState);
-            Assert.Equal(XmlNodeType.None, reader.NodeType);
+            using var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, options) : HistoricalNativeReaderFactory.CreateReader(text, options);
+            Assert.Equal(CoreXmlReadState.Initial, reader.ReadState);
+            Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
             Assert.Equal(subset, reader.Value);
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.Element, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
             Assert.Equal("r", reader.Name);
             Assert.False(reader.Read());
         }
@@ -253,8 +254,10 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData("<!ELEMENT r (child*)>", "")]
-    [InlineData("", "<!ELEMENT r (child*)>")]
+    // The former (child*) inputs are now recognized; retain this fallback identity
+    // with the existing percent ceiling and test the original models separately below.
+    [InlineData("<!-- % -->", "")]
+    [InlineData("", "<!-- % -->")]
     public void Unsupported_prefix_or_suffix_delegates_the_whole_subset(string before, string after)
     {
         string subset = before + "<!ENTITY bad:name 'unused'>" + after;
@@ -265,18 +268,54 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
             using var text = new StringReader(literal);
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
             var options = new XmlSerializerOptions { AllowDtd = true };
-            using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
-            Assert.Equal(ReadState.Initial, reader.ReadState);
-            Assert.Equal(XmlNodeType.None, reader.NodeType);
+            using var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, options) : HistoricalNativeReaderFactory.CreateReader(text, options);
+            Assert.Equal(CoreXmlReadState.Initial, reader.ReadState);
+            Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
             Assert.Equal(subset, reader.Value);
             Assert.True(reader.Read());
-            Assert.Equal(XmlNodeType.Element, reader.NodeType);
+            Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
             Assert.False(reader.Read());
         }
         // In particular, do not issue an early colon verdict before seeing an
         // unsupported suffix. These native-accepted negatives are not standards passes.
+    }
+
+    [Theory]
+    [InlineData("<!ELEMENT r (child*)>")]
+    [InlineData("<!ATTLIST r a CDATA #IMPLIED>")]
+    [InlineData("<!ELEMENT r (#PCDATA | child | other)*>")]
+    [InlineData("<!ELEMENT r ((child|other)+,tail?)>")]
+    public void Complete_supported_prefix_and_suffix_retain_the_declaration_verdict(string supported)
+    {
+        const string declaration = "<!ENTITY bad:name 'unused'>";
+        foreach (string subset in new[] { supported + declaration, declaration + supported })
+        {
+            string literal = "<!DOCTYPE r [" + subset + "]><r/>";
+            AssertNativeSubset(literal, subset);
+            AssertColonRefusal(literal, bytes: false);
+            AssertColonRefusal(literal, bytes: true);
+        }
+    }
+
+    [Theory]
+    [InlineData(64)]
+    [InlineData(65)]
+    public void Children_group_depth_is_a_whole_subset_recognition_ceiling(int depth)
+    {
+        string model = "<!ELEMENT r " + new string('(', depth) + "child" + new string(')', depth) + ">";
+        const string declaration = "<!ENTITY bad:name 'unused'>";
+        foreach (string subset in new[] { model + declaration, declaration + model })
+        {
+            string literal = "<!DOCTYPE r [" + subset + "]><r/>";
+            AssertNativeSubset(literal, subset);
+            foreach (bool bytes in new[] { false, true })
+            {
+                if (depth == 64) AssertColonRefusal(literal, bytes);
+                else Assert.True(Observe(literal, "production", bytes).Accepted);
+            }
+        }
     }
 
     [Fact]
@@ -285,14 +324,14 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         using var input = new StringReader("<!DOCTYPE r [<!ENTITY bad:name 'unused'>]><r/>");
         using var native = new MisleadingDtdSettingsReader(input);
         Assert.Equal(DtdProcessing.Parse, native.Settings.DtdProcessing);
-        using var reader = new DepthLimitedXmlReader(native, 8);
-        Assert.Equal(ReadState.Initial, reader.ReadState);
-        Assert.Equal(XmlNodeType.None, reader.NodeType);
+        using var reader = new FrameworkNativeReaderAdapter(new FrameworkNativeReaderGuard(native, 8));
+        Assert.Equal(CoreXmlReadState.Initial, reader.ReadState);
+        Assert.Equal(CoreXmlNodeType.None, reader.NodeType);
         // Even Parse settings do not vouch for an injected reader’s lexical subset.
         Assert.True(reader.Read());
-        Assert.Equal(XmlNodeType.DocumentType, reader.NodeType);
+        Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
         Assert.True(reader.Read());
-        Assert.Equal(XmlNodeType.Element, reader.NodeType);
+        Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
         Assert.False(reader.Read());
     }
 
@@ -344,14 +383,14 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         using var text = new StringReader(literal);
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(literal));
         var options = new XmlSerializerOptions { AllowDtd = true };
-        using var reader = bytes ? options.CreateReader(stream) : options.CreateReader(text);
-        Assert.Equal(ReadState.Initial, reader.ReadState);
+        using var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, options) : HistoricalNativeReaderFactory.CreateReader(text, options);
+        Assert.Equal(CoreXmlReadState.Initial, reader.ReadState);
         var failure = Assert.Throws<XmlException>(() =>
         {
             while (reader.Read())
             {
-                Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
-                Assert.NotEqual(XmlNodeType.Element, reader.NodeType);
+                Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
+                Assert.NotEqual(CoreXmlNodeType.Element, reader.NodeType);
             }
         });
         Assert.Contains("External XML entities and DTDs are not permitted.", failure.Message);
@@ -386,14 +425,14 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
             AllowDtd = true, MaxCharactersInDocument = documentLimit,
             MaxCharactersFromEntities = 128, MaxDepth = 8
         };
-        using (var reader = bytes ? options.CreateReader(stream) : options.CreateReader(input))
+        using (var reader = bytes ? HistoricalNativeReaderFactory.CreateReader(stream, options) : HistoricalNativeReaderFactory.CreateReader(input, options))
         {
             var failure = Assert.Throws<XmlException>(() =>
             {
                 while (reader.Read())
                 {
-                    Assert.NotEqual(XmlNodeType.DocumentType, reader.NodeType);
-                    Assert.NotEqual(XmlNodeType.Element, reader.NodeType);
+                    Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
+                    Assert.NotEqual(CoreXmlNodeType.Element, reader.NodeType);
                 }
             });
             Assert.StartsWith("DTD entity and notation declaration names must not contain a colon.", failure.Message);
@@ -406,6 +445,7 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         Assert.InRange(input.Peek(), -1, char.MaxValue);
     }
 
+    // "production" retains the historical native factory's logical identity, not current Core production.
     private static readonly string[] Routes = ["production", "secure", "legacy-normalized", "legacy-raw", "candidate"];
     private sealed record Observation(bool Accepted, int Declarations, Dictionary<string, string> Attributes,
         ParserErrorCode? FailureCode = null, XmlException? XmlFailure = null);
@@ -428,9 +468,9 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
             AllowDtd = true, MaxCharactersInDocument = 2048,
             MaxCharactersFromEntities = 128, MaxDepth = 8
         };
-        using XmlReader reader = route switch
+        using XmlReader? nativeReader = route switch
         {
-            "production" => bytes ? options.CreateReader(stream) : options.CreateReader(input), // Production's resolver rejects external access.
+            "production" or "candidate" => null,
             "secure" => XmlReader.Create(input, new XmlReaderSettings
             {
                 DtdProcessing = DtdProcessing.Parse, XmlResolver = null,
@@ -442,44 +482,107 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
                 Normalization = route == "legacy-normalized",
                 EntityHandling = EntityHandling.ExpandCharEntities
             },
-            "candidate" => new CandidateXmlReader(input, allowDtd: true,
-                documentLimit: 2048, entityLimit: 128, elementDepthLimit: 8),
             _ => throw new ArgumentOutOfRangeException(nameof(route))
         };
+        using CoreXmlReader? ownedReader = route switch
+        {
+            "production" => bytes ? HistoricalNativeReaderFactory.CreateReader(stream, options) : HistoricalNativeReaderFactory.CreateReader(input, options),
+            "candidate" => new CandidateXmlReader(input, allowDtd: true,
+                documentLimit: 2048, entityLimit: 128, elementDepthLimit: 8, historicalExperimentalSemantics: true),
+            _ => null
+        };
+        // Only native schema observation uses FrameworkReader. Reads and navigation
+        // stay on the production adapter, including its selected guard.
+        XmlReader? schemaReader = nativeReader;
+        if (route == "production")
+        {
+            var adapter = Assert.IsType<FrameworkNativeReaderAdapter>(ownedReader);
+            schemaReader = Assert.IsType<FrameworkNativeReaderGuard>(adapter.FrameworkReader);
+        }
+        if (route == "candidate")
+        {
+            Assert.Null(typeof(CoreXmlReader).GetProperty("SchemaInfo"));
+            Assert.Null(ownedReader!.GetType().GetProperty("SchemaInfo"));
+            output.WriteLine("candidate: schema observation unavailable-by-owned-contract");
+        }
         var attributes = new Dictionary<string, string>();
         int events = 0, declarations = 0;
         try
         {
-            while (reader.Read())
+            if (ownedReader is not null)
             {
-                Assert.InRange(++events, 1, 128);
-                Assert.InRange(reader.Depth, 0, 8);
-                Assert.InRange(reader.Value.Length, 0, 1024);
-                output.WriteLine($"{route}: {reader.NodeType} name={reader.Name} valueLength={reader.Value.Length}");
-                // DTD event visibility, opaque subset bytes and structured declarations
-                // are distinct observations. Do not parse or search the raw subset.
-                if (reader.NodeType == XmlNodeType.DocumentType)
-                    output.WriteLine($"{route}: DTD event exposed; raw DocumentType.Value=[{reader.Value}]; NOT structured declarations");
-                if (reader.NodeType is XmlNodeType.Entity or XmlNodeType.Notation)
+                while (ownedReader.Read())
                 {
-                    declarations++;
-                    output.WriteLine($"{route}: structured declaration event={reader.NodeType}; name={reader.Name}");
+                    Assert.InRange(++events, 1, 128);
+                    Assert.InRange(ownedReader.Depth, 0, 8);
+                    Assert.InRange(ownedReader.Value.Length, 0, 1024);
+                    output.WriteLine($"{route}: {ownedReader.NodeType} name={ownedReader.Name} valueLength={ownedReader.Value.Length}");
+                    // DTD event visibility, opaque subset bytes and structured declarations
+                    // are distinct observations. Do not parse or search the raw subset.
+                    if (ownedReader.NodeType == CoreXmlNodeType.DocumentType)
+                        output.WriteLine($"{route}: DTD event exposed; raw DocumentType.Value=[{ownedReader.Value}]; NOT structured declarations");
+                    // Entity/Notation have no owned enum members. Preserve the native
+                    // numeric/name observation without inventing owned declaration kinds.
+                    var declarationKind = (XmlNodeType)(int)ownedReader.NodeType;
+                    if (declarationKind is XmlNodeType.Entity or XmlNodeType.Notation)
+                    {
+                        declarations++;
+                        output.WriteLine($"{route}: structured declaration event={declarationKind}; name={ownedReader.Name}");
+                    }
+                    if (ownedReader.NodeType != CoreXmlNodeType.Element) continue;
+                    string element = ownedReader.Name;
+                    Assert.InRange(ownedReader.AttributeCount, 0, 8);
+                    for (int i = 0; i < ownedReader.AttributeCount; i++)
+                    {
+                        ownedReader.MoveToAttribute(i);
+                        attributes.Add(element + "/@" + ownedReader.Name, ownedReader.Value);
+                        Assert.Equal(typeof(string), ownedReader.ValueType);
+                        if (schemaReader is not null)
+                        {
+                            Assert.Null(schemaReader.SchemaInfo?.SchemaType);
+                            output.WriteLine($"{route}: @{ownedReader.Name}=[{ownedReader.Value}]; namespace=[{ownedReader.NamespaceURI}]; lookup=[{ownedReader.LookupNamespace(ownedReader.LocalName)}]; schemaType=null; ValueType=String");
+                        }
+                        else
+                        {
+                            output.WriteLine($"{route}: @{ownedReader.Name}=[{ownedReader.Value}]; namespace=[{ownedReader.NamespaceURI}]; lookup=[{ownedReader.LookupNamespace(ownedReader.LocalName)}]; schema=unavailable-by-owned-contract; ValueType=String");
+                        }
+                    }
+                    ownedReader.MoveToElement();
                 }
-                if (reader.NodeType != XmlNodeType.Element) continue;
-                string element = reader.Name;
-                Assert.InRange(reader.AttributeCount, 0, 8);
-                for (int i = 0; i < reader.AttributeCount; i++)
+            }
+            else
+            {
+                while (nativeReader!.Read())
                 {
-                    reader.MoveToAttribute(i);
-                    attributes.Add(element + "/@" + reader.Name, reader.Value);
-                    // Nonvalidating native APIs do not expose a declared DTD attribute
-                    // type here. Logging the schema slot distinguishes it from ValueType
-                    // (which is merely System.String, not CDATA versus NMTOKENS).
-                    Assert.Null(reader.SchemaInfo?.SchemaType);
-                    Assert.Equal(typeof(string), reader.ValueType);
-                    output.WriteLine($"{route}: @{reader.Name}=[{reader.Value}]; namespace=[{reader.NamespaceURI}]; lookup=[{reader.LookupNamespace(reader.LocalName)}]; schemaType=null; ValueType=String");
+                    Assert.InRange(++events, 1, 128);
+                    Assert.InRange(nativeReader.Depth, 0, 8);
+                    Assert.InRange(nativeReader.Value.Length, 0, 1024);
+                    output.WriteLine($"{route}: {nativeReader.NodeType} name={nativeReader.Name} valueLength={nativeReader.Value.Length}");
+                    // DTD event visibility, opaque subset bytes and structured declarations
+                    // are distinct observations. Do not parse or search the raw subset.
+                    if (nativeReader.NodeType == XmlNodeType.DocumentType)
+                        output.WriteLine($"{route}: DTD event exposed; raw DocumentType.Value=[{nativeReader.Value}]; NOT structured declarations");
+                    if (nativeReader.NodeType is XmlNodeType.Entity or XmlNodeType.Notation)
+                    {
+                        declarations++;
+                        output.WriteLine($"{route}: structured declaration event={nativeReader.NodeType}; name={nativeReader.Name}");
+                    }
+                    if (nativeReader.NodeType != XmlNodeType.Element) continue;
+                    string element = nativeReader.Name;
+                    Assert.InRange(nativeReader.AttributeCount, 0, 8);
+                    for (int i = 0; i < nativeReader.AttributeCount; i++)
+                    {
+                        nativeReader.MoveToAttribute(i);
+                        attributes.Add(element + "/@" + nativeReader.Name, nativeReader.Value);
+                        // Nonvalidating native APIs do not expose a declared DTD attribute
+                        // type here. Logging the schema slot distinguishes it from ValueType
+                        // (which is merely System.String, not CDATA versus NMTOKENS).
+                        Assert.Null(nativeReader.SchemaInfo?.SchemaType);
+                        Assert.Equal(typeof(string), nativeReader.ValueType);
+                        output.WriteLine($"{route}: @{nativeReader.Name}=[{nativeReader.Value}]; namespace=[{nativeReader.NamespaceURI}]; lookup=[{nativeReader.LookupNamespace(nativeReader.LocalName)}]; schemaType=null; ValueType=String");
+                    }
+                    nativeReader.MoveToElement();
                 }
-                reader.MoveToElement();
             }
             output.WriteLine($"{route}: structured declaration events={declarations}");
             return new(true, declarations, attributes);

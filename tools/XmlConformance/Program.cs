@@ -3,6 +3,7 @@ using System.Text.Xml;
 using System.Xml;
 using System.Xml.Linq;
 using XmlConformance;
+using XmlTools.Shared.HistoricalNativeReader;
 
 if (args.Length > 0 && args[0] is "--canonical" or "--canonical-dtd") return CanonicalComparison.Run(args);
 if (args.Length > 0 && args[0] == "--name-event-roundtrip") return NameEventRoundtrip.Run(args);
@@ -10,11 +11,16 @@ if (args.Length > 0 && args[0] == "--namespace-copy") return NamespaceCopy.Run(a
 if (args.Length > 0 && args[0] == "--edition-matrix") return EditionMatrix.Run(args);
 if (args.Length > 0 && args[0] == "--schema-matrix") return SchemaValidationMatrix.Run(args);
 if (args.Length > 0 && args[0] == "--diagnostics") return SelectedDiagnostics.Run(args);
-if (args.Length > 0 && args[0] == "--validate-dtd") return DtdValidationComparison.Run(args);
+if (args.Length > 0 && args[0] is "--validate-dtd" or "--probe-children-content-rule" or "--validate-production-dtd") return DtdValidationComparison.Run(args);
 
-if (args.Length != 2 && (args.Length != 4 || args[2] != "--overlay"))
+// The ordinary corpus runner uses the same public default route as the matrix.
+// Retain the historical whole-native control explicitly; never infer it from AllowDtd.
+int nativeFlags = args.Count(a => a == "--production-native-reader");
+bool productionNativeReader = nativeFlags == 1;
+if (productionNativeReader) args = args.Where(a => a != "--production-native-reader").ToArray();
+if (nativeFlags > 1 || (args.Length != 2 && (args.Length != 4 || args[2] != "--overlay")))
 {
-    Console.Error.WriteLine("Usage: XmlConformance <path/to/xmlconf.xml> <report.json> [--overlay <paths.json>]");
+    Console.Error.WriteLine("Usage: XmlConformance <path/to/xmlconf.xml> <report.json> [--overlay <paths.json>] [--production-native-reader]");
     return 2;
 }
 string manifest = Path.GetFullPath(args[0]);
@@ -48,8 +54,8 @@ foreach (var test in cases)
         using var input = File.OpenRead(path);
         bool accepted = true;
         string message = "";
-        try { using var reader = options.CreateReader(input); while (reader.Read()) { } }
-        catch (XmlException e)
+        try { using var reader = productionNativeReader ? HistoricalNativeReaderFactory.CreateReader(input, options) : options.CreateReader(input); while (reader.Read()) { } }
+        catch (Exception e) when (e is XmlException or XmlProcessingException)
         {
             accepted = false;
             message = e.Message;
@@ -70,14 +76,25 @@ var counts = results.GroupBy(r => r.Status).ToDictionary(g => g.Key, g => g.Coun
 var report = new
 {
     Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
-    Profile = "XML1.0 edition5 / NS1.0 edition3; namespace-aware nonvalidating; internal DTD only",
+    Profile = productionNativeReader
+        ? "XML1.0 edition5 / NS1.0 edition3; namespace-aware nonvalidating; internal DTD only"
+        : "XML1.0 edition5 / NS1.0 edition3; public candidate; namespace-aware nonvalidating; bounded internal DTD; strict UTF8/UTF16",
     Manifest = manifest,
     Counts = counts,
     AppliedOverlay = overlay,
     Limitations = "No canonical output/DTD validity check; not-run is not pass; rejection reason not certified. No XML1.1, external resources, or namespace-disabled profile.",
     Results = results
 };
-File.WriteAllText(args[1], JsonSerializer.Serialize(report, new JsonSerializerOptions { WriteIndented = true }));
+var reportNode = JsonSerializer.SerializeToNode(report)!;
+reportNode["RoutingContract"] = MatrixEngineIdentity.RoutingContract;
+reportNode["ReaderBackend"] = productionNativeReader ? MatrixEngineIdentity.HistoricalBackend : MatrixEngineIdentity.OwnedBackend;
+reportNode["EngineIdentity"] = JsonSerializer.SerializeToNode(MatrixEngineIdentity.Capture("production", productionNativeReader));
+if (!productionNativeReader)
+{
+    reportNode["ProductionPolicy"] = JsonSerializer.SerializeToNode(EditionMatrix.CandidateProductionPolicy());
+    reportNode["Transport"] = "Public candidate original-byte Stream; strict UTF8/UTF16";
+}
+File.WriteAllText(args[1], reportNode.ToJsonString(new JsonSerializerOptions { WriteIndented = true }));
 Console.WriteLine(JsonSerializer.Serialize(counts));
 Console.WriteLine("Report: " + Path.GetFullPath(args[1]));
 return results.Any(r => r.Status is "fail" or "harness-error") ? 1 : 0;
@@ -88,15 +105,89 @@ namespace XmlConformance
 
     public static class Selection
     {
-        public static string? PolicyReason(XmlException error)
+        internal static (int? Line, int? Position, string? SourceUri) XmlLocation(Exception? error) => error switch
         {
+            XmlProcessingException owned => (owned.LineNumber, owned.LinePosition, owned.SourceUri),
+            XmlException native => (native.LineNumber, native.LinePosition, native.SourceUri),
+            _ => (null, null, null)
+        };
+
+        internal static bool MatchesXmlDiagnostic(Exception error, string raw) => error switch
+        {
+            XmlProcessingException owned => string.Equals(owned.Message, raw, StringComparison.Ordinal) ||
+                string.Equals(owned.Message, new XmlProcessingException(raw, null, owned.LineNumber, owned.LinePosition).Message, StringComparison.Ordinal),
+            XmlException native => string.Equals(native.Message, raw, StringComparison.Ordinal) ||
+                string.Equals(native.Message, new XmlException(raw, null, native.LineNumber, native.LinePosition).Message, StringComparison.Ordinal),
+            _ => false
+        };
+
+        public static string? PolicyReason(Exception error)
+        {
+            if (error is not (XmlException or XmlProcessingException)) return null;
             string message = error.Message;
+            // Match known owned and native diagnostics using their actual location rendering,
+            // without parsing/inventing coordinates or classifying arbitrary user exceptions.
+            bool KnownDiagnostic(string raw) => MatchesXmlDiagnostic(error, raw);
+            if (KnownDiagnostic("DTD processing is prohibited.")) return "dtd-prohibited-policy";
+            if (KnownDiagnostic("Unexpanded XML entity references cannot be consumed as complete values."))
+                return "unresolved-entity-policy";
+            if (KnownDiagnostic("Unresolved references in namespace or XML context attributes are unsupported.") ||
+                KnownDiagnostic("Standalone entity reference origin is outside the supported profile.") ||
+                KnownDiagnostic("Undeclared raw entity references within parameter entities are outside the supported standalone profile."))
+                return "unsupported-dtd-profile-policy";
+            // Only the XML 1.0 candidate's known standalone/PE profile diagnostic.
+            // Binding labels are bounded by Core; compare the whole raw/rendered diagnostic,
+            // not a broad 'unsupported', 'DTD' or malformed-syntax substring.
+            foreach (string kind in new[] { "external", "nonempty internal" })
+            {
+                string prefix = $"Standalone documents with parameter entity references exclude the {kind} parameter binding '";
+                if (!message.StartsWith(prefix, StringComparison.Ordinal)) continue;
+                int end = message.IndexOf("'.", prefix.Length, StringComparison.Ordinal);
+                if (end > prefix.Length && end - prefix.Length <= 65
+                    && message.AsSpan(prefix.Length, end - prefix.Length).IndexOfAny('\r', '\n', '\'') < 0
+                    && KnownDiagnostic(message[..(end + 2)]))
+                    return "unsupported-dtd-profile-policy";
+            }
+            if (KnownDiagnostic("The public byte reader supports only UTF-8 and UTF-16 encoding declarations.")
+                || KnownDiagnostic("Unsupported XML byte signature/order.")) return "encoding-profile-policy";
+            if (KnownDiagnostic("XML document character limit exceeded.")
+                || KnownDiagnostic("XML expanded entity character limit exceeded.")
+                || KnownDiagnostic("XML element nesting limit exceeded.")
+                || KnownDiagnostic("XML entity nesting limit exceeded.")
+                || KnownDiagnostic("XML entity invocation identifier limit exceeded.")
+                || KnownDiagnostic("XML content-model nesting limit exceeded.")
+                || KnownDiagnostic("XML line/column counter exceeds the supported range.")) return "resource-limit-policy";
+            if (KnownDiagnostic("External XML entities and DTDs are not permitted.")) return "external-resource-policy";
+            if (KnownDiagnostic("XML namespace comparison resource limit exceeded.")) return "resource-limit-policy";
+            // Preserve existing native-reader policy matching, including localized quota diagnostics.
+            if (error is not XmlException) return null;
             if (message.Contains("External XML entities and DTDs are not permitted.", StringComparison.Ordinal)) return "external-resource-policy";
             // System.Xml quota errors name their setting even in localized messages.
             if (message.Contains("MaxCharactersInDocument", StringComparison.Ordinal)
                 || message.Contains("MaxCharactersFromEntities", StringComparison.Ordinal)
                 || message.Contains("XML namespace comparison resource limit exceeded.", StringComparison.Ordinal)
                 || message.Contains("XML depth exceeds the limit of", StringComparison.Ordinal)) return "resource-limit-policy";
+            return null;
+        }
+
+        // Explicit Fourth execution only; the legacy Fifth selector and catalog remain unchanged.
+        internal static string? FourthSkipReason(string kind, string recommendation, string version,
+            string edition, string namespaces, string entities, bool authenticatedHistorical)
+        {
+            string[] Tokens(string value) => value.Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            var versions = Tokens(version);
+            var editions = Tokens(edition);
+            if (recommendation.StartsWith("NS1.1", StringComparison.Ordinal)
+                || (versions.Length != 0 && !versions.Contains("1.0"))
+                || (versions.Length == 0 && recommendation == "XML1.1"))
+                return "unsupported XML/namespace version";
+            if (editions.Length != 0 && !editions.Contains("4")) return "different specification edition";
+            if (editions.Length != 0 && versions.Length != 1 && !authenticatedHistorical)
+                return "unresolved XML edition attribution";
+            if (namespaces == "no") return "namespace-disabled profile";
+            if (entities.Length != 0 && entities != "none") return "external entities required by manifest";
+            if (kind == "error") return "optional-error case";
+            if (kind is not ("valid" or "invalid" or "not-wf")) return "unknown expected category";
             return null;
         }
 

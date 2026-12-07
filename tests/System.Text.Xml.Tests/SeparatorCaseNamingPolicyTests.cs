@@ -130,7 +130,7 @@ public sealed class SeparatorCaseNamingPolicyTests
         foreach (var policy in Policies)
         {
             var map = new Dictionary<string, int> { ["A B"] = 1, ["A  B"] = 2 };
-            Assert.Throws<System.Xml.XmlException>(() => Serializer.Serialize(map, new XmlSerializerOptions { DictionaryKeyPolicy = policy }));
+            Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(map, new XmlSerializerOptions { DictionaryKeyPolicy = policy }));
             Assert.Equal(new[] { "A B", "A  B" }, map.Keys);
             Assert.Equal("", policy.ConvertName("   "));
             Assert.Contains("key=\"\"", Serializer.Serialize(new Dictionary<string, int> { ["   "] = 1 },

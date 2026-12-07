@@ -1,7 +1,7 @@
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml.Internal.Reader;
+using System.Text.Xml;
 using System.Xml.Linq;
 using Xunit;
 
@@ -11,10 +11,10 @@ public sealed class CandidateXml11ReferencedControlTests
 {
     private const string Declaration = "<?xml version='1.1'?>";
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_rmt_054_includes_actual_form_feed_not_reference_spelling()
     {
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root));
         byte[] Pin(string path, int length, string hash)
         {
@@ -38,7 +38,7 @@ public sealed class CandidateXml11ReferencedControlTests
         {
             using var reader = Open(Encoding.Latin1.GetString(original), bytes, buffer, original: original);
             Assert.Equal("\u000c", Content(reader));
-            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
         }
     }
 
@@ -75,7 +75,7 @@ public sealed class CandidateXml11ReferencedControlTests
                 using var reader = Open(Declaration + body, bytes, 1);
                 Assert.Equal(ParserErrorCode.MalformedSubset,
                     Assert.Throws<ParserFailure>(() => Content(reader)).Code);
-                Assert.Equal(ReadState.Error, reader.ReadState);
+                Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
             }
         }
         foreach (string body in new[] { "<r>&#0;</r>", "<r a='&#x0;'/>",
@@ -96,14 +96,14 @@ public sealed class CandidateXml11ReferencedControlTests
         using var reader = Open(Declaration + "<r/>", false, 1);
         reader.Input.PushEntity(new EntityDefinition("unchecked", false, fragment));
         Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, Assert.Throws<ParserFailure>(() => Content(reader)).Code);
-        Assert.Equal(ReadState.Error, reader.ReadState);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         Assert.Null(reader.Dtd);
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_IBM_comment_after_unused_entity_is_admitted()
     {
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root));
         byte[] original = File.ReadAllBytes(Path.Combine(root, "ibm", "xml-1.1", "valid", "P02", "ibm02v03.xml"));
         Assert.Equal(656, original.Length);
@@ -118,7 +118,7 @@ public sealed class CandidateXml11ReferencedControlTests
             using var reader = Open(xml, bytes, buffer, original: original);
             Assert.Equal("", Content(reader));
             Assert.NotNull(reader.Dtd);
-            Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+            Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
         }
     }
 
@@ -152,21 +152,21 @@ public sealed class CandidateXml11ReferencedControlTests
 
     private static CandidateXmlReader Open(string xml, bool bytes, int buffer, bool entities = true, byte[]? original = null)
         => bytes ? new CandidateXmlReader(new MemoryStream(original ?? Encoding.UTF8.GetBytes(xml)),
-            xml11: true, xml11ElementDeclarations: true, xml11TextEntities: entities, bufferSize: buffer)
+            xml11: true, xml11ElementDeclarations: true, xml11TextEntities: entities, bufferSize: buffer, historicalExperimentalSemantics: true)
         : new CandidateXmlReader(new StringReader(xml), xml11: true, xml11ElementDeclarations: true,
-            xml11TextEntities: entities, bufferSize: buffer);
+            xml11TextEntities: entities, bufferSize: buffer, historicalExperimentalSemantics: true);
 
     private static string Content(CandidateXmlReader reader, string? direct = null, string? expanded = null)
     {
         var value = new StringBuilder();
         while (reader.Read())
         {
-            if (reader.NodeType == XmlNodeType.Element && direct is not null)
+            if (reader.NodeType == CoreXmlNodeType.Element && direct is not null)
             {
                 Assert.Equal(direct, reader.GetAttribute("direct"));
                 Assert.Equal(expanded, reader.GetAttribute("expanded"));
             }
-            if (reader.Depth > 0 && reader.NodeType is XmlNodeType.Text or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
+            if (reader.Depth > 0 && reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
                 value.Append(reader.Value);
         }
         return value.ToString();

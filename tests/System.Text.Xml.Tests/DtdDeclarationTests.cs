@@ -1,5 +1,5 @@
 using System.Net;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Xml;
 using Xunit;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
@@ -147,11 +147,13 @@ public sealed class DtdDeclarationTests
     [InlineData("PUBLIC 'id' PUBLIC 'other'")]
     [InlineData("PUBLICX 'id'")]
     [InlineData("system 'id'")]
-    public void Invalid_notation_identifiers_are_rejected(string declaration) => Reject("<!NOTATION n " + declaration + ">", "MalformedSubset");
+    public void Invalid_notation_identifiers_are_rejected(string declaration) => Reject("<!NOTATION n " + declaration + ">",
+        declaration is "SYSTEM 'id#fragment'" or "PUBLIC 'id' 'id#fragment'" or "SYSTEM '&#65;'"
+            ? "SystemIdentifierFragment" : "MalformedSubset");
 
     [Theory]
-    [InlineData("<!NOTATION a:b SYSTEM 'id'>")]
-    [InlineData("<!NOTATION :a PUBLIC 'id'>")]
+    [InlineData("<!NOTATION a:b SYSTEM 'id'>", "ColonInDtdDeclarationName")]
+    [InlineData("<!NOTATION :a PUBLIC 'id'>", "ColonInDtdDeclarationName")]
     [InlineData("<!NOTATION 1bad PUBLIC 'id'>")]
     [InlineData("<!ELEMENT r EMPTY><!ELEMENT r (a|)>")]
     [InlineData("<!NOTATION n SYSTEM 'first'><!NOTATION n PUBLIC 'a\"b'>")]

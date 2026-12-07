@@ -14,8 +14,8 @@ public sealed class ConverterDefaultBindingTests
         [XmlRoot("n")]public class Model{[XmlElement("v")]public Value Value{get;set;}}
         public sealed class Converter:XmlConverter<Value>{
           public static int Writes;public bool IsDefaultValue(object value)=>throw new Exception("public lookalike");
-          public override Value Read(XmlReader r,XmlSerializerOptions o)=>new(){N=r.ReadElementContentAsInt()};
-          public override void Write(XmlWriter w,Value v,XmlSerializerOptions o){Writes++;w.WriteString(v.N.ToString());}}
+          public override Value Read(CoreXmlReader r,XmlSerializerOptions o)=>new(){N=r.ReadElementContentAsInt()};
+          public override void Write(CoreXmlWriter w,Value v,XmlSerializerOptions o){Writes++;w.WriteString(v.N.ToString());}}
         """;
     private const string Consumer = """
         using System;using System.Text.Xml;using System.Text.Xml.Serialization;using System.Text.Xml.Serialization.Metadata;

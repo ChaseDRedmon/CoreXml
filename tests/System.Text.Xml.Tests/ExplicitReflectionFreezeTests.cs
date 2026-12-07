@@ -208,7 +208,7 @@ public sealed class ExplicitReflectionFreezeTests
     {
         var options = new XmlSerializerOptions(); options.MakeReadOnly(true);
         using var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE r [<!ENTITY x 'v'>]><r>&x;</r>"));
-        var error = Assert.Throws<System.Xml.XmlException>(() =>
+        var error = Assert.Throws<System.Text.Xml.XmlProcessingException>(() =>
         {
             using var reader = options.CreateReader(stream);
             while (reader.Read()) { }
@@ -272,10 +272,10 @@ public sealed class ExplicitReflectionFreezeTests
         Assert.Equal(0, converter.Reads); Assert.Equal(0, converter.Writes);
         Assert.Equal(128, options.MaxCharactersInDocument); Assert.Equal(16, options.MaxCharactersFromEntities); Assert.Equal(4, options.MaxDepth);
         using var external = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("<!DOCTYPE r [<!ENTITY e SYSTEM 'urn:stx:blocked'>]><r>&e;</r>"));
-        var error = Assert.Throws<System.Xml.XmlException>(() => Drain(external));
+        var error = Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Drain(external));
         Assert.Contains("External XML entities and DTDs are not permitted.", error.ToString()); Assert.True(external.CanRead);
         using var oversized = new MemoryStream(System.Text.Encoding.UTF8.GetBytes("<r>" + new string('x', 256) + "</r>"));
-        Assert.Throws<System.Xml.XmlException>(() => Drain(oversized)); Assert.True(oversized.CanRead);
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Drain(oversized)); Assert.True(oversized.CanRead);
         Assert.Equal(0, converter.Reads); Assert.Equal(0, converter.Writes);
         void Drain(Stream stream) { using var reader = options.CreateReader(stream); while (reader.Read()) { } }
     }
@@ -292,9 +292,9 @@ public sealed class ExplicitReflectionFreezeTests
         private int _reads, _writes;
         public int Reads => Volatile.Read(ref _reads);
         public int Writes => Volatile.Read(ref _writes);
-        public override int Read(System.Xml.XmlReader reader, XmlSerializerOptions options)
+        public override int Read(CoreXmlReader reader, XmlSerializerOptions options)
         { Interlocked.Increment(ref _reads); return reader.ReadElementContentAsInt() - 6; }
-        public override void Write(System.Xml.XmlWriter writer, int value, XmlSerializerOptions options)
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options)
         { Interlocked.Increment(ref _writes); writer.WriteValue(value + 6); }
     }
 

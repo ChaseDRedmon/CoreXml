@@ -22,6 +22,23 @@ public sealed class Utf8TokenBomConflictTests
     [InlineData("UTF-32")]
     [InlineData("UTF-32LE")]
     [InlineData("UTF-32BE")]
+    [InlineData("ASCII")]
+    [InlineData("ISO_8859-1")]
+    [InlineData("latin1")]
+    [InlineData("l1")]
+    [InlineData("IBM819")]
+    [InlineData("CP819")]
+    [InlineData("csISOLatin1")]
+    [InlineData("unicode")]
+    [InlineData("unicodeFFFE")]
+    [InlineData("ucs-2")]
+    [InlineData("iso-10646-ucs-2")]
+    [InlineData("ucs-4")]
+    [InlineData("iso-10646-ucs-4")]
+    [InlineData("ISO-8859-2")]
+    [InlineData("windows-1252")]
+    [InlineData("utf-7")]
+    [InlineData("IsO-10646-UcS-4")]
     [InlineData("iSo-8859-1")]
     [InlineData("uS-aScIi")]
     [InlineData("uTf-16bE")]
@@ -52,6 +69,7 @@ public sealed class Utf8TokenBomConflictTests
     [Theory]
     [InlineData("<?xml version='1.0' encoding=' ISO-8859-1'?><r/>")]
     [InlineData("<?xml version='1.0' encoding='UTF/16'?><r/>")]
+    [InlineData("<?xml version='1.0' encoding='iso_8859-1:1987'?><r/>")]
     [InlineData("<?xml version='1.0' encoding=''?><r/>")]
     [InlineData("<?xml version='1.0' encoding='ISO-8859-1' standalone='maybe'?><r/>")]
     [InlineData("<?xml version='1.0' encoding='X-unknown' standalone='maybe'?><r/>")]
@@ -64,11 +82,11 @@ public sealed class Utf8TokenBomConflictTests
             FailureAtEverySplit(Bytes(xml, bom), typeof(FormatException));
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public async Task Original_hst_lhs_007_bytes_are_pinned_and_rejected_at_every_split()
     {
         // Original corpus bytes, not decoded/re-encoded text or canonical output.
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root));
         byte[] bytes = File.ReadAllBytes(Path.Combine(root, "eduni/misc/007.xml"));
         Assert.Equal(51, bytes.Length);

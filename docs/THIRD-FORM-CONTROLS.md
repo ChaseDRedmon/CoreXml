@@ -206,6 +206,28 @@ whitespace removal are unchanged. No preamble/body literal is special-cased.
 Successful validating EOF, diagnostics and dependency gates still withhold
 publication on failure. The compiled verifier produced the independently transcribed 758 bytes (SHA-256 `afc9652595b27166c290006baaa61fb1dba1f77db335fa07f1f68d1680609586`). A 660-byte file exists under `valid/P54/out/`, but the catalog assigns neither OUTPUT nor OUTPUT3 for this fixture.
 
+## PUBLIC-only notation: valid-sa-069 (source only)
+
+The original `xmlconf/xmltest/valid/sa/069.xml` is 93 bytes, SHA-256
+`66e4c40d6eda52f783783480d85929f3bc145fdb4f059d159c70a707d6b720d2`.
+It declares `n` with public identifier `whatever`, no system identifier and no
+entities. The pinned `sun/cxml.html` DTD3 reuses the Notations production,
+which permits PUBLIC without a system literal. For this input the derived
+output should be the following UTF-8 bytes, LF separators, **no trailing LF**:
+
+```xml
+<!DOCTYPE doc [
+<!NOTATION n PUBLIC 'whatever'>
+]>
+<doc></doc>
+```
+
+The catalog assigns `valid/sa/out/069.xml` as OUTPUT (62 bytes, SHA-256
+`c1226c652433e38594c91e99c5a6106a7ac9891dbf613bad47c8a1c7c59ba007`), not
+OUTPUT3. Its identical spelling is not a historical Third Form comparison.
+The metadata pass must deny external resolution. Runtime output, validating
+EOF and the independent verifier gate are pending.
+
 ## External subset/PE chain: 007 then 005
 
 Neither original document specifies an attribute on `doc`. In `valid-not-sa-007`, `007.ent` declares `a1 CDATA "v1"` directly. In `valid-not-sa-005`, `005-1.ent` declares `doc EMPTY` and references an external parameter entity; `005-2.ent` supplies the attribute declaration. Both validating readers report `a1="v1"` with `IsDefault=true`. Neither root contains character data. Explicit end tags therefore give the same derived UTF-8 bytes, `<doc a1="v1"></doc>`. Each catalog OUTPUT agrees, but neither is an assigned OUTPUT3. Request receipts distinguish the one- and two-dependency paths; the bytes alone cannot.
@@ -235,8 +257,10 @@ Each output below is ASCII/UTF-8 without BOM or terminal newline:
 
 Python hashlib independently calculated these literal hashes during source
 preparation. This establishes byte consistency, not runtime acceptance or archive
-authenticity. `tools/XmlConformance/verify-dtd-validation.py` checks all seven
-exact report base64/hash/length tuples, excludes ineligible originals and derived controls, and requires report details disclaiming OUTPUT3 comparison.
+authenticity. `NativeDtdCorpusAuditTests` and `NativeDtdDerivedAudit` replace the
+former Python native DTD verifier, checking the original seven and two additional
+exact report base64/hash/length tuples, excluding ineligible originals and derived
+controls, and requiring report details disclaiming OUTPUT3 comparison.
 These are independently derived bytes, never an original OUTPUT3 comparison.
 Existing OUTPUT/OUTPUT3 oracles remain untouched. Fresh independent
 source review and coordinator-authorized regression/build are still required.

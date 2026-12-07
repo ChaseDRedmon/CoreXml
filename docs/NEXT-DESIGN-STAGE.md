@@ -1968,6 +1968,290 @@ values, but not XML whitespace before or after the root. Numeric references reta
 U+FEFF as character data. This source contract is not verification or approval of
 the public token APIs or a replacement backend.
 
+The #9/#3 generated direct-handler source slice optionally uses the existing five-argument
+`XmlTypeInfo<T>(root, Func<T>?, members, namespaceUri, Action<Utf8XmlWriter,T>)`
+carrier for explicitly registered, normalized Default=0 requests only. Metadata requests
+and graph-discovered unregistered types retain the existing metadata emitter. Its finite
+profile is a public sealed top-level nongeneric ordinary direct-object non-enumerable
+class with an ordinary public zero-argument creator, no mapped fields, callbacks,
+unmapped override, constructor plans, required/init construction, creation policies or
+omission predicates, and at least one empty-namespace int/bool/string Element or Attribute
+(nonnullable int/bool, ordinary string or string?); local Never is harmless.
+Root namespace must also be empty. The P4 attribute extension writes attributes before
+content, using stable ascending metadata Order (discovery order on ties) within each group,
+evaluating each getter once before writing its member. Integers use invariant formatting,
+booleans use `true`/`false`, and null attributes are omitted. Nonnull string elements call
+`Text` even when empty, preserving full end tags. Null string elements call
+`Attribute("xsi:nil", "true")`, then
+`Attribute("xmlns:xsi", "http://www.w3.org/2001/XMLSchema-instance")`, then `EndElement`,
+preserving native attribute order and the spaced empty close. It does not call `Complete`.
+The selected Core constructor, writer operations (including exact `Attribute(string,string)`
+when strings or attributes are present), framework delegate and formatter identities must bind semantically;
+attribute handlers additionally require the actual referenced Core's public constant
+`XmlTypeInfo.SupportsDirectAttributeHandlers` to be true, because the previous constructor
+signature admitted elements only. Missing, ambiguous or shadowed optional capabilities
+(including older Core without the handler constructor) silently retain metadata, without weakening existing admission/binding
+diagnostics or STXG004. Mixing the string-capable generator with the unpublished int/bool-only
+intermediate carrier of this milestone is unsupported; that same-signature intermediate
+capability is not version-negotiated.
+
+The carrier is trusted executable metadata, not a proof of getter/handler equivalence.
+The serializer uses the actually selected metadata and frozen operation options, only for
+owned synchronous byte output with a nonnull exact-type root, no converters, compact layout,
+default omission/cycle policy and MaxDepth at least two. If the selected metadata contains any
+string members, `RespectNullableAnnotations` must be false: ordinary `ShouldWriteMember` may
+otherwise reject a null getter result. Int/bool-only eligibility is unchanged. No getter pre-scan
+or retry is permitted. String-capable dispatch enables namespace mode. The per-element attribute
+capacity is the larger of the root attribute count and the two declarations/attributes needed
+by a nil string element. The name limit comes from root/member names and, for string contracts,
+at least `"xmlns:xsi".Length`. Both document and pending-tag byte limits are `long.MaxValue`;
+the spaced-empty-close flag is enabled for string or attribute contracts. These are compatibility settings, not new arbitrary output limits or a bounded-memory
+promise. Public token-writer defaults and string/stream/async routes are unchanged. Other member
+types, mapped namespaces, omission/predicates, callbacks, construction plans and broader profiles
+remain excluded. Wrapping metadata does not inherit the handler. Runtime dispatch guards remain
+authoritative; this source-only slice is not execution, deployment, backend or performance approval.
+
+### Public flat async candidate selection (#9)
+
+The two existing public `SerializeAsync<T>` Stream overloads now select the bounded
+`Utf8XmlStreamWriter` for a finite subset of their already admitted flat metadata.
+`Prepare(options)` and `PrepareAsyncWrite` still run once, with the actual frozen
+operation options and authoritative explicit root metadata where supplied. Selection
+inside the existing `WriteFlatRootAsync` binder reads only that metadata and options:
+no registered converters (`Converters.Count == 0`), empty root/member namespaces,
+Element string/int/bool/nullable int/bool members and Attribute int/bool/nullable
+int/bool members. Root/member NCNames must pass the existing scalar-aware
+`XmlNameCharacters.IsNCName` predicate, fit 1024 UTF-8 bytes and remain admitted
+by native `XmlConvert.VerifyNCName`. Public metadata admission is unchanged; private
+Fifth Edition metadata does not widen this public selection. Empty member lists,
+null roots and controlled `WriteIndented` layout are supported. No getter, callback,
+ShouldSerialize/default predicate, converter, resolver or destination capability is
+probed to select the candidate.
+
+String Attributes, Text members, mapped namespaces, names outside that subset,
+contracts exceeding the metadata-derived operation bound below and any
+registered converter (even unrelated to the root or members) retain the native
+asynchronous XmlWriter route **before model/output effects**. Converter exclusion
+reads the frozen collection count only: admission's existing converter checks remain
+unchanged and selection makes no additional converter probes. Previously unsupported
+contracts still reject in admission. There is no candidate attempt followed by native
+retry, output replay, new residual output cap, or inferred context/default options.
+The earlier generated synchronous handler selection above remains independent; this
+async path does not invoke or trust a generated direct handler.
+
+The single existing binder retains getter-once, callback, ShouldWriteMember, null,
+required, runtime-root/member-type and MaxDepth checks in their existing positions,
+including cancellation checks around model effects. Local operation branches await
+actual candidate StartElement/Attribute/Text/EndElement operations. Nil emits
+`xsi:nil="true"` before `xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"`,
+with native ` />` empty-close spelling, for both a nil root and nil child. The spaced
+close is an internal stream-writer constructor setting only; public token-writer
+constructors/defaults are unchanged. Namespace-free bounded scalar Attributes use
+that same awaited candidate Attribute operation after the unchanged declared scalar
+formatter/type checks. String values have no arbitrary length cap. After existing declared scalar formatting
+and type checks, the shared Core character validator scans the complete immutable
+value before any value emission or pending-tag commit; a later invalid XML character
+or unpaired surrogate cannot allow an earlier range of that value to escape. Earlier
+document output can still be partial. Only the existing validator's internal visibility
+changes; XML character rules and escaping remain shared with the token writer.
+
+Text uses awaited `TextAsync(value,index,count)` operations of at most 512 UTF-16
+units, shortening a range by one when needed to keep a surrogate pair together.
+Each unit costs at most five escaped UTF-8 bytes (`&amp;` or `&#xD;`); non-ASCII
+scalars cost less. A text operation can also commit its ordinary pending start tag:
+`512 * 5 + 1024 + 2 = 3586 < 4096`. A non-null text value never follows the fixed
+nil attributes. Empty strings still execute one empty text range, sealing the start
+tag and producing an explicit end tag; null values retain xsi:nil and ` />`.
+Core escaping preserves CR as `&#xD;`, escapes ampersand/less-than/greater-than
+(including `]]>` across ranges), and leaves LF/tab and text quotes literal.
+The fixed 4096-byte stage also fits name/end-tag operations and the two fixed nil
+attributes (less than 128 bytes together). Checked selection bounds each root
+Attribute at `4 + UTF8(name) + 11` bytes for int or `+ 5` for bool, summing every
+mapped Attribute regardless of suppression or nullability. The worst root tag is
+`1 + UTF8(root) + max(attributeSum, nilAttributeBytes) + 3`, including the spaced
+short close. With indentation enabled, that bound plus `NewLine.Length + IndentSize`
+must fit 4096. In namespace mode a following StartElement commits only the pending
+parent tag, not the new child tag; each child's nonnil pending tag plus a 512-unit
+text chunk and each nil tag plus its short close are also checked. End tags fit the
+1024-byte name bound. Contracts that cannot prove these bounds remain native,
+without evaluating or imposing a cap on actual values. `maxAttributes` is the larger
+of the mapped Attribute count and two (nil's attribute/declaration pair); nil roots
+never also write mapped Attributes, and children have only the nil pair.
+
+Candidate layout calls the existing shared `GetLayout` policy with namespace-free
+`XmlSpace.None` and the original depths, then awaits the internal stream-writer
+`LiteralElementWhitespaceAsync` operation. That operation uses the existing model's
+validated literal XML S primitive through the same exclusion, staging, terminal and
+settled-transport path as all other operations. It preserves literal CRLF rather than
+entitizing CR. The native helper still consults the real writer's effective XmlSpace;
+xml:space contracts remain residual. No raw entry point or second binder is added.
+No whole-value encoding, substring copy or whole-document buffer is introduced.
+Document bytes use `long.MaxValue`, not a new payload quota; bounded operation
+staging is not a total-memory/output-size promise.
+
+After closing the root the candidate awaits `CompleteAsync` and then explicit
+`FlushAsync`. Every transport operation is awaited to settlement, including
+non-cooperative cancellation; transport faults win over cancellation noticed after
+that await. Partial output is not rolled back, and candidate operation-sized writes
+are not a promise of native buffering/write-boundary equivalence. Neither route
+closes/disposes the borrowed destination. Candidate failure has no implicit flush or
+close; native success/failure still sets the existing facade's Discard flag before
+native disposal, preserving cleanup-output suppression and primary failures.
+No Task.Run, blocking bridge, second binder or whole-document buffer is introduced.
+
+Source migration revision **W-public-async-string #9**, based on
+`6dad7ec3716cb642e35d40e87fc31b5e4c3d1588`: retain
+`AsyncStreamContractTests.Caller_flush_fault_is_preserved_without_retry_or_close`
+as a native residual witness by registering an unrelated converter in its actual
+options (without changing admission's existing checks). Keep its int metadata/getter
+returning `1`, or migrate to string metadata/getter returning `"1"`; either must
+preserve exact `<root><value>1</value></root>` bytes, the same flush exception,
+one write/one flush, zero active work and the borrowed-open assertion. Short strings
+alone no longer select native output. Do not weaken the one-write oracle to fit
+candidate operation boundaries; qualify candidate flush-fault behavior separately.
+Also retain `AsyncStreamContractTests.Getter_failure_preserves_primary_fault_and_discards_buffered_tail`
+as a native residual witness with an unrelated converter and its exact zero-write,
+empty-output, primary-fault and open-stream assertions. The admitted candidate string
+route instead completes three submissions (`<root>`, `<first>buffered`, `</first>`)
+before the failing getter; qualify that exact partial UTF-8 prefix, fault identity,
+settlement and absence of later cleanup effects as a separate witness. Do not remove
+or relax the original buffered-native oracle.
+These are required test migrations, not test authorship or execution.
+
+Source extension **W-public-async-layout #9**, based on
+`0a15a009237d11e6cd66975362dae469e0fbae52`: the two exact native effect witnesses
+above still need the unrelated-converter residual control; `WriteIndented = true`
+or an accented admitted name is no longer a residual control. No additional existing
+source oracle needs relaxation or migration for this extension:
+`AsyncStreamContractTests.Actual_options_and_explicit_metadata_control_attribute_phase_order_and_layout`
+and `Callbacks_getters_and_predicates_have_exact_order_and_primary_fault` retain a
+string Attribute, so remain native with all literal/order/zero-write assertions intact.
+`Xml_space_controls_layout`, `Invalid_xml_space_fails_before_later_getter_or_output`
+and `P3PublicNativeClosureTests.Flat_layout_has_literal_wire_for_both_engines_and_xml_space_tokens`
+retain mapped XML namespace Attributes and remain native. The newly selected
+int/bool Attribute cases in `XmlSchemaProjectionTests` retain their literal/schema,
+declared-type, null, required and borrowed-stream oracles unchanged; they do not
+assert native submission boundaries. Add separate candidate layout/bounded-Attribute
+witnesses, not edits weakening any of these existing native oracles. A native effect
+comparison for newly authored selected-profile cases must explicitly register an
+unrelated converter in the actual options, preserving the same metadata and values.
+This is ordinary compatibility source authorship only; no execution was authorized.
+
+Qualification remains **UNRUN** pending fresh independent source review and the
+coordinator-authorized gates. Preserve existing async literal/effect/ownership and
+token staging oracles; add finite public dispatch, boundary-name, nil-order/spelling,
+callback/predicate/type/depth, cancellation/late-fault/pending-settlement, async-only
+transport, final-flush and residual-native witnesses. W1 retains both existing public
+warning annotations and route-44/45 DocIDs and entry anchors in
+`tests/System.Text.Xml.WarningConsumers/route-policy.json`:
+`Prepare(options)`, `PrepareAsyncWrite(typeof(T),options,null/typeInfo)` and
+`WriteFlatRootAsync(utf8Xml,value,options,info,cancellationToken)`.
+`tests/System.Text.Xml.Tests/WarningConsumerBindingTests.cs` uses a source identity /
+forward-binding overlay for those entries; those anchors alone do not bind or execute
+the candidate's internal operation branches, prove runtime compilation, warning-free
+use, hosted/client adoption, trim/AOT, broader conformance or performance. Retain its
+old oracles and qualify any later fixture extensions separately. This source candidate
+is not execution/readiness approval or a general asynchronous object backend.
+
+### Private explicit Fifth Edition metadata witness (#7 / #9)
+
+Internal `XmlTypeInfo.CreateFifthEdition` and `XmlPropertyInfo.CreateFifthEdition`
+construct explicit root and Element/Attribute metadata using the existing
+`XmlNameCharacters.IsNCName` XML 1.0 Fifth Edition predicate. They share the basic
+constructors' validation and initialization; only mapped-name admission changes.
+Text still skips name verification. Null/empty mapped names, invalid kinds,
+reserved xmlns namespaces/names and xsi:nil attributes, null collaborators,
+duplicate members, scalar-only Attribute/Text and mixed-content restrictions
+retain their guards. Existing public constructor chains still call native
+`XmlConvert.VerifyNCName` at the same validation point and in the same exception
+order. Derived registrations and discriminator tokens retain native checks.
+
+The finite intended witness is an ordinary parameterless object root with
+explicit scalar Element/Attribute members, testing U+037F and U+10000 in each
+mapped-name position alongside native-compatible controls. Pass these objects
+directly to the existing internal synchronous `SerializeCandidate` and
+`DeserializeCandidate` Stream/TextWriter/TextReader explicit-metadata overloads;
+they use the common `WriteRoot`/`ReadRoot` binders with operation-local metadata,
+not a new resolver, cache or payload engine. These basic factories add no
+callback/constructor-plan/handler configuration. They neither modify nor select
+the generated owned-byte handler carrier, nor widen the schema profile.
+
+Qualification still requires fresh independent source review and authorized
+actual execution: literal UTF-8/character output and typed input values through
+those private synchronous routes; preserved root/member spelling and namespaces;
+invalid/empty/colon/lone-surrogate rejection, reserved-name and duplicate guards,
+Text special cases, and native public-constructor rejection/exception-order
+controls. Authored source is not that evidence. Public constructors, reflection,
+generator diagnostics, public/default serializer routing and native reader/writer
+behavior are unchanged; passing private metadata to a public native route does
+not promise Fifth Edition support. This is ordinary conformance work, not backend
+adoption, certification, whole-library name parity, deployment or performance
+approval.
+
+### Conditional generated Fifth Edition mapped names (#7 / #9 / #148)
+
+Source-only **G-fifth-names**, based on
+`096e576306a82ee313cb1cfd7452110ec5dcf083`, conditionally widens the actual
+`XmlSerializerGenerator` admission for explicit Root, property Element/Attribute
+and supported field Element names through the already linked
+`XmlNameCharacters.IsNCName`. It depends on the sibling public `XmlTypeInfo` /
+`XmlPropertyInfo` constructor expansion: that grammar and the branch's public
+`XmlSerializerOptions.UseNativeReader` Boolean property must ship together.
+This generator patch alone does not make the base Core constructors accept
+these names. No new public marker, metadata factory or generated API is added.
+
+The capability requires the options class from the already selected Core assembly,
+its globally bound type identity, and one public instance nonindexed non-ref bool
+property with public ordinary getter/setter and matching member binding. Shadow,
+ambiguous, wrong-type, static, inaccessible, init-only or obsolete-error shapes do
+not enable it. Referenced dependencies remain trusted inputs, not authenticated
+publishers. Missing capability retains the old native admission and exact Fifth-only
+STXG002 reason, rather than generating metadata an older Core cannot construct.
+Native-compatible names remain admitted with or without the capability.
+
+Implicit roots deliberately retain both raw CLR spelling and old native-only
+admission, including rejection of newly Fifth-only CLR roots. Reflection uses
+`XmlConvert.EncodeLocalName(type.Name)`; emitting a newly admitted raw implicit
+root would disagree with that wire spelling. No encoding change is made to existing
+valid implicit names (including escape-looking CLR names). An explicit XmlRoot
+is required to opt such a root into the wider grammar. Native discriminator-token
+validation is unchanged. Invalid-name reasons, genuine attribute/type/member
+identity checks, reserved xmlns/xsi:nil, duplicate expanded names, Text special
+cases, structural-struct restrictions and all other model policies remain intact.
+The generated direct owned-byte handler eligibility, native formatter proofs,
+Default/Metadata distinction and metadata fallback are unchanged; wider names
+can reach the existing eligible handler, not a new dispatch or serialization engine.
+
+**Deferred oracles; no test edits or execution in this source assignment:**
+
+- Preserve `GeneratorTests.Native_contract_name_admission_reports_diagnostics_without_generator_failure`
+  and its full four-position matrix. With the matching expanded Core, qualify U+037F
+  and U+10000 as generated-source/compile/emit positives in Default and Metadata,
+  then literal root/member spelling, typed reads and eligible owned-byte handler
+  versus metadata fallback. Preserve native ASCII/accented positives unchanged.
+- Keep colon, empty and escaped lone-surrogate negatives as STXG002, with the same
+  root/property/field reason, severity/category, no native-boundary wording, no
+  generated contract, no generator exception/CS8785 and failed emit. Empty field
+  names retain the earlier `invalid XmlElement payload` reason. Retain all reserved,
+  duplicate, Text, symbol-identity and structural-policy negatives without relaxation.
+- Retain the old Fifth-only rejection matrix against an actual older Core lacking
+  UseNativeReader: exact `valid XML 1.0 Fifth Edition NCName` / `native XML backend`
+  STXG002 wording, no source/CS8785 and failed emit, with native-name positives.
+  Add wrong/shadow capability controls and implicit-root old-admission controls;
+  valid existing implicit wire spellings must remain byte-for-byte unchanged.
+- In `FifthEditionXmlWriterTests.Native_metadata_rejects_names_that_token_routes_preserve`,
+  only the public metadata constructor expectations migrate to acceptance with the
+  sibling expansion. Preserve the same actual native XmlConvert and XmlWriter
+  element/attribute rejection assertions and literal candidate/token-reader positives.
+  `Native_rejection_is_a_negative_control_not_the_name_oracle` stays unchanged.
+
+Fresh independent exact-candidate source review and coordinator-authorized regression,
+then the separate build and applicable generated-consumer gates remain due. This is
+ordinary conformance source authorship, not execution/readiness approval, general
+backend/name parity, certification, deployment or performance evidence. The preceding
+private-witness section records its earlier boundary; only the coordinated public
+constructor/generator work supersedes that boundary, not historical evidence.
+
 Current UTF-8 stream output and copying span deserialization do not implement these token APIs.
 [Parser feasibility](PARSER-FEASIBILITY.md) already shows reader-only changes cannot provide whole-library
 Fifth Edition name support; native writers and metadata validation also need coordinated work.

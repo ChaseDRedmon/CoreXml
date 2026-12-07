@@ -7,7 +7,7 @@ using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml;
-using System.Text.Xml.Experimental.Reader;
+using System.Text.Xml.Internal.Reader;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
@@ -76,8 +76,28 @@ public sealed class Utf8TokenVersionNumberTests
     [Theory]
     [InlineData("ISO-8859-1", true)]
     [InlineData("US-ASCII", true)]
+    [InlineData("UTF-16", true)]
+    [InlineData("UTF-16LE", true)]
     [InlineData("uTf-16bE", true)]
+    [InlineData("UTF-32", true)]
     [InlineData("UTF-32LE", true)]
+    [InlineData("UTF-32BE", true)]
+    [InlineData("ASCII", true)]
+    [InlineData("ISO_8859-1", true)]
+    [InlineData("latin1", true)]
+    [InlineData("l1", true)]
+    [InlineData("IBM819", true)]
+    [InlineData("CP819", true)]
+    [InlineData("csISOLatin1", true)]
+    [InlineData("unicode", true)]
+    [InlineData("unicodeFFFE", true)]
+    [InlineData("uCs-2", true)]
+    [InlineData("iSo-10646-uCs-2", true)]
+    [InlineData("uCs-4", true)]
+    [InlineData("iSo-10646-uCs-4", true)]
+    [InlineData("ISO-8859-2", true)]
+    [InlineData("windows-1252", true)]
+    [InlineData("UTF-7", true)]
     [InlineData("X-unknown", false)]
     [InlineData("UTF8", false)]
     public async Task Opt_in_applies_bom_conflicts_to_admitted_versions(string encoding, bool known)
@@ -126,10 +146,10 @@ public sealed class Utf8TokenVersionNumberTests
         }
     }
 
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public async Task Original_x_rmt_008b_reaches_unsupported_dtd_not_version_exclusion()
     {
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root));
         byte[] bytes = File.ReadAllBytes(Path.Combine(root, "eduni/errata-4e/008.xml"));
         Assert.Equal(110, bytes.Length);
@@ -139,12 +159,12 @@ public sealed class Utf8TokenVersionNumberTests
         await Check(bytes, error: typeof(R.PolicyException), message: "Unsupported declaration.");
         // Separate full-fixture decoded candidate control; no deletion of the DTD or version rewrite.
         using var text = new StringReader(new UTF8Encoding(false, true).GetString(bytes));
-        using var candidate = new CandidateXmlReader(text, allowDtd: true);
+        using var candidate = new CandidateXmlReader(text, allowDtd: true, historicalExperimentalSemantics: true);
         var elements = new List<string>();
         while (candidate.Read())
-            if (candidate.NodeType == XmlNodeType.Element) elements.Add(candidate.Name);
+            if (candidate.NodeType == CoreXmlNodeType.Element) elements.Add(candidate.Name);
         Assert.Equal(new[] { "foo" }, elements);
-        Assert.Equal(ReadState.EndOfFile, candidate.ReadState);
+        Assert.Equal(CoreXmlReadState.EndOfFile, candidate.ReadState);
     }
 
     private static async Task Check(byte[] bytes, R.Token[]? expected = null, Type? error = null, bool allow = true, string? message = null)

@@ -82,11 +82,11 @@ public sealed class ZeroPrefixInitTests
     public void Required_nullable_and_directional_ignore_respect_actual_options_before_activation()
     {
         using var scope = new ZeroInitObservation();
-        Assert.Throws<XmlException>(() => S.Deserialize<ZeroInitRequiredXml>("<ZeroInitRequiredXml/>")); Assert.Equal(0, scope.Constructors);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroInitRequiredXml>("<ZeroInitRequiredXml/>")); Assert.Equal(0, scope.Constructors);
         Assert.Null(S.Deserialize<ZeroInitRequiredXml>("<ZeroInitRequiredXml><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroInitRequiredXml>")!.Value);
         Assert.Equal(1, scope.Constructors);
         Assert.Null(S.Deserialize<ZeroInitNonNullable>("<ZeroInitNonNullable/>", new XmlSerializerOptions { RespectNullableAnnotations = true })!.Value);
-        Assert.Throws<XmlException>(() => S.Deserialize<ZeroInitNonNullable>("<ZeroInitNonNullable><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroInitNonNullable>", new XmlSerializerOptions { RespectNullableAnnotations = true }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroInitNonNullable>("<ZeroInitNonNullable><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroInitNonNullable>", new XmlSerializerOptions { RespectNullableAnnotations = true }));
         Assert.Null(S.Deserialize<ZeroInitNonNullable>("<ZeroInitNonNullable><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroInitNonNullable>", new XmlSerializerOptions { RespectNullableAnnotations = false })!.Value);
         Assert.Equal(0, S.Deserialize<InitOnlyZero>("<InitOnlyZero/>", new XmlSerializerOptions { RespectRequiredConstructorParameters = true })!.Value);
         foreach (Type t in new[] { typeof(ZeroInitReadIgnored), typeof(ZeroInitReadIgnoredSecond) })
@@ -95,10 +95,10 @@ public sealed class ZeroPrefixInitTests
         Assert.Equal(5, writeIgnored.Value); Assert.Equal("<ZeroInitWriteIgnored />", S.Serialize(writeIgnored));
         int before = scope.Constructors;
         foreach (string bad in new[] { "<!DOCTYPE zero><zero/>", "<zero><Alpha>true</Alpha><Alpha>false</Alpha></zero>", "<zero><wire_event>unfinished", "<zero><Alpha><x/></Alpha></zero>" })
-            Assert.Throws<XmlException>(() => S.Deserialize<ZeroInitPacket>(bad));
-        Assert.Throws<XmlException>(() => S.Deserialize<ZeroInitPacket>("<zero><unknown/></zero>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
-        Assert.Throws<XmlException>(() => S.Deserialize<ZeroInitPacket>(Wire, new XmlSerializerOptions { MaxCharactersInDocument = 10 }));
-        Assert.Throws<XmlException>(() => S.Deserialize<ZeroInitPacket>("<zero><x><y/></x></zero>", new XmlSerializerOptions { MaxDepth = 1 }));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroInitPacket>(bad));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroInitPacket>("<zero><unknown/></zero>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroInitPacket>(Wire, new XmlSerializerOptions { MaxCharactersInDocument = 10 }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroInitPacket>("<zero><x><y/></x></zero>", new XmlSerializerOptions { MaxDepth = 1 }));
         Assert.Equal(before, scope.Constructors);
         Assert.Equal(0, S.Deserialize<ZeroInitPacket>("<zero><z>9</z></zero>")!.Zeta); // wrong namespace is unknown, not a slot occurrence
         Assert.True(S.Deserialize<ZeroInitPacket>("<zero><alpha>true</alpha></zero>", new XmlSerializerOptions { PropertyNameCaseInsensitive = true })!.Alpha);
@@ -194,15 +194,15 @@ public sealed class ZeroPrefixInitTests
         Assert.Throws<FormatException>(() => S.Deserialize<ZeroHierarchyPacket>("<ZeroHierarchyPacket><a>bad</a></ZeroHierarchyPacket>"));
         foreach (string bad in new[] { "<!DOCTYPE ZeroHierarchyPacket><ZeroHierarchyPacket/>",
             "<ZeroHierarchyPacket><a>1</a><a>2</a></ZeroHierarchyPacket>", "<ZeroHierarchyPacket><a><x/></a></ZeroHierarchyPacket>", "<ZeroHierarchyPacket><a>unfinished" })
-            Assert.Throws<XmlException>(() => S.Deserialize<ZeroHierarchyPacket>(bad));
-        Assert.Throws<XmlException>(() => S.Deserialize<ZeroHierarchyPacket>("<ZeroHierarchyPacket><unknown/></ZeroHierarchyPacket>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroHierarchyPacket>(bad));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroHierarchyPacket>("<ZeroHierarchyPacket><unknown/></ZeroHierarchyPacket>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
         Assert.Null(scope.Last);
         Assert.Null(S.Deserialize<ZeroHierarchyPacket>("<ZeroHierarchyPacket xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>")); Assert.Null(scope.Last);
-        Assert.Throws<XmlException>(() => S.Deserialize<ZeroHierarchyRequiredLeaf>("<ZeroHierarchyRequiredLeaf/>"));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroHierarchyRequiredLeaf>("<ZeroHierarchyRequiredLeaf/>"));
         Assert.Null(scope.Last);
         Assert.Null(S.Deserialize<ZeroHierarchyRequiredLeaf>("<ZeroHierarchyRequiredLeaf><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroHierarchyRequiredLeaf>")!.Value);
         Assert.Null(S.Deserialize<ZeroHierarchyNonNullableLeaf>("<ZeroHierarchyNonNullableLeaf/>", new XmlSerializerOptions { RespectNullableAnnotations = true })!.Value);
-        Assert.Throws<XmlException>(() => S.Deserialize<ZeroHierarchyNonNullableLeaf>("<ZeroHierarchyNonNullableLeaf><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroHierarchyNonNullableLeaf>", new XmlSerializerOptions { RespectNullableAnnotations = true }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroHierarchyNonNullableLeaf>("<ZeroHierarchyNonNullableLeaf><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></ZeroHierarchyNonNullableLeaf>", new XmlSerializerOptions { RespectNullableAnnotations = true }));
         Assert.Equal("", S.Deserialize<ZeroHierarchyTextLeaf>("<ZeroHierarchyTextLeaf/>")!.Value);
         Assert.Null(S.Deserialize<ZeroHierarchyPacket>("<ZeroHierarchyPacket><z>wrong namespace</z></ZeroHierarchyPacket>")!.Zeta);
         Assert.Equal(5, S.Deserialize<ZeroHierarchyWriteLeaf>("<ZeroHierarchyWriteLeaf><Value>5</Value></ZeroHierarchyWriteLeaf>")!.Value);
@@ -273,8 +273,8 @@ public sealed class ZeroPrefixInitTests
     private sealed class PacketConverter : XmlConverter<ZeroInitPacket>
     {
         internal readonly ZeroInitPacket Value = new(); internal int Reads;
-        public override ZeroInitPacket Read(XmlReader r, XmlSerializerOptions o) { Reads++; r.Skip(); return Value; }
-        public override void Write(XmlWriter w, ZeroInitPacket v, XmlSerializerOptions o) => throw new NotSupportedException();
+        public override ZeroInitPacket Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { Reads++; r.Skip(); return Value; }
+        public override void Write(global::System.Text.Xml.CoreXmlWriter w, ZeroInitPacket v, XmlSerializerOptions o) => throw new NotSupportedException();
     }
 }
 

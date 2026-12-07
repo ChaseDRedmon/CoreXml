@@ -34,12 +34,12 @@ public sealed class InheritedConstructorTests
     public void Inherited_root_mapping_presence_defaults_text_and_declared_only_unmapped_override_remain_distinct()
     {
         var info = new XmlSerializerOptions().GetTypeInfo(typeof(InheritedRoot)); Assert.Null(info.UnmappedMemberHandling);
-        int before = InheritedRootBase.Created; Assert.Throws<XmlException>(() => S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h'/>")); Assert.Equal(before, InheritedRootBase.Created);
+        int before = InheritedRootBase.Created; Assert.Throws<XmlProcessingException>(() => S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h'/>")); Assert.Equal(before, InheritedRootBase.Created);
         var missing = S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='0'/>")!; Assert.Equal(0, missing.Id); Assert.Equal("fallback", missing.Name); Assert.Equal(99, missing.Amount); Assert.True(missing.Flag); Assert.Equal(new[] { "base:0", "derived:fallback", "before", "after" }, missing.Trace);
         var empty = S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='7'><name xmlns='urn:n'/></hierarchy>")!; Assert.Equal("", empty.Name);
         Assert.Null(S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='7'><name xmlns='urn:n' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></hierarchy>")!.Name);
         Assert.NotNull(S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='7'><unknown/></hierarchy>"));
-        Assert.Throws<XmlException>(() => S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='7'><unknown/></hierarchy>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='7'><unknown/></hierarchy>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }));
         Assert.Equal("", S.Deserialize<InheritedText>("<InheritedText/>")!.Text); Assert.Equal(7, S.Deserialize<InheritedText>("<InheritedText/>")!.Id);
         Assert.Null(S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>"));
     }
@@ -58,7 +58,7 @@ public sealed class InheritedConstructorTests
         int before = InheritedBaseFault.Created; Assert.Same(InheritedBaseFault.Failure, Assert.Throws<ApplicationException>(() => S.Deserialize<InheritedBaseFaultLeaf>("<InheritedBaseFaultLeaf/>"))); Assert.Equal(before + 1, InheritedBaseFault.Created); Assert.Equal(0, InheritedBaseFaultLeaf.AfterBase);
         before = InheritedEscapingBase.Created; Assert.Same(InheritedDerivedFault.Failure, Assert.Throws<ApplicationException>(() => S.Deserialize<InheritedDerivedFault>("<InheritedDerivedFault/>"))); Assert.Equal(before + 1, InheritedEscapingBase.Created); Assert.NotNull(InheritedEscapingBase.Last); Assert.False(InheritedEscapingBase.Last.Disposed);
         var wrapped = Assert.Throws<TargetInvocationException>(() => S.Deserialize<InheritedRoot>("<hierarchy xmlns='urn:h' id='3' enabled='false'><amount xmlns='urn:v'>-1</amount></hierarchy>")); Assert.Same(InheritedRootMiddle.Failure, wrapped.InnerException); var last = Assert.IsType<InheritedRoot>(InheritedRootBase.Last); Assert.False(last.Flag); Assert.Equal(99, last.Amount); Assert.DoesNotContain("after", last.Trace); Assert.False(last.Disposed);
-        before = InheritedRootBase.Created; foreach (string xml in new[] { "<!DOCTYPE hierarchy><hierarchy xmlns='urn:h' id='3'/>", "<hierarchy xmlns='urn:h' id='3'><name xmlns='urn:n'>a</name><name xmlns='urn:n'>b</name></hierarchy>", "<hierarchy xmlns='urn:h' id='3'><name xmlns='urn:n'>unfinished" }) Assert.Throws<XmlException>(() => S.Deserialize<InheritedRoot>(xml)); Assert.Equal(before, InheritedRootBase.Created);
+        before = InheritedRootBase.Created; foreach (string xml in new[] { "<!DOCTYPE hierarchy><hierarchy xmlns='urn:h' id='3'/>", "<hierarchy xmlns='urn:h' id='3'><name xmlns='urn:n'>a</name><name xmlns='urn:n'>b</name></hierarchy>", "<hierarchy xmlns='urn:h' id='3'><name xmlns='urn:n'>unfinished" }) Assert.Throws<XmlProcessingException>(() => S.Deserialize<InheritedRoot>(xml)); Assert.Equal(before, InheritedRootBase.Created);
     }
     [Fact]
     public void Legacy_zero_explicit_metadata_and_nested_root_authority_are_not_retargeted()

@@ -1,6 +1,27 @@
 //! Package mock inputs only: never compiler, PE/PDB or package acceptance evidence.
 use std::{fs, path::Path};
 
+// Exact linked-source and notice closure required by packages.rs; source bytes only.
+pub const LINKED_PACKAGE_INPUTS: &[(&str, &[u8])] = &[
+    ("src/System.Text.Xml/DOTNET-LICENSE.txt", include_bytes!("../../../../src/System.Text.Xml/DOTNET-LICENSE.txt")),
+    ("src/System.Text.Xml/Internal/Reader/CandidateXmlReader.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/CandidateXmlReader.cs")),
+    ("src/System.Text.Xml/Internal/Reader/CandidateXmlReader.Navigation.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/CandidateXmlReader.Navigation.cs")),
+    ("src/System.Text.Xml/Internal/Reader/ReaderNamespaceContext.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/ReaderNamespaceContext.cs")),
+    ("src/System.Text.Xml/Internal/Reader/DtdModel.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/DtdModel.cs")),
+    ("src/System.Text.Xml/Internal/Reader/InternalSubsetReader.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/InternalSubsetReader.cs")),
+    ("src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Attributes.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Attributes.cs")),
+    ("src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Elements.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Elements.cs")),
+    ("src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Entities.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Entities.cs")),
+    ("src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Markup.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Markup.cs")),
+    ("src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Notations.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Notations.cs")),
+    ("src/System.Text.Xml/Internal/Reader/ParserContracts.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/ParserContracts.cs")),
+    ("src/System.Text.Xml/Internal/Reader/ParserInput.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/ParserInput.cs")),
+    ("src/System.Text.Xml/Internal/Reader/XmlStreamTextReader.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/XmlStreamTextReader.cs")),
+    ("src/System.Text.Xml/Internal/Reader/PROVENANCE.md", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/PROVENANCE.md")),
+    ("src/System.Text.Xml/Internal/Reader/DOTNET-LICENSE.txt", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/DOTNET-LICENSE.txt")),
+    ("src/System.Text.Xml/Internal/Writer/FifthEditionXmlWriter.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Writer/FifthEditionXmlWriter.cs")),
+];
+
 pub fn package_inputs(root: &Path, configuration: &str) {
     for (relative, bytes) in [
         ("README.md", b"fixture readme".as_slice()),
@@ -19,7 +40,7 @@ pub fn package_inputs(root: &Path, configuration: &str) {
         ("src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs", include_bytes!("../../../../src/System.Text.Xml/Serialization/Metadata/XmlTypeInfo.cs").as_slice()),
         ("src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj", include_bytes!("../../../../src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj").as_slice()),
         ("src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs", include_bytes!("../../../../src/System.Text.Xml.SourceGeneration/XmlSerializerGenerator.cs").as_slice()),
-    ] {
+    ].into_iter().chain(LINKED_PACKAGE_INPUTS.iter().copied()) {
         let path = root.join(relative);
         fs::create_dir_all(path.parent().unwrap()).unwrap();
         fs::write(path, bytes).unwrap();

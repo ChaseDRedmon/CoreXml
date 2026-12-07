@@ -32,8 +32,20 @@ public sealed class SafeIndentedWritingTests
             if (family == 3) S.Serialize(sink, value, options, definition);
             else Write(family, sink, value, options, typed, context);
             Assert.Equal(Encoding.UTF8.GetBytes(expected), sink.ToArray());
-            Assert.Equal(2, sink.Flushes); Assert.Equal(0, sink.Closes); Assert.Equal(0, sink.Seeks);
+            Assert.Equal(1, sink.Flushes);
+            Assert.Equal(0, sink.Closes); Assert.Equal(0, sink.Seeks);
             Assert.True(sink.CanWrite); Assert.True(options.IsReadOnly);
+            // Historical direct framework control, not a second serializer/binder.
+            using var nativeSink = new ObservedStream();
+            using (var native = XmlWriter.Create(nativeSink, new XmlWriterSettings
+            {
+                Encoding = new UTF8Encoding(false, true), OmitXmlDeclaration = true,
+                CloseOutput = false, Indent = false, NewLineHandling = NewLineHandling.Entitize
+            }))
+                native.WriteRaw(expected);
+            Assert.Equal(Encoding.UTF8.GetBytes(expected), nativeSink.ToArray());
+            Assert.Equal(2, nativeSink.Flushes); Assert.Equal(0, nativeSink.Closes); Assert.Equal(0, nativeSink.Seeks);
+            Assert.True(nativeSink.CanWrite);
         }
         Assert.Throws<InvalidOperationException>(() => options.WriteIndented = !options.WriteIndented);
         var copy = new XmlSerializerOptions(options);
@@ -104,7 +116,7 @@ public sealed class SafeIndentedWritingTests
             string wire = S.Serialize(new SafeLayoutEmpty(), options, outer);
             Assert.Equal(indented ? "<r>" + N + "  <C>" + contents[variant] + "</C>" + N + "  <A>1</A>" + N + "</r>" : "<r><C>" + contents[variant] + "</C><A>1</A></r>", wire);
             Assert.Equal(projections[variant], Nodes(XElement.Parse(wire, LoadOptions.PreserveWhitespace).Element("C")!));
-            Assert.Equal(2, converter.Writes); Assert.Equal(WriteState.Closed, converter.Writer!.WriteState);
+            Assert.Equal(2, converter.Writes); Assert.Equal(CoreXmlWriteState.Closed, converter.Writer!.WriteState);
             Assert.Equal(options.WriteIndented, converter.SeenIndented);
         }
         CheckOpaque(7, new FragmentConverter<int>(0));
@@ -187,7 +199,7 @@ public sealed class SafeIndentedWritingTests
             }
         }
         Assert.Throws<NotSupportedException>(() => new XmlTypeInfo<SafeLayoutEmpty>("r", null, [new XmlPropertyInfo("t", typeof(string), _ => "", null, XmlMemberKind.Text), new XmlPropertyInfo("e", typeof(int), _ => 1, null)]));
-        Assert.Throws<XmlException>(() => new XmlTypeInfo<SafeLayoutEmpty>("bad name", null, []));
+        Assert.Throws<XmlProcessingException>(() => new XmlTypeInfo<SafeLayoutEmpty>("bad name", null, []));
         Assert.Throws<ArgumentException>(() => new XmlPropertyInfo("xmlns", typeof(string), _ => "x", null, XmlMemberKind.Attribute));
     }
 
@@ -266,7 +278,7 @@ public sealed class SafeIndentedWritingTests
                 var info = new XmlTypeInfo<SafeLayoutEmpty>("r", null, [property], "", _ => trace.Add("before"), _ => trace.Add("after"), null, null);
                 using var sink = new ObservedStream();
                 var failure = global::Xunit.Record.Exception(() => S.Serialize(sink, new SafeLayoutEmpty(), new XmlSerializerOptions { WriteIndented = indented, RespectNullableAnnotations = scenario != "depth", MaxDepth = scenario == "depth" ? 1 : 64 }, info));
-                if (scenario is "getter" or "predicate") Assert.Same(primary, failure); else Assert.IsType<XmlException>(failure);
+                if (scenario is "getter" or "predicate") Assert.Same(primary, failure); else Assert.IsType<XmlProcessingException>(failure);
                 Assert.Equal(scenario == "getter" ? new[] { "before", "get" } : new[] { "before", "get", "predicate" }, trace);
                 Assert.DoesNotContain(N + "  ", Encoding.UTF8.GetString(sink.ToArray())); Assert.Equal(0, sink.Closes);
             }
@@ -274,18 +286,18 @@ public sealed class SafeIndentedWritingTests
             Assert.Equal("<r />", S.Serialize(new SafeLayoutEmpty(), new XmlSerializerOptions { WriteIndented = indented, IgnoreNullValues = true }, nullInfo));
             Assert.Equal(indented ? "<r>" + N + "  <n " + Nil + " />" + N + "</r>" : "<r><n " + Nil + " /></r>", S.Serialize(new SafeLayoutEmpty(), new XmlSerializerOptions { WriteIndented = indented }, nullInfo));
             var link = new SafeLayoutLink(); link.Next = link;
-            Assert.Throws<XmlException>(() => S.Serialize(link, new XmlSerializerOptions { WriteIndented = indented }));
+            Assert.Throws<XmlProcessingException>(() => S.Serialize(link, new XmlSerializerOptions { WriteIndented = indented }));
             foreach (int depth in new[] { 1, 2 })
             {
                 using var sink = new ObservedStream();
-                Assert.Throws<XmlException>(() => S.Serialize(sink, new Dictionary<string, int> { ["k"] = 7 }, new XmlSerializerOptions { WriteIndented = indented, MaxDepth = depth }, new XmlTypeInfo<Dictionary<string, int>>("r", null, [])));
+                Assert.Throws<XmlProcessingException>(() => S.Serialize(sink, new Dictionary<string, int> { ["k"] = 7 }, new XmlSerializerOptions { WriteIndented = indented, MaxDepth = depth }, new XmlTypeInfo<Dictionary<string, int>>("r", null, [])));
                 string prefix = Encoding.UTF8.GetString(sink.ToArray());
                 if (depth == 1) Assert.DoesNotContain("Entry", prefix);
                 else { Assert.Contains("key=\"k\"", prefix); Assert.DoesNotContain("Value", prefix); Assert.DoesNotContain(N + "    ", prefix); }
             }
-            Assert.Throws<XmlException>(() => S.Serialize(new List<int> { 1 }, new XmlSerializerOptions { WriteIndented = indented, MaxDepth = 1 }));
+            Assert.Throws<XmlProcessingException>(() => S.Serialize(new List<int> { 1 }, new XmlSerializerOptions { WriteIndented = indented, MaxDepth = 1 }));
             var policy = new TracePolicy();
-            Assert.Throws<XmlException>(() => S.Serialize(new Dictionary<string, int> { ["a"] = 1, ["b"] = 2 }, new XmlSerializerOptions { WriteIndented = indented, DictionaryKeyPolicy = policy }));
+            Assert.Throws<XmlProcessingException>(() => S.Serialize(new Dictionary<string, int> { ["a"] = 1, ["b"] = 2 }, new XmlSerializerOptions { WriteIndented = indented, DictionaryKeyPolicy = policy }));
             Assert.Equal(new[] { "a", "b" }, policy.Keys);
         }
     }
@@ -312,23 +324,29 @@ public sealed class SafeIndentedWritingTests
                     _ => { trace.Add("before"); if (scenario == "before") throw primary; }, _ => { trace.Add("after"); throw primary; }, null, null);
                 observed = global::Xunit.Record.Exception(() => S.Serialize(sink, new SafeLayoutEmpty(), options, info));
             }
-            Assert.Same(primary, observed); Assert.Equal(1, sink.Writes); Assert.Equal(2, sink.Flushes); Assert.Equal(0, sink.Closes); Assert.Equal(0, sink.Seeks);
+            Assert.Same(primary, observed);
+            Assert.Equal(1, sink.Flushes); Assert.Equal(0, sink.Closes); Assert.Equal(0, sink.Seeks);
+            // Utf8XmlWriter commits each delimiter/name/value run separately (1024-char chunks).
+            var expectedTrace = new List<string>();
+            if (scenario == "after") expectedTrace.AddRange(["before", "get"]);
+            else if (scenario == "enumerator") expectedTrace.AddRange(["enumerator", "move:0", "current"]);
+            else expectedTrace.Add(scenario == "before" ? "before" : "key:k");
+            if (scenario is "after" or "enumerator")
+            {
+                expectedTrace.AddRange(Enumerable.Repeat("write", 10 + (indented ? 1 : 0)));
+                if (scenario == "after") expectedTrace.Add("after");
+                else expectedTrace.AddRange(["move:1", "dispose"]);
+            }
+            expectedTrace.AddRange(["write", "write", "write", "flush"]);
+            Assert.Equal(expectedTrace, trace);
+            Assert.Equal(scenario is "after" or "enumerator" ? 13 + (indented ? 1 : 0) : 3, sink.Writes);
             string prefix = Encoding.UTF8.GetString(sink.ToArray());
-            if (scenario == "after")
+            Assert.Equal(scenario switch
             {
-                Assert.Equal(new[] { "before", "get", "after", "write", "flush", "flush" }, trace);
-                Assert.Equal("<r>" + (indented ? N + "  " : "") + "<v>1</v></r>", prefix);
-            }
-            else if (scenario == "enumerator")
-            {
-                Assert.Equal(new[] { "enumerator", "move:0", "current", "move:1", "dispose", "write", "flush", "flush" }, trace);
-                Assert.Equal("<r>" + (indented ? N + "  " : "") + "<Item>5</Item></r>", prefix);
-            }
-            else
-            {
-                Assert.Equal(new[] { scenario == "before" ? "before" : "key:k", "write", "flush", "flush" }, trace);
-                Assert.Equal("<r />", prefix);
-            }
+                "after" => "<r>" + (indented ? N + "  " : "") + "<v>1</v></r>",
+                "enumerator" => "<r>" + (indented ? N + "  " : "") + "<Item>5</Item></r>",
+                _ => "<r />"
+            }, prefix);
         }
     }
 
@@ -349,19 +367,35 @@ public sealed class SafeIndentedWritingTests
                 if (failureMode.StartsWith("primary", StringComparison.Ordinal)) Assert.Same(primary, failure);
                 else if (failureMode != "none") Assert.Same(io, failure);
                 else Assert.Null(failure);
-                Assert.Equal(1, payload.Writes); Assert.Equal(WriteState.Closed, payload.Writer!.WriteState);
+                bool terminalWrite = failureMode is "write" or "late-write";
+                Assert.Equal(terminalWrite ? 0 : 1, payload.Writes);
+                if (terminalWrite) Assert.Null(payload.Writer);
+                else Assert.Equal(CoreXmlWriteState.Closed, payload.Writer!.WriteState);
                 Assert.Equal(0, sink.Closes); Assert.Equal(0, sink.Seeks); Assert.True(sink.CanWrite);
-                if (failureMode is "none" or "flush")
+                if (terminalWrite)
                 {
-                    Assert.Equal(new[] { "before", "converter", "after", "write", "flush", "flush" }, trace);
-                    Assert.Equal(1, sink.Writes); Assert.Equal(2, sink.Flushes);
-                    Assert.Equal("<r>" + (indented ? N + "  " : "") + "<C><e />tail</C>" + (indented ? N : "") + "</r>", Encoding.UTF8.GetString(sink.ToArray()));
+                    Assert.Equal(failureMode == "write" ? new[] { "before", "write" } : new[] { "before", "write", "write" }, trace);
+                    Assert.Equal(failureMode == "write" ? "" : "<", Encoding.UTF8.GetString(sink.ToArray()));
+                    Assert.Equal(failureMode == "write" ? 1 : 2, sink.Writes);
+                    Assert.Equal(0, sink.Flushes);
                 }
-                if (failureMode == "late-write") { Assert.NotEmpty(sink.ToArray()); Assert.DoesNotContain("after", trace); }
-                if (failureMode.StartsWith("primary", StringComparison.Ordinal)) Assert.DoesNotContain("after", trace);
-                if (failureMode.Contains("prefix", StringComparison.Ordinal)) { Assert.NotEmpty(sink.ToArray()); Assert.True(sink.Writes > 1); }
-                else Assert.True(sink.Writes <= (failureMode == "late-write" ? 2 : 1), "No retry of destination writes");
-                Assert.Equal(failureMode == "write" ? 1 : 2, sink.Flushes);
+                else
+                {
+                    bool modelFailure = failureMode.StartsWith("primary", StringComparison.Ordinal);
+                    bool prefix = failureMode.Contains("prefix", StringComparison.Ordinal);
+                    var expectedTrace = new List<string> { "before" };
+                    expectedTrace.AddRange(Enumerable.Repeat("write", 3 + (indented ? 1 : 0)));
+                    expectedTrace.Add("converter");
+                    expectedTrace.AddRange(Enumerable.Repeat("write", 10 + (prefix ? 40 : 0)));
+                    if (!modelFailure) expectedTrace.Add("after");
+                    expectedTrace.AddRange(Enumerable.Repeat("write", 3 + (!modelFailure && indented ? 1 : 0)));
+                    expectedTrace.Add("flush");
+                    Assert.Equal(expectedTrace, trace);
+                    Assert.Equal(16 + (prefix ? 40 : 0) + (indented ? modelFailure ? 1 : 2 : 0), sink.Writes);
+                    Assert.Equal(1, sink.Flushes);
+                    Assert.Equal("<r>" + (indented ? N + "  " : "") + "<C>" + (prefix ? new string('x', 40000) : "")
+                        + "<e />tail</C>" + (!modelFailure && indented ? N : "") + "</r>", Encoding.UTF8.GetString(sink.ToArray()));
+                }
             }
         }
         // Owned facade failures also preserve the exact primary; no partial result is returned.
@@ -371,9 +405,9 @@ public sealed class SafeIndentedWritingTests
             var converter = new FragmentConverter<SafeLayoutPayload>(0, primary); options.Converters.Add(converter);
             var info = new XmlTypeInfo<SafeLayoutPayload>("r", null, []); var context = new DefinitionContext(options, info);
             Assert.Same(primary, global::Xunit.Record.Exception(() => Text(family, new SafeLayoutPayload(), options, info, context)));
-            Assert.Equal(WriteState.Closed, converter.Writer!.WriteState);
+            Assert.Equal(CoreXmlWriteState.Closed, converter.Writer!.WriteState);
             Assert.Same(primary, global::Xunit.Record.Exception(() => Bytes(family, new SafeLayoutPayload(), options, info, context)));
-            Assert.Equal(WriteState.Closed, converter.Writer!.WriteState);
+            Assert.Equal(CoreXmlWriteState.Closed, converter.Writer!.WriteState);
         }
     }
 
@@ -426,13 +460,13 @@ public sealed class SafeIndentedWritingTests
     }
     private sealed class FragmentConverter<T>(int variant, Exception? failure = null, int prefix = 0, List<string>? trace = null) : XmlConverter<T>
     {
-        public int Writes; public bool SeenIndented; public XmlWriter? Writer;
-        public override T? Read(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
-        public override void Write(XmlWriter writer, T value, XmlSerializerOptions options)
+        public int Writes; public bool SeenIndented; public CoreXmlWriter? Writer;
+        public override T? Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        public override void Write(CoreXmlWriter writer, T value, XmlSerializerOptions options)
         {
             Writes++; trace?.Add("converter"); SeenIndented = options.WriteIndented; Writer = writer;
             Assert.False(writer.Settings!.Indent); Assert.True(writer.Settings.CheckCharacters); Assert.False(writer.Settings.CloseOutput);
-            Assert.Equal(NewLineHandling.Entitize, writer.Settings.NewLineHandling);
+            Assert.Equal(CoreXmlNewLineHandling.Entitize, writer.Settings.NewLineHandling);
             if (prefix != 0) writer.WriteString(new string('x', prefix));
             switch (variant)
             {
@@ -492,9 +526,9 @@ public sealed class SafeIndentedWritingTests
     {
         public int Queries, Writes;
         public override Type Type { get { Queries++; trace.Add("type"); return typeof(SafeLayoutPayload); } }
-        internal override object? ReadCore(XmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
+        internal override object? ReadCore(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options) => throw new NotSupportedException();
         internal override bool IsDefaultValue(object value) => throw new Exception("unexpected equality");
-        internal override void WriteCore(XmlWriter writer, object value, XmlSerializerOptions options)
+        internal override void WriteCore(CoreXmlWriter writer, object value, XmlSerializerOptions options)
         { Writes++; trace.Add("converter"); Assert.False(writer.Settings!.Indent); writer.WriteStartElement("e"); writer.WriteEndElement(); writer.WriteString("tail"); }
     }
     private sealed class ThrowingPolicy(List<string> trace, Exception failure) : XmlNamingPolicy
@@ -506,6 +540,8 @@ public sealed class SafeIndentedWritingTests
         public int Writes, Flushes, Closes, Seeks;
         public override void Write(byte[] buffer, int offset, int count)
         { trace?.Add("write"); Writes++; if (failAfterWrites >= 0 && Writes > failAfterWrites) throw failure!; base.Write(buffer, offset, count); }
+        public override void Write(ReadOnlySpan<byte> buffer)
+        { trace?.Add("write"); Writes++; if (failAfterWrites >= 0 && Writes > failAfterWrites) throw failure!; byte[] bytes = buffer.ToArray(); base.Write(bytes, 0, bytes.Length); }
         public override void Flush() { trace?.Add("flush"); Flushes++; if (failFlush) throw failure!; base.Flush(); }
         public override long Seek(long offset, SeekOrigin loc) { Seeks++; throw new Exception("Seek"); }
         protected override void Dispose(bool disposing) { Closes++; base.Dispose(disposing); }

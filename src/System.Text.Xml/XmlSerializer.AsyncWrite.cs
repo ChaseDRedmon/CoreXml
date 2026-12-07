@@ -1,5 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Xml;
+using System.Text.Xml.Internal.Writer;
 using System.Text.Xml.Serialization.Metadata;
 
 namespace System.Text.Xml;
@@ -44,8 +44,13 @@ public static partial class XmlSerializer
         info ??= options.GetTypeInfoCore(type);
         if (info.Type != type || info.PolymorphicBase is not null)
             throw new NotSupportedException("Async writing does not support root polymorphism.");
+        VerifySelectedEditionName(info.RootName.Name, options);
+        VerifySelectedEditionMemberNames(info, options);
+        VerifyAsyncMetadataBounds(info.RootName.Name, info.RootName.Namespace);
         foreach (var property in info.Properties)
         {
+            if (property.Kind != XmlMemberKind.Text)
+                VerifyAsyncMetadataBounds(property.Name, property.NamespaceUri);
             var memberType = property.PropertyType;
             var scalar = Nullable.GetUnderlyingType(memberType) ?? memberType;
             if ((scalar != typeof(string) && scalar != typeof(int) && scalar != typeof(bool)) ||
@@ -55,184 +60,282 @@ public static partial class XmlSerializer
         return info;
     }
 
+    private static void VerifyAsyncMetadataBounds(string name, string ns)
+    {
+        if (name.Length > FifthEditionXmlWriter.AsyncMaxNameLength ||
+            ns.Length > FifthEditionXmlWriter.AsyncPendingTagBudget)
+            throw new NotSupportedException("Async XML metadata exceeds the bounded name or namespace profile.");
+    }
+
+    private const int AsyncFlatStagingBudget = 4096;
+    private const int AsyncFlatMaxNameLength = 1024;
+
+    private static bool CanWriteFlatCandidate(XmlTypeInfo info, XmlSerializerOptions options, out int maxAttributes)
+    {
+        // Read only admitted metadata and actual frozen options, not getters, predicates,
+        // converters or stream capabilities. No value-dependent cap or candidate retry.
+        maxAttributes = 2; // A nil root/child has xsi:nil and its explicit declaration.
+        if (info.RootName.Namespace.Length != 0 ||
+            !BoundedOrdinaryName(info.RootName.Name, options.FourthEdition)) return false;
+        int attributes = 0;
+        int rootAttributes = 0;
+        int nilAttributes = checked(4 + "xsi:nil".Length + "true".Length +
+            4 + "xmlns:xsi".Length + Encoding.UTF8.GetByteCount(Xsi));
+        foreach (var p in info.Properties)
+        {
+            var scalar = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
+            if (p.Kind is not (XmlMemberKind.Element or XmlMemberKind.Attribute) || p.NamespaceUri.Length != 0 ||
+                (scalar != typeof(string) && scalar != typeof(int) && scalar != typeof(bool)) ||
+                !BoundedOrdinaryName(p.Name, options.FourthEdition))
+                return false;
+            if (p.Kind == XmlMemberKind.Attribute)
+            {
+                // Int32's minimum is 11 bytes; Boolean's longest spelling is false.
+                // Nullable omission cannot increase the bound. Strings use the extended stage.
+                if (scalar == typeof(string)) return false;
+                rootAttributes = checked(rootAttributes + 4 + Encoding.UTF8.GetByteCount(p.Name) +
+                    (scalar == typeof(int) ? 11 : 5));
+                if (rootAttributes > AsyncFlatStagingBudget) return false;
+                attributes = checked(attributes + 1);
+            }
+            else
+            {
+                int nameBytes = Encoding.UTF8.GetByteCount(p.Name);
+                if (checked(1 + nameBytes + nilAttributes + 3) > AsyncFlatStagingBudget ||
+                    checked(1 + nameBytes + 1 + 512 * 5) > AsyncFlatStagingBudget) return false;
+            }
+        }
+        // Namespace mode retains each start tag. StartElement commits only its parent's
+        // tag, while layout commits that tag plus literal XML S in the same operation.
+        // Include the longer spaced short close even when layout uses only '>'.
+        int rootTag = checked(1 + Encoding.UTF8.GetByteCount(info.RootName.Name) +
+            Math.Max(rootAttributes, nilAttributes) + 3);
+        int layoutBytes = options.WriteIndented ? checked(options.NewLine.Length + options.IndentSize) : 0;
+        if (checked(rootTag + layoutBytes) > AsyncFlatStagingBudget) return false;
+        maxAttributes = Math.Max(attributes, 2);
+        return true;
+
+        static bool BoundedOrdinaryName(string name, bool fourthEdition)
+        {
+            return name.Length is > 0 and <= AsyncFlatMaxNameLength &&
+                Internal.XmlNameCharacters.IsNCName(name, fourthEdition) &&
+                Encoding.UTF8.GetByteCount(name) <= AsyncFlatMaxNameLength;
+        }
+    }
+
     private static async Task WriteFlatRootAsync(Stream destination, object? value, XmlSerializerOptions options,
         XmlTypeInfo info, CancellationToken token)
     {
-        var output = new AsyncWriteStream(destination, token);
-        var settings = options.WriterSettings();
-        settings.Async = true;
-        XmlWriter? writer = null;
-        try
+        CoreXmlWriter? writer = null;
+        Utf8XmlStreamWriter.Stage? stage = null;
+        Utf8XmlStreamWriter? candidate = null;
+        token.ThrowIfCancellationRequested();
+        if (value is not null && value.GetType() != info.Type)
+            throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
+        if (CanWriteFlatCandidate(info, options, out int maxAttributes))
         {
+            // Selection proves pending tags and their next operations fit the stage.
+            // This is not a document cap; residual contracts use the bounded owned adapter.
+            candidate = new Utf8XmlStreamWriter(destination, options.MaxDepth, AsyncFlatMaxNameLength,
+                maxAttributes: maxAttributes, maxDocumentBytes: long.MaxValue, stagingBudget: AsyncFlatStagingBudget,
+                namespaceMode: true, lexicalMode: options.WriteIndented, spaceBeforeEmptyClose: true,
+                fourthEdition: options.FourthEdition);
+        }
+        else
+        {
+            stage = new Utf8XmlStreamWriter.Stage(FifthEditionXmlWriter.AsyncPendingTagBudget + 4096);
+            writer = FifthEditionXmlWriter.CreateAsyncStage(stage, options);
+        }
+        if (0 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
+        await StartElementAsync(info.RootName.Name, info.RootName.Namespace).ConfigureAwait(false);
+        token.ThrowIfCancellationRequested();
+        if (value is null)
+            await AttributeAsync("xsi", "nil", Xsi, "true").ConfigureAwait(false);
+        else
+        {
+            info.OnSerializing?.Invoke(value);
             token.ThrowIfCancellationRequested();
-            if (value is not null && value.GetType() != info.Type)
-                throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
-            writer = XmlWriter.Create(output, settings);
-            if (0 >= options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
-            await writer.WriteStartElementAsync(null, info.RootName.Name, info.RootName.Namespace).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-            if (value is null)
-                await WriteAsyncAttribute(writer, "xsi", "nil", Xsi, "true", token).ConfigureAwait(false);
-            else
+            foreach (var p in info.Properties)
             {
-                info.OnSerializing?.Invoke(value);
+                if (p.Kind != XmlMemberKind.Attribute) continue;
                 token.ThrowIfCancellationRequested();
-                foreach (var p in info.Properties)
+                var member = p.Get(value);
+                token.ThrowIfCancellationRequested();
+                bool write = ShouldWriteMember(p, value, member, options);
+                token.ThrowIfCancellationRequested();
+                if (!write) continue;
+                if (member is null)
                 {
-                    if (p.Kind != XmlMemberKind.Attribute) continue;
-                    token.ThrowIfCancellationRequested();
-                    var member = p.Get(value);
-                    token.ThrowIfCancellationRequested();
-                    bool write = ShouldWriteMember(p, value, member, options);
-                    token.ThrowIfCancellationRequested();
-                    if (!write) continue;
-                    if (member is null)
-                    {
-                        if (p.IsRequired) throw new XmlException($"Required attribute '{p.Name}' is null.");
-                        continue;
-                    }
-                    await WriteAsyncAttribute(writer, null, p.Name, p.NamespaceUri,
-                        Scalar.FormatAttribute(member, p.PropertyType), token).ConfigureAwait(false);
+                    if (p.IsRequired) throw new XmlProcessingException($"Required attribute '{p.Name}' is null.");
+                    continue;
                 }
-                bool layout = options.WriteIndented && info.TextIndex < 0;
-                bool wroteChild = false;
-                foreach (var p in info.Properties)
+                await AttributeAsync(null, p.Name, p.NamespaceUri,
+                    Scalar.FormatDeclared(member, p.PropertyType)).ConfigureAwait(false);
+            }
+            bool layout = options.WriteIndented && info.TextIndex < 0;
+            bool wroteChild = false;
+            foreach (var p in info.Properties)
+            {
+                if (p.Kind == XmlMemberKind.Attribute) continue;
+                token.ThrowIfCancellationRequested();
+                var member = p.Get(value);
+                token.ThrowIfCancellationRequested();
+                bool write = ShouldWriteMember(p, value, member, options);
+                token.ThrowIfCancellationRequested();
+                if (!write) continue;
+                if (p.Kind == XmlMemberKind.Text)
                 {
-                    if (p.Kind == XmlMemberKind.Attribute) continue;
-                    token.ThrowIfCancellationRequested();
-                    var member = p.Get(value);
-                    token.ThrowIfCancellationRequested();
-                    bool write = ShouldWriteMember(p, value, member, options);
-                    token.ThrowIfCancellationRequested();
-                    if (!write) continue;
-                    if (p.Kind == XmlMemberKind.Text)
+                    if (member is not null)
                     {
-                        if (member is not null)
-                        {
-                            string text = Scalar.Format(member, p.PropertyType);
-                            if (text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null)
-                                throw new XmlException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
-                            await writer.WriteStringAsync(text).ConfigureAwait(false);
-                            token.ThrowIfCancellationRequested();
-                        }
-                        else if (p.IsRequired || Nullable.GetUnderlyingType(p.PropertyType) is null)
-                            throw new XmlException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
-                        continue;
-                    }
-                    if (member is null && p.IgnoreCondition is null && options.IgnoreNullValues && !p.IsRequired) continue;
-                    if (1 >= options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
-                    if (layout) await WriteAsyncLayout(writer, 1, options, token).ConfigureAwait(false);
-                    await writer.WriteStartElementAsync(null, p.Name, p.NamespaceUri).ConfigureAwait(false);
-                    token.ThrowIfCancellationRequested();
-                    if (member is null)
-                    {
-                        if (p.PropertyType.IsValueType && Nullable.GetUnderlyingType(p.PropertyType) is null)
-                            throw new InvalidOperationException($"Null cannot represent '{p.PropertyType}'.");
-                        await WriteAsyncAttribute(writer, "xsi", "nil", Xsi, "true", token).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        var actual = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
-                        if (!actual.IsInstanceOfType(member)) throw new ArgumentException($"Value is not assignable to '{p.PropertyType}'.");
-                        await writer.WriteStringAsync(Scalar.Format(member, p.PropertyType)).ConfigureAwait(false);
+                        string text = Scalar.FormatDeclared(member, p.PropertyType);
+                        if (text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null)
+                            throw new XmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
+                        await TextAsync(text).ConfigureAwait(false);
                         token.ThrowIfCancellationRequested();
                     }
-                    await writer.WriteEndElementAsync().ConfigureAwait(false);
-                    token.ThrowIfCancellationRequested();
-                    wroteChild = true;
+                    else if (p.IsRequired || Nullable.GetUnderlyingType(p.PropertyType) is null)
+                        throw new XmlProcessingException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
+                    continue;
                 }
-                info.OnSerialized?.Invoke(value);
+                if (member is null && p.IgnoreCondition is null && options.IgnoreNullValues && !p.IsRequired) continue;
+                if (1 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
+                if (layout) await LayoutAsync(1).ConfigureAwait(false);
+                await StartElementAsync(p.Name, p.NamespaceUri).ConfigureAwait(false);
                 token.ThrowIfCancellationRequested();
-                if (layout && wroteChild) await WriteAsyncLayout(writer, 0, options, token).ConfigureAwait(false);
+                if (member is null)
+                {
+                    if (p.PropertyType.IsValueType && Nullable.GetUnderlyingType(p.PropertyType) is null)
+                        throw new InvalidOperationException($"Null cannot represent '{p.PropertyType}'.");
+                    await AttributeAsync("xsi", "nil", Xsi, "true").ConfigureAwait(false);
+                }
+                else
+                {
+                    await TextAsync(Scalar.FormatDeclared(member, p.PropertyType)).ConfigureAwait(false);
+                    token.ThrowIfCancellationRequested();
+                }
+                await EndElementAsync().ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                wroteChild = true;
             }
-            await writer.WriteEndElementAsync().ConfigureAwait(false);
+            info.OnSerialized?.Invoke(value);
             token.ThrowIfCancellationRequested();
-            await writer.FlushAsync().ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
+            if (layout && wroteChild) await LayoutAsync(0).ConfigureAwait(false);
         }
-        catch
-        {
-            // Every pending operation was awaited: cleanup cannot race its retained buffer.
-            output.Discard = true;
-            try { writer?.Dispose(); } catch { }
-            throw;
-        }
-        output.Discard = true;
-        writer?.Dispose();
-    }
-
-    private static async Task WriteAsyncAttribute(XmlWriter writer, string? prefix, string name, string ns,
-        string text, CancellationToken token)
-    {
+        await EndElementAsync().ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
-        // The platform trims xml:space before validating and emitting it. Do not let
-        // that trim allocate a second, potentially enormous, invalid attribute value.
-        if (name == "space" && ns == "http://www.w3.org/XML/1998/namespace")
-            text = SpaceToken(text);
-        await writer.WriteAttributeStringAsync(prefix, name, ns, text).ConfigureAwait(false);
-        token.ThrowIfCancellationRequested();
-    }
-
-    private static string SpaceToken(string value)
-    {
-        var token = value.AsSpan().Trim(" \t\r\n".AsSpan());
-        if (token.SequenceEqual("default")) return "default";
-        if (token.SequenceEqual("preserve")) return "preserve";
-        throw new ArgumentException("xml:space must be 'default' or 'preserve'.");
-    }
-
-    private static async Task WriteAsyncLayout(XmlWriter writer, int depth, XmlSerializerOptions options, CancellationToken token)
-    {
-        token.ThrowIfCancellationRequested();
-        if (writer.XmlSpace == XmlSpace.Preserve) return;
-        if ((uint)depth >= (uint)options.MaxDepth) throw new XmlException("XML depth limit exceeded.");
-        await writer.WriteRawAsync(string.Create(checked(options.NewLine.Length + depth * options.IndentSize),
-            (options.NewLine, options.IndentCharacter), static (span, settings) =>
-            {
-                settings.NewLine.AsSpan().CopyTo(span);
-                span[settings.NewLine.Length..].Fill(settings.IndentCharacter);
-            })).ConfigureAwait(false);
-        token.ThrowIfCancellationRequested();
-    }
-
-    // XmlWriter has no token-bearing API. This borrowed facade supplies the operation token
-    // and suppresses all cleanup output, including synchronous Dispose flushes.
-    private sealed class AsyncWriteStream(Stream destination, CancellationToken token) : Stream
-    {
-        internal bool Discard;
-        public override bool CanRead => false;
-        public override bool CanSeek => false;
-        public override bool CanWrite => true;
-        public override long Length => throw new NotSupportedException();
-        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-        public override void Flush() { if (!Discard) throw new NotSupportedException("Synchronous output is forbidden."); }
-        public override void Write(byte[] buffer, int offset, int count)
+        if (candidate is not null)
         {
-            if (!Discard) throw new NotSupportedException("Synchronous output is forbidden.");
+            await candidate.CompleteAsync(token).ConfigureAwait(false);
+            await candidate.FlushAsync(token).ConfigureAwait(false);
         }
-        public override async Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
+        else
         {
-            if (Discard) return;
-            token.ThrowIfCancellationRequested();
-            await destination.WriteAsync(buffer, offset, count, token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-        }
-        public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            if (Discard) return;
-            token.ThrowIfCancellationRequested();
-            await destination.WriteAsync(buffer, token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
-        }
-        public override async Task FlushAsync(CancellationToken cancellationToken)
-        {
-            if (Discard) return;
+            await StageAsync(() => writer!.WriteEndDocument()).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             await destination.FlushAsync(token).ConfigureAwait(false);
-            token.ThrowIfCancellationRequested();
         }
-        public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-        public override void SetLength(long value) => throw new NotSupportedException();
+        token.ThrowIfCancellationRequested();
+        // Never Close/Dispose: success completes explicitly; failure has no cleanup tail.
+
+        ValueTask StartElementAsync(string name, string ns) => candidate is not null
+            ? candidate.StartElementAsync(name, token)
+            : StageAsync(() => writer!.WriteStartElement(null, name, ns));
+
+        async ValueTask TextAsync(string text)
+        {
+            token.ThrowIfCancellationRequested();
+            // Validate the complete immutable value before committing its pending tag
+            // or emitting any value bytes, not just the first bounded range.
+            Utf8XmlWriter.ValidateCharacters(text);
+            int index = 0;
+            do
+            {
+                // Each UTF-16 unit costs at most 5 escaped UTF-8 bytes (& or CR).
+                // 512 * 5 + 1024 + 2 (<name>) = 3586 < 4096. Text never follows
+                // a nil attribute here; its pending tag is an ordinary element.
+                int count = Math.Min(512, text.Length - index);
+                if (count != 0 && char.IsHighSurrogate(text[index + count - 1])) count--;
+                if (candidate is not null)
+                    await candidate.TextAsync(text, index, count, token).ConfigureAwait(false);
+                else
+                {
+                    string chunk = text.Substring(index, count);
+                    await StageAsync(() => writer!.WriteString(chunk)).ConfigureAwait(false);
+                }
+                index += count;
+            } while (index < text.Length);
+            // The empty range is intentional: empty string seals the start tag,
+            // producing <name></name>, unlike a null member's xsi:nil short close.
+        }
+
+        async ValueTask LayoutAsync(int depth)
+        {
+            if (candidate is null)
+            {
+                token.ThrowIfCancellationRequested();
+                var layout = GetLayout(writer!.XmlSpace, depth, options);
+                if (layout is not null)
+                    await StageAsync(() => writer.WriteLayoutWhitespace(layout)).ConfigureAwait(false);
+            }
+            else
+            {
+                token.ThrowIfCancellationRequested();
+                // Selected metadata has no xml:space or mapped namespace scope.
+                var layout = GetLayout(CoreXmlSpace.None, depth, options);
+                if (layout is not null)
+                    await candidate.LiteralElementWhitespaceAsync(layout, token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+            }
+        }
+
+        ValueTask EndElementAsync() => candidate is not null
+            ? candidate.EndElementAsync(token)
+            : StageAsync(() => writer!.WriteEndElement());
+
+        async ValueTask AttributeAsync(string? prefix, string name, string ns, string text)
+        {
+            if (candidate is null)
+            {
+                token.ThrowIfCancellationRequested();
+                text = NormalizeAttributeText(name, ns, text);
+                if (text.Length > FifthEditionXmlWriter.AsyncPendingTagBudget)
+                    throw new InvalidOperationException("Attribute staging quota exceeded.");
+                Utf8XmlWriter.ValidateCharacters(text);
+                await StageAsync(() => writer!.WriteStartAttribute(prefix, name, ns)).ConfigureAwait(false);
+                int index = 0;
+                do
+                {
+                    int count = Math.Min(512, text.Length - index);
+                    if (count != 0 && char.IsHighSurrogate(text[index + count - 1])) count--;
+                    string chunk = text.Substring(index, count);
+                    await StageAsync(() => writer!.WriteString(chunk)).ConfigureAwait(false);
+                    index += count;
+                } while (index < text.Length);
+                await StageAsync(() => writer!.WriteEndAttribute()).ConfigureAwait(false);
+            }
+            else if (ns.Length == 0)
+                await candidate.AttributeAsync(name, text, token).ConfigureAwait(false);
+            else
+            {
+                // Only the binder's xsi:nil is namespaced here. Preserve existing wire order.
+                await candidate.AttributeAsync("xsi:nil", "true", token).ConfigureAwait(false);
+                await candidate.AttributeAsync("xmlns:xsi", Xsi, token).ConfigureAwait(false);
+            }
+        }
+        async ValueTask StageAsync(Action operation)
+        {
+            token.ThrowIfCancellationRequested();
+            stage!.Reset();
+            operation();
+            token.ThrowIfCancellationRequested();
+            for (int offset = 0; offset < stage.Count;)
+            {
+                int count = Math.Min(4096, stage.Count - offset);
+                token.ThrowIfCancellationRequested();
+                await destination.WriteAsync(stage.WrittenMemory.Slice(offset, count), token).ConfigureAwait(false);
+                token.ThrowIfCancellationRequested();
+                offset += count;
+            }
+        }
     }
 }

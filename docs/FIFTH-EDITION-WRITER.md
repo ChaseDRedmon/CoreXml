@@ -1,5 +1,11 @@
 # Finite Fifth Edition writer bridge
 
+## Current placement: one owned Core writer
+
+The retained implementation is `src/System.Text.Xml/Internal/Writer/FifthEditionXmlWriter.cs`, compiled only into `System.Text.Xml` with the existing `CoreXmlWriter` ABI. The settings-null direct constructor retains the original bounded opt-in behavior for fixtures and the conformance tool; ordinary serializer factories continue to select their existing owned production profile. The separate experimental Writer project and compile-time branch are retired. The original experiment description and recorded contracts below are historical evidence, not current producer identity.
+
+## Historical original experiment
+
 `System.Text.Xml.Experimental.Writer.FifthEditionXmlWriter` is an internal,
 synchronous, namespace-free `System.Xml.XmlWriter` bridge over a borrowed
 `IBufferWriter<byte>`. It lives in the nonpackable
@@ -19,6 +25,26 @@ BMP and supplementary name characters, for elements and attributes. Spelling is
 preserved, without normalization or case folding. This is not native
 `XmlConvert` name validation: native rejection of a supplementary name is a
 negative control, not an oracle that the name is invalid XML.
+
+## NCName and QName validation (source-only update)
+
+The adapter's namespace-aware NCName paths and lexical `WriteName` components
+use the shared source-linked `XmlNameCharacters.IsNCName(ReadOnlySpan<char>)`
+validator after the existing null and UTF-16 length gates. String paths retain
+parameter-specific `ArgumentNullException`; empty or over-bound components retain
+`ArgumentException("A bounded NCName is required.")`. Invalid components,
+including malformed surrogate sequences, now consistently throw ordinary
+`ArgumentException("Invalid NCName.")`, rather than exposing native
+`char.ConvertToUtf32` exception details. `WriteName` validates colon-separated
+halves as spans without allocating component strings.
+
+Namespace names, declaration names and `WriteQualifiedName` share an overflow-safe
+`long` complete-QName UTF-16 length calculation, including the colon only for a
+nonempty prefix. Declaration validation does not concatenate a QName solely to
+measure it. URI checks, binding inference, work/sink fences, state priority and
+all option defaults are unchanged. The unqualified attribute-name loop and
+`WriteNmToken` are unchanged. This update has not been compiled or executed;
+coordinator-authorized verification and independent review remain pending.
 
 ## Exercised surface
 
@@ -114,9 +140,8 @@ For the structured `xml:space` contract, leading/trailing XML whitespace
 (space, tab, CR, LF) is trimmed, then only case-sensitive `default` or `preserve`
 is accepted; the canonical token is submitted to Core and emitted. Empty,
 whitespace-only, differently cased and other values reject terminally. This
-follows the existing serializer `SpaceToken` source convention in
-`src/System.Text.Xml/XmlSerializer.AsyncWrite.cs`, whose native-writer integration
-notes trimming before validation/emission. It deliberately promises XML-space
+matches the serializer's `NormalizeAttributeText` convention in
+`src/System.Text.Xml/XmlSerializer.cs`. It deliberately promises XML-space
 trimming only, not arbitrary Unicode whitespace trimming or complete native
 writer equivalence. `FifthEditionWriterContextTests` compares selected accepted and rejected values with the native writer. Original
 fragments still consume the existing shared staging budget before trimming.
@@ -170,15 +195,23 @@ It establishes no general serializer, arbitrary DOM, backend or parity claim.
 
 ## Optional document operations
 
-The appended constructor option `documentOperations: true` enables only
-`WriteStartDocument()`, `WriteStartDocument(bool standalone)` and
-`WriteEndDocument`. Omitted or explicit `false` keeps all three unsupported.
+The existing constructor option `documentOperations: true` enables
+`WriteStartDocument()`, `WriteStartDocument(bool standalone)`,
+`WriteEndDocument` and depth-zero `WriteWhitespace`. Omitted or explicit
+`false` keeps the three document methods unsupported and preserves the prior
+depth-zero whitespace refusal, including empty input.
 This option is independent of the namespace options.
 
-Start-document emits `<?xml version="1.0" encoding="UTF-8"?>` through Core's
-`XmlDeclaration(true, standalone)`; the bool overload adds `standalone="yes"`
-or `standalone="no"`. It must precede all logical document events, including
-comments and processing instructions, and cannot be repeated. `Flush` is not a
+The internal `WriteXml10StartDocument(version, standalone)` emits a declaration
+through Core's `Xml10Declaration(version, true, standalone)`. Its version is
+validated there as exactly ASCII `1.` followed by one or more ASCII digits
+(`0`–`9`). For example, `WriteXml10StartDocument("1.7")` emits
+`<?xml version="1.7" encoding="UTF-8"?>`. It preserves the version spelling,
+not the original declaration bytes, and does not enable XML 1.1 semantics. The public
+`WriteStartDocument` overrides use fixed version `1.0`; the bool overload adds
+`standalone="yes"` or `standalone="no"`. This does not claim complete original
+XML declaration round-tripping. It must precede all logical document events, including
+comments, processing instructions and document whitespace, and cannot be repeated. `Flush` is not a
 logical document event. Successful declaration sets `WriteState.Prolog`.
 
 End-document requires one already explicitly closed root and no open attribute
@@ -192,7 +225,29 @@ never retries output or masks the primary failure. A rejected operation is still
 terminal, and all declaration bytes consume the existing UTF-8 byte quota and
 pass through the same synchronous, reentrant-sink fences.
 
-Document operations do not enable raw XML, DTDs, explicit `xmlns`, async writes, or general `XmlWriter`/DOM compatibility. They do not change shipping Core.
+### Depth-zero whitespace (source only)
+
+With `documentOperations: true`, depth-zero `WriteWhitespace` forwards directly
+to Core `DocumentWhitespace(string)` before or after the explicitly closed root,
+but before completion. Core requires a nonempty string containing only exact
+XML S characters: space, tab, CR and LF. Null still becomes empty and rejects.
+Accepted characters are emitted literally, including CR; there is no trimming,
+normalization or character-reference substitution. Literal document CR may
+normalize on XML readback. Core supplies validation, logical-event ordering and
+byte-quota accounting.
+
+Success sets `WriteState.Prolog`, following the adapter's existing depth-zero
+comment/PI convention even in the epilog, not claiming native state parity.
+Element and attribute whitespace retain their existing validated text paths,
+including escaping CR to preserve its value. The common `Run` fence still
+rejects busy, completed and active-base64 writes; borrowed-sink fencing, terminal
+failure and no rollback/retry remain unchanged. No constructor flag or other
+write route is added. This adapter change has not been compiled or executed;
+coordinator-authorized verification remains pending.
+
+Document operations do not enable raw XML, DTDs, explicit `xmlns`, async writes,
+general DOM/declaration copying or general `XmlWriter`/DOM compatibility. They
+do not change the serializer backend.
 
 ## Optional bounded scalar raw-text compatibility
 
@@ -214,7 +269,11 @@ start tag: attributes, prolog, outside-root and completed-document writes reject
 Each call validates one complete token; this is not a streaming numeric parser.
 
 Accepted tokens go through the existing escaped Core `Text` path, never raw
-output. `WriteRaw(char[], int, int)` remains unsupported even for valid tokens.
+output. With the same opt-in, `WriteRaw(char[], index, count)` accepts one complete
+token in the specified slice. It checks context, range and the 64-character cap
+before copying; validation and output use that same immutable copy. Characters
+outside the slice are ignored. This overload does not enable arbitrary raw XML,
+and the framework string-overload results are not execution evidence for it.
 Terminal errors, completed-document fences, sink reentry protection, primary
 exception propagation and UTF-8 byte quotas remain unchanged. Existing literal
 model/native oracles are preserved; the three positive model cases select both
@@ -333,19 +392,22 @@ without emitting new bytes or finalizing pending padding. This fence applies whe
 
 Consecutive slices encode their concatenated bytes as RFC 4648 standard base64
 (`+`/`/` alphabet, no line breaks). At most two unencoded bytes persist between
-calls in a fixed three-byte buffer. Complete groups use
-`Convert.ToBase64String` in fixed blocks of at most 3072 input bytes (4096
-characters); there is no full-input copy or accumulated binary/text buffer.
+calls in a fixed three-byte buffer. Core `Base64Value` encodes complete triples in
+chunks of at most 768 input bytes; the adapter submits a partial group only at
+element end. No intermediate Base64 string is needed. For both Base64 and BinHex,
+keep the selected input stable and disjoint from sink buffers throughout the call,
+including callbacks. No caller buffer is retained after return.
 Only explicitly ending the element emits the final padded quartet, if needed.
 Both end methods close explicitly after even an empty sequence (`<r></r>`).
 `Flush` neither pads nor ends a sequence. `Close`/`Dispose` with a sequence still
 active rejects without padding or auto-ending the root; repeated close remains
 idempotent. After ending a child, ordinary parent content is allowed again.
 
-Encoded text uses Core's escaped `Text` path, never raw output. Markup, encoded
-characters and final padding all consume the existing emitted-byte quota. Quota
-or sink failure can retain earlier advances, with no rollback, retry or later
-padding; sticky errors and reentry fences are unchanged.
+Only the initial tag commitment uses empty `Text`; `Base64Value` writes the
+encoded payload and final padding. Neither binary API accepts raw XML. Markup,
+encoded bytes and padding all count toward the document quota. On quota or sink
+failure, earlier advances remain visible; the exact prefix is not guaranteed.
+There is no rollback, retry or later padding. The adapter's reentry fence still applies.
 
 `FifthEditionBase64ContentTests` uses the framework `System.Xml.Serialization.XmlSerializer` to serialize a model with a `byte[]` element, then deserialize and compare the bytes. That finite integration does not change the shipping serializer or enable binary attributes, asynchronous writes, or arbitrary raw XML.
 
@@ -362,10 +424,9 @@ sticky operation fence, without finalizing base64 padding.
 The complete slice (non-null buffer, nonnegative index/count and in-range segment)
 is checked before any tag commitment or output. A valid empty slice still calls
 Core `Text` with an empty string, committing the start tag, sealing attributes
-and setting `WriteState.Content`. Nonempty slices use `Convert.ToHexString` in
-blocks of at most 2048 input bytes / 4096 uppercase ASCII characters, submitted
-through validated, escaped Core `Text`, never raw output. There is no full-input
-copy, carry buffer or modal hex state.
+and setting `WriteState.Content`. Core `BinHex` encodes a nonempty slice in chunks
+of at most 512 input bytes. No intermediate hex string or carry buffer is needed;
+there is no modal hex state.
 
 After a successful call, normal supported element operations and base64 remain
 allowed. Consecutive hex slices concatenate, but mixing hex with text, child
@@ -444,7 +505,7 @@ no general writer, serializer, XML certification or AOT compatibility.
 
 ## Optional numeric character-reference element content
 
-The final constructor option `bool characterReferenceContent = false` enables
+The constructor option `bool characterReferenceContent = false` enables
 `WriteCharEntity(char ch)` and
 `WriteSurrogateCharEntity(char lowChar, char highChar)`. Omitted or explicit
 false keeps both unsupported before operand validation. This option is
@@ -467,7 +528,8 @@ mismatched halves reject before tag commitment or output.
 Success emits a numeric character reference, commits a pending tag, seals
 attributes and sets `WriteState.Content`. Normal supported element operations
 remain allowed afterward; there is no new modal state or attribute staging.
-This adds no raw-text API, named entity or `WriteEntityRef` support. Existing
+This option adds no raw-text API or named entity support; `WriteEntityRef`
+requires the separate predefined-reference option below. Existing
 emitted-byte quotas, borrowed-sink ownership, reentry fences, sticky failure and
 no-rollback behavior remain unchanged; a quota or sink failure can retain prior
 advances and is never retried by close.
@@ -475,6 +537,80 @@ advances and is never retried by close.
 Focused checks compare the adapter's numeric references with native `XmlWriter` output for the tested characters and read the resulting content with native `XmlReader`. A referenced carriage return survives readback rather than normalizing to line feed.
 It does not change the serializer backend or establish general writer parity,
 XML certification or AOT compatibility.
+
+## Optional predefined entity-reference element content (source only)
+
+The constructor option `bool predefinedEntityReferenceContent = false`
+enables `WriteEntityRef(string name)` independently of all other options.
+Omitted or explicit false keeps it unsupported before operand validation.
+Only the exact, case-sensitive bare names `amp`, `lt`, `gt`, `apos` and `quot`
+are accepted, emitting their corresponding `&name;` spellings. Null, empty,
+wrapped references, numeric references, differently cased names and every
+unsupported/general entity name reject; no DTD lookup or expansion is added.
+
+The adapter checks the option, open-attribute state and active-element depth
+inside the same terminal operation fence as character references. Prolog,
+post-root, ordinary attributes and namespace-declaration values reject without
+publishing a pending start. Completed documents and active base64 content
+reject through the existing fence, without finalizing padding.
+
+Name validation is delegated directly to Core `PredefinedEntityReference(name)`:
+its five-name allowlist must reject invalid operands **before** `CloseStart` or
+any output. The adapter neither preflushes the start nor duplicates the allowlist.
+Success commits the pending tag, seals attributes and sets `WriteState.Content`,
+without adding modal state. Existing quotas, borrowed-sink ownership, callback
+reentry fences, terminal sink failures and no rollback/retry on close apply.
+No raw XML, attribute reference route, general entities, DTDs, default changes,
+serializer-backend adoption or general writer parity are enabled.
+
+The constructor remains a single public constructor; the new optional-false
+parameter is appended at index 16. Existing parameter names, positions and
+defaults remain unchanged, including reflection-tested `binHexContent` (12),
+`nmTokenContent` (13) and `nameContent` (14). No extra overload is added because
+those existing fixtures explicitly require a single public constructor.
+
+Deferred verification/migrations (tests unchanged in this task):
+- Retain all old default-off, constructor-reflection and literal-wire oracles;
+  add an index-16 optional-false reflection witness, not a replacement oracle.
+- Add independent literal bytes and native readback for all five spellings,
+  mixed content and nested elements; opt in only new positive reference cases.
+- Cover malformed/unsupported names with a staged namespace-aware start and
+  generated declarations: zero current-tag bytes, preserved earlier bytes and
+  terminal rejection. Confirm Core validation precedes publication.
+- Cover default-off, attribute/declaration placement, prolog/post-root/completed
+  state, active base64, emitted-byte quota, sink failure/caught reentry and close
+  without retry. Keep raw/DTD/general-entity negative controls unchanged.
+
+Core and adapter have been reviewed together in source; milestone execution verification is pending.
+
+## Optional adjacent CDATA sections (source only)
+
+The final constructor option `bool splitCDataSections = false` is appended at
+index 17 to the single public constructor; all earlier positions and defaults
+remain unchanged. `WriteCData` remains available regardless of the flag. Omitted
+or explicit false retains strict Core `CData` rejection of literal `]]>`; true
+routes only this operation to Core `CDataSections`, splitting that terminator
+into adjacent lexical sections without changing the character value.
+
+Both routes retain the existing `Lexical`/`Run` and borrowed-sink fences,
+null-to-empty handling (including an empty CDATA section), no-CR literal policy,
+element-only placement, active-base64 rejection, quotas and terminal failures.
+No other method, routing or modal state is added.
+
+At pinned runtime commit `b82454cad0aaaae3db2cf18fbf2cccc36e201ccc`,
+[`XCData.WriteTo(XmlWriter)`](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Private.Xml.Linq/src/System/Xml/Linq/XCData.cs)
+and [`XmlCDataSection.WriteTo(XmlWriter)`](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Private.Xml/src/System/Xml/Dom/XmlCDataSection.cs)
+call the supplied writer's virtual `WriteCData` with their value/data.
+For example, inside an open element with this option enabled:
+
+```csharp
+new System.Xml.Linq.XCData("a]]>b").WriteTo(writer);
+// <![CDATA[a]]]]><![CDATA[>b]]>
+```
+
+This is one input `XCData` producing two lexical sections, not preservation of
+one DOM node identity on readback. This source-only change has no executed
+evidence and claims no async/native parity or serializer/backend adoption.
 
 ## Evidence and limits
 

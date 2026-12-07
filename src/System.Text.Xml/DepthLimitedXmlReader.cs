@@ -1,81 +1,348 @@
-using System.Xml;
-using System.Net;
 using System.Runtime.ExceptionServices;
 
 namespace System.Text.Xml;
 
-/// <summary>Checks all consumed nodes, including skipped subtrees and converter reads.</summary>
-internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomObservingStream? transport = null, bool trustedDtdSubset = false) : XmlReader, IXmlLineInfo, IXmlNamespaceResolver
+/// <summary>Checks all consumed candidate nodes, including skipped subtrees and converter reads.</summary>
+internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
 {
+    private readonly Internal.Reader.CandidateXmlReader inner;
+    private readonly int maxDepth;
+    private readonly bool trustedDtdSubset;
+    private readonly bool _normalizeParserFailures;
+    private readonly CoreXmlReaderSettings _candidateSettings;
     private ExceptionDispatchInfo? _failure;
-    private bool _checkDtdNamespaces;
-    private Dictionary<string, string>? _namespaceOverrides;
-    private List<(int Depth, string Prefix, string? Previous)>? _namespaceChanges;
-    private int _scopeExitDepth = -1;
-    private readonly long _namespaceWorkLimit = inner.Settings is { MaxCharactersInDocument: > 0 } settings ? settings.MaxCharactersInDocument : 1024 * 1024;
-    private long _namespaceWork;
-    private bool _namespaceWorkExceeded;
-    private bool _namespaceWorkRequired;
+    private XmlDtdMetadata? _dtdMetadata;
+    private List<XmlDtdProcessingInstruction>? _dtdInstructions;
 
-    private void ChargeNamespaceWork(long units)
+    // Factories pass the same frozen policy used to construct the candidate parser.
+    internal DepthLimitedXmlReader(Internal.Reader.CandidateXmlReader candidate, XmlSerializerOptions options, bool normalizeParserFailures = false)
     {
-        // Saturate while corrections are absent: ordinary native documents have no new limit.
-        if (units > _namespaceWorkLimit - _namespaceWork) _namespaceWorkExceeded = true;
-        else _namespaceWork += units;
-        CheckNamespaceWork();
+        inner = candidate;
+        maxDepth = options.MaxDepth;
+        trustedDtdSubset = options.AllowDtd;
+        _normalizeParserFailures = normalizeParserFailures;
+        if (trustedDtdSubset)
+            candidate.ObserveDtdProcessingInstructions((target, data, location) =>
+                (_dtdInstructions ??= new()).Add(new(target, data, location.BaseUri, location.Line, location.Column)));
+        _candidateSettings = new CoreXmlReaderSettings(options.XmlEdition, options.AllowDtd,
+            options.MaxDepth, options.MaxCharactersInDocument, options.MaxCharactersFromEntities,
+            maxEntityDepth: 64, maxContentModelDepth: 64, eventObservation: candidate.EventObservation);
     }
 
-    private void CheckNamespaceWork()
+    // Called only before the actual public byte/decoded factory publishes this facade.
+    // Keep physical admission inside the same callback/failure boundary as later reads.
+    internal void PrimeDecodedInput()
     {
-        if (_namespaceWorkRequired && _namespaceWorkExceeded)
-            throw new XmlException("XML namespace comparison resource limit exceeded.", null, LineNumber, LinePosition);
-    }
-
-    private bool NamespaceEquals(string? left, string? right)
-    {
-        if (ReferenceEquals(left, right)) return true;
-        if (left is null || right is null || left.Length != right.Length) return false;
-        ChargeNamespaceWork((long)left.Length + right.Length);
-        return string.Equals(left, right, StringComparison.Ordinal);
-    }
-
-    private sealed class NamespaceComparer(DepthLimitedXmlReader owner) : IEqualityComparer<string>
-    {
-        public bool Equals(string? left, string? right) => owner.NamespaceEquals(left, right);
-        public int GetHashCode(string value)
+        CheckFactoryOperationPending();
+        ThrowIfFailed();
+        if (!_normalizeParserFailures)
+            throw new InvalidOperationException("Initial fill requires the public decoded reader facade.");
+        _factoryOperationPending = true;
+        try
         {
-            owner.ChargeNamespaceWork(value.Length);
-            return StringComparer.Ordinal.GetHashCode(value);
+            inner.PrimeDecodedInput(allowDtd: trustedDtdSubset);
+            ThrowIfFailed();
+        }
+        catch (Exception error)
+        {
+            ThrowIfFailed();
+            _failure ??= CaptureFailure(error);
+            _failure.Throw();
+            throw;
+        }
+        finally { _factoryOperationPending = false; }
+    }
+
+    // A private whole-document consumer, not a new reader mode or serializer path.
+    // Every parse step goes through this same public event facade and its failure boundary.
+    internal XmlDtdValidationResult ValidateInternalDtd()
+    {
+        if (!_normalizeParserFailures || !trustedDtdSubset || !EventObservation)
+            throw new InvalidOperationException("Internal-DTD validation requires the public candidate event facade.");
+        var candidate = inner;
+        candidate.EnableDtdValidationObservation();
+        PrimeDecodedInput();
+        Internal.Reader.DtdContentValidator? content = null;
+        Internal.Reader.DtdAttributeValidator? attributes = null;
+        (string Rule, string Message, Internal.Reader.SourceLocation Location)? first = null;
+        string? documentTypeName = null;
+        bool contentAvailable = true;
+        bool attributeValuesAvailable = true;
+        while (Read())
+        {
+            var location = candidate.ValidationLocation;
+            if (NodeType == CoreXmlNodeType.DocumentType)
+            {
+                documentTypeName = Name;
+                var model = candidate.Dtd!; // Published together with the actual DOCTYPE event.
+                content = new(model, documentTypeName, candidate.Standalone == true);
+                attributes = new(model, candidate.Standalone == true, candidate.StandaloneEntityOriginChecks,
+                    fourthEdition: candidate.Input.FourthEdition);
+            }
+            else if (NodeType == CoreXmlNodeType.EntityReference)
+            {
+                // An actual missing-declaration event, never inferred replacement text.
+                // Unknown replacement content could satisfy a later child sequence or IDREF.
+                // Stop those observations/reconciliation, but keep parsing to true EOF.
+                if (candidate.UnresolvedReference is { } reference &&
+                    candidate.Dtd is { } model && !model.Entities.ContainsKey((reference.Name, false)))
+                    first ??= ("EntityDeclared", "Content contains an undeclared entity reference.", reference.Location);
+                contentAvailable = false;
+            }
+            else if (contentAvailable && content is not null && attributes is not null)
+            {
+                switch (NodeType)
+                {
+                    case CoreXmlNodeType.Element:
+                        content.ObserveElement(Name, IsEmptyElement, location);
+                        // Empty starts close themselves in the content helper. Attributes
+                        // use actual event navigation/default flags, never GetAttribute/Value.
+                        attributes.ObserveElement(this, candidate);
+                        break;
+                    case CoreXmlNodeType.EndElement:
+                        content.ObserveEndElement(Name, location);
+                        break;
+                    case CoreXmlNodeType.Text:
+                    case CoreXmlNodeType.Whitespace:
+                    case CoreXmlNodeType.SignificantWhitespace:
+                    case CoreXmlNodeType.CDATA:
+                    case CoreXmlNodeType.Comment:
+                    case CoreXmlNodeType.ProcessingInstruction:
+                        content.ObserveContent(NodeType, Value, location, XmlSpace,
+                            candidate.FirstChildrenContentViolation is null && !candidate.ChildrenContentEvidenceIncomplete);
+                        break;
+                }
+            }
+            RetainDiagnostics();
+            // A helper can stop on its own evidence/work ceiling before navigating
+            // attributes. Still inspect actual missing-reference events, even after
+            // unknown content; never flatten a value or infer a replacement.
+            if (NodeType == CoreXmlNodeType.Element &&
+                (!contentAvailable || attributes is not { IsComplete: true }))
+            {
+                try
+                {
+                    for (int i = 0; i < AttributeCount; i++)
+                    {
+                        MoveToAttribute(i);
+                        while (ReadAttributeValue())
+                        {
+                            if (NodeType != CoreXmlNodeType.EntityReference) continue;
+                            attributeValuesAvailable = false;
+                            if (candidate.UnresolvedReference is { } reference &&
+                                candidate.Dtd is { } model && !model.Entities.ContainsKey((reference.Name, false)))
+                                first ??= ("EntityDeclared", "An attribute contains an undeclared entity reference.", reference.Location);
+                        }
+                    }
+                }
+                finally { MoveToElement(); }
+            }
+        }
+        // Read=false is not itself EOF (a faulted facade also returns false).
+        ThrowIfFailed();
+        bool eof = EOF && ReadState == CoreXmlReadState.EndOfFile;
+        if (eof && contentAvailable)
+        {
+            content?.Finish();
+            attributes?.Finish();
+        }
+        RetainDiagnostics();
+        bool complete = eof && documentTypeName is not null && contentAvailable && attributeValuesAvailable &&
+            !candidate.ChildrenContentEvidenceIncomplete && content is { IsComplete: true } &&
+            attributes is { IsComplete: true };
+        return new XmlDtdValidationResult(eof, complete, documentTypeName, candidate.Standalone, first,
+            DtdMetadata, attributes?.EntityUses ?? Array.Empty<XmlDtdEntityUse>(),
+            complete && first is null && attributes is { IsEntityUseComplete: true },
+            content?.ElementContentWhitespace ?? Array.Empty<XmlDtdWhitespace>(),
+            complete && first is null && content is { IsWhitespaceComplete: true });
+
+        void RetainDiagnostics()
+        {
+            // Deterministic observation order: declarations/ordinary content, attributes,
+            // then parser-site E15. This is not a source-position sort across entities.
+            first ??= content?.FirstDiagnostic;
+            if (first is null && attributes?.FirstDiagnostic is { } attribute)
+                first = (attribute.Rule.Replace(" ", "", StringComparison.Ordinal), attribute.Message, attribute.Location);
+            if (candidate.FirstChildrenContentViolation is { } violation)
+                first ??= ("ElementValid", "A children content model contains character data from a reference, non-whitespace text or CDATA.", violation.Location);
         }
     }
 
-    internal void ThrowIfFailed() => _failure?.Throw();
+    public override CoreXmlReaderSettings Settings => _candidateSettings;
 
-    public override bool Read()
+    public override XmlDtdMetadata? DtdMetadata
     {
-        if (_failure is not null) return false;
+        get
+        {
+            CheckFactoryObservationPending();
+            ThrowIfFailed();
+            if (ReadState == CoreXmlReadState.Closed || inner.Dtd is not { } model) return null;
+            // Only after successful DOCTYPE publication. No later subset dispatch can
+            // mutate this list; the parser's existing character budgets bound retention.
+            return _dtdMetadata ??= new XmlDtdMetadata(model,
+                _dtdInstructions is { } instructions ? instructions.AsReadOnly() : Array.Empty<XmlDtdProcessingInstruction>());
+        }
+    }
+
+    // DTD chunking remains excluded. Candidate chunks copy already materialized values.
+    private bool FactoryValueChunks => !trustedDtdSubset;
+    private bool _factoryOperationPending;
+    private bool _published;
+
+    private void CheckFactoryOperationPending()
+    {
+        if (!_factoryOperationPending) return;
+        // A QName callback's consuming reentry must reach the candidate fence first.
+        CheckCandidateNavigation();
+        var error = new InvalidOperationException("Nested reads are not supported while a candidate reader operation is pending.");
+        _failure ??= ExceptionDispatchInfo.Capture(error);
+        _failure.Throw();
+    }
+
+    public override bool CanReadValueChunk => FactoryValueChunks;
+
+    // Candidate values are fully materialized: this operation does no I/O.
+    public override Task<int> ReadValueChunkAsync(char[] buffer, int index, int count) =>
+        Task.FromResult(ReadValueChunk(buffer, index, count));
+
+    public override int ReadValueChunk(char[] buffer, int index, int count)
+    {
+        CheckFactoryOperationPending();
+        if (!FactoryValueChunks) return base.ReadValueChunk(buffer, index, count);
+        ThrowIfFailed();
+        if (!_published || inner.ReadState != CoreXmlReadState.Interactive)
+            throw new InvalidOperationException("A successfully published node is required to read a value chunk.");
+        if (!inner.HasValue) throw new InvalidOperationException("The current node has no value to read in chunks.");
+        ArgumentNullException.ThrowIfNull(buffer);
+        ArgumentOutOfRangeException.ThrowIfNegative(count);
+        ArgumentOutOfRangeException.ThrowIfNegative(index);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(count, buffer.Length - index);
+        _factoryOperationPending = true;
         try
         {
-            if (_checkDtdNamespaces) RestoreNamespaceOverrides();
-            bool result = inner.Read();
+            int result = inner.ReadValueChunk(buffer, index, count);
+            // Borrowed input can swallow a rejected reentrant call. Never publish success.
+            ThrowIfFailed();
+            return result;
+        }
+        catch (Exception error)
+        {
+            ThrowIfFailed();
+            _failure ??= CaptureFailure(error);
+            if (_normalizeParserFailures && error is Internal.Reader.ParserFailure) _failure.Throw();
+            throw;
+        }
+        finally
+        {
+            _factoryOperationPending = false;
+        }
+    }
+    internal void ThrowIfFailed() => _failure?.Throw();
+
+    private ExceptionDispatchInfo CaptureFailure(Exception error) => ExceptionDispatchInfo.Capture(
+        _normalizeParserFailures && error is Internal.Reader.ParserFailure failure
+            ? new XmlProcessingException(failure.RawMessage, failure, failure.LineNumber, failure.LinePosition)
+            : error);
+
+    private void CheckCandidateNavigation()
+    {
+        // Normalize resolver-fence failures even when caller code catches them inside its callback.
+        // Passive observations remain available; raw candidates retain their own fence.
+        if (!_normalizeParserFailures) return;
+        try { inner.CheckTypedContentConversion(); }
+        catch (Internal.Reader.ParserFailure error)
+        {
+            _failure ??= CaptureFailure(error);
+            _failure.Throw();
+            throw;
+        }
+    }
+
+    private static XmlProcessingException GuardError(string message, int lineNumber = 0, int linePosition = 0) =>
+        new(message, null, lineNumber, linePosition);
+
+    private bool EventObservation => inner.EventObservation;
+
+    protected override void CheckReaderOperation()
+    {
+        CheckFactoryOperationPending();
+        ThrowIfFailed();
+        CheckCandidateNavigation();
+    }
+
+    protected override void ThrowIfReaderFailed() => ThrowIfFailed();
+
+    // Non-event named helpers validate arguments before checking the cursor/failure.
+    // Event readers refuse composites before either argument or shape validation.
+    protected override void CheckCompositeOperation()
+    {
+        if (!EventObservation) return;
+        CheckReaderOperation();
+        throw new NotSupportedException("Composite value operations are unsupported by the event reader; use Read and ReadAttributeValue.");
+    }
+
+    protected override object ConvertGenericContent(string value, Type returnType,
+        ICoreXmlNamespaceResolver? namespaceResolver, bool emptyElement)
+    {
+        ThrowIfFailed();
+        try
+        {
+            inner.CheckTypedContentConversion();
+            object result = returnType == typeof(XmlExpandedName) || returnType == typeof(XmlExpandedName[])
+                ? inner.ParseQNameContent(value, returnType,
+                    ReferenceEquals(namespaceResolver, this) ? inner : namespaceResolver, emptyElement)
+                : base.ConvertGenericContent(value, returnType, namespaceResolver, emptyElement);
+            ThrowIfFailed();
+            return result;
+        }
+        catch (Exception error)
+        {
+            // Conversion errors are nonterminal; resolver navigation faults are sticky.
+            ThrowIfFailed();
+            if (inner.ReadState == CoreXmlReadState.Error)
+            {
+                _failure ??= CaptureFailure(error);
+                if (_normalizeParserFailures && error is Internal.Reader.ParserFailure) _failure.Throw();
+            }
+            throw;
+        }
+    }
+
+    // False mode has no pending awaits; Complete rejects suspension rather than blocking.
+    public override bool Read() => Internal.Reader.ParserInput.Complete(ReadCoreAsync(false, default));
+
+    public override Task<bool> ReadAsync() => ReadAsync(CancellationToken.None).AsTask();
+
+    internal ValueTask<bool> ReadAsync(CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        return ReadCoreAsync(true, cancellationToken);
+    }
+
+    private async ValueTask<bool> ReadCoreAsync(bool asynchronous, CancellationToken cancellationToken, bool compoundOperation = false)
+    {
+        if (!compoundOperation) CheckFactoryOperationPending();
+        if (_failure is not null) return false;
+        if (!compoundOperation) _factoryOperationPending = true;
+        if (FactoryValueChunks) _published = false;
+        try
+        {
+            bool result = asynchronous
+                ? await inner.ReadAsync(cancellationToken).ConfigureAwait(false)
+                : inner.Read();
+            ThrowIfFailed();
+            if (asynchronous) cancellationToken.ThrowIfCancellationRequested();
             if (!result) return false;
             RejectEntityReference();
-            // Observe the document, not Settings: injected readers need not expose settings.
-            if (inner.NodeType == XmlNodeType.DocumentType)
-            {
-                if (trustedDtdSubset && NativeDtdNameGuard.GetNameError(inner.Value.AsSpan()) is string dtdError)
-                    throw new XmlException(dtdError, null, LineNumber, LinePosition);
-                _checkDtdNamespaces = true;
-            }
-            if (inner.NodeType == XmlNodeType.Element)
+            if (inner.NodeType == CoreXmlNodeType.Element)
             {
                 if (inner.Depth >= maxDepth)
-                    throw new XmlException($"XML depth exceeds the limit of {maxDepth}.");
+                    throw GuardError($"XML depth exceeds the limit of {maxDepth}.");
                 // Namespaces 1.0 §3: xmlns declares bindings; it cannot prefix an element.
                 if (inner.Prefix == "xmlns")
-                    throw new XmlException("Element names must not have the reserved 'xmlns' prefix.", null, LineNumber, LinePosition);
+                    throw GuardError("Element names must not have the reserved 'xmlns' prefix.", LineNumber, LinePosition);
                 // Value/GetAttribute can flatten incomplete values; inspect their events before exposing the element.
-                if (inner.MoveToFirstAttribute())
+                if (!EventObservation && inner.MoveToFirstAttribute())
                 {
                     do
                     {
@@ -83,190 +350,181 @@ internal sealed class DepthLimitedXmlReader(XmlReader inner, int maxDepth, BomOb
                     } while (inner.MoveToNextAttribute());
                     inner.MoveToElement();
                 }
-                if (_checkDtdNamespaces)
-                {
-                    CheckExpandedAttributeNames();
-                    if (inner.IsEmptyElement) _scopeExitDepth = inner.Depth;
-                }
             }
-            else if (inner.NodeType == XmlNodeType.XmlDeclaration && DeclarationError(inner, transport: transport) is string error)
-                throw new XmlException(error, null, LineNumber, LinePosition);
-            if (_checkDtdNamespaces && inner.NodeType == XmlNodeType.EndElement) _scopeExitDepth = inner.Depth;
+            ThrowIfFailed();
+            if (FactoryValueChunks) _published = true;
             return true;
         }
         catch (Exception error)
         {
-            _failure ??= ExceptionDispatchInfo.Capture(error);
+            ThrowIfFailed();
+            _failure ??= CaptureFailure(error);
+            if (_normalizeParserFailures && error is Internal.Reader.ParserFailure) _failure.Throw();
+            throw;
+        }
+        finally
+        {
+            if (!compoundOperation) _factoryOperationPending = false;
+        }
+    }
+    private void RejectEntityReference()
+    {
+        if (!EventObservation && inner.NodeType == CoreXmlNodeType.EntityReference)
+            throw GuardError("Unexpanded XML entity references cannot be consumed as complete values.", LineNumber, LinePosition);
+    }
+
+    private Internal.Reader.CandidateXmlReader NodeCursor
+    {
+        get
+        {
+            CheckFactoryObservationPending();
+            return inner;
+        }
+    }
+
+    public override int AttributeCount => NodeCursor.AttributeCount;
+    public override string BaseURI => NodeCursor.BaseURI;
+    public override int Depth => NodeCursor.Depth;
+    public override bool EOF => inner.EOF;
+    public override bool HasValue => NodeCursor.HasValue;
+    public override bool IsEmptyElement => NodeCursor.IsEmptyElement;
+    public override bool IsDefault => NodeCursor.IsDefault;
+    public override string LocalName => NodeCursor.LocalName;
+    public override string NamespaceURI => NodeCursor.NamespaceURI;
+    public override CoreXmlNameTable NameTable => inner.NameTable;
+    public override CoreXmlNodeType NodeType => NodeCursor.NodeType;
+    public override string Prefix => NodeCursor.Prefix;
+    public override CoreXmlReadState ReadState => inner.ReadState == CoreXmlReadState.Closed ? CoreXmlReadState.Closed : _failure is not null ? CoreXmlReadState.Error : inner.ReadState;
+    public override string Value
+    {
+        get
+        {
+            CheckFactoryObservationPending();
+            if (EventObservation)
+            {
+                ThrowIfFailed();
+                CheckCandidateNavigation();
+                inner.CheckCompleteAttributeValue();
+            }
+            // Materialized candidate values retain operation exclusion.
+            ThrowIfFailed();
+            if (_compoundQNameObservation) return ReadGuardedValueCore();
+            _factoryOperationPending = true;
+            try { return ReadGuardedValueCore(); }
+            finally { _factoryOperationPending = false; }
+        }
+    }
+
+    // The caller owns operation exclusion. Candidate values are already materialized.
+    private string ReadGuardedValueCore()
+    {
+        ThrowIfFailed();
+        try
+        {
+            string value = inner.Value;
+            ThrowIfFailed();
+            return value;
+        }
+        catch (Exception error)
+        {
+            ThrowIfFailed();
+            _failure ??= CaptureFailure(error);
+            if (_normalizeParserFailures && error is Internal.Reader.ParserFailure) _failure.Throw();
             throw;
         }
     }
-    private void RestoreNamespaceOverrides()
+    public override string Name => NodeCursor.Name;
+    public override char QuoteChar => NodeCursor.QuoteChar;
+    public override string XmlLang => NodeCursor.XmlLang;
+    public override CoreXmlSpace XmlSpace => NodeCursor.XmlSpace;
+    public override string? GetAttribute(string name)
     {
-        if (_scopeExitDepth < 0) return;
-        while (_namespaceChanges is { Count: > 0 } changes && changes[^1].Depth >= _scopeExitDepth)
-        {
-            var change = changes[^1];
-            if (change.Previous is null) _namespaceOverrides!.Remove(change.Prefix);
-            else _namespaceOverrides![change.Prefix] = change.Previous;
-            changes.RemoveAt(changes.Count - 1);
-        }
-        _scopeExitDepth = -1;
+        CheckFactoryObservationPending();
+        return inner.GetAttribute(name);
+    }
+    public override string? GetAttribute(string name, string? namespaceURI)
+    {
+        CheckFactoryObservationPending();
+        return inner.GetAttribute(name, namespaceURI);
+    }
+    public override string GetAttribute(int i)
+    {
+        CheckFactoryObservationPending();
+        return inner.GetAttribute(i);
+    }
+    public override string? LookupNamespace(string prefix)
+    {
+        CheckFactoryObservationPending();
+        return inner.LookupNamespace(prefix);
+    }
+    public override IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope)
+    {
+        CheckFactoryObservationPending();
+        return inner.GetNamespacesInScope(scope);
     }
 
-    private void CheckExpandedAttributeNames()
+    public override string? LookupPrefix(string namespaceName)
     {
-        if (inner.MoveToFirstAttribute())
-        {
-            do
-            {
-                bool prefixed = inner.Prefix == "xmlns";
-                if (!prefixed && !(inner.Prefix.Length == 0 && inner.LocalName == "xmlns")) continue;
-                string prefix = prefixed ? inner.LocalName : string.Empty;
-                string uri = inner.Value;
-                // Namespaces 1.0 §3 applies to the actual normalized value, even
-                // when native binding checks used a different, pre-DTD value.
-                // Constant comparisons are length-gated ordinal checks, bounded
-                // by the reserved names/URIs; no arbitrary URI scan is added.
-                if (Utf8XmlNamespaceScope.InvalidBinding(prefix, uri))
-                    throw new XmlException("Invalid namespace declaration.", null, LineNumber, LinePosition);
-                // Default bindings do not qualify attributes and need no override.
-                if (!prefixed) continue;
-                string? previous = null;
-                _namespaceOverrides?.TryGetValue(prefix, out previous);
-                // Value is already normalized by the native DTD-aware reader. Do not
-                // trim or expand it again, or use it to project the reader's DOM/URI APIs.
-                string? corrected = NamespaceEquals(uri, inner.LookupNamespace(prefix))
-                    ? null : uri;
-                if (corrected is not null)
-                {
-                    _namespaceWorkRequired = true;
-                    CheckNamespaceWork();
-                }
-                if (NamespaceEquals(previous, corrected)) continue;
-                _namespaceOverrides ??= new(StringComparer.Ordinal);
-                _namespaceChanges ??= new();
-                _namespaceChanges.Add((inner.Depth - 1, prefix, previous));
-                if (corrected is null) _namespaceOverrides.Remove(prefix);
-                else _namespaceOverrides[prefix] = corrected;
-            } while (inner.MoveToNextAttribute());
-            inner.MoveToElement();
-        }
-        // Native duplicate checking remains sufficient unless a binding differs.
-        if (_namespaceOverrides is not { Count: > 0 }) return;
-        Dictionary<string, string>? firstNamespaces = null;
-        HashSet<(string LocalName, int NamespaceId)>? names = null;
-        Dictionary<string, int>? namespaceIds = null;
-        Dictionary<string, int>? namespaceReferences = null;
-
-        int NamespaceId(string uri)
-        {
-            namespaceReferences ??= new(ReferenceEqualityComparer.Instance);
-            if (namespaceReferences.TryGetValue(uri, out int id)) return id;
-            namespaceIds ??= new(new NamespaceComparer(this));
-            if (!namespaceIds.TryGetValue(uri, out id))
-            {
-                id = namespaceIds.Count;
-                namespaceIds.Add(uri, id);
-            }
-            namespaceReferences.Add(uri, id);
-            return id;
-        }
-
-        // Reference hits stay cheap. Content hashes and comparisons (including
-        // collision probes) are cumulatively charged before ordinal work. Caches
-        // expire per tag; sibling rehashing spends the same document-wide budget.
-        // This bounds URI-content work, not all dictionary/name/native-reader work.
-        if (inner.MoveToFirstAttribute())
-        {
-            do
-            {
-                if (inner.Prefix == "xmlns" || (inner.Prefix.Length == 0 && inner.LocalName == "xmlns")) continue;
-                string ns = inner.Prefix.Length == 0 ? string.Empty
-                    : _namespaceOverrides.TryGetValue(inner.Prefix, out var corrected) ? corrected : inner.NamespaceURI;
-                firstNamespaces ??= new(StringComparer.Ordinal);
-                string localName = inner.LocalName;
-                if (firstNamespaces.TryAdd(localName, ns)) continue;
-                names ??= new();
-                names.Add((localName, NamespaceId(firstNamespaces[localName])));
-                if (!names.Add((localName, NamespaceId(ns))))
-                    throw new XmlException("Duplicate expanded XML attribute name.", null, LineNumber, LinePosition);
-            } while (inner.MoveToNextAttribute());
-            inner.MoveToElement();
-        }
+        CheckFactoryObservationPending();
+        return inner.LookupPrefix(namespaceName);
     }
 
-    internal static string? DeclarationError(XmlReader reader, bool hasUtf8Bom = false, BomObservingStream? transport = null)
+    public override bool MoveToAttribute(string name)
     {
-        ReadOnlySpan<char> version = reader.GetAttribute("version").AsSpan();
-        if (version.Length < 3 || !version.StartsWith("1.") || version[2..].ContainsAnyExceptInRange('0', '9'))
-            return "An XML version must match '1.' followed by ASCII digits.";
-        // XML 1.0 [81] also applies when a TextReader has already decoded the input.
-        if (reader.GetAttribute("encoding") is string name)
-        {
-            if (name.Length == 0 || !char.IsAsciiLetter(name[0])) return "Invalid XML encoding name.";
-            foreach (char ch in name.AsSpan(1))
-                if (!char.IsAsciiLetterOrDigit(ch) && ch is not ('.' or '_' or '-')) return "Invalid XML encoding name.";
-            if ((hasUtf8Bom || transport?.HasUtf8Bom == true) && BomObservingStream.ConflictsWithUtf8(name))
-                return "The XML encoding declaration conflicts with the UTF-8 byte order mark.";
-            if (transport is not null && transport.ConflictsWithDeclaration(name, out bool isSignature))
-                return isSignature
-                    ? "The XML encoding declaration conflicts with the initial byte signature."
-                    : "The XML encoding declaration conflicts with the byte order mark.";
-        }
-        return null;
+        CheckFactoryOperationPending();
+        CheckCandidateNavigation();
+        return inner.MoveToAttribute(name);
     }
-
-    private void RejectEntityReference()
+    public override bool MoveToAttribute(string name, string? ns)
     {
-        if (inner.NodeType == XmlNodeType.EntityReference)
-            throw new XmlException("Unexpanded XML entity references cannot be consumed as complete values.", null, LineNumber, LinePosition);
+        CheckFactoryOperationPending();
+        CheckCandidateNavigation();
+        return inner.MoveToAttribute(name, ns);
     }
-
-    public override int AttributeCount => inner.AttributeCount;
-    public override string BaseURI => inner.BaseURI;
-    public override int Depth => inner.Depth;
-    public override bool EOF => inner.EOF;
-    public override bool HasValue => inner.HasValue;
-    public override bool IsEmptyElement => inner.IsEmptyElement;
-    public override bool IsDefault => inner.IsDefault;
-    public override string LocalName => inner.LocalName;
-    public override string NamespaceURI => inner.NamespaceURI;
-    public override XmlNameTable NameTable => inner.NameTable;
-    public override XmlNodeType NodeType => inner.NodeType;
-    public override string Prefix => inner.Prefix;
-    public override ReadState ReadState => inner.ReadState == ReadState.Closed ? ReadState.Closed : _failure is not null ? ReadState.Error : inner.ReadState;
-    public override string Value => inner.Value;
-    public override string Name => inner.Name;
-    public override char QuoteChar => inner.QuoteChar;
-    public override string XmlLang => inner.XmlLang;
-    public override XmlSpace XmlSpace => inner.XmlSpace;
-    public override string? GetAttribute(string name) => inner.GetAttribute(name);
-    public override string? GetAttribute(string name, string? namespaceURI) => inner.GetAttribute(name, namespaceURI);
-    public override string GetAttribute(int i) => inner.GetAttribute(i);
-    public override string? LookupNamespace(string prefix) => inner.LookupNamespace(prefix);
-    private IXmlNamespaceResolver NamespaceResolver => inner as IXmlNamespaceResolver
-        ?? throw new NotSupportedException("The underlying reader does not expose namespace scope information.");
-    IDictionary<string, string> IXmlNamespaceResolver.GetNamespacesInScope(XmlNamespaceScope scope) => NamespaceResolver.GetNamespacesInScope(scope);
-    string? IXmlNamespaceResolver.LookupPrefix(string namespaceName) => NamespaceResolver.LookupPrefix(namespaceName);
-    public override bool MoveToAttribute(string name) => inner.MoveToAttribute(name);
-    public override bool MoveToAttribute(string name, string? ns) => inner.MoveToAttribute(name, ns);
-    public override bool MoveToElement() => inner.MoveToElement();
-    public override bool MoveToFirstAttribute() => inner.MoveToFirstAttribute();
-    public override bool MoveToNextAttribute() => inner.MoveToNextAttribute();
-    public override bool ReadAttributeValue() => inner.ReadAttributeValue();
+    public override void MoveToAttribute(int i)
+    {
+        CheckFactoryOperationPending();
+        CheckCandidateNavigation();
+        inner.MoveToAttribute(i);
+    }
+    public override bool MoveToElement()
+    {
+        CheckFactoryOperationPending();
+        CheckCandidateNavigation();
+        return inner.MoveToElement();
+    }
+    public override bool MoveToFirstAttribute()
+    {
+        CheckFactoryOperationPending();
+        CheckCandidateNavigation();
+        return inner.MoveToFirstAttribute();
+    }
+    public override bool MoveToNextAttribute()
+    {
+        CheckFactoryOperationPending();
+        CheckCandidateNavigation();
+        return inner.MoveToNextAttribute();
+    }
+    public override bool ReadAttributeValue()
+    {
+        CheckFactoryOperationPending();
+        CheckCandidateNavigation();
+        return inner.ReadAttributeValue();
+    }
     public override bool CanResolveEntity => inner.CanResolveEntity;
-    public override void ResolveEntity() => inner.ResolveEntity();
-    public override void Close() => inner.Close();
-    public bool HasLineInfo() => inner is IXmlLineInfo info && info.HasLineInfo();
-    public int LineNumber => (inner as IXmlLineInfo)?.LineNumber ?? 0;
-    public int LinePosition => (inner as IXmlLineInfo)?.LinePosition ?? 0;
-}
-
-/// <summary>DTD parsing may expand internal entities, but external resolution always fails without I/O.</summary>
-internal sealed class RejectingXmlResolver : XmlResolver
-{
-    internal static RejectingXmlResolver Instance { get; } = new();
-    public override ICredentials? Credentials { set { } }
-    public override object GetEntity(Uri absoluteUri, string? role, Type? ofObjectToReturn) =>
-        throw new XmlException("External XML entities and DTDs are not permitted.");
+    public override void ResolveEntity()
+    {
+        CheckFactoryOperationPending();
+        CheckCandidateNavigation();
+        inner.ResolveEntity();
+    }
+    public override void Close()
+    {
+        CheckFactoryOperationPending();
+        CheckCandidateNavigation();
+        inner.Close();
+    }
+    public override bool HasLineInfo() => inner.HasLineInfo();
+    public override int LineNumber => inner.LineNumber;
+    public override int LinePosition => inner.LinePosition;
 }

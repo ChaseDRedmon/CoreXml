@@ -1,6 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Xml.Serialization.Metadata;
-using System.Xml;
 
 namespace System.Text.Xml;
 
@@ -11,7 +10,20 @@ public static partial class XmlSerializer
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static IAsyncEnumerable<T?> DeserializeAsyncEnumerable<T>(Stream xml, XmlSerializerOptions? options = null,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) =>
+        DeserializeAsyncEnumerableCore<T>(xml, options, cancellationToken, useCandidate: false);
+
+    // Explicit private-backend qualification only; enumeration stays cold and single-use.
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    internal static IAsyncEnumerable<T?> DeserializeCandidateAsyncEnumerable<T>(Stream xml, XmlSerializerOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        DeserializeAsyncEnumerableCore<T>(xml, options, cancellationToken, useCandidate: true);
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static IAsyncEnumerable<T?> DeserializeAsyncEnumerableCore<T>(Stream xml, XmlSerializerOptions? options,
+        CancellationToken cancellationToken, bool useCandidate)
     {
         ArgumentNullException.ThrowIfNull(xml);
         cancellationToken.ThrowIfCancellationRequested();
@@ -24,11 +36,11 @@ public static partial class XmlSerializer
             throw new NotSupportedException("Asynchronous reading requires prohibited DTDs and finite character quotas.");
         XmlTypeInfo? info = null;
         var root = RootName(typeof(List<T>), options, ref info);
-        return new ScalarAsyncEnumerable<T>(xml, options, type, root, cancellationToken);
+        return new ScalarAsyncEnumerable<T>(xml, options, type, root, cancellationToken, useCandidate);
     }
 
     private sealed class ScalarAsyncEnumerable<T>(Stream input, XmlSerializerOptions options, Type type,
-        XmlQualifiedName root, CancellationToken methodToken) : IAsyncEnumerable<T?>
+        XmlExpandedName root, CancellationToken methodToken, bool useCandidate) : IAsyncEnumerable<T?>
     {
         private int acquired;
 
@@ -36,7 +48,7 @@ public static partial class XmlSerializer
         {
             if (Interlocked.CompareExchange(ref acquired, 1, 0) != 0)
                 throw new InvalidOperationException("The XML enumerable is single-use.");
-            return new ScalarAsyncEnumerator<T>(input, options, type, root, methodToken, cancellationToken);
+            return new ScalarAsyncEnumerator<T>(input, options, type, root, methodToken, cancellationToken, useCandidate);
         }
     }
 
@@ -45,24 +57,25 @@ public static partial class XmlSerializer
         private readonly Stream input;
         private readonly XmlSerializerOptions options;
         private readonly Type type;
-        private readonly XmlQualifiedName root;
+        private readonly XmlExpandedName root;
         private readonly CancellationToken token;
         private readonly CancellationTokenSource? linked;
+        private readonly bool useCandidate;
         private int busy;
         private bool terminal;
         private bool started;
         private bool containerClosed;
-        private AsyncReadStream? transport;
-        private XmlReader? reader;
+        private CoreXmlReader? reader;
         public T? Current { get; private set; }
 
         public ScalarAsyncEnumerator(Stream input, XmlSerializerOptions options, Type type,
-            XmlQualifiedName root, CancellationToken methodToken, CancellationToken cancellationToken)
+            XmlExpandedName root, CancellationToken methodToken, CancellationToken cancellationToken, bool useCandidate)
         {
             this.input = input;
             this.options = options;
             this.type = type;
             this.root = root;
+            this.useCandidate = useCandidate;
             if (methodToken.CanBeCanceled && cancellationToken.CanBeCanceled && methodToken != cancellationToken)
             {
                 linked = CancellationTokenSource.CreateLinkedTokenSource(methodToken, cancellationToken);
@@ -92,25 +105,24 @@ public static partial class XmlSerializer
                 if (!started)
                 {
                     started = true;
-                    var settings = options.ReaderSettings();
-                    settings.Async = true;
-                    transport = new AsyncReadStream(input, token);
-                    reader = XmlReader.Create(transport, settings);
+                    // Use the actual frozen options retained by this cold enumeration.
+                    // Both owned factories are lazy: no synchronous transport read or initial prime.
+                    reader = useCandidate ? options.CreateCandidateReader(input) : options.CreatePublicByteReader(input);
                     await Content().ConfigureAwait(false);
-                    if (reader.NodeType != XmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
+                    if (reader.NodeType != CoreXmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
                         throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
                     ValidateAttributes(reader, options, allowKey: false, allowNil: true);
                     string? nil = reader.GetAttribute("nil", Xsi);
-                    if (nil is not null && XmlConvert.ToBoolean(nil)) throw Error(reader, "A collection container cannot be nil.");
+                    if (nil is not null && Scalar.ParseBoolean(nil)) throw Error(reader, "A collection container cannot be nil.");
                     containerClosed = reader.IsEmptyElement;
                 }
 
                 if (!containerClosed)
                 {
                     await Content().ConfigureAwait(false);
-                    if (reader!.NodeType != XmlNodeType.EndElement)
+                    if (reader!.NodeType != CoreXmlNodeType.EndElement)
                     {
-                        if (reader.NodeType != XmlNodeType.Element || reader.LocalName != "Item" || reader.NamespaceURI.Length != 0)
+                        if (reader.NodeType != CoreXmlNodeType.Element || reader.LocalName != "Item" || reader.NamespaceURI.Length != 0)
                             throw Error(reader, "Expected collection item '{}Item'.");
                         var value = await ReadAsyncScalar(reader, type, options, token).ConfigureAwait(false);
                         token.ThrowIfCancellationRequested();
@@ -119,8 +131,8 @@ public static partial class XmlSerializer
                     }
                     containerClosed = true;
                 }
-                while (await ReadAsyncNode(reader!, options, token).ConfigureAwait(false))
-                    if (reader!.NodeType is not (XmlNodeType.Comment or XmlNodeType.ProcessingInstruction or XmlNodeType.Whitespace))
+                while (await ReadAsyncNode(reader!, token).ConfigureAwait(false))
+                    if (reader!.NodeType is not (CoreXmlNodeType.Comment or CoreXmlNodeType.ProcessingInstruction or CoreXmlNodeType.Whitespace))
                         throw Error(reader, "Content after the root element.");
                 token.ThrowIfCancellationRequested();
                 Cleanup();
@@ -137,9 +149,9 @@ public static partial class XmlSerializer
         // Always advances once, then skips only nodes that MoveToContent ignores.
         private async ValueTask Content()
         {
-            while (await ReadAsyncNode(reader!, options, token, transport).ConfigureAwait(false) &&
-                reader!.NodeType is XmlNodeType.XmlDeclaration or XmlNodeType.Comment or
-                    XmlNodeType.ProcessingInstruction or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace) { }
+            while (await ReadAsyncNode(reader!, token).ConfigureAwait(false) &&
+                reader!.NodeType is CoreXmlNodeType.XmlDeclaration or CoreXmlNodeType.Comment or
+                    CoreXmlNodeType.ProcessingInstruction or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace) { }
         }
 
         public ValueTask DisposeAsync()
@@ -156,11 +168,7 @@ public static partial class XmlSerializer
             terminal = true;
             Current = default;
             try { reader?.Dispose(); }
-            finally
-            {
-                try { transport?.Dispose(); }
-                finally { linked?.Dispose(); }
-            }
+            finally { linked?.Dispose(); }
         }
     }
 }

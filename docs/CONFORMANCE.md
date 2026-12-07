@@ -7,6 +7,68 @@ XML1.1/Namespaces1.1 are separate unsupported profiles, not implicitly covered.
 The library's default is a secure, nonvalidating, namespace-aware document reader.
 The conformance runner opts into internal DTD processing to exercise more grammar; external access is still denied.
 
+## Synchronous native value chunks (source only)
+
+Both `XmlSerializerOptions.CreateReader(Stream)` and `CreateReader(TextReader)`
+expose `CanReadValueChunk=true` and synchronous `ReadValueChunk` only when
+`AllowDtd=false`. An explicit internal factory-provenance flag admits these
+readers; injected wrappers retain the base unsupported behavior regardless of
+inner capabilities. `AllowDtd=true` remains unsupported for chunking pending
+qualification of lazy native entity expansion against the wrapper's guards.
+This does not change DTD admission, resolvers or existing DTD checks.
+
+Chunks use the same inner native cursor directly, without constructing or copying
+`Value`. A successful wrapper `Read` must first publish the node after the existing
+depth, attribute/entity and declaration checks. Initial, pending, EOF, closed and
+failed positions cannot expose a chunk. Independently of chunk eligibility, both
+native factories (including `AllowDtd=true`) hold the pending-operation guard for
+`Read` and lazy `Value` materialization. Injected readers do not enter that guard.
+Nested `Read`, `ReadValueChunk` (even when chunking is unsupported), `Value`,
+attribute lookup/navigation, `ReadAttributeValue`, `ResolveEntity`, `Close`, and
+namespace queries (`LookupNamespace`, `LookupPrefix`, `GetNamespacesInScope`)
+reject before forwarding while a factory read, chunk or lazy `Value`
+materialization is pending. The same guard covers the current node’s type, name
+(`Name`, `LocalName`, `Prefix`, `NamespaceURI`), depth, attribute count, base URI,
+`HasValue`, `IsDefault`, `IsEmptyElement`, `QuoteChar`, `XmlLang` and `XmlSpace`.
+It does not guard `ReadState`, `EOF`, line information, the name table or capability
+queries. Rejection records the first exception with `ExceptionDispatchInfo`; swallowing that exception inside a
+borrowed input callback cannot make the outer call succeed. Later `Read` retains
+its terminal false result; supported chunk calls and native-factory `Value` calls
+rethrow the recorded failure. An inactive unsupported `ReadValueChunk` retains the
+base unsupported behavior, including after failure.
+Nonpending namespace queries, attribute navigation and cleanup still delegate to the inner reader, even after failure. This is
+not thread safety. A failing native call can have partially written the caller's
+buffer; buffer rollback is not promised.
+
+Node and buffer argument checks reject before entering the native operation and
+are recoverable. Failures during an admitted chunk read are terminal, including
+exceptions from the borrowed input. No synthetic cursor, new
+resolver or input ownership change is introduced. Outside the pending guard,
+attribute navigation, cleanup and chunk continuation remain native behavior. No async or binary
+capabilities, performance/allocation improvement, full DTD chunk support or broader
+conformance are claimed. Tests, SDK execution and independent acceptance are
+pending coordinator authorization; this section describes source only.
+
+Pinned source observations at runtime revision
+`b82454cad0aaaae3db2cf18fbf2cccc36e201ccc` (not runtime verification):
+- `XmlTextReaderImpl.Value` (lines 902–920) and `FinishOtherValueIterator`
+  (5791–5834) can finish partial text, so `Value` holds the same pending guard.
+- `GetAttribute`/attribute navigation (1032–1190),
+  `InAttributeValueIterator`/`FinishAttributeValueIterator` (2778–2808), and
+  `ReadAttributeValue` (1420–1488) use cached attribute values in this DTD-disabled
+  profile. `ParseAttributeValueChunk` (8562–8722) can call `ReadData` for resolved
+  entity frames, and `ResolveEntity` (1491–1548) can expand entities; these DTD
+  paths retain their existing admission and checks and are not given chunk
+  capabilities. DTD-enabled factory `Read` and `Value` now use pending-operation
+  exclusion and sticky failure settlement, without qualifying other DTD operations
+  as guarded outer operations.
+- BCL `XmlWriter.WriteNode(XmlReader, bool)` (`XmlWriter.cs`, lines 358–435)
+  automatically chooses `ReadValueChunk`/`WriteChars` for **Text** when
+  `CanReadValueChunk` is true. Whitespace, CDATA, comments and PI still use
+  `Value`; advertising chunks therefore also changes ordinary BCL copy behavior.
+These are bounded observations of the selected methods, not complete callback
+closure, behavioral qualification or an allocation/performance claim.
+
 ## Wide-BOM declaration guard: compatibility boundary
 
 The production Stream reader rejects a recognized encoding declaration that conflicts
@@ -23,7 +85,14 @@ execution and independent review remain pending; this finite native observation
 is not broader encoding conformance. Probe source, exact argv and results are retained
 at `/var/tmp/stx-p3-widebom-probe01/` (`Program.cs`, `argv-results.txt`).
 
-`unicode` (including mixed case) and `unicodeFFFE` are excluded from the wide-mark
+The current wide-mark and no-BOM-signature width-conflict policy treats `ucs-2`
+and `iso-10646-ucs-2` like generic `utf-16`, and `ucs-4` and
+`iso-10646-ucs-4` like generic `utf-32` (exact ordinal-ignore-case names).
+These aliases select only a width family for conflict comparison: they do not
+map byte order or select a decoder. They are not looked up, and same-width
+native behavior remains unchanged. This supersedes the previous policy, which
+recognized only the generic UTF-16/UTF-32 names for width-family comparison.
+`unicode` (including mixed case) and `unicodeFFFE` remain excluded from the wide-mark
 policy entirely pending independent qualification of native decoder-switch semantics.
 The additive UTF-16LE/BE tests compare native success/output or failure on all four
 routes, without assuming acceptance or intended characters for swapped aliases.
@@ -41,8 +110,8 @@ paths also apply the same finite wide conflict table to the exact initial bytes
 `00 00 00 3C` (UTF-32BE) and `3C 00 00 00` (UTF-32LE), the standard
 XML Appendix F no-BOM layouts. The existing passive four-byte observer adds no
 reads or redecoding. A contradiction reports an initial-byte-signature error,
-not a byte-order-mark error; existing marked messages and alias policy remain
-unchanged. Known marks use the shared comparison only once.
+not a byte-order-mark error. Both routes use the width-family policy above;
+marked inputs retain their existing diagnostic. Neither route probes a decoder.
 
 Absence of a BOM alone establishes no encoding constraint. ASCII-compatible,
 EBCDIC, unusual byte orders, incomplete/unrecognized prefixes and unknown aliases
@@ -62,20 +131,72 @@ load URIs, expose declarations or expand replacement text. Native direct readers
 and the experimental candidate are unchanged.
 
 The admitted whole-subset grammar is deliberately narrower than XML DTD grammar:
-XML S, complete native-parsed comments and PIs (opaque), internal general ENTITY
+XML S, complete native-parsed comments and PIs (opaque to the guard), internal general ENTITY
 with one quoted replacement literal, external general ENTITY ([71]/[75]/[76])
 with SYSTEM S quoted SystemLiteral or PUBLIC S quoted PubidLiteral S quoted
 SystemLiteral, optionally followed by S NDATA S complete Name, NOTATION with
 SYSTEM plus one quoted literal or PUBLIC plus one or two quoted literals,
-ELEMENT with EMPTY or ANY, and empty ATTLIST declarations. Required XML whitespace and declaration terminators must be
-present, including optional S before the final `>`. Quoted literals are opaque,
-including embedded `>`, colons and markup-looking text; identifiers are not URI
-normalized or loaded.
+ELEMENT with EMPTY or ANY plus the finite children/mixed recognition contract below,
+and empty or nonempty ATTLIST declarations. Each
+attribute definition is a native-established attribute Name, XML S, an attribute type,
+XML S, and #IMPLIED,
+#REQUIRED, a quoted literal, or #FIXED S quoted literal. Multiple definitions
+require XML S between them. Required XML whitespace and declaration terminators
+must be present, including optional S before the final `>`. Quoted literals are structurally opaque,
+including embedded `>` and markup-looking text. Only internal EntityValue and
+ATTLIST default AttValue contents receive the finite semantic checks below;
+SYSTEM/PUBLIC literals remain opaque. Identifiers are not URI normalized or loaded.
 Native parsing already establishes XML Name syntax; the guard adds no name
 admission or character validation. It examines complete top-level ENTITY and
-NOTATION name tokens and unparsed entities' NDATA notation Name references, not
-element/attribute names, replacement literals, external IDs, comments or PI
-contents. Notation existence and DTD validity are not checked.
+NOTATION declaration names, NDATA notation references and names in ATTLIST NOTATION lists. The pinned `DtdParser.ParseAttlistType` consumes `Token.Name` in a NOTATION list and `Token.Nmtoken` in an enumeration. Alongside CDATA and the seven tokenized attribute types, the guard recognizes both lists, with optional XML whitespace around members and separators. Under [Namespaces 1.0 Third Edition §7](https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance), XML production [58] notation Names must be NCNames; production [59] enumeration Nmtokens need not be. A colon in an enumeration member, ordinary default text or instance value is not grounds for this NOTATION diagnostic; raw EntityRef Names in defaults have the separate check below. Native `XmlTextReaderImpl.ParsePI` already checks PI targets before publishing `DocumentType`.
+Notation existence and DTD validity are not checked.
+
+### Trusted finite ELEMENT content-model recognition (source contract, unverified)
+
+The extension contract follows XML 1.0 Fifth Edition, W3C Recommendation
+**26 November 2008**, [productions [46]–[51]](https://www.w3.org/TR/2008/REC-xml-20081126/#NT-contentspec):
+contentspec, children, cp, choice, seq and Mixed. EMPTY and ANY remain admitted.
+This is the implemented recognition contract, not a measured change in corpus outcomes.
+
+Children recognition covers nested choice/sequence groups, Names and optional
+`?`, `*` or `+` occurrence indicators on particles and the outer group. A seq
+may contain a single child, so `(child)` and `(child*)` are included; a choice
+requires at least two particles. XML S is allowed around particles and separators,
+but an occurrence indicator must immediately follow its Name or closing `)`.
+Each group uses commas or pipes, never both at the same level; nesting may use
+a different separator. Empty groups, missing particles, trailing separators and
+repeated occurrence indicators do not establish recognition.
+
+Mixed recognition includes `(#PCDATA)`, `(#PCDATA)*`, and
+`(#PCDATA | child | other)*`, with XML S in the positions allowed by [51].
+The starred alternative permits zero or many Name alternatives; with any Names,
+the final star is required and must be adjacent to `)`. No nested groups,
+commas or per-Name occurrence indicators are admitted in Mixed.
+
+The children recognizer is iterative and nonallocating, with a fixed cap of
+**64 simultaneously nested children groups, including the outer group**.
+Depth 64 is within the recognition contract; entering group 65 declines the
+whole guard check, including any accumulated colon verdict. This is a guard
+recognition ceiling, **not a native parser quota or a new document rejection**.
+Native parsing and creation of the subset Value have already occurred and are
+outside this cap. The existing 65,536-UTF-16-code-unit whole-subset limit remains.
+
+Particle names rely on trusted native parsing for syntax. This extension adds
+no namespace checks on particle names or ELEMENT declaration names, and does
+not resolve prefixes, match instance content to the model, enforce determinism,
+check duplicate mixed alternatives, or perform other DTD validity matching.
+The existing entity/notation/NDATA/ATTLIST NOTATION diagnostics, their precedence,
+event locations and sticky failure behavior remain unchanged. Any unsupported
+model or depth excess delegates the entire check, not just that declaration.
+
+Source confirmation uses pinned
+[`System/Xml/Schema/DtdParser.cs`](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Private.Xml/src/System/Xml/Schema/DtdParser.cs),
+revision `b82454cad0aaaae3db2cf18fbf2cccc36e201ccc`:
+`ParseElementDecl`, `ParseElementOnlyContent`, `ParseHowMany` and
+`ParseElementMixedContent`. The native children routine uses allocating local
+frames, not this guard's fixed nonallocating cap. The mixed routine consumes a
+star even with no Names; [51] independently permits `(#PCDATA)*`. These are
+pinned-source and dated-spec observations, not runtime test results.
 
 Only after recognizing the entire subset does a colon in one of those tokens
 produce the sticky `XmlException` diagnostic
@@ -84,22 +205,188 @@ For declaration names, the reported line/position belongs to the native
 DocumentType event, not the name token. If only an NDATA notation reference has a
 colon, the guard instead throws
 `DTD unparsed entity notation references must not contain a colon.`
-Both diagnostics use the native DocumentType event location, not inferred token coordinates.
-Declaration-name diagnostics take precedence when both occur. Both verdicts are
-deferred until the whole subset is recognized. Subsequent Read calls return false
+A colon in an ATTLIST NOTATION member instead produces the sticky diagnostic `DTD NOTATION attribute type names must not contain a colon.` Declaration-name diagnostics take precedence over NDATA references; the new NOTATION-attribute diagnostic is checked after both existing diagnostics. All three verdicts use the native DocumentType event location, not inferred token coordinates, and are deferred until the whole subset is recognized. Subsequent Read calls return false
 without consuming input; Error state and the retained failure use the existing
 reader failure mechanism. The old declaration diagnostic identity is unchanged,
 including for NS10 negatives rmt-ns10-043/044.
 
+XML 1.0 Fifth Edition [§4.6](https://www.w3.org/TR/2008/REC-xml-20081126/#sec-predefined-ent)
+requires declarations of `lt`, `gt`, `amp`, `apos` and `quot` to be internal. In a
+fully recognized subset, an external SYSTEM or PUBLIC declaration of one of those
+exact general entity names (with or without NDATA) yields `Predefined general
+entities must be internal.` after all three colon diagnostics. This includes an
+ignored duplicate declaration and does not resolve any identifier. The verdict uses the same DocumentType location and is
+not evidence that native parsing reaches this guard for every such declaration.
+
+For a quoted internal declaration of one of these five names, the guard decodes
+raw numeric CharRefs in EntityValue exactly once and streams the resulting units.
+The complete replacement must be either the single expected character (`gt`, `apos`
+and `quot` only), or one lexical [66] numeric character reference to the expected
+ASCII character (all five names). Each unit of that final reference may itself
+come from a raw numeric CharRef. Decimal and hexadecimal forms allow arbitrary
+leading zeros; hexadecimal uses lowercase `x` and either case of A–F. Full
+consumption is required. General references bypass EntityValue decoding and cannot
+match either allowed form; they are not looked up or expanded. There is no further
+rescanning or recursive expansion.
+
+Any nonmatching value, including an empty literal, yields the unchanged diagnostic
+`Invalid literal replacement for a predefined general entity.` only after complete
+subset recognition and after all four higher-priority diagnostics. Only these five
+names invoke the replacement check. It uses no heap/string allocation or growing
+stack, bounds numeric accumulation by ASCII 127 for raw CharRefs and by the target
+for the final reference, and stops on invalid units. The existing whole-subset `%`
+exclusion and trusted native capture assumption still apply. This extension is
+source-only, pending independent review and coordinator-authorized execution; it
+establishes no new corpus result or non-DTD behavior.
+
+### Decoded candidate notation-use NCNames (source only)
+
+The candidate scanner distinguishes the notation Name after NDATA (XML 1.0
+Fifth [76]) from each Name in an ATTLIST NOTATION list ([58]).
+Namespaces 1.0 Third [4] and §7 require NCNames at both sites.
+It reports `ColonInNDataNotationName` or
+`ColonInNotationAttributeMember` before consuming the offending colon.
+These appended codes preserve existing code ordinals and acceptance; ordinary
+[59] Nmtoken enumeration colons remain allowed. A single scanner context also
+preserves the existing PI-target and declaration-name messages and precedence.
+Duplicate/losing declarations still undergo the same lexical parsing.
+
+The paired decoded edition matrix attributes these codes specifically to
+namespace constraints, not XML-alone syntax or notation existence/validity.
+Earlier version, policy, unresolved-reference and resource gates remain in place.
+QName handling, literals/defaults and the native guard are unchanged.
+No corpus oracle, case selection or execution result is added. This is source
+authorship only; independent review and coordinator-authorized verification remain
+pending.
+
+### Candidate general entity reference names
+
+In the decoded candidate, a colon in the name of a general entity reference reports
+`ColonInGeneralEntityReference` at the colon, before lookup or recording a bypassed
+reference. This applies in element content, attribute values, ATTLIST defaults, and
+EntityValue literals when the selected profile reaches named-reference parsing.
+It identifies a namespace constraint, not an undeclared entity or an XML-alone
+syntax violation. Numeric references are not rescanned at decode time; normal parsing
+of a subsequently used replacement is unchanged. Parameter-entity references use a
+separate path. This diagnostic adds no resolver access or execution evidence.
+
+### Candidate system identifier fragments
+
+In entity and notation declarations, the candidate reports `SystemIdentifierFragment`
+after consuming the closing quote of a system literal containing a raw `#`. The
+message and location are unchanged. A `#` in a public identifier or `%23` in a
+system literal does not trigger the guard. The decoded matrix reports `unverified`:
+this §4.2.2 prose error does not establish malformed literal syntax, a validity
+judgment, or retrieval. Production guards and catalog selection are unchanged.
+
+### Missing prior parameter-entity binding (source only)
+
+Only a lookup miss after consuming the semicolon in the decoded candidate's
+`ExpandReference` reports `MissingPriorParameterEntityBinding`. Rejection, message
+and location are unchanged, as is the history of previously admitted PE references.
+No unresolved occurrence is retained and no permission, lookup, expansion or
+external-resource policy changes.
+
+XML 1.0 Fifth Edition [69] PEReference references **VC: Entity Declared**, not
+the **WFC: Entity Declared** attached to [68] EntityRef. The decoded nonvalidating
+edition matrix therefore reports this diagnostic as `unverified`, after the existing
+XML 1.1/profile and unresolved-reference gates. Missing prior binding alone gives
+neither a normative syntax pass nor a validity verdict; it does not distinguish a
+forward declaration from an absent one. This does not adjudicate independent
+standalone constraints or other grammar failures. Lexical colon/malformed-reference,
+placement, recursion and external-resource behavior, and the native reader, are
+unchanged.
+
+One original shows why the distinction matters: `ibm-not-wf-P69-ibm69n05.xml`
+(`xmlconf/ibm/not-wf/P69/ibm69n05.xml`, 259 bytes, SHA-256
+`784908e8a143541fa6271f3b6475b129d6669a05281c2c37009f1d9118246d0a`)
+contains `%paaa;` at byte offset 158, before its declaration. Its comment calls
+this a WFC, but the catalog uses `TYPE="error"`. The source ordering does not
+change the catalog selection or establish an execution or standalone verdict.
+
+### Known unparsed general-entity references (source only)
+
+After a complete named general reference resolves to the effective first binding,
+`ReadValueReference` reports `UnparsedEntityReference` for a known unparsed target
+in content, instance attribute values or attribute defaults, including references
+within internal general replacements. It throws at the saved opening ampersand
+location and faults the input, before the external-parsed attribute guard or
+`PushEntity`. The low-level `PushEntity` unparsed defense remains unchanged.
+Existing XML 1.1 policy gates, unresolved-reference uncertainty, first-binding and
+standalone handling retain their ordering and behavior. Raw EntityValue references
+still bypass expansion; their distinct §4.4.9 `UnparsedEntityInEntityValue` check
+is not attributed to this WFC.
+
+After existing profile and uncertainty gates, the decoded edition matrix attributes
+only `UnparsedEntityReference` to XML §4.1 **WFC: Parsed Entity** (`#textent`).
+External-resource refusal and bypassed references receive no blanket attribution.
+This adds no resolver access, selection changes, validity checking or execution
+evidence; SDK and test gates remain unrun for this source-only change.
+
+### External parsed general entities in attribute values (source only)
+
+After a complete named reference and effective general-entity binding resolution,
+`ReadValueReference` reports `ExternalParsedEntityInAttributeValue` for an external
+parsed target in AttributeValue or AttributeDefault context, before pushing a frame.
+The failure uses the saved opening ampersand location and faults the input. Nested
+internal general replacements retain the attribute context. Existing XML 1.1 profile
+gates run first; unparsed targets retain their existing rejection precedence. Raw
+EntityValue references still bypass expansion. Content references, parameter entities
+and external DOCTYPE declarations retain external-resource policy. No extra binding
+lookup, resolver or I/O is introduced.
+
+The decoded edition matrix attributes only this structured code to XML §3.1 WFC
+**No External Entity References** (`NoExternalRefs`), after existing profile and
+uncertainty gates. This is attributed WFC rejection, not external-resource refusal,
+validity checking or evidence of external replacement processing.
+
+Case selection is unchanged: even an explicitly selected E12 must pass the existing
+recommendation/version/edition, namespace, ENTITIES and expected-category filters
+before evaluation. In particular, non-`none` ENTITIES remains excluded by
+`Selection.SkipReason`; selecting an ID does not override that admission policy.
+E12's catalog row has effective `ENTITIES="none"`: its default references a
+known external entity, but no external bytes are needed to diagnose that reference.
+This source mapping does not establish a matrix execution or result.
+
+### Raw EntityRef Names in DTD literals (source only)
+
+[Namespaces 1.0 Third Edition §7](https://www.w3.org/TR/2009/REC-xml-names-20091208/#Conformance)
+requires non-element/non-attribute tokens required by XML well-formedness to match
+Name to match NCName. This includes the Name in XML 1.0 Fifth Edition
+[68] EntityRef (`&Name;`), reached through [67] Reference in [9] EntityValue
+and [10] AttValue. The guard checks only internal general entity replacement
+literals and ATTLIST quoted defaults, including #FIXED defaults.
+
+The shared literal reader exposes an in-place content slice. A bounded forward
+scan visits raw ampersand/semicolon-delimited references and records a colon only
+in a nonnumeric reference Name. Numeric CharRefs are skipped as complete source
+units: CharRef-produced ampersands are never decoded or rescanned by this check,
+and general entity references are never replaced or resolved. Native parsing owns
+reference syntax. Failure to delimit any reference declines the entire subset
+scan, even if an earlier diagnostic was accumulated.
+
+Only complete subset recognition can yield
+`DTD entity reference names must not contain a colon.` This is the lowest-priority
+verdict, after all existing declaration/notation and predefined-entity diagnostics,
+and uses the same native DocumentType location and sticky failure behavior.
+Ordinary literal colons are not errors. SYSTEM/PUBLIC literals, comments and PIs
+are not scanned for references. No structural forms, PE handling, size limits,
+resolver policy or trusted-factory admission change. This source-only addition
+asserts no SDK/test execution, corpus result or readiness approval; independent
+review and coordinator-authorized verification remain pending.
+
 Any percent character anywhere (even opaque content), conditional section,
 unknown syntax, unsupported declaration form, incomplete construct, or subset
 over 65,536 UTF-16 code units declines the **entire** check: no partial verdict,
-new rejection or claim of general DTD namespace conformance. In particular,
-ELEMENT content models and nonempty ATTLISTs stay native, even when accompanied
-by a colon-bearing declaration or reference, before or after the unsupported
-form. The scan is linear,
+new rejection or claim of general DTD namespace conformance. Under the extension
+contract, recognized finite ELEMENT children/mixed models no longer cause delegation;
+unsupported models, children depth excess and unknown ATTLIST types still do,
+even with a colon-bearing declaration or NDATA reference before or after them.
+Any percent still delegates, including PE syntax; no PE expansion or external
+subset recognition is added. The scan is linear,
 bounded and nonallocating; native parsing and creation of Value precede it and
 are outside that bound. Existing external resolution denial remains unchanged.
+These ATTLIST and ELEMENT extensions are implemented but not yet execution-verified. The historical matrix results do not establish any change in corpus outcomes from it.
 
 Synchronous serializer reflection, context and explicit-metadata input routes
 converge on these factories (string/character spans through TextReader; bytes and
@@ -177,7 +464,31 @@ redistribution permission is asserted. The corpus is deliberately gitignored, no
 
 ## Corpus tests with isolated outputs
 
-Opt-in corpus facts use `STX_XML5_CORPUS_ROOT` for the unchanged pinned corpus directory.
+Corpus facts use one shared original-byte fixture per test process. For local development,
+stage the unchanged W3C archive once as `artifacts/w3c-20130923.zip` before building.
+It is embedded into the test assembly only (not the shipping library). The fixture is
+ignored, because the downloaded corpus remains unvendored pending redistribution review.
+C# authenticates the exact pinned archive and extracts it once into a fresh private
+system temporary directory; no checkout-local `corpus/` directory, network or Python
+is required for the tests. The extracted fixture is retained in the temporary area,
+not deleted by the tests. Existing external overrides still work: set
+`STX_XML5_CORPUS_ARCHIVE` alone for another pinned archive, or
+`STX_XML5_CORPUS_ROOT` for an existing extraction with adjacent `original.zip`.
+Missing fixture data now fails explicitly rather than silently skipping corpus checks.
+For a fresh checkout, use the existing pinned downloader once (the ZIP is downloaded
+from W3C, not redistributed by this repository). From the repository root, after
+building the workflow CLI:
+
+```sh
+mkdir -p artifacts
+fixture_root="$(mktemp -d)"
+tools/stx-workflow/target/release/stx-workflow --root "$fixture_root" fetch-conformance \
+  --keep-archive "$PWD/artifacts/w3c-20130923.zip"
+```
+
+The downloader authenticates and extracts into the temporary root, not the checkout.
+The regular CI path similarly stages its archive and legacy audit extraction under
+`RUNNER_TEMP`. Subsequent local test runs need neither a download nor a Python process.
 Their source evidence/overlay/report root is separate. In-tree binaries discover that source root
 through binary ancestors. For external bin/obj output, set `STX_XML_TEST_SOURCE_ROOT` to the
 absolute checkout matching the tested source; both tracked evidence and overlay markers must exist.
@@ -196,6 +507,74 @@ STX_XML5_CORPUS_ROOT=/absolute/xmlconf STX_XML_TEST_SOURCE_ROOT=/absolute/checko
 
 The SDK partitions external intermediates/binaries by project. Root selection does not change corpus
 expectations, enable missing corpus input, turn lookup errors into skips, or establish conformance.
+
+## Fast in-process W3C corpus regression
+
+For routine parser development, the same pinned corpus is tested in C# without any
+external runner. With the local fixture staged as described above, select all
+corpus-backed C# tests (including syntax, validity, namespace round-trip and canonical):
+
+```sh
+unset STX_XML5_CORPUS_ROOT STX_XML5_CORPUS_ARCHIVE
+dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --no-restore \
+  --filter 'Category=Corpus'
+```
+
+For repeat runs of an unchanged build, add `--no-build`. The test uses the same
+in-process edition matrix, original bytes, pinned archive and catalog correction;
+no decoded string substitutions or extra corpus copies. It inventories all 2,585
+catalog cases across the 12 recommendation profiles and exercises the supported
+Fourth and Fifth XML 1.0/Namespaces Third nonvalidating public byte-reader routes
+(1,652 and 1,718 attempts, respectively). It asserts the ordered case identities,
+coverage/execution categories, consumed input hashes and structured outcomes against
+frozen signatures from the independently qualified `9a98880` ordinary reports
+(SHA-256 `c94d2a0013f73cb9d724c2e2911e1651eb10c69db79cf26ce94c0c0ac2048051`
+and `5ffcc8ed3a126d9613c1f10aec9be6728a11328d2f19e566eafb3f6c9b9316a1`).
+The signatures are SHA-256 of UTF-8 lines in catalog order, with tab-separated
+ordinal, ID, status, coverage status, execution status, input hash and outcome
+(null is empty), LF terminated. Full per-case reports remain available under
+`CorpusRepository.ReportRoot` for diagnosis. The additional C# checks exercise 35
+pinned validity originals on ordinary/capped inputs (28 supported, seven dependency
+policy exclusions); ten namespace originals across 30 stream/short-read/text routes
+with exact writer bytes and stream/token re-reads; and 227 Second Form original
+OUTPUT comparisons (225 matches and the two known historical mismatches retained
+exactly). The latter checks reuse the existing independently accepted original
+oracles rather than creating replacement golden XML strings.
+
+`DiagnosticCorpusAuditTests` additionally runs the current historical diagnostic
+transport selections in-process: 54 calls, including six expected no-report
+exits, 24 ordinary/short-read report pairs and 45 selected original rows.
+Exact independent source, catalog and span fingerprints bind the original
+bytes; the actual reports must match the old observation, identity, metadata,
+transport counter and parity contracts. Known staged private inputs are removed
+nonrecursively; the reports are retained. The 27 CLI input/report-integrity refusals are also C# checks. Same-length
+positive documents exercise the original identity fence without manufacturing
+malformed XML. Four grouped `DiagnosticAuditContractTests` facts cover the old
+historical metadata selftests and archived unmarked/marked routing checks. The
+live route binds current on-disk assembly hashes; archived metadata checks do
+not. The historical Python diagnostic gate has been retired. The surrounding
+test runner replaces the old per-call subprocess deadlines; raw reports, refusal
+receipts and TRX are retained.
+
+`PublicDiagnosticCorpusTests` runs the separate current public diagnostic routes
+on the existing sixteen pinned originals. `PublicDiagnosticCorpusAudit` checks
+actual archive/source definition pins, raw recursive errors, independently
+recomputed policy/rule evidence, 32 capped transport counters/flags and exact
+cross-report metadata. It retains a report-only comparison JSON: the producer's
+historical exit 1 remains unchanged, and report consistency never supplies
+normative acceptance or authenticated execution/source provenance. Seven grouped
+`PublicDiagnosticAuditContractTests` facts retain the former Python comparison's
+legacy exception/routing generations, report shape, inert archive identity,
+recursive cause and URI comparisons, independent rule/policy evidence, and malformed
+metadata controls. Routing refusals precede definition and archive access. The
+public Python verifier and its migrated import/selftest callers have been retired.
+
+Policy exclusions, optional and unsupported profiles are not counted as parser
+passes. `invalid` does not mean malformed XML for a nonvalidating reader. The quick
+regression covers these finite syntax/validity/round-trip/OUTPUT operations, not
+unrestricted normative, diagnostic or transport certification. The independent
+report/rule and other specialist audits remain separate until equivalent C# assertions
+for their broader contracts are verified. They are not required for routine tests.
 
 ## Classification
 
@@ -507,6 +886,123 @@ cancellation, every possible split, performance, UTF8 token API, backend adoptio
 or certification evidence. In the six-case run, all 24 short-read observations matched their same-engine baselines. For 043 and 044 the production guard reported line 3, column 11 (the DocumentType event); the experimental parser reported line 5, columns 11 and 13 respectively (the offending colon). These are observations, not required diagnostic positions. The compiled CLI regression also exercises overlay selection, input drift and preservation of existing reports.
 Snapshot custody, bounded buffering and exclusive report creation remain unchanged.
 
+### Opt-in original CharData cases: 025/026/029 (source only)
+
+Select explicitly with `--case not-wf-sa-025 --case not-wf-sa-026 --case not-wf-sa-029`.
+Existing cases and explicit CI lists are unchanged. XML 1.0 Fifth Edition
+§2.4 [14] forbids raw `]]>` in character data; a longer bracket run pins
+only its final two brackets and `>`, not the preceding bracket.
+
+Authenticated directly from the shared primary archive
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`:
+SHA-256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+Catalog member `xmlconf/xmltest/xmltest.xml` SHA-256 is
+`f4b3f9b7a2200f53a35cf4995da12aa851e196fcd517d90d93ff00480ce89102`.
+Members below are `xmlconf/xmltest/not-wf/sa/NNN.xml`, retaining CRLF.
+Explicit TEST attributes are TYPE=not-wf, ENTITIES=none,
+ID=not-wf-sa-NNN, URI=not-wf/sa/NNN.xml, SECTIONS=2.4 [14];
+DTD defaults add NAMESPACE=yes and RECOMMENDATION=XML1.0, with no VERSION/EDITION.
+
+| NNN | Bytes | Input SHA-256 | Effective attribute SHA-256 | Raw offset/length |
+|---|---|---|---|---|
+| 025 | 16 | `4be90368f0a9acfb3b102c65ba0ea99852a6ad2a0c30769b005e42a4cc2893e4` | `7ecc2b634ca1b6e16b88ebc97b1abe6fd21a4c823c0e771ed346479302f46480` | 5/3 |
+| 026 | 17 | `9db3402d9d62b52f23f83c5c87267fe965567471f00620901e5530210b6450b6` | `144874ec5061bc96cfd5fdd9279d9371d50c281a16efc56a72968518d384689c` | 6/3 |
+| 029 | 23 | `20a1018ff90a2b9752b392bff19cf341516cee34836e7d85bc5c50bb52b3d5af` | `c92862ab752cf37cb3b531007f4acd12fd3e567e9ccab4fd80abffff0b24a180` | 9/3 |
+
+The category `raw-cdata-close-in-character-data` requires candidate
+MalformedDocument plus the owned message `']]>' is forbidden in character data.`.
+Generic native System.Xml rejection remains unclassified and prevents exit 0;
+no localized/native generic message is granted normative credit.
+
+Only these three selected IDs automatically add the optional per-case `Utf8Span`
+record. It executes the actual shipping Utf8XmlReader with defaults, one unchanged
+byte span and one final Feed call. It records Engine, Outcome, actual exact
+ExceptionType/Message, Consumed and BytesProcessed. Corroboration requires exact
+ordinary System.FormatException (not a subclass), exact message
+`Raw ]]> is forbidden.`, and both counts equal to oracle offset + 3 (8/9/12).
+Unexpected success, policy/quota rejection, wrong exception/message or either
+wrong count fails. This record is additional evidence only: it cannot replace
+missing native corroboration. The four existing capped-stream transport records
+still concern only the two stream engines and retain their baseline gates.
+
+Only when `--transport-parity` is also supplied, these three pinned IDs add
+`Utf8FeedSplits` (otherwise omitted, as for all other IDs). Every split from zero
+through the authenticated byte length runs a fresh shipping default Utf8XmlReader:
+17, 18 and 24 attempts respectively, 59 total when all three are selected. The
+prefix is fed nonfinal; only successful consumption of the entire prefix permits
+the remainder to be fed final. A failed prefix is never retried, and prefix
+underconsumption cannot pass. No other feed partitions are attempted.
+
+Each record contains `Split`, actual `FeedPhase` (`first-nonfinal` or
+`second-final`), `FirstConsumed`, nullable `SecondConsumed` (null when not attempted),
+absolute `TotalConsumed`, `BytesProcessed`, actual `ExceptionType`/`Message`, and
+`Outcome`. Corroboration requires the same exact FormatException and message as
+`Utf8Span`. With detection endpoint offset + 3 (8/9/12), splits at or beyond that
+endpoint must fail in the first feed with that exact count and no second feed;
+earlier splits must consume the whole prefix and fail in the second feed with
+endpoint minus split bytes consumed. TotalConsumed and BytesProcessed must both
+equal the endpoint. Exit 0 additionally requires all byte-length + 1 records in
+split order and every outcome corroborated. These records do not replace or
+relax the single-span, native/decoded baseline or capped-stream gates. This is
+finite two-feed evidence, not every partition or general transport parity.
+
+With `--transport-parity`, each of these three authenticated IDs also adds one
+optional `Utf8Sequence` observation (omitted otherwise and for every other ID).
+A fresh default shipping Utf8XmlReader receives one final ReadOnlySequence<byte>
+feed. Its chain alternates empty and single-byte slices of the original array,
+including empty start/end segments; no bytes are cloned. `Length` and
+`SegmentCount` report the actual supplied sequence (33/35/47 segments for these
+16/17/23-byte inputs). The record also reports nullable position-derived
+`Consumed`, `BytesProcessed`, exact `ExceptionType`/`Message`, and `Outcome`.
+
+A consumed position must reference an actual segment object in the supplied
+chain with an index from zero through that segment's length. Default, foreign
+(including coincident RunningIndex) and invalid-index positions yield no offset
+and `invalid-position-mismatch`; offset validation is outside the parser catch
+and cannot masquerade as a parser exception. Corroboration uses the same shared
+exact raw-close exception predicate as the span and split observations, with
+Consumed and BytesProcessed both equal to the detecting endpoint 8/9/12, not
+full input consumption. Exit 0 requires this observation to be present and
+corroborated whenever applicable, in addition to all previous gates. This finite
+sequence shape does not establish general segmentation or backend parity.
+
+Archive/attribute inspection is not parser execution. No SDK, tests, build,
+conformance acceptance or readiness is asserted; fresh independent source review
+and coordinator-authorized verification remain required.
+
+### Opt-in tenth original: not-wf-sa-074 (source only)
+
+Select separately with `--case not-wf-sa-074`, optionally with
+`--transport-parity`; do not add it to the existing explicit CI pass lists.
+The authenticated ZIP SHA-256 is
+`f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+Member `xmlconf/xmltest/not-wf/sa/074.xml` is 79 bytes (CRLF), SHA-256
+`71c02ff05652c206803bc2d2051fae75210bcfb5921dc6be448ef32c77051c5f`.
+Catalog member `xmlconf/xmltest/xmltest.xml` has SHA-256
+`f4b3f9b7a2200f53a35cf4995da12aa851e196fcd517d90d93ff00480ce89102`.
+Its explicit attributes are TYPE=not-wf, ENTITIES=none, ID=not-wf-sa-074,
+URI=not-wf/sa/074.xml and SECTIONS=4.3.2; defaults add NAMESPACE=yes and
+RECOMMENDATION=XML1.0, with no VERSION/EDITION. The effective attribute hash is
+`28206d87fe9ca865bd0507b113a18be851c76fc70a3951619a814671b96aa47a`.
+
+XML 1.0 Fifth Edition section 4.3.2 requires parsed entity replacement text to
+match content. Entity `e` contains `</foo><foo>`: matching names in the combined
+document do not permit closing a caller element from inside an entity invocation.
+The oracle pins the leading `</foo>` at raw byte offset 29, length 6, not a parser
+coordinate. Category `parsed-entity-content` requires the candidate's owned
+end-element/entity guard, EntityBoundaryMismatch code, actual throw-site
+`IsInGeneralEntityReplacement=true` and positive `EntityId`. Unknown evidence,
+an ordinary document mismatch, policy rejection or generic native exception is
+not corroboration. No native entity evidence is synthesized.
+
+For this case the report includes nullable throw-site evidence when available;
+short reads compare that evidence, source URI and entity ID as well as the usual
+fields against their own engine baseline. Production EOF remains `accepted` and
+therefore exit 1, even if the candidate corroborates the normative rejection.
+No runtime result is asserted here: independent review, final milestone tests,
+selected CLI/short-read checks and separate build remain pending coordinator gates.
+The previous nine oracles and explicit CI selections are unchanged.
+
 ### Eighth original: hst-lhs-007
 
 The original `/var/tmp/stx-p3-corpuszip01/original.zip` was authenticated as SHA-256
@@ -573,6 +1069,90 @@ additionally requires both controls to observe `utf-8`, root `x`, EOF true and
 parity nor corpus acceptance. Other rows and historical oracles remain unchanged.
 On the pinned original, both byte readers reported their specific contradiction on the ordinary stream and on both capped streams. Both character-only controls reported `utf-8`, `x` and EOF. This distinguishes physical encoding from declaration metadata on this fixture only.
 
+### Opt-in original: rmt-e2e-61 (source-only addition)
+
+Select with `--diagnostics <manifest> <new-report.json> --case rmt-e2e-61`
+(and optionally `--transport-parity`). No overlay is needed. This does not add a
+case to existing CI lists. No .NET execution is claimed for this addition.
+
+Source custody is the exact primary archive
+`/home/chase/Coding/CSharp/Personal/Libraries/System.Text.Xml/corpus/w3c-20130923/original.zip`,
+SHA-256 `f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb`.
+Its `xmlconf/eduni/errata-2e/errata2e.xml` has SHA-256
+`e0b9d33d9e7785e905c26f07ebccfc0091d92453528730c25bd9aa58e3c762ee`.
+Effective TEST attributes are ENTITIES=none, ID=rmt-e2e-61, NAMESPACE=yes,
+RECOMMENDATION=XML1.0-errata2e, SECTIONS=E61, TYPE=not-wf, URI=E61.xml;
+no VERSION/EDITION. ENTITIES and NAMESPACE are DTD defaults, not explicit
+attributes. Expanding the archived manifest with its archived DTD/entities gives
+oracle-format SHA-256
+`ff9a87f8a0ace5a5efa5e1768f5e8f367b8da9fd7f60fc10ba8c0a3ad07bf505`.
+Archived `xmlconf/testcases.dtd` has SHA-256
+`744e7883f048444f77a4b2490281a022c3e50106764d2353109bdfdd8847d2fd`.
+
+`eduni/errata-2e/E61.xml` is 48 bytes, SHA-256
+`ff6abbe1012405bf727942aacac975423362e809e4641ad38fab1d282d4cd8ea`.
+The runner checks the ASCII `<?xml` byte prefix (therefore no physical BOM)
+and raw offset/length 30/6 spelling `UTF-16`. XML 1.0 Fifth Edition §4.3.3
+requires UTF-16 entities to begin with a BOM and bytes to match the declaration.
+Category `encoding-declaration-byte-mismatch` is deliberately distinct from
+`encoding-bom-conflict`: there is no physical BOM to contradict here.
+
+Candidate attribution requires exact `InvalidEncoding` plus owned phrase
+`Generic UTF-16 requires a matching byte-order mark.` (allowing only the existing
+XmlException location suffix convention). Source chain: CandidateXmlReader's
+declaration completion calls XmlStreamTextReader.CompleteEncoding; its generic
+UTF-16 branch calls Fail, which calls ParserInput.Throw with InvalidEncoding.
+The generic contradiction phrase, code alone, decoder failure or policy refusal
+cannot corroborate this category. For this original only, the native byte route
+records `NativeResourceTextMatch: "Xml_MissingByteOrderMark"` if a top-level
+`XmlException` at 0/0 exactly matches the pinned English resource string.
+See [`CheckEncoding` and `ThrowWithoutLineInfo`](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Private.Xml/src/System/Xml/Core/XmlTextReaderImpl.cs)
+and [`Strings.resx`](https://github.com/dotnet/runtime/blob/b82454cad0aaaae3db2cf18fbf2cccc36e201ccc/src/libraries/System.Private.Xml/src/Resources/Strings.resx).
+This identifies a text match, not the resource ID or throw site of a live exception.
+Different or localized wording yields no marker. The marker must agree across
+capped reads but does not change the category or confer corroboration; a native
+unclassified observation still prevents exit 0.
+
+Transport parity reuses both ordinary-stream baselines and independent 1/7-byte
+capped streams per engine, retaining delivery counts and actual diagnostics.
+Oracle byte spans are not parser positions. There are no decoded controls for
+this case, no rewritten bytes, and no decoded acceptance claim. Archive inspection
+and source review establish pins and intended classification only, not executed
+parser behavior, replacement-backend readiness or conformance certification.
+
+### Explicit E27 malformed UTF-8 diagnostic (source-only addition)
+
+Select only with `--case rmt-e2e-27` in the existing `--diagnostics` command;
+optional `--transport-parity` retains ordinary and 1/7-byte capped Stream observations.
+No default CI selection or decoded TextReader control is added.
+The original `eduni/errata-2e/E27.xml` is 56 bytes, SHA-256
+`65a9c205013317498d5c20db00c7cd9df7a00fadc442fafa72d7206648a04edb`;
+effective TEST attributes SHA-256 is
+`6d755e8cba262df1fda4b1baa190839129b571f92bd55cd7e318ee936fd10d19`.
+Archive and errata2e catalog pins are the same as E61 above. Before execution,
+the runner checks the six raw octets `ED A0 80 ED B0 80` at zero-based offset 43,
+length 6, in addition to the whole-file, effective-attribute and path pins.
+These surrogate-code-point triplets (CESU-style bytes) are not valid UTF-8 for
+a supplementary scalar and are not replacement characters. XML 1.0 Fifth
+[§4.3.3](https://www.w3.org/TR/2008/REC-xml-20081126/#charencoding) requires a
+fatal error for illegal byte sequences in the determined encoding.
+
+Category `malformed-utf8` requires the experimental Stream route, structured
+`InvalidEncoding`, the owned message `Invalid or truncated XML byte sequence.`
+(with only the existing XML location suffix allowance), and an immediate exact
+`System.Text.DecoderFallbackException`. Code alone, generic rejection, unsupported
+encoding, policy/quota refusal or a nested-but-not-immediate decoder exception
+cannot corroborate it. The report adds optional `DiagnosticBasis` on that match
+and `ImmediateInnerExceptionType` for E27 exceptions; parity compares both fields.
+The actual message/code/type and parser-reported coordinates remain recorded.
+Neither those coordinates nor a decoder buffer index is asserted to identify
+byte 43: the six-byte span is independent source evidence, not parser location.
+Native rejection remains `rejection-unclassified` absent independently qualified
+provenance; no localized native message is promoted to category evidence.
+Consequently native generic rejection prevents overall exit 0 even if candidate
+corroboration and transport parity succeed. This addition claims no executed
+behavior, exact diagnostic byte offset, certification or backend readiness.
+
 An optional `--overlay <local-json>` uses a bounded, checked snapshot within the
 catalog root. At most 32 unique IDs must each resolve once in both the catalog
 and the separately owned `DiagnosticOracle`. The manifest digest, resolved relative
@@ -601,10 +1181,11 @@ and 99/1 respectively. The 044 comment and catalog prose incorrectly say entity;
 its markup is NOTATION, not an NDATA reference. Oracle pins cover original bytes
 and effective TEST attributes (NS1.0, NE08, not-wf, default ENTITIES=none and
 NAMESPACE=yes, no VERSION/EDITION). Existing admission filters admit both IDs.
-Candidate classification requires `MalformedSubset` and the owned phrase
-`DTD entity and notation declaration names must not contain a colon.`; it fails
-at the leading or embedded colon before consuming it, only in declaration Names.
-Production classification requires that same owned declaration guard, never a
+Candidate classification requires `ColonInDtdDeclarationName`, independent of message text.
+The candidate stops before consuming the colon in a general entity, parameter entity, or
+notation declaration name. This identifies a namespace NCName violation, not malformed
+XML in a namespace-unaware profile. It does not classify references, PI targets, or QNames.
+Production classification still requires its owned declaration guard message, never a
 generic native error or the distinct NDATA-reference guard. Its native DTD event
 coordinates are not the declaration token location. These additions preserve the
 previous four oracles and observation/report schema; no new execution is claimed.
@@ -624,6 +1205,25 @@ Category is `duplicate-expanded-attribute`. Candidate classification requires
 production requires `Duplicate expanded XML attribute name.`. Lexical duplicates,
 invalid namespace declarations, native generic rejection and resource refusal do
 not corroborate this category.
+
+The additional original `rmt-ns10-042` targets `colon-in-pi-target`.
+Its primary ZIP member `xmlconf/eduni/namespaces/1.0/042.xml` is 69 bytes,
+SHA-256 `2ff7553efa457354141c5f61a7560112f22b528203ecd052d298da9eebfaa8e2`;
+raw span 51/1 is the colon in `<?a:b bogus?>`. The shared primary archive
+and `rmt-ns10.xml` hashes above were authenticated directly. Effective attributes
+are ENTITIES=none, ID=rmt-ns10-042, NAMESPACE=yes, RECOMMENDATION=NS1.0,
+SECTIONS=NE08, TYPE=not-wf, URI=042.xml (no VERSION/EDITION); their canonical
+hash is `c8d9e6db27fd4ff120b9d65dcbc57eb1015bec4c37d55a069618b8297794ac9d`.
+Namespaces 1.0 Third [4] NCName and §7 require PI targets to be NCNames;
+this is not malformed XML-alone Name syntax. Only candidate structured code
+`ColonInProcessingInstructionTarget` corroborates this category. The PI-only
+lexer guard preserves the unconsumed colon location in document and subset paths,
+including `xml:foo` before XML declaration dispatch. Ordinary names, PI data and
+reserved `xml` handling are unchanged. Matrix classification applies only to its
+existing paired namespace-aware processing profile and preserves earlier gates.
+Generic native rejection remains unclassified: selecting 042 can therefore return
+exit 1 despite candidate corroboration. No native attribution, new success
+threshold, SDK execution or behavioral verification is claimed here.
 
 Only 012 adds optional `Observation.PublishedElements` with `Count`, `LastName`,
 `RootNamespaceA`, `RootNamespaceB` (omitted, not null, on the previous six).

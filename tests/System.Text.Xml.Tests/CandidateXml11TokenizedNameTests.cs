@@ -1,8 +1,8 @@
 using System.Reflection;
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml.Internal.Reader;
+using System.Text.Xml;
 using XmlConformance;
 using Xunit;
 
@@ -10,10 +10,10 @@ namespace SystemTextXml.Tests;
 
 public sealed class CandidateXml11TokenizedNameTests
 {
-    [CorpusFact]
+    [CorpusFact, Trait("Category", "Corpus")]
     public void Original_IBM_inputs_have_actual_event_values_and_all_eight_profile_outcomes()
     {
-        string root = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ROOT")!;
+        string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root));
         foreach (var pin in new[]
         {
@@ -34,10 +34,10 @@ public sealed class CandidateXml11TokenizedNameTests
             {
                 using var reader = bytes
                     ? new CandidateXmlReader(new MemoryStream(data), xml11: true, xml11ElementDeclarations: true,
-                        xml11SimpleAttributes: true, bufferSize: buffer)
+                        xml11SimpleAttributes: true, bufferSize: buffer, historicalExperimentalSemantics: true)
                     : new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(data)), xml11: true,
-                        xml11ElementDeclarations: true, xml11SimpleAttributes: true, bufferSize: buffer);
-                while (reader.Read() && reader.NodeType != XmlNodeType.Element) { }
+                        xml11ElementDeclarations: true, xml11SimpleAttributes: true, bufferSize: buffer, historicalExperimentalSemantics: true);
+                while (reader.Read() && reader.NodeType != CoreXmlNodeType.Element) { }
                 Assert.Equal(pin.Name, reader.Name);
                 if (pin.Name == "LegalName")
                 {
@@ -45,7 +45,7 @@ public sealed class CandidateXml11TokenizedNameTests
                     Assert.Equal(0, reader.AttributeCount);
                     var text = new StringBuilder();
                     while (reader.Read())
-                        if (reader.NodeType is XmlNodeType.Text or XmlNodeType.Whitespace or XmlNodeType.SignificantWhitespace)
+                        if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
                             text.Append(reader.Value);
                     Assert.Contains("attr0=\":\" attr00=\":\"", text.ToString());
                     Assert.Contains("attr47=\"nullnullnull\u2040\"", text.ToString());
@@ -67,7 +67,7 @@ public sealed class CandidateXml11TokenizedNameTests
                     }
                     while (reader.Read()) { }
                 }
-                Assert.Equal(ReadState.EndOfFile, reader.ReadState);
+                Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
             }
         }
     }
@@ -81,7 +81,7 @@ public sealed class CandidateXml11TokenizedNameTests
         foreach (bool entities in new[] { false, true })
         {
             var policy = Assert.IsType<Dictionary<string, object>>(method.Invoke(null,
-                ["decoded-xml11", attributes, models, entities]));
+                ["decoded-xml11", attributes, models, entities, false]));
             Assert.Equal(attributes, policy.ContainsKey("Xml11TokenizedNames"));
             if (attributes) Assert.Equal(true, policy["Xml11TokenizedNames"]);
         }

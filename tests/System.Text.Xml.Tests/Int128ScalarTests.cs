@@ -66,7 +66,7 @@ public sealed class Int128ScalarTests
         Assert.Equal(values, Serializer.Deserialize<List<UInt128?>>(Serializer.Serialize(values)));
         const string nil = " xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'";
         Assert.Null(Serializer.Deserialize<Int128?>("<Int128" + nil + "/>"));
-        Assert.Throws<XmlException>(() => Serializer.Deserialize<Int128>("<Int128" + nil + "/>"));
+        Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Int128>("<Int128" + nil + "/>"));
     }
 
     [Theory]
@@ -132,13 +132,13 @@ public sealed class Int128ScalarTests
     private sealed class NullableIntegerConverter : XmlConverter<Int128?>
     {
         internal int Reads, Writes;
-        public override Int128? Read(XmlReader reader, XmlSerializerOptions options)
+        public override Int128? Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         {
             Reads++;
             Assert.Equal("custom", reader.ReadElementContentAsString());
             return 42;
         }
-        public override void Write(XmlWriter writer, Int128? value, XmlSerializerOptions options)
+        public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Int128? value, XmlSerializerOptions options)
         {
             Writes++;
             writer.WriteString("custom");

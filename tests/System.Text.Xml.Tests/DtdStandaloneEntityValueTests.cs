@@ -1,6 +1,6 @@
 using System.Text;
-using System.Text.Xml.Experimental.Reader;
-using System.Xml;
+using System.Text.Xml.Internal.Reader;
+using System.Text.Xml;
 using Xunit;
 using RecordingReader = SystemTextXml.Tests.CandidateReaderTests.RecordingReader;
 
@@ -30,12 +30,13 @@ public sealed class DtdStandaloneEntityValueTests
         foreach (bool bytes in new[] { false, true })
         {
             using var text = new RecordingReader(xml, chunk); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), chunk);
-            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: chunk, baseUri: Base) : new CandidateXmlReader(text, true, bufferSize: chunk, baseUri: Base);
-            Assert.True(reader.Read()); Assert.True(reader.Standalone); Assert.Equal(XmlNodeType.XmlDeclaration, reader.NodeType);
-            Assert.True(reader.Read()); Assert.Equal(XmlNodeType.Whitespace, reader.NodeType); Assert.Equal("\n", reader.Value);
+            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true) : new CandidateXmlReader(text, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true);
+            Assert.True(reader.Read()); Assert.True(reader.Standalone); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
+            Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Whitespace, reader.NodeType); Assert.Equal("\n", reader.Value);
             var error = Assert.Throws<ParserFailure>(() => reader.Read());
             Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code); Assert.Null(error.UnresolvedReference); Assert.Null(reader.Dtd);
-            Assert.Equal(Position(xml, "<!DOCTYPE"), error.Location); Assert.Equal(error.Location.Line, error.LineNumber); Assert.Equal(error.Location.Column, error.LinePosition);
+            // The profile gate reports the first nonempty effective PE binding, including an unused owner.
+            Assert.Equal(Position(xml, "<!ENTITY % "), error.Location); Assert.Equal(error.Location.Line, error.LineNumber); Assert.Equal(error.Location.Column, error.LinePosition);
             Assert.Equal(target.Length, reader.Input.Budget.EntityCharacters); // Only the PE, never its general target or unused owner.
             int calls = bytes ? stream.Calls : text.Requests.Count; Assert.True(calls > 0);
             if (bytes && chunk > 1) Assert.Contains(stream.Sizes, size => size > 1);
@@ -53,7 +54,7 @@ public sealed class DtdStandaloneEntityValueTests
         {
             string xml = (standalone is null ? "" : "<?xml version='1.0' standalone='no'?>") + "<!DOCTYPE r [<!ENTITY owner '&target;'>" + Pe(Target(storage)) + "]><r/>";
             using var text = new StringReader(xml); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), 7);
-            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: 7) : new CandidateXmlReader(text, true, bufferSize: 7);
+            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: 7, historicalExperimentalSemantics: true) : new CandidateXmlReader(text, true, bufferSize: 7, historicalExperimentalSemantics: true);
             Drain(reader); Assert.Equal(standalone is null ? (bool?)null : false, reader.Standalone);
             Assert.Equal("&target;", reader.Dtd!.Entities[("owner", false)].Text); Assert.True(reader.Dtd.Entities[("target", false)].Origin!.Value.IsExternalMarkupDeclaration);
         }
@@ -179,7 +180,7 @@ public sealed class DtdStandaloneEntityValueTests
     {
         string xml = "<?xml version='1.0' encoding='" + (unsupported ? "unknown-encoding" : "utf-16") + "' standalone='yes'?>" +
             "<!DOCTYPE r [<!ENTITY owner '&target;'>" + Pe(Target("internal")) + "]><r/>";
-        using var source = new ChunkStream(Encoding.UTF8.GetBytes(xml), 1); using var reader = new CandidateXmlReader(source, true, bufferSize: 1);
+        using var source = new ChunkStream(Encoding.UTF8.GetBytes(xml), 1); using var reader = new CandidateXmlReader(source, true, bufferSize: 1, historicalExperimentalSemantics: true);
         var error = Assert.Throws<ParserFailure>(() => reader.Read());
         Assert.Equal(unsupported ? ParserErrorCode.UnsupportedEncoding : ParserErrorCode.InvalidEncoding, error.Code);
         Assert.Null(reader.Standalone); Assert.Null(reader.Dtd); Assert.DoesNotContain("Standalone EntityValue", error.Message); AssertTerminal(reader); Assert.False(source.IsDisposed);
@@ -190,7 +191,7 @@ public sealed class DtdStandaloneEntityValueTests
     public void Root_declared_external_reference_still_rejects_on_actual_use_without_resource_access(string standalone)
     {
         string xml = "<?xml version='1.0' standalone='" + standalone + "'?><!DOCTYPE r [<!ENTITY owner '&target;'><!ENTITY target SYSTEM 'urn:never-resolved'>]><r>&target;</r>";
-        using var reader = new CandidateXmlReader(new StringReader(xml), true, bufferSize: 1);
+        using var reader = new CandidateXmlReader(new StringReader(xml), true, bufferSize: 1, historicalExperimentalSemantics: true);
         var error = Assert.Throws<ParserFailure>(() => Drain(reader)); Assert.Equal(ParserErrorCode.ExternalResource, error.Code); Assert.Null(error.UnresolvedReference); AssertTerminal(reader);
     }
 
@@ -206,9 +207,9 @@ public sealed class DtdStandaloneEntityValueTests
     private static void AssertTerminal(CandidateXmlReader reader)
     {
         var location = reader.Input.Location; long document = reader.Input.Budget.DocumentCharacters, entity = reader.Input.Budget.EntityCharacters;
-        Assert.Equal(ReadState.Error, reader.ReadState); Assert.Equal(0, reader.Input.EntityDepth);
+        Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.Equal(0, reader.Input.EntityDepth);
         for (int i = 0; i < 8; i++) Assert.False(reader.Read()); reader.Close(); reader.Close();
-        Assert.Equal(ReadState.Closed, reader.ReadState); Assert.Equal(location, reader.Input.Location); Assert.Equal(document, reader.Input.Budget.DocumentCharacters); Assert.Equal(entity, reader.Input.Budget.EntityCharacters);
+        Assert.Equal(CoreXmlReadState.Closed, reader.ReadState); Assert.Equal(location, reader.Input.Location); Assert.Equal(document, reader.Input.Budget.DocumentCharacters); Assert.Equal(entity, reader.Input.Budget.EntityCharacters);
     }
     private static void Drain(CandidateXmlReader reader) { while (reader.Read()) { } }
     private sealed class ChunkStream(byte[] bytes, int chunk) : MemoryStream(bytes)

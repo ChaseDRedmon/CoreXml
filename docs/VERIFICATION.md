@@ -1,17 +1,18 @@
 # Verification checkpoint
 
-## Finite name-event wire binding (source only)
+## Finite name-event wire binding
 
 `NameEventRoundtrip` retains canonical `OutputBase64` on every successful row
 (including `no target witness`), capped by the existing 4 MiB writer quota.
 `OutputSha256` hashes the same byte array consumed by the output reader through
-EOF. Failed rows have null output fields. The Python verifier still requires
-all 313 rows to pass and preserves the frozen archive, pin and ordered-name
-oracle hash checks.
+EOF. Failed rows have null output fields. The C# audit requires all 313 rows to
+pass in each producer schema and preserves the frozen archive, pin and
+ordered-name oracle hash checks.
 
-`verify-name-events.py` strictly decodes bounded canonical base64 and UTF-8,
-checks the digest, and compares exact projected UTF-8 bytes independently derived
-from the five authenticated source templates, not C# events or emitted bytes.
+`NameEventCorpusAudit` strictly decodes bounded canonical base64 and UTF-8,
+checks the digest, and compares the independently derived exact projected wire
+identity from the five authenticated source templates, not producer events or
+emitted bytes.
 This finite alternative to scanning is deliberately stricter than semantic XML
 comparison: it rejects even wire-only changes with matching events and digest.
 The templates preserve source empty versus explicit end tags (`WriteNode` uses
@@ -22,12 +23,136 @@ projected; subset PIs are lifted. The bulk body has only tabs, LF and empty tags
 the two entity templates have explicit full end tags. No native XML parser,
 general XML reproduction, backend readiness or certification is claimed.
 
-Runnable Python-only check:
-`python3 tools/XmlConformance/verify-name-events.py --self-test`.
-It covers all five templates, PI empty-data/EOL behavior, strict decoding and
-wire mutations with recomputed digests. This is not the authenticated 313-row
-execution gate; coordinator-authorized SDK execution and fresh independent
-review remain due.
+`NameEventAuditContractTests` replaces the Python-only self-test and fifteen
+metadata test methods. It covers the five exact prior source-only samples, PI
+empty-data/EOL behavior, strict decoding and wire mutations with unchanged or
+recomputed digests. The source-only samples never enter a parser. The separate
+`NameEventCorpusAuditTests` facts exercise all thirteen actual producer schemas.
+The optional archived lane checks original report metadata without historical
+execution or source-to-binary authentication.
+
+## Genuine historical Core / current generator (source only; T-historical-core)
+
+`tests/System.Text.Xml.HistoricalCoreGenerator/` is a standalone compiler host,
+not a target-runtime or package-consumer test and not part of the solution.
+It has no package dependencies or Core runtime reference. It uses the actual
+current generator DLL and the selected SDK Roslyn DLLs. Consumer compilations
+use only the explicitly supplied framework reference directory plus the chosen
+real Core DLL (and, for the mixed row, the emitted historical-model PE).
+There is no TPA discovery, dependency fallback, stub Core or mutated historical
+binary. Neither Core nor any consumer/model PE is loaded or executed.
+
+The historical input is pinned to Git commit
+`9cd404fc9dead7583486dcf902e5b2e7995dc0c5`, before `UseNativeReader`, with
+neither the marker nor the edition contract. The third, intermediate Core input
+is pinned to `daf0fca8399c0e21b9ce43741c9dfe92ae2eabfc`: actual repository source
+has the public instance mutable Boolean marker but no `Xml10Edition` or either
+`XmlEdition` property. Current Core has no marker and has the genuine public
+Int32-backed enum (`Fourth=4`, `Fifth=5`) and public instance ordinary get/set
+properties on both options and the generation attribute. The host verifies these
+metadata shapes and genuine Core ownership without loading Core.
+At the separately authorized final gate, the coordinator must provision two fresh,
+isolated, exact detached checkouts from the already available local Git objects;
+do not fetch, download, modify source or substitute a cached DLL. Example
+**provisioning command, not executed by this source change**:
+
+```sh
+rtk proxy git -C "$CURRENT" worktree add --detach "$HISTORICAL" 9cd404fc9dead7583486dcf902e5b2e7995dc0c5
+rtk proxy git -C "$CURRENT" worktree add --detach "$INTERMEDIATE" daf0fca8399c0e21b9ce43741c9dfe92ae2eabfc
+```
+
+`CURRENT` is the independently reviewed, committed final candidate checkout;
+`EXPECTED_CURRENT_HEAD` is its full literal accepted commit, not a moving ref.
+`HISTORICAL` and `INTERMEDIATE` must be those new isolated checkouts, distinct
+from each other and `CURRENT`, never sealed/completed worktrees.
+`REFS` is an explicitly approved absolute framework reference directory, e.g.
+`/absolute/dotnet/packs/Microsoft.NETCore.App.Ref/10.0.8/ref/net10.0`; all DLL
+identities/hashes are recorded, without selecting an alternate installed pack.
+`EVIDENCE` is a new absolute directory outside all three checkouts. Before
+invocation the caller must provision and export **all five** writable directory
+variables: `HOME`, `DOTNET_CLI_HOME`, `TMPDIR`, `TMP`, `TEMP`, using authorized
+scratch locations outside the source checkouts and new evidence root. The gate
+checks directory existence/write permission; it does not inspect profiles or
+create these directories for the caller. After source review and coordinator
+gate authorization, the exact six-argument invocation is:
+
+```sh
+rtk proxy bash "$CURRENT/tests/System.Text.Xml.HistoricalCoreGenerator/gate.sh" \
+  "$CURRENT" "$EXPECTED_CURRENT_HEAD" "$HISTORICAL" "$INTERMEDIATE" "$REFS" "$EVIDENCE"
+```
+
+The gate requires clean tracked and untracked state in all three checkouts (also
+no ignored files in either fresh pinned checkout), checks all three exact heads,
+and records raw tracked source SHA-256 manifests before building. It resolves
+exactly one SDK entry matching `dotnet --version`, records the compiler version
+and hashes, independently restores/builds all three real Core DLLs and the current
+generator into separate fresh artifact roots, then builds/runs only the compiler
+host. Restores use a fresh config with **no package sources**, separate private
+evidence-local package paths and NuGet audit disabled; missing offline inputs
+fail, with no online retry.
+There is no target execution, publish, trim/AOT, corpus, certification or full
+conformance claim. SDK MSBuild/compiler and this compiler tool are the only
+execution required. Source hashes, clean state and exact heads are rechecked
+before success; fresh independent evidence review remains necessary.
+
+Expected report: `terminal.txt` has exit 0, `gate.log` ends in the compile-only
+PASS, and `report/summary.json` has `status: passed` and 69 receipts: 44 positive
+generator/emit rows, 24 negative rows, and one historical-model PE. The original
+47 names, order and oracles (39 original plus eight explicit edition rows) remain
+first, with 22 actual intermediate-Core rows appended:
+
+- 38 generator/emit rows: 36 current/historical source rows and two mixed PE
+  rows, all in Default and Metadata. Both Core versions accept ordinary mapped
+  names. The identical U+037F/U+10000 root, property-element, field-element and
+  property-attribute cases accept on current Core; all 16 historical cases
+  require the single exact error/category/message `STXG002` with the appropriate
+  root/member subject and `valid XML 1.0 Fifth Edition NCName but is not supported
+  by the native XML backend`, no generated contract, no generator exception,
+  no CS8785 and failed emit with zero PE bytes. The emitted current ordinary
+  sealed scalar model additionally requires a direct writer lambda in Default
+  and its absence in Metadata, matching the actual generator source path.
+- One historical-model PE receipt: a genuine historically compiled ordinary
+  mapped model is imported and emits successfully with current Core/current
+  generator in both modes. This is mixed **model-PE/current-Core** binding,
+  not two same-identity Core assemblies referenced together, or old consumer
+  runtime execution. No dependency is silently swapped to make emit succeed.
+- Eight additive `XmlEdition` rows: Fourth/Fifth × Default/Metadata × genuine
+  current/historical Core. Current emits the explicit enum default and a PE;
+  historical requires the exact STXG001 capability diagnostic, no generated
+  source, no generator exception or CS8785, and failed emit with zero PE bytes.
+  The source manifests include the linked experimental reader/writer inputs.
+- 18 appended intermediate positives: ordinary mapped root plus U+037F/U+10000
+  root, property-element, field-element and property-attribute × Default/Metadata.
+  These qualify the real marker-only fallback, not a fabricated Core. All successful
+  rows with omitted edition settings must emit no `XmlEdition` assignment.
+- Four appended intermediate explicit Fourth/Fifth × Default/Metadata negatives:
+  the marker cannot rescue explicit edition requests. Like the four historical
+  explicit negatives, each requires the single exact error/category/message
+  `STXG001`: `Context 'Context' cannot emit XmlEdition with the expected globally
+  bound Core enum and properties.`, no generated source, no generator exception
+  or CS8785, and failed emit with zero PE bytes.
+
+Retain `inputs.json` (Core/generator/host/compiler/reference assembly identities
+and whole-file PE hashes), per-case `input.cs`, generated sources and their
+hashes, diagnostics, emit outcome and PE hashes in separate `receipt.json`
+files, positive `consumer.dll` files, `OldModels.cs`/`OldModels.dll`, source
+manifests, compiler hashes, separate per-project build/restore logs, the aggregate
+gate log and terminal UTC/exit receipt.
+Failure retains existing artifacts and `failure.txt` when the host reaches its
+case runner; never overwrite/replay the evidence root. Hashes bind selected
+local inputs, not publisher authentication or external binary provenance.
+Only the exact-source-checkout historical route is implemented; unauthenticated
+prebuilt binaries are not accepted. The old model PE remains an ordinary mapped
+model under the original assumptions; it does not exercise an old converter binary
+or establish any converter runtime compatibility after the reader ABI migration.
+
+**Remaining evidence:** this fixture has not been compiled or run. Its matrix,
+Default/Metadata contrast, real historical emit compatibility and source-to-PE
+bindings require the authorized gate and independent final-candidate review.
+A malformed *genuine-Core-owned* capability-shape metadata control is a separate
+uncovered criterion: existing source-shadow options controls are not that
+witness, and this fixture deliberately does not invent a stub or mutate the
+historical Core to claim it. Broader V1/G1 and milestone gates remain separate.
 
 ## Generator/native name boundary controls (source only)
 

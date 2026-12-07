@@ -16,8 +16,12 @@ public sealed class LifecycleTests
     public void Lifecycle_slots_are_nullable_immutable_and_new_constructor_arguments_are_required()
     {
         var baseCtors = typeof(XmlTypeInfo).GetConstructors().OrderBy(c => c.GetParameters().Length).ToArray(); Assert.Equal(new[] { 5, 9, 10, 13, 14 }, baseCtors.Select(c => c.GetParameters().Length));
-        var typedCtors = typeof(XmlTypeInfo<Model>).GetConstructors().OrderBy(c => c.GetParameters().Length).ToArray(); Assert.Equal(new[] { 4, 8, 9, 12, 13 }, typedCtors.Select(c => c.GetParameters().Length));
-        Assert.All(baseCtors[1].GetParameters(), p => Assert.False(p.IsOptional)); Assert.All(typedCtors[1].GetParameters(), p => Assert.False(p.IsOptional));
+        var typedCtors = typeof(XmlTypeInfo<Model>).GetConstructors().OrderBy(c => c.GetParameters().Length).ToArray(); Assert.Equal(new[] { 4, 5, 8, 9, 12, 13 }, typedCtors.Select(c => c.GetParameters().Length));
+        var lifecycle = new[] { typeof(string), typeof(Func<Model>), typeof(IEnumerable<XmlPropertyInfo>), typeof(string), typeof(Action<object>), typeof(Action<object>), typeof(Action<object>), typeof(Action<object>) };
+        var baseLifecycle = typeof(XmlTypeInfo).GetConstructor(new[] { typeof(Type), typeof(string), typeof(Func<object>) }.Concat(lifecycle.Skip(2)).ToArray());
+        var typedLifecycle = typeof(XmlTypeInfo<Model>).GetConstructor(lifecycle);
+        Assert.NotNull(baseLifecycle); Assert.NotNull(typedLifecycle);
+        Assert.All(baseLifecycle.GetParameters(), p => Assert.False(p.IsOptional)); Assert.All(typedLifecycle.GetParameters(), p => Assert.False(p.IsOptional));
         Action<object> action = _ => throw new Exception("not during construction"); Action<object> after = _ => throw new Exception("after"); Action<object> beforeRead = _ => throw new Exception("before-read"); Action<object> afterRead = _ => throw new Exception("after-read"); var info = new XmlTypeInfo<Model>("m", null, [], "", action, after, beforeRead, afterRead);
         Assert.Same(action, info.OnSerializing); Assert.Same(after, info.OnSerialized); Assert.Same(beforeRead, info.OnDeserializing); Assert.Same(afterRead, info.OnDeserialized);
         foreach (var name in new[] { "OnSerializing", "OnSerialized", "OnDeserializing", "OnDeserialized" }) {
@@ -64,6 +68,32 @@ public sealed class LifecycleTests
     }
 
     [Theory]
+    [InlineData(0)] [InlineData(1)] [InlineData(2)]
+    public void Writer_visits_sorted_attributes_before_content_and_each_predicate_once(int route)
+    {
+        var value = new Model();
+        XmlPropertyInfo Member(string name, XmlMemberKind kind, int order, int number, bool include = true) =>
+            new(name, typeof(int), o => { ((Model)o).Trace.Add("get-" + name); return number; },
+                (o, v) => ((Model)o).V = (int)v!, kind, "", false, order,
+                (o, v) => { Assert.Equal(number, Assert.IsType<int>(v)); ((Model)o).Trace.Add("predicate-" + name); return include; });
+        var info = new XmlTypeInfo<Model>("m", () => new Model(), [
+            Member("last", XmlMemberKind.Element, 0, 3),
+            Member("b", XmlMemberKind.Attribute, 20, 2),
+            Member("skip", XmlMemberKind.Element, -5, 9, false),
+            Member("a", XmlMemberKind.Attribute, 10, 1),
+            Member("first", XmlMemberKind.Element, -10, 4)], "",
+            o => ((Model)o).Trace.Add("before"), o => ((Model)o).Trace.Add("after"), null, null);
+        var options = new XmlSerializerOptions { TypeInfoResolver = XmlTypeInfoResolver.Combine() };
+        for (int i = 0; i < 2; i++)
+        {
+            value.Trace.Clear();
+            Assert.Equal("<m a=\"1\" b=\"2\"><first>4</first><last>3</last></m>", Write(route, true, value, options, info));
+            Assert.Equal(new[] { "before", "get-a", "predicate-a", "get-b", "predicate-b", "get-first", "predicate-first",
+                "get-skip", "predicate-skip", "get-last", "predicate-last", "after" }, value.Trace);
+        }
+    }
+
+    [Theory]
     [InlineData(0)] [InlineData(1)] [InlineData(2)] [InlineData(3)]
     public void Callback_faults_and_cancellation_keep_identity_and_never_retry_or_run_later_hooks(int slot)
     {
@@ -84,7 +114,7 @@ public sealed class LifecycleTests
         var info = new XmlTypeInfo<Model>("m", () => new Model(), [member], "", _ => before++, _ => after++, o => { before++; ((Model)o).V = 900; }, _ => after++);
         if (kind == "getter") Assert.Same(failure, Assert.Throws<IOException>(() => S.Serialize(new Model(), new XmlSerializerOptions(), info)));
         else if (kind == "setter") Assert.Same(failure, Assert.Throws<IOException>(() => S.Deserialize("<m><v>9</v></m>", new XmlSerializerOptions(), info)));
-        else Assert.Throws<XmlException>(() => S.Deserialize("<m/>", new XmlSerializerOptions(), info));
+        else Assert.Throws<XmlProcessingException>(() => S.Deserialize("<m/>", new XmlSerializerOptions(), info));
         Assert.Equal(1, before); Assert.Equal(0, after);
     }
 
@@ -153,8 +183,8 @@ public sealed class LifecycleTests
     public void After_read_is_object_local_not_document_completion_and_prefetch_can_fail_first()
     {
         int before = 0, after = 0; var info = new XmlTypeInfo<Model>("m", () => new Model(), [], "", null, null, _ => before++, _ => after++);
-        Assert.Throws<XmlException>(() => S.Deserialize("<m><!--", new XmlSerializerOptions(), info)); Assert.Equal(1, before); Assert.Equal(0, after);
-        before = after = 0; Assert.Throws<XmlException>(() => S.Deserialize("<m/><!--ok--><m/>", new XmlSerializerOptions(), info)); Assert.Equal(1, before); Assert.Equal(1, after);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<m><!--", new XmlSerializerOptions(), info)); Assert.Equal(1, before); Assert.Equal(0, after);
+        before = after = 0; Assert.Throws<XmlProcessingException>(() => S.Deserialize("<m/><!--ok--><m/>", new XmlSerializerOptions(), info)); Assert.Equal(1, before); Assert.Equal(1, after);
     }
 
     [Fact]
@@ -198,5 +228,5 @@ public sealed class LifecycleTests
     public sealed class Derived : AbstractModel { }
     private sealed class FixedResolver(XmlTypeInfo info) : IXmlTypeInfoResolver { public int Calls; public XmlTypeInfo? GetTypeInfo(Type type) { Calls++; return type == info.Type ? info : null; } }
     private sealed class FailingOutput : MemoryStream { public override void Write(byte[] buffer, int offset, int count) => throw new IOException("flush"); public override void Write(ReadOnlySpan<byte> buffer) => throw new IOException("flush"); }
-    private sealed class Converter : XmlConverter<Model> { public int Writes, Reads; public override Model Read(XmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new Model(); } public override void Write(XmlWriter writer, Model value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); } }
+    private sealed class Converter : XmlConverter<Model> { public int Writes, Reads; public override Model Read(CoreXmlReader reader, XmlSerializerOptions options) { Reads++; Assert.Equal("opaque", reader.ReadElementContentAsString()); return new Model(); } public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Model value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); } }
 }
