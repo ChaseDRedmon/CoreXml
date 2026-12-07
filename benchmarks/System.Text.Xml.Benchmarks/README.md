@@ -97,8 +97,14 @@ reads (no native push equivalent), through 4,320,037- and 10,800,037-byte docume
 The public async Stream writer uses a 4096-byte stage and completed MemoryStream
 transport, explicit completion/flush and an owned result copy. Its native write
 peer is synchronous, not native async or suspended transport. These operations
-return whole owned arrays, not bounded-retention streaming. The separate dictionary
-object matrix adds 18 library-only cases: 4, 256 and 4096
+return whole owned arrays, not bounded-retention streaming. Two additional token
+write cases at 160 items use genuine native async XmlWriter and public async
+Utf8XmlStreamWriter on the same reusable, preallocated synthetic memory sink.
+The first nonempty write returns incomplete; the controller observes it, releases
+it once and awaits full completion/flush/disposal as applicable before copying
+owned bytes. Scheduling, sink reset and output copy are timed; setup requires
+exact output, repeated settlement and ownership. No physical I/O or real
+backpressure claim. The separate dictionary object matrix adds 18 library-only cases: 4, 256 and 4096
 `Dictionary<string, int>` entries (256, 14,561 and 236,948 UTF-8 bytes). Keys contain
 escaped ampersands and Unicode; signed integer values and every key/value are checked
 against a deterministic fixture, including independently pinned literal wire hashes.
@@ -129,7 +135,7 @@ routes. The native comparison is for that ordinary document only: it does not
 establish native enforcement of the library's `XmlRequired` policy or equivalent
 construction/callback ordering. This is not C# `required` keyword coverage. Setup
 records actual generated writer availability; generated reads use metadata.
-The total is 347 cases / 52 fixture-carrier preflights; setup correctness is not
+The total is 349 cases / 53 fixture-carrier preflights; setup correctness is not
 per-invocation validation during measurement.
 Compare only like carriers.
 
@@ -145,7 +151,9 @@ Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
 readiness only; default out-of-process warm jobs provide measured results, and
 native is the baseline within comparable synchronous native/library categories
 and the token owned-output category (including the completed-memory public async
-Stream adapter); span is the token push baseline and reflection is the dictionary baseline. `--bdn-verify` only executes the fifty-two preflights, and is the portable CI gate in both configurations;
+Stream adapter) and separate synthetic suspended async token write pair; span is
+the token push baseline and reflection is the dictionary baseline. `--bdn-verify`
+only executes the fifty-three preflights, and is the portable CI gate in both configurations;
 it produces **no timing acceptance**. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core
