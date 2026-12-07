@@ -609,17 +609,21 @@ A4-O024, not XML case-insensitivity or a naming policy. Enabled ordinary-object 
 OrdinalIgnoreCase for member local names; namespace URIs remain ordinal and member kinds exact.
 The selected immutable definition and its property indexes remain authoritative.
 
-Only the enabled ReadObject path builds an operation-local map. Folded same-kind/same-namespace
-contract collisions throw InvalidOperationException before this object's factory and read hooks,
+Only the enabled ReadObject path requests the immutable definition's lazily built folded map.
+Folded same-kind/same-namespace contract collisions throw InvalidOperationException before this
+object's factory and read hooks,
 including an otherwise valid empty object host and either unmapped policy. Resolver/discovery,
 root/document processing, enclosing factories/hooks and prior assignments may already have effects.
 This is not whole-graph prevalidation or rollback. Alias inputs resolving to the same property retain
 the existing duplicate guards: a second element is rejected before another child read; attribute
 scalar parsing still precedes assignment's duplicate check. Required and unmapped policies remain.
 
-Disabled reads reuse the original map. Enabled binding currently costs an O(n) map per object;
-operation binding/cache work is deferred until measured. Definitions are not mutated or owner-bound;
-no Type-only or global policy cache is added. Exact root/parser/end-tag/namespace checks, Item/Entry/
+Disabled reads reuse the original map. Enabled binding lazily builds the O(n) map per actual
+definition; only a complete successful map is atomically published, so cold racing readers may
+build privately but all successful readers reuse the winner. Ambiguity failures are not cached.
+Definitions remain immutable and are not owner-bound; no Type-only or global policy cache is added.
+This removes repeated map construction by design; the P4 final campaign must establish measured
+costs, including the retained map and nullable slot per definition, before performance acceptance. Exact root/parser/end-tag/namespace checks, Item/Entry/
 Value/key and nil structural rules do not inherit this flag. Writes keep original names, including
 case-distinct contracts that enabled ordinary-object reads reject. Nil/converter/scalar/collection
 paths do not force unselected object binding or collision preflight. Text retains index dispatch,

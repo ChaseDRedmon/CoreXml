@@ -14,10 +14,6 @@ public static partial class XmlSerializer
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
     private const string Xmlns = "http://www.w3.org/2000/xmlns/";
-    private static readonly IEqualityComparer<(string Name, string NamespaceUri, XmlMemberKind Kind)> CaseInsensitiveMemberComparer =
-        EqualityComparer<(string Name, string NamespaceUri, XmlMemberKind Kind)>.Create(
-            static (x, y) => StringComparer.OrdinalIgnoreCase.Equals(x.Name, y.Name) && x.NamespaceUri == y.NamespaceUri && x.Kind == y.Kind,
-            static key => HashCode.Combine(key.Name is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.Name), key.NamespaceUri, key.Kind));
     internal static readonly XmlSerializerOptions DefaultOptions = CreateDefault();
 
     private static XmlSerializerOptions CreateDefault()
@@ -1020,15 +1016,7 @@ public static partial class XmlSerializer
             if (property.ObjectCreationHandling == XmlObjectCreationHandling.Populate &&
                 options.FindConverter(property.PropertyType) is not null)
                 throw new NotSupportedException("Populate cannot bypass a selected list converter.");
-        var lookup = info.Lookup;
-        if (options.PropertyNameCaseInsensitive)
-        {
-            // ponytail: per-object O(n) map; bind/cache per operation if measured hot.
-            lookup = new(info.Lookup.Count, CaseInsensitiveMemberComparer);
-            foreach (var (key, index) in info.Lookup)
-                if (!lookup.TryAdd(key, index))
-                    throw new InvalidOperationException($"Case-insensitive XML member name '{key.Item1}' is ambiguous.");
-        }
+        var lookup = options.PropertyNameCaseInsensitive ? info.GetCaseInsensitiveLookup() : info.Lookup;
         var unmapped = info.UnmappedMemberHandling ?? options.UnmappedMemberHandling;
         object? value = null;
         object?[]? gathered = null;
