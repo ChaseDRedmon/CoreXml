@@ -139,7 +139,7 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
 readiness only; default out-of-process warm jobs provide measured results, and
 native is the baseline within comparable synchronous native/library categories;
-span is the token push baseline and reflection is the dictionary baseline. `--bdn-verify` only executes the forty-nine preflights, and is the portable CI gate in both configurations;
+span is the token push baseline and reflection is the dictionary baseline. `--bdn-verify` only executes the fifty preflights, and is the portable CI gate in both configurations;
 it produces **no timing acceptance**. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core
@@ -151,6 +151,22 @@ runtime/fixtures and equivalent output lifecycle; run sequentially on repeatable
 hardware. Treat out-of-process warm timing and allocated B/op separately; compare
 confidence intervals and native-control drift, not selected best samples. Do not infer
 CPU counters, peak heap or general serializer superiority from these rows.
+
+For successful warm throughput jobs, the parent also writes a uniquely named
+`stx-throughput-*.json` beside the BDN reports. Each row identifies its BDN case,
+job, log, mean in nanoseconds and its actual child preflight, with document/s
+(`1e9 / mean`) and MiB/s (`document/s * bytes / 1048576`). Native owned writes
+use `nativeBytes`; native reads use the same input bytes as library reads. String
+rows report UTF-16 code units and document/s only: the UTF-8 fixture identity is
+not measured transcoding. Each current operation processes one document; a missing,
+ambiguous or inconsistent child preflight, unsupported fixture, non-single-document
+operation or invalid mean leaves `Rate` null rather than borrowing another child's
+size. Dry/ColdStart and Monitoring do not emit warm throughput rows. This report
+uses BDN's retained Result mean (not the unfiltered Actual population), not a
+separate timer or physical I/O rate. The parent assembly informational version and
+file hash identify the observed parent; the preflight identifies the observed child
+Core file. They do not attest a clean checkout or source-to-binary provenance.
+Retain the exact commit/working patch and generated child artifacts separately.
 
 This is a durable subset of #156/#157/#158/#160. Real and multiply suspended async transport, broader raw token profiles,
 option/shape extensions, deployment measurements and predeclared

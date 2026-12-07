@@ -8,6 +8,7 @@
     <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" />
     <ProjectReference Include="../../tools/XmlConformance/XmlConformance.csproj" />
     <ProjectReference Include="../../tools/XmlParserAudit/XmlParserAudit.csproj" />
+    <Compile Include="../../benchmarks/System.Text.Xml.Benchmarks/BdnThroughput.cs" Link="Benchmarking/BdnThroughput.cs" />
     <ProjectReference Include="../../src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="true" />
     <Reference Include="Microsoft.CodeAnalysis" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.dll" Private="true" />
     <Reference Include="Microsoft.CodeAnalysis.CSharp" HintPath="$(MSBuildSDKsPath)/../Roslyn/bincore/Microsoft.CodeAnalysis.CSharp.dll" Private="true" />
