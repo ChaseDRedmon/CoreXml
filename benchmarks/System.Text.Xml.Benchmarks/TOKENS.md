@@ -88,6 +88,41 @@ throughput rows. CPU affinity and explicitly configured runtime settings do not
 establish controlled hardware or per-method JIT promotion. No peak memory,
 physical transport, optimization gain, or release-regression threshold claim.
 
+### Completed-memory async Stream write observations
+
+Measured benchmark source `9d36753cee0f78e48f5f79256b284bafee7c526d`, tree
+`d25ddba75142c605e883b3533011c3f20b7375ff`. BDN 0.15.8 DefaultJob, SDK10.0.300 /
+.NET10.0.8, Ryzen 5900X Linux x64 CPU2, concurrent workstation GC; observed child
+settings TieredCompilation=1, TieredPGO=1, QuickJit=1, QuickJitForLoops=0,
+ReadyToRun=1. All ten fresh matched native synchronous/public async Stream write
+cases, using the same five independent positive fixtures and whole owned results.
+Mean elapsed µs ± BDN 99.9% CI half-width, actual-byte MiB/s and managed B/op:
+
+| Items | Route | Mean µs ± error | MiB/s | B/op |
+|---:|---|---:|---:|---:|
+| 2 | Native synchronous | 0.893 ± 0.011 | 270.172 | 8,248 |
+| 2 | Public async Stream | 2.770 ± 0.025 | 87.089 | 6,248 |
+| 160 | Native synchronous | 33.394 ± 0.614 | 494.543 | 68,136 |
+| 160 | Public async Stream | 142.874 ± 0.490 | 115.590 | 88,504 |
+| 10,000 | Native synchronous | 2,428.326 ± 36.416 | 424.162 | 4,229,118 |
+| 10,000 | Public async Stream | 9,416.649 ± 82.303 | 109.381 | 5,280,916 |
+| 40,000 | Native synchronous | 10,058.351 ± 145.778 | 409.601 | 16,909,516 |
+| 40,000 | Public async Stream | 37,150.118 ± 174.155 | 110.899 | 21,103,096 |
+| 100,000 | Native synchronous | 22,808.495 ± 120.232 | 451.574 | 35,975,963 |
+| 100,000 | Public async Stream | 91,516.375 ± 854.150 | 112.545 | 44,360,336 |
+
+Fresh public/native elapsed ratios (quotient of retained means) are
+3.102/4.278/3.878/3.693/4.012; allocation ratios are
+0.758/1.299/1.249/1.248/1.233. Raw private evidence
+`/var/tmp/stx-p4-token-stream-write01-evidence/` retains full JSON/CSV/Markdown,
+12–16 retained Result samples per case, GC counts and outlier removals,
+actual byte/lifecycle preflights, compiler/PE/PDB/runtime pins and independently
+recomputed throughput. One launch per case, fixed benchmark order, configured
+runtime settings (not demonstrated per-method Tier1/PGO) and CPU affinity do not
+establish controlled hardware. These are descriptive complete-operation costs,
+not historical speedups, native async parity, physical I/O, suspended transport,
+peak heap or release-budget acceptance.
+
 ## Legacy namespace-free probe
 
 Historical source-only addition; not executed or approved as a performance gate by
