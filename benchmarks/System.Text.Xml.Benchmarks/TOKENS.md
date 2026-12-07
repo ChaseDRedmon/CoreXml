@@ -47,9 +47,9 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 
 BDN `MemoryDiagnoser` and full JSON record warmed elapsed means/variation and
 allocated B/op, not peak heap; the throughput companion uses actual document bytes.
-All 35 cases return whole owned results, including the multi-MiB size ladder, not
-bounded-memory streaming. No physical I/O, suspended transport/backpressure,
-isolated ASCII or peak-memory claim. Byte vs character quota machinery is not identical; fixtures stay within
+All 35 cases in this size ladder return whole owned results, not bounded-memory
+streaming. No physical I/O, suspended transport, isolated ASCII or peak-memory
+claim for this ladder. Byte vs character quota machinery is not identical; fixtures stay within
 both admitted profiles. The calibrated legacy probe below is unchanged, a distinct
 namespace-free workload and not directly comparable to these timings.
 
@@ -122,6 +122,56 @@ runtime settings (not demonstrated per-method Tier1/PGO) and CPU affinity do not
 establish controlled hardware. These are descriptive complete-operation costs,
 not historical speedups, native async parity, physical I/O, suspended transport,
 peak heap or release-budget acceptance.
+
+### Synthetic single-suspension async token write pair
+
+`SuspendedTokenWriteBench` is a separate fixed-size family (two cases, one
+preflight), using the existing positive 160-item / 17,317-byte / 963-event
+fixture. Both routes use the same preallocated reusable `SingleSuspensionStream`
+(async-only memory overload; no synchronous or legacy array fallback). Reset the
+sink, construct the writer, serially await equivalent token writes and explicit
+flush. The public writer uses its 4096-byte stage and `CompleteAsync`; the native
+`XmlWriter` uses `Async=true`, the same encoding/names/escaping settings and
+awaited full-document writer disposal, including its additional flushes. The
+first naturally emitted nonempty destination transfer remains pending until the
+controller observes the whole operation incomplete and releases it once. Both
+operation and release settle before copying a new complete owned byte array.
+Setup repeats each route twice from a dirty sink, requires the independent fixed
+literal bytes/hash, exact counts/settlement, distinct owned output, position/length,
+borrowed-open ownership, one public async flush and consistent native flushes.
+Timed work includes sink reset, construction, actual gate/controller releases and
+ThreadPool scheduling, both complete writer lifecycles and full result copy. No
+forced mid-document flush, synchronously blocking writer or extra artificial
+per-token delay. This is a synthetic one-suspension memory transport measurement,
+not physical transport/backpressure, matched transfer boundaries, isolated await
+cost or bounded heap. Do not treat the earlier operation-local MemoryStream
+measurements as matched peers for this reused-sink family.
+
+Measured benchmark source `892ccd12782889fb60915108ef00ba60a40587d2`, tree
+`df1b5b667630fb09c7bcf263b9a1aaefa31e2625`. SDK10.0.300/.NET10.0.8,
+BDN0.15.8 DefaultJob, Ryzen 5900X Linux x64 CPU2, concurrent workstation GC;
+observed child settings TieredCompilation=1, TieredPGO=1, QuickJit=1,
+QuickJitForLoops=0, ReadyToRun=1. Both actual native/public routes qualified
+on the unmodified memory-only async carrier. All four setup repetitions per
+child verified the exact literal, one observed suspension/release and whole
+settlement/ownership; native explicit flush plus awaited disposal produced three
+async flushes, public one. Official runtime v10.0.8 source confirms the native
+memory overload and disposal path; actual readiness, not source inference alone,
+establishes the peer. Mean elapsed µs ± BDN 99.9% CI half-width:
+
+| Route | Mean µs ± error | Documents/s | MiB/s | B/op |
+|---|---:|---:|---:|---:|
+| Native async | 56.698 ± 1.101 | 17,637.387 | 291.278 | 85,280 |
+| Public async | 137.066 ± 1.196 | 7,295.771 | 120.488 | 23,632 |
+
+Public/native quotient of retained means is 2.417; allocation ratio 0.277.
+Native/public retained Result samples 32/13, with seven/two BDN outliers removed;
+raw private evidence `/var/tmp/stx-p4-token-suspended-write01-evidence/` retains
+full raw measurements, actual fixture/child/compiler/runtime pins and
+independently recomputed throughput/GC. One launch per case, fixed order,
+configured (not proven per-method) tiering and CPU affinity do not establish
+controlled hardware. Single-core synthetic scheduling costs are included, not
+physical I/O/backpressure, peak memory, CPU-only costs or an optimization claim.
 
 ## Legacy namespace-free probe
 
