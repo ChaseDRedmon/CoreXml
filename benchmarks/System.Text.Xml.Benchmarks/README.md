@@ -89,12 +89,16 @@ input identity/position/length and borrowed-open ownership. The timed invocation
 includes synthetic gate and readiness coordination; it does not measure exact
 await-registration counts, physical I/O, real backpressure or cancellation. Scalar
 reads have no separate generated binder or native async peer.
-The separate namespace-aware token matrix adds 30 cases / five preflights
+The separate namespace-aware token matrix includes 35 cases / five preflights
 ([token matrix details](TOKENS.md#benchmarkdotnet-namespace-aware-token-matrix-157)).
-It measures ordered token arrays, not an object binder: owned UTF-8 writes,
+It measures complete token operations, not an object binder: owned UTF-8 writes,
 stream reads against genuine native `XmlReader`, and span/segmented sequence push
 reads (no native push equivalent), through 4,320,037- and 10,800,037-byte documents.
-These operations return whole owned arrays, not bounded-retention streaming. The separate dictionary object matrix adds 18 library-only cases: 4, 256 and 4096
+The public async Stream writer uses a 4096-byte stage and completed MemoryStream
+transport, explicit completion/flush and an owned result copy. Its native write
+peer is synchronous, not native async or suspended transport. These operations
+return whole owned arrays, not bounded-retention streaming. The separate dictionary
+object matrix adds 18 library-only cases: 4, 256 and 4096
 `Dictionary<string, int>` entries (256, 14,561 and 236,948 UTF-8 bytes). Keys contain
 escaped ampersands and Unicode; signed integer values and every key/value are checked
 against a deterministic fixture, including independently pinned literal wire hashes.
@@ -125,7 +129,7 @@ routes. The native comparison is for that ordinary document only: it does not
 establish native enforcement of the library's `XmlRequired` policy or equivalent
 construction/callback ordering. This is not C# `required` keyword coverage. Setup
 records actual generated writer availability; generated reads use metadata.
-The total is 342 cases / 52 fixture-carrier preflights; setup correctness is not
+The total is 347 cases / 52 fixture-carrier preflights; setup correctness is not
 per-invocation validation during measurement.
 Compare only like carriers.
 
@@ -139,8 +143,9 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 
 Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
 readiness only; default out-of-process warm jobs provide measured results, and
-native is the baseline within comparable synchronous native/library categories;
-span is the token push baseline and reflection is the dictionary baseline. `--bdn-verify` only executes the fifty-two preflights, and is the portable CI gate in both configurations;
+native is the baseline within comparable synchronous native/library categories
+and the token owned-output category (including the completed-memory public async
+Stream adapter); span is the token push baseline and reflection is the dictionary baseline. `--bdn-verify` only executes the fifty-two preflights, and is the portable CI gate in both configurations;
 it produces **no timing acceptance**. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core
