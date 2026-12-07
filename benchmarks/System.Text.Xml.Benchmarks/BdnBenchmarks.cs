@@ -99,7 +99,7 @@ internal static class BdnSuite
             using var read = new AsyncScalarReadBench { Repetitions = repetitions };
             read.Setup().GetAwaiter().GetResult();
         }
-        foreach (int items in new[] { 2, 160, 10000, 40000, 100000 }) new NamespaceTokenBench { Items = items }.Setup();
+        foreach (int items in new[] { 2, 160, 10000, 40000, 100000 }) new NamespaceTokenBench { Items = items }.Setup().GetAwaiter().GetResult();
         new WideNumericBench { Nil = false }.Setup();
         new WideNumericBench { Nil = true }.Setup();
         foreach (int entries in new[] { 4, 256, 4096 }) new DictionaryBench { Entries = entries }.Setup();
