@@ -43,9 +43,45 @@ adapter, isolated ASCII or peak-memory claim. Byte vs character quota machinery 
 both admitted profiles. The calibrated legacy probe below is unchanged, a distinct
 namespace-free workload and not directly comparable to these timings.
 
+### Multi-MiB actual observations
 
-Source-only addition; not executed or approved as a performance gate.
-After the coordinator's separate Release build, invoke the built application directly
+Measured benchmark source `2d1c2e6b1ddd7946d54a84f72506af90aae0c2d1`, tree
+`98c231437a3ce23c1746e0a4a5fadcca95a433c3`. BDN 0.15.8 DefaultJob, SDK10.0.300 /
+.NET10.0.8, Ryzen 5900X Linux x64, CPU2, concurrent workstation GC; observed child
+settings TieredCompilation=1, TieredPGO=1, QuickJit=1, QuickJitForLoops=0,
+ReadyToRun=1. Two fixed new fixture sizes, all 12 actual cases with exact
+independent preflights; no measurement of prior sizes in this window. Mean
+elapsed ms ± BDN 99.9% CI half-width, actual document-byte MiB/s, managed B/op:
+
+| Items | Route | Mean ms ± error | MiB/s | B/op |
+|---:|---|---:|---:|---:|
+| 40,000 | Native owned write | 10.464 ± 0.199 | 393.719 | 16,909,519 |
+| 40,000 | Public owned write | 30.252 ± 0.467 | 136.186 | 21,098,820 |
+| 40,000 | Native stream read | 54.466 ± 1.071 | 75.642 | 26,303,224 |
+| 40,000 | Public stream read | 69.816 ± 1.370 | 59.011 | 35,966,931 |
+| 40,000 | Public span read | 59.680 ± 0.735 | 69.034 | 26,276,675 |
+| 40,000 | Public sequence read | 64.712 ± 1.267 | 63.665 | 26,276,672 |
+| 100,000 | Native owned write | 23.336 ± 0.334 | 441.362 | 35,976,032 |
+| 100,000 | Public owned write | 72.896 ± 1.372 | 141.294 | 44,356,024 |
+| 100,000 | Native stream read | 134.585 ± 2.638 | 76.530 | 72,005,832 |
+| 100,000 | Public stream read | 152.611 ± 0.823 | 67.490 | 86,188,792 |
+| 100,000 | Public span read | 147.660 ± 2.384 | 69.753 | 71,979,496 |
+| 100,000 | Public sequence read | 152.599 ± 1.827 | 67.495 | 71,979,496 |
+
+Public/native matched elapsed ratios are 2.891/3.124 for owned writes and
+1.282/1.134 for complete stream reads. Sequence/span push ratios are 1.084/1.033,
+not comparisons to native stream. Raw private evidence
+`/var/tmp/stx-p4-token-large-ladder01-evidence/` retains actual child/compile pins,
+full JSON/CSV/Markdown, all raw observations including BDN outlier removals,
+13–54 retained Result samples per case, GC counts, and independently checked
+throughput rows. CPU affinity and explicitly configured runtime settings do not
+establish controlled hardware or per-method JIT promotion. No peak memory,
+physical transport, optimization gain, or release-regression threshold claim.
+
+## Legacy namespace-free probe
+
+Historical source-only addition; not executed or approved as a performance gate by
+its source author. After the coordinator's separate Release build, invoke the built application directly
 (no build/restore implicit in these commands):
 
 ```sh
