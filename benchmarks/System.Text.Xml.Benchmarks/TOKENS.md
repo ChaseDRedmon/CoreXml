@@ -4,15 +4,20 @@
 
 The separate `P4Performance.NamespaceTokenBench` family in `--bdn` uses the
 public `Utf8XmlReader`, `Utf8XmlStreamReader` and `Utf8XmlWriter`, and genuine
-native `System.Xml.XmlReader`/`XmlWriter` (no serializer or Core bridge). Three
-namespace-aware, escaped Unicode fixtures have 2/160/10,000 repeated items,
-253/17,317/1,080,037 UTF-8 bytes, and 15/963/60,003 ordered events. Root binding,
+native `System.Xml.XmlReader`/`XmlWriter` (no serializer or Core bridge). Five
+namespace-aware, escaped Unicode fixtures have 2/160/10,000/40,000/100,000 repeated items,
+253/17,317/1,080,037/4,320,037/10,800,037 UTF-8 bytes, and
+15/963/60,003/240,003/600,003 ordered events. Root binding,
 qualified element/attribute names, namespace declaration, text/reference values,
 empty full ends and expanded namespaces are checked against independent literals.
 All six operations per fixture materialize equivalent owned `byte[]` or complete
 ordered `Token[]`; preflight verifies exact bytes/events and input preservation.
 Event hashes encode four NUL-separated UTF-8 fields (kind, name, value, URI)
-per event; XML cannot contain NUL. Wire and event pins can be independently derived.
+per event; XML cannot contain NUL. Setup verifies fixed wire and event SHA-256
+pins derived independently from the literal/event oracle (not measured output).
+The two multi-MiB fixtures retain 3,920,075/9,800,075 UTF-16 event-output units
+and 139,357/348,389 caller-owned segments, within the existing byte/event/output
+limits; no increased quota or alternate scanning path.
 
 - Write: native MemoryStream and public IBufferWriter-backed output, construction,
   completion/disposal and returned array copy included; identical literal bytes.
@@ -31,9 +36,10 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 ```
 
 BDN `MemoryDiagnoser` and full JSON record warmed elapsed means/variation and
-allocated B/op, not peak heap; retain wire bytes to derive MiB/s. No physical I/O,
-async/backpressure, stream-writer adapter, isolated ASCII or multi-MiB/peak-memory
-claim. Byte vs character quota machinery is not identical; fixtures stay within
+allocated B/op, not peak heap; the throughput companion uses actual document bytes.
+All 30 cases return whole owned results, including the multi-MiB size ladder, not
+bounded-memory streaming. No physical I/O, async/backpressure, stream-writer
+adapter, isolated ASCII or peak-memory claim. Byte vs character quota machinery is not identical; fixtures stay within
 both admitted profiles. The calibrated legacy probe below is unchanged, a distinct
 namespace-free workload and not directly comparable to these timings.
 
