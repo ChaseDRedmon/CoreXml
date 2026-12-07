@@ -147,6 +147,32 @@ not physical transport/backpressure, matched transfer boundaries, isolated await
 cost or bounded heap. Do not treat the earlier operation-local MemoryStream
 measurements as matched peers for this reused-sink family.
 
+Measured benchmark source `892ccd12782889fb60915108ef00ba60a40587d2`, tree
+`df1b5b667630fb09c7bcf263b9a1aaefa31e2625`. SDK10.0.300/.NET10.0.8,
+BDN0.15.8 DefaultJob, Ryzen 5900X Linux x64 CPU2, concurrent workstation GC;
+observed child settings TieredCompilation=1, TieredPGO=1, QuickJit=1,
+QuickJitForLoops=0, ReadyToRun=1. Both actual native/public routes qualified
+on the unmodified memory-only async carrier. All four setup repetitions per
+child verified the exact literal, one observed suspension/release and whole
+settlement/ownership; native explicit flush plus awaited disposal produced three
+async flushes, public one. Official runtime v10.0.8 source confirms the native
+memory overload and disposal path; actual readiness, not source inference alone,
+establishes the peer. Mean elapsed µs ± BDN 99.9% CI half-width:
+
+| Route | Mean µs ± error | Documents/s | MiB/s | B/op |
+|---|---:|---:|---:|---:|
+| Native async | 56.698 ± 1.101 | 17,637.387 | 291.278 | 85,280 |
+| Public async | 137.066 ± 1.196 | 7,295.771 | 120.488 | 23,632 |
+
+Public/native quotient of retained means is 2.417; allocation ratio 0.277.
+Native/public retained Result samples 32/13, with seven/two BDN outliers removed;
+raw private evidence `/var/tmp/stx-p4-token-suspended-write01-evidence/` retains
+full raw measurements, actual fixture/child/compiler/runtime pins and
+independently recomputed throughput/GC. One launch per case, fixed order,
+configured (not proven per-method) tiering and CPU affinity do not establish
+controlled hardware. Single-core synthetic scheduling costs are included, not
+physical I/O/backpressure, peak memory, CPU-only costs or an optimization claim.
+
 ## Legacy namespace-free probe
 
 Historical source-only addition; not executed or approved as a performance gate by
