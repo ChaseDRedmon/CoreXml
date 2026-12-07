@@ -707,6 +707,28 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         }
     }
     public override void WriteString(string? text) => Run(text, static (writer, value) => writer.Text(value));
+
+    // Ordinary synchronous serializer element content only. Keep the same guarded
+    // text path and lexical round-trip format without allocating the intermediate string.
+    internal void WriteFiniteDoubleText(double value) => Run(value, static (writer, number) =>
+    {
+        writer.NoAttribute();
+        if (number == 0 && double.IsNegative(number))
+            writer._writer.TextUtf8("-0"u8);
+        else
+        {
+            Span<byte> scratch = stackalloc byte[32];
+            if (!number.TryFormat(scratch, out int written, "R", NumberFormatInfo.InvariantInfo))
+            {
+                writer.Text(number.ToString("R", NumberFormatInfo.InvariantInfo));
+                return;
+            }
+            writer._writer.TextUtf8(scratch[..written]);
+        }
+        writer._startOpen = false;
+        writer._state = CoreXmlWriteState.Content;
+    });
+
     public override void WriteChars(char[] buffer, int index, int count) => Run(() =>
     {
         ArgumentNullException.ThrowIfNull(buffer);
