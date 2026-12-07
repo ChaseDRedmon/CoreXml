@@ -99,7 +99,7 @@ internal static class BdnSuite
             using var read = new AsyncScalarReadBench { Repetitions = repetitions };
             read.Setup().GetAwaiter().GetResult();
         }
-        foreach (int items in new[] { 2, 160, 10000 }) new NamespaceTokenBench { Items = items }.Setup();
+        foreach (int items in new[] { 2, 160, 10000, 40000, 100000 }) new NamespaceTokenBench { Items = items }.Setup();
         new WideNumericBench { Nil = false }.Setup();
         new WideNumericBench { Nil = true }.Setup();
         foreach (int entries in new[] { 4, 256, 4096 }) new DictionaryBench { Entries = entries }.Setup();
@@ -113,7 +113,7 @@ internal static class BdnSuite
         new InitRequiredBench().Setup();
         using (var flush = new SuspendedAsyncFlatFlushWriteBench()) flush.Setup().GetAwaiter().GetResult();
         using (var read = new DeferredAsyncScalarReadBench()) read.Setup().GetAwaiter().GetResult();
-        Console.WriteLine("BDN-VERIFY: 50/50 fixture/carrier preflights passed (no timing measurements).");
+        Console.WriteLine("BDN-VERIFY: 52/52 fixture/carrier preflights passed (no timing measurements).");
     }
 }
 

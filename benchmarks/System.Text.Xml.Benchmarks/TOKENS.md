@@ -4,15 +4,20 @@
 
 The separate `P4Performance.NamespaceTokenBench` family in `--bdn` uses the
 public `Utf8XmlReader`, `Utf8XmlStreamReader` and `Utf8XmlWriter`, and genuine
-native `System.Xml.XmlReader`/`XmlWriter` (no serializer or Core bridge). Three
-namespace-aware, escaped Unicode fixtures have 2/160/10,000 repeated items,
-253/17,317/1,080,037 UTF-8 bytes, and 15/963/60,003 ordered events. Root binding,
+native `System.Xml.XmlReader`/`XmlWriter` (no serializer or Core bridge). Five
+namespace-aware, escaped Unicode fixtures have 2/160/10,000/40,000/100,000 repeated items,
+253/17,317/1,080,037/4,320,037/10,800,037 UTF-8 bytes, and
+15/963/60,003/240,003/600,003 ordered events. Root binding,
 qualified element/attribute names, namespace declaration, text/reference values,
 empty full ends and expanded namespaces are checked against independent literals.
 All six operations per fixture materialize equivalent owned `byte[]` or complete
 ordered `Token[]`; preflight verifies exact bytes/events and input preservation.
 Event hashes encode four NUL-separated UTF-8 fields (kind, name, value, URI)
-per event; XML cannot contain NUL. Wire and event pins can be independently derived.
+per event; XML cannot contain NUL. Setup verifies fixed wire and event SHA-256
+pins derived independently from the literal/event oracle (not measured output).
+The two multi-MiB fixtures retain 3,920,075/9,800,075 UTF-16 event-output units
+and 139,357/348,389 caller-owned segments, within the existing byte/event/output
+limits; no increased quota or alternate scanning path.
 
 - Write: native MemoryStream and public IBufferWriter-backed output, construction,
   completion/disposal and returned array copy included; identical literal bytes.
@@ -31,15 +36,52 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 ```
 
 BDN `MemoryDiagnoser` and full JSON record warmed elapsed means/variation and
-allocated B/op, not peak heap; retain wire bytes to derive MiB/s. No physical I/O,
-async/backpressure, stream-writer adapter, isolated ASCII or multi-MiB/peak-memory
-claim. Byte vs character quota machinery is not identical; fixtures stay within
+allocated B/op, not peak heap; the throughput companion uses actual document bytes.
+All 30 cases return whole owned results, including the multi-MiB size ladder, not
+bounded-memory streaming. No physical I/O, async/backpressure, stream-writer
+adapter, isolated ASCII or peak-memory claim. Byte vs character quota machinery is not identical; fixtures stay within
 both admitted profiles. The calibrated legacy probe below is unchanged, a distinct
 namespace-free workload and not directly comparable to these timings.
 
+### Multi-MiB actual observations
 
-Source-only addition; not executed or approved as a performance gate.
-After the coordinator's separate Release build, invoke the built application directly
+Measured benchmark source `2d1c2e6b1ddd7946d54a84f72506af90aae0c2d1`, tree
+`98c231437a3ce23c1746e0a4a5fadcca95a433c3`. BDN 0.15.8 DefaultJob, SDK10.0.300 /
+.NET10.0.8, Ryzen 5900X Linux x64, CPU2, concurrent workstation GC; observed child
+settings TieredCompilation=1, TieredPGO=1, QuickJit=1, QuickJitForLoops=0,
+ReadyToRun=1. Two fixed new fixture sizes, all 12 actual cases with exact
+independent preflights; no measurement of prior sizes in this window. Mean
+elapsed ms ± BDN 99.9% CI half-width, actual document-byte MiB/s, managed B/op:
+
+| Items | Route | Mean ms ± error | MiB/s | B/op |
+|---:|---|---:|---:|---:|
+| 40,000 | Native owned write | 10.464 ± 0.199 | 393.719 | 16,909,519 |
+| 40,000 | Public owned write | 30.252 ± 0.467 | 136.186 | 21,098,820 |
+| 40,000 | Native stream read | 54.466 ± 1.071 | 75.642 | 26,303,224 |
+| 40,000 | Public stream read | 69.816 ± 1.370 | 59.011 | 35,966,931 |
+| 40,000 | Public span read | 59.680 ± 0.735 | 69.034 | 26,276,675 |
+| 40,000 | Public sequence read | 64.712 ± 1.267 | 63.665 | 26,276,672 |
+| 100,000 | Native owned write | 23.336 ± 0.334 | 441.362 | 35,976,032 |
+| 100,000 | Public owned write | 72.896 ± 1.372 | 141.294 | 44,356,024 |
+| 100,000 | Native stream read | 134.585 ± 2.638 | 76.530 | 72,005,832 |
+| 100,000 | Public stream read | 152.611 ± 0.823 | 67.490 | 86,188,792 |
+| 100,000 | Public span read | 147.660 ± 2.384 | 69.753 | 71,979,496 |
+| 100,000 | Public sequence read | 152.599 ± 1.827 | 67.495 | 71,979,496 |
+
+Public/native matched elapsed ratios are 2.891/3.124 for owned writes and
+1.282/1.134 for complete stream reads. Sequence/span push ratios are 1.084/1.033,
+not comparisons to native stream. Raw private evidence
+`/var/tmp/stx-p4-token-large-ladder01-evidence/` retains actual child/compile pins,
+full JSON/CSV/Markdown, all raw observations including BDN outlier removals,
+13–54 retained Result samples per case, GC counts, and independently checked
+throughput rows. CPU affinity and explicitly configured runtime settings do not
+establish controlled hardware or per-method JIT promotion. No peak memory,
+physical transport, optimization gain, or release-regression threshold claim.
+
+## Legacy namespace-free probe
+
+Historical source-only addition; not executed or approved as a performance gate by
+its source author. After the coordinator's separate Release build, invoke the built application directly
 (no build/restore implicit in these commands):
 
 ```sh
