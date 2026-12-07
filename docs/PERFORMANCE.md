@@ -30,7 +30,9 @@ and full value/byte oracles. Eight comparable flat integral-width cases add sign
 extreme values in attributes and elements, with identical native and owned literals. Eight positive
 init-only/required-present cases compare the same all-present native document, not required-policy parity.
 Three additional synthetic deferred transfer/flush writes and one staged two-deferred-input scalar read
-remain library-only async cases. Across 351 cases, 54 fixture/carrier preflights check literal-byte/string, typed-value
+remain library-only async cases. Four synchronous scalar-root cases compare the
+same independent 28-byte escaped string document with native XmlSerializer and
+public built-in scalar dispatch (no generated scalar distinction). Across 355 cases, 55 fixture/carrier preflights check literal-byte/string, typed-value
 and/or ordered expanded-name event oracles for the applicable operations, record loaded Core
 and fixture hashes, and export raw BenchmarkDotNet results with allocated bytes/op.
 CI gates preflight correctness, not timing. Warm jobs also export actual per-case

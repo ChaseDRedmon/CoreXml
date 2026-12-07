@@ -139,7 +139,14 @@ routes. The native comparison is for that ordinary document only: it does not
 establish native enforcement of the library's `XmlRequired` policy or equivalent
 construction/callback ordering. This is not C# `required` keyword coverage. Setup
 records actual generated writer availability; generated reads use metadata.
-The total is 351 cases / 54 fixture-carrier preflights; setup correctness is not
+Four scalar-root cases compare complete owned UTF-8 writes and reads of the
+same non-null escaped Unicode string (`<String>`, 28 bytes) with cached genuine
+native XmlSerializer and public built-in scalar dispatch. Native uses explicit
+matching root/namespace settings and complete reader/writer disposal; setup
+requires independent literal bytes, exact scalar values, input preservation and
+native EOF/ownership. No separate generated scalar handler row. These new cases
+are source-ready for the final measurement campaign.
+The total is 355 cases / 55 fixture-carrier preflights; setup correctness is not
 per-invocation validation during measurement. A separate incremental token read
 [peak process memory probe](TOKENS.md#incremental-token-read-process-peak-memory-157)
 uses the two multi-MiB fixtures, four in-memory correctness routes and 12 fresh
@@ -162,7 +169,7 @@ native is the baseline within comparable synchronous native/library categories
 and the token owned-output category (including the completed-memory public async
 Stream adapter) and separate synthetic suspended async token write/read pairs;
 span is the token push baseline and reflection is the dictionary baseline.
-`--bdn-verify` only executes the fifty-four preflights, and is the portable CI gate in both configurations;
+`--bdn-verify` only executes the fifty-five preflights, and is the portable CI gate in both configurations;
 it produces **no timing acceptance**. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core
