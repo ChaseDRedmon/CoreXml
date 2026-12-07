@@ -66,9 +66,9 @@ plus one first public operation per child, excluding runtime startup; see the
 and [cold-nested documentation](../benchmarks/System.Text.Xml.Benchmarks/README.md#process-fresh-nested-first-operation-probe-158).
 The separate [incremental token read peak-memory probe](../benchmarks/System.Text.Xml.Benchmarks/TOKENS.md#incremental-token-read-process-peak-memory-157)
 uses full event validation without a materialized result array, and direct Linux
-child resident high-water observations for both multi-MiB sizes. Source is present;
-actual 12-child measurements remain deferred to the final milestone campaign,
-not accepted managed heap peaks or controlled release budgets.
+child resident high-water observations for both multi-MiB sizes. The current
+12-child actual measurements are reported in the [final local campaign](PERFORMANCE-P4-FINAL.md#incremental-process-lifetime-rss-157),
+not managed heap peaks or controlled release budgets.
 A separate bounded [Nested32768 post-full-GC observation](../benchmarks/System.Text.Xml.Benchmarks/README.md#managed-retention-observations-158)
 checks sampled weak identities, not whole-graph retention or peak memory. Broader cold, incremental/raw and peak-memory
 coverage, real transport/backpressure, expanded model/profile and repeatable-hardware regression policies remain open; this
@@ -78,6 +78,10 @@ See the [accepted per-revision P4 measurement snapshot through PR322](PERFORMANC
 [supplement through PR327](PERFORMANCE-P4-PR327.md), [supplement through PR338](PERFORMANCE-P4-PR338.md),
 and [supplement through PR344](PERFORMANCE-P4-PR344.md) for individual matched results, raw evidence pointers, native controls, carrier/package
 baselines, held experiments, and the remaining controlled regression-gate work.
+The [final local measured campaign](PERFORMANCE-P4-FINAL.md) adds the complete
+361-case warm numeric summary, current cold/retention and incremental RSS evidence,
+private asynchronous allocation/RSS witness, and terminal optimization dispositions.
+It is revision-qualified descriptive evidence, not controlled release acceptance.
 
 ## Historical equivalent-XML string benchmark correctness foundation (#5)
 

@@ -252,8 +252,9 @@ Report absolute whole-process resident high-water, including launch, runtime/JIT
 managed/native resident memory, stacks, mappings and receipt emission. No subtraction
 of baseline maxima, exact managed live-heap peak, physical disk throughput or
 controlled cache/transport claim. BDN B/op and post-GC retention are different metrics.
-Source implemented; actual observations and final acceptance are deferred to the
-milestone-wide benchmark/verification campaign.
+The [final local measured report](../../docs/PERFORMANCE-P4-FINAL.md#incremental-process-lifetime-rss-157)
+records the 12 actual observations on the pinned measured revision. This is
+finite descriptive process RSS evidence, not controlled release acceptance.
 
 ## Legacy namespace-free probe
 

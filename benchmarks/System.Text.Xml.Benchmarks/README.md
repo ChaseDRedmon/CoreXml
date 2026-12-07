@@ -155,8 +155,9 @@ per-invocation validation during measurement. A separate incremental token read
 [peak process memory probe](TOKENS.md#incremental-token-read-process-peak-memory-157)
 uses the two multi-MiB fixtures, four in-memory correctness routes and 12 fresh
 file-read children for actual Linux process-lifetime RSS high-water observations.
-It is not an additional BDN case or managed heap peak/retention measurement. Its
-actual measurements are deferred to the final milestone campaign.
+It is not an additional BDN case or managed heap peak/retention measurement. The
+12 actual observations and the full361 warm campaign are recorded in the
+[final local measured report](../../docs/PERFORMANCE-P4-FINAL.md).
 Compare only like carriers.
 
 ```sh
