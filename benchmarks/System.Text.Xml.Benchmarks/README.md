@@ -447,13 +447,13 @@ claims that they have already passed.
 required build-time `GeneratedWriteCostHandler.WriteUtf8(IBufferWriter<byte>,
 WriteCostSample)` and compares against actual generated-metadata
 `Serializer.Serialize(Stream, value, frozenOptions)` with both empty converter
-registrations (ordinary candidate) and one unrelated Guid registration (explicit
-native control, fail if invoked). Missing generated output
+registrations (ordinary owned writer) and one unrelated Guid registration
+(also owned writer, fail if invoked). Missing generated output
 must fail compilation; no handwritten substitute or configurable model API exists.
 
 Independent BOMless UTF-8 literals pin supplementary Unicode, escaping, CR/LF/tab,
 integer extrema, both booleans, empty content and null/nil. The null case pins
-separate token `/>` and native ` />` spelling; nothing rewrites either output.
+separate token `/>` and owned ` />` spelling; nothing rewrites either output.
 These are executable expectations, **not observed results until execution**.
 Real System.Xml reader events (expanding empty-element events only) and generated
 metadata deserialization check structure and values. A borrowed sink retains its
@@ -465,9 +465,11 @@ buffering; the finite sink checks alone cannot establish allocation behavior.
 
 JSON records exact per-case SHA-256, byte lengths, byte equality, literal checks,
 reader/value checks and `verified-byte-equal` versus `semantic-only-between-paths`.
-Existing `Native`, `ByteEqual` and `Comparison` fields retain the true native
-comparison; `Ordinary` and `OrdinaryByteEqual` separately identify actual candidate
-output, with literal and event checks required for both.
+Existing `Native`, `ByteEqual` and `Comparison` field names are retained for
+compatibility; the legacy `Native` route now uses the owned writer with unrelated
+converter registration, not a native writer peer. `Ordinary` and `OrdinaryByteEqual`
+identify the owned writer without that registration. Literal and event checks are
+required for both; genuine native comparisons are in the BDN suite.
 A mismatch throws before any success report. No timing, performance result,
 general serializer parity or execution-readiness claim follows from this route.
 After the coordinator-authorized build, run separately and retain stdout, stderr
