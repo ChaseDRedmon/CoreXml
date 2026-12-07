@@ -17,7 +17,9 @@ its genuine native peer is synchronous. A separate two-case synthetic suspended
 async token write pair compares genuine native async XmlWriter and public async
 Utf8XmlStreamWriter on the same reused memory sink, observing one incomplete
 nonempty transfer and full settlement, with owned result copy. Scheduler/controller
-costs are included; no physical transport/backpressure claim. The 18 dictionary object cases compare reflection and actual generated metadata
+costs are included; two corresponding synthetic suspended async read cases use
+complete ordered event arrays with independent event/EOF/ownership checks on a
+reused read-only input. No physical transport/backpressure claim. The 18 dictionary object cases compare reflection and actual generated metadata
 routes separately, with no native `XmlSerializer` peer for dictionary members. The separate
 24 string API cases match complete owned string operations against genuine native peers,
 without timed UTF-8 transcoding or byte-handler claims. Six library-only nullable
@@ -28,7 +30,11 @@ and full value/byte oracles. Eight comparable flat integral-width cases add sign
 extreme values in attributes and elements, with identical native and owned literals. Eight positive
 init-only/required-present cases compare the same all-present native document, not required-policy parity.
 Three additional synthetic deferred transfer/flush writes and one staged two-deferred-input scalar read
-remain library-only async cases. Across 349 cases, 53 fixture/carrier preflights check literal-byte/string, typed-value
+remain library-only async cases. Four synchronous scalar-root cases compare the
+same independent 28-byte escaped string document with native XmlSerializer and
+public built-in scalar dispatch (no generated scalar distinction). Six case-insensitive nested reads
+use the matching exact Nested3/Nested256 fixtures plus alias correctness checks; compare the enabled
+option's reflection/Default/Metadata routes with existing case-sensitive controls. Across 361 cases, 57 fixture/carrier preflights check literal-byte/string, typed-value
 and/or ordered expanded-name event oracles for the applicable operations, record loaded Core
 and fixture hashes, and export raw BenchmarkDotNet results with allocated bytes/op.
 CI gates preflight correctness, not timing. Warm jobs also export actual per-case
@@ -58,6 +64,11 @@ The separate process-fresh Flat and Nested10/256 probes cover selected initializ
 plus one first public operation per child, excluding runtime startup; see the
 [cold-flat](../benchmarks/System.Text.Xml.Benchmarks/README.md#process-fresh-flat-first-operation-probe-158)
 and [cold-nested documentation](../benchmarks/System.Text.Xml.Benchmarks/README.md#process-fresh-nested-first-operation-probe-158).
+The separate [incremental token read peak-memory probe](../benchmarks/System.Text.Xml.Benchmarks/TOKENS.md#incremental-token-read-process-peak-memory-157)
+uses full event validation without a materialized result array, and direct Linux
+child resident high-water observations for both multi-MiB sizes. The current
+12-child actual measurements are reported in the [final local campaign](PERFORMANCE-P4-FINAL.md#incremental-process-lifetime-rss-157),
+not managed heap peaks or controlled release budgets.
 A separate bounded [Nested32768 post-full-GC observation](../benchmarks/System.Text.Xml.Benchmarks/README.md#managed-retention-observations-158)
 checks sampled weak identities, not whole-graph retention or peak memory. Broader cold, incremental/raw and peak-memory
 coverage, real transport/backpressure, expanded model/profile and repeatable-hardware regression policies remain open; this
@@ -67,6 +78,10 @@ See the [accepted per-revision P4 measurement snapshot through PR322](PERFORMANC
 [supplement through PR327](PERFORMANCE-P4-PR327.md), [supplement through PR338](PERFORMANCE-P4-PR338.md),
 and [supplement through PR344](PERFORMANCE-P4-PR344.md) for individual matched results, raw evidence pointers, native controls, carrier/package
 baselines, held experiments, and the remaining controlled regression-gate work.
+The [final local measured campaign](PERFORMANCE-P4-FINAL.md) adds the complete
+361-case warm numeric summary, current cold/retention and incremental RSS evidence,
+private asynchronous allocation/RSS witness, and terminal optimization dispositions.
+It is revision-qualified descriptive evidence, not controlled release acceptance.
 
 ## Historical equivalent-XML string benchmark correctness foundation (#5)
 
