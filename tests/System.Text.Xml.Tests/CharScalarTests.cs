@@ -5,13 +5,15 @@ using Serializer = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
 
-// Wire-contract oracle (#253): the stock BCL XmlSerializer (System.Xml.Serialization) writes char as its
-// decimal Unicode code point in element, attribute and text positions, and reads a whitespace-tolerant
-// unsigned integer in [0, 65535]. It rejects the literal character itself ("A" -> "was not in a correct
-// format"), rejects signs, and reports values above the range as a UInt16 range error. Observed on the
-// pinned SDK; raw output retained at /var/tmp/stx-bcl-char-oracle01/oracle-output.txt. Expected values
-// below are those observations, never STX self-serialization. Range failure follows this library's
-// existing fixed-width sibling contract (OverflowException), matching the oracle's UInt16 range error.
+// Wire-contract oracle (#253): stock BCL XmlSerializer (System.Xml.Serialization) observed on the pinned
+// SDK 10.0.300 (raw output at /var/tmp/stx-bcl-char-oracle01/oracle-output.txt) writes char as its decimal
+// Unicode code point - directly observed in element and attribute positions - and reads a whitespace-tolerant
+// unsigned integer in [0, 65535]: " 65 " is accepted; the literal character ("A") and signs ("+65", "-1")
+// are rejected as not being in a correct format; above-range values report a UInt16 range error. Text-position
+// writes and the NUL boundary are derived extensions of that same scalar conversion (the observed positions
+// share one code path) and are pinned here so any divergence fails. Expected values below derive from those
+// observations, never STX self-serialization. Range failure follows this library's existing fixed-width
+// sibling contract (OverflowException), matching the oracle's UInt16 range error.
 public sealed class CharScalarTests
 {
     [Theory]
@@ -22,7 +24,7 @@ public sealed class CharScalarTests
     [InlineData(' ', "32")]
     [InlineData('\u00e9', "233")] // e-acute: code points above 127 are not special-cased
     [InlineData('\uffff', "65535")]
-    [InlineData('\0', "0")] // the old wire form wrote a literal NUL, which XML 1.0 forbids in content
+    [InlineData('\0', "0")] // the old wire form emitted a literal NUL code unit that writer character validation rejected; all 65536 code points now serialize as digits
     public void Output_is_the_decimal_code_point(char value, string text)
     {
         string xml = "<Char>" + text + "</Char>";
@@ -48,6 +50,7 @@ public sealed class CharScalarTests
     [InlineData("one")]
     [InlineData("1.0")]
     [InlineData("")]
+    [InlineData("   ")] // leading/trailing whitespace is allowed but never substitutes for digits
     public void Invalid_lexicals_throw_FormatException(string text) =>
         Assert.Throws<FormatException>(() => Serializer.Deserialize<char>("<Char>" + text + "</Char>"));
 
