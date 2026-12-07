@@ -1,6 +1,8 @@
 using BenchmarkDotNet.Attributes;
 using BenchmarkDotNet.Configs;
+using BenchmarkDotNet.Engines;
 using BenchmarkDotNet.Exporters.Json;
+using BenchmarkDotNet.Reports;
 using BenchmarkDotNet.Running;
 using System.Reflection;
 using System.Security.Cryptography;
@@ -24,8 +26,42 @@ internal static class BdnSuite
             throw new ArgumentException("Use --bdn --filter <benchmark pattern> (or '*' for all cases).");
         var summaries = BenchmarkSwitcher.FromTypes([typeof(FlatBench), typeof(AttributeBench), typeof(NestedBench), typeof(NullableBench), typeof(LongTextBench), typeof(TextContentBench), typeof(AttributedTextContentBench), typeof(DefaultNamespaceBench), typeof(MixedNamespaceBench), typeof(BorrowedFlatBench), typeof(BorrowedNestedBench), typeof(NumericIndentBench), typeof(OmissionBench), typeof(AttributedOmissionBench), typeof(AsyncFlatWriteBench), typeof(AsyncLongTextWriteBench), typeof(AsyncScalarReadBench), typeof(NamespaceTokenBench), typeof(WideNumericBench), typeof(DictionaryBench), typeof(StringFlatBench), typeof(StringNestedBench), typeof(SuspendedAsyncFlatWriteBench), typeof(SuspendedAsyncScalarReadBench), typeof(NullableAttributeBench), typeof(IntegralWidthBench), typeof(InitRequiredBench), typeof(SuspendedAsyncFlatFlushWriteBench), typeof(DeferredAsyncScalarReadBench)])
             .Run(args, DefaultConfig.Instance.AddExporter(JsonExporter.Full)).ToArray();
-        return summaries.Length != 0 && summaries.All(s => !s.HasCriticalValidationErrors &&
-            s.Reports.Any() && s.Reports.All(r => r.Success)) ? 0 : 1;
+        if (summaries.Length == 0 || !summaries.All(s => !s.HasCriticalValidationErrors &&
+            s.Reports.Any() && s.Reports.All(r => r.Success))) return 1;
+        WriteThroughput(summaries);
+        return 0;
+    }
+
+    private static void WriteThroughput(Summary[] summaries)
+    {
+        // This runs in the parent after BDN completes, never within a timed invocation.
+        // ColdStart (including Dry) and Monitoring do not produce warm-throughput rates.
+        var rows = (from summary in summaries
+                    from report in summary.Reports
+                    where report.BenchmarkCase.Job.Run.RunStrategy == RunStrategy.Throughput
+                    let benchmark = report.BenchmarkCase
+                    let observation = BdnThroughput.Observe(benchmark.Descriptor.WorkloadMethod.Name,
+                        report.ResultStatistics?.Mean, benchmark.Descriptor.OperationsPerInvoke,
+                        report.ExecuteResults.Select(result => (result.IsSuccess && result.ExitCode == 0, (IEnumerable<string>?)result.StandardOutput)))
+                    select new
+                    {
+                        Summary = summary.Title, summary.LogFilePath,
+                        Type = benchmark.Descriptor.Type.FullName, Method = benchmark.Descriptor.WorkloadMethod.Name,
+                        Parameters = benchmark.Parameters.PrintInfo, Job = benchmark.Job.DisplayInfo,
+                        observation.MeanNanoseconds, observation.Preflight, observation.Rate
+                    }).ToArray();
+        if (rows.Length == 0) return;
+        Assembly parent = typeof(BdnSuite).Assembly;
+        string path = Path.Combine(summaries[0].ResultsDirectoryPath, $"stx-throughput-{Guid.NewGuid():N}.json");
+        using var output = new FileStream(path, FileMode.CreateNew);
+        System.Text.Json.JsonSerializer.Serialize(output, new
+        {
+            Profile = "bdn-document-throughput-v1",
+            ParentBenchmarkInformationalVersion = parent.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
+            ParentBenchmarkSha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(parent.Location))),
+            Rows = rows
+        }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        Console.WriteLine($"BDN-THROUGHPUT: {path}");
     }
 
     internal static void Verify(string[] args)
