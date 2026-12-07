@@ -47,9 +47,9 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 
 BDN `MemoryDiagnoser` and full JSON record warmed elapsed means/variation and
 allocated B/op, not peak heap; the throughput companion uses actual document bytes.
-All 35 cases return whole owned results, including the multi-MiB size ladder, not
-bounded-memory streaming. No physical I/O, suspended transport/backpressure,
-isolated ASCII or peak-memory claim. Byte vs character quota machinery is not identical; fixtures stay within
+All 35 cases in this size ladder return whole owned results, not bounded-memory
+streaming. No physical I/O, suspended transport, isolated ASCII or peak-memory
+claim for this ladder. Byte vs character quota machinery is not identical; fixtures stay within
 both admitted profiles. The calibrated legacy probe below is unchanged, a distinct
 namespace-free workload and not directly comparable to these timings.
 
@@ -122,6 +122,30 @@ runtime settings (not demonstrated per-method Tier1/PGO) and CPU affinity do not
 establish controlled hardware. These are descriptive complete-operation costs,
 not historical speedups, native async parity, physical I/O, suspended transport,
 peak heap or release-budget acceptance.
+
+### Synthetic single-suspension async token write pair
+
+`SuspendedTokenWriteBench` is a separate fixed-size family (two cases, one
+preflight), using the existing positive 160-item / 17,317-byte / 963-event
+fixture. Both routes use the same preallocated reusable `SingleSuspensionStream`
+(async-only memory overload; no synchronous or legacy array fallback). Reset the
+sink, construct the writer, serially await equivalent token writes and explicit
+flush. The public writer uses its 4096-byte stage and `CompleteAsync`; the native
+`XmlWriter` uses `Async=true`, the same encoding/names/escaping settings and
+awaited full-document writer disposal, including its additional flushes. The
+first naturally emitted nonempty destination transfer remains pending until the
+controller observes the whole operation incomplete and releases it once. Both
+operation and release settle before copying a new complete owned byte array.
+Setup repeats each route twice from a dirty sink, requires the independent fixed
+literal bytes/hash, exact counts/settlement, distinct owned output, position/length,
+borrowed-open ownership, one public async flush and consistent native flushes.
+Timed work includes sink reset, construction, actual gate/controller releases and
+ThreadPool scheduling, both complete writer lifecycles and full result copy. No
+forced mid-document flush, synchronously blocking writer or extra artificial
+per-token delay. This is a synthetic one-suspension memory transport measurement,
+not physical transport/backpressure, matched transfer boundaries, isolated await
+cost or bounded heap. Do not treat the earlier operation-local MemoryStream
+measurements as matched peers for this reused-sink family.
 
 ## Legacy namespace-free probe
 
