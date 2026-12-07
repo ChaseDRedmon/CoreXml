@@ -24,7 +24,27 @@ Three additional synthetic deferred transfer/flush writes and one staged two-def
 remain library-only async cases. Across 330 cases, 50 fixture/carrier preflights check literal-byte/string, typed-value
 and/or ordered expanded-name event oracles for the applicable operations, record loaded Core
 and fixture hashes, and export raw BenchmarkDotNet results with allocated bytes/op.
-CI gates preflight correctness, not timing. The same harness can opt into exact-version
+CI gates preflight correctness, not timing. Warm jobs also export actual per-case
+[document/byte throughput and optional compiler/runtime capture](../benchmarks/System.Text.Xml.Benchmarks/README.md#compiler-and-runtime-capture-156).
+On the exact throughput-reporting source `1e16d490eaa6208881ecc2387c6d408f8fd56591`
+(integrated as `da678c03d048e1ab32e43b844111ea8ffff9571a`, same tree), the capture
+recipe was independently checked over nine actual parent/child compilations,
+1,887 precompile input occurrences and 212 matching portable-PDB document hashes
+(including 18 generator outputs). Nine late SDK globalconfig and nine SourceLink
+occurrences had endpoint-only hashes. Two real warm Flat write cases, SDK10.0.300,
+.NET10.0.8, Ryzen 5900X CPU2 with explicit observed child tiering/PGO/QuickJit/ReadyToRun
+settings, independently checked the same 69-byte literal, actual child identities,
+13 retained Result samples each, and reported rates:
+
+| Route | Mean ns ± error | Documents/s | MiB/s | B/op |
+|---|---:|---:|---:|---:|
+| Native | 626.253 ± 7.232 | 1,596,800 | 105.075 | 8,296 |
+| Generated Default | 804.620 ± 5.325 | 1,242,823 | 81.782 | 1,040 |
+
+Raw private evidence: `/var/tmp/stx-p4-bdn-provenance01-evidence/receipt.md`.
+This is a bounded configured-profile observation, not a historical speedup,
+cryptographic attestation, per-method JIT proof or controlled regression budget.
+The same harness can opt into exact-version
 local Core and SourceGeneration packages using the [package-consumer mode](../benchmarks/System.Text.Xml.Benchmarks/README.md#package-consumer-benchmark-mode-158);
 actual child package/PE/analyzer provenance is required for package-consumer measurements.
 The separate process-fresh Flat and Nested10/256 probes cover selected initialization
