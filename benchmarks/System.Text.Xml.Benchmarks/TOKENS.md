@@ -3,14 +3,15 @@
 ## BenchmarkDotNet namespace-aware token matrix (#157)
 
 The separate `P4Performance.NamespaceTokenBench` family in `--bdn` uses the
-public `Utf8XmlReader`, `Utf8XmlStreamReader` and `Utf8XmlWriter`, and genuine
+public `Utf8XmlReader`, `Utf8XmlStreamReader`, `Utf8XmlWriter` and
+`Utf8XmlStreamWriter`, and genuine
 native `System.Xml.XmlReader`/`XmlWriter` (no serializer or Core bridge). Five
 namespace-aware, escaped Unicode fixtures have 2/160/10,000/40,000/100,000 repeated items,
 253/17,317/1,080,037/4,320,037/10,800,037 UTF-8 bytes, and
 15/963/60,003/240,003/600,003 ordered events. Root binding,
 qualified element/attribute names, namespace declaration, text/reference values,
 empty full ends and expanded namespaces are checked against independent literals.
-All six operations per fixture materialize equivalent owned `byte[]` or complete
+All seven operations per fixture materialize equivalent owned `byte[]` or complete
 ordered `Token[]`; preflight verifies exact bytes/events and input preservation.
 Event hashes encode four NUL-separated UTF-8 fields (kind, name, value, URI)
 per event; XML cannot contain NUL. Setup verifies fixed wire and event SHA-256
@@ -19,8 +20,17 @@ The two multi-MiB fixtures retain 3,920,075/9,800,075 UTF-16 event-output units
 and 139,357/348,389 caller-owned segments, within the existing byte/event/output
 limits; no increased quota or alternate scanning path.
 
-- Write: native MemoryStream and public IBufferWriter-backed output, construction,
-  completion/disposal and returned array copy included; identical literal bytes.
+- Write: synchronous native MemoryStream and public IBufferWriter-backed output,
+  plus public async `Utf8XmlStreamWriter` over a new operation-local MemoryStream.
+  All three include construction, completion/disposal as applicable and returned
+  array copy; identical literal bytes. The async route serially awaits every token
+  operation, `CompleteAsync` then explicit `FlushAsync`, with a fixed 4096-byte
+  stage. Setup checks the actual returned bytes and repeats the same writer path
+  on a separate tracking sink, verifying staged/completed byte counts, exactly one
+  async flush (no extra implicit or sync flush), borrowed-open ownership and full
+  output. Tracking is outside timing. The native baseline is synchronous; the
+  public async route measures completed-memory transport and API overhead, not
+  native async parity, physical I/O or an incomplete await.
 - ReadStream: both construct an operation-local MemoryStream over the same input,
   native reader projects complete tokens, public reader collects all batches with
   its 4096-byte buffer; each checks successful EOF and borrowed reader ownership
@@ -37,9 +47,9 @@ dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build
 
 BDN `MemoryDiagnoser` and full JSON record warmed elapsed means/variation and
 allocated B/op, not peak heap; the throughput companion uses actual document bytes.
-All 30 cases return whole owned results, including the multi-MiB size ladder, not
-bounded-memory streaming. No physical I/O, async/backpressure, stream-writer
-adapter, isolated ASCII or peak-memory claim. Byte vs character quota machinery is not identical; fixtures stay within
+All 35 cases return whole owned results, including the multi-MiB size ladder, not
+bounded-memory streaming. No physical I/O, suspended transport/backpressure,
+isolated ASCII or peak-memory claim. Byte vs character quota machinery is not identical; fixtures stay within
 both admitted profiles. The calibrated legacy probe below is unchanged, a distinct
 namespace-free workload and not directly comparable to these timings.
 
