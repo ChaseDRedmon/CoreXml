@@ -70,5 +70,7 @@ jobs:
         run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --cold-nested-verify
       - name: Verify nested retention fixture routes (no heap measurements)
         run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --nested-retention-verify
+      - name: Verify incremental token read fixtures (no peak measurements)
+        run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --token-peak-verify
       - run: tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-${{ matrix.configuration }}-Release --configuration ${{ matrix.configuration }} --consumer-configuration Release
       - run: tools/stx-workflow/target/release/stx-workflow verify-packages artifacts/package-check-${{ matrix.configuration }}-Debug --configuration ${{ matrix.configuration }} --consumer-configuration Debug

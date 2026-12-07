@@ -60,6 +60,11 @@ The separate process-fresh Flat and Nested10/256 probes cover selected initializ
 plus one first public operation per child, excluding runtime startup; see the
 [cold-flat](../benchmarks/System.Text.Xml.Benchmarks/README.md#process-fresh-flat-first-operation-probe-158)
 and [cold-nested documentation](../benchmarks/System.Text.Xml.Benchmarks/README.md#process-fresh-nested-first-operation-probe-158).
+The separate [incremental token read peak-memory probe](../benchmarks/System.Text.Xml.Benchmarks/TOKENS.md#incremental-token-read-process-peak-memory-157)
+uses full event validation without a materialized result array, and direct Linux
+child resident high-water observations for both multi-MiB sizes. Source is present;
+actual 12-child measurements remain deferred to the final milestone campaign,
+not accepted managed heap peaks or controlled release budgets.
 A separate bounded [Nested32768 post-full-GC observation](../benchmarks/System.Text.Xml.Benchmarks/README.md#managed-retention-observations-158)
 checks sampled weak identities, not whole-graph retention or peak memory. Broader cold, incremental/raw and peak-memory
 coverage, real transport/backpressure, expanded model/profile and repeatable-hardware regression policies remain open; this

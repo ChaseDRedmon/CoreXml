@@ -140,7 +140,12 @@ establish native enforcement of the library's `XmlRequired` policy or equivalent
 construction/callback ordering. This is not C# `required` keyword coverage. Setup
 records actual generated writer availability; generated reads use metadata.
 The total is 351 cases / 54 fixture-carrier preflights; setup correctness is not
-per-invocation validation during measurement.
+per-invocation validation during measurement. A separate incremental token read
+[peak process memory probe](TOKENS.md#incremental-token-read-process-peak-memory-157)
+uses the two multi-MiB fixtures, four in-memory correctness routes and 12 fresh
+file-read children for actual Linux process-lifetime RSS high-water observations.
+It is not an additional BDN case or managed heap peak/retention measurement. Its
+actual measurements are deferred to the final milestone campaign.
 Compare only like carriers.
 
 ```sh
