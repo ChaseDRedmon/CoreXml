@@ -168,6 +168,71 @@ file hash identify the observed parent; the preflight identifies the observed ch
 Core file. They do not attest a clean checkout or source-to-binary provenance.
 Retain the exact commit/working patch and generated child artifacts separately.
 
+### Compiler and runtime capture (#156)
+
+For a reproducible source-mode record, use a fresh isolated clean worktree at the
+chosen commit, fetch/reconcile the authoritative base, and keep a new private
+absolute evidence directory outside that worktree. The optional
+[`record-compile-inputs.targets`](record-compile-inputs.targets) is not imported by
+ordinary builds. With the pinned SDK, explicitly import it in the build environment
+so both the parent and BDN's actual rebuilt children record compiler inputs and
+outputs. Use the approved NuGet configuration and a sanitized build environment;
+MSBuild binlogs can contain evaluated properties, imported files and environment
+values. Keep binlogs and private fixture-derived artifacts out of publication.
+
+```bash
+# From the clean, fresh source worktree; EVIDENCE is a new absolute directory.
+# RestoreConfigFile is the approved absolute NuGet configuration.
+(
+set -euo pipefail
+mkdir "$EVIDENCE"
+git rev-parse HEAD HEAD^{tree} origin/main > "$EVIDENCE/source.txt"
+git status --porcelain=v1 > "$EVIDENCE/status.txt"
+test ! -s "$EVIDENCE/status.txt" || exit 1
+dotnet --info > "$EVIDENCE/sdk.txt"
+# Source mode; no package-mode or old capture import inherited.
+unset STX_BENCHMARK_PACKAGE_VERSION
+export RestoreConfigFile
+export CustomAfterMicrosoftCommonTargets="$PWD/benchmarks/System.Text.Xml.Benchmarks/record-compile-inputs.targets"
+dotnet restore benchmarks/System.Text.Xml.Benchmarks --configfile "$RestoreConfigFile"
+dotnet build benchmarks/System.Text.Xml.Benchmarks -c Release --no-restore \
+  -p:UseSharedCompilation=false "-bl:$EVIDENCE/parent.binlog" > "$EVIDENCE/build.log" 2>&1
+# Linux example: choose and record an available CPU, with the machine otherwise quiet.
+taskset -c 2 dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build -- \
+  --bdn --filter 'P4Performance.FlatBench.NativeWrite' 'P4Performance.FlatBench.GeneratedDefaultWrite' \
+  --generateBinLog --keepFiles --noOverwrite --artifacts "$EVIDENCE/bdn" \
+  --envVars DOTNET_TieredCompilation:1 DOTNET_TieredPGO:1 DOTNET_TC_QuickJit:1 \
+    DOTNET_TC_QuickJitForLoops:0 DOTNET_ReadyToRun:1 > "$EVIDENCE/bdn.log" 2>&1
+)
+```
+
+The subshell stops on a failed command and keeps the import and source-mode
+settings local. `--job Dry` may be added when only
+checking capture/readiness; it is not a measured baseline. For the warm record,
+retain the actual child binlog and generated project/runner, emitted sources,
+`stx-project.txt`, `stx-compile-inputs.txt` and `stx-compile-outputs.txt` from
+`IntermediateOutputPath` in each actual compilation. Fresh outputs are required:
+these files describe what the hook observed, not proof that an incremental
+`CoreCompile` ran. Replay the parent and child build `.binlog` with
+`dotnet msbuild <path-to-binlog> -v:diag` and reconcile actual Csc commands against
+input paths/hashes, intermediate output PEs, generated source/PDB identities and
+child payloads. The before/after hook records source, analyzer, reference and
+available config/additional/embedded inputs and compiled assembly/generated-source
+hashes. SDK inputs added later (notably the default analyzer globalconfig and
+SourceLink in the tested SDK) require separate actual-command and endpoint pins;
+do not represent those as precompile hashes. Preserve every child before BDN
+reuses its output paths. Recheck source state and output identity at the end.
+
+Retain the actual benchmark case/job/launch, child runtimeconfig/deps, BDN runtime
+and GC records, explicit launch settings, and child observation of those settings
+(e.g. the selected keys from the own child's `/proc/<pid>/environ` on Linux).
+Do not collect arbitrary environment secrets. Record actual runtime/library file
+identities and affinity, machine/OS and load/frequency context separately. The
+explicit settings are configuration evidence, not proof of any individual
+method's Tier1 promotion or PGO use. Such a record is finite trusted-build
+provenance, not signed or race-proof source-to-binary attestation. Do not infer
+controlled-hardware acceptance from CPU affinity or comparing different jobs.
+
 This is a durable subset of #156/#157/#158/#160. Real and multiply suspended async transport, broader raw token profiles,
 option/shape extensions, deployment measurements and predeclared
 controlled-machine regression budgets remain separate acceptance work; no arbitrary
