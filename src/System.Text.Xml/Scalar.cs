@@ -38,7 +38,7 @@ internal static class Scalar
         if (type.IsEnum) return Enum.Format(type, value, "G");
         string result = value switch
         {
-            string v => v, char v => v.ToString(), bool v => v ? "true" : "false",
+            string v => v, char v => ((int)v).ToString(CultureInfo.InvariantCulture), bool v => v ? "true" : "false",
             byte v => v.ToString(CultureInfo.InvariantCulture), sbyte v => v.ToString(CultureInfo.InvariantCulture),
             short v => v.ToString(CultureInfo.InvariantCulture), ushort v => v.ToString(CultureInfo.InvariantCulture),
             int v => v.ToString(CultureInfo.InvariantCulture), uint v => v.ToString(CultureInfo.InvariantCulture),
@@ -103,10 +103,13 @@ internal static class Scalar
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
         if (type == typeof(string)) return text;
-        if (type == typeof(char)) return text.Length == 1 ? text[0] : throw new FormatException("A char requires one UTF-16 code unit.");
         if (type == typeof(bool)) return ParseBoolean(text);
         // Preserve the existing fixed-width unsigned lexical contract (no leading sign).
         const NumberStyles unsignedStyle = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
+        // BCL XmlSerializer parity (#253): char is its decimal Unicode code point on the wire, so it shares
+        // the fixed-width unsigned lexical contract; range failure stays OverflowException like byte/ushort
+        // siblings (the BCL oracle reports the same UInt16 range error).
+        if (type == typeof(char)) return (char)ushort.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
         if (type == typeof(byte)) return byte.Parse(text, unsignedStyle, NumberFormatInfo.InvariantInfo);
         if (type == typeof(sbyte)) return sbyte.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
         if (type == typeof(short)) return short.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
