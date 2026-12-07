@@ -708,13 +708,7 @@ public static partial class XmlSerializer
         bool layoutContent = false, wroteChild = false;
         var converter = options.FindConverter(type);
         if (converter is not null) converter.WriteCore(writer, value, options);
-        else if (Scalar.IsSupported(type))
-        {
-            if (actualType == typeof(double) && value is double number && double.IsFinite(number) &&
-                writer is Internal.Writer.FifthEditionXmlWriter owned)
-                owned.WriteFiniteDoubleText(number);
-            else writer.WriteString(Scalar.Format(value, type));
-        }
+        else if (Scalar.IsSupported(type)) writer.WriteString(Scalar.Format(value, type));
         else
         {
             bool cycle = !active.Add(value);
