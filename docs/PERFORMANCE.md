@@ -17,7 +17,9 @@ its genuine native peer is synchronous. A separate two-case synthetic suspended
 async token write pair compares genuine native async XmlWriter and public async
 Utf8XmlStreamWriter on the same reused memory sink, observing one incomplete
 nonempty transfer and full settlement, with owned result copy. Scheduler/controller
-costs are included; no physical transport/backpressure claim. The 18 dictionary object cases compare reflection and actual generated metadata
+costs are included; two corresponding synthetic suspended async read cases use
+complete ordered event arrays with independent event/EOF/ownership checks on a
+reused read-only input. No physical transport/backpressure claim. The 18 dictionary object cases compare reflection and actual generated metadata
 routes separately, with no native `XmlSerializer` peer for dictionary members. The separate
 24 string API cases match complete owned string operations against genuine native peers,
 without timed UTF-8 transcoding or byte-handler claims. Six library-only nullable
@@ -28,7 +30,7 @@ and full value/byte oracles. Eight comparable flat integral-width cases add sign
 extreme values in attributes and elements, with identical native and owned literals. Eight positive
 init-only/required-present cases compare the same all-present native document, not required-policy parity.
 Three additional synthetic deferred transfer/flush writes and one staged two-deferred-input scalar read
-remain library-only async cases. Across 349 cases, 53 fixture/carrier preflights check literal-byte/string, typed-value
+remain library-only async cases. Across 351 cases, 54 fixture/carrier preflights check literal-byte/string, typed-value
 and/or ordered expanded-name event oracles for the applicable operations, record loaded Core
 and fixture hashes, and export raw BenchmarkDotNet results with allocated bytes/op.
 CI gates preflight correctness, not timing. Warm jobs also export actual per-case

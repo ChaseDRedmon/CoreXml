@@ -173,6 +173,29 @@ configured (not proven per-method) tiering and CPU affinity do not establish
 controlled hardware. Single-core synthetic scheduling costs are included, not
 physical I/O/backpressure, peak memory, CPU-only costs or an optimization claim.
 
+### Synthetic single-suspension async token read pair
+
+`SuspendedTokenReadBench` adds two cases / one preflight at the same fixed
+160-item / 17,317-byte / 963-event fixture. It reuses the exact independent literal
+and ordered event construction/hash. Each operation rewinds and arms the same
+reusable read-only memory input, constructs a fresh reader, naturally observes
+the first nonempty memory read incomplete, releases once and awaits the entire
+operation and release settlement. Native `XmlReader` with `Async=true` uses
+awaited `ReadAsync` and `GetValueAsync`, ordinary attribute navigation only after
+settled reads, same ordered expanded-name event projection and EOF; public
+`Utf8XmlStreamReader` awaits every batch through null and checks processed and
+completed bytes. Both dispose their reader, not the borrowed input, and return
+complete independently owned `Token[]`. Setup repeats each route twice from a
+nonzero initial position and checks exact full event equality, input preservation,
+retained distinct arrays, observed suspension/settlement, physical EOF of the
+synthetic memory input, exact consumption and borrowed-open/read-only ownership.
+The strict carrier rejects synchronous or legacy-array I/O. Actual readiness is
+required for the genuine native async peer; the existing native sync and public
+complete token methods remain unchanged. Timed work includes reset, scheduling,
+controller, full projection/materialization and reader disposal. Not a comparison
+to the earlier operation-local MemoryStream routes, real I/O/backpressure,
+isolated await cost or bounded-memory read.
+
 ## Legacy namespace-free probe
 
 Historical source-only addition; not executed or approved as a performance gate by
