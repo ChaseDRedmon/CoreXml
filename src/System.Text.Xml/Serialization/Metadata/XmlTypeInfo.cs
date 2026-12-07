@@ -193,26 +193,6 @@ public class XmlTypeInfo
     public const bool SupportsDirectIntegralWidthHandlers = true;
 
     internal readonly Dictionary<(string, string, XmlMemberKind), int> Lookup = new();
-    private Dictionary<(string, string, XmlMemberKind), int>? _caseInsensitiveLookup;
-    private static readonly IEqualityComparer<(string Name, string NamespaceUri, XmlMemberKind Kind)> CaseInsensitiveMemberComparer =
-        EqualityComparer<(string Name, string NamespaceUri, XmlMemberKind Kind)>.Create(
-            static (x, y) => StringComparer.OrdinalIgnoreCase.Equals(x.Name, y.Name) && x.NamespaceUri == y.NamespaceUri && x.Kind == y.Kind,
-            static key => HashCode.Combine(key.Name is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.Name), key.NamespaceUri, key.Kind));
-
-    internal Dictionary<(string, string, XmlMemberKind), int> GetCaseInsensitiveLookup()
-    {
-        var cached = Volatile.Read(ref _caseInsensitiveLookup);
-        if (cached is not null) return cached;
-
-        // Lookup is built only at definition construction. Publish successful complete
-        // maps, never partial maps or ambiguity failures; cold racers may build privately.
-        var lookup = new Dictionary<(string, string, XmlMemberKind), int>(Lookup.Count, CaseInsensitiveMemberComparer);
-        foreach (var (key, index) in Lookup)
-            if (!lookup.TryAdd(key, index))
-                throw new InvalidOperationException($"Case-insensitive XML member name '{key.Item1}' is ambiguous.");
-        return Interlocked.CompareExchange(ref _caseInsensitiveLookup, lookup, null) ?? lookup;
-    }
-
     internal const string DiscriminatorNamespace = "urn:system-text-xml:polymorphism:v1";
     internal XmlTypeInfo? PolymorphicBase { get; }
     internal IReadOnlyDictionary<string, XmlTypeInfo>? DerivedTypes { get; }
