@@ -1,0 +1,28 @@
+<Project>
+  <!-- Evidence-only import, before actual CoreCompile. No product source or timed path change. -->
+  <Target Name="StxCaptureActualCompileInputs" BeforeTargets="CoreCompile">
+    <ItemGroup>
+      <_StxProvenanceInput Include="@(Compile)" Kind="source" />
+      <_StxProvenanceInput Include="@(Analyzer)" Kind="analyzer" />
+      <_StxProvenanceInput Include="@(ReferencePathWithRefAssemblies)" Kind="reference" />
+      <_StxProvenanceInput Include="@(EditorConfigFiles)" Kind="analyzer-config" />
+      <_StxProvenanceInput Include="@(AdditionalFiles)" Kind="additional" />
+      <_StxProvenanceInput Include="@(EmbeddedFiles)" Kind="embedded" />
+    </ItemGroup>
+    <GetFileHash Files="@(_StxProvenanceInput)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_StxHashedCompileInput" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(IntermediateOutputPath)stx-compile-inputs.txt" Lines="@(_StxHashedCompileInput->'%(Kind)|%(FullPath)|%(FileHash)')" Overwrite="true" />
+    <WriteLinesToFile File="$(IntermediateOutputPath)stx-project.txt" Lines="$(MSBuildProjectFullPath);$(IntermediateOutputPath);$(CompilerGeneratedFilesOutputPath);$(TargetPath)" Overwrite="true" />
+  </Target>
+  <Target Name="StxCaptureActualCompileOutputs" AfterTargets="CoreCompile">
+    <ItemGroup>
+      <_StxProvenanceOutput Include="@(IntermediateAssembly)" Kind="assembly" />
+      <_StxProvenanceOutput Include="$(CompilerGeneratedFilesOutputPath)/**/*.cs" Kind="generated-source" Condition="'$(CompilerGeneratedFilesOutputPath)' != ''" />
+    </ItemGroup>
+    <GetFileHash Files="@(_StxProvenanceOutput)" Algorithm="SHA256">
+      <Output TaskParameter="Items" ItemName="_StxHashedCompileOutput" />
+    </GetFileHash>
+    <WriteLinesToFile File="$(IntermediateOutputPath)stx-compile-outputs.txt" Lines="@(_StxHashedCompileOutput->'%(Kind)|%(FullPath)|%(FileHash)')" Overwrite="true" />
+  </Target>
+</Project>
