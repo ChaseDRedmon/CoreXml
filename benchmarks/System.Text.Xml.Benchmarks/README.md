@@ -103,7 +103,11 @@ Utf8XmlStreamWriter on the same reusable, preallocated synthetic memory sink.
 The first nonempty write returns incomplete; the controller observes it, releases
 it once and awaits full completion/flush/disposal as applicable before copying
 owned bytes. Scheduling, sink reset and output copy are timed; setup requires
-exact output, repeated settlement and ownership. No physical I/O or real
+exact output, repeated settlement and ownership. Two corresponding synthetic
+async read cases use the same 160-item read-only memory input and first incomplete
+read/release controller, yielding all 963 ordered events through EOF. Native async
+value retrieval and ordinary reader disposal, public completion counters, input
+preservation and borrowed ownership are verified. No physical I/O or real
 backpressure claim. The separate dictionary object matrix adds 18 library-only cases: 4, 256 and 4096
 `Dictionary<string, int>` entries (256, 14,561 and 236,948 UTF-8 bytes). Keys contain
 escaped ampersands and Unicode; signed integer values and every key/value are checked
@@ -135,8 +139,25 @@ routes. The native comparison is for that ordinary document only: it does not
 establish native enforcement of the library's `XmlRequired` policy or equivalent
 construction/callback ordering. This is not C# `required` keyword coverage. Setup
 records actual generated writer availability; generated reads use metadata.
-The total is 349 cases / 53 fixture-carrier preflights; setup correctness is not
-per-invocation validation during measurement.
+Four scalar-root cases compare complete owned UTF-8 writes and reads of the
+same non-null escaped Unicode string (`<String>`, 28 bytes) with cached genuine
+native XmlSerializer and public built-in scalar dispatch. Native uses explicit
+matching root/namespace settings and complete reader/writer disposal; setup
+requires independent literal bytes, exact scalar values, input preservation and
+native EOF/ownership. No separate generated scalar handler row. These new cases
+are source-ready for the final measurement campaign.
+Six case-insensitive nested read cases use the same exact Nested3/Nested256
+fixtures and complete value oracles with reflection, generated Default and Metadata.
+Setup also checks member aliases under the enabled option. Compare against the
+existing matching case-sensitive read rows; no native option-equivalence claim.
+The total is 361 cases / 57 fixture-carrier preflights; setup correctness is not
+per-invocation validation during measurement. A separate incremental token read
+[peak process memory probe](TOKENS.md#incremental-token-read-process-peak-memory-157)
+uses the two multi-MiB fixtures, four in-memory correctness routes and 12 fresh
+file-read children for actual Linux process-lifetime RSS high-water observations.
+It is not an additional BDN case or managed heap peak/retention measurement. The
+12 actual observations and the full361 warm campaign are recorded in the
+[final local measured report](../../docs/PERFORMANCE-P4-FINAL.md).
 Compare only like carriers.
 
 ```sh
@@ -151,9 +172,9 @@ Use `--filter` to select specific operations or shapes. Keep `--job Dry` for
 readiness only; default out-of-process warm jobs provide measured results, and
 native is the baseline within comparable synchronous native/library categories
 and the token owned-output category (including the completed-memory public async
-Stream adapter) and separate synthetic suspended async token write pair; span is
-the token push baseline and reflection is the dictionary baseline. `--bdn-verify`
-only executes the fifty-three preflights, and is the portable CI gate in both configurations;
+Stream adapter) and separate synthetic suspended async token write/read pairs;
+span is the token push baseline and reflection is the dictionary baseline.
+`--bdn-verify` only executes the fifty-seven preflights, and is the portable CI gate in both configurations;
 it produces **no timing acceptance**. The timing mode requires Release. Preserve
 full raw JSON, CSV/Markdown and logs, build and generated-source identity (emitted
 sources under `obj/generated/<Configuration>`), SDK/runtime, fixture and loaded Core
@@ -427,13 +448,13 @@ claims that they have already passed.
 required build-time `GeneratedWriteCostHandler.WriteUtf8(IBufferWriter<byte>,
 WriteCostSample)` and compares against actual generated-metadata
 `Serializer.Serialize(Stream, value, frozenOptions)` with both empty converter
-registrations (ordinary candidate) and one unrelated Guid registration (explicit
-native control, fail if invoked). Missing generated output
+registrations (ordinary owned writer) and one unrelated Guid registration
+(also owned writer, fail if invoked). Missing generated output
 must fail compilation; no handwritten substitute or configurable model API exists.
 
 Independent BOMless UTF-8 literals pin supplementary Unicode, escaping, CR/LF/tab,
 integer extrema, both booleans, empty content and null/nil. The null case pins
-separate token `/>` and native ` />` spelling; nothing rewrites either output.
+separate token `/>` and owned ` />` spelling; nothing rewrites either output.
 These are executable expectations, **not observed results until execution**.
 Real System.Xml reader events (expanding empty-element events only) and generated
 metadata deserialization check structure and values. A borrowed sink retains its
@@ -445,9 +466,11 @@ buffering; the finite sink checks alone cannot establish allocation behavior.
 
 JSON records exact per-case SHA-256, byte lengths, byte equality, literal checks,
 reader/value checks and `verified-byte-equal` versus `semantic-only-between-paths`.
-Existing `Native`, `ByteEqual` and `Comparison` fields retain the true native
-comparison; `Ordinary` and `OrdinaryByteEqual` separately identify actual candidate
-output, with literal and event checks required for both.
+Existing `Native`, `ByteEqual` and `Comparison` field names are retained for
+compatibility; the legacy `Native` route now uses the owned writer with unrelated
+converter registration, not a native writer peer. `Ordinary` and `OrdinaryByteEqual`
+identify the owned writer without that registration. Literal and event checks are
+required for both; genuine native comparisons are in the BDN suite.
 A mismatch throws before any success report. No timing, performance result,
 general serializer parity or execution-readiness claim follows from this route.
 After the coordinator-authorized build, run separately and retain stdout, stderr

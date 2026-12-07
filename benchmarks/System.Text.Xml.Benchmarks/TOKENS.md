@@ -173,6 +173,89 @@ configured (not proven per-method) tiering and CPU affinity do not establish
 controlled hardware. Single-core synthetic scheduling costs are included, not
 physical I/O/backpressure, peak memory, CPU-only costs or an optimization claim.
 
+### Synthetic single-suspension async token read pair
+
+`SuspendedTokenReadBench` adds two cases / one preflight at the same fixed
+160-item / 17,317-byte / 963-event fixture. It reuses the exact independent literal
+and ordered event construction/hash. Each operation rewinds and arms the same
+reusable read-only memory input, constructs a fresh reader, naturally observes
+the first nonempty memory read incomplete, releases once and awaits the entire
+operation and release settlement. Native `XmlReader` with `Async=true` uses
+awaited `ReadAsync` and `GetValueAsync`, ordinary attribute navigation only after
+settled reads, same ordered expanded-name event projection and EOF; public
+`Utf8XmlStreamReader` awaits every batch through null and checks processed and
+completed bytes. Both dispose their reader, not the borrowed input, and return
+complete independently owned `Token[]`. Setup repeats each route twice from a
+nonzero initial position and checks exact full event equality, input preservation,
+retained distinct arrays, observed suspension/settlement, physical EOF of the
+synthetic memory input, exact consumption and borrowed-open/read-only ownership.
+The strict carrier rejects synchronous or legacy-array I/O. Actual readiness is
+required for the genuine native async peer; the existing native sync and public
+complete token methods remain unchanged. Timed work includes reset, scheduling,
+controller, full projection/materialization and reader disposal. Not a comparison
+to the earlier operation-local MemoryStream routes, real I/O/backpressure,
+isolated await cost or bounded-memory read.
+
+Measured benchmark source `0d4f79884294d035fc23526206dc52b7cb332472`, tree
+`d47211747a606142b418525a2074be5b873c65d2`. SDK10.0.300/.NET10.0.8,
+BDN0.15.8 DefaultJob, Ryzen 5900X Linux x64 CPU2, concurrent workstation GC;
+observed child settings TieredCompilation=1, TieredPGO=1, QuickJit=1,
+QuickJitForLoops=0, ReadyToRun=1. Both actual native/public routes passed the
+unchanged strict memory-only async carrier with all four setup repetitions and
+both literal/event pins. Official runtime v10.0.8 source supports the native
+memory ReadAsync path; no fallback was needed in actual execution. Native
+`GetValueAsync` costs are included: this is the genuine async value-retrieval
+route, not a comparison against every possible optimized native alternative.
+Mean elapsed µs ± BDN 99.9% CI half-width:
+
+| Route | Mean µs ± error | MiB/s | B/op |
+|---|---:|---:|---:|
+| Native async | 217.139 ± 3.760 | 76.056 | 419,243 |
+| Public async | 185.366 ± 1.484 | 89.093 | 148,320 |
+
+Public/native quotient of retained means is 0.854; allocation ratio 0.354.
+Native/public retained Result samples 34/14, with seven/one BDN outliers removed.
+Raw private evidence `/var/tmp/stx-p4-token-suspended-read01-evidence/` retains
+all measurements, actual fixture/child/compiler/runtime pins and independently
+recomputed statistics/GC/throughput. One launch per case, fixed order, configured
+runtime settings (not proven per-method optimization) and CPU affinity do not
+establish controlled hardware. These are descriptive scheduling-inclusive complete
+read results, not general native superiority, historical speedup, real backpressure,
+bounded heap or release-budget acceptance.
+
+### Incremental token read process peak memory (#157)
+
+The separate `--token-peak` probe validates every ordered event against the same
+independent literal iterator without accumulating the complete event array.
+Native `XmlReader` and public `Utf8XmlStreamReader` both consume the same
+read-only, sequential FileStream (4096-byte buffer; public reader buffer 4096),
+with complete EOF, exact consumption and borrowed-open ownership. This does not
+replace any of the materialized BDN cases or prove bounded parser retention.
+The two fixed fixtures are 40,000 and 100,000 items. `--token-peak-prepare`
+constructs and verifies the literal/event pins outside observed children, writes
+a new file only; the runner pins actual file bytes before and after each read.
+`--token-peak-verify` exercises all four incremental routes in memory, without
+peak measurements. All actual file-read children validate the full event sequence.
+
+After a reviewed clean Release build (no implicit build or restore):
+
+```sh
+dotnet benchmarks/System.Text.Xml.Benchmarks/bin/Release/net10.0/System.Text.Xml.Benchmarks.dll --token-peak-verify
+python3 benchmarks/System.Text.Xml.Benchmarks/run-token-peak-memory.py --output /absolute/new/private-evidence-directory
+```
+
+The Linux runner launches three fresh processes per size/route, in rotated order,
+with one complete read each (12 observations, no warmups), a bounded child timeout,
+raw child/exit/process receipts and external build/fixture/assembly endpoint pins.
+It uses direct child `wait4` `ru_maxrss` in KiB, not GNU time or sampled memory.
+Report absolute whole-process resident high-water, including launch, runtime/JIT,
+managed/native resident memory, stacks, mappings and receipt emission. No subtraction
+of baseline maxima, exact managed live-heap peak, physical disk throughput or
+controlled cache/transport claim. BDN B/op and post-GC retention are different metrics.
+The [final local measured report](../../docs/PERFORMANCE-P4-FINAL.md#incremental-process-lifetime-rss-157)
+records the 12 actual observations on the pinned measured revision. This is
+finite descriptive process RSS evidence, not controlled release acceptance.
+
 ## Legacy namespace-free probe
 
 Historical source-only addition; not executed or approved as a performance gate by

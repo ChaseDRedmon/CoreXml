@@ -60,6 +60,28 @@ if (args.Length > 0 && args[0] == "--nested-retention")
 #endif
 }
 
+if (args.Length > 0 && args[0] == "--token-peak-prepare")
+{
+    P4Performance.TokenPeakMemoryProbe.Prepare(args[1..]);
+    return;
+}
+
+if (args.Length > 0 && args[0] == "--token-peak-verify")
+{
+    P4Performance.TokenPeakMemoryProbe.Verify(args[1..]);
+    return;
+}
+
+if (args.Length > 0 && args[0] == "--token-peak")
+{
+#if DEBUG
+    throw new InvalidOperationException("Peak process memory observations require a Release build.");
+#else
+    P4Performance.TokenPeakMemoryProbe.Run(args[1..]);
+    return;
+#endif
+}
+
 if (args.Length > 0 && args[0] == "--bdn-verify")
 {
     P4Performance.BdnSuite.Verify(args[1..]);

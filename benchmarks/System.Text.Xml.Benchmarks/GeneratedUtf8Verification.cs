@@ -16,7 +16,7 @@ internal static class GeneratedUtf8Verification
         if (args.Length != 0) throw new ArgumentException("Use --verify-generated-utf8 without options.");
         var options = new XmlSerializerOptions { TypeInfoResolver = WriteCostContext.Default };
         options.MakeReadOnly();
-        // A nonempty registration selects the native writer before model/output effects.
+        // Legacy Native-labelled output now uses the owned writer, as does Ordinary.
         // Guid is unrelated to this fixed int/string/bool model; no converter callback should run.
         var nativeOptions = new XmlSerializerOptions { TypeInfoResolver = WriteCostContext.Default };
         nativeOptions.Converters.Add(new UnusedGuidConverter());
@@ -46,14 +46,14 @@ internal static class GeneratedUtf8Verification
             Require(sink.Bytes[^1] == 0x21 && !sink.Disposed, c.Name + ": borrowed sink");
             using var stream = new MemoryStream();
             Serializer.Serialize(stream, c.Value, nativeOptions);
-            Require(stream.CanWrite, c.Name + ": borrowed native stream");
+            Require(stream.CanWrite, c.Name + ": borrowed registered-converter stream");
             byte[] native = stream.ToArray();
             using var ordinaryStream = new MemoryStream();
             Serializer.Serialize(ordinaryStream, c.Value, options);
             Require(ordinaryStream.CanWrite, c.Name + ": borrowed ordinary stream");
             byte[] ordinary = ordinaryStream.ToArray();
             Require(token.AsSpan().SequenceEqual(Utf8.GetBytes(c.Token)), c.Name + ": token literal");
-            Require(native.AsSpan().SequenceEqual(Utf8.GetBytes(c.Native)), c.Name + ": native literal");
+            Require(native.AsSpan().SequenceEqual(Utf8.GetBytes(c.Native)), c.Name + ": registered-converter literal");
             Require(ordinary.AsSpan().SequenceEqual(Utf8.GetBytes(c.Native)), c.Name + ": ordinary candidate literal");
             Require(!token.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf }) &&
                 !native.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf }) &&
@@ -83,14 +83,14 @@ internal static class GeneratedUtf8Verification
             Profile = "fixed-generated-utf8-verification-v1", VerifyOnly = true, Cases = reports,
             Routes = new {
                 Token = "benchmark-generated WriteUtf8 / Utf8XmlWriter",
-                Native = "public Serialize(Stream) / BCL XmlWriter via unrelated converter registration (pre-effect native residual)",
-                Ordinary = "public Serialize(Stream) / candidate writer, empty converters",
-                GeneratedMetadataRead = "public Deserialize(Stream) / bounded candidate reader",
-                ByteEqual = "Token versus Native; OrdinaryByteEqual is Token versus Ordinary"
+                Native = "legacy field: public Serialize(Stream) / owned writer, unrelated converter registration",
+                Ordinary = "public Serialize(Stream) / owned writer, empty converters",
+                GeneratedMetadataRead = "public Deserialize(Stream) / owned reader",
+                ByteEqual = "Token versus legacy Native field; OrdinaryByteEqual is Token versus Ordinary"
             },
             BoundedSink = new { Exception = nameof(SinkLimitException), Propagated = failed,
                 PartialOutput = Describe(bounded.Bytes), bounded.MaxSizeHint, Borrowed = !bounded.Disposed },
-            Limits = "Fixed non-null WriteCostSample and frozen generated metadata options only: ordinary defaults plus an unrelated converter registration for the explicit native control. Existing ByteEqual/Comparison fields compare Token to Native, not Ordinary. No timings, rewriting, fallback, general parity or AOT claim. Sink failure checks propagation and partial effects, not allocation bounds or proof against whole-document buffering; inspect emitted handler source separately."
+            Limits = "Fixed non-null WriteCostSample and frozen generated metadata options only: ordinary defaults plus an unrelated converter registration. Existing Native/ByteEqual/Comparison field names are retained for compatibility; that route now uses the owned writer, not a native writer peer. No timings, rewriting, fallback, general parity or AOT claim. Sink failure checks propagation and partial effects, not allocation bounds or proof against whole-document buffering; inspect emitted handler source separately."
         }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
     }
 
