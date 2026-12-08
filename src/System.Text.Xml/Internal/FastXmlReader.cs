@@ -75,7 +75,9 @@ public sealed class FastXmlReader
         if (_i + 2 < _bytes.Length && _bytes[_i] == (byte)'<' && _bytes[_i + 1] == (byte)'?')
         {
             int gt = IndexOf((byte)'>', _i);
-            if (gt < 0) throw new InvalidOperationException("Malformed XML: missing end of declaration.");
+            // A truncated declaration rejects the read instead of throwing, so the public entry point
+            // falls back to reflection and reports the document with its own exception (issue #376).
+            if (gt < 0) { StructuralError = true; _i = _bytes.Length; return default; }
             _i = gt + 1;
         }
         return ReadOpenTag();
@@ -480,7 +482,7 @@ public sealed class FastXmlReader
         int gt;
         if (pos >= _bytes.Length)
         {
-            throw new InvalidOperationException("Malformed XML: missing end of tag.");
+            return TruncatedOpenTag();
         }
         else if (_bytes[pos] == (byte)'>')
         {
@@ -488,17 +490,20 @@ public sealed class FastXmlReader
         }
         else if (_bytes[pos] == (byte)'/')
         {
+            // A '<Name /' truncated at EOF has no byte after the slash: reject instead of indexing past
+            // the end (issue #376's IndexOutOfRangeException shape).
+            if (pos + 1 >= _bytes.Length) return TruncatedOpenTag();
             // Self-closing tag with no attributes (<Name/>).
             selfClosing = _bytes[pos + 1] == (byte)'>';
             gt = IndexOf((byte)'>', pos);
-            if (gt < 0) throw new InvalidOperationException("Malformed XML: missing end of tag.");
+            if (gt < 0) return TruncatedOpenTag();
         }
         else
         {
             // Attributes present; the element may still be self-closing (<Name attr="..." />).
             hasAttrs = true;
             gt = IndexOfOutsideQuotes((byte)'>', pos);
-            if (gt < 0) throw new InvalidOperationException("Malformed XML: missing end of tag.");
+            if (gt < 0) return TruncatedOpenTag();
             selfClosing = _bytes[gt - 1] == (byte)'/';
         }
         _attrStart = pos;
@@ -520,6 +525,16 @@ public sealed class FastXmlReader
         NamespaceUri = resolved;
         PushXsiPrefixes();
         return name;
+    }
+
+    /// <summary>A truncated opening tag rejects the read instead of throwing: the structural error flag declines the fast
+    /// path so the public entry point falls back to reflection, which reports the document with its own exception (issue
+    /// #376). No scope is pushed and no element flags are set, so callers decline on the empty name or the error flag.</summary>
+    private ReadOnlySpan<byte> TruncatedOpenTag()
+    {
+        StructuralError = true;
+        _i = _bytes.Length; // consume the remainder; the read declines either way
+        return default;
     }
 
     /// <summary>Removes the namespace scope for a completed (closing) tag and exposes the parent's namespace.</summary>
@@ -643,26 +658,49 @@ public sealed class FastXmlReader
             }
             i = next;
         }
-        // Pass two: check every token — quoted values and prefixed names against the parent scope plus this tag's declarations.
+        // Pass two: check every token — quoted values and prefixed names against the parent scope plus this tag's
+        // declarations, plus the attribute-grammar rules issue #376's oracle matrix pinned (reflection reports each of
+        // these with XmlProcessingException, so the fast path must decline and let reflection surface the document).
         bool hasNonNamespace = false;
         var scope = own ?? parentScope;
+        List<(int Start, int Length)>? seen = null; // (start, length) of earlier token names for duplicate detection;
+                                                    // attribute regions are small, so an O(k^2) byte compare stays cheap
+        bool anyToken = false;
         i = _attrStart;
         while (i < _attrEnd)
         {
-            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            int ws = 0;
+            while (i < _attrEnd && IsWhitespace(_bytes[i])) { i++; ws++; }
             if (i >= _attrEnd) break;
-            int next = NextAttributeToken(i, out var name, out int equals);
+            // The grammar requires whitespace between two attributes ('<A x="1"y="2">' is malformed).
+            if (anyToken && ws == 0) StructuralError = true;
+            int tokenStart = i;
+            int next = NextAttributeToken(tokenStart, out var name, out int equals);
+            anyToken = true;
+            if (seen is null) seen = new List<(int, int)>(4);
+            else foreach (var prev in seen)
+                if (_bytes.AsSpan(prev.Start, prev.Length).SequenceEqual(name)) { StructuralError = true; break; } // duplicate attribute names are fatal, declarations included
+            seen.Add((tokenStart, name.Length));
             if (!IsNamespaceDeclaration(name))
             {
                 hasNonNamespace = true;
-                int colon = name.IndexOf((byte)':');
-                if (colon > 0 && colon < name.Length - 1)
+                if (name.Length == 0) StructuralError = true;                  // an empty attribute name is not a QName
+                else if (name[0] == (byte)':') StructuralError = true;        // ':="x"' has an empty prefix
+                else
                 {
-                    string prefix = Encoding.UTF8.GetString(name.Slice(0, colon));
-                    // The xml prefix is predefined by the XML Namespaces specification.
-                    if (prefix != "xml" && !(scope?.Contains(prefix) ?? false)) StructuralError = true;
+                    int colon = name.IndexOf((byte)':');
+                    if (colon >= 0 && colon == name.Length - 1) StructuralError = true; // 'p:="x"' has an empty local part
+                    else if (colon > 0)
+                    {
+                        string prefix = Encoding.UTF8.GetString(name.Slice(0, colon));
+                        // The xml prefix is predefined by the XML Namespaces specification.
+                        if (prefix != "xml" && !(scope?.Contains(prefix) ?? false)) StructuralError = true;
+                    }
                 }
             }
+            else if (name.Length == 6) StructuralError = true;                // 'xmlns:="u"' declares an empty prefix
+            else if (name.Length > 6 && (IsName(name.Slice(6), "xml") || IsName(name.Slice(6), "xmlns")))
+                StructuralError = true;                                       // the xml and xmlns prefixes are reserved
             if (equals < 0)
             {
                 StructuralError = true; // a bare name without '=': malformed, as reflection reports with "Expected '='"
@@ -672,6 +710,9 @@ public sealed class FastXmlReader
                 int v = equals + 1;
                 while (v < _attrEnd && IsWhitespace(_bytes[v])) v++;
                 if (v >= _attrEnd || (_bytes[v] != (byte)'\'' && _bytes[v] != (byte)'"')) StructuralError = true; // unquoted or truncated value
+                else if (IsNamespaceDeclaration(name) && name.Length > 6 && IndexOf(_bytes[v], v + 1) == v + 1)
+                    StructuralError = true; // a prefixed declaration must bind a non-empty URI ('xmlns:p=""'); the default
+                                            // empty declaration (xmlns="") stays legal, as reflection accepts it
             }
             i = next;
         }
