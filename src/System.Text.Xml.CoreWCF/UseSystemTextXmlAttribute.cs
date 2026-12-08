@@ -30,9 +30,12 @@ namespace System.Text.Xml.CoreWCF
         // CoreWCF instantiates the behavior once per operation, so the operations it
         // configures are recorded in a static registry. This lets a caller (or a test) observe,
         // after the host starts, exactly which operations the adapter took over and the
-        // formatter it assigned to each.
+        // formatter it assigned to each. Entries are held weakly: dispatch operations belong
+        // to a host, and a disposed host must not keep them (and everything they reference)
+        // alive through this static registry. The observation contract is unchanged while a
+        // host is running, because its dispatch operations are reachable from it.
         private static readonly object _appliedLock = new object();
-        private static readonly List<DispatchOperation> _appliedOperations = new List<DispatchOperation>();
+        private static readonly List<WeakReference<DispatchOperation>> _appliedOperations = new List<WeakReference<DispatchOperation>>();
 
         internal static IReadOnlyList<DispatchOperation> ConfiguredOperations
         {
@@ -40,7 +43,22 @@ namespace System.Text.Xml.CoreWCF
             {
                 lock (_appliedLock)
                 {
-                    return _appliedOperations.ToList();
+                    // Prune entries whose dispatch operation has been collected, preserving
+                    // insertion order for the survivors.
+                    var live = new List<DispatchOperation>();
+                    for (int i = _appliedOperations.Count - 1; i >= 0; i--)
+                    {
+                        if (_appliedOperations[i].TryGetTarget(out DispatchOperation operation))
+                        {
+                            live.Add(operation);
+                        }
+                        else
+                        {
+                            _appliedOperations.RemoveAt(i);
+                        }
+                    }
+                    live.Reverse();
+                    return live;
                 }
             }
         }
@@ -76,7 +94,7 @@ namespace System.Text.Xml.CoreWCF
             dispatch.SerializeReply = true;
             lock (_appliedLock)
             {
-                _appliedOperations.Add(dispatch);
+                _appliedOperations.Add(new WeakReference<DispatchOperation>(dispatch));
             }
         }
 
@@ -97,6 +115,17 @@ namespace System.Text.Xml.CoreWCF
         // the adapter never silently drops or mis-serializes them.
         private static void ValidateOperation(OperationDescription description)
         {
+            // The encoded use is exposed by the attribute's surface but not implemented by
+            // the adapter (the stock formatter's WriteBodyAttributes encoding contributions
+            // are not reproduced), so reject it at startup like other unsupported layouts.
+            XmlSerializerFormatAttribute format = FindSerializerFormat(description);
+            if (format != null && format.Use == OperationFormatUse.Encoded)
+            {
+                throw new NotSupportedException(
+                    $"The STX CoreWCF adapter does not support the encoded message use on '{description.Name}'; " +
+                    "use literal (the default) or the stock formatter.");
+            }
+
             foreach (MessageDescription message in description.Messages)
             {
                 ValidateBody(message);
@@ -104,9 +133,7 @@ namespace System.Text.Xml.CoreWCF
             }
         }
 
-        // Body parts must be single (not repeated/collection) and must not be char: BCL
-        // writes the char code point while System.Text.Xml writes the character, so a
-        // char part cannot be serialized wire-compatibly by this adapter.
+        // Body parts must be single (not repeated/collection).
         private static void ValidateBody(MessageDescription message)
         {
             if (message.Body.ReturnValue != null)
@@ -126,17 +153,11 @@ namespace System.Text.Xml.CoreWCF
                 throw new NotSupportedException(
                     $"The STX CoreWCF adapter does not support the repeated body part '{name}'.");
             }
-            if (IsCharType(part.Type))
-            {
-                throw new NotSupportedException(
-                    $"The STX CoreWCF adapter does not support the char body part '{name}': BCL and " +
-                    "System.Text.Xml serialize char differently (code point vs character).");
-            }
         }
 
-        // Headers must have default mustUnderstand/actor/relay settings, must not be
-        // repeated or a catch-all collection, and must not be char. Silently dropping a
-        // declared setting would change the SOAP contract, so fail clearly.
+        // Headers must have default mustUnderstand/actor/relay settings and must not be
+        // repeated or a catch-all collection. Silently dropping a declared setting would
+        // change the SOAP contract, so fail clearly.
         private static void ValidateHeaders(MessageDescription message)
         {
             foreach (MessageHeaderDescription header in message.Headers)
@@ -152,31 +173,32 @@ namespace System.Text.Xml.CoreWCF
                         $"The STX CoreWCF adapter does not support the '{header.Name}' header with non-default " +
                         $"mustUnderstand/actor/relay settings. Use the stock formatter for such headers.");
                 }
-                if (IsCharType(header.Type))
-                {
-                    throw new NotSupportedException(
-                        $"The STX CoreWCF adapter does not support the char header '{header.Name}': BCL and " +
-                        "System.Text.Xml serialize char differently (code point vs character).");
-                }
             }
         }
 
-        private static bool IsCharType(Type type)
+        // Discovers the operation's [XmlSerializerFormat]. The attribute may sit on the
+        // contract or on any of the operation's method shapes: a Task-returning operation
+        // has no SyncMethod, and an APM operation carries Begin/End methods, so every
+        // method handle is inspected before falling back to the contract type.
+        private static XmlSerializerFormatAttribute FindSerializerFormat(OperationDescription description)
         {
-            return type == typeof(char) || Nullable.GetUnderlyingType(type) == typeof(char);
+            foreach (MethodInfo method in new[] { description.SyncMethod, description.TaskMethod, description.BeginMethod, description.EndMethod })
+            {
+                if (method != null)
+                {
+                    XmlSerializerFormatAttribute attr = method.GetCustomAttribute<XmlSerializerFormatAttribute>();
+                    if (attr != null)
+                    {
+                        return attr;
+                    }
+                }
+            }
+            return description.DeclaringContract?.ContractType?.GetCustomAttribute<XmlSerializerFormatAttribute>();
         }
 
         private static (bool IsRpc, bool IsEncoded) GetFormat(OperationDescription description)
         {
-            XmlSerializerFormatAttribute attr = null;
-            if (description.SyncMethod != null)
-            {
-                attr = description.SyncMethod.GetCustomAttribute<XmlSerializerFormatAttribute>();
-            }
-            if (attr == null && description.DeclaringContract?.ContractType != null)
-            {
-                attr = description.DeclaringContract.ContractType.GetCustomAttribute<XmlSerializerFormatAttribute>();
-            }
+            XmlSerializerFormatAttribute attr = FindSerializerFormat(description);
             if (attr == null)
             {
                 throw new InvalidOperationException(

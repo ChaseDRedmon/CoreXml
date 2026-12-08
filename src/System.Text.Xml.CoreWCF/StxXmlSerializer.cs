@@ -111,6 +111,9 @@ namespace System.Text.Xml.CoreWCF
                 }
                 if (reader.IsEmptyElement)
                 {
+                    // An empty wrapper still consumes its element so the caller is
+                    // positioned past it, matching the stock serializer's contract.
+                    reader.Read();
                     return null;
                 }
                 reader.Read();
@@ -187,7 +190,11 @@ namespace System.Text.Xml.CoreWCF
         // WCF emits object members in the contract namespace, but the reflection metadata
         // leaves members with an empty namespace. Rebuild the metadata with the contract
         // namespace for members that did not declare one explicitly, and use the given root
-        // name for the top-level type.
+        // name for the top-level type. The rebuild must preserve every other capability of
+        // the resolved definition (lifecycle callbacks, unmapped-member policy, creator
+        // plans), so it forwards them through the fullest public constructor each shape
+        // supports; creator argument members are re-bound to the rebuilt instances because
+        // the constructors validate against exact member identity.
         internal static XmlSerializerOptions CreatePartOptions(string rootName, Type rootType, string namespaceUri)
         {
             var resolver = XmlTypeInfoResolver.WithAddedModifier(ReflectionXmlTypeInfoResolver.Instance, info =>
@@ -200,11 +207,36 @@ namespace System.Text.Xml.CoreWCF
                         p.IsGetNullable, p.IsSetNullable, p.IgnoreCondition, p.ObjectCreationHandling))
                     .ToList();
 
-                if (info.Type == rootType)
+                // Map each original member instance to its rebuilt counterpart so creator
+                // plans keep their exact-member identity across the rebuild.
+                var rebound = new Dictionary<XmlPropertyInfo, XmlPropertyInfo>();
+                for (int i = 0; i < info.Properties.Count; i++)
                 {
-                    return new XmlTypeInfo(info.Type, rootName, info.CreateObject, properties, namespaceUri);
+                    rebound[info.Properties[i]] = properties[i];
                 }
-                return new XmlTypeInfo(info.Type, info.RootName.Name, info.CreateObject, properties, info.RootName.Namespace);
+
+                bool isRoot = info.Type == rootType;
+                string outRootName = isRoot ? rootName : info.RootName.Name;
+                string outNamespace = isRoot ? namespaceUri : info.RootName.Namespace;
+
+                if (info.CreateObjectWithArgs != null)
+                {
+                    var constructorParameters = info.ConstructorParameters.Select(p => rebound[p]).ToArray();
+                    var defaults = info.ConstructorParameterDefaults.ToArray();
+                    if (info.RequiredConstructorParameters.Count > 0)
+                    {
+                        return new XmlTypeInfo(info.Type, outRootName, null, properties, outNamespace,
+                            info.OnSerializing, info.OnSerialized, info.OnDeserializing, info.OnDeserialized, info.UnmappedMemberHandling,
+                            info.CreateObjectWithArgs, constructorParameters, defaults,
+                            info.RequiredConstructorParameters.Select(p => rebound[p]).ToArray());
+                    }
+                    return new XmlTypeInfo(info.Type, outRootName, null, properties, outNamespace,
+                        info.OnSerializing, info.OnSerialized, info.OnDeserializing, info.OnDeserialized, info.UnmappedMemberHandling,
+                        info.CreateObjectWithArgs, constructorParameters, defaults);
+                }
+
+                return new XmlTypeInfo(info.Type, outRootName, info.CreateObject, properties, outNamespace,
+                    info.OnSerializing, info.OnSerialized, info.OnDeserializing, info.OnDeserialized, info.UnmappedMemberHandling);
             });
 
             return new XmlSerializerOptions { TypeInfoResolver = resolver };
@@ -223,6 +255,12 @@ namespace System.Text.Xml.CoreWCF
 
         private static object DeserializePart(string xml, PartInfo part)
         {
+            // xsi:nil unbinds to null before any type-specific conversion (body and
+            // header parts share this path).
+            if (IsNilXml(xml))
+            {
+                return NilValue(part.Type);
+            }
             if (IsScalarType(part.Type))
             {
                 return ConvertScalar(ReadElementText(xml), part.Type);
@@ -239,24 +277,36 @@ namespace System.Text.Xml.CoreWCF
         // serialization and parsed with XmlConvert for deserialization.
         //
         // This is the single shared scalar path used for both body parts and headers. It
-        // covers only the types that serialize identically to BCL XmlSerializer; char is
-        // excluded because BCL writes the code point while STX writes the character.
+        // covers the built-in scalar types plus enums (wire form: member name) and char
+        // (wire form: decimal code point). Since the BCL code-point char change, STX and
+        // BCL XmlSerializer agree on every type listed here, including char; the stock
+        // oracle pins live in tests/System.Text.Xml.CoreWCF.Tests/ScalarWireTests.cs.
         internal static bool IsScalarType(Type type)
         {
             Type t = Nullable.GetUnderlyingType(type) ?? type;
             return t == typeof(string) || t == typeof(bool) || t == typeof(int) || t == typeof(long)
-                || t == typeof(short) || t == typeof(byte) || t == typeof(double) || t == typeof(float)
-                || t == typeof(decimal) || t == typeof(Guid) || t == typeof(DateTime) || t == typeof(TimeSpan);
+                || t == typeof(short) || t == typeof(ushort) || t == typeof(byte) || t == typeof(sbyte)
+                || t == typeof(uint) || t == typeof(ulong)
+                || t == typeof(double) || t == typeof(float)
+                || t == typeof(decimal) || t == typeof(Guid) || t == typeof(DateTime) || t == typeof(TimeSpan)
+                || t == typeof(char) || t.IsEnum;
         }
 
         private static string SerializeScalar(object value, string name, string namespaceUri)
         {
-            string text = value == null ? string.Empty : GetScalarText(value);
             var sw = new StringWriter();
             using (var w = XmlWriter.Create(sw, new XmlWriterSettings { OmitXmlDeclaration = true }))
             {
                 w.WriteStartElement(name, namespaceUri);
-                w.WriteString(text);
+                if (value == null)
+                {
+                    // Stock wire form for a null scalar: xsi:nil with no content.
+                    w.WriteAttributeString("nil", XsiNamespace, "true");
+                }
+                else
+                {
+                    w.WriteString(GetScalarText(value));
+                }
                 w.WriteEndElement();
                 w.Flush();
             }
@@ -279,14 +329,67 @@ namespace System.Text.Xml.CoreWCF
             if (t == typeof(int)) return XmlConvert.ToInt32(text);
             if (t == typeof(long)) return XmlConvert.ToInt64(text);
             if (t == typeof(short)) return XmlConvert.ToInt16(text);
+            if (t == typeof(ushort)) return XmlConvert.ToUInt16(text);
             if (t == typeof(byte)) return XmlConvert.ToByte(text);
+            if (t == typeof(sbyte)) return XmlConvert.ToSByte(text);
+            if (t == typeof(uint)) return XmlConvert.ToUInt32(text);
+            if (t == typeof(ulong)) return XmlConvert.ToUInt64(text);
             if (t == typeof(double)) return XmlConvert.ToDouble(text);
             if (t == typeof(float)) return XmlConvert.ToSingle(text);
             if (t == typeof(decimal)) return XmlConvert.ToDecimal(text);
             if (t == typeof(Guid)) return XmlConvert.ToGuid(text);
-            if (t == typeof(DateTime)) return XmlConvert.ToDateTime(text, XmlDateTimeSerializationMode.Utc);
+            // RoundtripKind preserves the wire form's offset and kind exactly as the BCL
+            // XmlSerializer does (pinned by StockOraclePins.DateTimeReadsMatchRoundtripKind);
+            // Utc mode previously rewrote offset-bearing values.
+            if (t == typeof(DateTime)) return XmlConvert.ToDateTime(text, XmlDateTimeSerializationMode.RoundtripKind);
             if (t == typeof(TimeSpan)) return XmlConvert.ToTimeSpan(text);
+            if (t == typeof(char))
+            {
+                // Wire form is the decimal code point (BCL-compatible). Stock accepts
+                // whitespace-padded values (oracle recording), so trim before parsing.
+                uint codePoint = XmlConvert.ToUInt32(text.Trim());
+                if (codePoint > 0xFFFF)
+                {
+                    throw new FormatException($"The character code point {codePoint} is outside the Unicode range.");
+                }
+                return (char)codePoint;
+            }
+            if (t.IsEnum)
+            {
+                // Stock parses enum values as exact, case-sensitive member names; numeric
+                // text and other case variants are rejected (stock oracle recording).
+                try
+                {
+                    return Enum.Parse(t, text);
+                }
+                catch (ArgumentException ex)
+                {
+                    throw new InvalidOperationException($"Value '{text}' is not a valid {t.Name}.", ex);
+                }
+            }
             throw new NotSupportedException($"Unsupported scalar type: {t.FullName}.");
+        }
+
+        private const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
+
+        // xsi:nil detection shared by body parts and headers so the null semantics are
+        // defined once. Stock behavior (recorded against BCL XmlSerializer): nil unbinds
+        // to null for reference types and Nullable<T>; a non-nullable value type cannot
+        // represent null and fails like the stock formatter does.
+        internal static bool IsNilXml(string xml)
+        {
+            var doc = new XmlDocument();
+            doc.Load(new StringReader(xml));
+            return doc.DocumentElement?.GetAttribute("nil", XsiNamespace) == "true";
+        }
+
+        internal static object NilValue(Type type)
+        {
+            if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
+            {
+                throw new InvalidOperationException($"The element is marked xsi:nil but '{type.FullName}' cannot represent null.");
+            }
+            return null;
         }
 
         private static string ReadElementText(string xml)

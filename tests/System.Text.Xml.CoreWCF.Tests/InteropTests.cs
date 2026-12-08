@@ -111,6 +111,70 @@ namespace System.Text.Xml.CoreWCF.Tests
             Assert.Equal("3hi5", _bodyClient.GetCombined(new SimpleComplex { A = 3, B = "hi" }, 5));
         }
 
+        // ---- Scalar wire-format regressions (stock-oracle-aligned) ----
+        [Fact] public void PingRoundTrip() => Assert.Equal("pong", _bodyClient.Ping());
+        [Fact] public void CharRoundTrip() => Assert.Equal('\u00C9', _bodyClient.GetChar('\u00C9'));
+        [Fact] public void UShortRoundTrip() => Assert.Equal(ushort.MaxValue, _bodyClient.GetUShort(ushort.MaxValue));
+        [Fact] public void UIntRoundTrip() => Assert.Equal(uint.MaxValue, _bodyClient.GetUInt(uint.MaxValue));
+        [Fact] public void ULongRoundTrip() => Assert.Equal(ulong.MaxValue, _bodyClient.GetULong(ulong.MaxValue));
+        [Fact] public void SByteRoundTrip() => Assert.Equal(sbyte.MinValue, _bodyClient.GetSByte(sbyte.MinValue));
+        [Fact] public void EnumRoundTrip() => Assert.Equal(WireColor.Green, _bodyClient.GetColor(WireColor.Green));
+        [Fact] public void NullableIntRoundTripWithValue() => Assert.Equal(7, _bodyClient.GetNullableInt(7));
+
+        [Fact] public void NullableIntRoundTripWithNull() => Assert.Null(_bodyClient.GetNullableInt(null));
+
+        [Fact] public void NullStringPartArrivesAsStockEmptyElement()
+        {
+            // CoreWCF's parameter writer emits an empty element (not xsi:nil) for a null
+            // string, and the stock-compatible unbinding of an empty element into string is
+            // "" (stock oracle O4). Nil handling - for when nil IS present on the wire (typed
+            // messages, hand-built clients) - is pinned by NilRoundTripsThroughBodyAndHeaders.
+            Assert.Equal(string.Empty, _bodyClient.GetString(null));
+        }
+
+        [Fact] public void NullHeaderArrivesAsStockEmptyElement()
+        {
+            // Same stock-compatible shape as the body case above for headers.
+            var req = new Client.HeaderRequest { Text = "hello", APIKey = null };
+            var resp = _headerClient.EchoHeader(req);
+            Assert.Equal("hello", resp.Text);
+            Assert.Equal(string.Empty, resp.EchoKey);
+        }
+
+        [Fact] public void OffsetDateTimeRoundTripsPreservingInstant()
+        {
+            // Regression (finding #8): offset-bearing values previously passed through Utc
+            // conversion mode; RoundtripKind must preserve the instant exactly.
+            DateTime sent = XmlConvert.ToDateTime("2026-12-08T10:30:00+02:00", XmlDateTimeSerializationMode.RoundtripKind);
+            DateTime received = _bodyClient.GetDateTime(sent);
+            Assert.Equal(sent.Ticks, received.Ticks);
+        }
+
+        [Fact] public async System.Threading.Tasks.Task TaskOperationHostStartsAndRoundTrips()
+        {
+            // Regression (finding #5): a TAP operation carries [XmlSerializerFormat] on its
+            // TaskMethod (SyncMethod is null); format discovery must inspect all method shapes.
+            IWebHost taskHost = null;
+            try
+            {
+                taskHost = new WebHostBuilder()
+                    .UseKestrel(options => options.Listen(IPAddress.Loopback, 0))
+                    .UseStartup<TaskStartup>()
+                    .Build();
+                taskHost.Start();
+
+                using (ChannelFactory<TaskClient.ITaskService> factory = CreateFactory<TaskClient.ITaskService>("/TaskService/task.svc", taskHost))
+                {
+                    TaskClient.ITaskService client = factory.CreateChannel();
+                    Assert.Equal(84, await client.GetIntAsync(42));
+                }
+            }
+            finally
+            {
+                taskHost?.Dispose();
+            }
+        }
+
         // ---- Header round-trip: standard client -> adapter (STX) server ----
         // Regression test for reading received headers via headers.GetReaderAtHeader(i)
         // (the received header is a MessageHeaderInfo, not a MessageHeader).
@@ -125,7 +189,7 @@ namespace System.Text.Xml.CoreWCF.Tests
         // ---- Unsupported layouts: the adapter reports them, it does not silently drop ----
         // Each test builds an OperationDescription with an unsupported layout and verifies
         // the adapter's Validate rejects it with NotSupportedException. The adapter only
-        // supports single, non-char body parts and headers with default settings.
+        // supports single body parts and headers with default settings.
         [Fact] public void UnsupportedHeaderSettingIsRejected()
         {
             var behavior = new UseSystemTextXmlAttribute();
@@ -140,11 +204,13 @@ namespace System.Text.Xml.CoreWCF.Tests
             Assert.Throws<NotSupportedException>(() => behavior.Validate(operationDescription));
         }
 
-        [Fact] public void CharBodyPartIsRejected()
+        [Fact] public void CharBodyPartIsAccepted()
         {
+            // Since the BCL code-point char change, STX and BCL write char with the same
+            // wire form, so the adapter accepts (and round-trips) char body parts.
             var behavior = new UseSystemTextXmlAttribute();
             var operationDescription = BuildOperationWithCharBodyPart();
-            Assert.Throws<NotSupportedException>(() => behavior.Validate(operationDescription));
+            behavior.Validate(operationDescription);
         }
 
         [Fact] public void RepeatedHeaderIsRejected()
@@ -154,11 +220,21 @@ namespace System.Text.Xml.CoreWCF.Tests
             Assert.Throws<NotSupportedException>(() => behavior.Validate(operationDescription));
         }
 
-        [Fact] public void CharHeaderIsRejected()
+        [Fact] public void CharHeaderIsAccepted()
         {
             var behavior = new UseSystemTextXmlAttribute();
             var operationDescription = BuildOperationWithCharHeader();
-            Assert.Throws<NotSupportedException>(() => behavior.Validate(operationDescription));
+            behavior.Validate(operationDescription);
+        }
+
+        [Fact] public void EncodedOperationIsRejected()
+        {
+            // The encoded use is exposed by the attribute's surface but not implemented, so
+            // validation must reject it at host start rather than silently mis-serializing.
+            var behavior = new UseSystemTextXmlAttribute();
+            var operationDescription = BuildEncodedOperation();
+            NotSupportedException ex = Assert.Throws<NotSupportedException>(() => behavior.Validate(operationDescription));
+            Assert.Contains("encoded", ex.Message);
         }
 
         // ---- Adapter activity: proves CoreWCF discovers and applies the adapter ----
@@ -287,7 +363,7 @@ namespace System.Text.Xml.CoreWCF.Tests
         }
 
         // Builds an OperationDescription whose request message carries a char body part.
-        // The adapter must reject it (BCL and STX serialize char differently).
+        // The adapter accepts it: BCL and STX now agree on the code-point char wire form.
         private static OperationDescription BuildOperationWithCharBodyPart()
         {
             var contract = new ContractDescription("ITypeService", "http://tempuri.org/");
@@ -324,7 +400,7 @@ namespace System.Text.Xml.CoreWCF.Tests
         }
 
         // Builds an OperationDescription whose request message carries a char header.
-        // The adapter must reject it (BCL and STX serialize char differently).
+        // The adapter accepts it: BCL and STX now agree on the code-point char wire form.
         private static OperationDescription BuildOperationWithCharHeader()
         {
             var contract = new ContractDescription("IHeaderService", "http://tempuri.org/");
@@ -340,10 +416,23 @@ namespace System.Text.Xml.CoreWCF.Tests
             return operationDescription;
         }
 
-        private ChannelFactory<T> CreateFactory<T>(string path) where T : class
+        // Builds an OperationDescription whose contract declares the encoded use. The
+        // adapter does not implement encoding contributions, so validation must reject it.
+        private static OperationDescription BuildEncodedOperation()
+        {
+            var contract = new ContractDescription("IEncodedService", "http://tempuri.org/");
+            contract.ContractType = typeof(EncodedContracts.IEncodedService);
+
+            var operationDescription = new OperationDescription("Echo", contract);
+            var message = new MessageDescription("http://tempuri.org/Echo", MessageDirection.Input);
+            operationDescription.Messages.Add(message);
+            return operationDescription;
+        }
+
+        private ChannelFactory<T> CreateFactory<T>(string path, IWebHost host = null) where T : class
         {
             var binding = new BasicHttpBinding();
-            var factory = new ChannelFactory<T>(binding, new EndpointAddress(new Uri($"http://localhost:{GetHttpPort(_host)}{path}")));
+            var factory = new ChannelFactory<T>(binding, new EndpointAddress(new Uri($"http://localhost:{GetHttpPort(host ?? _host)}{path}")));
             factory.Open();
             return factory;
         }
@@ -487,6 +576,44 @@ namespace System.Text.Xml.CoreWCF.Tests
                 "The copier must preserve leading and trailing whitespace around content.");
         }
 
+        // Outbound/inbound fidelity through the adapter's rebuilt part options: lifecycle
+        // callbacks declared by the contract type must survive the namespace rebuild in
+        // CreatePartOptions (finding #7 regression - the legacy 5-arg metadata dropped them).
+        [Fact] public void ComplexPartPreservesLifecycleCallbacks()
+        {
+            LifecycleComplex.CallbackTotal = 0;
+            var part = new StxXmlSerializer.PartInfo("c", typeof(LifecycleComplex), 0, "http://tempuri.org/", "http://tempuri.org/");
+            var serializer = new StxXmlSerializer(null, "http://tempuri.org/", false, new[] { part }, Array.Empty<StxXmlSerializer.PartInfo>(), false);
+
+            var ms = new MemoryStream();
+            string xml;
+            using (var writer = XmlDictionaryWriter.CreateTextWriter(ms))
+            {
+                writer.WriteStartElement("Body", "http://schemas.xmlsoap.org/soap/envelope/");
+                serializer.SerializeBody(writer, null, new object[] { new LifecycleComplex { Value = 7 } });
+                writer.WriteEndElement();
+                writer.Flush();
+                ms.Position = 0;
+                xml = new StreamReader(ms).ReadToEnd();
+            }
+            Assert.Equal(2, LifecycleComplex.CallbackTotal); // OnSerializing + OnSerialized ran.
+
+            var doc = new XmlDocument();
+            doc.LoadXml(xml);
+            XmlElement partElement = doc.DocumentElement!.FirstChild as XmlElement
+                ?? throw new InvalidOperationException("The body must contain the complex part.");
+            Assert.Contains(">7<", partElement.OuterXml);
+
+            using (XmlDictionaryReader reader = CreateReaderAtRoot(partElement.OuterXml))
+            {
+                object[] parameters = new object[1];
+                serializer.DeserializeBody(reader, parameters);
+                var value = (LifecycleComplex)parameters[0];
+                Assert.Equal(7, value.Value);
+            }
+            Assert.Equal(4, LifecycleComplex.CallbackTotal); // + OnDeserializing + OnDeserialized.
+        }
+
         private static XmlDictionaryReader CreateReaderAtRoot(string xml)
         {
             var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
@@ -561,6 +688,26 @@ namespace System.Text.Xml.CoreWCF.Tests
                 builder.AddService<Server.MixedService>();
                 builder.AddServiceEndpoint<Server.MixedService, Server.IMixedService>(
                     new global::CoreWCF.BasicHttpBinding(), "/Mixed/mixed.svc");
+            });
+        }
+    }
+
+    // Host for the TaskOperationHostStartsAndRoundTrips test. The service's only operation
+    // is TAP; [XmlSerializerFormat] sits on the method (TaskMethod), not the contract.
+    internal class TaskStartup
+    {
+        public void ConfigureServices(IServiceCollection services)
+        {
+            services.AddServiceModelServices();
+        }
+
+        public void Configure(IApplicationBuilder app)
+        {
+            app.UseServiceModel(builder =>
+            {
+                builder.AddService<TaskServer.StxTaskService>();
+                builder.AddServiceEndpoint<TaskServer.StxTaskService, TaskServer.ITaskService>(
+                    new global::CoreWCF.BasicHttpBinding(), "/TaskService/task.svc");
             });
         }
     }

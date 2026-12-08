@@ -10,8 +10,8 @@
     <RootNamespace>System.Text.Xml.CoreWCF</RootNamespace>
     <!-- Mirrors the CoreWCF-Stx fork (nullable disabled) so the serializer bridge can return null for empty bodies/headers. -->
     <Nullable>disable</Nullable>
-    <!-- CoreWCF.Primitives 1.9.2 transitively references Microsoft.AspNetCore.WebUtilities 2.3.10, which has a known moderate-severity advisory (GHSA-6527-9fp8-r4x6). This dependency is not controlled by this package, so the vulnerability warning is downgraded to a warning rather than an error. -->
-    <NoWarn>$(NoWarn);NU1902</NoWarn>
+    <!-- CoreWCF.Primitives 1.9.2 transitively references Microsoft.AspNetCore.WebUtilities 2.3.10, which carries the moderate-severity advisory GHSA-6527-9fp8-r4x6 (CVE-2026-118750, multipart-form buffering DoS; patched only in 2.3.14). The dependency is not controlled by this package and CoreWCF has no release on the patched version, so the audit warning is kept visible but not treated as an error. Revisit when a CoreWCF release moves to Microsoft.AspNetCore.WebUtilities >= 2.3.14. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1902</WarningsNotAsErrors>
     <RepositoryUrl>https://github.com/ChaseDRedmon/System.Text.Xml</RepositoryUrl>
   </PropertyGroup>
   <ItemGroup>

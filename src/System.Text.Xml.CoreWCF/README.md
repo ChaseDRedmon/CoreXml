@@ -92,7 +92,5 @@ fast at operation-application time, not at the first message.
 
 ## Known limitations
 
-- `char` is not wire-compatible with the BCL `XmlSerializer` (BCL emits the numeric code
-  point; System.Text.Xml emits the character). Tracked separately at the library level.
 - Body/header serialization is not thread-cached across operations; the serializer options
   are cached per part type.

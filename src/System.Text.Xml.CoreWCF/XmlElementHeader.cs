@@ -27,6 +27,13 @@ namespace System.Text.Xml.CoreWCF
 
         protected override void OnWriteHeaderContents(XmlDictionaryWriter writer, MessageVersion messageVersion)
         {
+            // Copy the header element's own attributes before its content so markers such
+            // as xsi:nil (a null value) and namespaced attributes survive the re-emit. The
+            // namespace URI is written per attribute, so prefixes are rebound correctly.
+            foreach (XmlAttribute attribute in _element.Attributes)
+            {
+                writer.WriteAttributeString(attribute.LocalName, attribute.NamespaceURI, attribute.Value);
+            }
             foreach (XmlNode node in _element.ChildNodes)
             {
                 if (node is XmlElement child)

@@ -23,6 +23,28 @@ namespace System.Text.Xml.CoreWCF.Tests
         public string B { get; set; }
     }
 
+    // Implements every System.Text.Xml lifecycle callback so the adapter's rebuilt part
+    // metadata must preserve them (finding #7 regression target). CallbackTotal is
+    // test-observation state, reset by the observing test.
+    public class LifecycleComplex :
+        global::System.Text.Xml.Serialization.IXmlOnSerializing,
+        global::System.Text.Xml.Serialization.IXmlOnSerialized,
+        global::System.Text.Xml.Serialization.IXmlOnDeserializing,
+        global::System.Text.Xml.Serialization.IXmlOnDeserialized
+    {
+        public static int CallbackTotal;
+
+        public int Value { get; set; }
+
+        public void OnSerializing() => CallbackTotal++;
+        public void OnSerialized() => CallbackTotal++;
+        public void OnDeserializing() => CallbackTotal++;
+        public void OnDeserialized() => CallbackTotal++;
+    }
+
+    // Enum shared by the scalar wire conformance and socket tests.
+    public enum WireColor { Red = 0, Green = 1, Blue = 2 }
+
     public class AllPrimitives
     {
         public byte Byte { get; set; }
@@ -86,6 +108,22 @@ namespace System.Text.Xml.CoreWCF.Tests
             [global::CoreWCF.OperationContract] NestedComplex GetNested(NestedComplex c);
             [UseSystemTextXml]
             [global::CoreWCF.OperationContract] string GetCombined(SimpleComplex c, int n);
+            [UseSystemTextXml]
+            [global::CoreWCF.OperationContract] string Ping();
+            [UseSystemTextXml]
+            [global::CoreWCF.OperationContract] char GetChar(char c);
+            [UseSystemTextXml]
+            [global::CoreWCF.OperationContract] ushort GetUShort(ushort v);
+            [UseSystemTextXml]
+            [global::CoreWCF.OperationContract] uint GetUInt(uint v);
+            [UseSystemTextXml]
+            [global::CoreWCF.OperationContract] ulong GetULong(ulong v);
+            [UseSystemTextXml]
+            [global::CoreWCF.OperationContract] sbyte GetSByte(sbyte v);
+            [UseSystemTextXml]
+            [global::CoreWCF.OperationContract] WireColor GetColor(WireColor c);
+            [UseSystemTextXml]
+            [global::CoreWCF.OperationContract] int? GetNullableInt(int? v);
         }
 
         // Server implementation: pure echo.
@@ -106,6 +144,14 @@ namespace System.Text.Xml.CoreWCF.Tests
             public AllPrimitives GetAllPrimitives(AllPrimitives p) => p;
             public NestedComplex GetNested(NestedComplex c) => c;
             public string GetCombined(SimpleComplex c, int n) => c.A.ToString() + c.B + n;
+            public string Ping() => "pong";
+            public char GetChar(char c) => c;
+            public ushort GetUShort(ushort v) => v;
+            public uint GetUInt(uint v) => v;
+            public ulong GetULong(ulong v) => v;
+            public sbyte GetSByte(sbyte v) => v;
+            public WireColor GetColor(WireColor c) => c;
+            public int? GetNullableInt(int? v) => v;
         }
     }
 
@@ -131,6 +177,14 @@ namespace System.Text.Xml.CoreWCF.Tests
             [System.ServiceModel.OperationContract] AllPrimitives GetAllPrimitives(AllPrimitives p);
             [System.ServiceModel.OperationContract] NestedComplex GetNested(NestedComplex c);
             [System.ServiceModel.OperationContract] string GetCombined(SimpleComplex c, int n);
+            [System.ServiceModel.OperationContract] string Ping();
+            [System.ServiceModel.OperationContract] char GetChar(char c);
+            [System.ServiceModel.OperationContract] ushort GetUShort(ushort v);
+            [System.ServiceModel.OperationContract] uint GetUInt(uint v);
+            [System.ServiceModel.OperationContract] ulong GetULong(ulong v);
+            [System.ServiceModel.OperationContract] sbyte GetSByte(sbyte v);
+            [System.ServiceModel.OperationContract] WireColor GetColor(WireColor c);
+            [System.ServiceModel.OperationContract] int? GetNullableInt(int? v);
         }
     }
 
@@ -245,6 +299,50 @@ namespace System.Text.Xml.CoreWCF.Tests
         {
             [System.ServiceModel.OperationContract] int GetOptedIn(int n);
             [System.ServiceModel.OperationContract] int GetStock(int n);
+        }
+    }
+    // ---- Task service: verifies [XmlSerializerFormat] discovery on Task-returning methods.
+    // The attribute sits on the operation method only (no contract-level attribute), which is
+    // the shape CoreWCF exposes for TAP operations: SyncMethod is null and the attribute is
+    // discovered on TaskMethod. ----
+    namespace TaskServer
+    {
+        [global::CoreWCF.ServiceContract(Namespace = "http://tempuri.org/")]
+        public interface ITaskService
+        {
+            [UseSystemTextXml]
+            [global::CoreWCF.XmlSerializerFormat]
+            [global::CoreWCF.OperationContract] System.Threading.Tasks.Task<int> GetIntAsync(int n);
+        }
+
+        public class StxTaskService : ITaskService
+        {
+            public System.Threading.Tasks.Task<int> GetIntAsync(int n) => System.Threading.Tasks.Task.FromResult(n * 2);
+        }
+    }
+
+    namespace TaskClient
+    {
+        [System.ServiceModel.ServiceContract(Namespace = "http://tempuri.org/")]
+        [System.ServiceModel.XmlSerializerFormat]
+        public interface ITaskService
+        {
+            [System.ServiceModel.OperationContract]
+            System.Threading.Tasks.Task<int> GetIntAsync(int n);
+        }
+    }
+
+    // ---- Encoded marker: exercises the encoded-use rejection at validation time. The adapter
+    // does not implement the stock formatter's encoding contributions, so it must reject this
+    // contract at host start instead of silently mis-serializing. ----
+    namespace EncodedContracts
+    {
+        [global::CoreWCF.ServiceContract(Namespace = "http://tempuri.org/")]
+        [global::CoreWCF.XmlSerializerFormat(Use = global::CoreWCF.OperationFormatUse.Encoded)]
+        public interface IEncodedService
+        {
+            [UseSystemTextXml]
+            [global::CoreWCF.OperationContract] string Echo(string s);
         }
     }
 }

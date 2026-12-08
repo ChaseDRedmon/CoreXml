@@ -151,6 +151,11 @@ namespace System.Text.Xml.CoreWCF
 
         private static object DeserializeHeader(string xml, MessageHeaderDescription headerDescription)
         {
+            // xsi:nil headers unbind to null through the same shared semantics as body parts.
+            if (StxXmlSerializer.IsNilXml(xml))
+            {
+                return StxXmlSerializer.NilValue(headerDescription.Type);
+            }
             if (StxXmlSerializer.IsScalarType(headerDescription.Type))
             {
                 XmlDocument doc = new XmlDocument();
