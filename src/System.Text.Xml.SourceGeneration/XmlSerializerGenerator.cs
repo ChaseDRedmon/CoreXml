@@ -2807,27 +2807,13 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.Append("}");
                 b.AppendLine();
             }
-            else if (namedScalar.SpecialType == SpecialType.System_String)
-            {
-                // Stock-aligned empty-content spelling (#392, oracle runs 1-3): stock skips the text write for a
-                // string member whose value formats to "" so the element self-closes. The getter is cached once
-                // (P3OwnedByteCarrierTests counts getter calls); a runtime null keeps its current empty-content
-                // spelling because AppendEscaped(null) writes nothing today.
-                var memberLocal = "__m" + memberIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                b.Append("var ").Append(memberLocal).Append(" = o.").Append(prop).Append(";");
-                b.AppendLine();
-                EmitOpenTag(b, coreAssembly, p, nsModels, model, recordEmptyClose: true);
-                b.Append("if (").Append(memberLocal).Append(" is { Length: > 0 }) { AppendEscaped(sb, ").Append(memberLocal).Append("); sb.Append(").Append(Literal("</" + xmlName + ">")).Append("); }");
-                b.AppendLine();
-                b.Append("else if (").Append(memberLocal).Append(" is not null) { sb.Length = __teC; sb.Append(").Append(Literal(" />")).Append("); }");
-                b.AppendLine();
-                b.Append("else sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
-                b.AppendLine();
-            }
             else
             {
                 EmitOpenTag(b, coreAssembly, p, nsModels, model);
-                b.Append("sb.Append(").Append(EmitScalarFormat(coreAssembly, p.Type, "o." + prop)).Append(");");
+                if (namedScalar.SpecialType == SpecialType.System_String)
+                    b.Append("AppendEscaped(sb, o.").Append(prop).Append(");");
+                else
+                    b.Append("sb.Append(").Append(EmitScalarFormat(coreAssembly, p.Type, "o." + prop)).Append(");");
                 b.AppendLine();
                 b.Append("sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
                 b.AppendLine();
@@ -2983,10 +2969,14 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             }
             if (n.SpecialType == SpecialType.System_String)
             {
-                // #392: an empty string item self-closes like stock's <string />; pick the open-tag spelling by value length.
-                b.Append("    if (__it.Length > 0) { sb.Append(").Append(Literal("<Item" + (itemNs ? " xmlns=\"\"" : "") + ">")).Append("); AppendEscaped(sb, __it); sb.Append(").Append(Literal("</Item>")).Append("); }");
+                // #392: an empty string item self-closes like stock's <string />; pick the open-tag spelling by
+                // value. A runtime-null item keeps its historical empty-content spelling because AppendEscaped(null)
+                // writes nothing today, and the pattern guard avoids CS8602 on null-forgiving item sources.
+                b.Append("    if (__it is { Length: > 0 }) { sb.Append(").Append(Literal("<Item" + (itemNs ? " xmlns=\"\"" : "") + ">")).Append("); AppendEscaped(sb, __it); sb.Append(").Append(Literal("</Item>")).Append("); }");
                 b.AppendLine();
-                b.Append("    else sb.Append(").Append(Literal("<Item" + (itemNs ? " xmlns=\"\"" : "") + " />")).Append(");");
+                b.Append("    else if (__it is not null) sb.Append(").Append(Literal("<Item" + (itemNs ? " xmlns=\"\"" : "") + " />")).Append(");");
+                b.AppendLine();
+                b.Append("    else { sb.Append(").Append(Literal("<Item" + (itemNs ? " xmlns=\"\"" : "") + ">")).Append("); AppendEscaped(sb, __it); sb.Append(").Append(Literal("</Item>")).Append("); }");
             }
             else
                 b.Append("    sb.Append(").Append(Literal("<Item" + (itemNs ? " xmlns=\"\"" : "") + ">")).Append(").Append(").Append(EmitScalarFormat(coreAssembly, itemType, "__it")).Append(").Append(").Append(Literal("</Item>")).Append(");");
