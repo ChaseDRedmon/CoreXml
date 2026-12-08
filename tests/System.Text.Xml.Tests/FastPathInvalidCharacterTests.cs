@@ -125,12 +125,12 @@ public sealed class FastPathInvalidCharacterTests
     }
 
     [Fact]
-    public void LegalityTail_EmitsComparisonOnlyRangeChecks_WithoutNumericCasts()
+    public void LegalityValidation_EmitsLibraryGuardCall_WithoutNumericCasts()
     {
-        // The rejected P2 was a (uint) cast in the tail: consumers compiled with overflow checking
-        // would get OverflowException instead of ArgumentException. Roslyn exposes no checked-consumer
-        // compilation flag, so this pins the prescribed invariant directly: the emitted context source
-        // carries no numeric casts at all, and the comparison-only checks are present verbatim.
+        // Issue #385 moved legality enforcement out of the emitted per-character tail into the
+        // library-side FastWriteValidation guard (vector band scan + scalar oracle fallback), so the
+        // overflow-checked-consumer concern is resolved structurally. This pins the wiring: both
+        // escape helpers call the guard exactly, and the generated source carries no numeric casts.
         string source = """
             using System.Text.Xml.Serialization;
             public class CastFreeModel { [XmlElement("T")] public string T { get; set; } = ""; }
@@ -152,8 +152,39 @@ public sealed class FastPathInvalidCharacterTests
         Assert.Contains("AppendEscaped", generated);
         Assert.DoesNotContain("(uint)", generated);
         Assert.DoesNotContain("checked(", generated);
-        Assert.Contains("__c >= ' '", generated);
-        Assert.Contains("value[__i + 1] >= '\\uDC00'", generated);
+        Assert.Contains("System.Text.Xml.Internal.FastWriteValidation.Validate(value);", generated);
+    }
+
+    [Fact]
+    public void EveryCodeUnit_MatchesTheReflectionValidatorContract()
+    {
+        // The vector band pre-scan must never let an illegal unit through: for every code unit in a
+        // plain string, FastWriteValidation.Validate throws exactly when the authoritative scalar
+        // validator does, with the same type, message and parameter (issues #356/#385 oracle).
+        for (int u = 0; u <= 0xFFFF; u++) AssertValidationParity("x" + (char)u + "y");
+        foreach (var s in new[] { "\U0001F600", "a\U0001F600b", "\uD83D\uDE00x", "\uFFFD", "\uFFFE", "\t\n\r", "" })
+            AssertValidationParity(s);
+        // Pair structure and vector-chunk boundaries (issue #385: the band scan covers surrogate
+        // pairs via overlapping +-1 unit windows, so boundary placement must not change verdicts).
+        int width = System.Numerics.Vector<ushort>.Count;
+        foreach (var s in new[]
+                 {
+                     "\uD800\uDC00", "\uDC00\uD800", "\uD800x\uDC00", "\uDBFF\uDC00\u0001",
+                     new string('x', width - 1) + "\uD83D\uDE00", new string('x', width) + "\uD83D\uDE00",
+                     "\uD83D\uDE00" + new string('x', width - 1),
+                     new string('\uD83D', width) + "\uDE00", "\uDBFF" + new string('\uDC00', width),
+                 })
+            AssertValidationParity(s);
+    }
+
+    private static void AssertValidationParity(string value)
+    {
+        Exception? shim = null, oracle = null;
+        try { System.Text.Xml.Internal.FastWriteValidation.Validate(value); } catch (Exception e) { shim = e; }
+        try { Utf8XmlWriter.ValidateCharacters(value); } catch (Exception e) { oracle = e; }
+        Assert.Equal(oracle?.GetType(), shim?.GetType());
+        Assert.Equal(oracle?.Message, shim?.Message);
+        Assert.Equal((oracle as ArgumentException)?.ParamName, (shim as ArgumentException)?.ParamName);
     }
 
     [Fact]
