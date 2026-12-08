@@ -1,0 +1,222 @@
+// Licensed to the .NET Foundation under one or more agreements.
+// The .NET Foundation licenses this file to you under the MIT license.
+
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Reflection;
+using CoreWCF;
+using CoreWCF.Channels;
+using CoreWCF.Description;
+using CoreWCF.Dispatcher;
+
+namespace System.Text.Xml.CoreWCF
+{
+    /// <summary>
+    /// Operation-level opt-in that serializes the body and header of the XMLSerializer
+    /// message format with System.Text.Xml.
+    /// </summary>
+    /// <remarks>
+    /// Apply this attribute to an operation method to use the STX serializer for that
+    /// operation. CoreWCF discovers IOperationBehavior attributes on the operation method
+    /// (not on the contract), so it is applied per operation. The operation must also use
+    /// the XML serializer format (<see cref="XmlSerializerFormatAttribute"/>). Only headers
+    /// with default mustUnderstand/actor/relay settings are supported; contracts declaring
+    /// non-default settings are rejected when the behavior is applied.
+    /// </remarks>
+    [AttributeUsage(AttributeTargets.Method, AllowMultiple = false)]
+    public sealed class UseSystemTextXmlAttribute : Attribute, IOperationBehavior
+    {
+        // CoreWCF instantiates the behavior once per operation, so the operations it
+        // configures are recorded in a static registry. This lets a caller (or a test) observe,
+        // after the host starts, exactly which operations the adapter took over and the
+        // formatter it assigned to each. Entries are held weakly: dispatch operations belong
+        // to a host, and a disposed host must not keep them (and everything they reference)
+        // alive through this static registry. The observation contract is unchanged while a
+        // host is running, because its dispatch operations are reachable from it.
+        private static readonly object _appliedLock = new object();
+        private static readonly List<WeakReference<DispatchOperation>> _appliedOperations = new List<WeakReference<DispatchOperation>>();
+
+        private static void PruneCollectedLocked()
+        {
+            for (int i = _appliedOperations.Count - 1; i >= 0; i--)
+            {
+                if (!_appliedOperations[i].TryGetTarget(out _))
+                {
+                    _appliedOperations.RemoveAt(i);
+                }
+            }
+        }
+
+        internal static IReadOnlyList<DispatchOperation> ConfiguredOperations
+        {
+            get
+            {
+                lock (_appliedLock)
+                {
+                    PruneCollectedLocked();
+                    var live = new List<DispatchOperation>();
+                    foreach (WeakReference<DispatchOperation> reference in _appliedOperations)
+                    {
+                        if (reference.TryGetTarget(out DispatchOperation operation))
+                        {
+                            live.Add(operation);
+                        }
+                    }
+                    return live;
+                }
+            }
+        }
+
+        internal static void ClearConfiguredOperations()
+        {
+            lock (_appliedLock)
+            {
+                _appliedOperations.Clear();
+            }
+        }
+
+        public void Validate(OperationDescription operationDescription)
+        {
+            if (operationDescription == null) throw new ArgumentNullException(nameof(operationDescription));
+            ValidateOperation(operationDescription);
+        }
+
+        public void AddBindingParameters(OperationDescription operationDescription, BindingParameterCollection bindingParameters)
+        {
+            // No binding parameters are required.
+        }
+
+        public void ApplyDispatchBehavior(OperationDescription description, DispatchOperation dispatch)
+        {
+            if (description == null) throw new ArgumentNullException(nameof(description));
+            if (dispatch == null) throw new ArgumentNullException(nameof(dispatch));
+
+            ValidateOperation(description);
+            var (isRpc, isEncoded) = GetFormat(description);
+            dispatch.Formatter = new StxOperationFormatter(description, isRpc, isEncoded);
+            dispatch.DeserializeRequest = true;
+            dispatch.SerializeReply = true;
+            lock (_appliedLock)
+            {
+                // Prune on registration too: with no production reader of the observation
+                // list, repeated channel rebuilds would otherwise grow it without bound.
+                PruneCollectedLocked();
+                _appliedOperations.Add(new WeakReference<DispatchOperation>(dispatch));
+            }
+        }
+
+        public void ApplyClientBehavior(OperationDescription description, ClientOperation proxy)
+        {
+            if (description == null) throw new ArgumentNullException(nameof(description));
+            if (proxy == null) throw new ArgumentNullException(nameof(proxy));
+
+            ValidateOperation(description);
+            var (isRpc, isEncoded) = GetFormat(description);
+            proxy.Formatter = new StxOperationFormatter(description, isRpc, isEncoded);
+            proxy.SerializeRequest = true;
+            proxy.DeserializeReply = true;
+        }
+
+        // Validates that the operation's body parts and headers are within the set of
+        // layouts the adapter supports. Unsupported layouts are rejected at startup so
+        // the adapter never silently drops or mis-serializes them.
+        private static void ValidateOperation(OperationDescription description)
+        {
+            // The encoded use is exposed by the attribute's surface but not implemented by
+            // the adapter (the stock formatter's WriteBodyAttributes encoding contributions
+            // are not reproduced), so reject it at startup like other unsupported layouts.
+            XmlSerializerFormatAttribute format = FindSerializerFormat(description);
+            if (format != null && format.Use == OperationFormatUse.Encoded)
+            {
+                throw new NotSupportedException(
+                    $"The STX CoreWCF adapter does not support the encoded message use on '{description.Name}'; " +
+                    "use literal (the default) or the stock formatter.");
+            }
+
+            foreach (MessageDescription message in description.Messages)
+            {
+                ValidateBody(message);
+                ValidateHeaders(message);
+            }
+        }
+
+        // Body parts must be single (not repeated/collection).
+        private static void ValidateBody(MessageDescription message)
+        {
+            if (message.Body.ReturnValue != null)
+            {
+                ValidatePart("return value", message.Body.ReturnValue);
+            }
+            foreach (MessagePartDescription part in message.Body.Parts)
+            {
+                ValidatePart(part.Name, part);
+            }
+        }
+
+        private static void ValidatePart(string name, MessagePartDescription part)
+        {
+            if (part.Multiple)
+            {
+                throw new NotSupportedException(
+                    $"The STX CoreWCF adapter does not support the repeated body part '{name}'.");
+            }
+        }
+
+        // Headers must have default mustUnderstand/actor/relay settings and must not be
+        // repeated or a catch-all collection. Silently dropping a declared setting would
+        // change the SOAP contract, so fail clearly.
+        private static void ValidateHeaders(MessageDescription message)
+        {
+            foreach (MessageHeaderDescription header in message.Headers)
+            {
+                if (header.Multiple)
+                {
+                    throw new NotSupportedException(
+                        $"The STX CoreWCF adapter does not support the repeated or catch-all header '{header.Name}'.");
+                }
+                if (header.MustUnderstand || header.Relay || (header.Actor != null && header.Actor.Length > 0))
+                {
+                    throw new NotSupportedException(
+                        $"The STX CoreWCF adapter does not support the '{header.Name}' header with non-default " +
+                        $"mustUnderstand/actor/relay settings. Use the stock formatter for such headers.");
+                }
+            }
+        }
+
+        // Discovers the operation's [XmlSerializerFormat]. The attribute may sit on the
+        // contract or on any of the operation's method shapes: a Task-returning operation
+        // has no SyncMethod, and an APM operation carries Begin/End methods, so every
+        // method handle is inspected before falling back to the contract type.
+        private static XmlSerializerFormatAttribute FindSerializerFormat(OperationDescription description)
+        {
+            foreach (MethodInfo method in new[] { description.SyncMethod, description.TaskMethod, description.BeginMethod, description.EndMethod })
+            {
+                if (method != null)
+                {
+                    XmlSerializerFormatAttribute attr = method.GetCustomAttribute<XmlSerializerFormatAttribute>();
+                    if (attr != null)
+                    {
+                        return attr;
+                    }
+                }
+            }
+            return description.DeclaringContract?.ContractType?.GetCustomAttribute<XmlSerializerFormatAttribute>();
+        }
+
+        private static (bool IsRpc, bool IsEncoded) GetFormat(OperationDescription description)
+        {
+            XmlSerializerFormatAttribute attr = FindSerializerFormat(description);
+            if (attr == null)
+            {
+                throw new InvalidOperationException(
+                    $"The STX CoreWCF adapter requires the operation to use the XML serializer format " +
+                    $"([XmlSerializerFormat]) on '{description.Name}'.");
+            }
+
+            bool isRpc = attr.Style == OperationFormatStyle.Rpc;
+            bool isEncoded = attr.Use == OperationFormatUse.Encoded;
+            return (isRpc, isEncoded);
+        }
+    }
+}

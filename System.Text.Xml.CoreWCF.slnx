@@ -1,0 +1,11 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/System.Text.Xml.CoreWCF/System.Text.Xml.CoreWCF.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/System.Text.Xml.CoreWCF.Tests/System.Text.Xml.CoreWCF.Tests.csproj" />
+  </Folder>
+  <Folder Name="/samples/">
+    <Project Path="samples/System.Text.Xml.CoreWCF.Sample/System.Text.Xml.CoreWCF.Sample.csproj" />
+  </Folder>
+</Solution>

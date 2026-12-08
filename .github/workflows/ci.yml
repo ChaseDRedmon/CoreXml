@@ -3,6 +3,27 @@ on: workflow_dispatch
 permissions:
   contents: read
 jobs:
+  corewcf-adapter:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.100
+      - name: Override the repository SDK pin for the adapter (net11.0 target)
+        shell: bash
+        run: |
+          set -euo pipefail
+          # The repository pins 10.0.300 for the main solution. The CoreWCF adapter targets
+          # net10.0;net11.0, so it needs the .NET 11 SDK. Override the pin in this checkout
+          # only; the committed global.json is unchanged.
+          printf '{\n  "sdk": {\n    "version": "11.0.100",\n    "rollForward": "latestFeature"\n  }\n}\n' > global.json
+      - name: Test the adapter on net10.0
+        run: dotnet test tests/System.Text.Xml.CoreWCF.Tests/System.Text.Xml.CoreWCF.Tests.csproj -c Release -f net10.0
+      - name: Test the adapter on net11.0
+        run: dotnet test tests/System.Text.Xml.CoreWCF.Tests/System.Text.Xml.CoreWCF.Tests.csproj -c Release -f net11.0
   test-build:
     runs-on: ubuntu-latest
     env:
