@@ -216,6 +216,28 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
     }
 
     public abstract Metadata.XmlTypeInfo? GetTypeInfo(Type type);
+
+    /// <summary>Attempts a fast one-pass deserialization of a UTF-8 document into the given type.</summary>
+    /// <remarks>Generated contexts override this to dispatch to emitted one-pass deserializers for supported
+    /// shapes (scalars, nested objects, arrays, collections). Returning false leaves the existing reflection-based
+    /// (general reader) path in charge; returning true must yield a result identical to that path for the accepted
+    /// input. The base implementation is always false, so contexts without generated deserializers never take the fast path.</remarks>
+    public virtual bool TryDeserialize(Type type, ReadOnlySpan<byte> xml, out object? value)
+    {
+        value = null;
+        return false;
+    }
+
+    /// <summary>Attempts a fast one-pass serialization of value into a UTF-8 byte array.</summary>
+    /// <remarks>Generated contexts override this to dispatch to emitted one-pass serializers for supported
+    /// shapes (scalars, nested objects, arrays, collections). Returning false leaves the existing reflection-based
+    /// (general writer) path in charge; returning true must yield output identical to that path for the accepted
+    /// input. The base implementation is always false, so contexts without generated serializers never take the fast path.</remarks>
+    public virtual bool TrySerialize(Type type, object? value, out byte[]? bytes)
+    {
+        bytes = null;
+        return false;
+    }
 }
 
 /// <summary>Converts the contents of an XML element. Read must consume exactly that element.</summary>
