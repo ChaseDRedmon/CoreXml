@@ -35,7 +35,7 @@ internal static class Scalar
     internal static string Format(object value, Type type)
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
-        if (type.IsEnum) return Enum.Format(type, value, "G");
+        if (type.IsEnum) return FormatEnum(type, value);
         string result = value switch
         {
             string v => v, char v => ((int)v).ToString(CultureInfo.InvariantCulture), bool v => v ? "true" : "false",
@@ -57,6 +57,95 @@ internal static class Scalar
         // Retain a custom memory manager while its borrowed span is encoded.
         GC.KeepAlive(value);
         return result;
+    }
+
+    // Stock-aligned enum wire contract (#365). Reads accept exact member names only for ordinary
+    // enums and whitespace-separated exact member names (OR-combined, duplicates allowed) for
+    // [Flags]; numbers, commas, case variants and empty text reject. Writes validate against the
+    // defined set; undefined values throw in the stock message shape, and flag combinations emit
+    // space-separated ascending names like the BCL (Enum.Format "G" uses commas instead).
+    internal static string FormatEnum(Type enumType, object value)
+    {
+        long bits = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+        if (!IsDefinedValue(enumType, bits))
+            throw new InvalidOperationException($"Instance validation error: '{value}' is not a valid value for {enumType.Name}.");
+        if (!HasFlagsAttribute(enumType)) return NameOfValue(enumType, bits);
+        var parts = new List<string>();
+        foreach (string name in GetNamesSortedByValue(enumType))
+        {
+            long bit = Convert.ToInt64(Enum.Parse(enumType, name, ignoreCase: false), CultureInfo.InvariantCulture);
+            if (bit != 0 && (bits & bit) == bit) parts.Add(name);
+        }
+        // Stock writes zero as the member named None when one exists (observed); otherwise empty.
+        return parts.Count > 0 ? string.Join(" ", parts) : NameOfValue(enumType, 0);
+    }
+
+    private static bool HasFlagsAttribute(Type enumType) =>
+        enumType.GetCustomAttributes(typeof(FlagsAttribute), inherit: false).Length > 0;
+
+    private static bool IsDefinedValue(Type enumType, long bits)
+    {
+        if (HasFlagsAttribute(enumType))
+        {
+            // A combination is defined iff every set bit belongs to some defined member; zero is
+            // defined (None). ponytail: re-parses names per call; cache a value/bit map if enum
+            // writes become hot.
+            long covered = 0;
+            foreach (string name in GetNamesSortedByValue(enumType))
+            {
+                long bit = Convert.ToInt64(Enum.Parse(enumType, name, ignoreCase: false), CultureInfo.InvariantCulture);
+                if (bit != 0) covered |= bit;
+            }
+            return (bits & ~covered) == 0;
+        }
+        foreach (string name in GetNamesSortedByValue(enumType))
+            if (Convert.ToInt64(Enum.Parse(enumType, name, ignoreCase: false), CultureInfo.InvariantCulture) == bits) return true;
+        return false;
+    }
+
+    private static string NameOfValue(Type enumType, long bits)
+    {
+        foreach (string name in GetNamesSortedByValue(enumType))
+            if (Convert.ToInt64(Enum.Parse(enumType, name, ignoreCase: false), CultureInfo.InvariantCulture) == bits) return name;
+        throw new InvalidOperationException($"Instance validation error: '{bits}' is not a valid value for {enumType.Name}.");
+    }
+
+    // Names sorted by underlying value ascending; the BCL writes flag combinations in this order.
+    private static string[] GetNamesSortedByValue(Type enumType)
+    {
+        string[] names = Enum.GetNames(enumType);
+        Array.Sort(names, (a, b) =>
+        {
+            long va = Convert.ToInt64(Enum.Parse(enumType, a, ignoreCase: false), CultureInfo.InvariantCulture);
+            long vb = Convert.ToInt64(Enum.Parse(enumType, b, ignoreCase: false), CultureInfo.InvariantCulture);
+            return va.CompareTo(vb);
+        });
+        return names;
+    }
+
+    internal static object ParseEnum(string text, Type enumType)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        if (!HasFlagsAttribute(enumType))
+        {
+            // Exact member name only: no trimming, no numbers, no commas (stock-observed).
+            foreach (string name in GetNamesSortedByValue(enumType))
+                if (string.Equals(text, name, StringComparison.Ordinal)) return Enum.Parse(enumType, name, ignoreCase: false);
+            throw new InvalidOperationException($"Instance validation error: '{text}' is not a valid value for {enumType.Name}.");
+        }
+
+        // [Flags]: whitespace-separated exact member names, OR-combined; duplicates and padding fine.
+        long result = 0;
+        foreach (string token in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            object? matched = null;
+            foreach (string name in GetNamesSortedByValue(enumType))
+                if (string.Equals(token, name, StringComparison.Ordinal)) { matched = Enum.Parse(enumType, name, ignoreCase: false); break; }
+            if (matched is null)
+                throw new InvalidOperationException($"Instance validation error: '{token}' is not a valid value for {enumType.Name}.");
+            result |= Convert.ToInt64(matched, CultureInfo.InvariantCulture);
+        }
+        return Enum.ToObject(enumType, result);
     }
 
     private static string FormatSingle(float value) => float.IsNegativeInfinity(value) ? "-INF"
@@ -140,7 +229,7 @@ internal static class Scalar
         if (type == typeof(Version)) return Version.Parse(text);
         if (type == typeof(DateOnly)) return DateOnly.ParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         if (type == typeof(TimeOnly)) return TimeOnly.ParseExact(text, ["HH:mm:ss", "HH:mm:ss.FFFFFFF"], CultureInfo.InvariantCulture);
-        if (type.IsEnum) return Enum.Parse(type, text, false);
+        if (type.IsEnum) return ParseEnum(text, type);
         throw new NotSupportedException($"'{type}' is not a scalar XML value.");
     }
 }
