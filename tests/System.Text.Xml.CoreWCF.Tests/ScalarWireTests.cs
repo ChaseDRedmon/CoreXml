@@ -307,8 +307,9 @@ namespace System.Text.Xml.CoreWCF.Tests
             // True round-trip: extract the part element the adapter actually emitted (the capture context
             // wraps it in the SOAP body envelope) and deserialize THAT text.
             int start = captured.IndexOf("<n ", StringComparison.Ordinal);
+            Assert.True(start >= 0, $"Captured opening part element not found in '{captured}'.");
             int end = captured.IndexOf("</n>", start, StringComparison.Ordinal);
-            Assert.True(start >= 0 && end > start, $"Captured part element not found in '{captured}'.");
+            Assert.True(end > start, $"Captured closing part element not found in '{captured}'.");
             string emittedPart = captured.Substring(start, end + "</n>".Length - start);
             object[] parameters = DeserializeParts(typeof(EnumBodyHolder), emittedPart);
             Assert.Equal(WireColor.Green, ((EnumBodyHolder)parameters[0]).E);
