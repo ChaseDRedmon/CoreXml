@@ -77,6 +77,10 @@ public sealed class FastPathReadFidelityTests
         Assert.Throws<XmlException>(() => ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#x100000041;</FidelityTxt>"), out _));
         // 2^64: the long accumulator wrapped to zero; now it declines as malformed.
         Assert.Throws<XmlException>(() => ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#18446744073709551616;</FidelityTxt>"), out _));
+        // 2^64 + 'A': without the guard this wraps to exactly 65 and decoded as 'A' (review P3 —
+        // the 2^64 row above already failed pre-fix via the old zero check, so it proves nothing here).
+        Assert.Throws<XmlException>(() => ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#18446744073709551681;</FidelityTxt>"), out _));
+        Assert.Throws<XmlException>(() => ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#x10000000000000041;</FidelityTxt>"), out _));
         // A too-large-but-accurate reference keeps its full code point in the message.
         var ex = Assert.Throws<XmlException>(() => ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#99999999999;</FidelityTxt>"), out _));
         Assert.Contains("99999999999", ex.Message);
@@ -100,6 +104,18 @@ public sealed class FastPathReadFidelityTests
     {
         var ctx = new FidelityTxtContext(new XmlSerializerOptions());
         Assert.Throws<XmlException>(() => ctx.TryDeserialize(typeof(FidelityTxt), Utf(xml), out _));
+    }
+
+    [Theory]
+    [InlineData("<FidelityAttrs/A=\"y\"></FidelityAttrs>")]  // slash-led attribute token, no space
+    [InlineData("<FidelityAttrs /A=\"y\"></FidelityAttrs>")]
+    public void SlashNotImmediatelyBeforeCloseTag_Declines_InsteadOfAccepting(string xml)
+    {
+        var ctx = new FidelityAttrsContext(new XmlSerializerOptions());
+        Assert.False(ctx.TryDeserialize(typeof(FidelityAttrs), Utf(xml), out _));
+        // The decline routes through the public entry to reflection, which reports its own error
+        // (the library's fallback contract type, as pinned by FastPathStructureTests).
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FidelityAttrs>(Utf(xml), new FidelityAttrsContext(new XmlSerializerOptions())));
     }
 
     [Fact]
