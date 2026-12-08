@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 
 namespace System.Text.Xml;
 
@@ -35,7 +36,7 @@ internal static class Scalar
     internal static string Format(object value, Type type)
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
-        if (type.IsEnum) return Enum.Format(type, value, "G");
+        if (type.IsEnum) return FormatEnum(type, value);
         string result = value switch
         {
             string v => v, char v => ((int)v).ToString(CultureInfo.InvariantCulture), bool v => v ? "true" : "false",
@@ -57,6 +58,110 @@ internal static class Scalar
         // Retain a custom memory manager while its borrowed span is encoded.
         GC.KeepAlive(value);
         return result;
+    }
+
+    // Stock-aligned enum wire contract (#365). Reads accept exact member names only for ordinary
+    // enums and whitespace-separated exact member names (OR-combined, duplicates allowed) for
+    // [Flags]; numbers, commas, case variants and unknown tokens reject. Writes first match a declared
+    // member — stock emits an exact defined composite's name ("ReadWrite") before any decomposition.
+    // Otherwise a flag combination decomposes into every member whose bits are fully contained in the
+    // value (non-subtractive: stock emits aliases too) in DECLARATION order — stock output is not
+    // value-ordered ({Z=4,A=1,M=8,S=2} with 15 writes "Z A M S", oracle run 6) — and is valid only
+    // when the collected bits cover the whole value; anything else throws InvalidOperationException in
+    // the stock message shape (neither Enum.Parse nor Enum.Format "G" reproduces stock's observed
+    // behavior).
+    // ponytail: re-parses member names per call; cache a name-to-bit map if enums get hot (#365 perf gate measures first).
+    internal static string FormatEnum(Type enumType, object value)
+    {
+        RejectOversizedUlongMembers(enumType);
+        // Stock converts through IConvertible.ToInt64 too, so ulong-backed values beyond Int64 overflow in both.
+        long bits = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+        string[] names = DeclaredNames(enumType);
+        foreach (string name in names)
+            if (ValueOf(enumType, name) == bits) return name;
+        if (!HasFlagsAttribute(enumType))
+            throw new InvalidOperationException($"Instance validation error: '{value}' is not a valid value for {WriteDisplay(enumType)}.");
+
+        var parts = new List<string>();
+        long covered = 0;
+        foreach (string name in names)
+        {
+            long bit = ValueOf(enumType, name);
+            if (bit != 0 && (bits & bit) == bit)
+            {
+                parts.Add(name);
+                covered |= bit;
+            }
+        }
+        if (covered != bits)
+            throw new InvalidOperationException($"Instance validation error: '{value}' is not a valid value for {WriteDisplay(enumType)}.");
+
+        // Zero with no zero-valued member formats as empty text; stock serializes that as an empty element.
+        return string.Join(" ", parts);
+    }
+
+    private static long ValueOf(Type enumType, string name) =>
+        Convert.ToInt64(Enum.Parse(enumType, name, ignoreCase: false), CultureInfo.InvariantCulture);
+
+    // Stock orders exact-match preference and decomposition by declaration (metadata) order: {B=1,A=1,C=2}
+    // writes "B"/"B A C" and equal-value aliases keep their declared sequence (oracle runs 6-7).
+    // Enum.GetNames sorts by underlying value and gives no tie guarantee for equal-valued aliases, so
+    // literal fields are collected directly; GetFields returns them in metadata order.
+    private static string[] DeclaredNames(Type enumType)
+    {
+        var names = new List<string>();
+        foreach (FieldInfo field in enumType.GetFields(BindingFlags.Public | BindingFlags.Static))
+            if (field.IsLiteral) names.Add(field.Name);
+        return names.ToArray();
+    }
+
+    // Stock rejects ulong-backed enums whose members exceed Int64 at serializer model construction, so
+    // every write and read of such an enum throws OverflowException regardless of value (oracle runs
+    // 6-7: even a defined low member or the default fails). Reproduce that rejection at the codec boundary.
+    private static void RejectOversizedUlongMembers(Type enumType)
+    {
+        if (enumType.GetEnumUnderlyingType() != typeof(ulong)) return;
+        foreach (string name in DeclaredNames(enumType))
+            ValueOf(enumType, name); // first overflow propagates with the runtime's Int64-overflow message
+    }
+
+    private static bool HasFlagsAttribute(Type enumType) =>
+        enumType.GetCustomAttributes(typeof(FlagsAttribute), inherit: false).Length > 0;
+
+    // Stock message type displays (oracle /var/tmp/stx-bcl-enum-oracle04, runs 4-5): writes use the
+    // dot-separated full name ("Ns.Plain"; nested "Outer.Inner"); flags reads use C# symbol display
+    // ("global::Ns.Fl", "global::Outer.IF"); ordinary reads use the bare type name. '+' becomes '.' in
+    // both display forms, and a global-namespace type's write display is its bare name.
+    private static string WriteDisplay(Type enumType) => (enumType.FullName ?? enumType.Name).Replace('+', '.');
+
+    internal static object ParseEnum(string text, Type enumType)
+    {
+        ArgumentNullException.ThrowIfNull(text);
+        RejectOversizedUlongMembers(enumType); // stock rejects oversized-member ulong enums on reads too (oracle run 7)
+        string[] names = DeclaredNames(enumType);
+        if (!HasFlagsAttribute(enumType))
+        {
+            // Exact member name only: no trimming, no numbers, no commas (stock-observed).
+            // Ordinary read errors name the bare type name even for nested enums (stock-observed: "for Inner.").
+            foreach (string name in names)
+                if (string.Equals(text, name, StringComparison.Ordinal)) return Enum.Parse(enumType, name, ignoreCase: false);
+            throw new InvalidOperationException($"Instance validation error: '{text}' is not a valid value for {enumType.Name}.");
+        }
+
+        // [Flags]: whitespace-separated exact member names, OR-combined; duplicates and padding fine.
+        // Empty or whitespace-only text reads as zero without throwing (stock-observed — stock's token
+        // split ignores empty entries). Flags read errors use the global:: symbol display (stock-observed).
+        long result = 0;
+        foreach (string token in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        {
+            object? matched = null;
+            foreach (string name in names)
+                if (string.Equals(token, name, StringComparison.Ordinal)) { matched = Enum.Parse(enumType, name, ignoreCase: false); break; }
+            if (matched is null)
+                throw new InvalidOperationException($"Instance validation error: '{token}' is not a valid value for global::{WriteDisplay(enumType)}.");
+            result |= Convert.ToInt64(matched, CultureInfo.InvariantCulture);
+        }
+        return Enum.ToObject(enumType, result);
     }
 
     private static string FormatSingle(float value) => float.IsNegativeInfinity(value) ? "-INF"
@@ -140,7 +245,7 @@ internal static class Scalar
         if (type == typeof(Version)) return Version.Parse(text);
         if (type == typeof(DateOnly)) return DateOnly.ParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         if (type == typeof(TimeOnly)) return TimeOnly.ParseExact(text, ["HH:mm:ss", "HH:mm:ss.FFFFFFF"], CultureInfo.InvariantCulture);
-        if (type.IsEnum) return Enum.Parse(type, text, false);
+        if (type.IsEnum) return ParseEnum(text, type);
         throw new NotSupportedException($"'{type}' is not a scalar XML value.");
     }
 }
