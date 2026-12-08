@@ -154,7 +154,7 @@ public sealed class FastXmlReader
         bool sawCdata = false;
         while (_i < _bytes.Length)
         {
-            if (_bytes[_i] != (byte)'<') { _i++; continue; }
+            if (_bytes[_i] != (byte)'<') { RejectIllegalLiteralChar(_bytes[_i]); _i++; continue; }
             if (IsCdataAt(_i))
             {
                 sawCdata = true;
@@ -197,7 +197,12 @@ public sealed class FastXmlReader
                 continue;
             }
             int segStart = i;
-            while (i < end && !(_bytes[i] == (byte)'<' && IsCdataAt(i))) i++;
+            while (i < end)
+            {
+                if (_bytes[i] == (byte)'<' && IsCdataAt(i)) break;
+                RejectIllegalLiteralChar(_bytes[i]);
+                i++;
+            }
             text.Append(DecodeLiteral(segStart, i - segStart));
         }
         return text.ToString();
@@ -231,6 +236,8 @@ public sealed class FastXmlReader
     /// <summary>Decodes CDATA section content: literal character data with line endings normalized, never entity-decoded.</summary>
     private string DecodeCdata(int start, int length)
     {
+        // The ReadText scan jumps over CDATA spans, so their content is validated here (probe C4).
+        for (int i = start; i < start + length; i++) RejectIllegalLiteralChar(_bytes[i]);
         ReadOnlySpan<byte> literal = NormalizeLineEndings(_bytes, start, length) ?? _bytes.AsSpan(start, length);
         return Encoding.UTF8.GetString(literal);
     }
@@ -474,7 +481,9 @@ public sealed class FastXmlReader
         while (nameEnd < _bytes.Length)
         {
             byte b = _bytes[nameEnd];
-            if (b == (byte)' ' || b == (byte)'\t' || b == (byte)'\n' || b == (byte)'\r' || b == (byte)'>') break;
+            // '/' terminates the name too: '<Name/>' is the no-space self-closing form of '<Name />'
+            // and must take the same route through ReadOpenTag's slash branch (read-fidelity probe A1/A2).
+            if (b == (byte)' ' || b == (byte)'\t' || b == (byte)'\n' || b == (byte)'\r' || b == (byte)'>' || b == (byte)'/') break;
             if (b == (byte)':') hasNs = true;
             nameEnd++;
         }
@@ -616,6 +625,9 @@ public sealed class FastXmlReader
     /// such as &amp;#9; decode afterwards and are not normalized — the reflection reader keeps those, and so does this.</summary>
     private static byte[] NormalizeAttributeValue(ReadOnlySpan<byte> raw)
     {
+        // Literal attribute values hold the same legal-character production as text content (probe D1);
+        // normalization folds CR/LF/tab to spaces, so it cannot stand in for validation.
+        for (int i = 0; i < raw.Length; i++) RejectIllegalLiteralChar(raw[i]);
         if (raw.IndexOfAny((byte)'\r', (byte)'\n', (byte)'\t') < 0) return raw.ToArray();
         var copy = new byte[raw.Length];
         int j = 0;
@@ -816,20 +828,29 @@ public sealed class FastXmlReader
         }
         if (entity.Length > 1 && entity[0] == '#')
         {
-            bool hex = entity[1] == 'x' || entity[1] == 'X';
-            if (!TryParseCodePoint(entity.Substring(hex ? 2 : 1), hex, out int value))
-                throw new System.Xml.XmlException($"Malformed XML: invalid numeric character reference '&#{entity};'.");
-            if (value == 0 || (value >= 0xD800 && value <= 0xDFFF) || value > 0x10FFFF)
+            // The hex marker is lowercase 'x' per the CharRef production; '&#X41;' is malformed and both
+            // reflection and BCL reject it (probe B1). Digits stay case-insensitive.
+            bool hex = entity[1] == 'x';
+            if (!TryParseCodePoint(entity.Substring(hex ? 2 : 1), hex, out long value))
+                // The entity body already carries its '#', so the spelling is '&{entity};' (the former
+                // '&#{entity};' printed '&#X41;' as '&##X41;').
+                throw new System.Xml.XmlException($"Malformed XML: invalid numeric character reference '&{entity};'.");
+            // One legal-value gate for the whole Char production: it subsumes the former zero, surrogate and
+            // above-maximum checks and also rejects C0 controls and non-characters FFFE/FFFF (probes D2-D5).
+            if (!IsLegalCodePoint(value))
                 throw new System.Xml.XmlException("Malformed XML: invalid character reference code point " + value + ".");
             if (value < 0x10000) return ((char)value).ToString();
-            int high = 0xD800 + ((value - 0x10000) >> 10);
-            int low = 0xDC00 + ((value - 0x10000) & 0x3FF);
-            return new string((char)high, (char)low);
+            // value passed the Char-production gate, so both surrogate halves fit an int/char.
+            int high = 0xD800 + (int)((value - 0x10000) >> 10);
+            int low = 0xDC00 + (int)((value - 0x10000) & 0x3FF);
+            // The pair must be built from a char[]: new string(char, int) would read the low half as a
+            // repeat count and silently corrupt every astral reference into filler characters.
+            return new string(new[] { (char)high, (char)low });
         }
         throw new System.Xml.XmlException($"Malformed XML: undefined entity '&{entity};'.");
     }
 
-    private static bool TryParseCodePoint(string s, bool hex, out int value)
+    private static bool TryParseCodePoint(string s, bool hex, out long value)
     {
         if (s.Length == 0) { value = 0; return false; }
         int radix = hex ? 16 : 10;
@@ -850,9 +871,28 @@ public sealed class FastXmlReader
                 if (c >= '0' && c <= '9') d = c - '0';
                 else { value = 0; return false; }
             }
+            // Reject overflow instead of wrapping: a reference whose accumulation exceeds the maximum long
+            // declines as malformed, and every in-range result keeps full precision for the caller's checks
+            // (probes B3/B4/B5/B8 — an unchecked int cast could turn '&#4294967361;' into 'A').
+            if (acc > (long.MaxValue - d) / radix) { value = 0; return false; }
             acc = acc * radix + d;
         }
-        value = (int)acc;
+        value = acc;
         return true;
+    }
+
+    /// <summary>True when a literal byte satisfies the XML legal-character production at byte level:
+    /// C0 controls other than tab, LF and CR are illegal; every byte of a multi-byte UTF-8 sequence (>= 0x80)
+    /// passes here — sequence well-formedness is decoded behavior, not this gate (probes C1-C4).</summary>
+    private static bool IsLegalXmlChar(byte b) => b >= 0x20 || b == 0x9 || b == 0xA || b == 0xD;
+
+    /// <summary>True when a decoded character-reference value satisfies the XML Char production:
+    /// #x9 | #xA | #xD | [#x20-#xD7FF] | [#xE000-#xFFFD] | [#x10000-#x10FFFF].</summary>
+    private static bool IsLegalCodePoint(long v) =>
+        v == 0x9 || v == 0xA || v == 0xD || (v >= 0x20 && v <= 0xD7FF) || (v >= 0xE000 && v <= 0xFFFD) || (v >= 0x10000 && v <= 0x10FFFF);
+
+    private static void RejectIllegalLiteralChar(byte b)
+    {
+        if (!IsLegalXmlChar(b)) throw new System.Xml.XmlException("Malformed XML: invalid literal character in content.");
     }
 }
