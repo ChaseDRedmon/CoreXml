@@ -2094,6 +2094,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.Append("p.A").Append(i).Append(" = r.ReadAttribute(").Append(Literal(GetMemberName(coreAssembly, attrProps[i]))).Append(");").AppendLine();
             b.Append("p.B0 = r.ReadText();");
             b.AppendLine();
+            b.Append("if (r.StructuralError) return null;");
+            b.AppendLine();
             b.Append("return p;");
             b.AppendLine();
         }
@@ -2111,7 +2113,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.AppendLine();
             b.Append("    if (!r.NextTag(out var __tag)) {");
             b.AppendLine();
-            b.Append("        if (__tag.Length == 0) return null;");
+            b.Append("        if (__tag.Length == 0 || r.StructuralError) return null;");
             b.AppendLine();
             b.Append("        return p;");
             b.AppendLine();
@@ -2358,6 +2360,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.AppendLine();
         }
         b.Append("}");
+        b.AppendLine();
+        b.Append("if (r.StructuralError) return null;");
         b.AppendLine();
         b.Append(bufferVar).Append(" = __list;");
         b.AppendLine();
@@ -3172,6 +3176,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.Append("var __p = Read").Append(FastMethodName(m)).Append("(r);");
                 b.AppendLine();
                 b.Append("if (__p is null) { value = null; return false; }");
+                b.AppendLine();
+                b.Append("if (!r.AtDocumentEnd()) { value = null; return false; }");
                 b.AppendLine();
                 b.Append("value = Materialize").Append(FastMethodName(m)).Append("(__p);");
                 b.AppendLine();
