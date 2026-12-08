@@ -2096,6 +2096,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.AppendLine();
             b.Append("if (r.StructuralError) return null;");
             b.AppendLine();
+            // Required attributes must be declared (#360); the raw A fields are null only when absent.
+            for (int j = 0; j < attrProps.Length; j++)
+                if (Find(coreAssembly, attrProps[j], Required) is not null)
+                    b.Append("if (p.A").Append(j).Append(" is null) return null;").AppendLine();
             b.Append("return p;");
             b.AppendLine();
         }
@@ -2115,6 +2119,14 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.AppendLine();
             b.Append("        if (__tag.Length == 0 || r.StructuralError) return null;");
             b.AppendLine();
+            // Required presence at completion (#360): elements carry a seen flag, raw attribute fields are
+            // null only when absent; a violation declines so reflection reports the missing member.
+            for (int j = 0; j < attrProps.Length; j++)
+                if (Find(coreAssembly, attrProps[j], Required) is not null)
+                    b.Append("        if (p.A").Append(j).Append(" is null) return null;").AppendLine();
+            for (int i = 0; i < props.Length; i++)
+                if (Find(coreAssembly, props[i], Required) is not null)
+                    b.Append("        if (!p.B").Append(i).Append("Seen) return null;").AppendLine();
             b.Append("        return p;");
             b.AppendLine();
             b.Append("    }");
@@ -2279,6 +2291,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 .Append(nsCheck)
                 .Append(" && r.IsNilElement() && r.IsSelfClosing) {");
             b.AppendLine();
+            // A second occurrence of a single-assignment member is the duplicate reflection rejects (#360); decline.
+            b.Append("        if (").Append(bufferVar).Append("Seen) return null;");
+            b.AppendLine();
             b.Append("        ").Append(bufferVar).Append(" = null!;");
             b.AppendLine();
             // Nil encounters stamp the pending order too, so Materialize replays the null assignment in wire
@@ -2297,6 +2312,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             .Append(")")
             .Append(nsCheck)
             .Append(" && !r.HasAttributes && !r.HasNamespacePrefix && !r.IsSelfClosing) {");
+        b.AppendLine();
+        // Duplicate detection (#360): the seen flag also covers nil-branch occurrences, so a member reached
+        // twice — value/value, value/nil or nil/value — declines here before any parse can throw.
+        b.Append("        if (").Append(bufferVar).Append("Seen) return null;");
         b.AppendLine();
         var t = UnwrapNullable(coreAssembly, p.Type);
         if (t is INamedTypeSymbol namedScalar && IsReadSupportedScalar(coreAssembly, namedScalar))
