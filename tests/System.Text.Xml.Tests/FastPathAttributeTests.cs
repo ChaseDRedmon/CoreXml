@@ -45,6 +45,7 @@ public sealed class FastPathAttributeTests
     private static readonly XmlSerializerOptions Options = new();
     private static readonly AttrContext Context = new();
     private static readonly FalseNilContext NilCtx = new();
+    private static readonly NsContext NsCtx = new();
 
     private static AttrOrder CreateOrder() => new AttrOrder
     {
@@ -163,6 +164,19 @@ public sealed class FastPathAttributeTests
             var reflection = S.Deserialize<AttrItem>(new MemoryStream(xml), Options)!;
             Assert.Equal(reflection.Id, fast.Id);
         }
+        // Review follow-up: a lone CR and a value mixing literal whitespace with a reference normalize by the same rule.
+        byte[][] more =
+        [
+            Encoding.UTF8.GetBytes("<AttrItem Id=\"a\rb\"><Name>n</Name></AttrItem>"),
+            Encoding.UTF8.GetBytes("<AttrItem Id=\"a\t&#9;b\"><Name>n</Name></AttrItem>"),
+        ];
+        foreach (var xml in more)
+        {
+            Assert.True(Context.TryDeserialize(typeof(AttrItem), xml, out var v));
+            var fast = (AttrItem)v!;
+            var reflection = S.Deserialize<AttrItem>(new MemoryStream(xml), Options)!;
+            Assert.Equal(reflection.Id, fast.Id);
+        }
     }
 
     [Fact]
@@ -256,5 +270,20 @@ public sealed class FastPathAttributeTests
             var reflection = S.Deserialize<AttrItem>(new MemoryStream(xml), Options)!;
             Assert.Equal(reflection.Id, fast.Id);
         }
+    }
+
+    [Fact]
+    public void QuotedDefaultNamespaceTextInsideValue_IsNotADeclaration()
+    {
+        // Review regression (P1): 'xmlns = "uri"' inside another attribute's quoted value must not fabricate a default
+        // namespace. With the fabricated binding the nested Inner element passed its mapped-namespace check and the fast
+        // path materialized values reflection leaves unmapped; the token walk now skips whole values, so Inner stays
+        // unmatched, the fast path declines, and both paths agree on a null Inner.
+        var xml = Encoding.UTF8.GetBytes("<NsAttrModel RootAttr='x xmlns = \"http://example.com\"'><Inner><B xmlns=\"\">b</B></Inner></NsAttrModel>");
+        Assert.False(NsCtx.TryDeserialize(typeof(NsAttrModel), xml, out _));
+        var fast = S.Deserialize<NsAttrModel>(xml, NsCtx)!;
+        var reflection = S.Deserialize<NsAttrModel>(new MemoryStream(xml), Options)!;
+        Assert.Null(reflection.Inner);
+        Assert.Equal(reflection.Inner is null, fast.Inner is null);
     }
 }
