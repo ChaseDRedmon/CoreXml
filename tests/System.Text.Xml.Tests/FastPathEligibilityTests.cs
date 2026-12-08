@@ -21,6 +21,16 @@ public class ByteArrayModel
 [XmlSerializable(typeof(ByteArrayModel))]
 public partial class ByteArrayModelContext : XmlSerializerContext;
 
+/// <summary>A protected setter is invisible to the generated context type, so admitting this model would emit
+/// non-compilable assignment code (CS0272); it must fall back to reflection like the private-setter case.</summary>
+public class ProtectedSetterModel
+{
+    [XmlElement("Value")] public string Value { get; protected set; } = string.Empty;
+}
+
+[XmlSerializable(typeof(ProtectedSetterModel))]
+public partial class ProtectedSetterContext : XmlSerializerContext;
+
 /// <summary>A property with a non-public setter cannot be assigned by generated code, so the model must be excluded
 /// from the one-pass fast path and handled by reflection instead (rather than emitting non-compilable code).</summary>
 public sealed class FastPathEligibilityTests
@@ -45,5 +55,13 @@ public sealed class FastPathEligibilityTests
         var xml = Encoding.UTF8.GetBytes("<ByteArrayModel><Data>AQID</Data></ByteArrayModel>");
         Assert.False(ByteArrayContext.TryDeserialize(typeof(ByteArrayModel), xml, out _),
             "byte[] is a base64 scalar in the reflection path, so the fast path must not handle it on read");
+    }
+
+    [Fact]
+    public void ProtectedSetterModel_FastPathRejectsOnRead()
+    {
+        var xml = Encoding.UTF8.GetBytes("<ProtectedSetterModel><Value>x</Value></ProtectedSetterModel>");
+        Assert.False(new ProtectedSetterContext().TryDeserialize(typeof(ProtectedSetterModel), xml, out _),
+            "a property with a protected setter must not be handled by the one-pass fast path on read");
     }
 }
