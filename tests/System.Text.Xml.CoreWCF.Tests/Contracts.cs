@@ -77,6 +77,9 @@ namespace System.Text.Xml.CoreWCF.Tests
 
     // Enum shared by the scalar wire conformance and socket tests.
     public enum WireColor { Red = 0, Green = 1, Blue = 2 }
+    // Complex body part carrying an enum member: exercises the adapter's delegation of
+    // complex-part serialization to the core scalar codec (#365 item 5).
+    public class EnumBodyHolder { public WireColor E { get; set; } }
 
     public class AllPrimitives
     {

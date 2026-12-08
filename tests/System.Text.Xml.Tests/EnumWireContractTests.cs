@@ -173,6 +173,18 @@ namespace SystemTextXml.Tests
             Assert.Contains("<P>B</P>", XmlOf(new AliasRevHolder { P = (AliasRev)1 }));
             Assert.Contains("<P>B A C</P>", XmlOf(new AliasRevHolder { P = (AliasRev)3 }));
         }
+        [Fact]
+        public void Cached_contracts_stay_consistent_across_interleaved_types()
+        {
+            // The per-type contract cache must not leak state between enums or across calls.
+            for (int round = 0; round < 5; round++)
+            {
+                Assert.Contains("<E>Green</E>", XmlOf(new ColorHolder { E = WireColor.Green }));
+                Assert.Contains("<P>B A C</P>", XmlOf(new AliasRevHolder { P = (AliasRev)3 }));
+                Assert.Contains("<P>Z A M S</P>", XmlOf(new BigFlagHolder { P = (BigPerm)15 }));
+                Assert.Equal(WirePerm.Read | WirePerm.Write, Serializer.Deserialize<PermHolder>(PermElement("Write Read"))!.P);
+            }
+        }
 
         [Fact]
         public void Signed_members_decompose_in_declaration_order()
