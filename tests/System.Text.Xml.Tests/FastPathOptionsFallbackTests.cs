@@ -27,6 +27,21 @@ public class OptionsAttrModel
 [XmlSerializable(typeof(OptionsAttrModel))]
 public partial class OptionsAttrContext : XmlSerializerContext;
 
+// Two-level nested graph for the MaxDepth gate: deep enough that a configured shallow limit
+// (2) is exceeded by every populated instance and document.
+public class DepthOuter
+{
+    public DepthInner? Inner { get; set; }
+}
+
+public class DepthInner
+{
+    public string? Value { get; set; }
+}
+
+[XmlSerializable(typeof(DepthOuter))]
+public partial class DepthOuterContext : XmlSerializerContext;
+
 /// <summary>The one-pass fast path must fall back to reflection when it encounters options it does not honor,
 /// so it never diverges from the reflection path.</summary>
 public sealed class FastPathOptionsFallbackTests
@@ -171,5 +186,45 @@ public sealed class FastPathOptionsFallbackTests
         var options = new XmlSerializerOptions { MaxCharactersInDocument = int.MaxValue + 1L };
         Assert.True(new OptionsFallbackContext(options).TryDeserialize(typeof(OptionsFallbackModel), Xml, out var v));
         Assert.Equal("x", ((OptionsFallbackModel)v!).Name);
+    }
+
+    // The emitted routes carry no depth tracking: any configured MaxDepth declines so reflection
+    // enforces its own limit (the bypass was reproduced with a two-level graph before the gate).
+    [Fact]
+    public void NonDefaultMaxDepth_BothRoutesDecline_AndPublicRouteMatchesReflection()
+    {
+        var model = new DepthOuter { Inner = new DepthInner { Value = "x" } };
+        byte[] deepWire = S.SerializeToUtf8Bytes(model, new XmlSerializerOptions());
+
+        var gate = new DepthOuterContext(new XmlSerializerOptions { MaxDepth = 2 });
+        Assert.False(gate.TrySerialize(typeof(DepthOuter), model, out _));
+        Assert.False(gate.TryDeserialize(typeof(DepthOuter), deepWire, out _));
+
+        // Public routes fall back to reflection, whose diagnostics surface unchanged.
+        var pub = new DepthOuterContext(new XmlSerializerOptions { MaxDepth = 2 });
+        var writeViaCtx = Xunit.Record.Exception(() => S.SerializeToUtf8Bytes(model, pub));
+        var writeViaRef = Xunit.Record.Exception(() => S.SerializeToUtf8Bytes(model, new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.NotNull(writeViaCtx);
+        Assert.Equal(writeViaRef!.Message, writeViaCtx.Message);
+        Assert.IsType(writeViaRef.GetType(), writeViaCtx);
+
+        var readViaCtx = Xunit.Record.Exception(() => S.Deserialize<DepthOuter>(deepWire, pub));
+        var readViaRef = Xunit.Record.Exception(() => S.Deserialize<DepthOuter>(deepWire, new XmlSerializerOptions { MaxDepth = 2 }));
+        Assert.NotNull(readViaCtx);
+        Assert.Equal(readViaRef!.Message, readViaCtx.Message);
+        Assert.IsType(readViaRef.GetType(), readViaCtx);
+    }
+
+    // Pins the gate literal to the library default: at MaxDepth 64 both routes stay fast and byte-exact.
+    [Fact]
+    public void DefaultMaxDepth_KeepsBothRoutesFast()
+    {
+        var model = new DepthOuter { Inner = new DepthInner { Value = "x" } };
+        Assert.Equal(64, new XmlSerializerOptions().MaxDepth);
+        byte[] wire = S.SerializeToUtf8Bytes(model, new XmlSerializerOptions());
+        var ctx = new DepthOuterContext(new XmlSerializerOptions());
+        Assert.True(ctx.TrySerialize(typeof(DepthOuter), model, out var bytes));
+        Assert.Equal(wire, bytes);
+        Assert.True(ctx.TryDeserialize(typeof(DepthOuter), wire, out _));
     }
 }

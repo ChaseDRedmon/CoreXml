@@ -3218,7 +3218,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 EmitMaterialize(b, m, coreAssembly, module, readModels);
             }
             b.AppendLine("public override bool TryDeserialize(global::System.Type type, global::System.ReadOnlySpan<byte> xml, out object? value) {");
-            b.AppendLine("if (Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.UnmappedMemberHandling != default || xml.Length > Options.MaxCharactersInDocument) { value = null; return false; }");
+            // The emitted routes carry no depth tracking, so any MaxDepth other than the library default
+            // (XmlSerializerOptions._maxDepth = 64, validated 1..1024) declines to reflection, which
+            // enforces its own limit on every element (probe: fast path wrote/read past MaxDepth=2).
+            b.AppendLine("if (Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.UnmappedMemberHandling != default || Options.MaxDepth != 64 || xml.Length > Options.MaxCharactersInDocument) { value = null; return false; }");
             foreach (var m in readModels)
             {
                 b.Append("if (type == typeof(").Append(m.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(")) {");
@@ -3297,7 +3300,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 EmitWriteMethod(b, m, coreAssembly, module, writeModels, nsModels, supportIndentation);
             }
             b.AppendLine("public override bool TrySerialize(global::System.Type type, global::System.Object? value, out byte[]? bytes) {");
-            b.AppendLine("if (" + (supportIndentation ? "" : "Options.WriteIndented || ") + "Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null) { bytes = null; return false; }");
+            // Same posture as the read gate: no depth tracking on the emitted route, so a non-default
+            // MaxDepth declines to reflection's WriteElement limit checks.
+            b.AppendLine("if (" + (supportIndentation ? "" : "Options.WriteIndented || ") + "Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) { bytes = null; return false; }");
             foreach (var m in writeModels)
             {
                 var full = m.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
