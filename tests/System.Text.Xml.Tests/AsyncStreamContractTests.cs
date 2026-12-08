@@ -609,7 +609,7 @@ public sealed class AsyncStreamContractTests
             new XmlPropertyInfo("empty", typeof(string), _ => "", null)]);
         string layout = indented ? newline + new string(' ', width) : "";
         string escaped = value.Replace("&", "&amp;").Replace("<", "&lt;").Replace(">", "&gt;").Replace("\r", "&#xD;");
-        string expected = "<root minimum=\"-2147483648\" flag=\"false\">" + layout + "<text>" + escaped + "</text>" + layout + "<empty></empty>" + (indented ? newline : "") + "</root>";
+        string expected = "<root minimum=\"-2147483648\" flag=\"false\">" + layout + "<text>" + escaped + "</text>" + layout + "<empty />" + (indented ? newline : "") + "</root>";
         // Historical 'native' label now exercises an unrelated registration on the
         // same compact owned route. The actual independent framework control follows.
         foreach (bool native in new[] { false, true })
@@ -634,7 +634,8 @@ public sealed class AsyncStreamContractTests
         await writer.WriteElementStringAsync(null, "text", "", value);
         if (indented) await writer.WriteRawAsync(layout);
         await writer.WriteStartElementAsync(null, "empty", "");
-        await writer.WriteStringAsync("");
+        // #392: the stock serializer skips the text write for an empty value so its element self-closes;
+        // this raw-writer control mirrors that skip instead of committing an explicit close.
         await writer.WriteEndElementAsync();
         if (indented) await writer.WriteRawAsync(newline);
         await writer.WriteEndElementAsync();

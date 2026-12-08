@@ -1637,16 +1637,20 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 ? "writer.Attribute(\"xmlns\", " + Literal(memberNamespace) + "); " : "";
             if (omitNull)
             {
-                b.Append(isString ? "writer.Text(member);" : scalarKind == SpecialType.System_Boolean
+                // Stock-aligned empty-content spelling (#392): a non-null string whose value formats to ""
+                // stages no text, so EndElement self-closes; member is guaranteed non-null under omitNull.
+                b.Append(isString ? "if (member.Length > 0) writer.Text(member);" : scalarKind == SpecialType.System_Boolean
                     ? "writer.Text(member.Value ? \"true\" : \"false\");"
                     : "writer.Text(member.Value.ToString(" + formatProvider + "));");
             }
             else if (isString)
             {
+                // Stock-aligned empty-content spelling (#392, oracle runs 1-3): a non-null string whose value
+                // formats to "" stages no text so the element self-closes; null still writes xsi:nil as before.
                 if (declaration.Length == 0)
-                    b.Append("if (member is not null) writer.Text(member); else { writer.Attribute(\"xsi:nil\", \"true\"); writer.Attribute(\"xmlns:xsi\", \"http://www.w3.org/2001/XMLSchema-instance\"); }");
+                    b.Append("if (member is not null) { if (member.Length > 0) writer.Text(member); } else { writer.Attribute(\"xsi:nil\", \"true\"); writer.Attribute(\"xmlns:xsi\", \"http://www.w3.org/2001/XMLSchema-instance\"); }");
                 else
-                    b.Append("if (member is not null) { ").Append(declaration).Append("writer.Text(member); } else { writer.Attribute(\"xsi:nil\", \"true\"); writer.Attribute(\"xmlns:xsi\", \"http://www.w3.org/2001/XMLSchema-instance\"); ").Append(declaration).Append("}");
+                    b.Append("if (member is not null) { ").Append(declaration).Append("if (member.Length > 0) writer.Text(member); } else { writer.Attribute(\"xsi:nil\", \"true\"); writer.Attribute(\"xmlns:xsi\", \"http://www.w3.org/2001/XMLSchema-instance\"); ").Append(declaration).Append("}");
             }
             else if (nullable)
             {
@@ -2321,6 +2325,32 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.Append("    }");
             b.AppendLine();
         }
+        // #392 (oracle runs 1-3): a self-closing string element reads as empty text, matching reflection's
+        // <S/> -> "" rule; nil attributes still take the branch above and every other shape declines below to
+        // the reflection reader.
+        if (UnwrapNullable(coreAssembly, p.Type) is INamedTypeSymbol ms && ms.SpecialType == SpecialType.System_String)
+        {
+            b.Append("    if (System.Text.Xml.Internal.FastXmlReader.IsName(__tag, ").Append(Literal(xmlName))
+                .Append(")")
+                .Append(nsCheck)
+                .Append(" && !r.HasAttributes && !r.HasNamespacePrefix && r.IsSelfClosing) {");
+            b.AppendLine();
+            // Duplicate detection mirrors the #360 seen-flag rule used by the value and nil branches.
+            b.Append("        if (").Append(bufferVar).Append("Seen) return null;");
+            b.AppendLine();
+            b.Append("        ").Append(bufferVar).Append(" = string.Empty;");
+            b.AppendLine();
+            // Stamp first-fill order so Materialize replays setters in wire encounter order.
+            b.Append("        if (!").Append(bufferVar).Append("Seen) { p.Ord[p.OrdN] = ")
+                .Append(slot.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append("; p.OrdN++; }");
+            b.AppendLine();
+            b.Append("        ").Append(bufferVar).Append("Seen = true;");
+            b.AppendLine();
+            b.Append("        continue;");
+            b.AppendLine();
+            b.Append("    }");
+            b.AppendLine();
+        }
         b.Append("    if (System.Text.Xml.Internal.FastXmlReader.IsName(__tag, ").Append(Literal(xmlName))
             .Append(")")
             .Append(nsCheck)
@@ -2377,7 +2407,17 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         // Issue #357: collection items carry no namespace mapping of their own, so every fast-path model requires
         // them namespace-free (unconditional, matching the element-branch expanded-name rule).
         var itemNsCheck = " || r.NamespaceUri != null";
-        b.Append("    if (!System.Text.Xml.Internal.FastXmlReader.IsName(__it, \"Item\") || r.HasAttributes || r.HasNamespacePrefix || r.IsSelfClosing" + itemNsCheck + ") return null;");
+        if (itemNamed is INamedTypeSymbol si && si.SpecialType == SpecialType.System_String)
+        {
+            // #392: a self-closing string item reads as empty text, matching reflection; nil and prefixed shapes still decline.
+            b.Append("    if (!System.Text.Xml.Internal.FastXmlReader.IsName(__it, \"Item\") || r.HasAttributes || r.HasNamespacePrefix" + itemNsCheck + ") return null;");
+            b.AppendLine();
+            b.Append("    if (r.IsSelfClosing) { __list.Add(string.Empty); continue; }");
+        }
+        else
+        {
+            b.Append("    if (!System.Text.Xml.Internal.FastXmlReader.IsName(__it, \"Item\") || r.HasAttributes || r.HasNamespacePrefix || r.IsSelfClosing" + itemNsCheck + ") return null;");
+        }
         b.AppendLine();
         if (itemNamed is INamedTypeSymbol n && IsReadSupportedScalar(coreAssembly, n))
         {
@@ -2747,24 +2787,47 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.Append("} else {");
                 b.AppendLine();
                 b.Append("    ");
-                EmitOpenTag(b, coreAssembly, p, nsModels, model);
+                // Stock-aligned empty-content spelling (#392, oracle runs 1-3): stock skips the text write
+                // for a string member whose value is "", so the element self-closes. Record the tag end for
+                // strings only - other scalar formats are never empty.
+                EmitOpenTag(b, coreAssembly, p, nsModels, model, namedScalar.SpecialType == SpecialType.System_String);
                 if (namedScalar.SpecialType == SpecialType.System_String)
-                    b.Append("    AppendEscaped(sb, ").Append(local).Append(");");
+                {
+                    b.Append("    if (").Append(local).Append(".Length > 0) { AppendEscaped(sb, ").Append(local).Append("); sb.Append(").Append(Literal("</" + xmlName + ">")).Append("); }");
+                    b.AppendLine();
+                    b.Append("    else { sb.Length = __teC; sb.Append(").Append(Literal(" />")).Append("); }");
+                }
                 else
+                {
                     b.Append("    sb.Append(").Append(EmitScalarFormat(coreAssembly, p.Type, local)).Append(");");
-                b.AppendLine();
-                b.Append("    sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
+                    b.AppendLine();
+                    b.Append("    sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
+                }
                 b.AppendLine();
                 b.Append("}");
+                b.AppendLine();
+            }
+            else if (namedScalar.SpecialType == SpecialType.System_String)
+            {
+                // Stock-aligned empty-content spelling (#392, oracle runs 1-3): stock skips the text write for a
+                // string member whose value formats to "" so the element self-closes. The getter is cached once
+                // (P3OwnedByteCarrierTests counts getter calls); a runtime null keeps its current empty-content
+                // spelling because AppendEscaped(null) writes nothing today.
+                var memberLocal = "__m" + memberIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+                b.Append("var ").Append(memberLocal).Append(" = o.").Append(prop).Append(";");
+                b.AppendLine();
+                EmitOpenTag(b, coreAssembly, p, nsModels, model, recordEmptyClose: true);
+                b.Append("if (").Append(memberLocal).Append(" is { Length: > 0 }) { AppendEscaped(sb, ").Append(memberLocal).Append("); sb.Append(").Append(Literal("</" + xmlName + ">")).Append("); }");
+                b.AppendLine();
+                b.Append("else if (").Append(memberLocal).Append(" is not null) { sb.Length = __teC; sb.Append(").Append(Literal(" />")).Append("); }");
+                b.AppendLine();
+                b.Append("else sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
                 b.AppendLine();
             }
             else
             {
                 EmitOpenTag(b, coreAssembly, p, nsModels, model);
-                if (namedScalar.SpecialType == SpecialType.System_String)
-                    b.Append("AppendEscaped(sb, o.").Append(prop).Append(");");
-                else
-                    b.Append("sb.Append(").Append(EmitScalarFormat(coreAssembly, p.Type, "o." + prop)).Append(");");
+                b.Append("sb.Append(").Append(EmitScalarFormat(coreAssembly, p.Type, "o." + prop)).Append(");");
                 b.AppendLine();
                 b.Append("sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
                 b.AppendLine();
@@ -2919,7 +2982,12 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.AppendLine();
             }
             if (n.SpecialType == SpecialType.System_String)
-                b.Append("    sb.Append(").Append(Literal("<Item" + (itemNs ? " xmlns=\"\"" : "") + ">")).Append("); AppendEscaped(sb, __it); sb.Append(").Append(Literal("</Item>")).Append(");");
+            {
+                // #392: an empty string item self-closes like stock's <string />; pick the open-tag spelling by value length.
+                b.Append("    if (__it.Length > 0) { sb.Append(").Append(Literal("<Item" + (itemNs ? " xmlns=\"\"" : "") + ">")).Append("); AppendEscaped(sb, __it); sb.Append(").Append(Literal("</Item>")).Append("); }");
+                b.AppendLine();
+                b.Append("    else sb.Append(").Append(Literal("<Item" + (itemNs ? " xmlns=\"\"" : "") + " />")).Append(");");
+            }
             else
                 b.Append("    sb.Append(").Append(Literal("<Item" + (itemNs ? " xmlns=\"\"" : "") + ">")).Append(").Append(").Append(EmitScalarFormat(coreAssembly, itemType, "__it")).Append(").Append(").Append(Literal("</Item>")).Append(");");
             b.AppendLine();

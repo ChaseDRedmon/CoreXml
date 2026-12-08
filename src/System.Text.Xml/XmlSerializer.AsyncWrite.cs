@@ -210,7 +210,11 @@ public static partial class XmlSerializer
                 }
                 else
                 {
-                    await TextAsync(Scalar.FormatDeclared(member, p.PropertyType)).ConfigureAwait(false);
+                    // Stock-aligned empty-content spelling (#392): an element member whose value formats to
+                    // "" stages no text at all, so EndElementAsync self-closes - same rule as the sync writer.
+                    string scalarText = Scalar.FormatDeclared(member, p.PropertyType);
+                    if (scalarText.Length > 0)
+                        await TextAsync(scalarText).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
                 }
                 await EndElementAsync().ConfigureAwait(false);
@@ -264,8 +268,9 @@ public static partial class XmlSerializer
                 }
                 index += count;
             } while (index < text.Length);
-            // The empty range is intentional: empty string seals the start tag,
-            // producing <name></name>, unlike a null member's xsi:nil short close.
+            // An empty staged range still seals the start tag, which is what [XmlText] "" members need:
+            // stock commits an explicit close for written empty text. Element members with empty content
+            // skip this call entirely (#392) so their tags self-close, unlike a null member's xsi:nil short close.
         }
 
         async ValueTask LayoutAsync(int depth)
