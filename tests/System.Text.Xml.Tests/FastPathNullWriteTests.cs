@@ -136,14 +136,14 @@ public sealed class FastPathNullWriteTests
     {
         // A runtime-null text member has no unambiguous XML representation; the fast path rejects it for
         // both annotations instead of silently writing an empty element (previously only nullable members
-        // rejected). The reflection writer rejects with XmlProcessingException; the fast generated guard
-        // throws System.Xml.XmlException with the same message (the type difference is pre-existing and
-        // tracked separately from #362's nil-representation contract).
+        // rejected). Issue #382 unified the failure contract: the fast generated guard now throws the same
+        // XmlProcessingException as reflection with the identical message, so callers catching the library's
+        // processing-failure type observe one contract regardless of which writer engaged.
         const string message = "Null text 'T' has no unambiguous XML representation; use an element member.";
 
-        var fastNonNullable = Assert.Throws<XmlException>(() => Fast(new NullTextCtx(), new NullTextModel { T = null! }));
+        var fastNonNullable = Assert.Throws<XmlProcessingException>(() => Fast(new NullTextCtx(), new NullTextModel { T = null! }));
         Assert.Equal(message, fastNonNullable.Message);
-        var fastNullable = Assert.Throws<XmlException>(() => Fast(new NullOptTextCtx(), new NullOptTextModel { T = null }));
+        var fastNullable = Assert.Throws<XmlProcessingException>(() => Fast(new NullOptTextCtx(), new NullOptTextModel { T = null }));
         Assert.Equal(message, fastNullable.Message);
 
         // Oracle: reflection rejects the same shapes with its own exception type and this message.
