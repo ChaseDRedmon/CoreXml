@@ -3,189 +3,360 @@ using System.Text.Xml.Serialization;
 using Xunit;
 using Serializer = System.Text.Xml.XmlSerializer;
 
-namespace SystemTextXml.Tests;
-
 // Stock-oracle-backed enum wire contract (#365). Every expectation below was observed against the
-// BCL XmlSerializer on SDK 10.0.300/.NET 10.0.8 (oracle runs in /var/tmp/stx-bcl-enum-oracle01
-// and -oracle02): ordinary enums read exact member names only — no trimming, numbers, commas,
-// case variants or empty text; [Flags] reads whitespace-separated exact member names OR-combined
-// (commas never split, duplicates and padding fine, numbers rejected); writes validate against the
-// defined set and throw in the stock "Instance validation error" shape; flag combinations write
-// space-separated ascending member names (Enum.Format "G" commas are NOT used).
+// BCL XmlSerializer on SDK 10.0.300/.NET 10.0.8 (oracle runs in /var/tmp/stx-bcl-enum-oracle01,
+// -oracle02 and -oracle04): ordinary enums read exact member names only — no trimming, numbers,
+// commas, case variants or empty text; [Flags] reads whitespace-separated exact member names
+// OR-combined (commas never split, duplicates and padding fine, numbers rejected); writes first match
+// a declared member exactly (an exact defined composite like "ReadWrite" wins before decomposition),
+// otherwise flag combinations decompose into every fully-contained member, space-separated in
+// ascending underlying-value order (Enum.Format "G" commas are NOT used). Undefined values throw in
+// the stock "Instance validation error" shape. Stock message type displays differ by direction:
+// writes use the dot-separated full name ("Ns.Plain", nested "Outer.Inner"; bare for global-namespace
+// types), flags reads use C# symbol display ("global::WirePerm"), ordinary reads use the bare name.
 
 public enum WireColor { Red, Green, Blue }
 
 [Flags]
 public enum WirePerm { None = 0, Read = 1, Write = 2, Execute = 4 }
 
+[Flags]
+public enum WireComp { None = 0, AB = 3, C = 4 }
+
+[Flags]
+public enum RwPerm { Read = 1, Write = 2, ReadWrite = 3 }
+
+[Flags]
+public enum AliasPerm { A = 1, B = 1, C = 2 }
+
+[Flags]
+public enum NoZeroPerm { Read = 1, Write = 2 }
+
+[Flags]
+public enum SignedPerm { Neg = -2, One = 1 }
+
+public enum HugeValue : ulong { Lo = 1, Hi = 1UL << 63 }
+
+public class WireOuter
+{
+    public enum Inner { A, B }
+
+    [Flags]
+    public enum IF { None = 0, X = 1 }
+}
+
 public class ColorHolder { public WireColor E { get; set; } }
 public class NullableColorHolder { public WireColor? E { get; set; } }
 public class PermHolder { public WirePerm P { get; set; } }
+public class CompHolderW { public WireComp E { get; set; } }
+public class RwHolder { public RwPerm P { get; set; } }
+public class AliasHolder { public AliasPerm P { get; set; } }
+public class NoZeroHolder { public NoZeroPerm P { get; set; } }
+public class SignedHolder { public SignedPerm P { get; set; } }
+public class HugeHolder { public HugeValue H { get; set; } }
+public class NestedPlainHolderW { public WireOuter.Inner E { get; set; } }
+public class NestedFlHolderW { public WireOuter.IF F { get; set; } }
 
 public class ComplexHolder
 {
     [XmlAttribute("e")] public WireColor E { get; set; }
 }
 
-public sealed class EnumWireContractTests
+namespace SystemTextXml.Tests
 {
-    private static string XmlOf<T>(T value) => Serializer.Serialize(value);
-
-    private static string Element(string inner) => "<ColorHolder><E>" + inner + "</E></ColorHolder>";
-    private static string PermElement(string inner) => "<PermHolder><P>" + inner + "</P></PermHolder>";
-
-    // ---- writes: defined values ----
-
-    [Fact]
-    public void Ordinary_defined_value_writes_member_name()
+    public sealed class EnumWireContractTests
     {
-        Assert.Contains("<E>Green</E>", XmlOf(new ColorHolder { E = WireColor.Green }));
-    }
+        private static string XmlOf<T>(T value) => Serializer.Serialize(value);
 
-    [Fact]
-    public void Flags_combination_writes_space_separated_ascending_names()
-    {
-        // Constructed out of order to prove ascending-value ordering, not insertion order.
-        string xml = XmlOf(new PermHolder { P = WirePerm.Execute | WirePerm.Read | WirePerm.Write });
-        Assert.Contains("<P>Read Write Execute</P>", xml);
-    }
+        private static string Element(string inner) => "<ColorHolder><E>" + inner + "</E></ColorHolder>";
+        private static string PermElement(string inner) => "<PermHolder><P>" + inner + "</P></PermHolder>";
 
-    [Fact]
-    public void Flags_none_writes_None()
-    {
-        Assert.Contains("<P>None</P>", XmlOf(new PermHolder { P = WirePerm.None }));
-    }
+        // ---- writes: defined values ----
 
-    // ---- writes: undefined values throw in the stock shape ----
+        [Fact]
+        public void Ordinary_defined_value_writes_member_name()
+        {
+            Assert.Contains("<E>Green</E>", XmlOf(new ColorHolder { E = WireColor.Green }));
+        }
 
-    [Fact]
-    public void Ordinary_undefined_value_throws_stock_validation_error()
-    {
-        var ex = Assert.Throws<InvalidOperationException>(() => XmlOf(new ColorHolder { E = (WireColor)7 }));
-        Assert.Equal("Instance validation error: '7' is not a valid value for WireColor.", ex.Message);
-    }
+        [Fact]
+        public void Flags_combination_writes_space_separated_ascending_names()
+        {
+            // The value is constructed out of declaration order; the output must still be ordered by underlying value.
+            string xml = XmlOf(new PermHolder { P = WirePerm.Execute | WirePerm.Read | WirePerm.Write });
+            Assert.Contains("<P>Read Write Execute</P>", xml);
+        }
 
-    [Fact]
-    public void Flags_undefined_bit_throws_stock_validation_error()
-    {
-        var ex = Assert.Throws<InvalidOperationException>(() => XmlOf(new PermHolder { P = (WirePerm)8 }));
-        Assert.StartsWith("Instance validation error: '8' is not a valid value for WirePerm.", ex.Message);
-    }
+        [Fact]
+        public void Flags_none_writes_None()
+        {
+            Assert.Contains("<P>None</P>", XmlOf(new PermHolder { P = WirePerm.None }));
+        }
 
-    // ---- reads: ordinary enum exact-name-only ----
+        // ---- writes: undefined values throw in the stock shape ----
 
-    [Theory]
-    [InlineData("Red")]
-    [InlineData("Green")]
-    [InlineData("Blue")]
-    public void Ordinary_exact_member_name_reads(string name)
-    {
-        var holder = Serializer.Deserialize<ColorHolder>(Element(name));
-        Assert.Equal(name, holder!.E.ToString());
-    }
+        [Fact]
+        public void Ordinary_undefined_value_throws_stock_validation_error()
+        {
+            var ex = Assert.Throws<InvalidOperationException>(() => XmlOf(new ColorHolder { E = (WireColor)7 }));
+            Assert.Equal("Instance validation error: '7' is not a valid value for WireColor.", ex.Message);
+        }
 
-    [Theory]
-    [InlineData("green")]      // case variant
-    [InlineData("7")]          // numeric
-    [InlineData("1")]          // defined numeric still rejects (stock-observed)
-    [InlineData("Red, Green")] // comma list on a non-Flags enum
-    [InlineData("Red Green")]  // space multi-token: no OR semantics for ordinary enums
-    [InlineData("")]           // empty text
-    [InlineData("Purple")]     // unknown name
-    public void Ordinary_non_member_name_text_rejects(string text)
-    {
-        var ex = Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<ColorHolder>(Element(text)));
-        Assert.Equal($"Instance validation error: '{text}' is not a valid value for WireColor.", ex.Message);
-    }
+        [Fact]
+        public void Flags_undefined_bit_throws_stock_validation_error()
+        {
+            var ex = Assert.Throws<InvalidOperationException>(() => XmlOf(new PermHolder { P = (WirePerm)8 }));
+            Assert.StartsWith("Instance validation error: '8' is not a valid value for WirePerm.", ex.Message);
+        }
 
-    [Fact]
-    public void Ordinary_padded_member_name_rejects_without_trimming()
-    {
-        // Stock does NOT trim enum values: '  Green  ' fails with the padded text in the message.
-        var ex = Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<ColorHolder>(Element("  Green  ")));
-        Assert.Equal("Instance validation error: '  Green  ' is not a valid value for WireColor.", ex.Message);
-    }
+        // ---- writes: composites, aliases and exact-match precedence (oracle04 runs 4-5) ----
 
-    // ---- reads: [Flags] whitespace tokens OR-combined ----
+        [Theory]
+        [InlineData(WireComp.AB, "<E>AB</E>")]              // one fully-contained member: the name itself
+        [InlineData((WireComp)7, "<E>AB C</E>")]           // multi-member composite, ascending value order
+        public void Composite_flag_values_write_contained_member_names(WireComp value, string expected)
+        {
+            Assert.Contains(expected, XmlOf(new CompHolderW { E = value }));
+        }
 
-    [Theory]
-    [InlineData("Read Write", "Read, Write")]
-    [InlineData("Read Write Execute", "Read, Write, Execute")]
-    [InlineData("None Read", "Read")]          // None contributes nothing
-    [InlineData("Read Read", "Read")]          // duplicates allowed
-    [InlineData("  Read Write  ", "Read, Write")] // padding trimmed by token split
-    [InlineData("Read", "Read")]
-    public void Flags_whitespace_tokens_combine(string text, string expected)
-    {
-        var holder = Serializer.Deserialize<PermHolder>(PermElement(text));
-        Assert.Equal(expected, holder!.P.ToString());
-    }
+        [Theory]
+        [InlineData((WireComp)5)]                          // C alone covers only bit 4; the stray bit 1 rejects
+        [InlineData((WireComp)1)]                         // AB(=3) is never partially emitted; nothing contains bit 1
+        public void Composite_flag_values_with_uncovered_bits_throw(WireComp value)
+        {
+            var ex = Assert.Throws<InvalidOperationException>(() => XmlOf(new CompHolderW { E = value }));
+            Assert.Equal($"Instance validation error: '{(long)value}' is not a valid value for WireComp.", ex.Message);
+        }
 
-    [Theory]
-    [InlineData("Read, Write")]   // commas never split flag tokens
-    [InlineData("3")]             // numeric rejected even for a defined combination
-    [InlineData("read write")]   // case-sensitive tokens
-    [InlineData("Read Purple")]  // unknown token names itself in the error
-    public void Flags_non_token_text_rejects(string text)
-    {
-        Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<PermHolder>(PermElement(text)));
-    }
+        [Fact]
+        public void Exact_defined_composite_name_wins_before_decomposition()
+        {
+            // Stock emits the declared composite "ReadWrite", not its decomposition "Read Write".
+            Assert.Contains("<P>ReadWrite</P>", XmlOf(new RwHolder { P = RwPerm.ReadWrite }));
+        }
 
-    [Fact]
-    public void Flags_bad_token_error_names_the_offending_token()
-    {
-        var ex = Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<PermHolder>(PermElement("Read Purple")));
-        Assert.Equal("Instance validation error: 'Purple' is not a valid value for WirePerm.", ex.Message);
-    }
+        [Fact]
+        public void Alias_members_all_emit_and_exact_match_uses_first_declared_name()
+        {
+            Assert.Contains("<P>A</P>", XmlOf(new AliasHolder { P = (AliasPerm)1 }));  // A and B share value 1; first declared wins
+            Assert.Contains("<P>A B C</P>", XmlOf(new AliasHolder { P = (AliasPerm)3 })); // stock emits every contained member, aliases included
+        }
 
-    // ---- nullable and member-route coverage ----
+        [Fact]
+        public void Signed_members_decompose_in_ascending_value_order()
+        {
+            Assert.Contains("<P>Neg One</P>", XmlOf(new SignedHolder { P = (SignedPerm)(-1) }));
+        }
 
-    [Fact]
-    public void Nullable_enum_round_trips_value_and_nil()
-    {
-        string withValue = Serializer.Serialize(new NullableColorHolder { E = WireColor.Green });
-        Assert.Contains("<E>Green</E>", withValue);
-        Assert.Equal(WireColor.Green, Serializer.Deserialize<NullableColorHolder>(withValue)!.E);
+        [Fact]
+        public void Zero_without_zero_member_formats_empty_text()
+        {
+            // Stock serializes the empty text as an element with no content; the library's writer emits the
+            // same non-self-closing spelling it already uses for other empty string content.
+            string xml = XmlOf(new NoZeroHolder());
+            Assert.Contains("<P></P>", xml);
+        }
 
-        string nil = "<NullableColorHolder xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><E xsi:nil=\"true\" /></NullableColorHolder>";
-        Assert.Null(Serializer.Deserialize<NullableColorHolder>(nil)!.E);
-    }
+        [Fact]
+        public void Ulong_backed_value_beyond_int64_overflows_like_stock()
+        {
+            // Stock converts enum values through IConvertible.ToInt64 and rejects the high bit in both.
+            var ex = Assert.Throws<OverflowException>(() => XmlOf(new HugeHolder { H = HugeValue.Hi }));
+            Assert.Equal("Value was either too large or too small for an Int64.", ex.Message);
+        }
 
-    [Fact]
-    public void Enum_members_inside_complex_contracts_follow_the_same_contract()
-    {
-        // Attribute route binds through the scalar codec on both write and read.
-        string attr = Serializer.Serialize(new ComplexHolder { E = WireColor.Green });
-        Assert.Contains("e=\"Green\"", attr);
-        Assert.Equal(WireColor.Green, Serializer.Deserialize<ComplexHolder>(attr)!.E);
-        Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<ComplexHolder>("<ComplexHolder e=\"7\" />"));
-    }
+        // ---- reads: ordinary enum exact-name-only ----
 
-    // ---- round-trip closure ----
+        [Theory]
+        [InlineData("Red")]
+        [InlineData("Green")]
+        [InlineData("Blue")]
+        public void Ordinary_exact_member_name_reads(string name)
+        {
+            var holder = Serializer.Deserialize<ColorHolder>(Element(name));
+            Assert.Equal(name, holder!.E.ToString());
+        }
 
-    [Theory]
-    [InlineData(WireColor.Red)]
-    [InlineData(WireColor.Green)]
-    [InlineData(WireColor.Blue)]
-    public void Ordinary_round_trips_through_element_text(WireColor value)
-    {
-        string xml = Serializer.Serialize(new ColorHolder { E = value });
-        Assert.Equal(value, Serializer.Deserialize<ColorHolder>(xml)!.E);
-    }
+        [Theory]
+        [InlineData("green")]      // case variant
+        [InlineData("7")]          // numeric
+        [InlineData("1")]          // defined numeric still rejects (stock-observed)
+        [InlineData("Red, Green")] // comma list on a non-Flags enum
+        [InlineData("Red Green")]  // space multi-token: no OR semantics for ordinary enums
+        [InlineData("")]           // empty text
+        [InlineData("Purple")]     // unknown name
+        public void Ordinary_non_member_name_text_rejects(string text)
+        {
+            var ex = Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<ColorHolder>(Element(text)));
+            Assert.Equal($"Instance validation error: '{text}' is not a valid value for WireColor.", ex.Message);
+        }
 
-    public static IEnumerable<object[]> FlagValues =>
-    [
-        [WirePerm.None],
-        [WirePerm.Read],
-        [WirePerm.Read | WirePerm.Write],
-        [WirePerm.Execute | WirePerm.Read | WirePerm.Write],
-    ];
+        [Fact]
+        public void Ordinary_padded_member_name_rejects_without_trimming()
+        {
+            // Stock does NOT trim enum values: '  Green  ' fails with the padded text in the message.
+            var ex = Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<ColorHolder>(Element("  Green  ")));
+            Assert.Equal("Instance validation error: '  Green  ' is not a valid value for WireColor.", ex.Message);
+        }
 
-    [Theory]
-    [MemberData(nameof(FlagValues))]
-    public void Flags_round_trip_through_element_text(WirePerm value)
-    {
-        string xml = Serializer.Serialize(new PermHolder { P = value });
-        Assert.Equal(value, Serializer.Deserialize<PermHolder>(xml)!.P);
+        // ---- reads: [Flags] whitespace tokens OR-combined ----
+
+        [Theory]
+        [InlineData("Read Write", "Read, Write")]
+        [InlineData("Read Write Execute", "Read, Write, Execute")]
+        [InlineData("None Read", "Read")]          // None contributes nothing
+        [InlineData("Read Read", "Read")]          // duplicates allowed
+        [InlineData("  Read Write  ", "Read, Write")] // padding trimmed by token split
+        [InlineData("Read", "Read")]
+        public void Flags_whitespace_tokens_combine(string text, string expected)
+        {
+            var holder = Serializer.Deserialize<PermHolder>(PermElement(text));
+            Assert.Equal(expected, holder!.P.ToString());
+        }
+
+        [Theory]
+        [InlineData("Read, Write")]   // commas never split flag tokens
+        [InlineData("3")]             // numeric rejected even for a defined combination
+        [InlineData("read write")]   // case-sensitive tokens
+        [InlineData("Read Purple")]  // unknown token names itself in the error
+        public void Flags_non_token_text_rejects(string text)
+        {
+            Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<PermHolder>(PermElement(text)));
+        }
+
+        [Fact]
+        public void Flags_bad_token_error_names_the_offending_token()
+        {
+            // Flags reads name the type with C# symbol display ("global::..."), stock-observed.
+            var ex = Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<PermHolder>(PermElement("Read Purple")));
+            Assert.Equal("Instance validation error: 'Purple' is not a valid value for global::WirePerm.", ex.Message);
+        }
+
+        [Theory]
+        [InlineData("AB C")]   // decomposition output reads back
+        [InlineData("C AB")]  // token order never matters
+        public void Composite_flags_text_reads_in_any_token_order(string text)
+        {
+            var holder = Serializer.Deserialize<CompHolderW>("<CompHolderW><E>" + text + "</E></CompHolderW>");
+            Assert.Equal((WireComp)7, holder!.E);
+        }
+
+        [Fact]
+        public void Composite_flags_unknown_token_uses_symbol_display()
+        {
+            var ex = Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<CompHolderW>("<CompHolderW><E>AC</E></CompHolderW>"));
+            Assert.Equal("Instance validation error: 'AC' is not a valid value for global::WireComp.", ex.Message);
+        }
+
+        [Fact]
+        public void Empty_and_whitespace_flags_text_reads_as_zero()
+        {
+            // Stock reads empty or whitespace-only flags text as zero without throwing (oracle04 run 5).
+            var empty = Serializer.Deserialize<NoZeroHolder>("<NoZeroHolder><P></P></NoZeroHolder>");
+            Assert.Equal((NoZeroPerm)0, empty!.P);
+            var blank = Serializer.Deserialize<NoZeroHolder>("<NoZeroHolder><P>   </P></NoZeroHolder>");
+            Assert.Equal((NoZeroPerm)0, blank!.P);
+        }
+
+        [Fact]
+        public void Signed_flag_tokens_read_in_any_order()
+        {
+            var holder = Serializer.Deserialize<SignedHolder>("<SignedHolder><P>One Neg</P></SignedHolder>");
+            Assert.Equal((SignedPerm)(-1), holder!.P);
+        }
+
+        // ---- nested-type message displays (oracle04 run 5) ----
+
+        [Fact]
+        public void Nested_ordinary_write_error_uses_dot_separated_full_name()
+        {
+            var ex = Assert.Throws<InvalidOperationException>(() => XmlOf(new NestedPlainHolderW { E = (WireOuter.Inner)9 }));
+            Assert.Equal("Instance validation error: '9' is not a valid value for WireOuter.Inner.", ex.Message);
+        }
+
+        [Fact]
+        public void Nested_ordinary_read_error_uses_bare_name()
+        {
+            var ex = Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<NestedPlainHolderW>("<NestedPlainHolderW><E>C</E></NestedPlainHolderW>"));
+            Assert.Equal("Instance validation error: 'C' is not a valid value for Inner.", ex.Message);
+        }
+
+        [Fact]
+        public void Nested_flags_read_error_uses_symbol_display()
+        {
+            var ex = Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<NestedFlHolderW>("<NestedFlHolderW><F>Z</F></NestedFlHolderW>"));
+            Assert.Equal("Instance validation error: 'Z' is not a valid value for global::WireOuter.IF.", ex.Message);
+        }
+
+        // ---- nullable and member-route coverage ----
+
+        [Fact]
+        public void Nullable_enum_round_trips_value_and_nil()
+        {
+            string withValue = Serializer.Serialize(new NullableColorHolder { E = WireColor.Green });
+            Assert.Contains("<E>Green</E>", withValue);
+            Assert.Equal(WireColor.Green, Serializer.Deserialize<NullableColorHolder>(withValue)!.E);
+
+            string nil = "<NullableColorHolder xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><E xsi:nil=\"true\" /></NullableColorHolder>";
+            Assert.Null(Serializer.Deserialize<NullableColorHolder>(nil)!.E);
+        }
+
+        [Fact]
+        public void Enum_members_inside_complex_contracts_follow_the_same_contract()
+        {
+            // Attribute route binds through the scalar codec on both write and read.
+            string attr = Serializer.Serialize(new ComplexHolder { E = WireColor.Green });
+            Assert.Contains("e=\"Green\"", attr);
+            Assert.Equal(WireColor.Green, Serializer.Deserialize<ComplexHolder>(attr)!.E);
+            Assert.Throws<InvalidOperationException>(() => Serializer.Deserialize<ComplexHolder>("<ComplexHolder e=\"7\" />"));
+        }
+
+        // ---- round-trip closure ----
+
+        [Theory]
+        [InlineData(WireColor.Red)]
+        [InlineData(WireColor.Green)]
+        [InlineData(WireColor.Blue)]
+        public void Ordinary_round_trips_through_element_text(WireColor value)
+        {
+            string xml = Serializer.Serialize(new ColorHolder { E = value });
+            Assert.Equal(value, Serializer.Deserialize<ColorHolder>(xml)!.E);
+        }
+
+        public static IEnumerable<object[]> FlagValues =>
+        [
+            [WirePerm.None],
+            [WirePerm.Read],
+            [WirePerm.Read | WirePerm.Write],
+            [WirePerm.Execute | WirePerm.Read | WirePerm.Write],
+        ];
+
+        [Theory]
+        [MemberData(nameof(FlagValues))]
+        public void Flags_round_trip_through_element_text(WirePerm value)
+        {
+            string xml = Serializer.Serialize(new PermHolder { P = value });
+            Assert.Equal(value, Serializer.Deserialize<PermHolder>(xml)!.P);
+        }
+
+        [Fact]
+        public void Composite_alias_and_signed_shapes_round_trip()
+        {
+            var comp = Serializer.Serialize(new CompHolderW { E = (WireComp)7 });
+            Assert.Equal((WireComp)7, Serializer.Deserialize<CompHolderW>(comp)!.E);
+
+            var rw = Serializer.Serialize(new RwHolder { P = RwPerm.ReadWrite });
+            Assert.Equal(RwPerm.ReadWrite, Serializer.Deserialize<RwHolder>(rw)!.P);
+
+            var alias = Serializer.Serialize(new AliasHolder { P = (AliasPerm)3 });
+            Assert.Equal((AliasPerm)3, Serializer.Deserialize<AliasHolder>(alias)!.P);
+
+            var signed = Serializer.Serialize(new SignedHolder { P = (SignedPerm)(-1) });
+            Assert.Equal((SignedPerm)(-1), Serializer.Deserialize<SignedHolder>(signed)!.P);
+
+            // Zero without a zero member round-trips through the empty element text.
+            var noZero = Serializer.Serialize(new NoZeroHolder());
+            Assert.Equal((NoZeroPerm)0, Serializer.Deserialize<NoZeroHolder>(noZero)!.P);
+        }
     }
 }

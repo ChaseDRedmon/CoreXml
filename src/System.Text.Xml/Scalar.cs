@@ -61,88 +61,78 @@ internal static class Scalar
 
     // Stock-aligned enum wire contract (#365). Reads accept exact member names only for ordinary
     // enums and whitespace-separated exact member names (OR-combined, duplicates allowed) for
-    // [Flags]; numbers, commas, case variants and empty text reject. Writes validate against the
-    // defined set; undefined values throw in the stock message shape, and flag combinations emit
-    // space-separated ascending names like the BCL (Enum.Format "G" uses commas instead).
+    // [Flags]; numbers, commas, case variants and unknown tokens reject. Writes first match a declared
+    // member — stock emits an exact defined composite's name ("ReadWrite") before any decomposition.
+    // Otherwise a flag combination decomposes into every member whose bits are fully contained in the
+    // value (non-subtractive: stock emits aliases too), ordered by underlying value ascending with
+    // declaration order breaking ties, and is valid only when the collected bits cover the whole
+    // value; anything else throws InvalidOperationException in the stock message shape (neither
+    // Enum.Parse nor Enum.Format "G" reproduces stock's observed behavior).
+    // ponytail: re-parses member names per call; cache a name-to-bit map if enums get hot (#365 perf gate measures first).
     internal static string FormatEnum(Type enumType, object value)
     {
+        // Stock converts through IConvertible.ToInt64 too, so ulong-backed values beyond Int64 overflow in both.
         long bits = Convert.ToInt64(value, CultureInfo.InvariantCulture);
-        if (!IsDefinedValue(enumType, bits))
-            throw new InvalidOperationException($"Instance validation error: '{value}' is not a valid value for {enumType.Name}.");
-        if (!HasFlagsAttribute(enumType)) return NameOfValue(enumType, bits);
-        var parts = new List<string>();
-        foreach (string name in GetNamesSortedByValue(enumType))
+        string[] names = Enum.GetNames(enumType); // metadata (declaration) order: an exact match must prefer the first declared name for aliases
+        foreach (string name in names)
+            if (ValueOf(enumType, name) == bits) return name;
+        if (!HasFlagsAttribute(enumType))
+            throw new InvalidOperationException($"Instance validation error: '{value}' is not a valid value for {WriteDisplay(enumType)}.");
+
+        var matched = new List<(string Name, long Value, int Index)>();
+        foreach (string name in names)
         {
-            long bit = Convert.ToInt64(Enum.Parse(enumType, name, ignoreCase: false), CultureInfo.InvariantCulture);
-            if (bit != 0 && (bits & bit) == bit) parts.Add(name);
+            long bit = ValueOf(enumType, name);
+            if (bit != 0 && (bits & bit) == bit) matched.Add((name, bit, matched.Count));
         }
-        // Stock writes zero as the member named None when one exists (observed); otherwise empty.
-        return parts.Count > 0 ? string.Join(" ", parts) : NameOfValue(enumType, 0);
+        // List.Sort is unstable; the declaration index tie-break makes equal-value aliases deterministic.
+        matched.Sort(static (a, b) => a.Value != b.Value ? a.Value.CompareTo(b.Value) : a.Index.CompareTo(b.Index));
+        long covered = 0;
+        foreach ((_, long bit, _) in matched)
+            covered |= bit;
+        if (covered != bits)
+            throw new InvalidOperationException($"Instance validation error: '{value}' is not a valid value for {WriteDisplay(enumType)}.");
+
+        // Zero with no zero-valued member formats as empty text; stock serializes that as an empty element.
+        return string.Join(" ", matched.ConvertAll(static m => m.Name));
     }
+
+    private static long ValueOf(Type enumType, string name) =>
+        Convert.ToInt64(Enum.Parse(enumType, name, ignoreCase: false), CultureInfo.InvariantCulture);
 
     private static bool HasFlagsAttribute(Type enumType) =>
         enumType.GetCustomAttributes(typeof(FlagsAttribute), inherit: false).Length > 0;
 
-    private static bool IsDefinedValue(Type enumType, long bits)
-    {
-        if (HasFlagsAttribute(enumType))
-        {
-            // A combination is defined iff every set bit belongs to some defined member; zero is
-            // defined (None). ponytail: re-parses names per call; cache a value/bit map if enum
-            // writes become hot.
-            long covered = 0;
-            foreach (string name in GetNamesSortedByValue(enumType))
-            {
-                long bit = Convert.ToInt64(Enum.Parse(enumType, name, ignoreCase: false), CultureInfo.InvariantCulture);
-                if (bit != 0) covered |= bit;
-            }
-            return (bits & ~covered) == 0;
-        }
-        foreach (string name in GetNamesSortedByValue(enumType))
-            if (Convert.ToInt64(Enum.Parse(enumType, name, ignoreCase: false), CultureInfo.InvariantCulture) == bits) return true;
-        return false;
-    }
-
-    private static string NameOfValue(Type enumType, long bits)
-    {
-        foreach (string name in GetNamesSortedByValue(enumType))
-            if (Convert.ToInt64(Enum.Parse(enumType, name, ignoreCase: false), CultureInfo.InvariantCulture) == bits) return name;
-        throw new InvalidOperationException($"Instance validation error: '{bits}' is not a valid value for {enumType.Name}.");
-    }
-
-    // Names sorted by underlying value ascending; the BCL writes flag combinations in this order.
-    private static string[] GetNamesSortedByValue(Type enumType)
-    {
-        string[] names = Enum.GetNames(enumType);
-        Array.Sort(names, (a, b) =>
-        {
-            long va = Convert.ToInt64(Enum.Parse(enumType, a, ignoreCase: false), CultureInfo.InvariantCulture);
-            long vb = Convert.ToInt64(Enum.Parse(enumType, b, ignoreCase: false), CultureInfo.InvariantCulture);
-            return va.CompareTo(vb);
-        });
-        return names;
-    }
+    // Stock message type displays (oracle /var/tmp/stx-bcl-enum-oracle04, runs 4-5): writes use the
+    // dot-separated full name ("Ns.Plain"; nested "Outer.Inner"); flags reads use C# symbol display
+    // ("global::Ns.Fl", "global::Outer.IF"); ordinary reads use the bare type name. '+' becomes '.' in
+    // both display forms, and a global-namespace type's write display is its bare name.
+    private static string WriteDisplay(Type enumType) => (enumType.FullName ?? enumType.Name).Replace('+', '.');
 
     internal static object ParseEnum(string text, Type enumType)
     {
         ArgumentNullException.ThrowIfNull(text);
+        string[] names = Enum.GetNames(enumType);
         if (!HasFlagsAttribute(enumType))
         {
             // Exact member name only: no trimming, no numbers, no commas (stock-observed).
-            foreach (string name in GetNamesSortedByValue(enumType))
+            // Ordinary read errors name the bare type name even for nested enums (stock-observed: "for Inner.").
+            foreach (string name in names)
                 if (string.Equals(text, name, StringComparison.Ordinal)) return Enum.Parse(enumType, name, ignoreCase: false);
             throw new InvalidOperationException($"Instance validation error: '{text}' is not a valid value for {enumType.Name}.");
         }
 
         // [Flags]: whitespace-separated exact member names, OR-combined; duplicates and padding fine.
+        // Empty or whitespace-only text reads as zero without throwing (stock-observed — stock's token
+        // split ignores empty entries). Flags read errors use the global:: symbol display (stock-observed).
         long result = 0;
         foreach (string token in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
         {
             object? matched = null;
-            foreach (string name in GetNamesSortedByValue(enumType))
+            foreach (string name in names)
                 if (string.Equals(token, name, StringComparison.Ordinal)) { matched = Enum.Parse(enumType, name, ignoreCase: false); break; }
             if (matched is null)
-                throw new InvalidOperationException($"Instance validation error: '{token}' is not a valid value for {enumType.Name}.");
+                throw new InvalidOperationException($"Instance validation error: '{token}' is not a valid value for global::{WriteDisplay(enumType)}.");
             result |= Convert.ToInt64(matched, CultureInfo.InvariantCulture);
         }
         return Enum.ToObject(enumType, result);
