@@ -32,6 +32,9 @@ public sealed class FastXmlReader
     // Open element names as spans into _bytes for structural close-tag validation (issue #353): every consumed
     // opening tag pushes, every validated closing tag pops; a mismatch or an incomplete close sets StructuralError.
     private readonly Stack<(int Start, int Length)> _names = new();
+    // Namespace prefixes declared in scope per element (attribute prefix validation, issue #358): every consumed
+    // opening tag pushes one scope; null means "shares the parent's set" (the tag declares no prefixed namespaces).
+    private readonly Stack<HashSet<string>?> _prefixScopes = new();
 
     private const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
 
@@ -48,7 +51,9 @@ public sealed class FastXmlReader
     public bool IsSelfClosing { get; private set; }
 
     /// <summary>True once the reader has observed malformed structure: a closing tag that does not match its open
-    /// element, content without a complete closing tag, or markup inside character data. Generated deserializers check
+    /// element, content without a complete closing tag, markup inside character data, or a malformed attribute region —
+    /// a bare name without '=', an unquoted or truncated value, or a namespace prefix no in-scope declaration binds.
+    /// Generated deserializers check
     /// it where a read loop or text read completes and decline (falling back to reflection) instead of materializing.</summary>
     public bool StructuralError { get; private set; }
 
@@ -299,8 +304,11 @@ public sealed class FastXmlReader
         }
     }
 
-    /// <summary>Returns the value of the named attribute on the most recently read opening tag, unescaped, or <see langword="null"/> if absent.</summary>
-    /// <remarks>Attributes are read from the tag's attribute region captured by the last opening-tag read; the value may be quoted with either single or double quotes.</remarks>
+    /// <summary>Returns the value of the named attribute on the most recently read opening tag, unescaped and with
+    /// literal whitespace normalized to space (XML attribute-value normalization), or <see langword="null"/> if absent.</summary>
+    /// <remarks>Attributes are read from the tag's attribute region captured by the last opening-tag read; the value may be
+    /// quoted with either single or double quotes, and legal 'S*' whitespace may surround the '=' (issue #358). Malformed
+    /// regions are flagged through <see cref="StructuralError"/> by the opening-tag validation walk.</remarks>
     public string? ReadAttribute(string name)
     {
         int i = _attrStart;
@@ -310,23 +318,32 @@ public sealed class FastXmlReader
             if (i >= _attrEnd) break;
             int nameStart = i;
             while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
-            if (i < _attrEnd && _bytes[i] == (byte)'=' && IsName(_bytes.AsSpan(nameStart, i - nameStart), name))
+            int afterName = i;
+            // XML allows 'S*' on both sides of '=': tolerate whitespace before it when deciding the match (#358).
+            int eq = afterName;
+            while (eq < _attrEnd && IsWhitespace(_bytes[eq])) eq++;
+            bool hasEquals = eq < _attrEnd && _bytes[eq] == (byte)'=';
+            if (hasEquals && IsName(_bytes.AsSpan(nameStart, afterName - nameStart), name))
             {
-                int valStart = i + 1;
+                int valStart = eq + 1;
                 while (valStart < _attrEnd && IsWhitespace(_bytes[valStart])) valStart++;
                 if (valStart < _attrEnd && (_bytes[valStart] == (byte)'\'' || _bytes[valStart] == (byte)'"'))
                 {
                     byte quote = _bytes[valStart];
                     int valEnd = IndexOf(quote, valStart + 1);
                     if (valEnd < 0) return null;
-                    return Unescape(_bytes.AsSpan(valStart + 1, valEnd - valStart - 1).ToArray());
+                    // Literal whitespace in the value normalizes to space before references decode (#358):
+                    // &amp;#9; stays a tab, a literal tab becomes a space, exactly as the reflection reader does.
+                    return Unescape(NormalizeAttributeValue(_bytes.AsSpan(valStart + 1, valEnd - valStart - 1)));
                 }
+                // An unquoted or truncated value is malformed: the region validator flags it; there is nothing to bind.
+                return null;
             }
-            // Skip past this attribute's value so the target name is never matched inside a quoted value
-            // (e.g. note='inst:nil="true"').
-            if (i < _attrEnd && _bytes[i] == (byte)'=')
+            if (hasEquals)
             {
-                i++;
+                // Skip past this attribute's value so the target name is never matched inside a quoted value
+                // (e.g. note='inst:nil="true"').
+                i = eq + 1;
                 while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
                 if (i < _attrEnd && (_bytes[i] == (byte)'\'' || _bytes[i] == (byte)'"'))
                 {
@@ -341,7 +358,8 @@ public sealed class FastXmlReader
             }
             else
             {
-                i++;
+                // A bare name without '=' is malformed (the region validator flags it); resume after the token.
+                i = afterName > nameStart ? afterName : nameStart + 1;
             }
         }
         return null;
@@ -377,16 +395,17 @@ public sealed class FastXmlReader
             _xsiPrefixes.Push(parent);
             return;
         }
-        int i = _attrStart;
+        // First pass: does this tag declare any prefixed namespace? Attribute values are skipped whole so quoted
+        // text is never parsed as a declaration (issue #358).
         bool any = false;
+        int i = _attrStart;
         while (i < _attrEnd)
         {
             while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
             if (i >= _attrEnd) break;
-            int nameStart = i;
-            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
-            if (IsPrefixedNamespaceDeclaration(_bytes.AsSpan(nameStart, i - nameStart))) { any = true; break; }
-            i++;
+            int next = NextAttributeToken(i, out var name, out _);
+            if (IsPrefixedNamespaceDeclaration(name)) { any = true; break; }
+            i = next;
         }
         if (!any)
         {
@@ -399,26 +418,26 @@ public sealed class FastXmlReader
         {
             while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
             if (i >= _attrEnd) break;
-            int nameStart = i;
-            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
-            var prefixName = _bytes.AsSpan(nameStart, i - nameStart);
-            if (IsPrefixedNamespaceDeclaration(prefixName))
+            int next = NextAttributeToken(i, out var name, out int equals);
+            if (IsPrefixedNamespaceDeclaration(name))
             {
-                string prefix = Encoding.UTF8.GetString(prefixName.Slice(6));
-                if (i < _attrEnd && _bytes[i] == (byte)'=') i++;
-                if (i < _attrEnd && (_bytes[i] == (byte)39 || _bytes[i] == (byte)34))
+                string prefix = Encoding.UTF8.GetString(name.Slice(6));
+                // 'S*' may precede '=' (#358): read the URI from the declared value.
+                int v = equals + 1;
+                while (v < _attrEnd && IsWhitespace(_bytes[v])) v++;
+                if (v < _attrEnd && (_bytes[v] == (byte)39 || _bytes[v] == (byte)34))
                 {
-                    byte quote = _bytes[i];
-                    int valEnd = IndexOf(quote, i + 1);
+                    byte quote = _bytes[v];
+                    int valEnd = IndexOf(quote, v + 1);
                     if (valEnd >= 0)
                     {
-                        string uri = Encoding.UTF8.GetString(_bytes.AsSpan(i + 1, valEnd - i - 1));
+                        string uri = Encoding.UTF8.GetString(_bytes.AsSpan(v + 1, valEnd - v - 1));
                         if (uri == XsiNamespace) merged.Add(prefix);
                         else merged.Remove(prefix);
                     }
                 }
             }
-            i++;
+            i = next;
         }
         _xsiPrefixes.Push(merged);
     }
@@ -485,7 +504,7 @@ public sealed class FastXmlReader
         _attrStart = pos;
         _attrEnd = selfClosing ? gt - 1 : gt;
         _i = gt + 1;
-        if (hasAttrs) hasAttrs = HasNonNamespaceAttribute();
+        hasAttrs = ValidateAttributeRegion();
         HasAttributes = hasAttrs;
         HasNamespacePrefix = hasNs;
         IsSelfClosing = selfClosing;
@@ -511,10 +530,13 @@ public sealed class FastXmlReader
             _nsStack.Pop();
             NamespaceUri = _nsStack.Count > 0 ? _nsStack.Peek() : null;
             _xsiPrefixes.Pop();
+            _prefixScopes.Pop();
         }
     }
 
     /// <summary>Reads the element's own default-namespace declaration (xmlns="uri") from the attribute region, or <see langword="null"/> if absent.</summary>
+    /// <remarks>The walk consumes whole attribute tokens, so xmlns-like text inside another attribute's quoted value
+    /// is never mistaken for a declaration (issue #358, review finding).</remarks>
     private string? ReadOwnNamespace()
     {
         int i = _attrStart;
@@ -522,11 +544,12 @@ public sealed class FastXmlReader
         {
             while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
             if (i >= _attrEnd) break;
-            int nameStart = i;
-            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
-            if (i < _attrEnd && _bytes[i] == (byte)'=' && IsName(_bytes.AsSpan(nameStart, i - nameStart), "xmlns"))
+            int next = NextAttributeToken(i, out var name, out int equals);
+            // 'S*' may surround '=' (#358); the tokenizer already resolved it tolerantly.
+            if (equals >= 0 && IsName(name, "xmlns"))
             {
-                int valStart = i + 1;
+                int valStart = equals + 1;
+                while (valStart < _attrEnd && IsWhitespace(_bytes[valStart])) valStart++;
                 if (valStart < _attrEnd && (_bytes[valStart] == (byte)39 || _bytes[valStart] == (byte)34))
                 {
                     byte quote = _bytes[valStart];
@@ -535,35 +558,125 @@ public sealed class FastXmlReader
                     return Encoding.UTF8.GetString(_bytes.AsSpan(valStart + 1, valEnd - valStart - 1).ToArray());
                 }
             }
-            i++;
+            i = next;
         }
         return null;
     }
 
-    /// <summary>True if the most recently read opening tag declares any attribute that is not a namespace
-    /// declaration (xmlns / xmlns:prefix). Namespace declarations are ignored so that namespaced elements
-    /// are not mistaken for having attributes, which would otherwise force a fallback to reflection.</summary>
-    private bool HasNonNamespaceAttribute()
+    /// <summary>Tokenizes one attribute whose first non-whitespace byte is at <paramref name="i"/> and returns the resume
+    /// position past the whole token: the closing quote plus one for a quoted value, the run end for an unquoted one, or
+    /// the whitespace that ended a bare name. <paramref name="name"/> receives the attribute name span; <paramref name="equals"/>
+    /// receives the index of the '=' found after legal 'S*' whitespace, or -1 when the token has none.</summary>
+    private int NextAttributeToken(int i, out ReadOnlySpan<byte> name, out int equals)
     {
+        int start = i;
+        while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
+        name = _bytes.AsSpan(start, i - start);
+        int k = i;
+        while (k < _attrEnd && IsWhitespace(_bytes[k])) k++;
+        if (k >= _attrEnd || _bytes[k] != (byte)'=')
+        {
+            equals = -1;
+            return i > start ? i : start + 1; // a bare name: resume at the whitespace that ended it (always progress)
+        }
+        equals = k;
+        int v = k + 1;
+        while (v < _attrEnd && IsWhitespace(_bytes[v])) v++;
+        if (v < _attrEnd && (_bytes[v] == (byte)'\'' || _bytes[v] == (byte)'"'))
+        {
+            byte quote = _bytes[v];
+            int valEnd = IndexOf(quote, v + 1);
+            return valEnd < 0 ? _attrEnd : valEnd + 1;
+        }
+        while (v < _attrEnd && !IsWhitespace(_bytes[v])) v++;
+        return v;
+    }
+
+    /// <summary>Applies XML attribute-value normalization to a literal value's bytes before character references decode:
+    /// a literal CRLF becomes one space and each remaining literal CR, LF or tab becomes a space (issue #358). References
+    /// such as &amp;#9; decode afterwards and are not normalized — the reflection reader keeps those, and so does this.</summary>
+    private static byte[] NormalizeAttributeValue(ReadOnlySpan<byte> raw)
+    {
+        if (raw.IndexOfAny((byte)'\r', (byte)'\n', (byte)'\t') < 0) return raw.ToArray();
+        var copy = new byte[raw.Length];
+        int j = 0;
+        for (int i = 0; i < raw.Length;)
+        {
+            byte b = raw[i];
+            if (b == (byte)'\r')
+            {
+                copy[j++] = (byte)' '; // line-end processing folds CRLF to one character, which normalizes to one space
+                i += (i + 1 < raw.Length && raw[i + 1] == (byte)'\n') ? 2 : 1;
+            }
+            else if (b == (byte)'\n' || b == (byte)'\t') { copy[j++] = (byte)' '; i++; }
+            else copy[j++] = raw[i++];
+        }
+        // A folded CRLF writes one byte fewer than it consumed: return exactly the normalized run.
+        if (j == copy.Length) return copy;
+        var trimmed = new byte[j];
+        Array.Copy(copy, trimmed, j);
+        return trimmed;
+    }
+
+    /// <summary>Validates the most recent opening tag's attribute region and reports whether it holds any attribute that is
+    /// not a namespace declaration (xmlns / xmlns:prefix), so namespaced elements are not mistaken for having attributes,
+    /// which would otherwise force a fallback to reflection. The walk applies XML's attribute grammar (issue #358): 'S*'
+    /// may surround '='; values must be quoted; and every prefixed name's prefix must be bound by a declaration in scope —
+    /// this tag's own declarations first (they apply to the whole start tag regardless of attribute order) then its
+    /// ancestors'. Malformation sets <see cref="StructuralError"/> so generated deserializers decline and reflection reports
+    /// the document. Pushes one prefix scope onto the stack, paired with <see cref="PopNamespace"/'s pop.</summary>
+    private bool ValidateAttributeRegion()
+    {
+        var parentScope = _prefixScopes.Count > 0 ? _prefixScopes.Peek() : null;
+        // Pass one: collect this tag's own declared prefixes (a use before its declaration on the same tag is legal).
+        HashSet<string>? own = null;
         int i = _attrStart;
         while (i < _attrEnd)
         {
             while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
             if (i >= _attrEnd) break;
-            int nameStart = i;
-            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
-            if (!IsNamespaceDeclaration(_bytes.AsSpan(nameStart, i - nameStart))) return true;
-            // Skip past this namespace declaration's value to reach the next attribute.
-            if (i < _attrEnd && _bytes[i] == (byte)'=') i++;
-            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
-            if (i < _attrEnd && (_bytes[i] == (byte)39 || _bytes[i] == (byte)34))
+            int next = NextAttributeToken(i, out var name, out _);
+            if (IsNamespaceDeclaration(name))
             {
-                byte quote = _bytes[i];
-                int valEnd = IndexOf(quote, i + 1);
-                i = valEnd < 0 ? _attrEnd : valEnd + 1;
+                own ??= parentScope is null ? new HashSet<string>(StringComparer.Ordinal) : new HashSet<string>(parentScope, StringComparer.Ordinal);
+                if (name.Length > 6 && IsName(name.Slice(0, 6), "xmlns:")) own.Add(Encoding.UTF8.GetString(name.Slice(6)));
             }
+            i = next;
         }
-        return false;
+        // Pass two: check every token — quoted values and prefixed names against the parent scope plus this tag's declarations.
+        bool hasNonNamespace = false;
+        var scope = own ?? parentScope;
+        i = _attrStart;
+        while (i < _attrEnd)
+        {
+            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            if (i >= _attrEnd) break;
+            int next = NextAttributeToken(i, out var name, out int equals);
+            if (!IsNamespaceDeclaration(name))
+            {
+                hasNonNamespace = true;
+                int colon = name.IndexOf((byte)':');
+                if (colon > 0 && colon < name.Length - 1)
+                {
+                    string prefix = Encoding.UTF8.GetString(name.Slice(0, colon));
+                    // The xml prefix is predefined by the XML Namespaces specification.
+                    if (prefix != "xml" && !(scope?.Contains(prefix) ?? false)) StructuralError = true;
+                }
+            }
+            if (equals < 0)
+            {
+                StructuralError = true; // a bare name without '=': malformed, as reflection reports with "Expected '='"
+            }
+            else
+            {
+                int v = equals + 1;
+                while (v < _attrEnd && IsWhitespace(_bytes[v])) v++;
+                if (v >= _attrEnd || (_bytes[v] != (byte)'\'' && _bytes[v] != (byte)'"')) StructuralError = true; // unquoted or truncated value
+            }
+            i = next;
+        }
+        _prefixScopes.Push(own ?? parentScope);
+        return hasNonNamespace;
     }
 
     private static bool IsNamespaceDeclaration(ReadOnlySpan<byte> name)
