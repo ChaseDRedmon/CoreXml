@@ -1,0 +1,551 @@
+namespace System.Text.Xml.Internal;
+
+using System.Collections.Generic;
+using System.Text;
+
+/// <summary>Fast, non-owning XML element reader over a UTF-8 byte array.</summary>
+/// <remarks>
+/// Parses elements in a single linear pass, bypassing the general <see cref="XmlReader"/> state
+/// machine and per-char byte-to-char decoding. It is used by generated one-pass deserializers
+/// (see issue #279). The input must be well-formed and start with (or after an optional
+/// declaration of) the root element.
+///
+/// When the reader meets a feature the generated deserializer does not handle (attributes,
+/// namespace prefixes, self-closing content elements, comments, or processing instructions) it
+/// reports that through <see cref="HasAttributes"/> / <see cref="HasNamespacePrefix"/> /
+/// <see cref="IsSelfClosing"/> or returns <c>false</c> from <see cref="NextTag"/>, so the
+/// deserializer falls back to the reflection-based path.
+///
+/// The generated deserializer builds the model and assigns members while reading, so it assumes
+/// side-effect-free constructors and property setters (as System.Text.Json does). When a document
+/// falls back to reflection after a partial fast-path read, such side effects run once in the
+/// discarded fast-path read and again during reflection.
+/// </remarks>
+public sealed class FastXmlReader
+{
+    private readonly byte[] _bytes;
+    private int _i;
+    private int _attrStart;
+    private int _attrEnd;
+    private readonly Stack<string?> _nsStack = new();
+    private readonly Stack<HashSet<string>?> _xsiPrefixes = new();
+
+    private const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
+
+    /// <summary>True if the most recently read opening tag has attributes.</summary>
+    public bool HasAttributes { get; private set; }
+
+    /// <summary>True if the most recently read tag name contains a namespace prefix.</summary>
+    public bool HasNamespacePrefix { get; private set; }
+
+    /// <summary>The namespace URI of the most recently read opening tag: its own default-namespace declaration (xmlns="uri"), or the inherited namespace of its parent element when it declares none.</summary>
+    public string? NamespaceUri { get; private set; }
+
+    /// <summary>True if the most recently read opening tag is self-closing (<c><Name/></c>).</summary>
+    public bool IsSelfClosing { get; private set; }
+
+    public FastXmlReader(byte[] bytes)
+    {
+        _bytes = bytes ?? throw new ArgumentNullException(nameof(bytes));
+    }
+
+    public FastXmlReader(ReadOnlySpan<byte> bytes)
+        : this(bytes.ToArray())
+    {
+    }
+
+    /// <summary>Skips an optional leading XML declaration and the root element's opening tag.</summary>
+    /// <returns>The root element name. <see cref="HasAttributes"/> / <see cref="HasNamespacePrefix"/> / <see cref="IsSelfClosing"/> describe the root tag.</returns>
+    public ReadOnlySpan<byte> SkipRootOpenTag()
+    {
+        // Skip an optional leading XML declaration (<?xml ... ?>).
+        if (_i + 2 < _bytes.Length && _bytes[_i] == (byte)'<' && _bytes[_i + 1] == (byte)'?')
+        {
+            int gt = IndexOf((byte)'>', _i);
+            if (gt < 0) throw new InvalidOperationException("Malformed XML: missing end of declaration.");
+            _i = gt + 1;
+        }
+        return ReadOpenTag();
+    }
+
+    /// <summary>Advances to the next element.</summary>
+    /// <returns>True for an opening tag (name exposed, cursor just past '>'), false for a closing tag (name exposed), end of input, or an unexpected declaration/comment. The flags describe the read tag.</returns>
+    public bool NextTag(out ReadOnlySpan<byte> name)
+    {
+        // Skip whitespace between elements.
+        while (_i < _bytes.Length)
+        {
+            byte c = _bytes[_i];
+            if (c == (byte)' ' || c == (byte)'\t' || c == (byte)'\n' || c == (byte)'\r') { _i++; continue; }
+            break;
+        }
+        // A self-closing opening tag pushed a namespace scope that has no matching closing tag to pop it;
+        // pop it here so the element's prefix declarations do not leak into subsequent siblings.
+        if (IsSelfClosing) PopNamespace();
+        if (_i >= _bytes.Length)
+        {
+            name = default; HasAttributes = false; HasNamespacePrefix = false; IsSelfClosing = false;
+            return false;
+        }
+        if (_bytes[_i] != (byte)'<')
+        {
+            // Unexpected text outside an element — force the deserializer to fall back.
+            name = default; HasAttributes = false; HasNamespacePrefix = false; IsSelfClosing = false;
+            return false;
+        }
+        if (_i + 1 >= _bytes.Length)
+        {
+            name = default; return false;
+        }
+        byte c2 = _bytes[_i + 1];
+        if (c2 == (byte)'/')
+        {
+            int gt = IndexOf((byte)'>', _i + 2);
+            if (gt < 0)
+            {
+                name = default; return false;
+            }
+            name = _bytes.AsSpan(_i + 2, gt - (_i + 2));
+            _i = gt + 1;
+            HasAttributes = false; HasNamespacePrefix = false; IsSelfClosing = false;
+            PopNamespace();
+            return false;
+        }
+        if (c2 == (byte)'?' || c2 == (byte)'!')
+        {
+            // A declaration, comment, or processing instruction in the element sequence is not
+            // handled by the generated deserializer — force fallback.
+            name = default; HasAttributes = false; HasNamespacePrefix = false; IsSelfClosing = false;
+            return false;
+        }
+        name = ReadOpenTag();
+        return true;
+    }
+
+    /// <summary>Reads the text content of the current leaf element (cursor just past its opening tag).</summary>
+    /// <remarks>Advances past the matching closing tag and returns the unescaped text.</remarks>
+    public string ReadText()
+    {
+        int start = _i;
+        while (_i < _bytes.Length && _bytes[_i] != (byte)'<') _i++;
+        int end = _i; // position of '<' of the closing tag
+        if (end > start)
+        {
+            int gt = IndexOf((byte)'>', _i);
+            if (gt >= 0) _i = gt + 1; // past '>' of the closing tag
+            PopNamespace(); // this leaf element's closing tag was consumed
+        }
+        string text = Unescape(_bytes.AsSpan(start, end - start).ToArray());
+        if (text.Contains('\r'))
+        {
+            var sb = new StringBuilder(text.Length);
+            for (int i = 0; i < text.Length; i++)
+            {
+                if (text[i] == '\r')
+                {
+                    if (i + 1 < text.Length && text[i + 1] == '\n') i++;
+                    sb.Append('\n');
+                }
+                else sb.Append(text[i]);
+            }
+            text = sb.ToString();
+        }
+        return text;
+    }
+
+    /// <summary>Skips the current element entirely (cursor just past its opening tag).</summary>
+    /// <remarks>Advances past its matching closing tag.</remarks>
+    public void SkipElement()
+    {
+        int depth = 1;
+        while (_i < _bytes.Length)
+        {
+            if (_bytes[_i] == (byte)'<')
+            {
+                int gt = IndexOf((byte)'>', _i);
+                if (gt < 0) break;
+                bool isClose = gt > 0 && _bytes[_i + 1] == (byte)'/';
+                if (isClose) depth--; else depth++;
+                _i = gt + 1;
+                if (depth == 0) break;
+            }
+            else _i++;
+        }
+    }
+
+    /// <summary>Returns the value of the named attribute on the most recently read opening tag, unescaped, or <see langword="null"/> if absent.</summary>
+    /// <remarks>Attributes are read from the tag's attribute region captured by the last opening-tag read; the value may be quoted with either single or double quotes.</remarks>
+    public string? ReadAttribute(string name)
+    {
+        int i = _attrStart;
+        while (i < _attrEnd)
+        {
+            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            if (i >= _attrEnd) break;
+            int nameStart = i;
+            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
+            if (i < _attrEnd && _bytes[i] == (byte)'=' && IsName(_bytes.AsSpan(nameStart, i - nameStart), name))
+            {
+                int valStart = i + 1;
+                while (valStart < _attrEnd && IsWhitespace(_bytes[valStart])) valStart++;
+                if (valStart < _attrEnd && (_bytes[valStart] == (byte)'\'' || _bytes[valStart] == (byte)'"'))
+                {
+                    byte quote = _bytes[valStart];
+                    int valEnd = IndexOf(quote, valStart + 1);
+                    if (valEnd < 0) return null;
+                    return Unescape(_bytes.AsSpan(valStart + 1, valEnd - valStart - 1).ToArray());
+                }
+            }
+            // Skip past this attribute's value so the target name is never matched inside a quoted value
+            // (e.g. note='inst:nil="true"').
+            if (i < _attrEnd && _bytes[i] == (byte)'=')
+            {
+                i++;
+                while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+                if (i < _attrEnd && (_bytes[i] == (byte)'\'' || _bytes[i] == (byte)'"'))
+                {
+                    byte quote = _bytes[i];
+                    int valEnd = IndexOf(quote, i + 1);
+                    i = valEnd < 0 ? _attrEnd : valEnd + 1;
+                }
+                else
+                {
+                    while (i < _attrEnd && !IsWhitespace(_bytes[i])) i++;
+                }
+            }
+            else
+            {
+                i++;
+            }
+        }
+        return null;
+    }
+
+    /// <summary>Returns true if the most recently read opening tag carries a nil attribute in the xsi namespace
+    /// (http://www.w3.org/2001/XMLSchema-instance) with the value "true" — the self-closing form the generated
+    /// writer emits for null members. The attribute is resolved by its bound prefix, so any prefix bound to the
+    /// xsi namespace is recognized (matching the reflection reader's GetAttribute("nil", Xsi)), rather than only
+    /// a literal "xsi" prefix. When no prefix in scope is bound to the xsi namespace, it returns false so the
+    /// deserializer falls back to reflection.</summary>
+    public bool IsNilElement()
+    {
+        if (_xsiPrefixes.Count == 0) return false;
+        var prefixes = _xsiPrefixes.Peek();
+        if (prefixes is null || prefixes.Count == 0) return false;
+        foreach (var prefix in prefixes)
+        {
+            if (ReadAttribute(prefix + ":nil") is string nil && System.Xml.XmlConvert.ToBoolean(nil)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Pushes the set of prefixes bound to the xsi namespace in the current scope onto the stack. The parent's
+    /// set is shared (no allocation) when this element declares no prefixed namespace; otherwise a new set is built
+    /// from the parent's, adding prefixes bound to the xsi namespace and removing any that are rebound to other
+    /// namespaces.</summary>
+    private void PushXsiPrefixes()
+    {
+        var parent = _xsiPrefixes.Count > 0 ? _xsiPrefixes.Peek() : null;
+        if (_attrEnd <= _attrStart)
+        {
+            _xsiPrefixes.Push(parent);
+            return;
+        }
+        int i = _attrStart;
+        bool any = false;
+        while (i < _attrEnd)
+        {
+            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            if (i >= _attrEnd) break;
+            int nameStart = i;
+            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
+            if (IsPrefixedNamespaceDeclaration(_bytes.AsSpan(nameStart, i - nameStart))) { any = true; break; }
+            i++;
+        }
+        if (!any)
+        {
+            _xsiPrefixes.Push(parent);
+            return;
+        }
+        var merged = parent is null ? new HashSet<string>(StringComparer.Ordinal) : new HashSet<string>(parent, StringComparer.Ordinal);
+        i = _attrStart;
+        while (i < _attrEnd)
+        {
+            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            if (i >= _attrEnd) break;
+            int nameStart = i;
+            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
+            var prefixName = _bytes.AsSpan(nameStart, i - nameStart);
+            if (IsPrefixedNamespaceDeclaration(prefixName))
+            {
+                string prefix = Encoding.UTF8.GetString(prefixName.Slice(6));
+                if (i < _attrEnd && _bytes[i] == (byte)'=') i++;
+                if (i < _attrEnd && (_bytes[i] == (byte)39 || _bytes[i] == (byte)34))
+                {
+                    byte quote = _bytes[i];
+                    int valEnd = IndexOf(quote, i + 1);
+                    if (valEnd >= 0)
+                    {
+                        string uri = Encoding.UTF8.GetString(_bytes.AsSpan(i + 1, valEnd - i - 1));
+                        if (uri == XsiNamespace) merged.Add(prefix);
+                        else merged.Remove(prefix);
+                    }
+                }
+            }
+            i++;
+        }
+        _xsiPrefixes.Push(merged);
+    }
+
+    private static bool IsPrefixedNamespaceDeclaration(ReadOnlySpan<byte> name)
+    {
+        return name.Length > 6 && IsName(name.Slice(0, 6), "xmlns:");
+    }
+
+    private static bool IsWhitespace(byte c) =>
+        c == 32 || c == 9 || c == 10 || c == 13;
+
+    /// <summary>Returns true if <paramref name="name"/> equals <paramref name="expected"/> without allocating.</summary>
+    public static bool IsName(ReadOnlySpan<byte> name, string expected)
+    {
+        if (name.Length != expected.Length) return false;
+        for (int j = 0; j < name.Length; j++)
+            if (name[j] != (byte)expected[j]) return false;
+        return true;
+    }
+
+    // Parses an opening tag whose '<' is at _i. Returns the tag name; positions the cursor just past '>'.
+    private ReadOnlySpan<byte> ReadOpenTag()
+    {
+        int nameStart = _i + 1;
+        int nameEnd = nameStart;
+        bool hasNs = false;
+        while (nameEnd < _bytes.Length)
+        {
+            byte b = _bytes[nameEnd];
+            if (b == (byte)' ' || b == (byte)'\t' || b == (byte)'\n' || b == (byte)'\r' || b == (byte)'>') break;
+            if (b == (byte)':') hasNs = true;
+            nameEnd++;
+        }
+        ReadOnlySpan<byte> name = _bytes.AsSpan(nameStart, nameEnd - nameStart);
+        int pos = nameEnd;
+        while (pos < _bytes.Length && (_bytes[pos] == (byte)' ' || _bytes[pos] == (byte)'\t' || _bytes[pos] == (byte)'\n' || _bytes[pos] == (byte)'\r')) pos++;
+        bool hasAttrs = false;
+        bool selfClosing = false;
+        int gt;
+        if (pos >= _bytes.Length)
+        {
+            throw new InvalidOperationException("Malformed XML: missing end of tag.");
+        }
+        else if (_bytes[pos] == (byte)'>')
+        {
+            gt = pos;
+        }
+        else if (_bytes[pos] == (byte)'/')
+        {
+            // Self-closing tag with no attributes (<Name/>).
+            selfClosing = _bytes[pos + 1] == (byte)'>';
+            gt = IndexOf((byte)'>', pos);
+            if (gt < 0) throw new InvalidOperationException("Malformed XML: missing end of tag.");
+        }
+        else
+        {
+            // Attributes present; the element may still be self-closing (<Name attr="..." />).
+            hasAttrs = true;
+            gt = IndexOfOutsideQuotes((byte)'>', pos);
+            if (gt < 0) throw new InvalidOperationException("Malformed XML: missing end of tag.");
+            selfClosing = _bytes[gt - 1] == (byte)'/';
+        }
+        _attrStart = pos;
+        _attrEnd = selfClosing ? gt - 1 : gt;
+        _i = gt + 1;
+        if (hasAttrs) hasAttrs = HasNonNamespaceAttribute();
+        HasAttributes = hasAttrs;
+        HasNamespacePrefix = hasNs;
+        IsSelfClosing = selfClosing;
+        // Resolve the element's namespace: its own default-namespace declaration (xmlns="uri"),
+        // or the inherited namespace of its parent element when it declares none. An explicit empty
+        // declaration (xmlns="") means no namespace and overrides any inherited one.
+        string? own = ReadOwnNamespace();
+        string? resolved = own is null
+            ? (_nsStack.Count > 0 ? _nsStack.Peek() : null)
+            : (own.Length == 0 ? null : own);
+        _nsStack.Push(resolved);
+        NamespaceUri = resolved;
+        PushXsiPrefixes();
+        return name;
+    }
+
+    /// <summary>Removes the namespace scope for a completed (closing) tag and exposes the parent's namespace.</summary>
+    private void PopNamespace()
+    {
+        if (_nsStack.Count > 0)
+        {
+            _nsStack.Pop();
+            NamespaceUri = _nsStack.Count > 0 ? _nsStack.Peek() : null;
+            _xsiPrefixes.Pop();
+        }
+    }
+
+    /// <summary>Reads the element's own default-namespace declaration (xmlns="uri") from the attribute region, or <see langword="null"/> if absent.</summary>
+    private string? ReadOwnNamespace()
+    {
+        int i = _attrStart;
+        while (i < _attrEnd)
+        {
+            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            if (i >= _attrEnd) break;
+            int nameStart = i;
+            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
+            if (i < _attrEnd && _bytes[i] == (byte)'=' && IsName(_bytes.AsSpan(nameStart, i - nameStart), "xmlns"))
+            {
+                int valStart = i + 1;
+                if (valStart < _attrEnd && (_bytes[valStart] == (byte)39 || _bytes[valStart] == (byte)34))
+                {
+                    byte quote = _bytes[valStart];
+                    int valEnd = IndexOf(quote, valStart + 1);
+                    if (valEnd < 0) return null;
+                    return Encoding.UTF8.GetString(_bytes.AsSpan(valStart + 1, valEnd - valStart - 1).ToArray());
+                }
+            }
+            i++;
+        }
+        return null;
+    }
+
+    /// <summary>True if the most recently read opening tag declares any attribute that is not a namespace
+    /// declaration (xmlns / xmlns:prefix). Namespace declarations are ignored so that namespaced elements
+    /// are not mistaken for having attributes, which would otherwise force a fallback to reflection.</summary>
+    private bool HasNonNamespaceAttribute()
+    {
+        int i = _attrStart;
+        while (i < _attrEnd)
+        {
+            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            if (i >= _attrEnd) break;
+            int nameStart = i;
+            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
+            if (!IsNamespaceDeclaration(_bytes.AsSpan(nameStart, i - nameStart))) return true;
+            // Skip past this namespace declaration's value to reach the next attribute.
+            if (i < _attrEnd && _bytes[i] == (byte)'=') i++;
+            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            if (i < _attrEnd && (_bytes[i] == (byte)39 || _bytes[i] == (byte)34))
+            {
+                byte quote = _bytes[i];
+                int valEnd = IndexOf(quote, i + 1);
+                i = valEnd < 0 ? _attrEnd : valEnd + 1;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsNamespaceDeclaration(ReadOnlySpan<byte> name)
+    {
+        if (IsName(name, "xmlns")) return true;
+        if (name.Length >= 6 && IsName(name.Slice(0, 6), "xmlns:")) return true;
+        return false;
+    }
+
+    private int IndexOf(byte b, int from)
+    {
+        for (int i = from; i < _bytes.Length; i++)
+            if (_bytes[i] == b) return i;
+        return -1;
+    }
+
+    /// <summary>Finds <paramref name="b"/> at or after <paramref name="from"/>, skipping over quoted string values so a byte
+    /// inside an attribute value is not mistaken for the tag terminator (e.g. the "&gt;" in note="a&gt;b").</summary>
+    private int IndexOfOutsideQuotes(byte b, int from)
+    {
+        for (int i = from; i < _bytes.Length; i++)
+        {
+            byte c = _bytes[i];
+            if (c == (byte)'\'' || c == (byte)'"')
+            {
+                int end = IndexOf(c, i + 1);
+                if (end < 0) return -1;
+                i = end;
+                continue;
+            }
+            if (c == b) return i;
+        }
+        return -1;
+    }
+
+    private static string Unescape(byte[] text)
+    {
+        if (!text.AsSpan().Contains((byte)'&')) return Encoding.UTF8.GetString(text);
+        var sb = new StringBuilder(text.Length);
+        int i = 0, n = text.Length;
+        while (i < n)
+        {
+            if (text[i] != (byte)'&')
+            {
+                // Decode the run of non-entity bytes as UTF-8 so multi-byte characters are preserved.
+                int start = i;
+                while (i < n && text[i] != (byte)'&') i++;
+                sb.Append(Encoding.UTF8.GetString(text, start, i - start));
+                continue;
+            }
+            int j = i + 1;
+            while (j < n && text[j] != (byte)';') j++;
+            if (j >= n) throw new System.Xml.XmlException("Malformed XML: unterminated character reference.");
+            sb.Append(DecodeCharReference(Encoding.UTF8.GetString(text, i + 1, j - i - 1)));
+            i = j + 1;
+        }
+        return sb.ToString();
+    }
+
+    /// <summary>Decodes a character reference body (the text between '&amp;' and ';') per the XML specification.</summary>
+    private static string DecodeCharReference(string entity)
+    {
+        switch (entity)
+        {
+            case "amp": return "&";
+            case "lt": return "<";
+            case "gt": return ">";
+            case "quot": return "\"";
+            case "apos": return "'";
+        }
+        if (entity.Length > 1 && entity[0] == '#')
+        {
+            bool hex = entity[1] == 'x' || entity[1] == 'X';
+            if (!TryParseCodePoint(entity.Substring(hex ? 2 : 1), hex, out int value))
+                throw new System.Xml.XmlException($"Malformed XML: invalid numeric character reference '&#{entity};'.");
+            if (value == 0 || (value >= 0xD800 && value <= 0xDFFF) || value > 0x10FFFF)
+                throw new System.Xml.XmlException("Malformed XML: invalid character reference code point " + value + ".");
+            if (value < 0x10000) return ((char)value).ToString();
+            int high = 0xD800 + ((value - 0x10000) >> 10);
+            int low = 0xDC00 + ((value - 0x10000) & 0x3FF);
+            return new string((char)high, (char)low);
+        }
+        throw new System.Xml.XmlException($"Malformed XML: undefined entity '&{entity};'.");
+    }
+
+    private static bool TryParseCodePoint(string s, bool hex, out int value)
+    {
+        if (s.Length == 0) { value = 0; return false; }
+        int radix = hex ? 16 : 10;
+        long acc = 0;
+        for (int i = 0; i < s.Length; i++)
+        {
+            char c = s[i];
+            int d;
+            if (hex)
+            {
+                if (c >= '0' && c <= '9') d = c - '0';
+                else if (c >= 'a' && c <= 'f') d = c - 'a' + 10;
+                else if (c >= 'A' && c <= 'F') d = c - 'A' + 10;
+                else { value = 0; return false; }
+            }
+            else
+            {
+                if (c >= '0' && c <= '9') d = c - '0';
+                else { value = 0; return false; }
+            }
+            acc = acc * radix + d;
+        }
+        value = (int)acc;
+        return true;
+    }
+}
