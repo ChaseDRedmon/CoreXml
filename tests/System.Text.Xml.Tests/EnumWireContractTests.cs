@@ -50,6 +50,9 @@ public enum HugeValue : ulong { Lo = 1, Hi = 1UL << 63 }
 
 public enum SafeHuge : ulong { A = 1, B = 300 }
 
+public enum TinyByte : byte { Zero = 0, Max = 255 }
+public enum SmallUShort : ushort { Low = 1, High = 65535 }
+
 public class WireOuter
 {
     public enum Inner { A, B }
@@ -70,6 +73,14 @@ public class NoZeroHolder { public NoZeroPerm P { get; set; } }
 public class SignedHolder { public SignedPerm P { get; set; } }
 public class HugeHolder { public HugeValue H { get; set; } }
 public class SafeHugeHolder { public SafeHuge H { get; set; } }
+public class ByteHolderW { public TinyByte B { get; set; } }
+public class UShortHolderW { public SmallUShort S { get; set; } }
+
+// Exclusive to the first-publication fact: no other test touches these types, so the race is real.
+public enum ConcColor : byte { Zero = 0, High = 255 }
+[Flags]
+public enum ConcPerm { B = 1, A = 1, C = 2 } // declared order B-then-A, alias on 1 (oracle runs 6-7 shape)
+public class ConcHolderW { public ConcColor C { get; set; } public ConcPerm P { get; set; } }
 public class NestedPlainHolderW { public WireOuter.Inner E { get; set; } }
 public class NestedFlHolderW { public WireOuter.IF F { get; set; } }
 
@@ -172,6 +183,49 @@ namespace SystemTextXml.Tests
             // Same values as AliasPerm with the tied pair declared B-then-A; stock follows metadata order (oracle runs 6-7).
             Assert.Contains("<P>B</P>", XmlOf(new AliasRevHolder { P = (AliasRev)1 }));
             Assert.Contains("<P>B A C</P>", XmlOf(new AliasRevHolder { P = (AliasRev)3 }));
+        }
+        [Fact]
+        public void Cached_contracts_stay_consistent_across_interleaved_types()
+        {
+            // The per-type contract cache must not leak state between enums or across calls.
+            for (int round = 0; round < 5; round++)
+            {
+                Assert.Contains("<E>Green</E>", XmlOf(new ColorHolder { E = WireColor.Green }));
+                Assert.Contains("<P>B A C</P>", XmlOf(new AliasRevHolder { P = (AliasRev)3 }));
+                Assert.Contains("<P>Z A M S</P>", XmlOf(new BigFlagHolder { P = (BigPerm)15 }));
+                Assert.Equal(WirePerm.Read | WirePerm.Write, Serializer.Deserialize<PermHolder>(PermElement("Write Read"))!.P);
+            }
+        }
+
+        [Fact]
+        public void Narrow_underlying_types_round_trip_through_the_cached_contract()
+        {
+            // The cached path builds values with Enum.ToObject(long); byte/ushort members must survive it.
+            Assert.Contains("<B>Max</B>", XmlOf(new ByteHolderW { B = TinyByte.Max }));
+            Assert.Equal(TinyByte.Max, Serializer.Deserialize<ByteHolderW>("<ByteHolderW><B>Max</B></ByteHolderW>")!.B);
+            Assert.Contains("<S>High</S>", XmlOf(new UShortHolderW { S = SmallUShort.High }));
+            Assert.Equal(SmallUShort.High, Serializer.Deserialize<UShortHolderW>("<UShortHolderW><S>High</S></UShortHolderW>")!.S);
+        }
+
+        [Fact]
+        public async Task Contract_cache_first_publication_is_thread_safe()
+        {
+            // Test-exclusive types; the first eight arrivals rendezvous at FIRST use so the contract build
+            // genuinely races. The wait is bounded and only those eight synchronize: a worker that throws
+            // on defect fails instead of leaving survivors blocked forever at the barrier (re-review).
+            // Eight dedicated tasks guarantee real concurrency (index-conditioned barriers can deadlock
+            // under range partitioning - observed). Each arrival is bounded, so a defect fails the fact
+            // instead of hanging it.
+            var go = new ManualResetEventSlim(false);
+            int arrived = 0;
+            Task[] racers = Enumerable.Range(0, 8).Select(_ => Task.Run(() =>
+            {
+                if (Interlocked.Increment(ref arrived) == 8) go.Set();
+                Assert.True(go.Wait(TimeSpan.FromSeconds(30)), "First-publication rendezvous timed out.");
+                Assert.Contains("<P>B A C</P>", XmlOf(new ConcHolderW { P = (ConcPerm)3 }));
+                Assert.Equal((ConcPerm)3, Serializer.Deserialize<ConcHolderW>("<ConcHolderW><P>A B C</P></ConcHolderW>")!.P);
+            })).ToArray();
+            await Task.WhenAll(racers); // each racer is bounded internally; a defect fails the fact here
         }
 
         [Fact]

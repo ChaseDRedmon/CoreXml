@@ -295,6 +295,42 @@ namespace System.Text.Xml.CoreWCF.Tests
             // Positive control: the exact member name still reads.
             Assert.Equal(WireColor.Green, DeserializeParts(typeof(WireColor), """<n xmlns="http://tempuri.org/">Green</n>""")[0]);
         }
+        // ---- Complex-body enum delegation (#365 item 5): once core is stock-strict, the
+        // adapter's complex members inherit that strictness; these assertions pin it through
+        // the real SerializeBody/DeserializeBody part path.
+
+        [Fact]
+        public void ComplexEnumMemberRoundTripsThroughAdapterBody()
+        {
+            string captured = SerializeSinglePart(typeof(EnumBodyHolder), new EnumBodyHolder { E = WireColor.Green });
+            Assert.Contains(">Green<", captured);
+            // True round-trip: extract the part element the adapter actually emitted (the capture context
+            // wraps it in the SOAP body envelope) and deserialize THAT text.
+            int start = captured.IndexOf("<n ", StringComparison.Ordinal);
+            Assert.True(start >= 0, $"Captured opening part element not found in '{captured}'.");
+            int end = captured.IndexOf("</n>", start, StringComparison.Ordinal);
+            Assert.True(end > start, $"Captured closing part element not found in '{captured}'.");
+            string emittedPart = captured.Substring(start, end + "</n>".Length - start);
+            object[] parameters = DeserializeParts(typeof(EnumBodyHolder), emittedPart);
+            Assert.Equal(WireColor.Green, ((EnumBodyHolder)parameters[0]).E);
+        }
+
+        [Fact]
+        public void ComplexEnumMemberRejectsNonMemberNameText()
+        {
+            // Numeric and case-variant text inside a complex member delegate to the strict core codec.
+            foreach (string text in new[] { "7", "green" })
+                Assert.Throws<InvalidOperationException>(
+                    () => DeserializeParts(typeof(EnumBodyHolder), $"""<n xmlns="http://tempuri.org/"><E>{text}</E></n>"""));
+        }
+
+        [Fact]
+        public void UndefinedEnumValueInComplexMemberThrowsOnAdapterWrite()
+        {
+            var ex = Assert.Throws<InvalidOperationException>(
+                () => SerializeSinglePart(typeof(EnumBodyHolder), new EnumBodyHolder { E = (WireColor)9 }));
+            Assert.StartsWith("Instance validation error: '9' is not a valid value for", ex.Message);
+        }
 
         [Fact]
         public void NilAcceptsSchemaBooleanLexicalForms()
