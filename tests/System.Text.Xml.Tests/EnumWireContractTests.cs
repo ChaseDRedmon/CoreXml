@@ -75,6 +75,12 @@ public class HugeHolder { public HugeValue H { get; set; } }
 public class SafeHugeHolder { public SafeHuge H { get; set; } }
 public class ByteHolderW { public TinyByte B { get; set; } }
 public class UShortHolderW { public SmallUShort S { get; set; } }
+
+// Exclusive to the first-publication fact: no other test touches these types, so the race is real.
+public enum ConcColor : byte { Zero = 0, High = 255 }
+[Flags]
+public enum ConcPerm { B = 1, A = 1, C = 2 } // declared order B-then-A, alias on 1 (oracle runs 6-7 shape)
+public class ConcHolderW { public ConcColor C { get; set; } public ConcPerm P { get; set; } }
 public class NestedPlainHolderW { public WireOuter.Inner E { get; set; } }
 public class NestedFlHolderW { public WireOuter.IF F { get; set; } }
 
@@ -204,12 +210,14 @@ namespace SystemTextXml.Tests
         [Fact]
         public void Contract_cache_first_publication_is_thread_safe()
         {
-            // Many threads racing first use of several enum types must all observe the identical contract.
-            Parallel.For(0, 64, _ =>
+            // Test-exclusive types, and a barrier makes all participating threads reach FIRST use at the
+            // same moment so the contract build genuinely races instead of riding a warm cache.
+            using var gate = new Barrier(8);
+            Parallel.For(0, 64, new ParallelOptions { MaxDegreeOfParallelism = 8 }, _ =>
             {
-                Assert.Contains("<E>Green</E>", XmlOf(new ColorHolder { E = WireColor.Green }));
-                Assert.Equal((WireComp)7, Serializer.Deserialize<CompHolderW>("<CompHolderW><E>AB C</E></CompHolderW>")!.E);
-                Assert.Contains("<P>B A C</P>", XmlOf(new AliasRevHolder { P = (AliasRev)3 }));
+                gate.SignalAndWait();
+                Assert.Contains("<P>B A C</P>", XmlOf(new ConcHolderW { P = (ConcPerm)3 }));
+                Assert.Equal((ConcPerm)3, Serializer.Deserialize<ConcHolderW>("<ConcHolderW><P>A B C</P></ConcHolderW>")!.P);
             });
         }
 
