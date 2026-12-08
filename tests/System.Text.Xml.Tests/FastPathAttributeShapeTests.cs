@@ -28,14 +28,35 @@ public sealed class FastPathAttributeShapeTests
         Assert.StartsWith(messagePrefix, ex.Message);
     }
 
+    /// <summary>The gate must actually accept a legal shape (review P3: otherwise a control could pass
+    /// vacuously through the reflection fallback) and the public values must match reflection.</summary>
     private static void AcceptedMatchesReflection(string doc)
     {
+        Assert.True(Ctx.TryDeserialize(typeof(AttrOrder), Doc(doc), out _), "gate must accept: " + doc);
         var fast = S.Deserialize<AttrOrder>(Doc(doc), Ctx)!;
         var reflection = S.Deserialize<AttrOrder>(new MemoryStream(Doc(doc)), Options)!;
         Assert.NotNull(fast);
         Assert.Equal(reflection.Code, fast.Code);
         Assert.Equal(reflection.OptionalCode, fast.OptionalCode);
         Assert.Equal(reflection.Items.Count, fast.Items.Count);
+        Assert.Equal(reflection.Item?.Id, fast.Item?.Id);
+        Assert.Equal(reflection.Item?.Count, fast.Item?.Count);
+        Assert.Equal(reflection.Item?.Name, fast.Item?.Name);
+    }
+
+    private static bool StructuralAfterRoot(string doc)
+    {
+        var r = new System.Text.Xml.Internal.FastXmlReader(Encoding.UTF8.GetBytes(doc));
+        r.SkipRootOpenTag();
+        return r.StructuralError;
+    }
+
+    private static bool StructuralAfterNested(string doc)
+    {
+        var r = new System.Text.Xml.Internal.FastXmlReader(Encoding.UTF8.GetBytes(doc));
+        r.SkipRootOpenTag();
+        r.NextTag(out _); // reads the nested start tag and validates its attribute region
+        return r.StructuralError;
     }
 
     [Fact]
@@ -44,15 +65,14 @@ public sealed class FastPathAttributeShapeTests
         AcceptedMatchesReflection("<AttrOrder Code=\"C\" OptionalCode=\"o\"></AttrOrder>");
         // Trailing '/' sits outside the attribute region (ReadOpenTag's self-closing exclusion): a
         // legitimate self-closing tag with attributes must stay accepted, and nested values must agree.
-        var doc = "<AttrOrder Code=\"C\"><Items><Item Id=\"a\" Count=\"7\"/></Items></AttrOrder>";
-        var fast = S.Deserialize<AttrOrder>(Doc(doc), Ctx)!;
-        var reflection = S.Deserialize<AttrOrder>(new MemoryStream(Doc(doc)), Options)!;
-        Assert.Equal(reflection.Code, fast.Code);
-        Assert.Single(fast.Items);
-        Assert.Equal(reflection.Items[0].Id, fast.Items[0].Id);
-        Assert.Equal(reflection.Items[0].Count, fast.Items[0].Count);
         // 'S*' newlines and indentation between attributes are legal whitespace.
         AcceptedMatchesReflection("<AttrOrder\n  Code=\"C\"\n  OptionalCode=\"opt\">\n</AttrOrder>");
+        // Case-sensitive distinct names and an xmlns-prefixed plain name are not duplicates/declarations
+        // (the whitespace rule must not over-reject legal regions).
+        AcceptedMatchesReflection("<AttrOrder Code=\"C\" code=\"c\"></AttrOrder>");
+        AcceptedMatchesReflection("<AttrOrder xmlnsx=\"1\" Code=\"C\"></AttrOrder>");
+        // The supported nested shape (attribute-free singular object) stays accepted end to end.
+        AcceptedMatchesReflection("<AttrOrder Code=\"C\"><Item><Name>N</Name></Item></AttrOrder>");
     }
 
     [Fact]
@@ -60,8 +80,9 @@ public sealed class FastPathAttributeShapeTests
     {
         // Oracle: "Whitespace required between attributes." — root level (was accepted pre-fix).
         Declines("root adjacent", "<AttrOrder Code=\"C\"Quantity=\"5\"></AttrOrder>", "Whitespace required between attributes");
-        // Nested variant declines through the element loop's structural-error check.
-        Declines("nested adjacent", "<AttrOrder Code=\"C\"><Items><AttrItem Id=\"a\"Count=\"7\"></AttrItem></Items></AttrOrder>", "Whitespace required between attributes");
+        // Nested variant through the singular Item property, which the fast path actually supports
+        // (review P3: collection items reject on name/attribute eligibility before grammar ever runs).
+        Declines("nested adjacent", "<AttrOrder Code=\"C\"><Item Id=\"a\"Count=\"7\"><Name>N</Name></Item></AttrOrder>", "Whitespace required between attributes");
     }
 
     [Fact]
@@ -71,8 +92,12 @@ public sealed class FastPathAttributeShapeTests
         Declines("duplicate Code", "<AttrOrder Code=\"A\" Code=\"B\"></AttrOrder>", "Duplicate attribute name");
         Declines("duplicate Quantity", "<AttrOrder Code=\"C\" Quantity=\"9\" Quantity=\"5\"></AttrOrder>", "Duplicate attribute name");
         Declines("duplicate declaration", "<AttrOrder xmlns:p=\"u1\" xmlns:p=\"u2\" Code=\"C\"></AttrOrder>", "Duplicate attribute name");
-        // Nested duplicate declines through the element loop.
-        Declines("nested duplicate", "<AttrOrder Code=\"C\"><Items><AttrItem Id=\"a\" Id=\"b\"></AttrItem></Items></AttrOrder>", "Duplicate attribute name");
+        // Nested duplicate through the supported singular Item property (review P3).
+        Declines("nested duplicate", "<AttrOrder Code=\"C\"><Item Id=\"a\" Id=\"b\"><Name>N</Name></Item></AttrOrder>", "Duplicate attribute name");
+        // Matching legal controls stay accepted, so the rows above cannot pass vacuously: a case-distinct
+        // near-duplicate and the supported attribute-free nested shape.
+        AcceptedMatchesReflection("<AttrOrder Code=\"C\" code=\"c\"></AttrOrder>");
+        AcceptedMatchesReflection("<AttrOrder Code=\"C\"><Item><Name>N</Name></Item></AttrOrder>");
     }
 
     [Fact]
@@ -82,6 +107,8 @@ public sealed class FastPathAttributeShapeTests
         Declines("empty name", "<AttrOrder =\"x\" Code=\"C\"></AttrOrder>", "Invalid XML name character");
         Declines("leading colon", "<AttrOrder :=\"x\" Code=\"C\"></AttrOrder>", "Invalid XML name character");
         Declines("trailing colon", "<AttrOrder p:=\"x\" Code=\"C\"></AttrOrder>", "Invalid XML name character");
+        // Oracle row S15: multiple colons decline as reflection reports them (unchanged family from #357).
+        Declines("multiple colons", "<AttrOrder a:b:c=\"1\" Code=\"C\"></AttrOrder>", "Expected '='");
     }
 
     [Fact]
@@ -104,6 +131,44 @@ public sealed class FastPathAttributeShapeTests
     {
         // Baseline from #357/#358 kept intact by this hardening pass.
         Declines("unbound prefix", "<AttrOrder p:x=\"1\" Code=\"C\"></AttrOrder>", "Undeclared namespace prefix");
+    }
+
+    [Fact]
+    public void ReaderLevel_StructuralError_IsSetPerMalformedShape_AndClearedForLegalRegions()
+    {
+        // Grammar enforcement proven independently of model eligibility (review P3): every malformed
+        // start tag sets StructuralError when the reader itself validates it, and legal regions do not.
+        foreach (var doc in new[]
+                 {
+                     "<AttrOrder =\"x\" Code=\"C\">", "<AttrOrder :=\"x\">", "<AttrOrder p:=\"x\">",
+                     "<AttrOrder a:b:c=\"1\">", "<AttrOrder Code=\"A\" Code=\"B\">",
+                     "<AttrOrder xmlns:p=\"u1\" xmlns:p=\"u2\">", "<AttrOrder xmlns:p=\"\">",
+                     "<AttrOrder xmlns:xml=\"u\">", "<AttrOrder xmlns:xmlns=\"u\">", "<AttrOrder xmlns:=\"u\">",
+                     "<AttrOrder Code=\"C\"Quantity=\"5\">",
+                 })
+            Assert.True(StructuralAfterRoot(doc), doc);
+        // Nested start tags enforce the same grammar when NextTag reads them.
+        foreach (var nested in new[] { "<Item Id=\"a\"Count=\"7\">", "<Item Id=\"a\" Id=\"b\">" })
+            Assert.True(StructuralAfterNested("<AttrOrder Code=\"C\">" + nested + "</Item></AttrOrder>"), nested);
+        // Truncated openers decline through the flag instead of throwing or indexing past the end.
+        foreach (var doc in new[] { "<AttrOrder /", "<AttrOrder", "<AttrOrder/", "<?xml version=\"1.0" })
+        {
+            var r = new System.Text.Xml.Internal.FastXmlReader(Encoding.UTF8.GetBytes(doc));
+            ReadOnlySpan<byte> name = default;
+            bool threw = false;
+            try { name = r.SkipRootOpenTag(); } catch { threw = true; }
+            Assert.False(threw, doc);
+            Assert.True(r.StructuralError, doc);
+            Assert.Equal(0, name.Length);
+        }
+        // Legal controls clear the flag, including a self-closing tag: '/' stays outside the attribute
+        // region (ReadOpenTag's self-closing exclusion), so it never tokenizes as a bare-name error.
+        foreach (var doc in new[] { "<AttrOrder Code=\"C\">", "<AttrOrder Code=\"C\"/>", "<AttrOrder\n Code=\"C\">\n</AttrOrder>", "<AttrOrder xmlns=\"\" Code=\"C\">", "<AttrOrder xmlns:p=\"urn:x\" p:attr=\"1\">" })
+            Assert.False(StructuralAfterRoot(doc), doc);
+        var selfClosing = new System.Text.Xml.Internal.FastXmlReader(Encoding.UTF8.GetBytes("<AttrOrder Code=\"C\"/>"));
+        selfClosing.SkipRootOpenTag();
+        Assert.True(selfClosing.IsSelfClosing);
+        Assert.False(selfClosing.StructuralError);
     }
 
     [Fact]

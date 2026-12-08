@@ -38,6 +38,10 @@ public sealed class FastXmlReader
 
     private const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
 
+    // Duplicate-name detection stays a zero-allocation pairwise scan up to this many tokens per attribute
+    // region, then upgrades once to an ordinal hash set (#376 review P2: bounds hostile-input work).
+    private const int PairwiseDuplicateCap = 32;
+
     /// <summary>True if the most recently read opening tag has attributes.</summary>
     public bool HasAttributes { get; private set; }
 
@@ -663,8 +667,8 @@ public sealed class FastXmlReader
         // these with XmlProcessingException, so the fast path must decline and let reflection surface the document).
         bool hasNonNamespace = false;
         var scope = own ?? parentScope;
-        List<(int Start, int Length)>? seen = null; // (start, length) of earlier token names for duplicate detection;
-                                                    // attribute regions are small, so an O(k^2) byte compare stays cheap
+        List<(int Start, int Length)>? seen = null; // (start, length) of earlier token names for duplicate detection
+        HashSet<string>? dupSet = null;             // upgraded hash set once a region passes the pairwise cap
         bool anyToken = false;
         i = _attrStart;
         while (i < _attrEnd)
@@ -677,10 +681,27 @@ public sealed class FastXmlReader
             int tokenStart = i;
             int next = NextAttributeToken(tokenStart, out var name, out int equals);
             anyToken = true;
+            // Duplicate attribute names are fatal, declarations included. Normal regions stay on a zero-allocation
+            // pairwise scan capped at PairwiseDuplicateCap tokens (bounded work for hostile documents, review P2);
+            // beyond the cap the comparison upgrades once to an ordinal hash set, so a 16 MiB document of
+            // ~100k attributes costs O(k), not O(k^2).
             if (seen is null) seen = new List<(int, int)>(4);
-            else foreach (var prev in seen)
-                if (_bytes.AsSpan(prev.Start, prev.Length).SequenceEqual(name)) { StructuralError = true; break; } // duplicate attribute names are fatal, declarations included
-            seen.Add((tokenStart, name.Length));
+            if (dupSet is not null)
+            {
+                if (!dupSet.Add(Encoding.UTF8.GetString(name))) StructuralError = true;
+            }
+            else if (seen.Count >= PairwiseDuplicateCap)
+            {
+                dupSet = new HashSet<string>(seen.Count + 1, StringComparer.Ordinal);
+                foreach (var prev in seen) dupSet.Add(Encoding.UTF8.GetString(_bytes.AsSpan(prev.Start, prev.Length))); // the pairwise pass proved these distinct
+                if (!dupSet.Add(Encoding.UTF8.GetString(name))) StructuralError = true;
+            }
+            else
+            {
+                foreach (var prev in seen)
+                    if (_bytes.AsSpan(prev.Start, prev.Length).SequenceEqual(name)) { StructuralError = true; break; }
+                seen.Add((tokenStart, name.Length)); // every token joins the pairwise list until the upgrade
+            }
             if (!IsNamespaceDeclaration(name))
             {
                 hasNonNamespace = true;
