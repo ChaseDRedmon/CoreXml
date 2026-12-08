@@ -535,6 +535,8 @@ public sealed class FastXmlReader
     }
 
     /// <summary>Reads the element's own default-namespace declaration (xmlns="uri") from the attribute region, or <see langword="null"/> if absent.</summary>
+    /// <remarks>The walk consumes whole attribute tokens, so xmlns-like text inside another attribute's quoted value
+    /// is never mistaken for a declaration (issue #358, review finding).</remarks>
     private string? ReadOwnNamespace()
     {
         int i = _attrStart;
@@ -542,15 +544,11 @@ public sealed class FastXmlReader
         {
             while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
             if (i >= _attrEnd) break;
-            int nameStart = i;
-            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
-            int afterName = i;
-            // 'S*' may surround '=' (#358): tolerate whitespace on both sides when recognizing the declaration.
-            int eq = i;
-            while (eq < _attrEnd && IsWhitespace(_bytes[eq])) eq++;
-            if (eq < _attrEnd && _bytes[eq] == (byte)'=' && IsName(_bytes.AsSpan(nameStart, afterName - nameStart), "xmlns"))
+            int next = NextAttributeToken(i, out var name, out int equals);
+            // 'S*' may surround '=' (#358); the tokenizer already resolved it tolerantly.
+            if (equals >= 0 && IsName(name, "xmlns"))
             {
-                int valStart = eq + 1;
+                int valStart = equals + 1;
                 while (valStart < _attrEnd && IsWhitespace(_bytes[valStart])) valStart++;
                 if (valStart < _attrEnd && (_bytes[valStart] == (byte)39 || _bytes[valStart] == (byte)34))
                 {
@@ -560,7 +558,7 @@ public sealed class FastXmlReader
                     return Encoding.UTF8.GetString(_bytes.AsSpan(valStart + 1, valEnd - valStart - 1).ToArray());
                 }
             }
-            i++;
+            i = next;
         }
         return null;
     }
