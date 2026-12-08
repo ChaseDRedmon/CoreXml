@@ -48,6 +48,8 @@ public enum SignedPerm { Neg = -2, One = 1 }
 
 public enum HugeValue : ulong { Lo = 1, Hi = 1UL << 63 }
 
+public enum SafeHuge : ulong { A = 1, B = 300 }
+
 public class WireOuter
 {
     public enum Inner { A, B }
@@ -67,6 +69,7 @@ public class BigFlagHolder { public BigPerm P { get; set; } }
 public class NoZeroHolder { public NoZeroPerm P { get; set; } }
 public class SignedHolder { public SignedPerm P { get; set; } }
 public class HugeHolder { public HugeValue H { get; set; } }
+public class SafeHugeHolder { public SafeHuge H { get; set; } }
 public class NestedPlainHolderW { public WireOuter.Inner E { get; set; } }
 public class NestedFlHolderW { public WireOuter.IF F { get; set; } }
 
@@ -199,6 +202,18 @@ namespace SystemTextXml.Tests
             // Reads reject the same way, even for a defined member name (oracle run 7).
             Assert.Equal(message, Assert.Throws<OverflowException>(
                 () => Serializer.Deserialize<HugeHolder>("<HugeHolder><H>Lo</H></HugeHolder>")).Message);
+        }
+
+        [Fact]
+        public void Ulong_backed_enum_with_members_all_within_int64_is_accepted()
+        {
+            // Oracle run 8: stock accepts defined-member writes and reads for ulong-backed enums whose
+            // members all fit Int64 — the oversized-member guard must not over-reject them; zero without a
+            // zero member still throws like any other ordinary enum (stock message shape, bare display).
+            Assert.Contains("<H>B</H>", XmlOf(new SafeHugeHolder { H = SafeHuge.B }));
+            Assert.Equal(SafeHuge.B, Serializer.Deserialize<SafeHugeHolder>("<SafeHugeHolder><H>B</H></SafeHugeHolder>")!.H);
+            var ex = Assert.Throws<InvalidOperationException>(() => XmlOf(new SafeHugeHolder()));
+            Assert.Equal("Instance validation error: '0' is not a valid value for SafeHuge.", ex.Message);
         }
 
         // ---- reads: ordinary enum exact-name-only ----
