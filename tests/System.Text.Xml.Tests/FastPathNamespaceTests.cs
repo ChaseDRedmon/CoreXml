@@ -202,6 +202,29 @@ public sealed class FastPathNamespaceTests
     }
 
     [Fact]
+    public void NullNamespacedScalar_Deserialize_MatchesReflection()
+    {
+        var m = new NsNullScalarModel { Value = null };
+        var xml = S.SerializeToUtf8Bytes(m, Options);
+        var fast = S.Deserialize<NsNullScalarModel>(xml, Context)!;
+        var reflection = S.Deserialize<NsNullScalarModel>(new MemoryStream(xml), Options)!;
+        Assert.Equal(reflection.Value, fast.Value);
+        Assert.True(Context.TryDeserialize(typeof(NsNullScalarModel), xml, out _));
+    }
+
+    [Fact]
+    public void NullNamespacedNested_Deserialize_MatchesReflection()
+    {
+        var m = new NsNestedModel { Name = "n", Address = null };
+        var xml = S.SerializeToUtf8Bytes(m, Options);
+        var fast = S.Deserialize<NsNestedModel>(xml, Context)!;
+        var reflection = S.Deserialize<NsNestedModel>(new MemoryStream(xml), Options)!;
+        Assert.Equal(reflection.Name, fast.Name);
+        Assert.Equal(reflection.Address is null, fast.Address is null);
+        Assert.True(Context.TryDeserialize(typeof(NsNestedModel), xml, out _));
+    }
+
+    [Fact]
     public void NamespaceReset_Serialize_IsByteIdenticalToReflection()
     {
         var m = new NsResetModel { Child = new NsResetChild { Plain = "p" } };

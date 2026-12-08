@@ -2201,7 +2201,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         }
         else if (t is INamedTypeSymbol nested && nested.TypeKind == TypeKind.Class && readModels.Contains(nested))
         {
-            b.Append("    if (p.B").Append(i).Append("Seen) m.").Append(prop).Append(" = Materialize").Append(FastMethodName(nested)).Append("(p.B").Append(i).Append(");");
+            b.Append("    if (p.B").Append(i).Append("Seen) m.").Append(prop).Append(" = p.B").Append(i).Append(" is null ? null! : Materialize").Append(FastMethodName(nested)).Append("(p.B").Append(i).Append(");");
             b.AppendLine();
         }
         else if (t is IArrayTypeSymbol || (t is INamedTypeSymbol listed && IsSupportedCollectionType(module, listed)))
@@ -2223,18 +2223,22 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         {
             b.Append("    if (p.B").Append(i).Append("Seen) {");
             b.AppendLine();
-            b.Append("        var __items = new System.Collections.Generic.List<").Append(itemType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(">();");
+            b.Append("        if (p.B").Append(i).Append(" is not null) {");
             b.AppendLine();
-            b.Append("        foreach (var __it in p.B").Append(i).Append(") __items.Add(Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(__it));");
+            b.Append("            var __items = new System.Collections.Generic.List<").Append(itemType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(">();");
             b.AppendLine();
-            b.Append("        m.").Append(prop).Append(" = ").Append(isList ? "__items" : "__items.ToArray()").Append(";");
+            b.Append("            foreach (var __it in p.B").Append(i).Append(") __items.Add(Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(__it));");
+            b.AppendLine();
+            b.Append("            m.").Append(prop).Append(" = ").Append(isList ? "__items" : "__items.ToArray()").Append(";");
+            b.AppendLine();
+            b.Append("        } else m.").Append(prop).Append(" = null!;");
             b.AppendLine();
             b.Append("    }");
             b.AppendLine();
         }
         else
         {
-            b.Append("    if (p.B").Append(i).Append("Seen) m.").Append(prop).Append(" = ").Append(isList ? "p.B" + i : "p.B" + i + ".ToArray()").Append(";");
+            b.Append("    if (p.B").Append(i).Append("Seen) m.").Append(prop).Append(" = ").Append(isList ? "p.B" + i : "p.B" + i + " is null ? null! : p.B" + i + ".ToArray()").Append(";");
             b.AppendLine();
         }
     }
@@ -2246,6 +2250,28 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var xmlName = GetMemberName(coreAssembly, p);
         var ns = PropertyNamespace(coreAssembly, p);
         var nsCheck = nsModels.Contains(model) ? " && r.NamespaceUri == " + (ns is null ? "null" : Literal(ns)) : "";
+        // A null member is written as a self-closing xsi:nil element; match it so the fast path reads null
+        // scalars, nested objects, and collections at every depth (issue #294). The branch is emitted only for
+        // members whose setter accepts null (matching the metadata's IsSetNullable); other members fall back to the
+        // reflection reader, which decides whether a nil element is an error per the nullability annotations. The
+        // null-forgiving assignment mirrors the generated setter and avoids a CS8625 warning. Non-self-closing nil
+        // elements are also left to the reflection reader, which validates that their content is whitespace-only.
+        if (MemberNullable(p, p.Type, output: false))
+        {
+            b.Append("    if (System.Text.Xml.Internal.FastXmlReader.IsName(__tag, ").Append(Literal(xmlName))
+                .Append(")")
+                .Append(nsCheck)
+                .Append(" && r.IsNilElement() && r.IsSelfClosing) {");
+            b.AppendLine();
+            b.Append("        ").Append(bufferVar).Append(" = null!;");
+            b.AppendLine();
+            b.Append("        ").Append(bufferVar).Append("Seen = true;");
+            b.AppendLine();
+            b.Append("        continue;");
+            b.AppendLine();
+            b.Append("    }");
+            b.AppendLine();
+        }
         b.Append("    if (System.Text.Xml.Internal.FastXmlReader.IsName(__tag, ").Append(Literal(xmlName))
             .Append(")")
             .Append(nsCheck)

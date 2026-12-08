@@ -28,6 +28,9 @@ public sealed class FastXmlReader
     private int _attrStart;
     private int _attrEnd;
     private readonly Stack<string?> _nsStack = new();
+    private readonly Stack<HashSet<string>?> _xsiPrefixes = new();
+
+    private const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
 
     /// <summary>True if the most recently read opening tag has attributes.</summary>
     public bool HasAttributes { get; private set; }
@@ -76,6 +79,9 @@ public sealed class FastXmlReader
             if (c == (byte)' ' || c == (byte)'\t' || c == (byte)'\n' || c == (byte)'\r') { _i++; continue; }
             break;
         }
+        // A self-closing opening tag pushed a namespace scope that has no matching closing tag to pop it;
+        // pop it here so the element's prefix declarations do not leak into subsequent siblings.
+        if (IsSelfClosing) PopNamespace();
         if (_i >= _bytes.Length)
         {
             name = default; HasAttributes = false; HasNamespacePrefix = false; IsSelfClosing = false;
@@ -181,6 +187,7 @@ public sealed class FastXmlReader
             if (i < _attrEnd && _bytes[i] == (byte)'=' && IsName(_bytes.AsSpan(nameStart, i - nameStart), name))
             {
                 int valStart = i + 1;
+                while (valStart < _attrEnd && IsWhitespace(_bytes[valStart])) valStart++;
                 if (valStart < _attrEnd && (_bytes[valStart] == (byte)'\'' || _bytes[valStart] == (byte)'"'))
                 {
                     byte quote = _bytes[valStart];
@@ -189,9 +196,110 @@ public sealed class FastXmlReader
                     return Unescape(_bytes.AsSpan(valStart + 1, valEnd - valStart - 1).ToArray());
                 }
             }
-            i++;
+            // Skip past this attribute's value so the target name is never matched inside a quoted value
+            // (e.g. note='inst:nil="true"').
+            if (i < _attrEnd && _bytes[i] == (byte)'=')
+            {
+                i++;
+                while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+                if (i < _attrEnd && (_bytes[i] == (byte)'\'' || _bytes[i] == (byte)'"'))
+                {
+                    byte quote = _bytes[i];
+                    int valEnd = IndexOf(quote, i + 1);
+                    i = valEnd < 0 ? _attrEnd : valEnd + 1;
+                }
+                else
+                {
+                    while (i < _attrEnd && !IsWhitespace(_bytes[i])) i++;
+                }
+            }
+            else
+            {
+                i++;
+            }
         }
         return null;
+    }
+
+    /// <summary>Returns true if the most recently read opening tag carries a nil attribute in the xsi namespace
+    /// (http://www.w3.org/2001/XMLSchema-instance) with the value "true" — the self-closing form the generated
+    /// writer emits for null members. The attribute is resolved by its bound prefix, so any prefix bound to the
+    /// xsi namespace is recognized (matching the reflection reader's GetAttribute("nil", Xsi)), rather than only
+    /// a literal "xsi" prefix. When no prefix in scope is bound to the xsi namespace, it returns false so the
+    /// deserializer falls back to reflection.</summary>
+    public bool IsNilElement()
+    {
+        if (_xsiPrefixes.Count == 0) return false;
+        var prefixes = _xsiPrefixes.Peek();
+        if (prefixes is null || prefixes.Count == 0) return false;
+        foreach (var prefix in prefixes)
+        {
+            if (ReadAttribute(prefix + ":nil") is string nil && System.Xml.XmlConvert.ToBoolean(nil)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>Pushes the set of prefixes bound to the xsi namespace in the current scope onto the stack. The parent's
+    /// set is shared (no allocation) when this element declares no prefixed namespace; otherwise a new set is built
+    /// from the parent's, adding prefixes bound to the xsi namespace and removing any that are rebound to other
+    /// namespaces.</summary>
+    private void PushXsiPrefixes()
+    {
+        var parent = _xsiPrefixes.Count > 0 ? _xsiPrefixes.Peek() : null;
+        if (_attrEnd <= _attrStart)
+        {
+            _xsiPrefixes.Push(parent);
+            return;
+        }
+        int i = _attrStart;
+        bool any = false;
+        while (i < _attrEnd)
+        {
+            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            if (i >= _attrEnd) break;
+            int nameStart = i;
+            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
+            if (IsPrefixedNamespaceDeclaration(_bytes.AsSpan(nameStart, i - nameStart))) { any = true; break; }
+            i++;
+        }
+        if (!any)
+        {
+            _xsiPrefixes.Push(parent);
+            return;
+        }
+        var merged = parent is null ? new HashSet<string>(StringComparer.Ordinal) : new HashSet<string>(parent, StringComparer.Ordinal);
+        i = _attrStart;
+        while (i < _attrEnd)
+        {
+            while (i < _attrEnd && IsWhitespace(_bytes[i])) i++;
+            if (i >= _attrEnd) break;
+            int nameStart = i;
+            while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
+            var prefixName = _bytes.AsSpan(nameStart, i - nameStart);
+            if (IsPrefixedNamespaceDeclaration(prefixName))
+            {
+                string prefix = Encoding.UTF8.GetString(prefixName.Slice(6));
+                if (i < _attrEnd && _bytes[i] == (byte)'=') i++;
+                if (i < _attrEnd && (_bytes[i] == (byte)39 || _bytes[i] == (byte)34))
+                {
+                    byte quote = _bytes[i];
+                    int valEnd = IndexOf(quote, i + 1);
+                    if (valEnd >= 0)
+                    {
+                        string uri = Encoding.UTF8.GetString(_bytes.AsSpan(i + 1, valEnd - i - 1));
+                        if (uri == XsiNamespace) merged.Add(prefix);
+                        else merged.Remove(prefix);
+                    }
+                }
+            }
+            i++;
+        }
+        _xsiPrefixes.Push(merged);
+    }
+
+    private static bool IsPrefixedNamespaceDeclaration(ReadOnlySpan<byte> name)
+    {
+        return name.Length > 6 && IsName(name.Slice(0, 6), "xmlns:");
     }
 
     private static bool IsWhitespace(byte c) =>
@@ -229,26 +337,27 @@ public sealed class FastXmlReader
         {
             throw new InvalidOperationException("Malformed XML: missing end of tag.");
         }
-        else if (_bytes[pos] == (byte)'/')
-        {
-            // Self-closing tag (<Name/>).
-            selfClosing = _bytes[pos + 1] == (byte)'>';
-            hasAttrs = !selfClosing;
-            gt = IndexOf((byte)'>', pos);
-            if (gt < 0) throw new InvalidOperationException("Malformed XML: missing end of tag.");
-        }
         else if (_bytes[pos] == (byte)'>')
         {
             gt = pos;
         }
-        else
+        else if (_bytes[pos] == (byte)'/')
         {
-            hasAttrs = true;
+            // Self-closing tag with no attributes (<Name/>).
+            selfClosing = _bytes[pos + 1] == (byte)'>';
             gt = IndexOf((byte)'>', pos);
             if (gt < 0) throw new InvalidOperationException("Malformed XML: missing end of tag.");
         }
+        else
+        {
+            // Attributes present; the element may still be self-closing (<Name attr="..." />).
+            hasAttrs = true;
+            gt = IndexOfOutsideQuotes((byte)'>', pos);
+            if (gt < 0) throw new InvalidOperationException("Malformed XML: missing end of tag.");
+            selfClosing = _bytes[gt - 1] == (byte)'/';
+        }
         _attrStart = pos;
-        _attrEnd = gt;
+        _attrEnd = selfClosing ? gt - 1 : gt;
         _i = gt + 1;
         if (hasAttrs) hasAttrs = HasNonNamespaceAttribute();
         HasAttributes = hasAttrs;
@@ -263,6 +372,7 @@ public sealed class FastXmlReader
             : (own.Length == 0 ? null : own);
         _nsStack.Push(resolved);
         NamespaceUri = resolved;
+        PushXsiPrefixes();
         return name;
     }
 
@@ -273,6 +383,7 @@ public sealed class FastXmlReader
         {
             _nsStack.Pop();
             NamespaceUri = _nsStack.Count > 0 ? _nsStack.Peek() : null;
+            _xsiPrefixes.Pop();
         }
     }
 
@@ -339,6 +450,25 @@ public sealed class FastXmlReader
     {
         for (int i = from; i < _bytes.Length; i++)
             if (_bytes[i] == b) return i;
+        return -1;
+    }
+
+    /// <summary>Finds <paramref name="b"/> at or after <paramref name="from"/>, skipping over quoted string values so a byte
+    /// inside an attribute value is not mistaken for the tag terminator (e.g. the "&gt;" in note="a&gt;b").</summary>
+    private int IndexOfOutsideQuotes(byte b, int from)
+    {
+        for (int i = from; i < _bytes.Length; i++)
+        {
+            byte c = _bytes[i];
+            if (c == (byte)'\'' || c == (byte)'"')
+            {
+                int end = IndexOf(c, i + 1);
+                if (end < 0) return -1;
+                i = end;
+                continue;
+            }
+            if (c == b) return i;
+        }
         return -1;
     }
 
