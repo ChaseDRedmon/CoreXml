@@ -58,8 +58,8 @@ namespace System.Text.Xml.CoreWCF.Tests
     }
 
     // Exercises the XmlUnmappedMemberHandling leg of the finding #7 rebuild: the Skip policy
-    // declared on the type must survive so unknown members are ignored instead of rejected
-    // by the strict default.
+    // declared on the type must survive so unknown members are ignored. The engine default is
+    // lenient, so the paired StrictComplex (Disallow) below is what discriminates policy loss.
     [global::System.Text.Xml.Serialization.XmlUnmappedMemberHandlingAttribute(global::System.Text.Xml.XmlUnmappedMemberHandling.Skip)]
     public class LenientComplex
     {

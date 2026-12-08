@@ -94,3 +94,8 @@ fast at operation-application time, not at the first message.
 
 - Body/header serialization is not thread-cached across operations; the serializer options
   are cached per part type.
+- Enum wire strictness is partial until the library core aligns with stock (tracked at #365):
+  standalone enum parts read as exact member names only, but members nested inside complex
+  parts still inherit the core's lenient parsing, and writes of undefined underlying values
+  emit numeric text instead of failing. Stock `XmlSerializer` rejects both shapes;
+  `[Flags]` combination handling is unpinned in either direction.
