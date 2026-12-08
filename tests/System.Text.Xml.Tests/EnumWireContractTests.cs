@@ -50,6 +50,9 @@ public enum HugeValue : ulong { Lo = 1, Hi = 1UL << 63 }
 
 public enum SafeHuge : ulong { A = 1, B = 300 }
 
+public enum TinyByte : byte { Zero = 0, Max = 255 }
+public enum SmallUShort : ushort { Low = 1, High = 65535 }
+
 public class WireOuter
 {
     public enum Inner { A, B }
@@ -70,6 +73,8 @@ public class NoZeroHolder { public NoZeroPerm P { get; set; } }
 public class SignedHolder { public SignedPerm P { get; set; } }
 public class HugeHolder { public HugeValue H { get; set; } }
 public class SafeHugeHolder { public SafeHuge H { get; set; } }
+public class ByteHolderW { public TinyByte B { get; set; } }
+public class UShortHolderW { public SmallUShort S { get; set; } }
 public class NestedPlainHolderW { public WireOuter.Inner E { get; set; } }
 public class NestedFlHolderW { public WireOuter.IF F { get; set; } }
 
@@ -184,6 +189,28 @@ namespace SystemTextXml.Tests
                 Assert.Contains("<P>Z A M S</P>", XmlOf(new BigFlagHolder { P = (BigPerm)15 }));
                 Assert.Equal(WirePerm.Read | WirePerm.Write, Serializer.Deserialize<PermHolder>(PermElement("Write Read"))!.P);
             }
+        }
+
+        [Fact]
+        public void Narrow_underlying_types_round_trip_through_the_cached_contract()
+        {
+            // The cached path builds values with Enum.ToObject(long); byte/ushort members must survive it.
+            Assert.Contains("<B>Max</B>", XmlOf(new ByteHolderW { B = TinyByte.Max }));
+            Assert.Equal(TinyByte.Max, Serializer.Deserialize<ByteHolderW>("<ByteHolderW><B>Max</B></ByteHolderW>")!.B);
+            Assert.Contains("<S>High</S>", XmlOf(new UShortHolderW { S = SmallUShort.High }));
+            Assert.Equal(SmallUShort.High, Serializer.Deserialize<UShortHolderW>("<UShortHolderW><S>High</S></UShortHolderW>")!.S);
+        }
+
+        [Fact]
+        public void Contract_cache_first_publication_is_thread_safe()
+        {
+            // Many threads racing first use of several enum types must all observe the identical contract.
+            Parallel.For(0, 64, _ =>
+            {
+                Assert.Contains("<E>Green</E>", XmlOf(new ColorHolder { E = WireColor.Green }));
+                Assert.Equal((WireComp)7, Serializer.Deserialize<CompHolderW>("<CompHolderW><E>AB C</E></CompHolderW>")!.E);
+                Assert.Contains("<P>B A C</P>", XmlOf(new AliasRevHolder { P = (AliasRev)3 }));
+            });
         }
 
         [Fact]
