@@ -51,6 +51,24 @@ public class RootVtText
 [XmlSerializable(typeof(RootVtText))]
 public partial class RootVtTextContext : XmlSerializerContext;
 
+public class RootAttrVtText
+{
+    [XmlAttribute("A")] public string A { get; set; } = "x";
+    [XmlText] public int? N { get; set; }
+}
+
+[XmlSerializable(typeof(RootAttrVtText))]
+public partial class RootAttrVtTextContext : XmlSerializerContext;
+
+public class RootIgnoredText
+{
+    [XmlAttribute("A")] public string A { get; set; } = "x";
+    [XmlIgnore, XmlText] public string? T { get; set; } = "ignored";
+}
+
+[XmlSerializable(typeof(RootIgnoredText))]
+public partial class RootIgnoredTextContext : XmlSerializerContext;
+
 public sealed class FastPathRootSpellingTests
 {
     private static byte[] Reflection<T>(T value) => S.SerializeToUtf8Bytes(value);
@@ -101,5 +119,61 @@ public sealed class FastPathRootSpellingTests
         // Regression guard: branch A (nullable value-type text) already matched reflection.
         Assert.Equal("<RootVtText />", Generated(new RootVtTextContext(), new RootVtText()));
         Assert.Equal("<RootVtText>5</RootVtText>", Generated(new RootVtTextContext(), new RootVtText { N = 5 }));
+    }
+}
+
+
+public sealed class FastPathRootSpellingCoverageTests
+{
+    private static byte[] Reflection<T>(T value, XmlSerializerOptions? options = null) => S.SerializeToUtf8Bytes(value, options);
+
+    private static string Generated<T>(XmlSerializerContext context, T value)
+    {
+        Assert.True(context.TrySerialize(typeof(T), value, out var bytes));
+        return Encoding.UTF8.GetString(bytes!);
+    }
+
+    [Fact]
+    public void AttributeModel_WithNullableValueTypeText_MatchesReflection()
+    {
+        // Branch A intercepts nullable value-type text even on attribute models; both spellings must match reflection.
+        Assert.Equal("<RootAttrVtText A=\"x\" />", Generated(new RootAttrVtTextContext(), new RootAttrVtText()));
+        var val = new RootAttrVtText { N = 5 };
+        Assert.Equal("<RootAttrVtText A=\"x\">5</RootAttrVtText>", Generated(new RootAttrVtTextContext(), val));
+        Assert.Equal(Reflection(val), Encoding.UTF8.GetBytes(Generated(new RootAttrVtTextContext(), val)));
+    }
+
+    [Fact]
+    public void IgnoredTextMember_DoesNotBranch_AndSelfClosesEmpty()
+    {
+        // An always-ignored text member is not part of the serialized shape: the attribute model keeps the
+        // __tagEnd empty-body rewrite and reflection agrees (the ignored member writes nothing).
+        var model = new RootIgnoredText();
+        Assert.Equal("<RootIgnoredText A=\"x\" />", Generated(new RootIgnoredTextContext(), model));
+        Assert.Equal(Reflection(model), Encoding.UTF8.GetBytes(Generated(new RootIgnoredTextContext(), model)));
+    }
+
+    [Fact]
+    public void IndentedOptions_KeepParity_WithReflection()
+    {
+        // WriteIndented must not change the parity contract on either fixed shape (the fast path either
+        // produces indented bytes like reflection or declines to it; equality holds in both cases).
+        // Each context binds (freezes) its own options instance; reuse across contexts is unsupported.
+        var ignored = new RootIgnoredAll();
+        Assert.Equal(Reflection(ignored, Indented()), ReflectionVia(new RootIgnoredAllContext(Indented()), ignored));
+
+        var attrText = new RootAttrTextEmpty();
+        Assert.Equal(Reflection(attrText, Indented()), ReflectionVia(new RootAttrTextEmptyContext(Indented()), attrText));
+
+        var vt = new RootAttrVtText { N = 5 };
+        Assert.Equal(Reflection(vt, Indented()), ReflectionVia(new RootAttrVtTextContext(Indented()), vt));
+    }
+
+    private static XmlSerializerOptions Indented() => new() { WriteIndented = true };
+
+    private static byte[] ReflectionVia<T>(XmlSerializerContext context, T value)
+    {
+        Assert.True(context.TrySerialize(typeof(T), value, out var bytes));
+        return bytes!;
     }
 }
