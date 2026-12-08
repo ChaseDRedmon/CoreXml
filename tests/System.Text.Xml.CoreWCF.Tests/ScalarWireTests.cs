@@ -304,8 +304,13 @@ namespace System.Text.Xml.CoreWCF.Tests
         {
             string captured = SerializeSinglePart(typeof(EnumBodyHolder), new EnumBodyHolder { E = WireColor.Green });
             Assert.Contains(">Green<", captured);
-            // DeserializeParts feeds a bare part element (the capture context above adds the SOAP body wrapper).
-            object[] parameters = DeserializeParts(typeof(EnumBodyHolder), """<n xmlns="http://tempuri.org/"><E>Green</E></n>""");
+            // True round-trip: extract the part element the adapter actually emitted (the capture context
+            // wraps it in the SOAP body envelope) and deserialize THAT text.
+            int start = captured.IndexOf("<n ", StringComparison.Ordinal);
+            int end = captured.IndexOf("</n>", start, StringComparison.Ordinal);
+            Assert.True(start >= 0 && end > start, $"Captured part element not found in '{captured}'.");
+            string emittedPart = captured.Substring(start, end + "</n>".Length - start);
+            object[] parameters = DeserializeParts(typeof(EnumBodyHolder), emittedPart);
             Assert.Equal(WireColor.Green, ((EnumBodyHolder)parameters[0]).E);
         }
 
