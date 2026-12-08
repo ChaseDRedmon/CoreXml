@@ -510,6 +510,16 @@ public sealed class FastXmlReader
             selfClosing = _bytes[pos + 1] == (byte)'>';
             gt = IndexOf((byte)'>', pos);
             if (gt < 0) return TruncatedOpenTag();
+            if (!selfClosing)
+            {
+                // A '/' ends an open tag only when it is immediately followed by '>': '<Name/A="v">' and
+                // '<Name /A="v">' are malformed (reflection throws "Expected '>'"; probe E1/E2). Without
+                // this decline the slash-led token slips past the #358 grammar as an unknown attribute and
+                // the fast path accepts a document reflection rejects (review P2 on 6763dfd).
+                StructuralError = true;
+                _i = _bytes.Length; // consume the remainder; the read declines either way
+                return default;
+            }
         }
         else
         {
