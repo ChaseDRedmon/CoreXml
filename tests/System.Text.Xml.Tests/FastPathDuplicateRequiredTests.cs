@@ -1,4 +1,4 @@
-using System.IO;
+using System.Collections.Generic;
 using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Serialization;
@@ -46,6 +46,48 @@ public class AttrReqModel
 
 [XmlSerializable(typeof(AttrReqModel))]
 public partial class AttrReqContext : XmlSerializerContext;
+
+public class ReqInner
+{
+    [XmlRequired]
+    [XmlElement("V")] public int V { get; set; }
+}
+
+public class ReqOuterModel
+{
+    [XmlElement("Inner")] public ReqInner? Inner { get; set; }
+}
+
+[XmlSerializable(typeof(ReqOuterModel))]
+public partial class ReqOuterContext : XmlSerializerContext;
+
+public class ReqCollModel
+{
+    [XmlRequired]
+    [XmlElement("Items")] public List<int>? Items { get; set; }
+}
+
+[XmlSerializable(typeof(ReqCollModel))]
+public partial class ReqCollContext : XmlSerializerContext;
+
+public class ValAttrReqModel
+{
+    [XmlAttribute("N")]
+    [XmlRequired] public int N { get; set; }
+}
+
+[XmlSerializable(typeof(ValAttrReqModel))]
+public partial class ValAttrReqContext : XmlSerializerContext;
+
+public class TextAttrReqModel
+{
+    [XmlText] public string? T { get; set; }
+    [XmlAttribute("X")]
+    [XmlRequired] public string? X { get; set; }
+}
+
+[XmlSerializable(typeof(TextAttrReqModel))]
+public partial class TextAttrReqContext : XmlSerializerContext;
 
 public sealed class FastPathDuplicateRequiredTests
 {
@@ -110,5 +152,63 @@ public sealed class FastPathDuplicateRequiredTests
         // Repeated collection wrapper elements were already declined before #360 (item-name mismatch);
         // this pins that parity so the new duplicate checks do not regress it.
         Declined(new CollContext(), typeof(CollModel), "<CollModel><Items><V>1</V></Items><Items><V>2</V></Items></CollModel>", "Duplicate member");
+    }
+
+    [Fact]
+    public void DuplicateNilOrderings_Declined()
+    {
+        // Both nil-first orderings decline: the nil branch stamps the seen flag like any occurrence.
+        const string ns = "xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"";
+        Declined(new NilDupContext(), typeof(NilDupModel),
+            $"<NilDupModel {ns}><N xsi:nil=\"true\"/><N>x</N></NilDupModel>", "Duplicate member");
+        Declined(new NilDupContext(), typeof(NilDupModel),
+            $"<NilDupModel {ns}><N xsi:nil=\"true\"/><N xsi:nil=\"true\"/></NilDupModel>", "Duplicate member");
+    }
+
+    [Fact]
+    public void DuplicateWithInvalidSecondValue_DeclinesBeforeParse()
+    {
+        // The duplicate check runs before parsing, so the invalid second value never throws inside the fast path.
+        Declined(new DupContext(), typeof(DupModel), "<DupModel><A>1</A><A>notanint</A></DupModel>", "Duplicate member");
+    }
+
+    [Fact]
+    public void MissingRequiredInNestedModel_Declined()
+    {
+        // The nested model's own completion check declines; the null propagates through the parent branch.
+        Declined(new ReqOuterContext(), typeof(ReqOuterModel), "<ReqOuterModel><Inner></Inner></ReqOuterModel>", "Required member");
+    }
+
+    [Fact]
+    public void MissingRequiredCollectionMember_Declined()
+    {
+        Declined(new ReqCollContext(), typeof(ReqCollModel), "<ReqCollModel></ReqCollModel>", "Required member");
+    }
+
+    [Fact]
+    public void MissingRequiredValueTypeAttribute_Declined()
+    {
+        // The raw attribute field is null only when absent, so a required value type needs no sentinel.
+        Declined(new ValAttrReqContext(), typeof(ValAttrReqModel), "<ValAttrReqModel></ValAttrReqModel>", "Required member");
+    }
+
+    [Fact]
+    public void RequiredValueTypeAttributePresentAsZero_StillFastPath()
+    {
+        // Control: N="0" is present and distinct from absent — the fast path stays engaged.
+        var ctx = new ValAttrReqContext();
+        Assert.True(ctx.TryDeserialize(typeof(ValAttrReqModel), Encoding.UTF8.GetBytes("<ValAttrReqModel N=\"0\"></ValAttrReqModel>"), out var v));
+        Assert.Equal(0, ((ValAttrReqModel)v!).N);
+    }
+
+    [Fact]
+    public void TextOnlyModelRequiredAttribute()
+    {
+        // The text-only shape carries its own required-attribute emission point.
+        Declined(new TextAttrReqContext(), typeof(TextAttrReqModel), "<TextAttrReqModel>hi</TextAttrReqModel>", "Required member");
+        var ctx = new TextAttrReqContext();
+        Assert.True(ctx.TryDeserialize(typeof(TextAttrReqModel), Encoding.UTF8.GetBytes("<TextAttrReqModel X=\"a\">hi</TextAttrReqModel>"), out var v));
+        Assert.Equal("hi", ((TextAttrReqModel)v!).T);
+        Assert.Equal("a", ((TextAttrReqModel)v!).X);
     }
 }
