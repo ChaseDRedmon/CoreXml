@@ -113,7 +113,7 @@ public sealed class FastXmlReader
             {
                 name = default; return false;
             }
-            name = _bytes.AsSpan(_i + 2, gt - (_i + 2));
+            name = CloseName(_i + 2, gt);
             _i = gt + 1;
             HasAttributes = false; HasNamespacePrefix = false; IsSelfClosing = false;
             PopNamespace();
@@ -163,8 +163,7 @@ public sealed class FastXmlReader
             }
             else
             {
-                int nameStart = _i + 2;
-                if (!NameMatchesTop(_bytes.AsSpan(nameStart, Math.Max(0, gt - nameStart)))) StructuralError = true;
+                if (!NameMatchesTop(CloseName(_i + 2, gt))) StructuralError = true;
                 else PopName();
                 _i = gt + 1; // past '>' of the closing tag (a mismatched closer is consumed too; the flag rejects the read)
             }
@@ -260,9 +259,19 @@ public sealed class FastXmlReader
         return _i >= _bytes.Length;
     }
 
-    /// <summary>True when <paramref name="name"/> equals the innermost open element's name (the validation target).</summary>
+    /// <summary>The comparison span for a closing tag's name: XML end tags allow legal whitespace ('S?') between the
+    /// name and '&gt;', so trailing whitespace is trimmed before comparison.</summary>
+    private ReadOnlySpan<byte> CloseName(int nameStart, int nameEnd)
+    {
+        while (nameEnd > nameStart && IsWhitespace(_bytes[nameEnd - 1])) nameEnd--;
+        return _bytes.AsSpan(nameStart, nameEnd - nameStart);
+    }
+
+    /// <summary>True when <paramref name="name"/> equals the innermost open element's name (the validation target).
+    /// Empty names never match: a closing tag without a name is malformed, as an opening tag without one cannot be
+    /// meaningfully matched either.</summary>
     private bool NameMatchesTop(ReadOnlySpan<byte> name) =>
-        _names.Count > 0 &&
+        name.Length > 0 && _names.Count > 0 && _names.Peek().Length > 0 &&
         _bytes.AsSpan(_names.Peek().Start, _names.Peek().Length).SequenceEqual(name);
 
     private void PopName()
