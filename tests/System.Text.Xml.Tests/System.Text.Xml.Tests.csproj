@@ -1,4 +1,14 @@
 <Project Sdk="Microsoft.NET.Sdk">
+  <!-- Debug-only conformance seam (issue #287): the reader-injectable corpus walk compiles only
+       in DEBUG builds. Release excludes this file and defines no seam symbol, so production test
+       assemblies never carry debug development scaffolding. -->
+  <PropertyGroup Condition="'$(Configuration)' != 'Debug'">
+    <DefineConstants>$(DefineConstants);STX_NO_CONFORMANCE_SEAM</DefineConstants>
+  </PropertyGroup>
+  <ItemGroup Condition="'$(Configuration)' != 'Debug'">
+    <Compile Remove="W3cCorpusReaderConformanceTests.cs" />
+  </ItemGroup>
+
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
     <IsTestProject>true</IsTestProject>
