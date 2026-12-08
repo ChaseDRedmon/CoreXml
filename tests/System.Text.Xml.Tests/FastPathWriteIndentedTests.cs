@@ -70,7 +70,7 @@ public sealed class FastPathWriteIndentedTests
     [Fact]
     public void Serialize_DefaultContext_Indented()
     {
-        // The default context options are WriteIndented = true; the fast path must honor them.
+        // Default options are compact (WriteIndented = false); both paths must still match.
         var order = CreateOrder();
         byte[] fast = S.SerializeToUtf8Bytes(order, new FastPathIndentedContext());
         byte[] reflection = S.SerializeToUtf8Bytes(order, new XmlSerializerOptions());
