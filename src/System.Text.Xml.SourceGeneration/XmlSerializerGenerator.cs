@@ -2561,8 +2561,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     // Utf8XmlWriter.ReadScalar/IsXmlCharacter (legal: 9/A/D, 20-D7FF, E000-FFFD, paired surrogates;
     // unpaired surrogates and everything else reject with the reflection writer's exact messages), so a
     // runtime-invalid character throws instead of being emitted raw. Astral pairs append as one unit and
-    // skip their low half, leaving legal-output bytes unchanged.
-    private const string AppendLegalCharTail = " else { if (__c < '\\uD800') { if (__c == '\\t' || __c == '\\n' || __c == '\\r' || (uint)(__c - ' ') <= 0xD7DF) sb.Append(__c); else throw new global::System.ArgumentException(\"An invalid XML character was supplied.\", \"value\"); } else if (__c <= '\\uDBFF') { if (__i + 1 < value.Length && (uint)(value[__i + 1] - '\\uDC00') <= 0x3FF) { sb.Append(__c); sb.Append(value[++__i]); } else throw new global::System.ArgumentException(\"Unpaired UTF-16 surrogate.\", \"value\"); } else if (__c <= '\\uDFFF') { throw new global::System.ArgumentException(\"Unpaired UTF-16 surrogate.\", \"value\"); } else if (__c <= '\\uFFFD') sb.Append(__c); else throw new global::System.ArgumentException(\"An invalid XML character was supplied.\", \"value\"); }";
+    // skip their low half, leaving legal-output bytes unchanged. Range tests use comparisons only (no
+    // numeric casts), so consumer assemblies compiled with overflow checking cannot turn a rejection
+    // into an OverflowException.
+    private const string AppendLegalCharTail = " else { if (__c < '\\uD800') { if (__c == '\\t' || __c == '\\n' || __c == '\\r' || __c >= ' ') sb.Append(__c); else throw new global::System.ArgumentException(\"An invalid XML character was supplied.\", \"value\"); } else if (__c <= '\\uDBFF') { if (__i + 1 < value.Length && value[__i + 1] >= '\\uDC00' && value[__i + 1] <= '\\uDFFF') { sb.Append(__c); sb.Append(value[++__i]); } else throw new global::System.ArgumentException(\"Unpaired UTF-16 surrogate.\", \"value\"); } else if (__c <= '\\uDFFF') { throw new global::System.ArgumentException(\"Unpaired UTF-16 surrogate.\", \"value\"); } else if (__c <= '\\uFFFD') sb.Append(__c); else throw new global::System.ArgumentException(\"An invalid XML character was supplied.\", \"value\"); }";
 
     private static void EmitWriteMethod(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
         List<INamedTypeSymbol> writeModels, HashSet<INamedTypeSymbol> nsModels, bool supportIndentation)
