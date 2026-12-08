@@ -1827,7 +1827,16 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     {
         var name = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var sb = new StringBuilder();
-        foreach (var c in name) sb.Append(char.IsLetterOrDigit(c) ? c : '_');
+        // Issue #361: mapping every non-alphanumeric character to '_' collided distinct fully qualified
+        // names (class C in namespace A_B vs class B_C in namespace A both became global__A_B_C, emitting
+        // duplicate pending classes and members). Each non-alphanumeric UTF-16 unit now escapes as a fixed-
+        // width hexadecimal token — the same per-unit convention as SafeHint — so distinct names always map
+        // to distinct identifiers and no shared state or emission-order disambiguation is needed.
+        foreach (var c in name)
+        {
+            if (char.IsLetterOrDigit(c)) sb.Append(c);
+            else sb.Append('_').Append(((int)c).ToString("X4", System.Globalization.CultureInfo.InvariantCulture));
+        }
         if (sb.Length == 0 || char.IsDigit(sb[0])) sb.Insert(0, '_');
         return sb.ToString();
     }
