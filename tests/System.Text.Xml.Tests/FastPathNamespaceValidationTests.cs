@@ -73,6 +73,44 @@ public class NsBagModel
 [XmlSerializable(typeof(NsBagModel))]
 public partial class NsBagContext : XmlSerializerContext;
 
+public class NsInitModel
+{
+    [XmlElement("N")] public string? N { get; set; } = "init";
+}
+
+[XmlSerializable(typeof(NsInitModel))]
+public partial class NsInitContext : XmlSerializerContext;
+
+public class NsScalarBagModel
+{
+    [XmlElement("Items")] public List<int>? Items { get; set; }
+}
+
+[XmlSerializable(typeof(NsScalarBagModel))]
+public partial class NsScalarBagContext : XmlSerializerContext;
+
+public class NsTextModel
+{
+    [XmlText] public string? T { get; set; }
+}
+
+[XmlSerializable(typeof(NsTextModel))]
+public partial class NsTextContext : XmlSerializerContext;
+
+public class NsSiblingInner
+{
+    [XmlElement("V")] public int V { get; set; }
+}
+
+public class NsSiblingModel
+{
+    [XmlElement("Inner")] public NsSiblingInner? Inner { get; set; }
+    [XmlElement("W")] public int W { get; set; }
+}
+
+[XmlSerializable(typeof(NsSiblingModel))]
+public partial class NsSiblingContext : XmlSerializerContext;
+
 public sealed class FastPathNamespaceValidationTests
 {
     private static void Declined(XmlSerializerContext ctx, System.Type type, string doc, string fragment)
@@ -195,5 +233,75 @@ public sealed class FastPathNamespaceValidationTests
         Assert.False(ctx.TryDeserialize(typeof(NsElemMappedModel), Encoding.UTF8.GetBytes("<NsElemMappedModel><A>1</A></NsElemMappedModel>"), out _));
         var model = Assert.IsType<NsElemMappedModel>(S.Deserialize("<NsElemMappedModel><A>1</A></NsElemMappedModel>", typeof(NsElemMappedModel), ctx));
         Assert.Equal(0, model.A);
+    }
+
+    [Fact]
+    public void WrongNamespaceNilMember_DeclinedToReflectionSkip()
+    {
+        // N1: the nil branch carries the same expanded-name check. The fast path used to assign null over
+        // the initialized value; reflection skips the unknown element and keeps "init".
+        var ctx = new NsInitContext();
+        var doc = "<NsInitModel xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><N xmlns=\"urn:wrong\" xsi:nil=\"true\"/></NsInitModel>";
+        Assert.False(ctx.TryDeserialize(typeof(NsInitModel), Encoding.UTF8.GetBytes(doc), out _));
+        var model = Assert.IsType<NsInitModel>(S.Deserialize(doc, typeof(NsInitModel), ctx)!);
+        Assert.Equal("init", model.N);
+    }
+
+    [Fact]
+    public void WrongNamespaceSecondSameNameElement_DeclinedWithoutDuplicateError()
+    {
+        // N2: a valid member followed by a wrong-namespace same-local-name element. The namespace check runs
+        // before the duplicate guard, and the fallback skips the unknown element without a duplicate error.
+        var ctx = new NsPlainContext();
+        var doc = "<NsPlainModel><A>1</A><A xmlns=\"urn:wrong\">2</A></NsPlainModel>";
+        Assert.False(ctx.TryDeserialize(typeof(NsPlainModel), Encoding.UTF8.GetBytes(doc), out _));
+        var model = Assert.IsType<NsPlainModel>(S.Deserialize(doc, typeof(NsPlainModel), ctx)!);
+        Assert.Equal(1, model.A);
+    }
+
+    [Fact]
+    public void WrongNamespaceWrapper_WithNamespaceFreeItem_DeclinedToReflectionSkip()
+    {
+        // N3: the wrapper's own namespace decides — reflection skips the unknown wrapper and leaves the
+        // collection null (contrast R9, where the item-level skip yields an empty collection).
+        var ctx = new NsBagContext();
+        var doc = "<NsBagModel><Items xmlns=\"urn:wrong\"><Item xmlns=\"\"><V>1</V></Item></Items></NsBagModel>";
+        Assert.False(ctx.TryDeserialize(typeof(NsBagModel), Encoding.UTF8.GetBytes(doc), out _));
+        var bag = Assert.IsType<NsBagModel>(S.Deserialize(doc, typeof(NsBagModel), ctx)!);
+        Assert.Null(bag.Items);
+    }
+
+    [Fact]
+    public void ScalarCollectionItemWrongNamespace_DeclinedToReflectionSkip()
+    {
+        // N4: the item check also covers scalar collections — reflection skips the unknown item and leaves
+        // an empty (non-null) collection; the fast path used to read the item.
+        var ctx = new NsScalarBagContext();
+        var doc = "<NsScalarBagModel><Items><Item xmlns=\"urn:wrong\">3</Item></Items></NsScalarBagModel>";
+        Assert.False(ctx.TryDeserialize(typeof(NsScalarBagModel), Encoding.UTF8.GetBytes(doc), out _));
+        var bag = Assert.IsType<NsScalarBagModel>(S.Deserialize(doc, typeof(NsScalarBagModel), ctx)!);
+        Assert.NotNull(bag.Items);
+        Assert.Empty(bag.Items!);
+    }
+
+    [Fact]
+    public void TextOnlyModel_WrongRootNamespace_DeclinedToReflectionThrow()
+    {
+        // N5: the root guard protects text-only shapes independently of the element loop.
+        Declined(new NsTextContext(), typeof(NsTextModel),
+            "<NsTextModel xmlns=\"urn:wrong\">hi</NsTextModel>", "Expected root");
+    }
+
+    [Fact]
+    public void NamespacedChildThenSibling_DeclinedToReflectionSkip()
+    {
+        // N6: a namespaced child followed by a sibling — the fast path used to map the child; the fallback
+        // skips it and keeps reading the sibling (W=2).
+        var ctx = new NsSiblingContext();
+        var doc = "<NsSiblingModel><Inner xmlns=\"urn:x\"><V>1</V></Inner><W>2</W></NsSiblingModel>";
+        Assert.False(ctx.TryDeserialize(typeof(NsSiblingModel), Encoding.UTF8.GetBytes(doc), out _));
+        var model = Assert.IsType<NsSiblingModel>(S.Deserialize(doc, typeof(NsSiblingModel), ctx)!);
+        Assert.Null(model.Inner);
+        Assert.Equal(2, model.W);
     }
 }
