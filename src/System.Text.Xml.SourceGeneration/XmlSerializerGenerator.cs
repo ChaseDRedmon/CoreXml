@@ -2557,6 +2557,13 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         }
     }
 
+    // Issue #356: the escape loops' final append enforces XML character legality inline, mirroring
+    // Utf8XmlWriter.ReadScalar/IsXmlCharacter (legal: 9/A/D, 20-D7FF, E000-FFFD, paired surrogates;
+    // unpaired surrogates and everything else reject with the reflection writer's exact messages), so a
+    // runtime-invalid character throws instead of being emitted raw. Astral pairs append as one unit and
+    // skip their low half, leaving legal-output bytes unchanged.
+    private const string AppendLegalCharTail = " else { if (__c < '\\uD800') { if (__c == '\\t' || __c == '\\n' || __c == '\\r' || (uint)(__c - ' ') <= 0xD7DF) sb.Append(__c); else throw new global::System.ArgumentException(\"An invalid XML character was supplied.\", \"value\"); } else if (__c <= '\\uDBFF') { if (__i + 1 < value.Length && (uint)(value[__i + 1] - '\\uDC00') <= 0x3FF) { sb.Append(__c); sb.Append(value[++__i]); } else throw new global::System.ArgumentException(\"Unpaired UTF-16 surrogate.\", \"value\"); } else if (__c <= '\\uDFFF') { throw new global::System.ArgumentException(\"Unpaired UTF-16 surrogate.\", \"value\"); } else if (__c <= '\\uFFFD') sb.Append(__c); else throw new global::System.ArgumentException(\"An invalid XML character was supplied.\", \"value\"); }";
+
     private static void EmitWriteMethod(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
         List<INamedTypeSymbol> writeModels, HashSet<INamedTypeSymbol> nsModels, bool supportIndentation)
     {
@@ -3251,7 +3258,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.AppendLine();
             b.Append("char __c = value[__i];");
             b.AppendLine();
-            b.Append("if (__c == (char)38) sb.Append(").Append(Literal("&amp;")).Append("); else if (__c == (char)60) sb.Append(").Append(Literal("&lt;")).Append("); else if (__c == (char)62) sb.Append(").Append(Literal("&gt;")).Append("); else if (__c == (char)13) sb.Append(").Append(Literal("&#xD;")).Append("); else sb.Append(__c);");
+            b.Append("if (__c == (char)38) sb.Append(").Append(Literal("&amp;")).Append("); else if (__c == (char)60) sb.Append(").Append(Literal("&lt;")).Append("); else if (__c == (char)62) sb.Append(").Append(Literal("&gt;")).Append("); else if (__c == (char)13) sb.Append(").Append(Literal("&#xD;")).Append(");").Append(AppendLegalCharTail);
             b.AppendLine();
             b.Append("}");
             b.AppendLine();
@@ -3278,7 +3285,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.AppendLine();
                 b.Append("char __c = value[__i];");
                 b.AppendLine();
-                b.Append("if (__c == (char)38) sb.Append(").Append(Literal("&amp;")).Append("); else if (__c == (char)60) sb.Append(").Append(Literal("&lt;")).Append("); else if (__c == (char)62) sb.Append(").Append(Literal("&gt;")).Append("); else if (__c == (char)34) sb.Append(").Append(Literal("&quot;")).Append("); else if (__c == (char)13) sb.Append(").Append(Literal("&#xD;")).Append("); else if (__c == (char)10) sb.Append(").Append(Literal("&#xA;")).Append("); else if (__c == (char)9) sb.Append(").Append(Literal("&#x9;")).Append("); else sb.Append(__c);");
+                b.Append("if (__c == (char)38) sb.Append(").Append(Literal("&amp;")).Append("); else if (__c == (char)60) sb.Append(").Append(Literal("&lt;")).Append("); else if (__c == (char)62) sb.Append(").Append(Literal("&gt;")).Append("); else if (__c == (char)34) sb.Append(").Append(Literal("&quot;")).Append("); else if (__c == (char)13) sb.Append(").Append(Literal("&#xD;")).Append("); else if (__c == (char)10) sb.Append(").Append(Literal("&#xA;")).Append("); else if (__c == (char)9) sb.Append(").Append(Literal("&#x9;")).Append(");").Append(AppendLegalCharTail);
                 b.AppendLine();
                 b.Append("}");
                 b.AppendLine();
