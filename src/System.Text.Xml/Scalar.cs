@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Reflection;
 
 namespace System.Text.Xml;
 
@@ -64,41 +65,65 @@ internal static class Scalar
     // [Flags]; numbers, commas, case variants and unknown tokens reject. Writes first match a declared
     // member — stock emits an exact defined composite's name ("ReadWrite") before any decomposition.
     // Otherwise a flag combination decomposes into every member whose bits are fully contained in the
-    // value (non-subtractive: stock emits aliases too), ordered by underlying value ascending with
-    // declaration order breaking ties, and is valid only when the collected bits cover the whole
-    // value; anything else throws InvalidOperationException in the stock message shape (neither
-    // Enum.Parse nor Enum.Format "G" reproduces stock's observed behavior).
+    // value (non-subtractive: stock emits aliases too) in DECLARATION order — stock output is not
+    // value-ordered ({Z=4,A=1,M=8,S=2} with 15 writes "Z A M S", oracle run 6) — and is valid only
+    // when the collected bits cover the whole value; anything else throws InvalidOperationException in
+    // the stock message shape (neither Enum.Parse nor Enum.Format "G" reproduces stock's observed
+    // behavior).
     // ponytail: re-parses member names per call; cache a name-to-bit map if enums get hot (#365 perf gate measures first).
     internal static string FormatEnum(Type enumType, object value)
     {
+        RejectOversizedUlongMembers(enumType);
         // Stock converts through IConvertible.ToInt64 too, so ulong-backed values beyond Int64 overflow in both.
         long bits = Convert.ToInt64(value, CultureInfo.InvariantCulture);
-        string[] names = Enum.GetNames(enumType); // metadata (declaration) order: an exact match must prefer the first declared name for aliases
+        string[] names = DeclaredNames(enumType);
         foreach (string name in names)
             if (ValueOf(enumType, name) == bits) return name;
         if (!HasFlagsAttribute(enumType))
             throw new InvalidOperationException($"Instance validation error: '{value}' is not a valid value for {WriteDisplay(enumType)}.");
 
-        var matched = new List<(string Name, long Value, int Index)>();
+        var parts = new List<string>();
+        long covered = 0;
         foreach (string name in names)
         {
             long bit = ValueOf(enumType, name);
-            if (bit != 0 && (bits & bit) == bit) matched.Add((name, bit, matched.Count));
+            if (bit != 0 && (bits & bit) == bit)
+            {
+                parts.Add(name);
+                covered |= bit;
+            }
         }
-        // List.Sort is unstable; the declaration index tie-break makes equal-value aliases deterministic.
-        matched.Sort(static (a, b) => a.Value != b.Value ? a.Value.CompareTo(b.Value) : a.Index.CompareTo(b.Index));
-        long covered = 0;
-        foreach ((_, long bit, _) in matched)
-            covered |= bit;
         if (covered != bits)
             throw new InvalidOperationException($"Instance validation error: '{value}' is not a valid value for {WriteDisplay(enumType)}.");
 
         // Zero with no zero-valued member formats as empty text; stock serializes that as an empty element.
-        return string.Join(" ", matched.ConvertAll(static m => m.Name));
+        return string.Join(" ", parts);
     }
 
     private static long ValueOf(Type enumType, string name) =>
         Convert.ToInt64(Enum.Parse(enumType, name, ignoreCase: false), CultureInfo.InvariantCulture);
+
+    // Stock orders exact-match preference and decomposition by declaration (metadata) order: {B=1,A=1,C=2}
+    // writes "B"/"B A C" and equal-value aliases keep their declared sequence (oracle runs 6-7).
+    // Enum.GetNames sorts by underlying value and gives no tie guarantee for equal-valued aliases, so
+    // literal fields are collected directly; GetFields returns them in metadata order.
+    private static string[] DeclaredNames(Type enumType)
+    {
+        var names = new List<string>();
+        foreach (FieldInfo field in enumType.GetFields(BindingFlags.Public | BindingFlags.Static))
+            if (field.IsLiteral) names.Add(field.Name);
+        return names.ToArray();
+    }
+
+    // Stock rejects ulong-backed enums whose members exceed Int64 at serializer model construction, so
+    // every write and read of such an enum throws OverflowException regardless of value (oracle runs
+    // 6-7: even a defined low member or the default fails). Reproduce that rejection at the codec boundary.
+    private static void RejectOversizedUlongMembers(Type enumType)
+    {
+        if (enumType.GetEnumUnderlyingType() != typeof(ulong)) return;
+        foreach (string name in DeclaredNames(enumType))
+            ValueOf(enumType, name); // first overflow propagates with the runtime's Int64-overflow message
+    }
 
     private static bool HasFlagsAttribute(Type enumType) =>
         enumType.GetCustomAttributes(typeof(FlagsAttribute), inherit: false).Length > 0;
@@ -112,7 +137,8 @@ internal static class Scalar
     internal static object ParseEnum(string text, Type enumType)
     {
         ArgumentNullException.ThrowIfNull(text);
-        string[] names = Enum.GetNames(enumType);
+        RejectOversizedUlongMembers(enumType); // stock rejects oversized-member ulong enums on reads too (oracle run 7)
+        string[] names = DeclaredNames(enumType);
         if (!HasFlagsAttribute(enumType))
         {
             // Exact member name only: no trimming, no numbers, no commas (stock-observed).
