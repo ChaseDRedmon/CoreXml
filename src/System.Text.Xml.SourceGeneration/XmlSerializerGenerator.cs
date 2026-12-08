@@ -2277,7 +2277,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var prop = Escape(p.Name);
         var xmlName = GetMemberName(coreAssembly, p);
         var ns = PropertyNamespace(coreAssembly, p);
-        var nsCheck = nsModels.Contains(model) ? " && r.NamespaceUri == " + (ns is null ? "null" : Literal(ns)) : "";
+        // Issue #357: every element branch matches on the expanded name, not just models already in nsModels.
+        // Mapped members compare their namespace URI; unmapped ones require no namespace (the reader resolves
+        // "no namespace" to null). Without this, a wrong default namespace on a nested element was accepted by
+        // the fast path where reflection treats the element as unknown and skips it.
+        var nsCheck = " && r.NamespaceUri == " + (ns is null ? "null" : Literal(ns));
         // A null member is written as a self-closing xsi:nil element; match it so the fast path reads null
         // scalars, nested objects, and collections at every depth (issue #294). The branch is emitted only for
         // members whose setter accepts null (matching the metadata's IsSetNullable); other members fall back to the
@@ -2361,7 +2365,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         b.AppendLine();
         b.Append("while (r.NextTag(out var __it)) {");
         b.AppendLine();
-        var itemNsCheck = nsModels.Contains(model) ? " || r.NamespaceUri != null" : "";
+        // Issue #357: collection items carry no namespace mapping of their own, so every fast-path model requires
+        // them namespace-free (unconditional, matching the element-branch expanded-name rule).
+        var itemNsCheck = " || r.NamespaceUri != null";
         b.Append("    if (!System.Text.Xml.Internal.FastXmlReader.IsName(__it, \"Item\") || r.HasAttributes || r.HasNamespacePrefix || r.IsSelfClosing" + itemNsCheck + ") return null;");
         b.AppendLine();
         if (itemNamed is INamedTypeSymbol n && IsReadSupportedScalar(coreAssembly, n))
@@ -3190,7 +3196,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.AppendLine();
                 b.Append("if (!System.Text.Xml.Internal.FastXmlReader.IsName(__root, ").Append(Literal(GetRoot(coreAssembly, m))).Append(") || ");
                 if (!HasAttributeProperties(coreAssembly, m)) b.Append("r.HasAttributes || ");
-                b.Append("r.HasNamespacePrefix || r.IsSelfClosing) { value = null; return false; }");
+                b.Append("r.HasNamespacePrefix || ");
+                // Issue #357: eligibility declines models with a root namespace, so every fast-path root must
+                // resolve to no namespace; a mismatched default namespace declines to reflection (which throws
+                // "Expected root"), keeping the one-pass path aligned with expanded-name matching.
+                b.Append("r.NamespaceUri != null || r.IsSelfClosing) { value = null; return false; }");
                 b.AppendLine();
                 b.Append("var __p = Read").Append(FastMethodName(m)).Append("(r);");
                 b.AppendLine();
