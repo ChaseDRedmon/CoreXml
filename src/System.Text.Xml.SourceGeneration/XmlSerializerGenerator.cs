@@ -2595,7 +2595,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     {
         var prop = Escape(p.Name);
         var t = UnwrapNullable(coreAssembly, p.Type);
-        var isNullable = MemberNullable(p, p.Type, output: true);
+        // Issue #362: NRT annotations are not runtime truth; reference-typed members always take the
+        // null-guarded shape so a runtime-null text rejects regardless of annotation.
+        var isNullable = MemberNullable(p, p.Type, output: true) || t.IsReferenceType;
         if (!isNullable)
         {
             if (t is INamedTypeSymbol namedScalar && namedScalar.SpecialType == SpecialType.System_String)
@@ -2675,7 +2677,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             var prop = Escape(p.Name);
             var xmlName = GetMemberName(coreAssembly, p);
             var t = UnwrapNullable(coreAssembly, p.Type);
-            var isNullable = MemberNullable(p, p.Type, output: true);
+            // Issue #362: reference-typed members always take the guarded shape; reflection omits a
+            // runtime-null attribute rather than writing empty content.
+            var isNullable = MemberNullable(p, p.Type, output: true) || t.IsReferenceType;
             // Cache each attribute member in a local so the null guard and the value use read the
             // getter exactly once (P3OwnedByteCarrierTests records getter calls).
             var local = "__a" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -2714,7 +2718,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var prop = Escape(p.Name);
         var xmlName = GetMemberName(coreAssembly, p);
         var t = UnwrapNullable(coreAssembly, p.Type);
-        var isNullable = MemberNullable(p, p.Type, output: true);
+        // Issue #362: NRT annotations are not runtime truth; reference-typed members always take the
+        // null-guarded shape (nil element / guarded nested / guarded collection) so a runtime-null value
+        // matches the reflection writer regardless of annotation. Value types can never be null.
+        var isNullable = MemberNullable(p, p.Type, output: true) || t.IsReferenceType;
         var childNs = PropertyNamespace(coreAssembly, p);
         var condition = WriteCondition(coreAssembly, p, prop);
         b.Append("if (" + condition + ") {");
