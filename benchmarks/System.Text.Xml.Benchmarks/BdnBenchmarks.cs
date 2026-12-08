@@ -117,7 +117,8 @@ internal static class BdnSuite
         using (var tokenRead = new SuspendedTokenReadBench()) tokenRead.Setup().GetAwaiter().GetResult();
         new ScalarRootBench().Setup();
         foreach (int items in new[] { 3, 256 }) new CaseInsensitiveNestedBench { Items = items }.Setup();
-        Console.WriteLine("BDN-VERIFY: 57/57 fixture/carrier preflights passed (no timing measurements).");
+        new EnumValidationBench().Setup();
+        Console.WriteLine("BDN-VERIFY: 58/58 fixture/carrier preflights passed (no timing measurements).");
     }
 }
 
