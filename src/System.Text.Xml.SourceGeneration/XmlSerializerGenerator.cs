@@ -3332,28 +3332,64 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     // Attribute models emit '<tag attrs>' then content; attribute-only models with no
                     // written content use the writer's empty-element spelling '<tag ... />' (pinned by
                     // P3OwnedByteCarrierTests), including the space. __tagEnd marks where attributes end
-                    // so an empty body can rewrite the open tag as self-closing.
+                    // so an empty body can rewrite the open tag as self-closing. A model with a [XmlText]
+                    // member commits its close unconditionally (#372 case 2): stock and the reflection
+                    // writer keep <R attrs></R> for written empty text, so the length check must not
+                    // conflate an empty staged body with no text; a runtime-null string text throws in
+                    // Serialize before the close decision (#382 contract), so reaching here means the
+                    // text committed.
                     b.Append("sb.Append(").Append(Literal("<" + GetRoot(coreAssembly, m))).Append(");");
                     b.AppendLine();
                     b.Append("AppendAttributes").Append(FastMethodName(m)).Append("(sb, __v);");
                     b.AppendLine();
-                    b.Append("int __tagEnd = sb.Length;");
-                    b.AppendLine();
-                    b.Append("sb.Append(").Append(Literal(">")).Append(");");
-                    b.AppendLine();
-                    b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v").Append(supportIndentation ? ", 0" : "").Append(nsModels.Contains(m) ? ", null" : "").Append(");");
-                    b.AppendLine();
-                    b.Append("if (sb.Length > __tagEnd + 1) sb.Append(").Append(Literal("</" + GetRoot(coreAssembly, m) + ">")).Append(");");
-                    b.AppendLine();
-                    b.Append("else { sb.Length = __tagEnd; sb.Append(").Append(Literal(" />")).Append("); }");
-                    b.AppendLine();
+                    if (GetTextMember(coreAssembly, m) is not null)
+                    {
+                        b.Append("sb.Append(").Append(Literal(">")).Append(");");
+                        b.AppendLine();
+                        b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v").Append(supportIndentation ? ", 0" : "").Append(nsModels.Contains(m) ? ", null" : "").Append(");");
+                        b.AppendLine();
+                        b.Append("sb.Append(").Append(Literal("</" + GetRoot(coreAssembly, m) + ">")).Append(");");
+                        b.AppendLine();
+                    }
+                    else
+                    {
+                        b.Append("int __tagEnd = sb.Length;");
+                        b.AppendLine();
+                        b.Append("sb.Append(").Append(Literal(">")).Append(");");
+                        b.AppendLine();
+                        b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v").Append(supportIndentation ? ", 0" : "").Append(nsModels.Contains(m) ? ", null" : "").Append(");");
+                        b.AppendLine();
+                        b.Append("if (sb.Length > __tagEnd + 1) sb.Append(").Append(Literal("</" + GetRoot(coreAssembly, m) + ">")).Append(");");
+                        b.AppendLine();
+                        b.Append("else { sb.Length = __tagEnd; sb.Append(").Append(Literal(" />")).Append("); }");
+                        b.AppendLine();
+                    }
                 }
-                else
+                else if (GetTextMember(coreAssembly, m) is not null)
                 {
+                    // Text-only element roots keep the unconditional close (#372): written empty text
+                    // commits <R></R> like stock and reflection, so a length check must not rewrite it.
+                    // A runtime-null string text throws in Serialize before this point (#382), and a
+                    // nullable value-type text was already intercepted above.
                     EmitRootOpenTag(b, coreAssembly, m);
                     b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v").Append(supportIndentation ? ", 0" : "").Append(nsModels.Contains(m) ? ", null" : "").Append(");");
                     b.AppendLine();
                     EmitRootCloseTag(b, coreAssembly, m);
+                }
+                else
+                {
+                    // Content-free element roots (#372 case 1): a model that stages no body bytes uses the
+                    // writer's self-closing spelling '<R />' like stock and reflection; otherwise keep the
+                    // explicit close. The open tag always ends with '>', so truncating one byte rewrites it.
+                    EmitRootOpenTag(b, coreAssembly, m);
+                    b.Append("int __bodyC = sb.Length;");
+                    b.AppendLine();
+                    b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v").Append(supportIndentation ? ", 0" : "").Append(nsModels.Contains(m) ? ", null" : "").Append(");");
+                    b.AppendLine();
+                    b.Append("if (sb.Length > __bodyC) sb.Append(").Append(Literal("</" + GetRoot(coreAssembly, m) + ">")).Append(");");
+                    b.AppendLine();
+                    b.Append("else { sb.Length = __bodyC - 1; sb.Append(").Append(Literal(" />")).Append("); }");
+                    b.AppendLine();
                 }
                 b.Append("bytes = global::System.Text.Encoding.UTF8.GetBytes(sb.ToString());");
                 b.AppendLine();
