@@ -32,11 +32,23 @@ public class TextWithAttrModel
     [XmlText] public string Text { get; set; } = string.Empty;
 }
 
+public class NestedTextChild
+{
+    [XmlText] public int? Value { get; set; }
+}
+
+public class NestedTextParent
+{
+    [XmlElement("Child")] public NestedTextChild Child { get; set; } = new();
+}
+
 [XmlSerializable(typeof(StringTextModel))]
 [XmlSerializable(typeof(NullableStringTextModel))]
 [XmlSerializable(typeof(IntTextModel))]
 [XmlSerializable(typeof(NullableIntTextModel))]
 [XmlSerializable(typeof(TextWithAttrModel))]
+[XmlSerializable(typeof(NestedTextChild))]
+[XmlSerializable(typeof(NestedTextParent))]
 public partial class TextContext : XmlSerializerContext;
 
 public sealed class FastPathTextTests
@@ -151,7 +163,7 @@ public sealed class FastPathTextTests
     }
 
     [Fact]
-    public void DispatchAssertions_SupportedModelsUseFastPath_NullableValueTypeModelsFallBack()
+    public void DispatchAssertions_SupportedModelsUseFastPath_IncludingNullableValueTypes()
     {
         // Supported scalar text models are handled by the generated fast path.
         Assert.True(Context.TrySerialize(typeof(StringTextModel), new StringTextModel { Text = "x" }, out var sb));
@@ -159,9 +171,34 @@ public sealed class FastPathTextTests
         Assert.True(Context.TrySerialize(typeof(IntTextModel), new IntTextModel { Value = 1 }, out var ib));
         Assert.True(Context.TryDeserialize(typeof(IntTextModel), ib!, out _));
 
-        // Nullable value-type models are not supported in this PR (#293 is handled separately):
-        // the fast path intentionally falls back to reflection rather than emit a wrong shape.
-        Assert.False(Context.TrySerialize(typeof(NullableIntTextModel), new NullableIntTextModel { Value = 1 }, out _));
-        Assert.False(Context.TryDeserialize(typeof(NullableIntTextModel), S.SerializeToUtf8Bytes(new NullableIntTextModel { Value = 1 }, Options), out _));
+        // Nullable value-type text models are handled by the fast path now that #293 is present:
+        // a null value self-closes the element, matching the reflection writer.
+        Assert.True(Context.TrySerialize(typeof(NullableIntTextModel), new NullableIntTextModel { Value = 1 }, out var nb));
+        Assert.True(Context.TryDeserialize(typeof(NullableIntTextModel), nb!, out _));
+    }
+
+    [Fact]
+    public void NestedTextNonNullSerialize_IsByteIdenticalToReflection()
+    {
+        var m = new NestedTextParent { Child = new NestedTextChild { Value = 5 } };
+        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+    }
+
+    [Fact]
+    public void NestedTextNullSerialize_IsByteIdenticalToReflection()
+    {
+        // A null nullable value-type text member writes no content, so the nested element must self-close.
+        var m = new NestedTextParent { Child = new NestedTextChild { Value = null } };
+        Assert.Equal(S.SerializeToUtf8Bytes(m, Options), S.SerializeToUtf8Bytes(m, Context));
+    }
+
+    [Fact]
+    public void NestedTextNullDeserialize_MatchesReflection()
+    {
+        var m = new NestedTextParent { Child = new NestedTextChild { Value = null } };
+        var xml = S.SerializeToUtf8Bytes(m, Options);
+        var fast = S.Deserialize<NestedTextParent>(xml, Context)!;
+        var reflection = S.Deserialize<NestedTextParent>(new MemoryStream(xml), Options)!;
+        Assert.Equal(reflection.Child.Value, fast.Child.Value);
     }
 }
