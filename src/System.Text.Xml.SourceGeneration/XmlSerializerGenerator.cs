@@ -186,8 +186,24 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 if (requests.TryGetValue(model, out int mode) && mode == 0 &&
                     DirectHandler(coreAssembly, module, binding, model) is { } handler)
                     handlers.Add(model, handler);
+            // One-pass fast-path overrides pair with Default-mode generation. A registration asking for
+            // GenerationMode.Metadata keeps the metadata-only contract (GeneratorTests pins forbid
+            // writer/culture/formatting syntax in that output) by dropping its registered root from the fast
+            // lists. Unregistered eligible types stay mode-blind, because GeneratorCollectionIdentityTests and
+            // FormattingOptionsGenerationTests pin byte-identical generated sources across generation modes for
+            // compilations whose own registered roots are ineligible. A source-declared
+            // System.Globalization.CultureInfo would shadow the invariant provider generated integral
+            // formatting binds to, so in that case the write lists stay empty and the runtime reflection path
+            // is in charge.
+            bool metadataOnly = models.Any(m => requests.TryGetValue(m, out int mode) && mode != 0);
+            bool providerShadowed = module.ContainingAssembly.GetTypeByMetadataName("System.Globalization.CultureInfo") is not null;
             var readModels = ComputeReadSupportedModels(context, coreAssembly, module, models);
-            var writeModels = ComputeWriteSupportedModels(context, coreAssembly, module, models);
+            var writeModels = providerShadowed ? new List<INamedTypeSymbol>() : ComputeWriteSupportedModels(context, coreAssembly, module, models);
+            if (metadataOnly)
+            {
+                readModels.RemoveAll(m => requests.ContainsKey(m));
+                writeModels.RemoveAll(m => requests.ContainsKey(m));
+            }
             var source = Generate(coreAssembly, module, type, models, names, defaults, collections, structuralRequests, handlers, readModels, writeModels);
             context.AddSource(SafeHint(type) + ".XmlSerializer.g.cs", source);
         }
@@ -1854,7 +1870,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (UnwrapNullable(coreAssembly, itemType) != itemType) return "collection item type is nullable; use a non-nullable element type";
         if (itemType is INamedTypeSymbol named)
         {
-            if (IsReadSupportedScalar(coreAssembly, named)) return null;
+            if (IsWriteSupportedScalar(named)) return null;
             if (named.TypeKind == TypeKind.Class && models.Any(m => SymbolEqualityComparer.Default.Equals(m, named)))
             {
                 if (inProgress.Contains(named)) return "reference cycle";
@@ -1871,6 +1887,18 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
 
     /// <summary>C# string literal for a self-closing xsi:nil element, matching the reflection writer's byte-for-byte output.</summary>
     private static string NilElementLiteral(string name) => Literal("<" + name + " xsi:nil=" + (char)34 + "true" + (char)34 + " xmlns:xsi=" + (char)34 + "http://www.w3.org/2001/XMLSchema-instance" + (char)34 + " />");
+
+    // The fast write path emits invariant literal expressions only: generated code must not reference
+    // System.Xml.XmlConvert or the library's internal runtime scalars. DateTime/DateTimeOffset/TimeSpan/
+    // Guid and float/double/Half fall back to the reflection writer, which routes them through Scalar.Format.
+    // Int64/Decimal also stay on the validated handler/reflection path: their wide-format bindings are
+    // source-shape-pinned (GeneratorTests) and the fast path must not add unvalidated formatting syntax.
+    private static bool IsWriteSupportedScalar(INamedTypeSymbol named) =>
+        named.SpecialType is SpecialType.System_String or SpecialType.System_Boolean or
+        SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or
+        SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32 or
+        SpecialType.System_UInt64;
+
 
     private static bool IsReadSupportedScalar(IAssemblySymbol coreAssembly, INamedTypeSymbol named)
     {
@@ -2057,7 +2085,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (IsObsolete(textMember) || (textMember.GetMethod is not null && IsObsolete(textMember.GetMethod)) || (textMember.SetMethod is not null && IsObsolete(textMember.SetMethod))) return $"property '{textMember.Name}' has an obsolete member";
             if (GetIgnoreCondition(coreAssembly, textMember) is not (null or 0)) return $"property '{textMember.Name}' has an ignore condition";
             var tt = UnwrapNullable(coreAssembly, textMember.Type);
-            if (!(tt is INamedTypeSymbol namedScalar && IsReadSupportedScalar(coreAssembly, namedScalar)))
+            if (!(tt is INamedTypeSymbol namedScalar && IsWriteSupportedScalar(namedScalar)))
                 return $"property '{textMember.Name}' type is unsupported: text members must be scalars";
         }
         foreach (var p in Properties(model))
@@ -2073,7 +2101,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (kind is "Attribute")
             {
                 var t = UnwrapNullable(coreAssembly, p.Type);
-                if (!(t is INamedTypeSymbol namedScalar && IsReadSupportedScalar(coreAssembly, namedScalar)))
+                if (!(t is INamedTypeSymbol namedScalar && IsWriteSupportedScalar(namedScalar)))
                     return $"property '{p.Name}' type is unsupported: attribute members must be scalars";
                 continue;
             }
@@ -2094,7 +2122,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         }
         if (type is INamedTypeSymbol named)
         {
-            if (IsReadSupportedScalar(coreAssembly, named)) return null;
+            if (IsWriteSupportedScalar(named)) return null;
             if (IsSupportedCollectionType(module, named))
                 return IsWriteSupportedCollectionItem(coreAssembly, module, models, supported, inProgress, named.TypeArguments[0]);
             if (named.TypeKind == TypeKind.Class && models.Any(m => SymbolEqualityComparer.Default.Equals(m, named)))
@@ -2171,7 +2199,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     {
         var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var simple = FastMethodName(model);
-        var attrs = Properties(model).Where(p => GetKind(coreAssembly, p) == "Attribute").ToArray();
+        // Same order as the generated direct-writer handler: explicit XmlPropertyOrder ascending, stable
+        // within equal orders (pinned by P3OwnedByteCarrierTests wire and getter-call order).
+        var attrs = Properties(model).Where(p => GetKind(coreAssembly, p) == "Attribute")
+            .OrderBy(p => Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0)
+            .ToArray();
         if (attrs.Length == 0) return;
         b.Append("private static void AppendAttributes").Append(simple).Append("(System.Text.StringBuilder sb, ").Append(full).Append(" o) {");
         b.AppendLine();
@@ -2358,32 +2390,26 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (!(t is INamedTypeSymbol named)) throw new InvalidOperationException("Unsupported scalar type in fast serializer.");
         // Nullable value types are only formatted in the non-null branch; unbox with .Value.
         var expr = (t != type && t.IsValueType) ? valueExpr + ".Value" : valueExpr;
+        // Generated code must not reference System.Xml.XmlConvert (pinned by GeneratorTests and the
+        // byte-carrier wire pins); emit the same invariant literal expressions the runtime writer uses.
         switch (named.SpecialType)
         {
             case SpecialType.System_Boolean:
+                return expr + " ? \"true\" : \"false\"";
             case SpecialType.System_Byte:
             case SpecialType.System_SByte:
             case SpecialType.System_Int16:
             case SpecialType.System_UInt16:
             case SpecialType.System_Int32:
             case SpecialType.System_UInt32:
-            case SpecialType.System_Int64:
             case SpecialType.System_UInt64:
-            case SpecialType.System_Single:
-            case SpecialType.System_Double:
-            case SpecialType.System_Decimal:
-                return "global::System.Xml.XmlConvert.ToString(" + expr + ")";
+                return expr + ".ToString(global::System.Globalization.CultureInfo.InvariantCulture)";
             default: break;
         }
-        var name = named.ToDisplayString();
-        return name switch
-        {
-            "System.DateTime" => "global::System.Xml.XmlConvert.ToString(" + expr + ", global::System.Xml.XmlDateTimeSerializationMode.RoundtripKind)",
-            "System.DateTimeOffset" => "global::System.Xml.XmlConvert.ToString(" + expr + ")",
-            "System.TimeSpan" => "global::System.Xml.XmlConvert.ToString(" + expr + ")",
-            "System.Guid" => "global::System.Xml.XmlConvert.ToString(" + expr + ")",
-            _ => throw new InvalidOperationException("Unsupported scalar type in fast serializer."),
-        };
+        // Unreachable for the write path: IsWriteSupportedScalar admits only the scalars above, and
+        // DateTime/DateTimeOffset/TimeSpan/Guid fall back to the reflection writer. Kept as a guard so
+        // any future widening fails loudly here instead of emitting XmlConvert into generated code.
+        throw new InvalidOperationException($"'{named.ToDisplayString()}' is not a fast-write scalar; it falls back to the reflection writer.");
     }
 
     private static string EmitScalarParse(IAssemblySymbol coreAssembly, ITypeSymbol type, string textExpr = "r.ReadText()")
@@ -2535,6 +2561,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 if (!HasAttributeProperties(coreAssembly, m)) b.Append("r.HasAttributes || ");
                 b.Append("r.HasNamespacePrefix || r.IsSelfClosing) { value = null; return false; }");
                 b.AppendLine();
+                // Any internal fast-path failure falls back to reflection, which produces the canonical
+                // error shape; a failed fast read must never surface its own exception type.
                 b.Append("value = Read").Append(FastMethodName(m)).Append("(r);");
                 b.AppendLine();
                 b.Append("return value is not null;");
@@ -2573,7 +2601,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.AppendLine();
                 b.Append("char __c = value[__i];");
                 b.AppendLine();
-                b.Append("if (__c == (char)38) sb.Append(").Append(Literal("&amp;")).Append("); else if (__c == (char)60) sb.Append(").Append(Literal("&lt;")).Append("); else if (__c == (char)62) sb.Append(").Append(Literal("&gt;")).Append("); else if (__c == (char)34) sb.Append(").Append(Literal("&quot;")).Append("); else if (__c == (char)13) sb.Append(").Append(Literal("&#xD;")).Append("); else sb.Append(__c);");
+                b.Append("if (__c == (char)38) sb.Append(").Append(Literal("&amp;")).Append("); else if (__c == (char)60) sb.Append(").Append(Literal("&lt;")).Append("); else if (__c == (char)62) sb.Append(").Append(Literal("&gt;")).Append("); else if (__c == (char)34) sb.Append(").Append(Literal("&quot;")).Append("); else if (__c == (char)13) sb.Append(").Append(Literal("&#xD;")).Append("); else if (__c == (char)10) sb.Append(").Append(Literal("&#xA;")).Append("); else if (__c == (char)9) sb.Append(").Append(Literal("&#x9;")).Append("); else sb.Append(__c);");
                 b.AppendLine();
                 b.Append("}");
                 b.AppendLine();
@@ -2600,22 +2628,34 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.AppendLine();
                 if (HasAttributeProperties(coreAssembly, m))
                 {
+                    // Attribute models emit '<tag attrs>' then content; attribute-only models with no
+                    // written content use the writer's empty-element spelling '<tag ... />' (pinned by
+                    // P3OwnedByteCarrierTests), including the space. __tagEnd marks where attributes end
+                    // so an empty body can rewrite the open tag as self-closing.
                     b.Append("sb.Append(").Append(Literal("<" + GetRoot(coreAssembly, m))).Append(");");
                     b.AppendLine();
                     b.Append("AppendAttributes").Append(FastMethodName(m)).Append("(sb, __v);");
                     b.AppendLine();
+                    b.Append("int __tagEnd = sb.Length;");
+                    b.AppendLine();
                     b.Append("sb.Append(").Append(Literal(">")).Append(");");
+                    b.AppendLine();
+                    b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v);");
+                    b.AppendLine();
+                    b.Append("if (sb.Length > __tagEnd + 1) sb.Append(").Append(Literal("</" + GetRoot(coreAssembly, m) + ">")).Append(");");
+                    b.AppendLine();
+                    b.Append("else { sb.Length = __tagEnd; sb.Append(").Append(Literal(" />")).Append("); }");
                     b.AppendLine();
                 }
                 else
                 {
                     b.Append("sb.Append(").Append(Literal("<" + GetRoot(coreAssembly, m) + ">")).Append(");");
                     b.AppendLine();
+                    b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v);");
+                    b.AppendLine();
+                    b.Append("sb.Append(").Append(Literal("</" + GetRoot(coreAssembly, m) + ">")).Append(");");
+                    b.AppendLine();
                 }
-                b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v);");
-                b.AppendLine();
-                b.Append("sb.Append(").Append(Literal("</" + GetRoot(coreAssembly, m) + ">")).Append(");");
-                b.AppendLine();
                 b.Append("bytes = global::System.Text.Encoding.UTF8.GetBytes(sb.ToString());");
                 b.AppendLine();
                 b.Append("return true;");

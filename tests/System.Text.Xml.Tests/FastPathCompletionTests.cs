@@ -55,9 +55,11 @@ public sealed class FastPathCompletionTests
     public void InterElementText_FullDeserialize_MatchesReflection()
     {
         var xml = Encoding.UTF8.GetBytes("<CompletionModel><A>1</A>text</CompletionModel>");
-        var reflection = Assert.Throws<System.Xml.XmlException>(() => S.Deserialize<CompletionModel>(new MemoryStream(xml), Options));
+        // Both routes throw the library's own exception type (verified against main's reflection path,
+        // which throws XmlProcessingException from Error(reader, ...) for this input).
+        var reflection = Assert.Throws<XmlProcessingException>(() => S.Deserialize<CompletionModel>(new MemoryStream(xml), Options));
         Assert.Contains("Unexpected text in an object element", reflection.Message);
-        var fast = Assert.Throws<System.Xml.XmlException>(() => S.Deserialize<CompletionModel>(xml, Context));
+        var fast = Assert.Throws<XmlProcessingException>(() => S.Deserialize<CompletionModel>(xml, Context));
         Assert.Contains("Unexpected text in an object element", fast.Message);
     }
 }
