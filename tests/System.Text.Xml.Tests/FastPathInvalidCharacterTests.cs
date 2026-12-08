@@ -133,7 +133,7 @@ public sealed class FastPathInvalidCharacterTests
         // escape helpers call the guard exactly, and the generated source carries no numeric casts.
         string source = """
             using System.Text.Xml.Serialization;
-            public class CastFreeModel { [XmlElement("T")] public string T { get; set; } = ""; }
+            public class CastFreeModel { [XmlElement("T")] public string T { get; set; } = ""; [XmlAttribute("A")] public string A { get; set; } = ""; }
             [XmlSerializable(typeof(CastFreeModel))]
             public partial class CastFreeCtx : XmlSerializerContext;
             """;
@@ -150,9 +150,14 @@ public sealed class FastPathInvalidCharacterTests
         Assert.Empty(generatorDiagnostics.Where(d => d.Severity >= DiagnosticSeverity.Warning));
         string generated = string.Concat(driver.GetRunResult().Results.SelectMany(r => r.GeneratedSources).Select(x => x.SourceText.ToString()));
         Assert.Contains("AppendEscaped", generated);
+        Assert.Contains("AppendEscapedAttr", generated);
         Assert.DoesNotContain("(uint)", generated);
         Assert.DoesNotContain("checked(", generated);
         Assert.Contains("System.Text.Xml.Internal.FastWriteValidation.Validate(value);", generated);
+        // Both the text and the attribute helper carry the guard exactly once, immediately after
+        // the null check (review finding for #385: pin each emission site, not just one).
+        string normalized = generated.Replace("\r\n", "\n");
+        Assert.Equal(2, CountOccurrences(normalized, "if (value is null) return;\nSystem.Text.Xml.Internal.FastWriteValidation.Validate(value);"));
     }
 
     [Fact]
@@ -175,6 +180,24 @@ public sealed class FastPathInvalidCharacterTests
                      new string('\uD83D', width) + "\uDE00", "\uDBFF" + new string('\uDC00', width),
                  })
             AssertValidationParity(s);
+        // Multi-vector lane coverage (review finding for #385): every unit position across two or
+        // more chunks gets the pair, invalid-control and split-pair treatments so chunk-window
+        // edges and first-failure ordering are pinned at each lane, not only in short strings.
+        for (int i = 0; i <= 2 * width + 3; i++)
+        {
+            string pad = new string('a', i);
+            AssertValidationParity(pad + "\uD83D\uDE00");         // valid pair starting at lane i
+            AssertValidationParity(pad + "\uFFFE");               // invalid control at lane i
+            AssertValidationParity(pad + "\uD800b");              // high whose successor is not a low
+            AssertValidationParity(pad + "\uD83D\uDE00\uFFFE");   // valid pair then an invalid unit
+        }
+    }
+
+    private static int CountOccurrences(string haystack, string needle)
+    {
+        int count = 0, i = 0;
+        while ((i = haystack.IndexOf(needle, i, StringComparison.Ordinal)) >= 0) { count++; i += needle.Length; }
+        return count;
     }
 
     private static void AssertValidationParity(string value)
