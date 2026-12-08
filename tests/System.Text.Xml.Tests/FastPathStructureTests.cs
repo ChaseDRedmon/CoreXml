@@ -140,6 +140,31 @@ public sealed class FastPathStructureTests
     }
 
     [Fact]
+    public void ClosingTagTrailingWhitespace_StillFastPath()
+    {
+        // XML end tags allow legal whitespace between the name and '>' (S?); every closer shape stays fast-path.
+        object? value;
+        Assert.True(Structure.TryDeserialize(typeof(StructureModel), Encoding.UTF8.GetBytes("<StructureModel><A>1</A  ></StructureModel  >"), out value));
+        Assert.Equal(1, ((StructureModel)value!).A);
+        Assert.True(Text.TryDeserialize(typeof(TextStructureModel), Encoding.UTF8.GetBytes("<TextStructureModel>hi</TextStructureModel\t>"), out value));
+        Assert.Equal("hi", ((TextStructureModel)value!).Text);
+        Assert.True(Outer.TryDeserialize(typeof(OuterModel), Encoding.UTF8.GetBytes("<OuterModel><Inner ><V>7</V ></Inner\t></OuterModel >"), out value));
+        Assert.Equal(7, ((OuterModel)value!).Inner!.V);
+        Assert.True(Coll.TryDeserialize(typeof(CollModel), Encoding.UTF8.GetBytes("<CollModel><Items><Item ><V>1</V ></Item\t></Items \n></CollModel  >"), out value));
+        var items = ((CollModel)value!).Items!;
+        Assert.Single(items);
+        Assert.Equal(1, items[0].V);
+    }
+
+    [Fact]
+    public void EmptyCloseTagName_Declined()
+    {
+        // '</>' names no element; matching rejects empty names so the read declines instead of treating it as a scope end.
+        var xml = Encoding.UTF8.GetBytes("<StructureModel><A>1</></OTHER>");
+        Assert.False(Structure.TryDeserialize(typeof(StructureModel), xml, out _));
+    }
+
+    [Fact]
     public void ValidTextDocuments_StillFastPath()
     {
         object? value;
