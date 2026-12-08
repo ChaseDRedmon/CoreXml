@@ -83,7 +83,7 @@ public sealed class IgnoreConditionTests
         }
         foreach (Type type in new[] { typeof(string), typeof(byte[]), typeof(int?), typeof(Memory<byte>?) }) Assert.Equal("<n />", Write(type, null));
         Assert.Equal("<n><v>0</v></n>", Write(typeof(int?), 0));
-        Assert.Equal("<n><v></v></n>", Write(typeof(string), ""));
+        Assert.Equal("<n><v /></n>", Write(typeof(string), ""));
         Assert.Single(XElement.Parse(Write(typeof(byte[]), Array.Empty<byte>())).Elements("v"));
         Assert.Single(XElement.Parse(Write(typeof(Memory<byte>?), default(Memory<byte>))).Elements("v"));
         Assert.Equal("<n><v>0</v></n>", Write(typeof(int), 0, XmlIgnoreCondition.WhenWritingNull));

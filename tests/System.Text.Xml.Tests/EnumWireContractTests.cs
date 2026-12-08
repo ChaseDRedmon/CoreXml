@@ -5,9 +5,9 @@ using Serializer = System.Text.Xml.XmlSerializer;
 
 // Stock-oracle-backed enum wire contract (#365). Every expectation below was observed against the
 // BCL XmlSerializer on SDK 10.0.300/.NET 10.0.8 (oracle runs in /var/tmp/stx-bcl-enum-oracle01,
-// -oracle02 and -oracle04, logs run-1..run-7) — the single exception is the `<P></P>` empty-element
-// spelling in Zero_without_zero_member_formats_empty_text, an intentional library-side assertion on
-// pre-existing writer behavior (stock self-closes; tracked separately). Ordinary enums read exact
+// -oracle02 and -oracle04, logs run-1..run-7) — every expectation matches stock exactly, including the
+// `<P />` self-closing empty-element spelling in Zero_without_zero_member_formats_empty_text (#392
+// aligned the writer with the stock oracle runs 1-3). Ordinary enums read exact
 // member names only — no trimming, numbers, commas, case variants or empty text; [Flags] reads
 // whitespace-separated exact member names OR-combined (commas never split, duplicates and padding
 // fine, numbers rejected); writes first match a declared member exactly (an exact defined composite
@@ -237,10 +237,10 @@ namespace SystemTextXml.Tests
         [Fact]
         public void Zero_without_zero_member_formats_empty_text()
         {
-            // Stock serializes the empty text as an element with no content; the library's writer emits the
-            // same non-self-closing spelling it already uses for other empty string content.
+            // Stock self-closes the element when the enum text is empty (oracle runs 1-3); #392 aligned the
+            // library writer with that spelling instead of committing an explicit close.
             string xml = XmlOf(new NoZeroHolder());
-            Assert.Contains("<P></P>", xml);
+            Assert.Contains("<P />", xml);
         }
 
         [Fact]
