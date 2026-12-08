@@ -5,15 +5,20 @@ using Serializer = System.Text.Xml.XmlSerializer;
 
 // Stock-oracle-backed enum wire contract (#365). Every expectation below was observed against the
 // BCL XmlSerializer on SDK 10.0.300/.NET 10.0.8 (oracle runs in /var/tmp/stx-bcl-enum-oracle01,
-// -oracle02 and -oracle04): ordinary enums read exact member names only — no trimming, numbers,
-// commas, case variants or empty text; [Flags] reads whitespace-separated exact member names
-// OR-combined (commas never split, duplicates and padding fine, numbers rejected); writes first match
-// a declared member exactly (an exact defined composite like "ReadWrite" wins before decomposition),
-// otherwise flag combinations decompose into every fully-contained member, space-separated in
-// ascending underlying-value order (Enum.Format "G" commas are NOT used). Undefined values throw in
-// the stock "Instance validation error" shape. Stock message type displays differ by direction:
-// writes use the dot-separated full name ("Ns.Plain", nested "Outer.Inner"; bare for global-namespace
-// types), flags reads use C# symbol display ("global::WirePerm"), ordinary reads use the bare name.
+// -oracle02 and -oracle04, logs run-1..run-7) — the single exception is the `<P></P>` empty-element
+// spelling in Zero_without_zero_member_formats_empty_text, an intentional library-side assertion on
+// pre-existing writer behavior (stock self-closes; tracked separately). Ordinary enums read exact
+// member names only — no trimming, numbers, commas, case variants or empty text; [Flags] reads
+// whitespace-separated exact member names OR-combined (commas never split, duplicates and padding
+// fine, numbers rejected); writes first match a declared member exactly (an exact defined composite
+// like "ReadWrite" wins before decomposition; equal-value aliases prefer the first DECLARED name),
+// otherwise flag combinations decompose into every fully-contained member in DECLARATION order —
+// stock output is not value-ordered ({Z=4,A=1,M=8,S=2} with 15 writes "Z A M S", run 6) — and
+// Enum.Format "G" commas are NOT used. Undefined values throw in the stock "Instance validation
+// error" shape. Stock message type displays differ by direction: writes use the dot-separated full
+// name ("Ns.Plain", nested "Outer.Inner"; bare for global-namespace types), flags reads use C# symbol
+// display ("global::WirePerm"), ordinary reads use the bare name. ulong-backed enums with members
+// beyond Int64 are rejected wholesale on both directions (run 6-7).
 
 public enum WireColor { Red, Green, Blue }
 
@@ -28,6 +33,12 @@ public enum RwPerm { Read = 1, Write = 2, ReadWrite = 3 }
 
 [Flags]
 public enum AliasPerm { A = 1, B = 1, C = 2 }
+
+[Flags]
+public enum AliasRev { B = 1, A = 1, C = 2 }
+
+[Flags]
+public enum BigPerm { Z = 4, A = 1, M = 8, S = 2 }
 
 [Flags]
 public enum NoZeroPerm { Read = 1, Write = 2 }
@@ -51,6 +62,8 @@ public class PermHolder { public WirePerm P { get; set; } }
 public class CompHolderW { public WireComp E { get; set; } }
 public class RwHolder { public RwPerm P { get; set; } }
 public class AliasHolder { public AliasPerm P { get; set; } }
+public class AliasRevHolder { public AliasRev P { get; set; } }
+public class BigFlagHolder { public BigPerm P { get; set; } }
 public class NoZeroHolder { public NoZeroPerm P { get; set; } }
 public class SignedHolder { public SignedPerm P { get; set; } }
 public class HugeHolder { public HugeValue H { get; set; } }
@@ -80,11 +93,19 @@ namespace SystemTextXml.Tests
         }
 
         [Fact]
-        public void Flags_combination_writes_space_separated_ascending_names()
+        public void Flags_combination_writes_space_separated_in_declaration_order()
         {
-            // The value is constructed out of declaration order; the output must still be ordered by underlying value.
+            // WirePerm is declared in ascending order, so this also matches stock for this shape.
             string xml = XmlOf(new PermHolder { P = WirePerm.Execute | WirePerm.Read | WirePerm.Write });
             Assert.Contains("<P>Read Write Execute</P>", xml);
+        }
+
+        [Fact]
+        public void Flags_decomposition_follows_declaration_not_value_order()
+        {
+            // Stock emits declaration order even when values are out of order (oracle run 6: bigflags 15 -> "Z A M S").
+            string xml = XmlOf(new BigFlagHolder { P = (BigPerm)15 });
+            Assert.Contains("<P>Z A M S</P>", xml);
         }
 
         [Fact]
@@ -143,7 +164,15 @@ namespace SystemTextXml.Tests
         }
 
         [Fact]
-        public void Signed_members_decompose_in_ascending_value_order()
+        public void Equal_value_aliases_keep_declaration_order_when_reversed()
+        {
+            // Same values as AliasPerm with the tied pair declared B-then-A; stock follows metadata order (oracle runs 6-7).
+            Assert.Contains("<P>B</P>", XmlOf(new AliasRevHolder { P = (AliasRev)1 }));
+            Assert.Contains("<P>B A C</P>", XmlOf(new AliasRevHolder { P = (AliasRev)3 }));
+        }
+
+        [Fact]
+        public void Signed_members_decompose_in_declaration_order()
         {
             Assert.Contains("<P>Neg One</P>", XmlOf(new SignedHolder { P = (SignedPerm)(-1) }));
         }
@@ -158,11 +187,18 @@ namespace SystemTextXml.Tests
         }
 
         [Fact]
-        public void Ulong_backed_value_beyond_int64_overflows_like_stock()
+        public void Ulong_backed_enum_with_oversized_member_is_rejected_wholesale()
         {
-            // Stock converts enum values through IConvertible.ToInt64 and rejects the high bit in both.
-            var ex = Assert.Throws<OverflowException>(() => XmlOf(new HugeHolder { H = HugeValue.Hi }));
-            Assert.Equal("Value was either too large or too small for an Int64.", ex.Message);
+            // Stock converts every member through IConvertible.ToInt64 at model construction, so ANY value —
+            // the default, a defined low member or an undefined one — throws with the same message (oracle runs 6-7).
+            string message = "Value was either too large or too small for an Int64.";
+            Assert.Equal(message, Assert.Throws<OverflowException>(() => XmlOf(new HugeHolder())).Message);
+            Assert.Equal(message, Assert.Throws<OverflowException>(() => XmlOf(new HugeHolder { H = HugeValue.Lo })).Message);
+            Assert.Equal(message, Assert.Throws<OverflowException>(() => XmlOf(new HugeHolder { H = (HugeValue)2 })).Message);
+            Assert.Equal(message, Assert.Throws<OverflowException>(() => XmlOf(new HugeHolder { H = HugeValue.Hi })).Message);
+            // Reads reject the same way, even for a defined member name (oracle run 7).
+            Assert.Equal(message, Assert.Throws<OverflowException>(
+                () => Serializer.Deserialize<HugeHolder>("<HugeHolder><H>Lo</H></HugeHolder>")).Message);
         }
 
         // ---- reads: ordinary enum exact-name-only ----
