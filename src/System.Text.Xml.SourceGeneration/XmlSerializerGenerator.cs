@@ -1920,7 +1920,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         named.SpecialType is SpecialType.System_String or SpecialType.System_Boolean or
         SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or
         SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32 or
-        SpecialType.System_UInt64;
+        SpecialType.System_UInt64 or SpecialType.System_Double;
 
 
     private static bool IsReadSupportedScalar(IAssemblySymbol coreAssembly, INamedTypeSymbol named)
@@ -2264,6 +2264,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 .Append(" && r.IsNilElement() && r.IsSelfClosing) {");
             b.AppendLine();
             b.Append("        ").Append(bufferVar).Append(" = null!;");
+            b.AppendLine();
+            // Nil encounters stamp the pending order too, so Materialize replays the null assignment in wire
+            // order and each setter runs exactly once (FastPathNilTests pins this contract).
+            b.Append("        if (!").Append(bufferVar).Append("Seen) { p.Ord[p.OrdN] = ")
+                .Append(slot.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append("; p.OrdN++; }");
             b.AppendLine();
             b.Append("        ").Append(bufferVar).Append("Seen = true;");
             b.AppendLine();
@@ -2841,6 +2846,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             case SpecialType.System_UInt32:
             case SpecialType.System_UInt64:
                 return expr + ".ToString(global::System.Globalization.CultureInfo.InvariantCulture)";
+            case SpecialType.System_Double:
+                // Mirrors Scalar.FormatDouble byte-for-byte: -INF/INF/-0 specials, otherwise the "R"
+                // round-trip format under InvariantCulture (default ToString equals "R" on modern .NET).
+                return "(global::System.Double.IsNegativeInfinity(" + expr + ") ? \"-INF\" : global::System.Double.IsPositiveInfinity(" + expr + ") ? \"INF\" : " + expr + " == 0 && global::System.Double.IsNegative(" + expr + ") ? \"-0\" : " + expr + ".ToString(\"R\", global::System.Globalization.CultureInfo.InvariantCulture))";
             default: break;
         }
         // Unreachable for the write path: IsWriteSupportedScalar admits only the scalars above, and
