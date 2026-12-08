@@ -341,7 +341,7 @@ public sealed class GeneratorTests
         {
             Assert.Contains("static (global::System.Text.Xml.Utf8XmlWriter writer, global::Model value) =>", source);
             Assert.Contains("writer.Text(member ? \"true\" : \"false\");", source);
-            Assert.Contains("if (member is not null) writer.Text(member);", source);
+            Assert.Contains("if (member.Length > 0) writer.Text(member);", source);
         }
         else
             Assert.DoesNotContain("global::System.Text.Xml.Utf8XmlWriter", source);

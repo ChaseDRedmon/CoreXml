@@ -715,7 +715,15 @@ public static partial class XmlSerializer
         bool layoutContent = false, wroteChild = false;
         var converter = options.FindConverter(type);
         if (converter is not null) converter.WriteCore(writer, value, options);
-        else if (Scalar.IsSupported(type)) writer.WriteString(Scalar.Format(value, type));
+        else if (Scalar.IsSupported(type))
+        {
+            // Stock-aligned empty-content spelling (#392, oracle runs 1-3 in /var/tmp/stx-bcl-emptyelem-oracle01):
+            // the stock serializer skips the text write for element members whose value formats to ""
+            // (empty string, empty byte[]), leaving the writer to self-close <S />. A whitespace-only or
+            // non-empty value still commits an explicit close; [XmlText] members keep committing "" separately.
+            string scalarText = Scalar.Format(value, type);
+            if (scalarText.Length > 0) writer.WriteString(scalarText);
+        }
         else
         {
             bool cycle = !active.Add(value);

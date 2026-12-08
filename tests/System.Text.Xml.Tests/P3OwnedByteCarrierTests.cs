@@ -436,7 +436,7 @@ public sealed class P3OwnedByteCarrierTests
     public void Generated_default_namespace_siblings_inherit_switch_reset_and_nil_in_order(Xml10Edition edition)
     {
         const string nil = " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"";
-        const string wire = "<r a=\"7\" xmlns=\"urn:r&amp;x\"><Same>1</Same><Other xmlns=\"urn:o&amp;x\">true</Other><Reset" + nil + " xmlns=\"\" /><NilOther" + nil + " xmlns=\"urn:nil\" /><Content>a&lt;&amp;</Content><Again></Again></r>";
+        const string wire = "<r a=\"7\" xmlns=\"urn:r&amp;x\"><Same>1</Same><Other xmlns=\"urn:o&amp;x\">true</Other><Reset" + nil + " xmlns=\"\" /><NilOther" + nil + " xmlns=\"urn:nil\" /><Content>a&lt;&amp;</Content><Again /></r>";
         var generated = new P4NamespaceDefaultContext().P4NamespacePayload;
         var metadata = new P4NamespaceMetadataContext().P4NamespacePayload;
         Assert.NotNull(generated.SerializeHandler);
@@ -582,7 +582,7 @@ public sealed class P3OwnedByteCarrierTests
 
     [Theory]
     [InlineData(Xml10Edition.Fourth, null, null, null, "<omit />")]
-    [InlineData(Xml10Edition.Fifth, "", 0, false, "<omit><Name></Name><Count>0</Count><Enabled>false</Enabled></omit>")]
+    [InlineData(Xml10Edition.Fifth, "", 0, false, "<omit><Name /><Count>0</Count><Enabled>false</Enabled></omit>")]
     [InlineData(Xml10Edition.Fourth, "a&<", null, true, "<omit><Name>a&amp;&lt;</Name><Enabled>true</Enabled></omit>")]
     [InlineData(Xml10Edition.Fifth, null, -7, null, "<omit><Count>-7</Count></omit>")]
     public void Generated_optional_null_omission_keeps_literal_bytes_and_once_getters(Xml10Edition edition, string? name, int? count, bool? enabled, string wire)
@@ -619,7 +619,7 @@ public sealed class P3OwnedByteCarrierTests
         int handlers = 0;
         var observed = new XmlTypeInfo<P4OmissionAttributes>(generated.RootName.Name, () => new(), generated.Properties,
             generated.RootName.Namespace, (writer, value) => { handlers++; generated.SerializeHandler!(writer, value); });
-        foreach (var (name, wire) in new (string?, string)[] { (null, "<attr id=\"7\" />"), ("", "<attr id=\"7\"><Name></Name></attr>") })
+        foreach (var (name, wire) in new (string?, string)[] { (null, "<attr id=\"7\" />"), ("", "<attr id=\"7\"><Name /></attr>") })
         {
             var value = new P4OmissionAttributes { Name = name };
             Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, new XmlSerializerOptions(), observed));
