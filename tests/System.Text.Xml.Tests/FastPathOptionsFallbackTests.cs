@@ -1,7 +1,9 @@
+using System.IO;
 using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.Serialization;
 using Xunit;
+using S = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;
 
@@ -13,6 +15,17 @@ public class OptionsFallbackModel
 
 [XmlSerializable(typeof(OptionsFallbackModel))]
 public partial class OptionsFallbackContext : XmlSerializerContext;
+
+// Issue #354 also exercises models with attribute members: the root HasAttributes decline does not apply there,
+// so an unmapped attribute would otherwise be silently ignored while UnmappedMemberHandling.Disallow demands a throw.
+public class OptionsAttrModel
+{
+    [XmlElement("A")] public int A { get; set; }
+    [XmlAttribute("X")] public string? X { get; set; }
+}
+
+[XmlSerializable(typeof(OptionsAttrModel))]
+public partial class OptionsAttrContext : XmlSerializerContext;
 
 /// <summary>The one-pass fast path must fall back to reflection when it encounters options it does not honor,
 /// so it never diverges from the reflection path.</summary>
@@ -67,5 +80,96 @@ public sealed class FastPathOptionsFallbackTests
         var m = new OptionsFallbackModel { Name = "x", Count = 3 };
         Assert.True(ctx.TrySerialize(typeof(OptionsFallbackModel), m, out byte[]? bytes));
         Assert.NotNull(bytes);
+    }
+
+    // Oracle rows R1/R2: reflection throws "XML document character limit exceeded." for the over-limit document.
+    [Fact]
+    public void MaxCharactersInDocument_OverLimitDocument_Declined()
+    {
+        var options = new XmlSerializerOptions { MaxCharactersInDocument = 10 };
+        Assert.False(new OptionsFallbackContext(options).TryDeserialize(typeof(OptionsFallbackModel), Xml, out _));
+        var ex = Assert.Throws<XmlProcessingException>(() => S.Deserialize<OptionsFallbackModel>(new MemoryStream(Xml), options));
+        Assert.Contains("character limit exceeded", ex.Message);
+    }
+
+    // Oracle rows R5-R7: the default 16 MiB limit is enforced too; a larger document must not slip through.
+    [Fact]
+    public void DefaultLimit_LargeDocument_Declined()
+    {
+        string unit = "<OptionsFallbackModel><Name>x</Name><Count>3</Count></OptionsFallbackModel>";
+        var big = Encoding.UTF8.GetBytes(unit + new string(' ', (int)(16L * 1024 * 1024) - unit.Length + 1));
+        Assert.False(new OptionsFallbackContext(new XmlSerializerOptions()).TryDeserialize(typeof(OptionsFallbackModel), big, out _));
+        var ex = Assert.Throws<XmlProcessingException>(() => S.Deserialize<OptionsFallbackModel>(new MemoryStream(big), new XmlSerializerOptions()));
+        Assert.Contains("character limit exceeded", ex.Message);
+    }
+
+    // Oracle row R8: a custom limit above the document still engages the fast path (honored, not blanket-declined).
+    [Fact]
+    public void MaxCharactersInDocument_UnderLimitDocument_StillFastPath()
+    {
+        var options = new XmlSerializerOptions { MaxCharactersInDocument = 1000 };
+        Assert.True(new OptionsFallbackContext(options).TryDeserialize(typeof(OptionsFallbackModel), Xml, out var v));
+        var m = (OptionsFallbackModel)v!;
+        Assert.Equal("x", m.Name);
+        Assert.Equal(3, m.Count);
+    }
+
+    // Oracle rows R9/R10: reflection throws "Unmapped XML member '{}Y'."; the fast path must decline instead of ignoring it.
+    [Fact]
+    public void Disallow_UnmappedAttribute_Declined()
+    {
+        var options = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
+        var doc = Encoding.UTF8.GetBytes("<OptionsAttrModel Y=\"u\" X=\"v\"><A>3</A></OptionsAttrModel>");
+        Assert.False(new OptionsAttrContext(options).TryDeserialize(typeof(OptionsAttrModel), doc, out _));
+        var ex = Assert.Throws<XmlProcessingException>(() => S.Deserialize<OptionsAttrModel>(new MemoryStream(doc), options));
+        Assert.Contains("Unmapped XML member", ex.Message);
+    }
+
+    // Oracle rows R11/R12: under Disallow the context declines wholesale; the reflection fallback still returns the correct value.
+    [Fact]
+    public void Disallow_MappedOnly_StillReadsCorrectly()
+    {
+        var options = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
+        var doc = Encoding.UTF8.GetBytes("<OptionsAttrModel X=\"v\"><A>3</A></OptionsAttrModel>");
+        Assert.False(new OptionsAttrContext(options).TryDeserialize(typeof(OptionsAttrModel), doc, out _));
+        var m = S.Deserialize<OptionsAttrModel>(new MemoryStream(doc), options)!;
+        Assert.Equal(3, m.A);
+        Assert.Equal("v", m.X);
+    }
+
+    // Boundary rows (review P3): the gate uses a strict >, so a document exactly at the limit still engages,
+    // matching reflection's exact-limit EOF semantics.
+    [Fact]
+    public void MaxCharactersInDocument_ExactLimit_NotOverDeclared()
+    {
+        var options = new XmlSerializerOptions { MaxCharactersInDocument = Xml.Length };
+        Assert.True(new OptionsFallbackContext(options).TryDeserialize(typeof(OptionsFallbackModel), Xml, out var v));
+        var m = (OptionsFallbackModel)v!;
+        Assert.Equal("x", m.Name);
+        Assert.Equal(3, m.Count);
+    }
+
+    // Multibyte boundary: byte length exceeds the limit while character count does not. The gate over-declines,
+    // and the reflection fallback counts characters exactly, so the observable result still matches.
+    [Fact]
+    public void MultibyteBytesOverLimitCharacters_FallbackReturnsCorrectValue()
+    {
+        string docStr = "<OptionsFallbackModel><Name>\u00e9\u00e9</Name><Count>3</Count></OptionsFallbackModel>";
+        var doc = Encoding.UTF8.GetBytes(docStr);
+        Assert.True(doc.Length > docStr.Length, "fixture must have bytes over characters");
+        var options = new XmlSerializerOptions { MaxCharactersInDocument = docStr.Length };
+        Assert.False(new OptionsFallbackContext(options).TryDeserialize(typeof(OptionsFallbackModel), doc, out _));
+        var m = S.Deserialize<OptionsFallbackModel>(new MemoryStream(doc), options)!;
+        Assert.Equal("\u00e9\u00e9", m.Name);
+        Assert.Equal(3, m.Count);
+    }
+
+    // A limit above int.MaxValue compares safely and keeps the fast path engaged for any realistic document.
+    [Fact]
+    public void MaxCharactersInDocument_AboveIntMax_StillFastPath()
+    {
+        var options = new XmlSerializerOptions { MaxCharactersInDocument = int.MaxValue + 1L };
+        Assert.True(new OptionsFallbackContext(options).TryDeserialize(typeof(OptionsFallbackModel), Xml, out var v));
+        Assert.Equal("x", ((OptionsFallbackModel)v!).Name);
     }
 }
