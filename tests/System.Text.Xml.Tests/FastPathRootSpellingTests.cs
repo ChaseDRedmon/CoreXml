@@ -137,7 +137,9 @@ public sealed class FastPathRootSpellingCoverageTests
     public void AttributeModel_WithNullableValueTypeText_MatchesReflection()
     {
         // Branch A intercepts nullable value-type text even on attribute models; both spellings must match reflection.
-        Assert.Equal("<RootAttrVtText A=\"x\" />", Generated(new RootAttrVtTextContext(), new RootAttrVtText()));
+        var empty = new RootAttrVtText();
+        Assert.Equal("<RootAttrVtText A=\"x\" />", Generated(new RootAttrVtTextContext(), empty));
+        Assert.Equal(Reflection(empty), Encoding.UTF8.GetBytes(Generated(new RootAttrVtTextContext(), empty)));
         var val = new RootAttrVtText { N = 5 };
         Assert.Equal("<RootAttrVtText A=\"x\">5</RootAttrVtText>", Generated(new RootAttrVtTextContext(), val));
         Assert.Equal(Reflection(val), Encoding.UTF8.GetBytes(Generated(new RootAttrVtTextContext(), val)));
