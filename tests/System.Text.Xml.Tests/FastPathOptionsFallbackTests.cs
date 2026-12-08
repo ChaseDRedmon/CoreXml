@@ -136,4 +136,40 @@ public sealed class FastPathOptionsFallbackTests
         Assert.Equal(3, m.A);
         Assert.Equal("v", m.X);
     }
+
+    // Boundary rows (review P3): the gate uses a strict >, so a document exactly at the limit still engages,
+    // matching reflection's exact-limit EOF semantics.
+    [Fact]
+    public void MaxCharactersInDocument_ExactLimit_NotOverDeclared()
+    {
+        var options = new XmlSerializerOptions { MaxCharactersInDocument = Xml.Length };
+        Assert.True(new OptionsFallbackContext(options).TryDeserialize(typeof(OptionsFallbackModel), Xml, out var v));
+        var m = (OptionsFallbackModel)v!;
+        Assert.Equal("x", m.Name);
+        Assert.Equal(3, m.Count);
+    }
+
+    // Multibyte boundary: byte length exceeds the limit while character count does not. The gate over-declines,
+    // and the reflection fallback counts characters exactly, so the observable result still matches.
+    [Fact]
+    public void MultibyteBytesOverLimitCharacters_FallbackReturnsCorrectValue()
+    {
+        string docStr = "<OptionsFallbackModel><Name>\u00e9\u00e9</Name><Count>3</Count></OptionsFallbackModel>";
+        var doc = Encoding.UTF8.GetBytes(docStr);
+        Assert.True(doc.Length > docStr.Length, "fixture must have bytes over characters");
+        var options = new XmlSerializerOptions { MaxCharactersInDocument = docStr.Length };
+        Assert.False(new OptionsFallbackContext(options).TryDeserialize(typeof(OptionsFallbackModel), doc, out _));
+        var m = S.Deserialize<OptionsFallbackModel>(new MemoryStream(doc), options)!;
+        Assert.Equal("\u00e9\u00e9", m.Name);
+        Assert.Equal(3, m.Count);
+    }
+
+    // A limit above int.MaxValue compares safely and keeps the fast path engaged for any realistic document.
+    [Fact]
+    public void MaxCharactersInDocument_AboveIntMax_StillFastPath()
+    {
+        var options = new XmlSerializerOptions { MaxCharactersInDocument = int.MaxValue + 1L };
+        Assert.True(new OptionsFallbackContext(options).TryDeserialize(typeof(OptionsFallbackModel), Xml, out var v));
+        Assert.Equal("x", ((OptionsFallbackModel)v!).Name);
+    }
 }
