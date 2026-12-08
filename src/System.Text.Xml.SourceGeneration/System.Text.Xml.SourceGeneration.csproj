@@ -3,6 +3,8 @@
     <TargetFramework>net10.0</TargetFramework>
     <IsRoslynComponent>true</IsRoslynComponent>
     <IsPackable>true</IsPackable>
+    <!-- Reserved family version (see README and tools/stx-workflow): pre-1.0 until performance parity with native System.Xml is proven; pack-time injection can still override. -->
+    <Version>0.1.0-preview.1</Version>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RepositoryUrl>https://github.com/ChaseDRedmon/System.Text.Xml</RepositoryUrl>
     <Description>Source generator for System.Text.Xml contracts.</Description>

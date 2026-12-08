@@ -4,8 +4,8 @@
     <Description>SOAP operation serialization for CoreWCF using System.Text.Xml. Integrates through public CoreWCF extension points (no fork, no private reflection).</Description>
     <!-- net11.0 is a dual-target build; it is excluded from the main System.Text.Xml.slnx so the repository's 10.0.300 CI pin stays green. Built and packed with the .NET 11 SDK (see System.Text.Xml.CoreWCF.slnx). -->
     <IsPackable>true</IsPackable>
-    <!-- Beta identity while System.Text.Xml is pre-1.0 (owner direction 2026-12-08): stable releases of both libraries are gated on proven performance parity with native System.Xml. -->
-    <Version>0.1.0-beta</Version>
+    <!-- Prerelease aligned with the reserved System.Text.Xml family version (owner direction 2026-12-08): stable releases of both libraries are gated on proven performance parity with native System.Xml; pack-time injection can still override. -->
+    <Version>0.1.0-preview.1</Version>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <RootNamespace>System.Text.Xml.CoreWCF</RootNamespace>
     <!-- Mirrors the CoreWCF-Stx fork (nullable disabled) so the serializer bridge can return null for empty bodies/headers. -->
