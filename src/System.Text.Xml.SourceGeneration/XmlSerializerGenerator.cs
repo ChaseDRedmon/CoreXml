@@ -2541,13 +2541,13 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         }
     }
 
-    private static void EmitNestedElementOpen(StringBuilder b, string xmlName, IAssemblySymbol coreAssembly, INamedTypeSymbol nested, string prop, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model, string? childNs, string indent)
+    private static void EmitNestedElementOpen(StringBuilder b, string xmlName, IAssemblySymbol coreAssembly, INamedTypeSymbol nested, string sourceExpr, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model, string? childNs, string indent)
     {
         b.Append(indent).Append("sb.Append(").Append(Literal("<" + xmlName)).Append(");");
         b.AppendLine();
         if (HasAttributeProperties(coreAssembly, nested))
         {
-            b.Append(indent).Append("AppendAttributes").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(");");
+            b.Append(indent).Append("AppendAttributes").Append(FastMethodName(nested)).Append("(sb, ").Append(sourceExpr).Append(");");
             b.AppendLine();
         }
         if (nsModels.Contains(model))
@@ -2595,7 +2595,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     {
         var prop = Escape(p.Name);
         var t = UnwrapNullable(coreAssembly, p.Type);
-        var isNullable = MemberNullable(p, p.Type, output: true);
+        // Issue #362: NRT annotations are not runtime truth; reference-typed members always take the
+        // null-guarded shape so a runtime-null text rejects regardless of annotation.
+        var isNullable = MemberNullable(p, p.Type, output: true) || t.IsReferenceType;
         if (!isNullable)
         {
             if (t is INamedTypeSymbol namedScalar && namedScalar.SpecialType == SpecialType.System_String)
@@ -2675,7 +2677,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             var prop = Escape(p.Name);
             var xmlName = GetMemberName(coreAssembly, p);
             var t = UnwrapNullable(coreAssembly, p.Type);
-            var isNullable = MemberNullable(p, p.Type, output: true);
+            // Issue #362: reference-typed members always take the guarded shape; reflection omits a
+            // runtime-null attribute rather than writing empty content.
+            var isNullable = MemberNullable(p, p.Type, output: true) || t.IsReferenceType;
             // Cache each attribute member in a local so the null guard and the value use read the
             // getter exactly once (P3OwnedByteCarrierTests records getter calls).
             var local = "__a" + i.ToString(System.Globalization.CultureInfo.InvariantCulture);
@@ -2714,7 +2718,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var prop = Escape(p.Name);
         var xmlName = GetMemberName(coreAssembly, p);
         var t = UnwrapNullable(coreAssembly, p.Type);
-        var isNullable = MemberNullable(p, p.Type, output: true);
+        // Issue #362: NRT annotations are not runtime truth; reference-typed members always take the
+        // null-guarded shape (nil element / guarded nested / guarded collection) so a runtime-null value
+        // matches the reflection writer regardless of annotation. Value types can never be null.
+        var isNullable = MemberNullable(p, p.Type, output: true) || t.IsReferenceType;
         var childNs = PropertyNamespace(coreAssembly, p);
         var condition = WriteCondition(coreAssembly, p, prop);
         b.Append("if (" + condition + ") {");
@@ -2774,22 +2781,24 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 var childTextProp = Escape(childTextMember.Name);
                 if (isNullable)
                 {
-                    b.Append("if (o.").Append(prop).Append(" is null) {");
+                    // Cache the member so the null guard, text check and nested serialization each
+                    // read the getter exactly once (issue #362 review).
+                    b.Append("var __cn = o.").Append(prop).Append("; if (__cn is null) {");
                     b.AppendLine();
                     EmitNilElement(b, xmlName, childNs, model, nsModels);
                     b.AppendLine();
-                    b.Append("} else if (o.").Append(prop).Append(".").Append(childTextProp).Append(" is not null) {");
+                    b.Append("} else if (__cn.").Append(childTextProp).Append(" is not null) {");
                     b.AppendLine();
-                    EmitNestedElementOpen(b, xmlName, coreAssembly, nested, prop, nsModels, model, childNs, "    ");
+                    EmitNestedElementOpen(b, xmlName, coreAssembly, nested, "__cn", nsModels, model, childNs, "    ");
                     b.Append("    sb.Append(").Append(Literal(">")).Append(");");
                     b.AppendLine();
-                    b.Append("    Serialize").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(supportIndentation ? ", depth + 1" : "").Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
+                    b.Append("    Serialize").Append(FastMethodName(nested)).Append("(sb, __cn").Append(supportIndentation ? ", depth + 1" : "").Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
                     b.AppendLine();
                     b.Append("    sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
                     b.AppendLine();
                     b.Append("} else {");
                     b.AppendLine();
-                    EmitNestedElementOpen(b, xmlName, coreAssembly, nested, prop, nsModels, model, childNs, "    ");
+                    EmitNestedElementOpen(b, xmlName, coreAssembly, nested, "__cn", nsModels, model, childNs, "    ");
                     b.Append("    sb.Append(").Append(Literal(" />")).Append(");");
                     b.AppendLine();
                     b.Append("}");
@@ -2799,7 +2808,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 {
                     b.Append("if (o.").Append(prop).Append(".").Append(childTextProp).Append(" is not null) {");
                     b.AppendLine();
-                    EmitNestedElementOpen(b, xmlName, coreAssembly, nested, prop, nsModels, model, childNs, "");
+                    EmitNestedElementOpen(b, xmlName, coreAssembly, nested, "o." + prop, nsModels, model, childNs, "");
                     b.Append("sb.Append(").Append(Literal(">")).Append(");");
                     b.AppendLine();
                     b.Append("Serialize").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(supportIndentation ? ", depth + 1" : "").Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
@@ -2808,7 +2817,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     b.AppendLine();
                     b.Append("} else {");
                     b.AppendLine();
-                    EmitNestedElementOpen(b, xmlName, coreAssembly, nested, prop, nsModels, model, childNs, "");
+                    EmitNestedElementOpen(b, xmlName, coreAssembly, nested, "o." + prop, nsModels, model, childNs, "");
                     b.Append("sb.Append(").Append(Literal(" />")).Append(");");
                     b.AppendLine();
                     b.Append("}");
@@ -2896,7 +2905,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         {
             if (isNullable)
             {
-                b.Append("if (o.").Append(prop).Append(" is null) {");
+                // Cache the member in a local so the null guard and enumeration read the getter exactly
+                // once (issue #362 review: a widened guard must not change getter discipline).
+                b.Append("var __cv = o.").Append(prop).Append("; if (__cv is null) {");
                 b.AppendLine();
                 EmitNilElement(b, xmlName, childNs, model, nsModels);
                 b.AppendLine();
@@ -2904,7 +2915,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.AppendLine();
                 b.Append("    ");
                 EmitOpenTag(b, coreAssembly, p, nsModels, model, true);
-                EmitWriteCollection(b, coreAssembly, module, p, writeModels, nsModels, model, supportIndentation);
+                EmitWriteCollection(b, coreAssembly, module, p, writeModels, nsModels, model, supportIndentation, "__cv");
                 b.Append("    if (sb.Length > __teC + 1) sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
                 b.AppendLine();
                 b.Append("    else { sb.Length = __teC; sb.Append(").Append(Literal(" />")).Append("); }");
@@ -2915,7 +2926,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             else
             {
                 EmitOpenTag(b, coreAssembly, p, nsModels, model, true);
-                EmitWriteCollection(b, coreAssembly, module, p, writeModels, nsModels, model, supportIndentation);
+                EmitWriteCollection(b, coreAssembly, module, p, writeModels, nsModels, model, supportIndentation, "o." + prop);
                 b.Append("if (sb.Length > __teC + 1) sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
                 b.AppendLine();
                 b.Append("else { sb.Length = __teC; sb.Append(").Append(Literal(" />")).Append("); }");
@@ -2932,7 +2943,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     }
 
     private static void EmitWriteCollection(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
-        List<INamedTypeSymbol> writeModels, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model, bool supportIndentation)
+        List<INamedTypeSymbol> writeModels, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model, bool supportIndentation, string sourceExpr)
     {
         var t = UnwrapNullable(coreAssembly, p.Type);
         var itemType = t is IArrayTypeSymbol array ? array.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
@@ -2945,7 +2956,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         }
         if (itemNamed is INamedTypeSymbol n && IsReadSupportedScalar(coreAssembly, n))
         {
-            b.Append("foreach (var __it in o.").Append(Escape(p.Name)).Append(") {");
+            b.Append("foreach (var __it in ").Append(sourceExpr).Append(") {");
             b.AppendLine();
             if (supportIndentation)
             {
@@ -2969,7 +2980,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         {
             // Same rule as nested models: a written text member commits reflection to an explicit close.
             var itemHasText = GetTextMember(coreAssembly, nn) is not null;
-            b.Append("foreach (var __it in o.").Append(Escape(p.Name)).Append(") {");
+            b.Append("foreach (var __it in ").Append(sourceExpr).Append(") {");
             b.AppendLine();
             if (supportIndentation)
             {
