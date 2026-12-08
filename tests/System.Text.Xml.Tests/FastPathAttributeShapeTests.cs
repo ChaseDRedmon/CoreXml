@@ -187,8 +187,11 @@ public sealed class FastPathAttributeShapeTests
         Assert.False(StructuralAfterRoot(Region(40)));
         // A duplicate of an early attribute inserted past the cap is still fatal (cross-boundary).
         Assert.True(StructuralAfterRoot(Region(32, "a5=\"dup\"")));
-        // A duplicate arising entirely after the upgrade is fatal on the hash-set path.
+        // A duplicate of a pre-upgrade (buffered/seeded) name is fatal on the hash-set path.
         Assert.True(StructuralAfterRoot(Region(40, "a3=\"dup\"")));
+        // A name first introduced after the upgrade is retained and fatal when repeated later
+        // (review low: pins retention of post-upgrade additions, not just the seed).
+        Assert.True(StructuralAfterRoot(Region(40, "a35=\"dup\"")));
     }
 
     [Fact]
