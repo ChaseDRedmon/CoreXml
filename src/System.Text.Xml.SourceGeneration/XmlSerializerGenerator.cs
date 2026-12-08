@@ -2725,6 +2725,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         else if (t is INamedTypeSymbol nested && nested.TypeKind == TypeKind.Class && writeModels.Contains(nested))
         {
             var childTextMember = GetTextMember(coreAssembly, nested);
+            // Reflection commits to an explicit closing tag whenever a text member is written
+            // (WriteString even for ""), and null string text throws instead of self-closing, so a
+            // child with a writable text member must never use the empty-body rewrite.
+            var childHasText = childTextMember is not null;
             if (childTextMember is not null && IsNullableValueType(childTextMember.Type))
             {
                 // A text-only child with a nullable value-type text member: a null text writes no
@@ -2795,15 +2799,23 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     b.Append("    if (").Append(NamespaceCondition(childNs)).Append(") sb.Append(").Append(NamespaceDeclLiteral(childNs)).Append(");");
                     b.AppendLine();
                 }
-                b.Append("    int __te = sb.Length;");
-                b.AppendLine();
+                if (!childHasText)
+                {
+                    b.Append("    int __te = sb.Length;");
+                    b.AppendLine();
+                }
                 b.Append("    sb.Append(").Append(Literal(">")).Append(");");
                 b.AppendLine();
                 b.Append("    Serialize").Append(FastMethodName(nested)).Append("(sb, ").Append(local).Append(supportIndentation ? ", depth + 1" : "").Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
                 b.AppendLine();
-                b.Append("    if (sb.Length > __te + 1) sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
-                b.AppendLine();
-                b.Append("    else { sb.Length = __te; sb.Append(").Append(Literal(" />")).Append("); }");
+                if (childHasText)
+                    b.Append("    sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
+                else
+                {
+                    b.Append("    if (sb.Length > __te + 1) sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
+                    b.AppendLine();
+                    b.Append("    else { sb.Length = __te; sb.Append(").Append(Literal(" />")).Append("); }");
+                }
                 b.AppendLine();
                 b.Append("}");
                 b.AppendLine();
@@ -2822,15 +2834,23 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     b.Append("if (").Append(NamespaceCondition(childNs)).Append(") sb.Append(").Append(NamespaceDeclLiteral(childNs)).Append(");");
                     b.AppendLine();
                 }
-                b.Append("int __te = sb.Length;");
-                b.AppendLine();
+                if (!childHasText)
+                {
+                    b.Append("int __te = sb.Length;");
+                    b.AppendLine();
+                }
                 b.Append("sb.Append(").Append(Literal(">")).Append(");");
                 b.AppendLine();
                 b.Append("Serialize").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(supportIndentation ? ", depth + 1" : "").Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
                 b.AppendLine();
-                b.Append("if (sb.Length > __te + 1) sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
-                b.AppendLine();
-                b.Append("else { sb.Length = __te; sb.Append(").Append(Literal(" />")).Append("); }");
+                if (childHasText)
+                    b.Append("sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
+                else
+                {
+                    b.Append("if (sb.Length > __te + 1) sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
+                    b.AppendLine();
+                    b.Append("else { sb.Length = __te; sb.Append(").Append(Literal(" />")).Append("); }");
+                }
                 b.AppendLine();
             }
         }
@@ -2909,6 +2929,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         }
         else if (itemNamed is INamedTypeSymbol nn && nn.TypeKind == TypeKind.Class && writeModels.Contains(nn))
         {
+            // Same rule as nested models: a written text member commits reflection to an explicit close.
+            var itemHasText = GetTextMember(coreAssembly, nn) is not null;
             b.Append("foreach (var __it in o.").Append(Escape(p.Name)).Append(") {");
             b.AppendLine();
             if (supportIndentation)
@@ -2928,15 +2950,23 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.Append("    sb.Append(").Append(Literal(" xmlns=\"\"")).Append(");");
                 b.AppendLine();
             }
-            b.Append("    int __tei = sb.Length;");
-            b.AppendLine();
+            if (!itemHasText)
+            {
+                b.Append("    int __tei = sb.Length;");
+                b.AppendLine();
+            }
             b.Append("    sb.Append(").Append(Literal(">")).Append(");");
             b.AppendLine();
             b.Append("    Serialize").Append(FastMethodName(nn)).Append("(sb, __it").Append(supportIndentation ? ", depth + 2" : "").Append(nsModels.Contains(nn) ? ", null" : "").Append(");");
             b.AppendLine();
-            b.Append("    if (sb.Length > __tei + 1) sb.Append(").Append(Literal("</Item>")).Append(");");
-            b.AppendLine();
-            b.Append("    else { sb.Length = __tei; sb.Append(").Append(Literal(" />")).Append("); }");
+            if (itemHasText)
+                b.Append("    sb.Append(").Append(Literal("</Item>")).Append(");");
+            else
+            {
+                b.Append("    if (sb.Length > __tei + 1) sb.Append(").Append(Literal("</Item>")).Append(");");
+                b.AppendLine();
+                b.Append("    else { sb.Length = __tei; sb.Append(").Append(Literal(" />")).Append("); }");
+            }
             b.AppendLine();
             if (supportIndentation)
             {
