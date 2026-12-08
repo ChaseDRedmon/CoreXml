@@ -2506,23 +2506,35 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     }
 
     private static void EmitWriteMethod(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
-        List<INamedTypeSymbol> writeModels, HashSet<INamedTypeSymbol> nsModels)
+        List<INamedTypeSymbol> writeModels, HashSet<INamedTypeSymbol> nsModels, bool supportIndentation)
     {
         var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var simple = FastMethodName(model);
         b.Append("private void Serialize").Append(simple).Append("(System.Text.StringBuilder sb, ").Append(full).Append(" o");
+        if (supportIndentation) b.Append(", int depth");
         if (nsModels.Contains(model)) b.Append(", string? parentNs");
         b.Append(") {");
         b.AppendLine();
+        bool hasTextMember = GetTextMember(coreAssembly, model) is not null;
+        if (!hasTextMember && supportIndentation)
+        {
+            b.Append("bool __wrote = false;");
+            b.AppendLine();
+        }
         var props = Properties(model)
             .Where(p => GetKind(coreAssembly, p) == "Element")
             .OrderBy(p => Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0)
             .ToArray();
         for (int i = 0; i < props.Length; i++)
-            EmitWriteProperty(b, coreAssembly, module, props[i], writeModels, nsModels, model, i);
+            EmitWriteProperty(b, coreAssembly, module, props[i], writeModels, nsModels, model, i, supportIndentation);
         var textMember = GetTextMember(coreAssembly, model);
         if (textMember is not null)
             EmitWriteText(b, coreAssembly, textMember);
+        if (!hasTextMember && supportIndentation)
+        {
+            b.Append("if (Options.WriteIndented && __wrote) AppendLayout(sb, depth);");
+            b.AppendLine();
+        }
         b.Append("}");
         b.AppendLine();
     }
@@ -2561,6 +2573,23 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
 
     private static bool HasAttributeProperties(IAssemblySymbol coreAssembly, INamedTypeSymbol model) =>
         Properties(model).Any(p => GetKind(coreAssembly, p) == "Attribute");
+
+    // The fast path can emit indented output only when the core exposes all three indentation
+    // properties publicly; otherwise WriteIndented stays in the reflection fallback so generated
+    // code never references an inaccessible member (mirrors the core-mutation contract tests).
+    private static bool CanEmitIndentation(IAssemblySymbol coreAssembly)
+    {
+        var options = coreAssembly.GetTypeByMetadataName("System.Text.Xml.XmlSerializerOptions");
+        if (options is not INamedTypeSymbol optionsType) return false;
+        foreach (var name in new[] { "IndentCharacter", "IndentSize", "NewLine" })
+        {
+            var property = optionsType.GetMembers(name).OfType<IPropertySymbol>().FirstOrDefault();
+            if (property is null || property.DeclaredAccessibility != Accessibility.Public ||
+                property.GetMethod is null || property.GetMethod.DeclaredAccessibility != Accessibility.Public)
+                return false;
+        }
+        return true;
+    }
 
     private static bool HasStringAttribute(IAssemblySymbol coreAssembly, INamedTypeSymbol model) =>
         Properties(model).Any(p => GetKind(coreAssembly, p) == "Attribute" && UnwrapNullable(coreAssembly, p.Type) is INamedTypeSymbol s && s.SpecialType == SpecialType.System_String);
@@ -2606,9 +2635,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
 
     /// <summary>Emits the generated "should write" guard for a property, replicating the reflection path's
     /// IgnoreNullValues and DefaultIgnoreCondition handling. Required properties are always written (guard is null).</summary>
-    private static string? WriteCondition(IAssemblySymbol coreAssembly, IPropertySymbol p, string prop)
+    private static string WriteCondition(IAssemblySymbol coreAssembly, IPropertySymbol p, string prop)
     {
-        if (p.IsRequired) return null;
+        if (p.IsRequired) return "true";
         const string W = "global::System.Text.Xml.Serialization.XmlIgnoreCondition";
         bool canBeNull = !p.Type.IsValueType || UnwrapNullable(coreAssembly, p.Type) != p.Type;
         if (canBeNull)
@@ -2617,7 +2646,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     }
 
     private static void EmitWriteProperty(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
-        List<INamedTypeSymbol> writeModels, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model, int memberIndex)
+        List<INamedTypeSymbol> writeModels, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model, int memberIndex, bool supportIndentation)
     {
         var prop = Escape(p.Name);
         var xmlName = GetMemberName(coreAssembly, p);
@@ -2625,7 +2654,13 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         var isNullable = MemberNullable(p, p.Type, output: true);
         var childNs = PropertyNamespace(coreAssembly, p);
         var condition = WriteCondition(coreAssembly, p, prop);
-        if (condition is not null) b.Append("if (" + condition + ") {");
+        b.Append("if (" + condition + ") {");
+        b.AppendLine();
+        if (supportIndentation)
+        {
+            b.Append("    if (Options.WriteIndented) AppendLayout(sb, depth + 1);");
+            b.AppendLine();
+        }
         if (t is INamedTypeSymbol namedScalar && IsReadSupportedScalar(coreAssembly, namedScalar))
         {
             if (isNullable)
@@ -2681,7 +2716,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     EmitNestedElementOpen(b, xmlName, coreAssembly, nested, prop, nsModels, model, childNs, "    ");
                     b.Append("    sb.Append(").Append(Literal(">")).Append(");");
                     b.AppendLine();
-                    b.Append("    Serialize").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
+                    b.Append("    Serialize").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(supportIndentation ? ", depth + 1" : "").Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
                     b.AppendLine();
                     b.Append("    sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
                     b.AppendLine();
@@ -2700,7 +2735,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     EmitNestedElementOpen(b, xmlName, coreAssembly, nested, prop, nsModels, model, childNs, "");
                     b.Append("sb.Append(").Append(Literal(">")).Append(");");
                     b.AppendLine();
-                    b.Append("Serialize").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
+                    b.Append("Serialize").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(supportIndentation ? ", depth + 1" : "").Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
                     b.AppendLine();
                     b.Append("sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
                     b.AppendLine();
@@ -2737,7 +2772,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 }
                 b.Append("    sb.Append(").Append(Literal(">")).Append(");");
                 b.AppendLine();
-                b.Append("    Serialize").Append(FastMethodName(nested)).Append("(sb, ").Append(local).Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
+                b.Append("    Serialize").Append(FastMethodName(nested)).Append("(sb, ").Append(local).Append(supportIndentation ? ", depth + 1" : "").Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
                 b.AppendLine();
                 b.Append("    sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
                 b.AppendLine();
@@ -2760,7 +2795,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 }
                 b.Append("sb.Append(").Append(Literal(">")).Append(");");
                 b.AppendLine();
-                b.Append("Serialize").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
+                b.Append("Serialize").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(supportIndentation ? ", depth + 1" : "").Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
                 b.AppendLine();
                 b.Append("sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
                 b.AppendLine();
@@ -2778,7 +2813,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.AppendLine();
                 b.Append("    ");
                 EmitOpenTag(b, coreAssembly, p, nsModels, model);
-                EmitWriteCollection(b, coreAssembly, module, p, writeModels, nsModels, model);
+                EmitWriteCollection(b, coreAssembly, module, p, writeModels, nsModels, model, supportIndentation);
                 b.Append("    sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
                 b.AppendLine();
                 b.Append("}");
@@ -2787,30 +2822,51 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             else
             {
                 EmitOpenTag(b, coreAssembly, p, nsModels, model);
-                EmitWriteCollection(b, coreAssembly, module, p, writeModels, nsModels, model);
+                EmitWriteCollection(b, coreAssembly, module, p, writeModels, nsModels, model, supportIndentation);
                 b.Append("sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
                 b.AppendLine();
             }
         }
-        if (condition is not null) b.Append("}");
+        if (supportIndentation)
+        {
+            b.Append("    __wrote = true;");
+            b.AppendLine();
+        }
+        b.Append("}");
+        b.AppendLine();
     }
 
     private static void EmitWriteCollection(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
-        List<INamedTypeSymbol> writeModels, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model)
+        List<INamedTypeSymbol> writeModels, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model, bool supportIndentation)
     {
         var t = UnwrapNullable(coreAssembly, p.Type);
         var itemType = t is IArrayTypeSymbol array ? array.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
         var itemNamed = UnwrapNullable(coreAssembly, itemType);
         var itemNs = GetNamespace(coreAssembly, p).Length != 0;
+        if (supportIndentation)
+        {
+            b.Append("bool __itemWrote = false;");
+            b.AppendLine();
+        }
         if (itemNamed is INamedTypeSymbol n && IsReadSupportedScalar(coreAssembly, n))
         {
             b.Append("foreach (var __it in o.").Append(Escape(p.Name)).Append(") {");
             b.AppendLine();
+            if (supportIndentation)
+            {
+                b.Append("    if (Options.WriteIndented) AppendLayout(sb, depth + 2);");
+                b.AppendLine();
+            }
             if (n.SpecialType == SpecialType.System_String)
                 b.Append("    sb.Append(").Append(Literal("<Item" + (itemNs ? " xmlns=\"\"" : "") + ">")).Append("); AppendEscaped(sb, __it); sb.Append(").Append(Literal("</Item>")).Append(");");
             else
                 b.Append("    sb.Append(").Append(Literal("<Item" + (itemNs ? " xmlns=\"\"" : "") + ">")).Append(").Append(").Append(EmitScalarFormat(coreAssembly, itemType, "__it")).Append(").Append(").Append(Literal("</Item>")).Append(");");
             b.AppendLine();
+            if (supportIndentation)
+            {
+                b.Append("    __itemWrote = true;");
+                b.AppendLine();
+            }
             b.Append("}");
             b.AppendLine();
         }
@@ -2818,6 +2874,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         {
             b.Append("foreach (var __it in o.").Append(Escape(p.Name)).Append(") {");
             b.AppendLine();
+            if (supportIndentation)
+            {
+                b.Append("    if (Options.WriteIndented) AppendLayout(sb, depth + 2);");
+                b.AppendLine();
+            }
             b.Append("    sb.Append(").Append(Literal("<Item")).Append(");");
             b.AppendLine();
             if (HasAttributeProperties(coreAssembly, nn))
@@ -2832,11 +2893,21 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             }
             b.Append("    sb.Append(").Append(Literal(">")).Append(");");
             b.AppendLine();
-            b.Append("    Serialize").Append(FastMethodName(nn)).Append("(sb, __it").Append(nsModels.Contains(nn) ? ", null" : "").Append(");");
+            b.Append("    Serialize").Append(FastMethodName(nn)).Append("(sb, __it").Append(supportIndentation ? ", depth + 2" : "").Append(nsModels.Contains(nn) ? ", null" : "").Append(");");
             b.AppendLine();
             b.Append("    sb.Append(").Append(Literal("</Item>")).Append(");");
             b.AppendLine();
+            if (supportIndentation)
+            {
+                b.Append("    __itemWrote = true;");
+                b.AppendLine();
+            }
             b.Append("}");
+            b.AppendLine();
+        }
+        if (supportIndentation)
+        {
+            b.Append("if (Options.WriteIndented && __itemWrote) AppendLayout(sb, depth + 1);");
             b.AppendLine();
         }
     }
@@ -3014,7 +3085,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 EmitMaterialize(b, m, coreAssembly, module, readModels);
             }
             b.AppendLine("public override bool TryDeserialize(global::System.Type type, global::System.ReadOnlySpan<byte> xml, out object? value) {");
-            b.AppendLine("if (Options.WriteIndented || Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations) { value = null; return false; }");
+            b.AppendLine("if (Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations) { value = null; return false; }");
             foreach (var m in readModels)
             {
                 b.Append("if (type == typeof(").Append(m.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(")) {");
@@ -3045,6 +3116,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         }
         if (writeModels.Count > 0)
         {
+            var supportIndentation = CanEmitIndentation(coreAssembly);
             b.Append("private static void AppendEscaped(System.Text.StringBuilder sb, string? value) {");
             b.AppendLine();
             b.Append("if (value is null) return;");
@@ -3059,6 +3131,17 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.AppendLine();
             b.Append("}");
             b.AppendLine();
+            if (supportIndentation)
+            {
+                b.Append("private void AppendLayout(System.Text.StringBuilder sb, int depth) {");
+                b.AppendLine();
+                b.Append("if (Options.IndentSize == 0 || depth == 0) { sb.Append(Options.NewLine); return; }");
+                b.AppendLine();
+                b.Append("sb.Append(Options.NewLine).Append(new string(Options.IndentCharacter, depth * Options.IndentSize));");
+                b.AppendLine();
+                b.Append("}");
+                b.AppendLine();
+            }
             if (writeModels.Any(m => HasStringAttribute(coreAssembly, m)))
             {
                 b.Append("private static void AppendEscapedAttr(System.Text.StringBuilder sb, string? value) {");
@@ -3080,10 +3163,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             foreach (var m in writeModels)
             {
                 EmitWriteAttributes(b, coreAssembly, module, m);
-                EmitWriteMethod(b, m, coreAssembly, module, writeModels, nsModels);
+                EmitWriteMethod(b, m, coreAssembly, module, writeModels, nsModels, supportIndentation);
             }
             b.AppendLine("public override bool TrySerialize(global::System.Type type, global::System.Object? value, out byte[]? bytes) {");
-            b.AppendLine("if (Options.WriteIndented || Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null) { bytes = null; return false; }");
+            b.AppendLine("if (" + (supportIndentation ? "" : "Options.WriteIndented || ") + "Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null) { bytes = null; return false; }");
             foreach (var m in writeModels)
             {
                 var full = m.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
@@ -3104,7 +3187,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     b.Append("if (__v.").Append(rootTextProp).Append(" is not null) {");
                     b.AppendLine();
                     EmitRootOpenTag(b, coreAssembly, m);
-                    b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v").Append(nsModels.Contains(m) ? ", null" : "").Append(");");
+                    b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v").Append(supportIndentation ? ", 0" : "").Append(nsModels.Contains(m) ? ", null" : "").Append(");");
                     b.AppendLine();
                     EmitRootCloseTag(b, coreAssembly, m);
                     b.Append("} else {");
@@ -3127,7 +3210,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     b.AppendLine();
                     b.Append("sb.Append(").Append(Literal(">")).Append(");");
                     b.AppendLine();
-                    b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v").Append(nsModels.Contains(m) ? ", null" : "").Append(");");
+                    b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v").Append(supportIndentation ? ", 0" : "").Append(nsModels.Contains(m) ? ", null" : "").Append(");");
                     b.AppendLine();
                     b.Append("if (sb.Length > __tagEnd + 1) sb.Append(").Append(Literal("</" + GetRoot(coreAssembly, m) + ">")).Append(");");
                     b.AppendLine();
@@ -3137,7 +3220,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 else
                 {
                     EmitRootOpenTag(b, coreAssembly, m);
-                    b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v").Append(nsModels.Contains(m) ? ", null" : "").Append(");");
+                    b.Append("Serialize").Append(FastMethodName(m)).Append("(sb, __v").Append(supportIndentation ? ", 0" : "").Append(nsModels.Contains(m) ? ", null" : "").Append(");");
                     b.AppendLine();
                     EmitRootCloseTag(b, coreAssembly, m);
                 }
