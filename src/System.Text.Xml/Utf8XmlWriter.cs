@@ -812,17 +812,15 @@ public sealed class Utf8XmlWriter
         return char.ConvertToUtf32(first, value[index++]);
     }
 
-    internal static string? CharacterEscape(char value, bool attribute) => value switch
+    internal static string? CharacterEscape(char value, bool attribute)
     {
-        '&' => "&amp;",
-        '<' => "&lt;",
-        '>' => "&gt;", // Also prevents a literal ]]> across successive Text calls.
-        '"' when attribute => "&quot;",
-        '\r' => "&#xD;",
-        '\n' when attribute => "&#xA;",
-        '\t' when attribute => "&#x9;",
-        _ => null
-    };
+        // Table classification replaces the per-character switch chain (issue #273); the sets and entities
+        // are unchanged: kinds 1-4 (& < > CR) always escape ('>' also prevents a literal ]]> across
+        // successive Text calls), kinds 5-7 (" LF TAB) only in attribute position.
+        byte kind = Internal.FastXmlEscape.KindFor(value);
+        if (kind == 0 || (!attribute && kind > 4)) return null;
+        return Internal.FastXmlEscape.SequenceFor(kind);
+    }
 
     private void WriteEscaped(ReadOnlySpan<char> value, bool attribute)
     {
