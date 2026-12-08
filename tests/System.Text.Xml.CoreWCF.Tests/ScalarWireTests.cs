@@ -47,20 +47,6 @@ namespace System.Text.Xml.CoreWCF.Tests
             return properties.Length == 1 ? properties[0].GetValue(holder) : holder;
         }
 
-        // Runs a stock read and formats whatever happened (value or exception) for recording.
-        private static string Record(Func<object> read)
-        {
-            try
-            {
-                object result = read();
-                return "returned [" + (result == null ? "null" : result.ToString()) + "]";
-            }
-            catch (Exception ex)
-            {
-                return "threw " + ex.GetType().FullName + ": " + ex.Message;
-            }
-        }
-
         private static string SerializeNull(Type type)
         {
             var sw = new StringWriter();
@@ -251,11 +237,12 @@ namespace System.Text.Xml.CoreWCF.Tests
         [Fact]
         public void NilIntoNonNullableValueType_ThrowsLikeStock()
         {
-            // Matches the stock behavior recorded by StockOraclePins.NilIntoNonNullableValueType_RecordsStockBehavior.
+            // Stock throws InvalidOperationException for nil into a non-nullable value type
+            // (recorded oracle behavior; the reviewer probe confirmed the type as well).
             object[] parameters = new object[1];
             using XmlDictionaryReader reader = ReaderAtRoot(NilPartXml);
             var serializer = new StxXmlSerializer(null, Ns, false, new[] { Part(typeof(int), "n") }, Array.Empty<StxXmlSerializer.PartInfo>(), false);
-            Assert.ThrowsAny<Exception>(() => serializer.DeserializeBody(reader, parameters));
+            Assert.Throws<InvalidOperationException>(() => serializer.DeserializeBody(reader, parameters));
         }
 
         [Fact]
@@ -290,6 +277,35 @@ namespace System.Text.Xml.CoreWCF.Tests
             // recorded stock behavior (StockOraclePins.CharWireForm_RecordsStockBehavior).
             Assert.Equal('\u00C9', (char)DeserializeParts(typeof(char), """<n xmlns="http://tempuri.org/"> 201 </n>""")[0]);
             Assert.ThrowsAny<Exception>(() => DeserializeParts(typeof(char), """<n xmlns="http://tempuri.org/">70000</n>"""));
+        }
+
+        [Fact]
+        public void EnumReadsRejectNonMemberNameTextOnAdapterPath()
+        {
+            // Stock accepts exact member names only. Enum.Parse would wrongly accept numeric
+            // text and comma-separated combinations, so the adapter matches member names
+            // directly; these are the negative adapter-path assertions for that contract.
+            foreach (string text in new[] { "7", "0", "red", "Red, Green", "Red,Blue" })
+            {
+                string captured = text;
+                Assert.Throws<InvalidOperationException>(
+                    () => DeserializeParts(typeof(WireColor), $"""<n xmlns="http://tempuri.org/">{captured}</n>"""));
+            }
+
+            // Positive control: the exact member name still reads.
+            Assert.Equal(WireColor.Green, DeserializeParts(typeof(WireColor), """<n xmlns="http://tempuri.org/">Green</n>""")[0]);
+        }
+
+        [Fact]
+        public void NilAcceptsSchemaBooleanLexicalForms()
+        {
+            // XML Schema booleans: "1" and whitespace-padded "true" are legal nil spellings;
+            // stock unbinds them to null just like the canonical "true".
+            Assert.Null(DeserializeParts(typeof(int?), """<n xmlns="http://tempuri.org/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="1"/>""")[0]);
+            Assert.Null(DeserializeParts(typeof(string), """<n xmlns="http://tempuri.org/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil=" true "/>""")[0]);
+
+            // "false"/"0" are not nil: they unbind as ordinary (empty) content instead.
+            Assert.Equal(string.Empty, DeserializeParts(typeof(string), """<n xmlns="http://tempuri.org/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:nil="0"/>""")[0]);
         }
 
         [Fact]

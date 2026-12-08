@@ -42,6 +42,39 @@ namespace System.Text.Xml.CoreWCF.Tests
         public void OnDeserialized() => CallbackTotal++;
     }
 
+    // Exercises the creator-plan leg of the finding #7 rebuild: a parameterized constructor
+    // with member-matching parameters must still bind through rebuilt part metadata (the
+    // legacy 5-arg path dropped creator plans). Get-only properties make the plan load-bearing.
+    public class CtorComplex
+    {
+        public CtorComplex(int Known, string Label)
+        {
+            this.Known = Known;
+            this.Label = Label;
+        }
+
+        public int Known { get; }
+        public string Label { get; }
+    }
+
+    // Exercises the XmlUnmappedMemberHandling leg of the finding #7 rebuild: the Skip policy
+    // declared on the type must survive so unknown members are ignored instead of rejected
+    // by the strict default.
+    [global::System.Text.Xml.Serialization.XmlUnmappedMemberHandlingAttribute(global::System.Text.Xml.XmlUnmappedMemberHandling.Skip)]
+    public class LenientComplex
+    {
+        public int Known { get; set; }
+    }
+
+    // Counterpart of LenientComplex with the opposite declared policy: the pair discriminates
+    // whether the adapter's rebuilt metadata preserved type-level policies at all (the engine
+    // default alone is lenient, so Skip-vs-default would prove nothing).
+    [global::System.Text.Xml.Serialization.XmlUnmappedMemberHandlingAttribute(global::System.Text.Xml.XmlUnmappedMemberHandling.Disallow)]
+    public class StrictComplex
+    {
+        public int Known { get; set; }
+    }
+
     // Enum shared by the scalar wire conformance and socket tests.
     public enum WireColor { Red = 0, Green = 1, Blue = 2 }
 

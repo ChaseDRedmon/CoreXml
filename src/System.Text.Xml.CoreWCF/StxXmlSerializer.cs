@@ -356,16 +356,21 @@ namespace System.Text.Xml.CoreWCF
             }
             if (t.IsEnum)
             {
-                // Stock parses enum values as exact, case-sensitive member names; numeric
-                // text and other case variants are rejected (stock oracle recording).
-                try
+                // Stock parses enum values as exact, case-sensitive member names only;
+                // numeric text ("7"), other case variants and comma-separated combinations
+                // are rejected (stock oracle recording). Enum.Parse would wrongly accept
+                // numbers and comma lists, so match the member names directly and parse
+                // only the verified match.
+                // ponytail: Enum.GetNames allocates per read; add a per-type cache if enum
+                // parts ever show up in a hot path.
+                foreach (string name in Enum.GetNames(t))
                 {
-                    return Enum.Parse(t, text);
+                    if (string.Equals(name, text, StringComparison.Ordinal))
+                    {
+                        return Enum.Parse(t, name, ignoreCase: false);
+                    }
                 }
-                catch (ArgumentException ex)
-                {
-                    throw new InvalidOperationException($"Value '{text}' is not a valid {t.Name}.", ex);
-                }
+                throw new InvalidOperationException($"Value '{text}' is not a valid {t.Name}.");
             }
             throw new NotSupportedException($"Unsupported scalar type: {t.FullName}.");
         }
@@ -380,7 +385,11 @@ namespace System.Text.Xml.CoreWCF
         {
             var doc = new XmlDocument();
             doc.Load(new StringReader(xml));
-            return doc.DocumentElement?.GetAttribute("nil", XsiNamespace) == "true";
+            // XML Schema boolean lexical forms: "true" and "1" (whitespace-padded variants
+            // included) mark the element nil and stock unbinds both spellings to null.
+            // Anything else - including "false"/"0" - is ordinary content, not nil.
+            string value = doc.DocumentElement?.GetAttribute("nil", XsiNamespace)?.Trim();
+            return value == "true" || value == "1";
         }
 
         internal static object NilValue(Type type)

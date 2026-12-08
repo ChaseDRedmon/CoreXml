@@ -197,6 +197,28 @@ namespace System.Text.Xml.CoreWCF.Tests
             Assert.Throws<NotSupportedException>(() => behavior.Validate(operationDescription));
         }
 
+        // Builds an operation whose request header carries whatever non-default setting the
+        // caller configures; the adapter must reject all of them (Relay/Actor included).
+        private static OperationDescription BuildOperationWithNonDefaultHeader(Action<MessageHeaderDescription> configure)
+        {
+            var contract = new ContractDescription("IHeaderService", "http://tempuri.org/");
+            contract.ContractType = typeof(Server.IHeaderService);
+
+            var operationDescription = new OperationDescription("EchoHeader", contract);
+            var message = new MessageDescription("http://tempuri.org/EchoHeader", MessageDirection.Input);
+            var header = new MessageHeaderDescription("DevKey", "http://EchoNamespace.org/Echo");
+            configure(header);
+            message.Headers.Add(header);
+            operationDescription.Messages.Add(message);
+            return operationDescription;
+        }
+
+        [Fact] public void RelayHeaderSettingIsRejected() =>
+            Assert.Throws<NotSupportedException>(() => new UseSystemTextXmlAttribute().Validate(BuildOperationWithNonDefaultHeader(h => h.Relay = true)));
+
+        [Fact] public void ActorHeaderSettingIsRejected() =>
+            Assert.Throws<NotSupportedException>(() => new UseSystemTextXmlAttribute().Validate(BuildOperationWithNonDefaultHeader(h => h.Actor = "act")));
+
         [Fact] public void RepeatedBodyPartIsRejected()
         {
             var behavior = new UseSystemTextXmlAttribute();
@@ -612,6 +634,102 @@ namespace System.Text.Xml.CoreWCF.Tests
                 Assert.Equal(7, value.Value);
             }
             Assert.Equal(4, LifecycleComplex.CallbackTotal); // + OnDeserializing + OnDeserialized.
+        }
+
+        // Finding #7 second leg: the creator plan must survive the metadata rebuild - a
+        // parameterized constructor with member-matching parameters binds on read.
+        [Fact] public void ComplexPartPreservesCreatorPlan()
+        {
+            var part = new StxXmlSerializer.PartInfo("c", typeof(CtorComplex), 0, "http://tempuri.org/", "http://tempuri.org/");
+            var serializer = new StxXmlSerializer(null, "http://tempuri.org/", false, new[] { part }, Array.Empty<StxXmlSerializer.PartInfo>(), false);
+            var ms = new MemoryStream();
+            string xml;
+            using (var writer = XmlDictionaryWriter.CreateTextWriter(ms))
+            {
+                writer.WriteStartElement("Body", "http://schemas.xmlsoap.org/soap/envelope/");
+                serializer.SerializeBody(writer, null, new object[] { new CtorComplex(7, "x") });
+                writer.WriteEndElement();
+                writer.Flush();
+                ms.Position = 0;
+                xml = new StreamReader(ms).ReadToEnd();
+            }
+
+            var doc = new XmlDocument();
+            doc.LoadXml(xml);
+            XmlElement partElement = doc.DocumentElement!.FirstChild as XmlElement
+                ?? throw new InvalidOperationException("The body must contain the complex part.");
+
+            using (XmlDictionaryReader reader = CreateReaderAtRoot(partElement.OuterXml))
+            {
+                object[] parameters = new object[1];
+                serializer.DeserializeBody(reader, parameters);
+                var value = (CtorComplex)parameters[0];
+                Assert.Equal(7, value.Known);
+                Assert.Equal("x", value.Label);
+            }
+        }
+
+        // Finding #7 third leg: type-level XmlUnmappedMemberHandling policies must survive the
+        // metadata rebuild. The engine default is lenient, so the discriminating pair is an
+        // explicitly Skip-typed reader (ignores unknown members) against a Disallow-typed one
+        // (rejects them); if the rebuild dropped the attributes, Disallow would go silent.
+        [Fact] public void ComplexPartPreservesUnmappedPolicy()
+        {
+            const string withUnknown = """<c xmlns="http://tempuri.org/"><Known>7</Known><Extra>x</Extra></c>""";
+
+            var lenientPart = new StxXmlSerializer.PartInfo("c", typeof(LenientComplex), 0, "http://tempuri.org/", "http://tempuri.org/");
+            var lenient = new StxXmlSerializer(null, "http://tempuri.org/", false, new[] { lenientPart }, Array.Empty<StxXmlSerializer.PartInfo>(), false);
+            using (XmlDictionaryReader reader = CreateReaderAtRoot(withUnknown))
+            {
+                object[] parameters = new object[1];
+                lenient.DeserializeBody(reader, parameters);
+                Assert.Equal(7, ((LenientComplex)parameters[0]).Known);
+            }
+
+            var strictPart = new StxXmlSerializer.PartInfo("c", typeof(StrictComplex), 0, "http://tempuri.org/", "http://tempuri.org/");
+            var strict = new StxXmlSerializer(null, "http://tempuri.org/", false, new[] { strictPart }, Array.Empty<StxXmlSerializer.PartInfo>(), false);
+            using (XmlDictionaryReader reader = CreateReaderAtRoot(withUnknown))
+            {
+                object[] parameters = new object[1];
+                Assert.ThrowsAny<Exception>(() => strict.DeserializeBody(reader, parameters));
+            }
+        }
+
+        // Finding #4 regression: re-emitting a header must carry the element's own attributes -
+        // xsi:nil marks a null value and namespaced attributes survive prefix rebinding.
+        [Fact] public void HeaderReEmitPreservesElementAttributes()
+        {
+            var doc = new XmlDocument();
+            doc.LoadXml("""<DevKey xmlns="http://tempuri.org/" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:a="http://contoso.org/a" xsi:nil="true" a:Tag="v"/>""");
+            var header = new XmlElementHeader(doc.DocumentElement!, false, null, false);
+
+            var ms = new MemoryStream();
+            string emitted;
+            using (XmlDictionaryWriter writer = XmlDictionaryWriter.CreateTextWriter(ms))
+            {
+                header.WriteHeader(writer, global::CoreWCF.Channels.MessageVersion.Soap11);
+                writer.Flush();
+                // Capture inside the using: disposing the writer closes the stream.
+                ms.Position = 0;
+                emitted = new StreamReader(ms).ReadToEnd();
+            }
+
+            var outDoc = new XmlDocument();
+            outDoc.LoadXml($"<H xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xmlns:a=\"http://contoso.org/a\">{emitted}</H>");
+            bool sawNil = false, sawTag = false;
+            foreach (XmlAttribute attribute in outDoc.SelectNodes("//*/@*")!)
+            {
+                if (attribute.LocalName == "nil" && attribute.NamespaceURI == "http://www.w3.org/2001/XMLSchema-instance" && attribute.Value == "true")
+                {
+                    sawNil = true;
+                }
+                if (attribute.LocalName == "Tag" && attribute.NamespaceURI == "http://contoso.org/a" && attribute.Value == "v")
+                {
+                    sawTag = true;
+                }
+            }
+            Assert.True(sawNil, "The re-emitted header lost xsi:nil.");
+            Assert.True(sawTag, "The re-emitted header lost the namespaced attribute.");
         }
 
         private static XmlDictionaryReader CreateReaderAtRoot(string xml)

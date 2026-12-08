@@ -37,27 +37,32 @@ namespace System.Text.Xml.CoreWCF
         private static readonly object _appliedLock = new object();
         private static readonly List<WeakReference<DispatchOperation>> _appliedOperations = new List<WeakReference<DispatchOperation>>();
 
+        private static void PruneCollectedLocked()
+        {
+            for (int i = _appliedOperations.Count - 1; i >= 0; i--)
+            {
+                if (!_appliedOperations[i].TryGetTarget(out _))
+                {
+                    _appliedOperations.RemoveAt(i);
+                }
+            }
+        }
+
         internal static IReadOnlyList<DispatchOperation> ConfiguredOperations
         {
             get
             {
                 lock (_appliedLock)
                 {
-                    // Prune entries whose dispatch operation has been collected, preserving
-                    // insertion order for the survivors.
+                    PruneCollectedLocked();
                     var live = new List<DispatchOperation>();
-                    for (int i = _appliedOperations.Count - 1; i >= 0; i--)
+                    foreach (WeakReference<DispatchOperation> reference in _appliedOperations)
                     {
-                        if (_appliedOperations[i].TryGetTarget(out DispatchOperation operation))
+                        if (reference.TryGetTarget(out DispatchOperation operation))
                         {
                             live.Add(operation);
                         }
-                        else
-                        {
-                            _appliedOperations.RemoveAt(i);
-                        }
                     }
-                    live.Reverse();
                     return live;
                 }
             }
@@ -94,6 +99,9 @@ namespace System.Text.Xml.CoreWCF
             dispatch.SerializeReply = true;
             lock (_appliedLock)
             {
+                // Prune on registration too: with no production reader of the observation
+                // list, repeated channel rebuilds would otherwise grow it without bound.
+                PruneCollectedLocked();
                 _appliedOperations.Add(new WeakReference<DispatchOperation>(dispatch));
             }
         }
