@@ -29,6 +29,9 @@ public sealed class FastXmlReader
     private int _attrEnd;
     private readonly Stack<string?> _nsStack = new();
     private readonly Stack<HashSet<string>?> _xsiPrefixes = new();
+    // Open element names as spans into _bytes for structural close-tag validation (issue #353): every consumed
+    // opening tag pushes, every validated closing tag pops; a mismatch or an incomplete close sets StructuralError.
+    private readonly Stack<(int Start, int Length)> _names = new();
 
     private const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
 
@@ -43,6 +46,11 @@ public sealed class FastXmlReader
 
     /// <summary>True if the most recently read opening tag is self-closing (<c><Name/></c>).</summary>
     public bool IsSelfClosing { get; private set; }
+
+    /// <summary>True once the reader has observed malformed structure: a closing tag that does not match its open
+    /// element, content without a complete closing tag, or markup inside character data. Generated deserializers check
+    /// it where a read loop or text read completes and decline (falling back to reflection) instead of materializing.</summary>
+    public bool StructuralError { get; private set; }
 
     public FastXmlReader(byte[] bytes)
     {
@@ -109,6 +117,8 @@ public sealed class FastXmlReader
             _i = gt + 1;
             HasAttributes = false; HasNamespacePrefix = false; IsSelfClosing = false;
             PopNamespace();
+            if (!NameMatchesTop(name)) StructuralError = true; // the closer does not match its opener: malformed
+            else PopName();
             return false;
         }
         if (c2 == (byte)'?' || c2 == (byte)'!')
@@ -144,10 +154,20 @@ public sealed class FastXmlReader
             break; // the element's closing tag (or markup this path does not handle)
         }
         int end = _i;
-        if (end > start)
         {
             int gt = IndexOf((byte)'>', _i);
-            if (gt >= 0) _i = gt + 1; // past '>' of the closing tag
+            if (gt < 0 || _i + 1 >= _bytes.Length || _bytes[_i + 1] != (byte)'/')
+            {
+                // Content ran to EOF without a complete closing tag, or markup appeared inside the content.
+                StructuralError = true;
+            }
+            else
+            {
+                int nameStart = _i + 2;
+                if (!NameMatchesTop(_bytes.AsSpan(nameStart, Math.Max(0, gt - nameStart)))) StructuralError = true;
+                else PopName();
+                _i = gt + 1; // past '>' of the closing tag (a mismatched closer is consumed too; the flag rejects the read)
+            }
             PopNamespace(); // this leaf element's closing tag was consumed
         }
 
@@ -230,6 +250,24 @@ public sealed class FastXmlReader
             else copy[j++] = bytes[i++];
         }
         return copy;
+    }
+
+    /// <summary>True when only whitespace remains until end of input: the document's single root element is complete.
+    /// Any trailing content makes this false so the deserializer declines and reflection reports the document.</summary>
+    public bool AtDocumentEnd()
+    {
+        while (_i < _bytes.Length && IsWhitespace(_bytes[_i])) _i++;
+        return _i >= _bytes.Length;
+    }
+
+    /// <summary>True when <paramref name="name"/> equals the innermost open element's name (the validation target).</summary>
+    private bool NameMatchesTop(ReadOnlySpan<byte> name) =>
+        _names.Count > 0 &&
+        _bytes.AsSpan(_names.Peek().Start, _names.Peek().Length).SequenceEqual(name);
+
+    private void PopName()
+    {
+        if (_names.Count > 0) _names.Pop();
     }
 
     /// <summary>Skips the current element entirely (cursor just past its opening tag).</summary>
@@ -442,6 +480,7 @@ public sealed class FastXmlReader
         HasAttributes = hasAttrs;
         HasNamespacePrefix = hasNs;
         IsSelfClosing = selfClosing;
+        if (!selfClosing) _names.Push((nameStart, nameEnd - nameStart)); // structural scope (issue #353)
         // Resolve the element's namespace: its own default-namespace declaration (xmlns="uri"),
         // or the inherited namespace of its parent element when it declares none. An explicit empty
         // declaration (xmlns="") means no namespace and overrides any inherited one.
