@@ -96,8 +96,10 @@ public sealed class FastPathEscapeTableTests
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
 
         GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
-        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out _, out var generatorDiagnostics);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out var generatorDiagnostics);
         Assert.Empty(generatorDiagnostics.Where(d => d.Severity >= DiagnosticSeverity.Warning));
+        // The generated calls must bind: a broken helper name or arity surfaces here, not at runtime.
+        Assert.Empty(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error));
         string generated = string.Concat(driver.GetRunResult().Results.SelectMany(r => r.GeneratedSources).Select(x => x.SourceText.ToString()));
         // The helpers keep their names and shape; the chains are gone; each library call sits directly
         // after its legality guard (the #385/#273 ordering: validate, then escape).
@@ -108,6 +110,27 @@ public sealed class FastPathEscapeTableTests
         string normalized = generated.Replace("\r\n", "\n");
         Assert.Equal(1, CountOccurrences(normalized, "System.Text.Xml.Internal.FastWriteValidation.Validate(value);\nSystem.Text.Xml.Internal.FastXmlEscape.AppendText(sb, value);"));
         Assert.Equal(1, CountOccurrences(normalized, "System.Text.Xml.Internal.FastWriteValidation.Validate(value);\nSystem.Text.Xml.Internal.FastXmlEscape.AppendAttribute(sb, value);"));
+    }
+
+    /// <summary>The pre-#273 per-character decision of Utf8XmlWriter's switch, re-expressed independently.</summary>
+    private static string? ReferenceDecision(char c, bool attribute) => c switch
+    {
+        '&' => "&amp;", '<' => "&lt;", '>' => "&gt;", '\r' => "&#xD;",
+        '"' when attribute => "&quot;", '\n' when attribute => "&#xA;", '\t' when attribute => "&#x9;",
+        _ => null,
+    };
+
+    [Fact]
+    public void CharacterEscape_PositionGate_MatchesTheReplacedSwitch()
+    {
+        // Per-code-unit decision parity for the writer's own gate in both positions (review P3):
+        // kinds 1-4 always escape, kinds 5-7 only in attribute position, everything else returns null.
+        for (int u = 0; u <= 0xFFFF; u++)
+        {
+            char c = (char)u;
+            Assert.Equal(ReferenceDecision(c, attribute: false), Utf8XmlWriter.CharacterEscape(c, attribute: false));
+            Assert.Equal(ReferenceDecision(c, attribute: true), Utf8XmlWriter.CharacterEscape(c, attribute: true));
+        }
     }
 
     private static int CountOccurrences(string haystack, string needle)
