@@ -2616,7 +2616,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         }
         else
         {
-            b.Append("var __tx = o.").Append(prop).Append("; if (__tx is null) throw new global::System.Xml.XmlException(").Append(Literal("Null text '" + p.Name + "' has no unambiguous XML representation; use an element member.")).Append(");");
+            // Issue #382: the fast guard throws the library's processing-failure type with reflection's exact
+            // message, so both writers publish one failure contract for a runtime-null [XmlText] member.
+            b.Append("var __tx = o.").Append(prop).Append("; if (__tx is null) throw new global::System.Text.Xml.XmlProcessingException(").Append(Literal("Null text '" + p.Name + "' has no unambiguous XML representation; use an element member.")).Append(");");
             b.AppendLine();
             if (t is INamedTypeSymbol namedScalar && namedScalar.SpecialType == SpecialType.System_String)
                 b.Append("AppendEscaped(sb, __tx);");
@@ -2805,25 +2807,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     b.Append("}");
                     b.AppendLine();
                 }
-                else
-                {
-                    b.Append("if (o.").Append(prop).Append(".").Append(childTextProp).Append(" is not null) {");
-                    b.AppendLine();
-                    EmitNestedElementOpen(b, xmlName, coreAssembly, nested, "o." + prop, nsModels, model, childNs, "");
-                    b.Append("sb.Append(").Append(Literal(">")).Append(");");
-                    b.AppendLine();
-                    b.Append("Serialize").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(supportIndentation ? ", depth + 1" : "").Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
-                    b.AppendLine();
-                    b.Append("sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
-                    b.AppendLine();
-                    b.Append("} else {");
-                    b.AppendLine();
-                    EmitNestedElementOpen(b, xmlName, coreAssembly, nested, "o." + prop, nsModels, model, childNs, "");
-                    b.Append("sb.Append(").Append(Literal(" />")).Append(");");
-                    b.AppendLine();
-                    b.Append("}");
-                    b.AppendLine();
-                }
+                // The non-nullable value-text-child variant is unreachable and was removed (issue #383):
+                // nested.TypeKind == Class implies t.IsReferenceType, so isNullable always holds here.
             }
             else if (isNullable)
             {
@@ -2868,39 +2853,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.Append("}");
                 b.AppendLine();
             }
-            else
-            {
-                b.Append("sb.Append(").Append(Literal("<" + xmlName)).Append(");");
-                b.AppendLine();
-                if (HasAttributeProperties(coreAssembly, nested))
-                {
-                    b.Append("AppendAttributes").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(");");
-                    b.AppendLine();
-                }
-                if (nsModels.Contains(model))
-                {
-                    b.Append("if (").Append(NamespaceCondition(childNs)).Append(") sb.Append(").Append(NamespaceDeclLiteral(childNs)).Append(");");
-                    b.AppendLine();
-                }
-                if (!childHasText)
-                {
-                    b.Append("int __te = sb.Length;");
-                    b.AppendLine();
-                }
-                b.Append("sb.Append(").Append(Literal(">")).Append(");");
-                b.AppendLine();
-                b.Append("Serialize").Append(FastMethodName(nested)).Append("(sb, o.").Append(prop).Append(supportIndentation ? ", depth + 1" : "").Append(nsModels.Contains(nested) ? ", " + NamespaceArgument(childNs) : "").Append(");");
-                b.AppendLine();
-                if (childHasText)
-                    b.Append("sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
-                else
-                {
-                    b.Append("if (sb.Length > __te + 1) sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
-                    b.AppendLine();
-                    b.Append("else { sb.Length = __te; sb.Append(").Append(Literal(" />")).Append("); }");
-                }
-                b.AppendLine();
-            }
+            // The non-nullable nested variant is unreachable and was removed (issue #383): a class type is
+            // always a reference type, so isNullable always holds in this branch.
         }
         else if (t is IArrayTypeSymbol || (t is INamedTypeSymbol listed && IsSupportedCollectionType(module, listed)))
         {
