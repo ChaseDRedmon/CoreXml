@@ -172,6 +172,26 @@ public sealed class FastPathAttributeShapeTests
     }
 
     [Fact]
+    public void ReaderLevel_DuplicateDetection_SurvivesTheHashUpgrade()
+    {
+        // Review coverage gap: exercise the pairwise→hash upgrade (PairwiseDuplicateCap = 32) and
+        // duplicates across the boundary, which small fixed documents never reach.
+        static string Region(int attributes, string? extraDuplicate = null)
+        {
+            var sb = new StringBuilder("<AttrOrder");
+            for (int i = 0; i < attributes; i++) sb.Append(" a").Append(i).Append("=\"").Append(i).Append('\"');
+            if (extraDuplicate is not null) sb.Append(' ').Append(extraDuplicate);
+            return sb.Append('>').ToString();
+        }
+        // Legal large regions stay accepted after the upgrade seeds.
+        Assert.False(StructuralAfterRoot(Region(40)));
+        // A duplicate of an early attribute inserted past the cap is still fatal (cross-boundary).
+        Assert.True(StructuralAfterRoot(Region(32, "a5=\"dup\"")));
+        // A duplicate arising entirely after the upgrade is fatal on the hash-set path.
+        Assert.True(StructuralAfterRoot(Region(40, "a3=\"dup\"")));
+    }
+
+    [Fact]
     public void TruncatedOpenersAndDeclarations_DeclineGracefully()
     {
         // Oracle: reflection reports truncated tokens as XmlProcessingException. Pre-fix the fast path
