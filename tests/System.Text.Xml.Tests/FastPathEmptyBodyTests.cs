@@ -26,6 +26,7 @@ public class FastPathTextChild
 public class FastPathTextHolder
 {
     public FastPathTextChild? T { get; set; }
+    public FastPathTextChild T2 { get; set; } = new();
     public List<FastPathTextChild> L { get; set; } = new();
 }
 
