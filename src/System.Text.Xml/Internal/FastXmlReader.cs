@@ -667,7 +667,12 @@ public sealed class FastXmlReader
         // these with XmlProcessingException, so the fast path must decline and let reflection surface the document).
         bool hasNonNamespace = false;
         var scope = own ?? parentScope;
-        List<(int Start, int Length)>? seen = null; // (start, length) of earlier token names for duplicate detection
+        // Duplicate detection uses a fixed stack buffer up to PairwiseDuplicateCap tokens (#388): regions with
+        // at most 32 attributes allocate nothing (the heap List this replaced cost ~90 B and ~5% on
+        // attribute-heavy reads). Beyond the cap it still upgrades once to an ordinal hash set seeded from the
+        // buffer, so hostile documents stay O(k), not O(k^2) (#376 review P2).
+        Span<(int Start, int Length)> seenBuf = stackalloc (int Start, int Length)[PairwiseDuplicateCap];
+        int seenCount = 0;
         HashSet<string>? dupSet = null;             // upgraded hash set once a region passes the pairwise cap
         bool anyToken = false;
         i = _attrStart;
@@ -681,26 +686,26 @@ public sealed class FastXmlReader
             int tokenStart = i;
             int next = NextAttributeToken(tokenStart, out var name, out int equals);
             anyToken = true;
-            // Duplicate attribute names are fatal, declarations included. Normal regions stay on a zero-allocation
-            // pairwise scan capped at PairwiseDuplicateCap tokens (bounded work for hostile documents, review P2);
+            // Duplicate attribute names are fatal, declarations included. Normal regions stay on a
+            // zero-allocation pairwise scan over the stack buffer capped at PairwiseDuplicateCap tokens;
             // beyond the cap the comparison upgrades once to an ordinal hash set, so a 16 MiB document of
             // ~100k attributes costs O(k), not O(k^2).
-            if (seen is null) seen = new List<(int, int)>(4);
             if (dupSet is not null)
             {
                 if (!dupSet.Add(Encoding.UTF8.GetString(name))) StructuralError = true;
             }
-            else if (seen.Count >= PairwiseDuplicateCap)
+            else if (seenCount == PairwiseDuplicateCap)
             {
-                dupSet = new HashSet<string>(seen.Count + 1, StringComparer.Ordinal);
-                foreach (var prev in seen) dupSet.Add(Encoding.UTF8.GetString(_bytes.AsSpan(prev.Start, prev.Length))); // the pairwise pass proved these distinct
+                dupSet = new HashSet<string>(PairwiseDuplicateCap + 1, StringComparer.Ordinal);
+                for (int s = 0; s < seenCount; s++)
+                    dupSet.Add(Encoding.UTF8.GetString(_bytes.AsSpan(seenBuf[s].Start, seenBuf[s].Length))); // the pairwise pass proved these distinct
                 if (!dupSet.Add(Encoding.UTF8.GetString(name))) StructuralError = true;
             }
             else
             {
-                foreach (var prev in seen)
-                    if (_bytes.AsSpan(prev.Start, prev.Length).SequenceEqual(name)) { StructuralError = true; break; }
-                seen.Add((tokenStart, name.Length)); // every token joins the pairwise list until the upgrade
+                for (int s = 0; s < seenCount; s++)
+                    if (_bytes.AsSpan(seenBuf[s].Start, seenBuf[s].Length).SequenceEqual(name)) { StructuralError = true; break; }
+                seenBuf[seenCount++] = (tokenStart, name.Length); // every token joins the buffer until the upgrade
             }
             if (!IsNamespaceDeclaration(name))
             {
