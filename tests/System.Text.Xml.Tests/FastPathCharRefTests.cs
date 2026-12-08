@@ -79,4 +79,65 @@ public sealed class FastPathCharRefTests
         var xml = Encoding.UTF8.GetBytes("<CharRefTextModel>&#xD800;</CharRefTextModel>");
         Assert.Throws<System.Xml.XmlException>(() => Context.TryDeserialize(typeof(CharRefTextModel), xml, out _));
     }
+
+    [Fact]
+    public void CdataContentDeserialize_UsesFastPath()
+    {
+        // CDATA content is character data: preserved verbatim (the legacy scan dropped it entirely).
+        var xml = Encoding.UTF8.GetBytes("<CharRefTextModel><![CDATA[abc]]></CharRefTextModel>");
+        var m = DeserializeViaFastPath(xml, out _);
+        Assert.Equal("abc", m.Text);
+    }
+
+    [Fact]
+    public void CdataEntitiesStayLiteral_MatchesReflection()
+    {
+        // Entity markup inside CDATA is data, not a reference; the reflection path returns it raw.
+        var xml = Encoding.UTF8.GetBytes("<CharRefTextModel><![CDATA[a &amp; b]]></CharRefTextModel>");
+        var fast = DeserializeViaFastPath(xml, out _);
+        var reflection = S.Deserialize<CharRefTextModel>(new MemoryStream(xml), Options)!;
+        Assert.Equal("a &amp; b", reflection.Text);
+        Assert.Equal(reflection.Text, fast.Text);
+    }
+
+    [Fact]
+    public void CdataLineEndsDeserialize_MatchesReflection()
+    {
+        // Oracle: a literal CRLF inside CDATA normalizes to LF like any other character data.
+        var xml = Encoding.UTF8.GetBytes("<CharRefTextModel><![CDATA[a\r\nb]]></CharRefTextModel>");
+        var fast = DeserializeViaFastPath(xml, out _);
+        var reflection = S.Deserialize<CharRefTextModel>(new MemoryStream(xml), Options)!;
+        Assert.Equal(reflection.Text, fast.Text);
+    }
+
+    [Fact]
+    public void CarriageReturnReferenceDeserialize_UsesFastPath()
+    {
+        // &#xD; is decoded after line-end normalization, so the CR survives (XML line-end processing
+        // model applies to literal character data only).
+        var xml = Encoding.UTF8.GetBytes("<CharRefTextModel>a&#xD;b</CharRefTextModel>");
+        var fast = DeserializeViaFastPath(xml, out _);
+        Assert.Equal("a\rb", fast.Text);
+        var reflection = S.Deserialize<CharRefTextModel>(new MemoryStream(xml), Options)!;
+        Assert.Equal(reflection.Text, fast.Text);
+    }
+
+    [Fact]
+    public void LiteralCarriageReturnsStillNormalize_UsesFastPath()
+    {
+        // Control: literal CR and CRLF in character data still normalize to LF.
+        var xml = Encoding.UTF8.GetBytes("<CharRefTextModel>a\r\nb\rc</CharRefTextModel>");
+        var m = DeserializeViaFastPath(xml, out _);
+        Assert.Equal("a\nb\nc", m.Text);
+    }
+
+    [Fact]
+    public void MixedCdataAndRefsDeserialize_MatchesReflection()
+    {
+        // CDATA (containing markup characters), literal text and references interleaved.
+        var xml = Encoding.UTF8.GetBytes("<CharRefTextModel>pre <![CDATA[x<y]]> post &#65;&#13;</CharRefTextModel>");
+        var fast = DeserializeViaFastPath(xml, out _);
+        var reflection = S.Deserialize<CharRefTextModel>(new MemoryStream(xml), Options)!;
+        Assert.Equal(reflection.Text, fast.Text);
+    }
 }
