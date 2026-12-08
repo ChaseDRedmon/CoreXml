@@ -8,10 +8,14 @@ fork CoreWCF, does not use private reflection, and does not duplicate the core s
 The stock `XmlSerializerOperationFormatter` is internal, so this package builds its own
 `OperationFormatter` and installs it via an `IOperationBehavior`.
 
+**Status:** pre-release beta (`0.1.0-beta`). System.Text.Xml itself is still pre-1.0;
+stable releases of both libraries are gated on proven performance parity with the native
+`System.Xml` library.
+
 ## Requirements
 
 - CoreWCF 1.9.2 (`CoreWCF.Primitives` + `CoreWCF.Http`)
-- System.Text.Xml 1.0.0
+- System.Text.Xml 0.1.0-preview.1
 - .NET 10 or .NET 11
 
 ## Opt-in
