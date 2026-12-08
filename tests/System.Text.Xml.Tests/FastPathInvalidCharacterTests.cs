@@ -124,7 +124,50 @@ public sealed class FastPathInvalidCharacterTests
     {
         // Boundary: char is not a fast-write scalar, so an invalid character in a char member never
         // reaches generated emission - TrySerialize declines and the public entry falls back.
-        Assert.False(new InvalidCharModelCtx().TrySerialize(typeof(InvalidCharCharModel), new InvalidCharCharModel { C = '\u0001' }, out _));
+        var instance = new InvalidCharCharModel { C = '\u0001' };
+        Assert.False(new InvalidCharModelCtx().TrySerialize(typeof(InvalidCharCharModel), instance, out _));
+
+        // The public context entry declines and falls back, so callers still get the reflection writer's bytes.
+        var ctx = new InvalidCharModelCtx();
+        Assert.Equal(S.SerializeToUtf8Bytes(instance, ctx.Options), S.SerializeToUtf8Bytes(instance, ctx));
+    }
+
+    [Fact]
+    public void HighSurrogateFollowedByNonLowUnitRejectsWithUnpairedParity()
+    {
+        // A high surrogate whose next unit is ordinary text (or absent at the end) rejects; this is the
+        // sequence the pair branch's lookahead decides, so it pins the comparison without arithmetic casts.
+        var mid = new InvalidCharModel { T = "a\uD800b" };
+        RejectFast(new InvalidCharCtx(), mid, UnpairedSurrogate);
+        RejectReflection(mid, UnpairedSurrogate);
+
+        var end = new InvalidCharModel { T = "\uDBFF" };
+        RejectFast(new InvalidCharCtx(), end, UnpairedSurrogate);
+        RejectReflection(end, UnpairedSurrogate);
+    }
+
+    [Fact]
+    public void InvalidCharacterInTextOnlyContentRejectsWithReflectionParity()
+    {
+        var instance = new InvalidCharTextModel { Text = "ok\u0000bad" };
+        RejectFast(new InvalidCharTextCtx(), instance, InvalidChar);
+        RejectReflection(instance, InvalidChar);
+
+        // Control: legal text content engages and matches reflection.
+        var ok = new InvalidCharTextModel { Text = "&<>\t" };
+        Assert.True(new InvalidCharTextCtx().TrySerialize(typeof(InvalidCharTextModel), ok, out var bytes));
+        Assert.Equal(S.SerializeToUtf8Bytes(ok), bytes);
+    }
+
+    [Fact]
+    public void LegalAttributeControlsEscapeAsBefore()
+    {
+        var instance = new InvalidCharAttrModel { K = "\t\n\r\"&<>z" };
+        Assert.True(new InvalidCharAttrCtx().TrySerialize(typeof(InvalidCharAttrModel), instance, out var bytes));
+        Assert.Equal(S.SerializeToUtf8Bytes(instance), bytes);
+        string xml = Encoding.UTF8.GetString(bytes!);
+        foreach (string entity in new[] { "&#x9;", "&#xA;", "&#xD;", "&quot;", "&amp;", "&lt;", "&gt;" })
+            Assert.Contains(entity, xml);
     }
 
 }
@@ -152,6 +195,14 @@ public class InvalidCharItemsModel
 
 [XmlSerializable(typeof(InvalidCharItemsModel))]
 public partial class InvalidCharItemsCtx : XmlSerializerContext;
+
+public class InvalidCharTextModel
+{
+    [XmlText] public string Text { get; set; } = "";
+}
+
+[XmlSerializable(typeof(InvalidCharTextModel))]
+public partial class InvalidCharTextCtx : XmlSerializerContext;
 
 public class InvalidCharCharModel
 {
