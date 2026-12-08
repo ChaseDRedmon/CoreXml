@@ -1,5 +1,10 @@
 using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text;
+using System.Text.Xml.SourceGeneration;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
 using System.Text.Xml;
 using System.Text.Xml.Serialization;
 using Xunit;
@@ -117,6 +122,38 @@ public sealed class FastPathInvalidCharacterTests
         Assert.True(new InvalidCharCtx().TrySerialize(typeof(InvalidCharModel), instance, out var bytes));
         Assert.Equal(S.SerializeToUtf8Bytes(instance), bytes);
         Assert.Equal("<InvalidCharModel><T>\U0001F600x</T></InvalidCharModel>", Encoding.UTF8.GetString(bytes!));
+    }
+
+    [Fact]
+    public void LegalityTail_EmitsComparisonOnlyRangeChecks_WithoutNumericCasts()
+    {
+        // The rejected P2 was a (uint) cast in the tail: consumers compiled with overflow checking
+        // would get OverflowException instead of ArgumentException. Roslyn exposes no checked-consumer
+        // compilation flag, so this pins the prescribed invariant directly: the emitted context source
+        // carries no numeric casts at all, and the comparison-only checks are present verbatim.
+        string source = """
+            using System.Text.Xml.Serialization;
+            public class CastFreeModel { [XmlElement("T")] public string T { get; set; } = ""; }
+            [XmlSerializable(typeof(CastFreeModel))]
+            public partial class CastFreeCtx : XmlSerializerContext;
+            """;
+        string core = typeof(XmlSerializerOptions).Assembly.Location;
+        MetadataReference[] references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
+            .Split(Path.PathSeparator).Distinct().Where(p => p != core)
+            .Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(core)).ToArray();
+        var compilation = CSharpCompilation.Create("CastFree" + Guid.NewGuid().ToString("N"),
+            [CSharpSyntaxTree.ParseText(source, path: "input.cs", encoding: Encoding.UTF8)], references,
+            new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
+
+        GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()]);
+        driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out _, out var generatorDiagnostics);
+        Assert.Empty(generatorDiagnostics.Where(d => d.Severity >= DiagnosticSeverity.Warning));
+        string generated = string.Concat(driver.GetRunResult().Results.SelectMany(r => r.GeneratedSources).Select(x => x.SourceText.ToString()));
+        Assert.Contains("AppendEscaped", generated);
+        Assert.DoesNotContain("(uint)", generated);
+        Assert.DoesNotContain("checked(", generated);
+        Assert.Contains("__c >= ' '", generated);
+        Assert.Contains("value[__i + 1] >= '\\uDC00'", generated);
     }
 
     [Fact]
