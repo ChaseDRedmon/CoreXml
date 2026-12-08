@@ -1747,7 +1747,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (GetNamespace(coreAssembly, textMember).Length != 0) return $"property '{textMember.Name}' has a namespace";
             if (textMember.IsRequired) return $"property '{textMember.Name}' is required";
             if (textMember.SetMethod is null) return $"property '{textMember.Name}' has no setter";
-            if (textMember.SetMethod!.DeclaredAccessibility == Accessibility.Private) return $"property '{textMember.Name}' has a private setter";
+            if (textMember.SetMethod!.DeclaredAccessibility != Accessibility.Public) return $"property '{textMember.Name}' has a non-public setter";
             if (IsObsolete(textMember) || (textMember.GetMethod is not null && IsObsolete(textMember.GetMethod)) || (textMember.SetMethod is not null && IsObsolete(textMember.SetMethod))) return $"property '{textMember.Name}' has an obsolete member";
             if (textMember.SetMethod?.IsInitOnly == true) return $"property '{textMember.Name}' is init-only";
             if (GetCreationHandling(coreAssembly, textMember) is not null) return $"property '{textMember.Name}' has creation handling";
@@ -1765,7 +1765,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (kind == "Attribute" && GetNamespace(coreAssembly, p).Length != 0) return $"property '{p.Name}' has a namespace";
             if (p.IsRequired) return $"property '{p.Name}' is required";
             if (p.SetMethod is null) return $"property '{p.Name}' has no setter";
-            if (p.SetMethod!.DeclaredAccessibility == Accessibility.Private) return $"property '{p.Name}' has a private setter";
+            if (p.SetMethod!.DeclaredAccessibility != Accessibility.Public) return $"property '{p.Name}' has a non-public setter";
             if (IsObsolete(p) || (p.GetMethod is not null && IsObsolete(p.GetMethod)) || (p.SetMethod is not null && IsObsolete(p.SetMethod))) return $"property '{p.Name}' has an obsolete member";
             if (p.SetMethod?.IsInitOnly == true) return $"property '{p.Name}' is init-only";
             if (GetCreationHandling(coreAssembly, p) is not null) return $"property '{p.Name}' has creation handling";

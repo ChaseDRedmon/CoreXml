@@ -123,34 +123,113 @@ public sealed class FastXmlReader
     }
 
     /// <summary>Reads the text content of the current leaf element (cursor just past its opening tag).</summary>
-    /// <remarks>Advances past the matching closing tag and returns the unescaped text.</remarks>
+    /// <remarks>Advances past the matching closing tag and returns the decoded text. Literal character data has its line
+    /// endings normalized before entity and character references are decoded, so a reference that decodes to CR or LF keeps
+    /// those characters; CDATA sections contribute their content without entity decoding, with line endings inside them
+    /// normalized like any other literal character data.</remarks>
     public string ReadText()
     {
         int start = _i;
-        while (_i < _bytes.Length && _bytes[_i] != (byte)'<') _i++;
-        int end = _i; // position of '<' of the closing tag
+        bool sawCdata = false;
+        while (_i < _bytes.Length)
+        {
+            if (_bytes[_i] != (byte)'<') { _i++; continue; }
+            if (IsCdataAt(_i))
+            {
+                sawCdata = true;
+                int close = IndexOfCdataEnd(_i + 9);
+                _i = close < 0 ? _bytes.Length : close + 3; // an unterminated CDATA section consumes the remainder
+                continue;
+            }
+            break; // the element's closing tag (or markup this path does not handle)
+        }
+        int end = _i;
         if (end > start)
         {
             int gt = IndexOf((byte)'>', _i);
             if (gt >= 0) _i = gt + 1; // past '>' of the closing tag
             PopNamespace(); // this leaf element's closing tag was consumed
         }
-        string text = Unescape(_bytes.AsSpan(start, end - start).ToArray());
-        if (text.Contains('\r'))
+
+        if (!sawCdata) return DecodeLiteral(start, end - start);
+
+        var text = new StringBuilder(end - start);
+        int i = start;
+        while (i < end)
         {
-            var sb = new StringBuilder(text.Length);
-            for (int i = 0; i < text.Length; i++)
+            if (_bytes[i] == (byte)'<' && IsCdataAt(i))
             {
-                if (text[i] == '\r')
-                {
-                    if (i + 1 < text.Length && text[i + 1] == '\n') i++;
-                    sb.Append('\n');
-                }
-                else sb.Append(text[i]);
+                int contentStart = i + 9;
+                int close = IndexOfCdataEnd(contentStart);
+                int contentEnd = close < 0 ? end : close;
+                text.Append(DecodeCdata(contentStart, contentEnd - contentStart));
+                i = close < 0 ? end : close + 3;
+                continue;
             }
-            text = sb.ToString();
+            int segStart = i;
+            while (i < end && !(_bytes[i] == (byte)'<' && IsCdataAt(i))) i++;
+            text.Append(DecodeLiteral(segStart, i - segStart));
         }
-        return text;
+        return text.ToString();
+    }
+
+    /// <summary>True when a '<![CDATA[' section starts exactly at <paramref name="i"/>.</summary>
+    private bool IsCdataAt(int i) =>
+        i + 9 <= _bytes.Length && _bytes.AsSpan(i, 9).SequenceEqual("<![CDATA["u8);
+
+    /// <summary>Finds the ']]>' terminator at or after <paramref name="from"/>, returning its first byte's index or -1.</summary>
+    private int IndexOfCdataEnd(int from)
+    {
+        while (true)
+        {
+            int g = IndexOf((byte)'>', from);
+            if (g < 0) return -1;
+            if (g >= from + 2 && _bytes[g - 1] == (byte)']' && _bytes[g - 2] == (byte)']') return g - 2;
+            from = g + 1;
+        }
+    }
+
+    /// <summary>Decodes one run of literal character data: line endings are normalized first (the XML line-end processing
+    /// model applies to literal data, before references are decoded), then entity and character references are expanded.</summary>
+    private string DecodeLiteral(int start, int length)
+    {
+        ReadOnlySpan<byte> literal = NormalizeLineEndings(_bytes, start, length) ?? _bytes.AsSpan(start, length);
+        if (literal.Contains((byte)'&')) return Unescape(literal.ToArray());
+        return Encoding.UTF8.GetString(literal);
+    }
+
+    /// <summary>Decodes CDATA section content: literal character data with line endings normalized, never entity-decoded.</summary>
+    private string DecodeCdata(int start, int length)
+    {
+        ReadOnlySpan<byte> literal = NormalizeLineEndings(_bytes, start, length) ?? _bytes.AsSpan(start, length);
+        return Encoding.UTF8.GetString(literal);
+    }
+
+    /// <summary>Normalizes literal line endings (CRLF and lone CR become LF). Returns null when the range has no CR,
+    /// so callers avoid a copy in the common case.</summary>
+    private static byte[]? NormalizeLineEndings(byte[] bytes, int start, int length)
+    {
+        int end = start + length;
+        bool hasCr = false;
+        for (int i = start; i < end; i++)
+            if (bytes[i] == (byte)'\r') { hasCr = true; break; }
+        if (!hasCr) return null;
+        // Count CRLF pairs for the exact shrunk size, then fill.
+        int pairs = 0;
+        for (int i = start; i < end; i++)
+            if (bytes[i] == (byte)'\r' && i + 1 < end && bytes[i + 1] == (byte)'\n') { pairs++; i++; }
+        var copy = new byte[length - pairs];
+        int j = 0;
+        for (int i = start; i < end;)
+        {
+            if (bytes[i] == (byte)'\r')
+            {
+                copy[j++] = (byte)'\n';
+                i += (i + 1 < end && bytes[i + 1] == (byte)'\n') ? 2 : 1;
+            }
+            else copy[j++] = bytes[i++];
+        }
+        return copy;
     }
 
     /// <summary>Skips the current element entirely (cursor just past its opening tag).</summary>
