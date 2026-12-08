@@ -3160,7 +3160,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 EmitMaterialize(b, m, coreAssembly, module, readModels);
             }
             b.AppendLine("public override bool TryDeserialize(global::System.Type type, global::System.ReadOnlySpan<byte> xml, out object? value) {");
-            b.AppendLine("if (Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations) { value = null; return false; }");
+            b.AppendLine("if (Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.UnmappedMemberHandling != default || xml.Length > Options.MaxCharactersInDocument) { value = null; return false; }");
             foreach (var m in readModels)
             {
                 b.Append("if (type == typeof(").Append(m.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(")) {");
