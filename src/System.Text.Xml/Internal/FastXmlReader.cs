@@ -72,38 +72,69 @@ public ref struct FastXmlReader
         _bytes = bytes;
     }
 
-    /// <summary>Skips the root element's opening tag; declines leading XML declarations/PIs to reflection (#409).</summary>
+    /// <summary>Skips the root element's opening tag; declines leading XML declarations/PIs/comments to reflection (#409).</summary>
     /// <returns>The root element name. <see cref="HasAttributes"/> / <see cref="HasNamespacePrefix"/> / <see cref="IsSelfClosing"/> describe the root tag.</returns>
     public ReadOnlySpan<byte> SkipRootOpenTag()
     {
-        if (_i + 1 < _bytes.Length && _bytes[_i] == (byte)'<' && _bytes[_i + 1] == (byte)'?')
+        if (_i + 1 < _bytes.Length && _bytes[_i] == (byte)'<' && (_bytes[_i + 1] == (byte)'?' || _bytes[_i + 1] == (byte)'!'))
             return TruncatedOpenTag();
         return ReadOpenTag();
     }
 
-    /// <summary>Advances to the next element.</summary>
-    /// <returns>True for an opening tag (name exposed, cursor just past '>'), false for a closing tag (name exposed), end of input, or an unexpected declaration/comment. The flags describe the read tag.</returns>
+    /// <summary>Advances to the next element, skipping whitespace, well-formed comments, and processing instructions.</summary>
+    /// <returns>True for an opening tag (name exposed, cursor just past '>'), false for a closing tag (name exposed), end of input, or unexpected/malformed markup. The flags describe the read tag.</returns>
     public bool NextTag(out ReadOnlySpan<byte> name)
     {
-        // Skip whitespace between elements.
+        // A self-closing opening tag pushed a namespace scope that has no matching closing tag to pop it;
+        // pop it once here before advancing so the element's prefix declarations do not leak into subsequent siblings.
+        if (IsSelfClosing)
+        {
+            PopNamespace();
+            IsSelfClosing = false;
+        }
+        if (StructuralError)
+        {
+            name = default; HasAttributes = false; HasNamespacePrefix = false;
+            return false;
+        }
+        // Skip whitespace, comments, and processing instructions between elements.
         while (_i < _bytes.Length)
         {
             byte c = _bytes[_i];
-            if (c == (byte)' ' || c == (byte)'\t' || c == (byte)'\n' || c == (byte)'\r') { _i++; continue; }
+            if (IsWhitespace(c)) { _i++; continue; }
+            if (c == (byte)'<' && _i + 1 < _bytes.Length)
+            {
+                byte next = _bytes[_i + 1];
+                if (next == (byte)'!' && IsCommentAt(_i, _bytes.Length))
+                {
+                    if (!TrySkipComment())
+                    {
+                        name = default; HasAttributes = false; HasNamespacePrefix = false;
+                        return false;
+                    }
+                    continue;
+                }
+                if (next == (byte)'?')
+                {
+                    if (!TrySkipProcessingInstruction())
+                    {
+                        name = default; HasAttributes = false; HasNamespacePrefix = false;
+                        return false;
+                    }
+                    continue;
+                }
+            }
             break;
         }
-        // A self-closing opening tag pushed a namespace scope that has no matching closing tag to pop it;
-        // pop it here so the element's prefix declarations do not leak into subsequent siblings.
-        if (IsSelfClosing) PopNamespace();
         if (_i >= _bytes.Length)
         {
-            name = default; HasAttributes = false; HasNamespacePrefix = false; IsSelfClosing = false;
+            name = default; HasAttributes = false; HasNamespacePrefix = false;
             return false;
         }
         if (_bytes[_i] != (byte)'<')
         {
             // Unexpected text outside an element — force the deserializer to fall back.
-            name = default; HasAttributes = false; HasNamespacePrefix = false; IsSelfClosing = false;
+            name = default; HasAttributes = false; HasNamespacePrefix = false;
             return false;
         }
         if (_i + 1 >= _bytes.Length)
@@ -120,7 +151,7 @@ public ref struct FastXmlReader
             }
             name = CloseName(_i + 2, gt);
             _i = gt + 1;
-            HasAttributes = false; HasNamespacePrefix = false; IsSelfClosing = false;
+            HasAttributes = false; HasNamespacePrefix = false;
             PopNamespace();
             if (!NameMatchesTop(name)) StructuralError = true;
             else PopName();
@@ -128,9 +159,8 @@ public ref struct FastXmlReader
         }
         if (c2 == (byte)'?' || c2 == (byte)'!')
         {
-            // A declaration, comment, or processing instruction in the element sequence is not
-            // handled by the generated deserializer — force fallback.
-            name = default; HasAttributes = false; HasNamespacePrefix = false; IsSelfClosing = false;
+            // Declarations or CDATA in an object element sequence are not handled by the generated deserializer — force fallback.
+            name = default; HasAttributes = false; HasNamespacePrefix = false;
             return false;
         }
         name = ReadOpenTag();
@@ -141,26 +171,44 @@ public ref struct FastXmlReader
     public string ReadText()
     {
         int start = _i;
-        bool sawCdata = false;
+        bool sawSegments = false;
         while (_i < _bytes.Length)
         {
             int lt = IndexOf((byte)'<', _i);
             if (lt < 0) { _i = _bytes.Length; break; }
             _i = lt;
-            if (IsCdataAt(_i))
+            if (_i + 1 >= _bytes.Length) break;
+            byte c2 = _bytes[_i + 1];
+            if (c2 == (byte)'!')
             {
-                sawCdata = true;
-                int close = IndexOfCdataEnd(_i + 9);
-                if (close < 0)
+                if (IsCdataAt(_i))
                 {
-                    StructuralError = true;
-                    _i = _bytes.Length;
-                    break;
+                    sawSegments = true;
+                    int close = IndexOfCdataEnd(_i + 9);
+                    if (close < 0)
+                    {
+                        StructuralError = true;
+                        _i = _bytes.Length;
+                        break;
+                    }
+                    _i = close + 3;
+                    continue;
                 }
-                _i = close + 3;
+                if (IsCommentAt(_i, _bytes.Length))
+                {
+                    sawSegments = true;
+                    if (!TrySkipComment()) break;
+                    continue;
+                }
+                break; // other <! markup (e.g. <!DOCTYPE) — handled as structural error below
+            }
+            if (c2 == (byte)'?')
+            {
+                sawSegments = true;
+                if (!TrySkipProcessingInstruction()) break;
                 continue;
             }
-            break; // the element's closing tag (or markup this path does not handle)
+            break; // the element's closing tag (or unexpected child element)
         }
         int end = _i;
         {
@@ -179,24 +227,40 @@ public ref struct FastXmlReader
         }
 
         if (StructuralError) return "";
-        if (!sawCdata) return DecodeLiteral(_bytes.Slice(start, end - start));
+        if (!sawSegments) return DecodeLiteral(_bytes.Slice(start, end - start));
 
         var text = new StringBuilder(end - start);
         int i = start;
         while (i < end)
         {
-            if (_bytes[i] == (byte)'<' && IsCdataAt(i))
+            if (_bytes[i] == (byte)'<' && i + 1 < end)
             {
-                int contentStart = i + 9;
-                int close = IndexOfCdataEnd(contentStart);
-                int contentEnd = close < 0 ? end : close;
-                text.Append(DecodeCdata(_bytes.Slice(contentStart, contentEnd - contentStart)));
-                if (StructuralError) return "";
-                i = close < 0 ? end : close + 3;
-                continue;
+                byte b2 = _bytes[i + 1];
+                if (b2 == (byte)'!' && IsCdataAt(i, end))
+                {
+                    int contentStart = i + 9;
+                    int close = IndexOfCdataEnd(contentStart);
+                    int contentEnd = (close < 0 || close > end) ? end : close;
+                    text.Append(DecodeCdata(_bytes.Slice(contentStart, contentEnd - contentStart)));
+                    if (StructuralError) return "";
+                    i = (close < 0 || close + 3 > end) ? end : close + 3;
+                    continue;
+                }
+                if (b2 == (byte)'!' && IsCommentAt(i, end))
+                {
+                    int dd = _bytes.Slice(i + 4, end - (i + 4)).IndexOf("--"u8);
+                    i = (dd < 0 || i + 4 + dd + 3 > end) ? end : i + 4 + dd + 3;
+                    continue;
+                }
+                if (b2 == (byte)'?')
+                {
+                    int piEnd = _bytes.Slice(i + 2, end - (i + 2)).IndexOf("?>"u8);
+                    i = (piEnd < 0 || i + 2 + piEnd + 2 > end) ? end : i + 2 + piEnd + 2;
+                    continue;
+                }
             }
-            int nextCdata = FindNextCdata(i, end);
-            int segEnd = nextCdata < 0 ? end : nextCdata;
+            int nextSpecial = FindNextMarkupInText(i, end);
+            int segEnd = nextSpecial < 0 ? end : nextSpecial;
             text.Append(DecodeLiteral(_bytes.Slice(i, segEnd - i)));
             if (StructuralError) return "";
             i = segEnd;
@@ -204,7 +268,7 @@ public ref struct FastXmlReader
         return text.ToString();
     }
 
-    private int FindNextCdata(int from, int limit)
+    private int FindNextMarkupInText(int from, int limit)
     {
         int i = from;
         while (i < limit)
@@ -212,15 +276,97 @@ public ref struct FastXmlReader
             int lt = _bytes.Slice(i, limit - i).IndexOf((byte)'<');
             if (lt < 0) return -1;
             i += lt;
-            if (i + 9 <= limit && IsCdataAt(i)) return i;
+            if (i + 1 < limit)
+            {
+                byte c2 = _bytes[i + 1];
+                if (c2 == (byte)'?' || (c2 == (byte)'!' && (IsCdataAt(i, limit) || IsCommentAt(i, limit))))
+                    return i;
+            }
             i++;
         }
         return -1;
     }
 
     /// <summary>True when a '&lt;![CDATA[' section starts exactly at <paramref name="i"/>.</summary>
-    private bool IsCdataAt(int i) =>
-        i + 9 <= _bytes.Length && _bytes.Slice(i, 9).SequenceEqual("<![CDATA["u8);
+    private bool IsCdataAt(int i) => IsCdataAt(i, _bytes.Length);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool IsCdataAt(int i, int limit) =>
+        i + 9 <= limit && _bytes.Slice(i, 9).SequenceEqual("<![CDATA["u8);
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private bool IsCommentAt(int i, int limit) =>
+        i + 4 <= limit && _bytes.Slice(i, 4).SequenceEqual("<!--"u8);
+
+    private bool TrySkipComment()
+    {
+        if (!IsCommentAt(_i, _bytes.Length))
+        {
+            StructuralError = true;
+            _i = _bytes.Length;
+            return false;
+        }
+        int bodyStart = _i + 4;
+        int dd = _bytes.Slice(bodyStart).IndexOf("--"u8);
+        if (dd < 0 || bodyStart + dd + 2 >= _bytes.Length || _bytes[bodyStart + dd + 2] != (byte)'>' ||
+            !IsValidXmlUtf8(_bytes.Slice(bodyStart, dd)))
+        {
+            StructuralError = true;
+            _i = _bytes.Length;
+            return false;
+        }
+        _i = bodyStart + dd + 3;
+        return true;
+    }
+
+    private bool TrySkipProcessingInstruction()
+    {
+        if (_i + 1 >= _bytes.Length || _bytes[_i] != (byte)'<' || _bytes[_i + 1] != (byte)'?')
+        {
+            StructuralError = true;
+            _i = _bytes.Length;
+            return false;
+        }
+        int pos = _i + 2;
+        int targetEnd = pos;
+        while (targetEnd < _bytes.Length && !IsWhitespace(_bytes[targetEnd]) && _bytes[targetEnd] != (byte)'?')
+            targetEnd++;
+        if (targetEnd >= _bytes.Length)
+        {
+            StructuralError = true;
+            _i = _bytes.Length;
+            return false;
+        }
+        ReadOnlySpan<byte> target = _bytes.Slice(pos, targetEnd - pos);
+        if ((target.Length == 3 && (target[0] | 0x20) == (byte)'x' && (target[1] | 0x20) == (byte)'m' && (target[2] | 0x20) == (byte)'l') ||
+            !IsValidFourthEditionUtf8NCName(target))
+        {
+            StructuralError = true;
+            _i = _bytes.Length;
+            return false;
+        }
+        if (_bytes[targetEnd] == (byte)'?')
+        {
+            if (targetEnd + 1 >= _bytes.Length || _bytes[targetEnd + 1] != (byte)'>')
+            {
+                StructuralError = true;
+                _i = _bytes.Length;
+                return false;
+            }
+            _i = targetEnd + 2;
+            return true;
+        }
+        int bodyStart = targetEnd + 1;
+        int piEnd = _bytes.Slice(bodyStart).IndexOf("?>"u8);
+        if (piEnd < 0 || !IsValidXmlUtf8(_bytes.Slice(bodyStart, piEnd)))
+        {
+            StructuralError = true;
+            _i = _bytes.Length;
+            return false;
+        }
+        _i = bodyStart + piEnd + 2;
+        return true;
+    }
 
     /// <summary>Finds the ']]&gt;' terminator at or after <paramref name="from"/>, returning its first byte's index or -1.</summary>
     private int IndexOfCdataEnd(int from)
@@ -296,11 +442,31 @@ public ref struct FastXmlReader
         return j;
     }
 
-    /// <summary>True when only whitespace remains until end of input: the document's single root element is complete.</summary>
+    /// <summary>True when only whitespace, well-formed comments, and processing instructions remain until end of input: the document's single root element is complete.</summary>
     public bool AtDocumentEnd()
     {
-        while (_i < _bytes.Length && IsWhitespace(_bytes[_i])) _i++;
-        return _i >= _bytes.Length;
+        if (StructuralError) return false;
+        while (_i < _bytes.Length)
+        {
+            byte c = _bytes[_i];
+            if (IsWhitespace(c)) { _i++; continue; }
+            if (c == (byte)'<' && _i + 1 < _bytes.Length)
+            {
+                byte c2 = _bytes[_i + 1];
+                if (c2 == (byte)'!' && IsCommentAt(_i, _bytes.Length))
+                {
+                    if (!TrySkipComment()) return false;
+                    continue;
+                }
+                if (c2 == (byte)'?')
+                {
+                    if (!TrySkipProcessingInstruction()) return false;
+                    continue;
+                }
+            }
+            return false;
+        }
+        return true;
     }
 
     private ReadOnlySpan<byte> CloseName(int nameStart, int nameEnd)
@@ -385,16 +551,9 @@ public ref struct FastXmlReader
             }
             else if (c2 == (byte)'!')
             {
-                if (_i + 4 <= _bytes.Length && _bytes.Slice(_i, 4).SequenceEqual("<!--"u8))
+                if (IsCommentAt(_i, _bytes.Length))
                 {
-                    int dd = _bytes.Slice(_i + 4).IndexOf("--"u8);
-                    if (dd < 0 || _i + 4 + dd + 2 >= _bytes.Length || _bytes[_i + 4 + dd + 2] != (byte)'>')
-                    {
-                        StructuralError = true;
-                        _i = _bytes.Length;
-                        return;
-                    }
-                    _i = _i + 4 + dd + 3;
+                    if (!TrySkipComment()) return;
                 }
                 else if (IsCdataAt(_i))
                 {
@@ -416,14 +575,7 @@ public ref struct FastXmlReader
             }
             else if (c2 == (byte)'?')
             {
-                int piEnd = _bytes.Slice(_i + 2).IndexOf("?>"u8);
-                if (piEnd < 0)
-                {
-                    StructuralError = true;
-                    _i = _bytes.Length;
-                    return;
-                }
-                _i = _i + 2 + piEnd + 2;
+                if (!TrySkipProcessingInstruction()) return;
             }
             else
             {
