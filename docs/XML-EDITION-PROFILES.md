@@ -808,9 +808,19 @@ originals passed. The three-member evidence at
 and `observations.json` SHA-256
 `be000408e8e9b0551bcbb40343cbac9992823e130539354d5000e76353b28d23`.
 
-The bounded positive codec operations are qualified; broader original/diagnostic
-coverage under #249, other/custom encodings (#250), external-context processor
-requirements (#259) and the unrestricted processor classes above remain open.
+Follow-up qualification under #249 (`OptionalByteEncodingQualificationTests`)
+now covers the four admitted case-insensitive declaration names (`iso-8859-1`,
+`latin1`, `windows-1252`, `cp1252`) across public reader, event, serializer,
+async enumerable and internal-DTD validation routes; declaration/BOM/signature
+consistency and unsupported-alias boundaries (`AllowLatin1AndWindows1252 = false`
+and `true`); full 256-byte XML 1.0 §2.2 character legality and Windows-1252
+`0x80`–`0x9F` (including `0x81`/`0x8D`/`0x8F`/`0x90`/`0x9D`) differential
+parity against `System.Xml.XmlReader`; 1-byte/3-byte split declarations,
+multi-chunk buffering (>4 KiB), exact fault locations and terminal diagnostic
+stability; Fourth vs Fifth Edition name/version rules; non-seekable borrowed
+stream ownership; and unchanged default UTF-8/UTF-16 policy. Other/custom
+encodings (#250), external-context processor requirements (#259) and the
+unrestricted processor classes above remain open.
 The historical XML 1.1/Namespaces 1.1 checklist item is separate: the public
 options and factories select only XML 1.0 Fourth/Fifth with Namespaces 1.0 Third
 Edition, the internal XML 1.1 research profile is finite, and the owned writer
