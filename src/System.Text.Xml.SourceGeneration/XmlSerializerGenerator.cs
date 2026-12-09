@@ -2677,6 +2677,17 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         if (nsModels.Contains(model)) b.Append(", string? parentNs");
         b.Append(") {");
         b.AppendLine();
+        // Reflection requires exact runtime-type identity for object-model writes ("Polymorphism requires an
+        // explicit converter (not implicit type truncation).", XmlSerializer.cs): a nested member or collection
+        // item holding a subclass instance would otherwise serialize the base view and silently drop derived
+        // data. Null keeps its existing behavior - reflection's identity check skips null too (:738) and this
+        // method already handles null o the way it always has. The check tests a separate object-typed local so
+        // o stays trusted non-null downstream (testing o directly would mark it maybe-null and warn on every
+        // member read), and Object.GetType is nonvirtual, so a model-hidden GetType cannot intercept.
+        b.Append("global::System.Object? __ident = o;");
+        b.AppendLine();
+        b.Append("if (__ident is not null && __ident.GetType() != typeof(").Append(full).Append(")) throw new global::System.NotSupportedException(\"Polymorphism requires an explicit converter (not implicit type truncation).\");");
+        b.AppendLine();
         bool hasTextMember = GetTextMember(coreAssembly, model) is not null;
         if (!hasTextMember && supportIndentation)
         {
