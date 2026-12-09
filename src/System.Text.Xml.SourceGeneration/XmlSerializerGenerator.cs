@@ -2369,6 +2369,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.Append("    if (System.Text.Xml.Internal.FastXmlReader.IsName(__tag, ").Append(Literal(xmlName))
                 .Append(")")
                 .Append(nsCheck)
+                // Issue #402: this branch materializes an EMPTY pending - it never reads the tag's attributes - so
+                // attributed self-closing shapes stay declined (the open-form branch below handles them via Read{M}).
                 .Append(" && !r.HasAttributes && !r.HasNamespacePrefix && r.IsSelfClosing) {");
             b.AppendLine();
             b.Append("        if (").Append(bufferVar).Append("Seen) return null;");
@@ -2396,11 +2398,22 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.Append("    }");
             b.AppendLine();
         }
+        // Issue #402: attribute-carrying tags are accepted when the member's model declares attribute properties
+        // (root-gate rule); duplicates still decline through ValidateAttributeRegion's StructuralError latch.
+        var branchT = UnwrapNullable(coreAssembly, p.Type);
+        bool branchModelAttrs = branchT is INamedTypeSymbol bnAttr && bnAttr.TypeKind == TypeKind.Class
+            && readModels.Contains(bnAttr) && HasAttributeProperties(coreAssembly, bnAttr);
         b.Append("    if (System.Text.Xml.Internal.FastXmlReader.IsName(__tag, ").Append(Literal(xmlName))
             .Append(")")
             .Append(nsCheck)
-            .Append(" && !r.HasAttributes && !r.HasNamespacePrefix && !r.IsSelfClosing) {");
-        b.AppendLine();
+            .Append(branchModelAttrs ? " && !r.HasNamespacePrefix && !r.IsSelfClosing) {" : " && !r.HasAttributes && !r.HasNamespacePrefix && !r.IsSelfClosing) {");
+        b.AppendLine();        // Issue #294/#402: without the blanket attribute gate a full-form nil tag would reach this branch and
+        // materialize a default instance; any nil element stays with reflection, which validates its content.
+        if (branchModelAttrs)
+        {
+            b.Append("        if (r.IsNilElement()) return null;");
+            b.AppendLine();
+        }
         // Duplicate detection (#360): the seen flag also covers nil-branch occurrences, so a member reached
         // twice — value/value, value/nil or nil/value — declines here before any parse can throw.
         b.Append("        if (").Append(bufferVar).Append("Seen) return null;");
@@ -2478,14 +2491,33 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             && GetTextMember(coreAssembly, nmItem) is null && !HasRequiredMember(coreAssembly, nmItem))
         {
             // #279 coverage rank (oracle runs 5-6): a self-closing model item materializes a default entry,
-            // matching reflection's <Item /> -> defaults rule; attributed and prefixed shapes still decline.
-            b.Append("    if (!System.Text.Xml.Internal.FastXmlReader.IsName(__it, \"Item\") || r.HasAttributes || r.HasNamespacePrefix" + itemNsCheck + ") return null;");
+            // matching reflection's <Item /> -> defaults rule. Issue #402: an attributed item model accepts its
+            // tag's attributes (root-gate rule); prefixed shapes and unattributed models still decline.
+            b.Append("    if (!System.Text.Xml.Internal.FastXmlReader.IsName(__it, \"Item\")" + (HasAttributeProperties(coreAssembly, nmItem) ? "" : " || r.HasAttributes") + " || r.HasNamespacePrefix" + itemNsCheck + ") return null;");
             b.AppendLine();
+            if (HasAttributeProperties(coreAssembly, nmItem))
+            {
+                // Issue #402/#294: nil items stay with reflection. An attributed SELF-CLOSING item also declines:
+                // the default-entry add below would ignore its attributes (the open-form path reads them via Read{M}).
+                b.Append("    if (r.IsNilElement() || (r.IsSelfClosing && r.HasAttributes)) return null;");
+                b.AppendLine();
+            }
             b.Append("    if (r.IsSelfClosing) { __list.Add(new Pending").Append(FastMethodName(nmItem)).Append("()); continue; }");
         }
         else
         {
-            b.Append("    if (!System.Text.Xml.Internal.FastXmlReader.IsName(__it, \"Item\") || r.HasAttributes || r.HasNamespacePrefix || r.IsSelfClosing" + itemNsCheck + ") return null;");
+            // Issue #402: attributed class items (e.g. required-attribute models) accept their tag's attributes;
+            // scalars, strings and unattributed models keep declining. Self-closing stays declined here because
+            // the empty pending would bypass this model family's completion checks (#398 deferral).
+            bool elseModelAttrs = itemNamed is INamedTypeSymbol enAttr && enAttr.TypeKind == TypeKind.Class
+                && readModels.Contains(enAttr) && HasAttributeProperties(coreAssembly, enAttr);
+            b.Append("    if (!System.Text.Xml.Internal.FastXmlReader.IsName(__it, \"Item\")" + (elseModelAttrs ? "" : " || r.HasAttributes") + " || r.HasNamespacePrefix || r.IsSelfClosing" + itemNsCheck + ") return null;");
+            if (elseModelAttrs)
+            {
+                // Issue #402/#294: same nil escape as the attributed model-item branch above.
+                b.Append("    if (r.IsNilElement()) return null;");
+                b.AppendLine();
+            }
         }
         b.AppendLine();
         if (itemNamed is INamedTypeSymbol n && IsReadSupportedScalar(coreAssembly, n))
