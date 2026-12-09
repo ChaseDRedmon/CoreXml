@@ -107,13 +107,13 @@ public class FastPathInvalidUtf8Tests
     {
         // Oracle R2/R3 (probe run 17): invalid UTF-8 bytes in a plain attribute name replaced-decoded and the token
         // was ignored - acceptance where reflection throws "Invalid or truncated XML byte sequence."
-        var r2 = Bytes("<U8TextOuter><TA A=\"x\">", new byte[] { 0xC3, 0x28 }, "z=\"1\"></TA></U8TextOuter>");
+        var r2 = Bytes("<U8TextOuter><TA A=\"x\" ", new byte[] { 0xC3, 0x28 }, "z=\"1\"></TA></U8TextOuter>");
         Assert.False(Ctx().TryDeserialize(typeof(U8TextOuter), r2, out _));
         var ex = Xunit.Record.Exception(() => S.Deserialize(r2, typeof(U8TextOuter), new XmlSerializerOptions()));
         Assert.NotNull(ex);
         Assert.Contains(InvalidMsg, ex!.Message);
 
-        var r3 = Bytes("<U8TextOuter><TA A=\"x\">", new byte[] { 0xFF }, "z=\"1\"></TA></U8TextOuter>");
+        var r3 = Bytes("<U8TextOuter><TA A=\"x\" ", new byte[] { 0xFF }, "z="1"></TA></U8TextOuter>");
         Assert.False(Ctx().TryDeserialize(typeof(U8TextOuter), r3, out _));
     }
 
