@@ -16,6 +16,7 @@ public sealed class XmlSerializerOptions
     private bool _ignoreReferenceCycles, _allowLatin1AndWindows1252;
     private Xml10Edition _xmlEdition = Xml10Edition.Fifth;
     private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters, _respectNullableAnnotations;
+    private bool _useCollectionPropertyNameAsItemName, _useXsiTypeDiscriminator;
     private int _maxDepth = 64;
     private char _indentCharacter = ' ';
     private int _indentSize = 2;
@@ -73,6 +74,8 @@ public sealed class XmlSerializerOptions
         _propertyNameCaseInsensitive = options._propertyNameCaseInsensitive;
         _respectRequiredConstructorParameters = options._respectRequiredConstructorParameters;
         _respectNullableAnnotations = options._respectNullableAnnotations;
+        _useCollectionPropertyNameAsItemName = options._useCollectionPropertyNameAsItemName;
+        _useXsiTypeDiscriminator = options._useXsiTypeDiscriminator;
         _maxDepth = options._maxDepth;
         _maxCharactersInDocument = options._maxCharactersInDocument;
         _maxCharactersFromEntities = options._maxCharactersFromEntities;
@@ -167,6 +170,10 @@ public sealed class XmlSerializerOptions
     /// <summary>Checks present member inputs and non-omitted getter results against immutable nullable metadata; defaults to false.</summary>
     /// <remarks>Does not require missing members or validate defaults, root null or collection elements. Existing omission and XML representation rules remain.</remarks>
     public bool RespectNullableAnnotations { get => _respectNullableAnnotations; set { VerifyMutable(); _respectNullableAnnotations = value; } }
+    /// <summary>Uses the collection member's element name and namespace as item element names for non-dictionary collections; defaults to false (&lt;Item&gt;).</summary>
+    public bool UseCollectionPropertyNameAsItemName { get => _useCollectionPropertyNameAsItemName; set { VerifyMutable(); _useCollectionPropertyNameAsItemName = value; } }
+    /// <summary>Uses standard XML Schema instance xsi:type discriminators for root, member and collection-item polymorphism; defaults to false.</summary>
+    public bool UseXsiTypeDiscriminator { get => _useXsiTypeDiscriminator; set { VerifyMutable(); _useXsiTypeDiscriminator = value; } }
     public int MaxDepth
     {
         get => _maxDepth;

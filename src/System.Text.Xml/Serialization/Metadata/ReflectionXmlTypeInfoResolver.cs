@@ -36,7 +36,9 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
     {
         ArgumentNullException.ThrowIfNull(type);
         XmlSerializerOptions.VerifyReflectionContractDiscoveryEnabled();
-        if (!type.IsClass || !type.IsVisible || type == typeof(object) || type.IsAbstract || type.ContainsGenericParameters)
+        var includes = type.GetCustomAttributes<XmlIncludeAttribute>(inherit: false).ToArray();
+        if (!type.IsClass || !type.IsVisible || type == typeof(object) || (type.IsAbstract && includes.Length == 0) || type.ContainsGenericParameters ||
+            (type.IsAbstract && (Scalar.IsSupported(type) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type))))
             throw new NotSupportedException($"'{type}' is not a supported concrete object contract.");
         var root = type.GetCustomAttribute<XmlRootAttribute>();
         var members = type.GetProperties(BindingFlags.Instance | BindingFlags.Public);
@@ -52,10 +54,10 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         if (selected is not null && (!selected.IsPublic || selected.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
             (selected.CallingConvention & CallingConventions.VarArgs) != 0))
             throw new NotSupportedException("XmlConstructor requires a supported public constructor.");
-        var constructor = selected is null ? type.GetConstructor(Type.EmptyTypes) : selected.GetParameters().Length == 0 ? selected : null;
+        var constructor = type.IsAbstract ? null : selected is null ? type.GetConstructor(Type.EmptyTypes) : selected.GetParameters().Length == 0 ? selected : null;
         int[] parameterIndices = []; PropertyInfo[] initializers = [];
         // Marked zero and public zero without mapped INIT keep the legacy factory and lifecycle.
-        var parameterized = constructor is null || selected is null && members.Any(p => p.GetMethod?.IsPublic == true &&
+        var parameterized = type.IsAbstract ? null : constructor is null || selected is null && members.Any(p => p.GetMethod?.IsPublic == true &&
             p.GetIndexParameters().Length == 0 && IsInitOnly(p) && GetIgnoreCondition(p) != XmlIgnoreCondition.Always)
             ? ScalarConstructor(type, members, selected, out parameterIndices, out initializers) : null;
         if (parameterized is not null) constructor = null;
@@ -95,8 +97,10 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             if (ignored) continue;
             var element = p.GetCustomAttribute<XmlElementAttribute>();
             var attribute = p.GetCustomAttribute<XmlAttributeAttribute>();
+            var arrayItem = p.GetCustomAttribute<XmlArrayItemAttribute>();
             bool text = p.IsDefined(typeof(XmlTextAttribute));
-            if ((element is null ? 0 : 1) + (attribute is null ? 0 : 1) + (text ? 1 : 0) > 1)
+            if ((element is null ? 0 : 1) + (attribute is null ? 0 : 1) + (text ? 1 : 0) > 1 ||
+                (arrayItem is not null && (attribute is not null || text)))
                 throw new InvalidOperationException($"Conflicting XML mapping on '{p.Name}'.");
             bool bound = parameterized is not null && parameterIndices.Contains(properties.Count);
             if (!bound && p.SetMethod?.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)) == true)
@@ -122,12 +126,15 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                     catch (Exception ex) { throw new TargetInvocationException(ex); }
                 };
             }
-            properties.Add(new XmlPropertyInfo(element?.Name ?? attribute?.Name ?? p.Name, p.PropertyType,
+            var propertyInfo = new XmlPropertyInfo(element?.Name ?? attribute?.Name ?? p.Name, p.PropertyType,
                 get, set,
                 attribute is not null ? XmlMemberKind.Attribute : text ? XmlMemberKind.Text : XmlMemberKind.Element,
                 element?.Namespace ?? attribute?.Namespace ?? "", required, p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0, null,
                 canBeNull && nullable?.ReadState != NullabilityState.NotNull,
-                canBeNull && (parameter is null ? nullable?.WriteState : nullableContext.Create(parameter).WriteState) != NullabilityState.NotNull, ignoreCondition, creation));
+                canBeNull && (parameter is null ? nullable?.WriteState : nullableContext.Create(parameter).WriteState) != NullabilityState.NotNull, ignoreCondition, creation);
+            if (arrayItem is not null)
+                propertyInfo = propertyInfo.WithCollectionItem(arrayItem.ElementName, arrayItem.Namespace);
+            properties.Add(propertyInfo);
         }
         foreach (var field in fields.OrderBy(f => f.Name, StringComparer.Ordinal))
         {
@@ -175,6 +182,42 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             callbacks && typeof(IXmlOnDeserializing).IsAssignableFrom(type) ? static o => ((IXmlOnDeserializing)o).OnDeserializing() : null,
             callbacks && typeof(IXmlOnDeserialized).IsAssignableFrom(type) ? static o => ((IXmlOnDeserialized)o).OnDeserialized() : null,
             type.GetCustomAttribute<XmlUnmappedMemberHandlingAttribute>(inherit: false)?.UnmappedMemberHandling);
+        if (includes.Length > 0)
+        {
+            if (parameterized is not null)
+                throw new NotSupportedException("Root polymorphism requires unwrapped ordinary parameterless class contracts.");
+            var derivedEntries = new List<KeyValuePair<string, XmlTypeInfo>>();
+            var seenDerivedTypes = new HashSet<Type>();
+            var seenTokens = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var include in includes)
+            {
+                var includeType = include.Type ?? throw new ArgumentException("XmlInclude type cannot be null.", nameof(type));
+                if (!includeType.IsSubclassOf(type))
+                    throw new ArgumentException($"Included type '{includeType}' must derive from '{type}'.", nameof(type));
+                var includedInfo = GetTypeInfoCore(includeType)!;
+                var includedBase = includedInfo.PolymorphicBase ?? includedInfo;
+                if (!includeType.IsAbstract)
+                {
+                    string token = includedBase.RootName.Name;
+                    if (!seenTokens.Add(token) || !seenDerivedTypes.Add(includedBase.Type))
+                        throw new ArgumentException("Derived contracts require unique tokens and strictly derived types.", nameof(type));
+                    derivedEntries.Add(new KeyValuePair<string, XmlTypeInfo>(token, includedBase));
+                }
+                if (includedInfo.DerivedTypes is not null)
+                {
+                    foreach (var nested in includedInfo.DerivedTypes)
+                    {
+                        if (seenDerivedTypes.Add(nested.Value.Type))
+                        {
+                            if (!seenTokens.Add(nested.Key))
+                                throw new ArgumentException("Derived contracts require unique tokens and strictly derived types.", nameof(type));
+                            derivedEntries.Add(nested);
+                        }
+                    }
+                }
+            }
+            return info.WithDerivedTypes(derivedEntries);
+        }
         if (parameterized is null) return info;
         var invoker = ConstructorInvoker.Create(parameterized);
         var initInvokers = new MethodInvoker[initializers.Length];

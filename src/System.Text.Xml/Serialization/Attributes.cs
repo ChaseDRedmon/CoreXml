@@ -111,6 +111,21 @@ public sealed class XmlElementAttribute(string name) : Attribute
     public string Namespace { get; set; } = "";
 }
 
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field, AllowMultiple = false)]
+public sealed class XmlArrayItemAttribute : Attribute
+{
+    public XmlArrayItemAttribute() { }
+    public XmlArrayItemAttribute(string? elementName) => ElementName = elementName;
+    public string? ElementName { get; set; }
+    public string? Namespace { get; set; }
+}
+
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Interface, AllowMultiple = true)]
+public sealed class XmlIncludeAttribute(Type type) : Attribute
+{
+    public Type Type { get; } = type;
+}
+
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class XmlAttributeAttribute(string name) : Attribute
 {

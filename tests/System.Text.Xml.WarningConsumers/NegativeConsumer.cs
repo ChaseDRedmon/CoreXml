@@ -60,4 +60,16 @@ public static class NegativeConsumer
     public static void Route43(Stream stream, ProbeModel model, XmlSerializerOptions options, XmlTypeInfo<ProbeModel> typedInfo) { _ = Serializer.DeserializeAsyncEnumerable<int>(stream, options, default); }
     public static void Route44(Stream stream, ProbeModel model, XmlSerializerOptions options, XmlTypeInfo<ProbeModel> typedInfo) { _ = Serializer.SerializeAsync<ProbeModel>(stream, model, options, default); }
     public static void Route45(Stream stream, ProbeModel model, XmlSerializerOptions options, XmlTypeInfo<ProbeModel> typedInfo) { _ = Serializer.SerializeAsync<ProbeModel>(stream, model, options, typedInfo, default); }
+    public static void Route46(CoreXmlWriter writer, ProbeModel model, XmlSerializerOptions options) { Serializer.Serialize<ProbeModel>(writer, model, options); }
+    public static void Route47(CoreXmlWriter writer, ProbeModel model, XmlSerializerOptions options) { Serializer.Serialize(writer, model, typeof(ProbeModel), options); }
+    public static void Route48(CoreXmlWriter writer, ProbeModel model, XmlSerializerContext context) { Serializer.Serialize<ProbeModel>(writer, model, context); }
+    public static void Route49(CoreXmlWriter writer, ProbeModel model, XmlSerializerContext context) { Serializer.Serialize(writer, model, typeof(ProbeModel), context); }
+    public static void Route50(CoreXmlWriter writer, ProbeModel model, XmlSerializerOptions options, XmlTypeInfo<ProbeModel> typedInfo) { Serializer.Serialize<ProbeModel>(writer, model, options, typedInfo); }
+    public static void Route51(CoreXmlWriter writer, ProbeModel model, XmlSerializerOptions options, XmlTypeInfo info) { Serializer.Serialize(writer, model, options, info); }
+    public static void Route52(CoreXmlReader reader, XmlSerializerOptions options) { _ = Serializer.Deserialize<ProbeModel>(reader, options); }
+    public static void Route53(CoreXmlReader reader, XmlSerializerOptions options) { _ = Serializer.Deserialize(reader, typeof(ProbeModel), options); }
+    public static void Route54(CoreXmlReader reader, XmlSerializerContext context) { _ = Serializer.Deserialize<ProbeModel>(reader, context); }
+    public static void Route55(CoreXmlReader reader, XmlSerializerContext context) { _ = Serializer.Deserialize(reader, typeof(ProbeModel), context); }
+    public static void Route56(CoreXmlReader reader, XmlSerializerOptions options, XmlTypeInfo<ProbeModel> typedInfo) { _ = Serializer.Deserialize<ProbeModel>(reader, options, typedInfo); }
+    public static void Route57(CoreXmlReader reader, XmlSerializerOptions options, XmlTypeInfo info) { _ = Serializer.Deserialize(reader, options, info); }
 }

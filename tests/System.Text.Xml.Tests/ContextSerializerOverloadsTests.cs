@@ -212,7 +212,24 @@ public sealed class ContextSerializerOverloadsTests
     {
         var (output, run) = Generate(Probe("")); Valid(output, run);
         var methods = output.GetTypeByMetadataName("System.Text.Xml.XmlSerializer")!.GetMembers().OfType<IMethodSymbol>().Where(m => m.DeclaredAccessibility == Accessibility.Public).ToArray();
-        var includingGenericContextCharSpan = methods.Where(m => m.Parameters.LastOrDefault()?.Type.ToDisplayString() == "System.Text.Xml.Serialization.XmlSerializerContext").ToArray();
+        string prefix = "M:System.Text.Xml.XmlSerializer.";
+        var allContextOverloads = methods.Where(m => m.Parameters.LastOrDefault()?.Type.ToDisplayString() == "System.Text.Xml.Serialization.XmlSerializerContext").ToArray();
+        Assert.Equal(18, allContextOverloads.Length);
+        string[] coreContextIds = [
+            "Serialize``1(System.Text.Xml.CoreXmlWriter,``0,System.Text.Xml.Serialization.XmlSerializerContext)",
+            "Serialize(System.Text.Xml.CoreXmlWriter,System.Object,System.Type,System.Text.Xml.Serialization.XmlSerializerContext)",
+            "Deserialize``1(System.Text.Xml.CoreXmlReader,System.Text.Xml.Serialization.XmlSerializerContext)",
+            "Deserialize(System.Text.Xml.CoreXmlReader,System.Type,System.Text.Xml.Serialization.XmlSerializerContext)"
+        ];
+        foreach (string coreId in coreContextIds)
+        {
+            var m = Assert.Single(allContextOverloads, candidate => candidate.GetDocumentationCommentId() == prefix + coreId);
+            Assert.True(m.IsStatic);
+            Assert.All(m.Parameters, p => { Assert.False(p.IsOptional); Assert.False(p.HasExplicitDefaultValue); });
+            Assert.Contains(m.GetAttributes(), a => a.AttributeClass?.Name == "RequiresUnreferencedCodeAttribute");
+            Assert.Contains(m.GetAttributes(), a => a.AttributeClass?.Name == "RequiresDynamicCodeAttribute");
+        }
+        var includingGenericContextCharSpan = allContextOverloads.Where(m => !coreContextIds.Select(id => prefix + id).Contains(m.GetDocumentationCommentId())).ToArray();
         Assert.Equal(14, includingGenericContextCharSpan.Length);
         var genericContextCharSpan = Assert.Single(includingGenericContextCharSpan, m => m.GetDocumentationCommentId() ==
             "M:System.Text.Xml.XmlSerializer.Deserialize``1(System.ReadOnlySpan{System.Char},System.Text.Xml.Serialization.XmlSerializerContext)");
@@ -271,13 +288,25 @@ public sealed class ContextSerializerOverloadsTests
             addedContext.Parameters.Select(p => p.NullableAnnotation));
         var contexts = allContexts.Where(m => !SymbolEqualityComparer.Default.Equals(m, addedContext)).ToArray();
         Assert.Equal(8, contexts.Length); Assert.All(contexts, m => { Assert.True(m.IsStatic); Assert.False(m.Parameters[^1].IsOptional); Assert.Equal("context", m.Parameters[^1].Name); });
-        string prefix = "M:System.Text.Xml.XmlSerializer.";
         string[] ids = ["Serialize``1(``0,System.Text.Xml.Serialization.XmlSerializerContext)", "Serialize(System.Object,System.Type,System.Text.Xml.Serialization.XmlSerializerContext)",
             "SerializeToUtf8Bytes``1(``0,System.Text.Xml.Serialization.XmlSerializerContext)", "Serialize``1(System.IO.Stream,``0,System.Text.Xml.Serialization.XmlSerializerContext)",
             "Deserialize``1(System.String,System.Text.Xml.Serialization.XmlSerializerContext)", "Deserialize(System.String,System.Type,System.Text.Xml.Serialization.XmlSerializerContext)",
             "Deserialize``1(System.IO.Stream,System.Text.Xml.Serialization.XmlSerializerContext)", "Deserialize``1(System.ReadOnlySpan{System.Byte},System.Text.Xml.Serialization.XmlSerializerContext)"];
         Assert.Equal(ids.Select(id => prefix + id).Order(StringComparer.Ordinal), contexts.Select(m => m.GetDocumentationCommentId()).Order(StringComparer.Ordinal));
-        var includingGenericCharSpan = methods.Where(m => m.Parameters.LastOrDefault()?.Name == "options").ToArray();
+        var allOptionsOverloads = methods.Where(m => m.Parameters.LastOrDefault()?.Name == "options").ToArray();
+        Assert.Equal(18, allOptionsOverloads.Length);
+        foreach (string coreId in coreContextIds)
+        {
+            string optId = prefix + coreId.Replace("System.Text.Xml.Serialization.XmlSerializerContext", "System.Text.Xml.XmlSerializerOptions", StringComparison.Ordinal);
+            var m = Assert.Single(allOptionsOverloads, candidate => candidate.GetDocumentationCommentId() == optId);
+            Assert.True(m.IsStatic);
+            var p = m.Parameters[^1];
+            Assert.True(p.IsOptional); Assert.True(p.HasExplicitDefaultValue); Assert.Null(p.ExplicitDefaultValue);
+            Assert.Equal(NullableAnnotation.Annotated, p.NullableAnnotation);
+            Assert.Contains(m.GetAttributes(), a => a.AttributeClass?.Name == "RequiresUnreferencedCodeAttribute");
+            Assert.Contains(m.GetAttributes(), a => a.AttributeClass?.Name == "RequiresDynamicCodeAttribute");
+        }
+        var includingGenericCharSpan = allOptionsOverloads.Where(m => !coreContextIds.Select(id => prefix + id.Replace("System.Text.Xml.Serialization.XmlSerializerContext", "System.Text.Xml.XmlSerializerOptions", StringComparison.Ordinal)).Contains(m.GetDocumentationCommentId())).ToArray();
         Assert.Equal(14, includingGenericCharSpan.Length);
         var addedGenericCharSpan = Assert.Single(includingGenericCharSpan, m => m.GetDocumentationCommentId() ==
             prefix + "Deserialize``1(System.ReadOnlySpan{System.Char},System.Text.Xml.XmlSerializerOptions)");
