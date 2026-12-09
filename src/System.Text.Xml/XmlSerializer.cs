@@ -14,10 +14,6 @@ public static partial class XmlSerializer
 {
     private const string Xsi = "http://www.w3.org/2001/XMLSchema-instance";
     private const string Xmlns = "http://www.w3.org/2000/xmlns/";
-    private static readonly IEqualityComparer<(string Name, string NamespaceUri, XmlMemberKind Kind)> CaseInsensitiveMemberComparer =
-        EqualityComparer<(string Name, string NamespaceUri, XmlMemberKind Kind)>.Create(
-            static (x, y) => StringComparer.OrdinalIgnoreCase.Equals(x.Name, y.Name) && x.NamespaceUri == y.NamespaceUri && x.Kind == y.Kind,
-            static key => HashCode.Combine(key.Name is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.Name), key.NamespaceUri, key.Kind));
     internal static readonly XmlSerializerOptions DefaultOptions = CreateDefault();
 
     private static XmlSerializerOptions CreateDefault()
@@ -603,7 +599,7 @@ public static partial class XmlSerializer
                 type = selected.Type;
                 rootInfo = selected;
             }
-            WriteElement(writer, name.Name, name.Namespace, value, type, options, new HashSet<object>(ReferenceEqualityComparer.Instance), 0, rootInfo, false, token, participating);
+            WriteElement(writer, name.Name, name.Namespace, value, type, options, null, 0, rootInfo, false, token, participating);
         }
         catch
         {
@@ -645,6 +641,7 @@ public static partial class XmlSerializer
             if (token is not null)
             {
                 if (isNil) throw Error(reader, "A nil root cannot carry a discriminator.");
+                if (token.Length == 0) throw Error(reader, "Unknown root discriminator.");
                 Internal.XmlNameValidation.VerifyFourthEditionNCName(token);
                 if (!rootInfo.DerivedTypes!.TryGetValue(token, out selected!))
                     throw Error(reader, "Unknown root discriminator.");
@@ -696,7 +693,7 @@ public static partial class XmlSerializer
     }
 
     private static void WriteElement(CoreXmlWriter writer, string name, string ns, object? value, Type type,
-        XmlSerializerOptions options, HashSet<object> active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator = null, bool participatingRoot = false)
+        XmlSerializerOptions options, HashSet<object>? active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator = null, bool participatingRoot = false)
     {
         if (depth >= options.MaxDepth) throw new XmlProcessingException($"XML depth exceeds the limit of {options.MaxDepth}.");
         VerifySelectedEditionName(name, options);
@@ -727,8 +724,9 @@ public static partial class XmlSerializer
         }
         else
         {
-            bool cycle = !active.Add(value);
+            bool cycle = active is not null && active.Contains(value);
             if (cycle && !options.IgnoreReferenceCycles) throw new XmlProcessingException("A reference cycle was detected.");
+            bool addedToActive = false;
             try
             {
                 var shape = options.GetCollection(type);
@@ -745,6 +743,11 @@ public static partial class XmlSerializer
                 }
                 else if (shape.ItemType is not null)
                 {
+                    if (!Scalar.IsSupported(shape.ItemType))
+                    {
+                        active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                        addedToActive = active.Add(value);
+                    }
                     layoutContent = options.WriteIndented;
                     if (shape.IsDictionary)
                     {
@@ -772,7 +775,7 @@ public static partial class XmlSerializer
                         if (value is IDictionary dictionary)
                             foreach (DictionaryEntry item in dictionary) WriteEntry(item);
                         else
-                            foreach (var item in DictionaryEntries(value, shape.ItemType!)) WriteEntry(item);
+                            foreach (var item in shape.DictionaryEntries!(value)) WriteEntry(item);
                     }
                     else foreach (var item in (IEnumerable)value)
                     {
@@ -783,6 +786,11 @@ public static partial class XmlSerializer
                 else
                 {
                     var info = ResolveTypeInfo(type, options, rootInfo);
+                    if (info.HasNonScalarElement)
+                    {
+                        active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                        addedToActive = active.Add(value);
+                    }
                     if (participatingRoot) rootInfo = null;
                     layoutContent = options.WriteIndented && info.TextIndex < 0;
                     info.OnSerializing?.Invoke(value);
@@ -830,7 +838,7 @@ public static partial class XmlSerializer
                     info.OnSerialized?.Invoke(value);
                 }
             }
-            finally { if (!cycle) active.Remove(value); }
+            finally { if (addedToActive) active!.Remove(value); }
         }
         if (layoutContent && wroteChild) WriteLayout(writer, depth, options);
         writer.WriteEndElement();
@@ -866,34 +874,6 @@ public static partial class XmlSerializer
                 settings.NewLine.AsSpan().CopyTo(span);
                 span[settings.NewLine.Length..].Fill(settings.IndentCharacter);
             });
-    }
-
-    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(IEnumerable<>))]
-    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(IEnumerator<>))]
-    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(KeyValuePair<,>))]
-    private static IEnumerable<DictionaryEntry> DictionaryEntries(object value, Type itemType)
-    {
-        // ponytail: bind existing interface accessors per write; cache only if profiling warrants it.
-        var enumerable = value.GetType().GetInterfaces().Single(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IEnumerable<>) &&
-            i.GetGenericArguments()[0] is { IsGenericType: true } pair && pair.GetGenericTypeDefinition() == typeof(KeyValuePair<,>) &&
-            pair.GetGenericArguments()[0] == typeof(string) && pair.GetGenericArguments()[1] == itemType);
-        var getEnumerator = enumerable.GetMethod(nameof(IEnumerable.GetEnumerator))!;
-        var pairType = enumerable.GetGenericArguments()[0];
-        var current = MethodInvoker.Create(getEnumerator.ReturnType.GetProperty(nameof(IEnumerator.Current))!.GetMethod!);
-        var getKey = MethodInvoker.Create(pairType.GetProperty(nameof(KeyValuePair<string, object>.Key))!.GetMethod!);
-        var getValue = MethodInvoker.Create(pairType.GetProperty(nameof(KeyValuePair<string, object>.Value))!.GetMethod!);
-        var cursor = (IEnumerator)MethodInvoker.Create(getEnumerator).Invoke(value)!;
-        try
-        {
-            while (cursor.MoveNext())
-            {
-                var pair = current.Invoke(cursor)!;
-                var key = (string?)getKey.Invoke(pair);
-                ArgumentNullException.ThrowIfNull(key);
-                yield return new DictionaryEntry(key, getValue.Invoke(pair));
-            }
-        }
-        finally { ((IDisposable?)cursor)?.Dispose(); }
     }
 
     private static bool ShouldWriteMember(XmlPropertyInfo property, object target, object? member, XmlSerializerOptions options)
@@ -1032,15 +1012,7 @@ public static partial class XmlSerializer
             if (property.ObjectCreationHandling == XmlObjectCreationHandling.Populate &&
                 options.FindConverter(property.PropertyType) is not null)
                 throw new NotSupportedException("Populate cannot bypass a selected list converter.");
-        var lookup = info.Lookup;
-        if (options.PropertyNameCaseInsensitive)
-        {
-            // ponytail: per-object O(n) map; bind/cache per operation if measured hot.
-            lookup = new(info.Lookup.Count, CaseInsensitiveMemberComparer);
-            foreach (var (key, index) in info.Lookup)
-                if (!lookup.TryAdd(key, index))
-                    throw new InvalidOperationException($"Case-insensitive XML member name '{key.Item1}' is ambiguous.");
-        }
+        var lookup = options.PropertyNameCaseInsensitive ? info.GetCaseInsensitiveLookup() : info.Lookup;
         var unmapped = info.UnmappedMemberHandling ?? options.UnmappedMemberHandling;
         object? value = null;
         object?[]? gathered = null;
@@ -1178,7 +1150,7 @@ public static partial class XmlSerializer
     private static object ReadCollection(CoreXmlReader reader, CollectionShape shape, XmlSerializerOptions options, XmlTypeInfo? rootInfo, object? existing = null)
     {
         ValidateAttributes(reader, options, allowKey: false, allowNil: true);
-        var target = existing ?? (shape.IsArray ? new ArrayList() : shape.Create!());
+        var target = existing ?? shape.Create!();
         bool empty = reader.IsEmptyElement;
         reader.ReadStartElement();
         if (!empty)
@@ -1199,6 +1171,7 @@ public static partial class XmlSerializer
                     ValidateAttributes(reader, options, allowKey: true, allowNil: false);
                     var dictionary = (IDictionary)target;
                     if (dictionary.Contains(key)) throw Error(reader, $"Duplicate dictionary key '{key}'.");
+                    if (reader.IsEmptyElement) throw Error(reader, "A dictionary entry needs one Value element.");
                     reader.ReadStartElement();
                     if (reader.MoveToContent() != CoreXmlNodeType.Element || reader.LocalName != "Value" || reader.NamespaceURI.Length != 0)
                         throw Error(reader, "A dictionary entry needs one Value element.");
@@ -1216,11 +1189,7 @@ public static partial class XmlSerializer
             }
             reader.ReadEndElement();
         }
-        if (shape.Complete is { } complete) return complete(target);
-        if (!shape.IsArray) return target;
-        var array = Array.CreateInstance(shape.ItemType!, ((ArrayList)target).Count);
-        ((ArrayList)target).CopyTo(array);
-        return array;
+        return shape.Complete is { } complete ? complete(target) : target;
     }
 
     private static void ValidateAttributes(CoreXmlReader reader, XmlSerializerOptions options, bool allowKey, bool allowNil)

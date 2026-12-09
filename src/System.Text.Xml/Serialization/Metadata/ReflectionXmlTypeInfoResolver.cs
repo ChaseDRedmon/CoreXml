@@ -1,5 +1,7 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Linq.Expressions;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Xml.Internal;
 
 namespace System.Text.Xml.Serialization.Metadata;
@@ -104,8 +106,24 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             var parameter = constructorParameters.FirstOrDefault(a => a.ParameterType == p.PropertyType &&
                 string.Equals(a.Name, p.Name, StringComparison.OrdinalIgnoreCase));
             bool canBeNull = !p.PropertyType.IsValueType || Nullable.GetUnderlyingType(p.PropertyType) is not null;
+            var getInvoker = MethodInvoker.Create(p.GetMethod!);
+            Func<object, object?> get = o =>
+            {
+                try { return getInvoker.Invoke(o); }
+                catch (Exception ex) { throw new TargetInvocationException(ex); }
+            };
+            Action<object, object?>? set = null;
+            if (creation != XmlObjectCreationHandling.Populate && !bound && p.SetMethod?.IsPublic == true)
+            {
+                var setInvoker = MethodInvoker.Create(p.SetMethod);
+                set = (o, v) =>
+                {
+                    try { setInvoker.Invoke(o, v); }
+                    catch (Exception ex) { throw new TargetInvocationException(ex); }
+                };
+            }
             properties.Add(new XmlPropertyInfo(element?.Name ?? attribute?.Name ?? p.Name, p.PropertyType,
-                p.GetValue, creation != XmlObjectCreationHandling.Populate && !bound && p.SetMethod?.IsPublic == true ? p.SetValue : null,
+                get, set,
                 attribute is not null ? XmlMemberKind.Attribute : text ? XmlMemberKind.Text : XmlMemberKind.Element,
                 element?.Namespace ?? attribute?.Namespace ?? "", required, p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0, null,
                 canBeNull && nullable?.ReadState != NullabilityState.NotNull,
@@ -124,14 +142,34 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             string ns = mappings[0].NamedArguments.Count == 0 ? "" : (string)mappings[0].NamedArguments[0].TypedValue.Value!;
             var nullable = nullableContext.Create(field);
             bool canBeNull = !field.FieldType.IsValueType || Nullable.GetUnderlyingType(field.FieldType) is not null;
-            properties.Add(new XmlPropertyInfo(name, field.FieldType, field.GetValue, field.SetValue,
+            Func<object, object?> fieldGet;
+            Action<object, object?> fieldSet;
+            if (RuntimeFeature.IsDynamicCodeSupported)
+            {
+                var objParam = Expression.Parameter(typeof(object), "o");
+                var valParam = Expression.Parameter(typeof(object), "v");
+                var fieldExpr = Expression.Field(Expression.Convert(objParam, type), field);
+                fieldGet = Expression.Lambda<Func<object, object?>>(Expression.Convert(fieldExpr, typeof(object)), objParam).Compile();
+                fieldSet = Expression.Lambda<Action<object, object?>>(Expression.Assign(fieldExpr, Expression.Convert(valParam, field.FieldType)), objParam, valParam).Compile();
+            }
+            else
+            {
+                fieldGet = field.GetValue;
+                fieldSet = field.SetValue;
+            }
+            properties.Add(new XmlPropertyInfo(name, field.FieldType, fieldGet, fieldSet,
                 XmlMemberKind.Element, ns, false, 0, null,
                 canBeNull && nullable.ReadState != NullabilityState.NotNull,
                 canBeNull && nullable.WriteState != NullabilityState.NotNull));
         }
         bool callbacks = !Scalar.IsSupported(type) && !typeof(System.Collections.IEnumerable).IsAssignableFrom(type);
+        ConstructorInvoker? ctorInvoker = constructor is null ? null : ConstructorInvoker.Create(constructor);
         var info = new XmlTypeInfo(type, root?.Name ?? XmlNameCharacters.EncodeLocalName(type.Name),
-            constructor is null ? null : () => constructor.Invoke(null), properties, root?.Namespace ?? "",
+            ctorInvoker is null ? null : () =>
+            {
+                try { return ctorInvoker.Invoke(); }
+                catch (Exception ex) { throw new TargetInvocationException(ex); }
+            }, properties, root?.Namespace ?? "",
             callbacks && typeof(IXmlOnSerializing).IsAssignableFrom(type) ? static o => ((IXmlOnSerializing)o).OnSerializing() : null,
             callbacks && typeof(IXmlOnSerialized).IsAssignableFrom(type) ? static o => ((IXmlOnSerialized)o).OnSerialized() : null,
             callbacks && typeof(IXmlOnDeserializing).IsAssignableFrom(type) ? static o => ((IXmlOnDeserializing)o).OnDeserializing() : null,
@@ -139,6 +177,9 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             type.GetCustomAttribute<XmlUnmappedMemberHandlingAttribute>(inherit: false)?.UnmappedMemberHandling);
         if (parameterized is null) return info;
         var invoker = ConstructorInvoker.Create(parameterized);
+        var initInvokers = new MethodInvoker[initializers.Length];
+        for (int i = 0; i < initializers.Length; i++)
+            initInvokers[i] = MethodInvoker.Create(initializers[i].SetMethod!);
         var parameters = parameterIndices.Select(i => properties[i]).ToArray();
         int constructorCount = constructorParameters.Length;
         var defaults = constructorParameters.Select(ConstructorDefault).Concat(initializers.Select(p => ScalarDefault(p.PropertyType))).ToArray();
@@ -147,7 +188,11 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             args =>
             {
                 var value = invoker.Invoke(args.AsSpan(0, constructorCount));
-                for (int i = 0; i < initializers.Length; i++) initializers[i].SetValue(value, args[constructorCount + i]);
+                for (int i = 0; i < initInvokers.Length; i++)
+                {
+                    try { initInvokers[i].Invoke(value, args[constructorCount + i]); }
+                    catch (Exception ex) { throw new TargetInvocationException(ex); }
+                }
                 return value;
             }, parameters, defaults, constructorParameters.Select((p, index) => (p, index))
                 .Where(v => !v.p.HasDefaultValue).Select(v => parameters[v.index]));

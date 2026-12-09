@@ -22,8 +22,34 @@ internal static class Scalar
     internal static bool IsDefault(object value, Type type)
     {
         if (!IsSupported(type)) throw new NotSupportedException($"Default comparison for '{type}' requires a supported XML scalar value type.");
-        // ponytail: one boxed zero per comparison; use a declared typed plan if broader struct support is needed.
-        return System.Runtime.CompilerServices.RuntimeHelpers.GetUninitializedObject(type).Equals(value);
+        if (type.IsEnum) return ContractFor(type).ZeroBox.Equals(value);
+        if (type == typeof(bool)) return value is false;
+        if (type == typeof(int)) return value is 0;
+        if (type == typeof(long)) return value is 0L;
+        if (type == typeof(double)) return value is double d && d == 0d;
+        if (type == typeof(decimal)) return value is decimal m && m == 0m;
+        if (type == typeof(byte)) return value is (byte)0;
+        if (type == typeof(sbyte)) return value is (sbyte)0;
+        if (type == typeof(short)) return value is (short)0;
+        if (type == typeof(ushort)) return value is (ushort)0;
+        if (type == typeof(uint)) return value is 0U;
+        if (type == typeof(ulong)) return value is 0UL;
+        if (type == typeof(float)) return value is float f && f == 0f;
+        if (type == typeof(char)) return value is '\0';
+        if (type == typeof(Int128)) return value is Int128 i128 && i128 == Int128.Zero;
+        if (type == typeof(UInt128)) return value is UInt128 u128 && u128 == UInt128.Zero;
+        if (type == typeof(Half)) return value is Half h && h == default(Half);
+        if (type == typeof(DateTime)) return value is DateTime dt && dt == default;
+        if (type == typeof(DateTimeOffset)) return value is DateTimeOffset dto && dto == default;
+        if (type == typeof(TimeSpan)) return value is TimeSpan ts && ts == default;
+        if (type == typeof(Guid)) return value is Guid g && g == default;
+        if (type == typeof(DateOnly)) return value is DateOnly dOnly && dOnly == default;
+        if (type == typeof(TimeOnly)) return value is TimeOnly tOnly && tOnly == default;
+        if (type == typeof(Memory<byte>)) return value is Memory<byte> mem && mem.Equals(default);
+        if (type == typeof(ReadOnlyMemory<byte>)) return value is ReadOnlyMemory<byte> rmem && rmem.Equals(default);
+        if (Nullable.GetUnderlyingType(type) is not null)
+            throw new NullReferenceException();
+        throw new ArgumentException($"Type '{type}' must be a value type.", nameof(type));
     }
 
     internal static string FormatDeclared(object value, Type type)
@@ -151,6 +177,7 @@ internal static class Scalar
         public bool IsFlags { get; }
         public string WriteDisplay { get; }
         public string? OversizedMessage { get; }
+        public object ZeroBox { get; }
 
         public EnumContract(Type enumType)
         {
@@ -188,6 +215,7 @@ internal static class Scalar
             // ordinary reads keep the bare type name at their throw site. '+' becomes '.' in both forms.
             WriteDisplay = (enumType.FullName ?? enumType.Name).Replace('+', '.');
             OversizedMessage = oversized;
+            ZeroBox = Enum.ToObject(enumType, 0);
         }
     }
 
