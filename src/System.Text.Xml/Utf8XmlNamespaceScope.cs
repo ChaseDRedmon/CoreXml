@@ -26,9 +26,10 @@ internal sealed class Utf8XmlNamespaceScope
     private HashSet<string>? lexicalScratch;
     private List<(Binding Binding, string Key, int Colon)>? prefixedScratch;
     private HashSet<(Binding, string)>? expandedScratch;
-    private readonly List<Change> undoStack = new();
-    private readonly Stack<Frame> frames = new();
-    public string ElementNamespace => frames.Peek().ElementNamespace;
+    private List<Change>? undoStack;
+    private Stack<Frame>? frames;
+    private int emptyDepth;
+    public string ElementNamespace => frames is { Count: > 0 } ? frames.Peek().ElementNamespace : emptyDepth > 0 ? "" : (frames ??= new Stack<Frame>()).Peek().ElementNamespace;
 
     // Raw admission observes the actual effective scope, not the adapter's binding history.
     internal int RawBindingCount => (activePrefixes?.Count ?? 0) +
@@ -48,6 +49,32 @@ internal sealed class Utf8XmlNamespaceScope
     internal static bool InvalidBinding(string prefix, string uri) => prefix == "xmlns" || uri == XmlnsNamespace ||
         (prefix == "xml" ? uri != Xml : uri == Xml) || (prefix.Length != 0 && uri.Length == 0);
 
+    private void EnsureFrames()
+    {
+        frames ??= new Stack<Frame>();
+        while (emptyDepth > 0)
+        {
+            frames.Push(new Frame(0, 0, ""));
+            emptyDepth--;
+        }
+    }
+
+    internal void PushValidated(string elementName, IReadOnlyList<KeyValuePair<string, string>>? attributes)
+    {
+        if (attributes is null || attributes.Count == 0)
+        {
+            if (activePrefixes is null && (frames is null || frames.Count == 0))
+            {
+                emptyDepth++;
+                return;
+            }
+            EnsureFrames();
+            frames!.Push(new Frame(undoStack?.Count ?? 0, 0, Resolve(ReadOnlySpan<char>.Empty).Uri));
+            return;
+        }
+        Push(elementName, attributes);
+    }
+
     public void Push(string elementName, IReadOnlyList<KeyValuePair<string, string>> attributes)
     {
         int elementColon = ValidateQName(elementName.AsSpan());
@@ -55,10 +82,16 @@ internal sealed class Utf8XmlNamespaceScope
         if (prefix.SequenceEqual("xmlns")) throw new FormatException("Reserved element prefix.");
         if (attributes.Count == 0)
         {
-            frames.Push(new Frame(undoStack.Count, 0, Resolve(prefix).Uri));
+            if (elementColon < 0 && activePrefixes is null && (frames is null || frames.Count == 0))
+            {
+                emptyDepth++;
+                return;
+            }
+            EnsureFrames();
+            frames!.Push(new Frame(undoStack?.Count ?? 0, 0, Resolve(prefix).Uri));
             return;
         }
-        int undoStart = undoStack.Count;
+        int undoStart = undoStack?.Count ?? 0;
         int undoCount = 0;
         HashSet<string>? lexical = null;
         List<(Binding Binding, string Key, int Colon)>? prefixed = null;
@@ -99,7 +132,7 @@ internal sealed class Utf8XmlNamespaceScope
                 Binding binding = Acquire(uri);
                 try
                 {
-                    undoStack.Add(new Change(declared, binding, previous));
+                    (undoStack ??= new List<Change>()).Add(new Change(declared, binding, previous));
                     undoCount++;
                 }
                 catch { Release(binding); throw; }
@@ -158,7 +191,8 @@ internal sealed class Utf8XmlNamespaceScope
                 }
             }
             // Publish only after validation; any earlier failure releases every acquisition.
-            frames.Push(new Frame(undoStart, undoCount, elementUri));
+            EnsureFrames();
+            frames!.Push(new Frame(undoStart, undoCount, elementUri));
         }
         catch
         {
@@ -197,6 +231,12 @@ internal sealed class Utf8XmlNamespaceScope
 
     public void Pop()
     {
+        if (frames is null || frames.Count == 0)
+        {
+            if (emptyDepth > 0) { emptyDepth--; return; }
+            (frames ??= new Stack<Frame>()).Pop();
+            return;
+        }
         Frame frame = frames.Pop();
         Restore(frame.UndoStart, frame.UndoCount);
     }
@@ -206,12 +246,12 @@ internal sealed class Utf8XmlNamespaceScope
         if (undoCount == 0) return;
         for (int i = undoStart + undoCount - 1; i >= undoStart; i--)
         {
-            Change change = undoStack[i];
+            Change change = undoStack![i];
             if (change.Previous == null) activePrefixes!.Remove(change.Prefix);
             else activePrefixes![change.Prefix] = change.Previous;
             Release(change.Binding);
         }
-        undoStack.RemoveRange(undoStart, undoCount);
+        undoStack!.RemoveRange(undoStart, undoCount);
     }
 
     private Binding Acquire(string uri)

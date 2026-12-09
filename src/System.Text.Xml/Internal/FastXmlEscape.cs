@@ -342,6 +342,23 @@ public ref struct FastUtf8Buffer
     public void WriteFormat(DateTime value)
     {
         Span<byte> dst = GetSpan(34);
+        _pos += FormatDateTime(dst, value);
+    }
+
+    public void WriteFormat(DateTimeOffset value)
+    {
+        Span<byte> dst = GetSpan(34);
+        _pos += FormatDateTimeOffset(dst, value);
+    }
+
+    public void WriteFormat(TimeSpan value)
+    {
+        Span<byte> dst = GetSpan(32);
+        _pos += FormatTimeSpan(dst, value);
+    }
+
+    internal static int FormatDateTime(Span<byte> dst, DateTime value)
+    {
         int p = WriteCalendarTimestamp(dst, value);
         switch (value.Kind)
         {
@@ -352,37 +369,38 @@ public ref struct FastUtf8Buffer
                 p += WriteOffset(dst.Slice(p), TimeZoneInfo.Local.GetUtcOffset(value));
                 break;
         }
-        _pos += p;
+        return p;
     }
 
-    public void WriteFormat(DateTimeOffset value)
+    internal static int FormatDateTimeOffset(Span<byte> dst, DateTimeOffset value)
     {
-        Span<byte> dst = GetSpan(34);
         int p = WriteCalendarTimestamp(dst, value.DateTime);
         TimeSpan offset = value.Offset;
         if (offset == TimeSpan.Zero)
             dst[p++] = (byte)'Z';
         else
             p += WriteOffset(dst.Slice(p), offset);
-        _pos += p;
+        return p;
     }
 
-    public void WriteFormat(TimeSpan value)
+    internal static int FormatTimeSpan(Span<byte> dst, TimeSpan value)
     {
+        int p = 0;
         long ticks = value.Ticks;
         ulong magnitude = ticks < 0 ? (ulong)(-(ticks + 1)) + 1 : (ulong)ticks;
-        if (ticks < 0) Write("-P"u8);
-        else WriteByte((byte)'P');
+        if (ticks < 0) dst[p++] = (byte)'-';
+        dst[p++] = (byte)'P';
         ulong days = magnitude / (ulong)TimeSpan.TicksPerDay;
         ulong remainder = magnitude % (ulong)TimeSpan.TicksPerDay;
         if (days != 0)
         {
-            WriteFormat(days);
-            WriteByte((byte)'D');
+            Utf8Formatter.TryFormat(days, dst.Slice(p), out int w);
+            p += w;
+            dst[p++] = (byte)'D';
         }
         if (remainder != 0 || magnitude == 0)
         {
-            WriteByte((byte)'T');
+            dst[p++] = (byte)'T';
             ulong hours = remainder / (ulong)TimeSpan.TicksPerHour;
             remainder %= (ulong)TimeSpan.TicksPerHour;
             ulong minutes = remainder / (ulong)TimeSpan.TicksPerMinute;
@@ -391,25 +409,26 @@ public ref struct FastUtf8Buffer
             int fraction = (int)(remainder % (ulong)TimeSpan.TicksPerSecond);
             if (hours != 0)
             {
-                WriteFormat(hours);
-                WriteByte((byte)'H');
+                Utf8Formatter.TryFormat(hours, dst.Slice(p), out int w);
+                p += w;
+                dst[p++] = (byte)'H';
             }
             if (minutes != 0)
             {
-                WriteFormat(minutes);
-                WriteByte((byte)'M');
+                Utf8Formatter.TryFormat(minutes, dst.Slice(p), out int w);
+                p += w;
+                dst[p++] = (byte)'M';
             }
             if (seconds != 0 || fraction != 0 || magnitude == 0)
             {
-                WriteFormat(seconds);
+                Utf8Formatter.TryFormat(seconds, dst.Slice(p), out int w);
+                p += w;
                 if (fraction != 0)
-                {
-                    Span<byte> fracDst = GetSpan(8);
-                    _pos += WriteTrimmedFraction(fracDst, fraction);
-                }
-                WriteByte((byte)'S');
+                    p += WriteTrimmedFraction(dst.Slice(p), fraction);
+                dst[p++] = (byte)'S';
             }
         }
+        return p;
     }
 
     private static int WriteCalendarTimestamp(Span<byte> dst, DateTime value)

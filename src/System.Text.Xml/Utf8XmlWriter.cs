@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Buffers.Text;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Text.Xml.Internal;
 
 namespace System.Text.Xml;
@@ -22,6 +23,8 @@ public sealed class Utf8XmlWriter
     private static readonly SearchValues<byte> s_plainAttributeAscii = CreatePlainAttributeAscii();
     private static readonly SearchValues<byte> s_textEscapeBytes = SearchValues.Create("&<>\r"u8);
     private static readonly SearchValues<byte> s_attributeEscapeBytes = SearchValues.Create("&<>\r\"\n\t"u8);
+    private static readonly SearchValues<char> s_textEscapeChars = SearchValues.Create("&<>\r");
+    private static readonly SearchValues<char> s_attributeEscapeChars = SearchValues.Create("&<>\r\"\n\t");
 
     private static SearchValues<byte> CreateValidXmlAscii()
     {
@@ -56,14 +59,16 @@ public sealed class Utf8XmlWriter
     private readonly long _maxDocumentBytes;
     private readonly long _maxPendingTagBytes;
     private readonly List<string> _elements = new();
-    private readonly HashSet<string> _attributes = new(StringComparer.Ordinal);
+    private HashSet<string>? _attributes;
     private readonly Utf8XmlNamespaceScope? _namespaceScope;
-    private readonly List<KeyValuePair<string, string>> _pendingAttributes = new();
+    private List<KeyValuePair<string, string>>? _pendingAttributes;
     private const int MaxEscapeChunkChars = 1024;
     private const int MaxOpScratchChars = 8192;
     // Private ordinary transport only: validation keeps staging order; wire order defers implicit bindings.
-    private readonly Dictionary<string, int>? _automaticDeclarations;
-    private readonly List<int>? _explicitAttributeOrder;
+    private readonly bool _deferAutomaticDeclarations;
+    private Dictionary<string, int>? _automaticDeclarations;
+    private List<int>? _explicitAttributeOrder;
+    private bool _pendingElementValidated;
     // Bounded reusable scratches (kept well below LOH threshold).
     private char[] _escapeScratch = Array.Empty<char>();
     private byte[] _writeScratch = Array.Empty<byte>();
@@ -140,19 +145,23 @@ public sealed class Utf8XmlWriter
         if (deferAutomaticDeclarations)
         {
             if (!namespaceMode) throw new ArgumentException("Deferred declarations require namespace mode.", nameof(namespaceMode));
-            _automaticDeclarations = new(StringComparer.Ordinal);
-            _explicitAttributeOrder = new();
+            _deferAutomaticDeclarations = true;
         }
     }
 
     public long BytesWritten => _bytesWritten;
 
-    public void StartElement(string name)
+    public void StartElement(string name) => StartElementCore(name, preValidatedNcName: false);
+
+    // Trusted internal entry point for FifthEditionXmlWriter when prefix is empty and localName already passed NcName.
+    internal void StartElementValidated(string name) => StartElementCore(name, preValidatedNcName: true);
+
+    private void StartElementCore(string name, bool preValidatedNcName)
     {
         EnsureActive();
         try
         {
-            ValidateName(name);
+            if (!preValidatedNcName) ValidateName(name);
             if (_elements.Count == _maxDepth)
                 throw new InvalidOperationException("Element depth quota exceeded.");
             if (_rootStarted && _elements.Count == 0)
@@ -178,7 +187,9 @@ public sealed class Utf8XmlWriter
             else
             {
                 _pendingTagBytes = 0;
-                ReservePendingBytes(1L + Utf8.GetByteCount(name) + 2); // <name plus />
+                int nameBytes = Ascii.IsValid(name) ? name.Length : Utf8.GetByteCount(name);
+                ReservePendingBytes(1L + nameBytes + 2); // <name plus />
+                _pendingElementValidated = preValidatedNcName;
             }
             _elements.Add(name);
             _rootStarted = true;
@@ -204,23 +215,26 @@ public sealed class Utf8XmlWriter
             if (_namespaceScope is not null)
             {
                 long escapedBytes = ValidateAndMeasureUtf8Attribute(value);
-                if (_attributes.Count == _maxAttributes)
+                var attrs = _attributes ??= new HashSet<string>(StringComparer.Ordinal);
+                if (attrs.Count == _maxAttributes)
                     throw new InvalidOperationException("Attribute quota exceeded.");
-                if (!_attributes.Add(name))
+                if (!attrs.Add(name))
                     throw new ArgumentException("Duplicate attribute name.", nameof(name));
-                ReservePendingBytes(4L + Utf8.GetByteCount(name)); // space, equals and quotes
+                ReservePendingBytes(4L + (Ascii.IsValid(name) ? name.Length : Utf8.GetByteCount(name))); // space, equals and quotes
                 ReservePendingBytes(escapedBytes);
                 string decoded = value.IsEmpty ? string.Empty : Utf8.GetString(value);
-                int index = _pendingAttributes.Count;
-                _pendingAttributes.Add(new(name, decoded));
-                _explicitAttributeOrder?.Add(index);
+                var pending = _pendingAttributes ??= new List<KeyValuePair<string, string>>();
+                int index = pending.Count;
+                pending.Add(new(name, decoded));
+                if (_deferAutomaticDeclarations) (_explicitAttributeOrder ??= new List<int>()).Add(index);
             }
             else
             {
                 ValidateUtf8Xml(value);
-                if (_attributes.Count == _maxAttributes)
+                var attrs = _attributes ??= new HashSet<string>(StringComparer.Ordinal);
+                if (attrs.Count == _maxAttributes)
                     throw new InvalidOperationException("Attribute quota exceeded.");
-                if (!_attributes.Add(name))
+                if (!attrs.Add(name))
                     throw new ArgumentException("Duplicate attribute name.", nameof(name));
                 Write(" ");
                 Write(name);
@@ -247,7 +261,7 @@ public sealed class Utf8XmlWriter
             if (!_startOpen || _automaticDeclarations is null ||
                 !_automaticDeclarations.Remove(name, out int index))
                 throw new InvalidOperationException("No automatic declaration is pending.");
-            _explicitAttributeOrder!.Add(index);
+            (_explicitAttributeOrder ??= new List<int>()).Add(index);
         }
         catch { _faulted = true; throw; }
     }
@@ -264,20 +278,22 @@ public sealed class Utf8XmlWriter
                 throw new ArgumentException("Namespace declarations are not supported.", nameof(name));
             ArgumentNullException.ThrowIfNull(value);
             ValidateCharacters(value);
-            if (_attributes.Count == _maxAttributes)
+            var attrs = _attributes ??= new HashSet<string>(StringComparer.Ordinal);
+            if (attrs.Count == _maxAttributes)
                 throw new InvalidOperationException("Attribute quota exceeded.");
-            if (!_attributes.Add(name))
+            if (!attrs.Add(name))
                 throw new ArgumentException("Duplicate attribute name.", nameof(name));
             if (_namespaceScope is not null)
             {
-                ReservePendingBytes(4L + Utf8.GetByteCount(name)); // space, equals and quotes
+                ReservePendingBytes(4L + (Ascii.IsValid(name) ? name.Length : Utf8.GetByteCount(name))); // space, equals and quotes
                 ReservePendingValue(value);
-                int index = _pendingAttributes.Count;
-                _pendingAttributes.Add(new(name, value));
-                if (_automaticDeclarations is not null)
+                var pending = _pendingAttributes ??= new List<KeyValuePair<string, string>>();
+                int index = pending.Count;
+                pending.Add(new(name, value));
+                if (_deferAutomaticDeclarations)
                 {
-                    if (automaticDeclaration) _automaticDeclarations.Add(name, index);
-                    else _explicitAttributeOrder!.Add(index);
+                    if (automaticDeclaration) (_automaticDeclarations ??= new Dictionary<string, int>(StringComparer.Ordinal)).Add(name, index);
+                    else (_explicitAttributeOrder ??= new List<int>()).Add(index);
                 }
             }
             else if (name.Length + (long)value.Length * 6 + 4 <= MaxOpScratchChars)
@@ -338,6 +354,35 @@ public sealed class Utf8XmlWriter
             ValidateCharacters(text);
             CloseStart();
             WriteEscaped(text, attribute: false);
+        }
+        catch { _faulted = true; throw; }
+    }
+
+    // Trusted internal entry point for pre-formatted pure ASCII scalar text (digits, booleans, ISO timestamps, GUIDs)
+    // containing no XML escapables (<>&\r) or closing brackets (]).
+    internal void TextValidatedAscii(ReadOnlySpan<byte> ascii)
+    {
+        EnsureActive();
+        try
+        {
+            if (_elements.Count == 0)
+                throw new InvalidOperationException("Text requires an element.");
+            CloseStart();
+            if (ascii.IsEmpty) return;
+            if (ascii.Length > _maxDocumentBytes - _bytesWritten)
+                throw new InvalidOperationException("Document byte quota exceeded.");
+            _inSinkCallback = true;
+            try
+            {
+                Span<byte> destination = _sink.GetSpan(ascii.Length);
+                if (destination.Length < ascii.Length)
+                    throw new InvalidOperationException("The sink returned an undersized buffer.");
+                ascii.CopyTo(destination);
+                _sink.Advance(ascii.Length);
+                _bytesWritten += ascii.Length;
+                _bracketSuffix = 0;
+            }
+            finally { _inSinkCallback = false; }
         }
         catch { _faulted = true; throw; }
     }
@@ -669,8 +714,9 @@ public sealed class Utf8XmlWriter
         ArgumentNullException.ThrowIfNull(value);
         if (value.Length == 0 || value.Length > RawXmlFragmentValidator.MaxContentLength)
             throw new ArgumentException("A bounded nonempty raw XML fragment is required.", nameof(value));
+        int pendingCount = _pendingAttributes?.Count ?? 0;
         if (_pendingTagBytes > RawXmlFragmentValidator.MaxContextLength ||
-            _pendingAttributes.Count > RawXmlFragmentValidator.MaxBindings)
+            pendingCount > RawXmlFragmentValidator.MaxBindings)
             throw new InvalidOperationException("Raw XML pending tag quota exceeded.");
         long depthLimit = 1L + _maxDepth - _elements.Count;
         if (depthLimit is < 1 or > 1024)
@@ -683,14 +729,14 @@ public sealed class Utf8XmlWriter
         if (bytes > _maxDocumentBytes - _bytesWritten - pendingBytes)
             throw new InvalidOperationException("Raw XML document byte quota exceeded.");
         // Charge both tentative and final pending-tag inspections before namespace validation.
-        validator.Charge(2L * (_pendingTagBytes + _pendingAttributes.Count));
+        validator.Charge(2L * (_pendingTagBytes + pendingCount));
         validator.InspectScope(_namespaceScope);
         bool tentative = false;
         try
         {
             if (_startOpen)
             {
-                _namespaceScope.Push(_elements[^1], _pendingAttributes);
+                _namespaceScope.Push(_elements[^1], _pendingAttributes ?? (IReadOnlyList<KeyValuePair<string, string>>)Array.Empty<KeyValuePair<string, string>>());
                 tentative = true;
             }
             validator.Validate(value, _namespaceScope, _startOpen ? 0 : _bracketSuffix,
@@ -880,18 +926,30 @@ public sealed class Utf8XmlWriter
                 CommitStart(shortEnd: true);
                 Write(_spaceBeforeEmptyClose ? " />" : "/>");
                 _startOpen = false;
-                _attributes.Clear();
+                _attributes?.Clear();
             }
             else if (_namespaceScope is null && _elements[^1].Length <= MaxOpScratchChars - 3)
             {
                 string name = _elements[^1];
                 int len = 3 + name.Length;
-                if (len > _opScratch.Length) _opScratch = new char[len];
-                _opScratch[0] = '<';
-                _opScratch[1] = '/';
-                name.CopyTo(_opScratch.AsSpan(2));
-                _opScratch[2 + name.Length] = '>';
-                Write(_opScratch.AsSpan(0, len));
+                if (len <= 256)
+                {
+                    Span<char> closeBuf = stackalloc char[len];
+                    closeBuf[0] = '<';
+                    closeBuf[1] = '/';
+                    name.CopyTo(closeBuf.Slice(2));
+                    closeBuf[2 + name.Length] = '>';
+                    Write(closeBuf);
+                }
+                else
+                {
+                    if (len > _opScratch.Length) _opScratch = new char[len];
+                    _opScratch[0] = '<';
+                    _opScratch[1] = '/';
+                    name.CopyTo(_opScratch.AsSpan(2));
+                    _opScratch[2 + name.Length] = '>';
+                    Write(_opScratch.AsSpan(0, len));
+                }
             }
             else
             {
@@ -932,37 +990,53 @@ public sealed class Utf8XmlWriter
         CommitStart(fullEnd);
         Write(">");
         _startOpen = false;
-        _attributes.Clear();
+        _attributes?.Clear();
     }
 
     private void CommitStart(bool fullEnd = false, bool shortEnd = false)
     {
         if (_namespaceScope is null) return;
+        string name = _elements[^1];
+        var pending = _pendingAttributes;
+        bool hasPending = pending is { Count: > 0 };
         // Push validates the entire tag before the first current-tag sink callback.
-        _namespaceScope.Push(_elements[^1], _pendingAttributes);
+        if (_pendingElementValidated && !hasPending)
+            _namespaceScope.PushValidated(name, null);
+        else
+            _namespaceScope.Push(name, pending ?? (IReadOnlyList<KeyValuePair<string, string>>)Array.Empty<KeyValuePair<string, string>>());
+        _pendingElementValidated = false;
         // The pending reservation includes />. Replacing it with ></name> adds name bytes + 2.
-        if (fullEnd) ReservePendingBytes(2L + Utf8.GetByteCount(_elements[^1]));
+        if (fullEnd) ReservePendingBytes(2L + (Ascii.IsValid(name) ? name.Length : Utf8.GetByteCount(name)));
         // Reserve the optional space only when actually choosing an empty short close.
         if (shortEnd && _spaceBeforeEmptyClose) ReservePendingBytes(1);
         Write("<");
-        Write(_elements[^1]);
-        if (_automaticDeclarations is null)
+        Write(name);
+        if (hasPending)
         {
-            foreach (var attribute in _pendingAttributes) WriteAttribute(attribute);
-        }
-        else
-        {
-            foreach (int index in _explicitAttributeOrder!) WriteAttribute(_pendingAttributes[index]);
-            // Native XmlWellFormedWriter emits pending implicit bindings newest first.
-            for (int i = _pendingAttributes.Count - 1; i >= 0; i--)
+            if (!_deferAutomaticDeclarations)
             {
-                var attribute = _pendingAttributes[i];
-                if (_automaticDeclarations.ContainsKey(attribute.Key)) WriteAttribute(attribute);
+                foreach (var attribute in pending!) WriteAttribute(attribute);
             }
-            _explicitAttributeOrder!.Clear();
-            _automaticDeclarations.Clear();
+            else
+            {
+                if (_explicitAttributeOrder is { Count: > 0 } explicitOrder)
+                {
+                    foreach (int index in explicitOrder) WriteAttribute(pending![index]);
+                    explicitOrder.Clear();
+                }
+                // Native XmlWellFormedWriter emits pending implicit bindings newest first.
+                if (_automaticDeclarations is { Count: > 0 } autoDecls)
+                {
+                    for (int i = pending!.Count - 1; i >= 0; i--)
+                    {
+                        var attribute = pending[i];
+                        if (autoDecls.ContainsKey(attribute.Key)) WriteAttribute(attribute);
+                    }
+                    autoDecls.Clear();
+                }
+            }
+            pending!.Clear();
         }
-        _pendingAttributes.Clear();
         _pendingTagBytes = 0;
     }
 
@@ -1022,7 +1096,9 @@ public sealed class Utf8XmlWriter
 
     internal static void ValidateCharacters(ReadOnlySpan<char> value)
     {
-        for (int i = 0; i < value.Length;)
+        int idx = MemoryMarshal.Cast<char, ushort>(value).IndexOfAnyExceptInRange((ushort)0x20, (ushort)0xD7FF);
+        if (idx < 0) return;
+        for (int i = idx; i < value.Length;)
         {
             int scalar = ReadScalar(value, ref i);
             if (!IsXmlCharacter(scalar))
@@ -1055,6 +1131,13 @@ public sealed class Utf8XmlWriter
 
     private void WriteEscaped(ReadOnlySpan<char> value, bool attribute)
     {
+        if (value.IsEmpty) return;
+        SearchValues<char> escapes = attribute ? s_attributeEscapeChars : s_textEscapeChars;
+        if (value.IndexOfAny(escapes) < 0)
+        {
+            Write(value);
+            return;
+        }
         // Build the escaped form in bounded chunks into a reusable scratch and write in a single pass.
         // Chunking at MaxEscapeChunkChars avoids int overflow on value.Length * 6 and avoids LOH buffers.
         while (!value.IsEmpty)
@@ -1096,12 +1179,13 @@ public sealed class Utf8XmlWriter
     // once into bounded scratch so quota and GetSpan use the actual written byte length.
     private void Write(ReadOnlySpan<char> value)
     {
+        Span<byte> stackScratch = stackalloc byte[1024];
         while (!value.IsEmpty)
         {
             int length = Math.Min(value.Length, 1024);
             if (char.IsHighSurrogate(value[length - 1])) length--;
             ReadOnlySpan<char> run = value[..length];
-            if (IsAscii(run))
+            if (Ascii.IsValid(run))
             {
                 if (length > _maxDocumentBytes - _bytesWritten)
                     throw new InvalidOperationException("Document byte quota exceeded.");
@@ -1111,7 +1195,7 @@ public sealed class Utf8XmlWriter
                     Span<byte> destination = _sink.GetSpan(length);
                     if (destination.Length < length)
                         throw new InvalidOperationException("The sink returned an undersized buffer.");
-                    for (int i = 0; i < length; i++) destination[i] = (byte)run[i];
+                    Ascii.FromUtf16(run, destination, out _);
                     _sink.Advance(length);
                     _bytesWritten += length;
                     _bracketSuffix = run[^1] != ']' ? 0 : run.Length == 1
@@ -1121,8 +1205,9 @@ public sealed class Utf8XmlWriter
             }
             else
             {
-                if (length * 4 > _writeScratch.Length) _writeScratch = new byte[length * 4];
-                Span<byte> scratch = _writeScratch.AsSpan(0, length * 4);
+                Span<byte> scratch = length <= 256
+                    ? stackScratch.Slice(0, length * 4)
+                    : (_writeScratch.Length >= length * 4 ? _writeScratch : (_writeScratch = new byte[length * 4])).AsSpan(0, length * 4);
                 int written = Utf8.GetBytes(run, scratch);
                 if (written > _maxDocumentBytes - _bytesWritten)
                     throw new InvalidOperationException("Document byte quota exceeded.");
@@ -1142,12 +1227,5 @@ public sealed class Utf8XmlWriter
             }
             value = value[length..];
         }
-    }
-
-    private static bool IsAscii(ReadOnlySpan<char> value)
-    {
-        for (int i = 0; i < value.Length; i++)
-            if (value[i] > 127) return false;
-        return true;
     }
 }
