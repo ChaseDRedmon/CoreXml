@@ -192,7 +192,14 @@ public class XmlTypeInfo
     /// short, ushort, uint and ulong elements and attributes in flat non-text contracts.</summary>
     public const bool SupportsDirectIntegralWidthHandlers = true;
 
+    private static readonly IEqualityComparer<(string Name, string NamespaceUri, XmlMemberKind Kind)> CaseInsensitiveMemberComparer =
+        EqualityComparer<(string Name, string NamespaceUri, XmlMemberKind Kind)>.Create(
+            static (x, y) => StringComparer.OrdinalIgnoreCase.Equals(x.Name, y.Name) && x.NamespaceUri == y.NamespaceUri && x.Kind == y.Kind,
+            static key => HashCode.Combine(key.Name is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.Name), key.NamespaceUri, key.Kind));
+
     internal readonly Dictionary<(string, string, XmlMemberKind), int> Lookup = new();
+    private object? _caseInsensitiveCache;
+    internal readonly bool HasNonScalarElement;
     internal const string DiscriminatorNamespace = "urn:system-text-xml:polymorphism:v1";
     internal XmlTypeInfo? PolymorphicBase { get; }
     internal IReadOnlyDictionary<string, XmlTypeInfo>? DerivedTypes { get; }
@@ -227,6 +234,8 @@ public class XmlTypeInfo
         CreateObject = definition.CreateObject;
         Properties = definition.Properties;
         Lookup = definition.Lookup;
+        _caseInsensitiveCache = definition._caseInsensitiveCache;
+        HasNonScalarElement = definition.HasNonScalarElement;
         TextIndex = definition.TextIndex;
         OnSerializing = definition.OnSerializing;
         OnSerialized = definition.OnSerialized;
@@ -287,11 +296,33 @@ public class XmlTypeInfo
                 if (TextIndex >= 0) throw new ArgumentException("Only one text member is supported.", nameof(properties));
                 TextIndex = i;
             }
+            if (p.Kind == XmlMemberKind.Element && !Scalar.IsSupported(p.PropertyType))
+                HasNonScalarElement = true;
             if (p.Kind != XmlMemberKind.Element && !Scalar.IsSupported(p.PropertyType))
                 throw new NotSupportedException("Attribute and text members must have built-in scalar types.");
         }
         if (TextIndex >= 0 && members.Any(p => p.Kind == XmlMemberKind.Element))
             throw new NotSupportedException("Mixed-content object binding requires a lossless content model; use System.Xml.Linq.");
+    }
+
+    internal Dictionary<(string, string, XmlMemberKind), int> GetCaseInsensitiveLookup()
+    {
+        object? cached = Volatile.Read(ref _caseInsensitiveCache);
+        if (cached is Dictionary<(string, string, XmlMemberKind), int> map) return map;
+        if (cached is string ambiguousName)
+            throw new InvalidOperationException($"Case-insensitive XML member name '{ambiguousName}' is ambiguous.");
+
+        map = new Dictionary<(string, string, XmlMemberKind), int>(Lookup.Count, CaseInsensitiveMemberComparer);
+        foreach (var (key, index) in Lookup)
+        {
+            if (!map.TryAdd(key, index))
+            {
+                Interlocked.CompareExchange(ref _caseInsensitiveCache, key.Item1, null);
+                throw new InvalidOperationException($"Case-insensitive XML member name '{(string)Volatile.Read(ref _caseInsensitiveCache)!}' is ambiguous.");
+            }
+        }
+        object? winner = Interlocked.CompareExchange(ref _caseInsensitiveCache, map, null);
+        return winner is Dictionary<(string, string, XmlMemberKind), int> existing ? existing : map;
     }
 
     private protected XmlTypeInfo(Type type, string rootName, Func<object>? createObject,
