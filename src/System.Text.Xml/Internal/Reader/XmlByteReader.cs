@@ -19,6 +19,8 @@ internal sealed class XmlByteReader : CoreXmlReader
 
     private const string XmlNsUri = "http://www.w3.org/2000/xmlns/";
     private const string XmlNamespaceUri = "http://www.w3.org/XML/1998/namespace";
+    private static readonly System.Buffers.SearchValues<byte> s_attrSpecialBytes =
+        System.Buffers.SearchValues.Create([(byte)'&', (byte)'\r', (byte)'\n', (byte)'\t']);
 
     private CoreXmlNodeType _nodeType;
     private CoreXmlReadState _readState;
@@ -32,6 +34,10 @@ internal sealed class XmlByteReader : CoreXmlReader
     private bool _isEmptyElement;
 
     private readonly List<AttributeInfo> _attributes = new();
+    private List<RawAttribute>? _rawAttrs;
+    private List<(string Name, string Uri)>? _declarations;
+    private HashSet<string>? _lexicalNames;
+    private HashSet<(string Local, string Uri)>? _expandedAttrs;
     private int _attrIndex = -1;
     private bool _attributeValue;
     private int _depth;
@@ -101,8 +107,7 @@ internal sealed class XmlByteReader : CoreXmlReader
                 : failure;
         }
 
-        int charCount = Encoding.UTF8.GetCharCount(bytes.AsSpan(startPos));
-        if (charCount > _documentLimit)
+        if (bytes.Length - startPos > _documentLimit && Encoding.UTF8.GetCharCount(bytes.AsSpan(startPos)) > _documentLimit)
         {
             var failure = new ParserFailure(ParserErrorCode.DocumentLimit, "XML document character limit exceeded.", Location);
             throw normalizeParserFailures
@@ -388,9 +393,18 @@ internal sealed class XmlByteReader : CoreXmlReader
     {
         ResetNode(CoreXmlNodeType.None);
         _elementStack.Clear();
+        ClearScratchCollections();
         _pendingPop = false;
         _namespaces = new ReaderNamespaceContext(_nameTable);
         _readState = CoreXmlReadState.Closed;
+    }
+
+    private void ClearScratchCollections()
+    {
+        _rawAttrs?.Clear();
+        _declarations?.Clear();
+        _lexicalNames?.Clear();
+        _expandedAttrs?.Clear();
     }
 
     // ---- Core parsing ----
@@ -415,51 +429,156 @@ internal sealed class XmlByteReader : CoreXmlReader
         int pos = _pos + 1;
         int nameStart = pos;
         while (pos < _bytes.Length && IsNameByte(_bytes[pos])) pos++;
-        string fullName = Encoding.UTF8.GetString(_bytes.AsSpan(nameStart, pos - nameStart));
+        ReadOnlySpan<byte> nameSpan = _bytes.AsSpan(nameStart, pos - nameStart);
         _pos = pos;
-        if (!IsValidQName(fullName))
-            RequireFallback("Invalid XML name.");
+        string fullName;
+        if (TryValidateAsciiQName(nameSpan, out bool hasColon))
+        {
+            fullName = _nameTable.AddUtf8(nameSpan);
+        }
+        else
+        {
+            if (Ascii.IsValid(nameSpan))
+                RequireFallback("Invalid XML name.");
+            string decoded = Encoding.UTF8.GetString(nameSpan);
+            if (!IsValidQName(decoded))
+                RequireFallback("Invalid XML name.");
+            fullName = _nameTable.Add(decoded);
+            hasColon = fullName.IndexOf(':') >= 0;
+        }
         if (_elementStack.Count == 0) _rootElementSeen = true;
 
-        var rawAttrs = new List<(string fullName, string value, bool isXmlns, char quote, int startPos)>();
-        var lexicalNames = new HashSet<string>(StringComparer.Ordinal);
-        var declarations = new List<(string name, string uri)>();
+        SkipWhitespace();
+        if (_pos >= _bytes.Length)
+            throw new ParserFailure(ParserErrorCode.TruncatedToken, "Truncated start tag.", Location);
+
+        byte nextByte = _bytes[_pos];
+        if (nextByte == (byte)'>' || nextByte == (byte)'/')
+        {
+            bool emptyTag = nextByte == (byte)'/';
+            if (emptyTag)
+            {
+                _pos++;
+                if (_pos >= _bytes.Length || _bytes[_pos] != (byte)'>')
+                    throw new ParserFailure(ParserErrorCode.MalformedDocument, "Malformed start tag.", Location);
+                _pos++;
+            }
+            else
+            {
+                _pos++;
+            }
+
+            _namespaces.PushScope();
+            string elLocal, elPrefix, elUri;
+            if (!hasColon)
+            {
+                elLocal = fullName;
+                elPrefix = string.Empty;
+                elUri = _namespaces.LookupNamespace(string.Empty) ?? string.Empty;
+            }
+            else
+            {
+                (elLocal, elPrefix, elUri) = ResolveElementName(fullName);
+                if (elPrefix == "xmlns")
+                    RequireFallback("Element names must not have the reserved 'xmlns' prefix.");
+                elLocal = _nameTable.Add(elLocal);
+                elPrefix = _nameTable.Add(elPrefix);
+                elUri = _nameTable.Add(elUri);
+            }
+
+            _depth = _elementStack.Count;
+            _name = fullName;
+            _localName = elLocal;
+            _prefix = elPrefix;
+            _namespaceUri = elUri;
+            _isEmptyElement = emptyTag;
+            _value = null;
+            _nodeType = CoreXmlNodeType.Element;
+            ResetAttributeCursor();
+            _attributes.Clear();
+
+            string emptyLang = _elementStack.Count == 0 ? string.Empty : _elementStack.Peek().XmlLang;
+            CoreXmlSpace emptySpace = _elementStack.Count == 0 ? CoreXmlSpace.None : _elementStack.Peek().XmlSpace;
+            _elementStack.Push(new ElementFrame(_name, _localName, _prefix, _namespaceUri, _depth, emptyLang, emptySpace));
+            _pendingPop = emptyTag;
+            return;
+        }
+
+        var rawAttrs = _rawAttrs ??= new List<RawAttribute>(4);
+        rawAttrs.Clear();
+        _declarations?.Clear();
+        bool usingLexicalSet = false;
         bool selfClosing = false;
         bool firstAttr = true;
 
         while (true)
         {
-            int beforeWs = _pos;
-            SkipWhitespace();
-            if (_pos >= _bytes.Length)
-                throw new ParserFailure(ParserErrorCode.TruncatedToken, "Truncated start tag.", Location);
-            byte b = _bytes[_pos];
-            if (b == (byte)'/')
+            if (!firstAttr)
             {
-                selfClosing = true;
-                _pos++;
-                if (_pos >= _bytes.Length || _bytes[_pos] != (byte)'>')
-                    throw new ParserFailure(ParserErrorCode.MalformedDocument, "Malformed start tag.", Location);
-                _pos++;
-                break;
+                int beforeWs = _pos;
+                SkipWhitespace();
+                if (_pos >= _bytes.Length)
+                    throw new ParserFailure(ParserErrorCode.TruncatedToken, "Truncated start tag.", Location);
+                byte b = _bytes[_pos];
+                if (b == (byte)'/')
+                {
+                    selfClosing = true;
+                    _pos++;
+                    if (_pos >= _bytes.Length || _bytes[_pos] != (byte)'>')
+                        throw new ParserFailure(ParserErrorCode.MalformedDocument, "Malformed start tag.", Location);
+                    _pos++;
+                    break;
+                }
+                if (b == (byte)'>')
+                {
+                    _pos++;
+                    break;
+                }
+                if (_pos == beforeWs)
+                    RequireFallback("Whitespace required between attributes.");
             }
-            if (b == (byte)'>')
-            {
-                _pos++;
-                break;
-            }
-
-            if (!firstAttr && _pos == beforeWs)
-                RequireFallback("Whitespace required between attributes.");
             firstAttr = false;
 
             int anStart = _pos;
             while (_pos < _bytes.Length && IsNameByte(_bytes[_pos])) _pos++;
-            string attrFullName = Encoding.UTF8.GetString(_bytes.AsSpan(anStart, _pos - anStart));
-            if (!IsValidQName(attrFullName))
-                RequireFallback("Invalid XML attribute name.");
-            if (!lexicalNames.Add(attrFullName))
-                throw new ParserFailure(ParserErrorCode.MalformedDocument, "Duplicate attribute name.", Location);
+            ReadOnlySpan<byte> attrNameSpan = _bytes.AsSpan(anStart, _pos - anStart);
+            string attrFullName;
+            if (TryValidateAsciiQName(attrNameSpan, out _))
+            {
+                attrFullName = _nameTable.AddUtf8(attrNameSpan);
+            }
+            else
+            {
+                if (Ascii.IsValid(attrNameSpan))
+                    RequireFallback("Invalid XML attribute name.");
+                string decodedAttr = Encoding.UTF8.GetString(attrNameSpan);
+                if (!IsValidQName(decodedAttr))
+                    RequireFallback("Invalid XML attribute name.");
+                attrFullName = _nameTable.Add(decodedAttr);
+            }
+
+            if (usingLexicalSet)
+            {
+                if (!_lexicalNames!.Add(attrFullName))
+                    throw new ParserFailure(ParserErrorCode.MalformedDocument, "Duplicate attribute name.", Location);
+            }
+            else if (rawAttrs.Count >= 8)
+            {
+                var set = _lexicalNames ??= new HashSet<string>(StringComparer.Ordinal);
+                set.Clear();
+                for (int k = 0; k < rawAttrs.Count; k++) set.Add(rawAttrs[k].FullName);
+                usingLexicalSet = true;
+                if (!set.Add(attrFullName))
+                    throw new ParserFailure(ParserErrorCode.MalformedDocument, "Duplicate attribute name.", Location);
+            }
+            else
+            {
+                for (int k = 0; k < rawAttrs.Count; k++)
+                {
+                    if (string.Equals(rawAttrs[k].FullName, attrFullName, StringComparison.Ordinal))
+                        throw new ParserFailure(ParserErrorCode.MalformedDocument, "Duplicate attribute name.", Location);
+                }
+            }
 
             SkipWhitespace();
             if (_pos >= _bytes.Length || _bytes[_pos] != (byte)'=')
@@ -474,20 +593,28 @@ internal sealed class XmlByteReader : CoreXmlReader
                 throw new ParserFailure(ParserErrorCode.MalformedDocument, "Attribute value must be quoted.", Location);
             _pos++;
             int valStart = _pos;
+            bool needsDecode = false;
             while (_pos < _bytes.Length && _bytes[_pos] != quote)
             {
-                if (_bytes[_pos] == (byte)'&') _pos = ReadCharReference(_pos, inAttribute: true);
-                else if (_bytes[_pos] == (byte)'<') RequireFallback("'<' is not permitted in an attribute value.");
-                else _pos++;
+                byte vb = _bytes[_pos];
+                if (vb == (byte)'&') { needsDecode = true; _pos = ReadCharReference(_pos, inAttribute: true); }
+                else if (vb == (byte)'<') RequireFallback("'<' is not permitted in an attribute value.");
+                else
+                {
+                    if (vb == (byte)'\r' || vb == (byte)'\n' || vb == (byte)'\t') needsDecode = true;
+                    _pos++;
+                }
             }
             if (_pos >= _bytes.Length)
                 throw new ParserFailure(ParserErrorCode.TruncatedToken, "Unterminated attribute value.", Location);
 
-            string rawValue = Encoding.UTF8.GetString(_bytes.AsSpan(valStart, _pos - valStart));
+            ReadOnlySpan<byte> valSpan = _bytes.AsSpan(valStart, _pos - valStart);
             _pos++; // past closing quote
 
-            string value = Unescape(NormalizeAttributeWhitespace(rawValue));
-            if (!HasOnlyValidXmlChars(value))
+            string value = needsDecode
+                ? DecodeAndUnescapeUtf8(valSpan, isAttribute: true)
+                : Encoding.UTF8.GetString(valSpan);
+            if (!HasOnlyValidXmlChars(value.AsSpan()))
                 RequireFallback("Invalid XML character in attribute value.");
 
             if (attrFullName == "xmlns" || attrFullName.StartsWith("xmlns:", StringComparison.Ordinal))
@@ -503,28 +630,44 @@ internal sealed class XmlByteReader : CoreXmlReader
                     RequireFallback("The xmlns namespace is reserved for the 'xmlns' prefix.");
                 if (nsName.Length > 0 && value.Length == 0)
                     RequireFallback("Prefix unbinding is not allowed in XML 1.0.");
-                declarations.Add((nsName, value));
-                rawAttrs.Add((attrFullName, value, true, (char)quote, anStart));
+                (_declarations ??= new List<(string, string)>(2)).Add((nsName, value));
+                rawAttrs.Add(new RawAttribute(attrFullName, value, true, (char)quote, anStart));
             }
             else
             {
-                rawAttrs.Add((attrFullName, value, false, (char)quote, anStart));
+                rawAttrs.Add(new RawAttribute(attrFullName, value, false, (char)quote, anStart));
             }
         }
 
         _namespaces.PushScope();
-        foreach (var (n, u) in declarations)
-            _namespaces.AddNamespace(n, _nameTable.Add(u));
+        if (_declarations is { Count: > 0 })
+        {
+            for (int i = 0; i < _declarations.Count; i++)
+                _namespaces.AddNamespace(_declarations[i].Name, _nameTable.Add(_declarations[i].Uri));
+        }
 
-        var (local, prefix, uri) = ResolveElementName(fullName);
-        if (prefix == "xmlns")
-            RequireFallback("Element names must not have the reserved 'xmlns' prefix.");
+        string local, prefix, uri;
+        if (!hasColon)
+        {
+            local = fullName;
+            prefix = string.Empty;
+            uri = _namespaces.LookupNamespace(string.Empty) ?? string.Empty;
+        }
+        else
+        {
+            (local, prefix, uri) = ResolveElementName(fullName);
+            if (prefix == "xmlns")
+                RequireFallback("Element names must not have the reserved 'xmlns' prefix.");
+            local = _nameTable.Add(local);
+            prefix = _nameTable.Add(prefix);
+            uri = _nameTable.Add(uri);
+        }
 
         _depth = _elementStack.Count;
-        _name = _nameTable.Add(fullName);
-        _localName = _nameTable.Add(local);
-        _prefix = _nameTable.Add(prefix);
-        _namespaceUri = _nameTable.Add(uri);
+        _name = fullName;
+        _localName = local;
+        _prefix = prefix;
+        _namespaceUri = uri;
         _isEmptyElement = selfClosing;
         _value = null;
         _nodeType = CoreXmlNodeType.Element;
@@ -534,24 +677,40 @@ internal sealed class XmlByteReader : CoreXmlReader
         string lang = _elementStack.Count == 0 ? string.Empty : _elementStack.Peek().XmlLang;
         CoreXmlSpace space = _elementStack.Count == 0 ? CoreXmlSpace.None : _elementStack.Peek().XmlSpace;
 
-        var expandedAttrs = new HashSet<(string Local, string Uri)>();
-        foreach (var (afn, av, isXmlns, q, attrPos) in rawAttrs)
+        bool usingExpandedSet = rawAttrs.Count > 8;
+        HashSet<(string Local, string Uri)>? expandedAttrs = null;
+        if (usingExpandedSet)
         {
-            if (isXmlns)
+            expandedAttrs = _expandedAttrs ??= new HashSet<(string Local, string Uri)>();
+            expandedAttrs.Clear();
+        }
+
+        for (int idx = 0; idx < rawAttrs.Count; idx++)
+        {
+            var raw = rawAttrs[idx];
+            string afn = raw.FullName;
+            string av = raw.Value;
+            if (raw.IsXmlns)
             {
                 string nsName = afn == "xmlns" ? string.Empty : afn["xmlns:".Length..];
                 string attrLocal = _nameTable.Add(afn == "xmlns" ? "xmlns" : nsName);
                 string attrPrefix = _nameTable.Add(afn == "xmlns" ? string.Empty : "xmlns");
                 string attrNs = _nameTable.Add(XmlNsUri);
-                if (!expandedAttrs.Add((attrLocal, attrNs)))
-                    throw new ParserFailure(ParserErrorCode.MalformedDocument, "Duplicate expanded attribute name.", Location);
-                _attributes.Add(new AttributeInfo(_nameTable.Add(afn), attrLocal, attrPrefix, attrNs, av, q, attrPos));
+                CheckDuplicateExpandedAttribute(attrLocal, attrNs, usingExpandedSet, expandedAttrs);
+                _attributes.Add(new AttributeInfo(afn, attrLocal, attrPrefix, attrNs, av, raw.Quote, raw.StartPos));
                 continue;
             }
 
             int colon = afn.IndexOf(':');
-            string al = colon < 0 ? afn : afn[(colon + 1)..];
-            string ap = colon < 0 ? string.Empty : afn[..colon];
+            if (colon < 0)
+            {
+                CheckDuplicateExpandedAttribute(afn, string.Empty, usingExpandedSet, expandedAttrs);
+                _attributes.Add(new AttributeInfo(afn, afn, string.Empty, string.Empty, av, raw.Quote, raw.StartPos));
+                continue;
+            }
+
+            string al = afn[(colon + 1)..];
+            string ap = afn[..colon];
             string au;
             if (ap == "xmlns") au = XmlNsUri;
             else if (ap == "xml")
@@ -564,20 +723,35 @@ internal sealed class XmlByteReader : CoreXmlReader
                     else RequireFallback("xml:space requires CandidateXmlReader handling.");
                 }
             }
-            else if (ap.Length == 0) au = string.Empty;
             else if (_namespaces.LookupNamespace(ap) is { Length: > 0 } resolvedUri) au = resolvedUri;
             else throw new ParserFailure(ParserErrorCode.MalformedDocument, "Unrecognized namespace prefix: '" + ap + "'.", Location);
 
             string atomLocal = _nameTable.Add(al);
             string atomPrefix = _nameTable.Add(ap);
             string atomNs = _nameTable.Add(au);
-            if (!expandedAttrs.Add((atomLocal, atomNs)))
-                throw new ParserFailure(ParserErrorCode.MalformedDocument, "Duplicate expanded attribute name.", Location);
-            _attributes.Add(new AttributeInfo(_nameTable.Add(afn), atomLocal, atomPrefix, atomNs, av, q, attrPos));
+            CheckDuplicateExpandedAttribute(atomLocal, atomNs, usingExpandedSet, expandedAttrs);
+            _attributes.Add(new AttributeInfo(afn, atomLocal, atomPrefix, atomNs, av, raw.Quote, raw.StartPos));
         }
 
-        _elementStack.Push(new ElementFrame(_name, _localName, _namespaceUri, _depth, lang, space));
+        _elementStack.Push(new ElementFrame(_name, _localName, _prefix, _namespaceUri, _depth, lang, space));
         _pendingPop = selfClosing;
+    }
+
+    private void CheckDuplicateExpandedAttribute(string atomLocal, string atomNs, bool usingExpandedSet, HashSet<(string Local, string Uri)>? expandedAttrs)
+    {
+        if (usingExpandedSet)
+        {
+            if (!expandedAttrs!.Add((atomLocal, atomNs)))
+                throw new ParserFailure(ParserErrorCode.MalformedDocument, "Duplicate expanded attribute name.", Location);
+            return;
+        }
+        for (int k = 0; k < _attributes.Count; k++)
+        {
+            var existing = _attributes[k];
+            if (string.Equals(existing.LocalName, atomLocal, StringComparison.Ordinal) &&
+                string.Equals(existing.NamespaceUri, atomNs, StringComparison.Ordinal))
+                throw new ParserFailure(ParserErrorCode.MalformedDocument, "Duplicate expanded attribute name.", Location);
+        }
     }
 
     private void ParseEndElement()
@@ -585,8 +759,32 @@ internal sealed class XmlByteReader : CoreXmlReader
         int pos = _pos + 2;
         int nameStart = pos;
         while (pos < _bytes.Length && IsNameByte(_bytes[pos])) pos++;
-        string fullName = Encoding.UTF8.GetString(_bytes.AsSpan(nameStart, pos - nameStart));
+        ReadOnlySpan<byte> nameSpan = _bytes.AsSpan(nameStart, pos - nameStart);
         _pos = pos;
+
+        if (_elementStack.Count > 0 && FastXmlReader.IsName(nameSpan, _elementStack.Peek().FullName))
+        {
+            SkipWhitespace();
+            if (_pos >= _bytes.Length || _bytes[_pos] != (byte)'>')
+                throw new ParserFailure(ParserErrorCode.MalformedDocument, "Malformed end tag.", Location);
+            _pos++;
+
+            var frame = _elementStack.Peek();
+            _depth = frame.Depth;
+            _nodeType = CoreXmlNodeType.EndElement;
+            _name = frame.FullName;
+            _localName = frame.LocalName;
+            _prefix = frame.Prefix;
+            _namespaceUri = frame.NamespaceUri;
+            _value = null;
+            _isEmptyElement = false;
+            _attributes.Clear();
+            ResetAttributeCursor();
+            _pendingPop = true;
+            return;
+        }
+
+        string fullName = Encoding.UTF8.GetString(nameSpan);
         if (!IsValidQName(fullName))
             RequireFallback("Invalid XML name.");
         SkipWhitespace();
@@ -597,22 +795,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         if (_elementStack.Count == 0)
             RequireFallback("Unexpected end element.");
 
-        var frame = _elementStack.Peek();
-        if (frame.FullName != fullName)
-            RequireFallback("End element does not match its start element.");
-
-        _depth = frame.Depth;
-        _nodeType = CoreXmlNodeType.EndElement;
-        _name = frame.FullName;
-        _localName = frame.LocalName;
-        int colon = fullName.IndexOf(':');
-        _prefix = _nameTable.Add(colon < 0 ? string.Empty : fullName[..colon]);
-        _namespaceUri = frame.NamespaceUri;
-        _value = null;
-        _isEmptyElement = false;
-        _attributes.Clear();
-        ResetAttributeCursor();
-        _pendingPop = true;
+        RequireFallback("End element does not match its start element.");
     }
 
     private void ReadProcessingInstructionOrDeclaration()
@@ -735,16 +918,24 @@ internal sealed class XmlByteReader : CoreXmlReader
     private void ReadTextNode()
     {
         int start = _pos;
+        bool needsDecode = false;
         while (_pos < _bytes.Length && _bytes[_pos] != (byte)'<')
         {
-            if (_bytes[_pos] == (byte)'&') _pos = ReadCharReference(_pos, inAttribute: false);
-            else _pos++;
+            byte b = _bytes[_pos];
+            if (b == (byte)'&') { needsDecode = true; _pos = ReadCharReference(_pos, inAttribute: false); }
+            else
+            {
+                if (b == (byte)'\r') needsDecode = true;
+                _pos++;
+            }
         }
-        string raw = Encoding.UTF8.GetString(_bytes.AsSpan(start, _pos - start));
-        if (raw.Contains("]]>", StringComparison.Ordinal))
+        ReadOnlySpan<byte> rawSpan = _bytes.AsSpan(start, _pos - start);
+        if (rawSpan.IndexOf("]]>"u8) >= 0)
             RequireFallback("']]>' is forbidden in character data.");
-        string value = Unescape(NormalizeLineEndings(raw));
-        if (!HasOnlyValidXmlChars(value))
+        string value = needsDecode
+            ? DecodeAndUnescapeUtf8(rawSpan, isAttribute: false)
+            : Encoding.UTF8.GetString(rawSpan);
+        if (!HasOnlyValidXmlChars(value.AsSpan()))
             RequireFallback("Invalid XML character in text.");
         if (_elementStack.Count == 0 && !IsAllWhitespace(value))
             RequireFallback("Only whitespace is allowed outside the document element.");
@@ -761,6 +952,32 @@ internal sealed class XmlByteReader : CoreXmlReader
     }
 
     // ---- Helpers ----
+    private static bool TryValidateAsciiQName(ReadOnlySpan<byte> utf8, out bool hasColon)
+    {
+        hasColon = false;
+        if (utf8.IsEmpty) return false;
+        int colon = -1;
+        for (int i = 0; i < utf8.Length; i++)
+        {
+            byte b = utf8[i];
+            if (b >= 0x80) return false;
+            if (b == (byte)':')
+            {
+                if (colon >= 0 || i == 0 || i == utf8.Length - 1) return false;
+                colon = i;
+                hasColon = true;
+                continue;
+            }
+            bool isStart = i == 0 || i == colon + 1;
+            bool ok = isStart
+                ? (b >= (byte)'A' && b <= (byte)'Z') || (b >= (byte)'a' && b <= (byte)'z') || b == (byte)'_'
+                : (b >= (byte)'A' && b <= (byte)'Z') || (b >= (byte)'a' && b <= (byte)'z') || b == (byte)'_' ||
+                  (b >= (byte)'0' && b <= (byte)'9') || b == (byte)'-' || b == (byte)'.';
+            if (!ok) return false;
+        }
+        return true;
+    }
+
     private static bool IsNameByte(byte b) =>
         b == (byte)'-' || b == (byte)':' || b == (byte)'.' || b == (byte)'_' ||
         (b >= (byte)'0' && b <= (byte)'9') ||
@@ -799,20 +1016,107 @@ internal sealed class XmlByteReader : CoreXmlReader
         return text;
     }
 
-    private static string Unescape(string s)
+    private static string DecodeAndUnescapeUtf8(ReadOnlySpan<byte> utf8, bool isAttribute)
     {
-        if (!s.Contains('&')) return s;
-        var sb = new StringBuilder(s.Length);
-        for (int i = 0; i < s.Length; i++)
+        if (utf8.IsEmpty) return string.Empty;
+        char[]? rented = utf8.Length > 256 ? System.Buffers.ArrayPool<char>.Shared.Rent(utf8.Length) : null;
+        Span<char> dest = rented is not null ? rented.AsSpan(0, utf8.Length) : stackalloc char[utf8.Length];
+        try
         {
-            if (s[i] != '&') { sb.Append(s[i]); continue; }
-            int j = s.IndexOf(';', i + 1);
-            if (j < 0) { sb.Append(s[i]); continue; }
-            string entity = s.Substring(i + 1, j - i - 1);
-            sb.Append(EntityValue(entity));
-            i = j;
+            int written = 0;
+            int i = 0;
+            while (i < utf8.Length)
+            {
+                int rel = isAttribute
+                    ? utf8.Slice(i).IndexOfAny(s_attrSpecialBytes)
+                    : utf8.Slice(i).IndexOfAny((byte)'&', (byte)'\r');
+                int segEnd = rel < 0 ? utf8.Length : i + rel;
+                if (segEnd > i)
+                {
+                    ReadOnlySpan<byte> seg = utf8.Slice(i, segEnd - i);
+                    if (Ascii.ToUtf16(seg, dest.Slice(written), out int asciiWritten) == System.Buffers.OperationStatus.Done)
+                        written += asciiWritten;
+                    else
+                        written += Encoding.UTF8.GetChars(seg, dest.Slice(written));
+                    i = segEnd;
+                }
+                if (i >= utf8.Length) break;
+
+                byte b = utf8[i];
+                if (b == (byte)'\r')
+                {
+                    dest[written++] = isAttribute ? ' ' : '\n';
+                    i += (i + 1 < utf8.Length && utf8[i + 1] == (byte)'\n') ? 2 : 1;
+                }
+                else if (isAttribute && (b == (byte)'\n' || b == (byte)'\t'))
+                {
+                    dest[written++] = ' ';
+                    i++;
+                }
+                else
+                {
+                    int semiRel = utf8.Slice(i + 1).IndexOf((byte)';');
+                    if (semiRel < 0)
+                    {
+                        dest[written++] = '&';
+                        i++;
+                        continue;
+                    }
+                    written += WriteEntityTo(utf8.Slice(i + 1, semiRel), dest.Slice(written));
+                    i = i + 1 + semiRel + 1;
+                }
+            }
+            return new string(dest.Slice(0, written));
         }
-        return sb.ToString();
+        finally
+        {
+            if (rented is not null) System.Buffers.ArrayPool<char>.Shared.Return(rented);
+        }
+    }
+
+    private static int WriteEntityTo(ReadOnlySpan<byte> entity, Span<char> dest)
+    {
+        if (entity.Length > 1 && entity[0] == (byte)'#')
+        {
+            bool hex = entity[1] == (byte)'x';
+            int code = 0;
+            bool ok = true;
+            int start = hex ? 2 : 1;
+            if (start >= entity.Length) ok = false;
+            for (int k = start; k < entity.Length && ok; k++)
+            {
+                byte c = entity[k];
+                if (hex)
+                {
+                    if (!IsHexDigit(c)) { ok = false; break; }
+                    code = code * 16 + HexValue(c);
+                }
+                else
+                {
+                    if (!IsDecimalDigit(c)) { ok = false; break; }
+                    code = code * 10 + (c - (byte)'0');
+                }
+                if (code > 0x10FFFF) { ok = false; break; }
+            }
+            if (ok)
+            {
+                if (code < 0x10000)
+                {
+                    dest[0] = (char)code;
+                    return 1;
+                }
+                int adj = code - 0x10000;
+                dest[0] = (char)(0xD800 + (adj >> 10));
+                dest[1] = (char)(0xDC00 + (adj & 0x3FF));
+                return 2;
+            }
+        }
+        else if (entity.SequenceEqual("amp"u8)) { dest[0] = '&'; return 1; }
+        else if (entity.SequenceEqual("lt"u8)) { dest[0] = '<'; return 1; }
+        else if (entity.SequenceEqual("gt"u8)) { dest[0] = '>'; return 1; }
+        else if (entity.SequenceEqual("quot"u8)) { dest[0] = '"'; return 1; }
+        else if (entity.SequenceEqual("apos"u8)) { dest[0] = '\''; return 1; }
+        return Encoding.UTF8.GetChars(entity, dest);
     }
 
     private static string NormalizeLineEndings(string s)
@@ -830,64 +1134,6 @@ internal sealed class XmlByteReader : CoreXmlReader
             else sb.Append(c);
         }
         return sb.ToString();
-    }
-
-    // XML 1.0 §2.11 + §3.3.3: physical line endings and literal tab/CR/LF in attribute literals become space.
-    private static string NormalizeAttributeWhitespace(string s)
-    {
-        if (s.AsSpan().IndexOfAny('\t', '\r', '\n') < 0) return s;
-        var sb = new StringBuilder(s.Length);
-        for (int i = 0; i < s.Length; i++)
-        {
-            char c = s[i];
-            if (c is '\t' or '\n')
-                sb.Append(' ');
-            else if (c == '\r')
-            {
-                sb.Append(' ');
-                if (i + 1 < s.Length && s[i + 1] == '\n') i++;
-            }
-            else
-                sb.Append(c);
-        }
-        return sb.ToString();
-    }
-
-    private static string EntityValue(string entity)
-    {
-        if (entity.Length > 1 && entity[0] == '#')
-        {
-            bool hex = entity[1] == 'x';
-            int code = 0;
-            bool ok = true;
-            for (int k = hex ? 2 : 1; k < entity.Length; k++)
-            {
-                char c = entity[k];
-                if (hex)
-                {
-                    if (!IsHexDigit((byte)c)) { ok = false; break; }
-                    code = code * 16 + HexValue((byte)c);
-                }
-                else
-                {
-                    if (c < '0' || c > '9') { ok = false; break; }
-                    code = code * 10 + (c - '0');
-                }
-                if (code > 0x10FFFF) { ok = false; break; }
-            }
-            if (!ok) return entity;
-            if (code < 0x10000) return ((char)code).ToString();
-            return new string((char)(0xD800 + (code - 0x10000) / 0x400), (char)(0xDC00 + (code - 0x10000) % 0x400));
-        }
-        return entity switch
-        {
-            "amp" => "&",
-            "lt" => "<",
-            "gt" => ">",
-            "quot" => "\"",
-            "apos" => "'",
-            _ => entity,
-        };
     }
 
     private int ReadCharReference(int pos, bool inAttribute)
@@ -918,9 +1164,14 @@ internal sealed class XmlByteReader : CoreXmlReader
         while (j < _bytes.Length && IsNameByte(_bytes[j])) j++;
         if (j >= _bytes.Length || _bytes[j] != (byte)';')
             throw new ParserFailure(ParserErrorCode.MalformedSubset, "Malformed character reference.", Location);
-        string name = Encoding.UTF8.GetString(_bytes.AsSpan(nameStart, j - nameStart));
-        if (name is not ("amp" or "lt" or "gt" or "quot" or "apos"))
+        ReadOnlySpan<byte> entityName = _bytes.AsSpan(nameStart, j - nameStart);
+        if (!entityName.SequenceEqual("amp"u8) && !entityName.SequenceEqual("lt"u8) &&
+            !entityName.SequenceEqual("gt"u8) && !entityName.SequenceEqual("quot"u8) &&
+            !entityName.SequenceEqual("apos"u8))
+        {
+            string name = Encoding.UTF8.GetString(entityName);
             RequireFallback($"Named entity reference '&{name};' is not supported by the byte reader");
+        }
         return j + 1;
     }
 
@@ -929,19 +1180,21 @@ internal sealed class XmlByteReader : CoreXmlReader
     private static bool IsHexDigit(byte b) =>
         (b >= (byte)'0' && b <= (byte)'9') || (b >= (byte)'a' && b <= (byte)'f') || (b >= (byte)'A' && b <= (byte)'F');
 
-    private static bool HasOnlyValidXmlChars(string s)
+    private static bool HasOnlyValidXmlChars(ReadOnlySpan<char> s)
     {
         for (int i = 0; i < s.Length; i++)
         {
             char c = s[i];
+            if ((uint)(c - 0x20) <= (0xD7FF - 0x20)) continue;
+            if (c is '\t' or '\n' or '\r') continue;
+            if (c >= 0xE000 && c <= 0xFFFD) continue;
             if (char.IsHighSurrogate(c))
             {
                 if (i + 1 >= s.Length || !char.IsLowSurrogate(s[i + 1])) return false;
                 i++;
                 continue;
             }
-            if (char.IsLowSurrogate(c)) return false;
-            if (!IsXmlChar(c)) return false;
+            return false;
         }
         return true;
     }
@@ -1006,9 +1259,16 @@ internal sealed class XmlByteReader : CoreXmlReader
         return CoreXmlNodeType.Whitespace;
     }
 
-    private static bool IsAllWhitespace(string value) =>
-        value.Length > 0 &&
-        value.All(c => c == ' ' || c == '\t' || c == '\n' || c == '\r');
+    private static bool IsAllWhitespace(string value)
+    {
+        if (value.Length == 0) return false;
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            if (c != ' ' && c != '\t' && c != '\n' && c != '\r') return false;
+        }
+        return true;
+    }
 
     private void SkipWhitespace()
     {
@@ -1147,6 +1407,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         var location = error is ParserFailure failure ? failure : null;
         ResetNode(CoreXmlNodeType.None);
         _elementStack.Clear();
+        ClearScratchCollections();
         _pendingPop = false;
         _namespaces = new ReaderNamespaceContext(_nameTable);
         _readState = CoreXmlReadState.Error;
@@ -1172,9 +1433,10 @@ internal sealed class XmlByteReader : CoreXmlReader
         : 0;
 
     // ---- Nested types ----
-    private sealed record AttributeInfo(string Name, string LocalName, string Prefix, string NamespaceUri, string Value,
+    private readonly record struct RawAttribute(string FullName, string Value, bool IsXmlns, char Quote, int StartPos);
+    private readonly record struct AttributeInfo(string Name, string LocalName, string Prefix, string NamespaceUri, string Value,
         char Quote, int StartPos, bool IsDefault = false);
-    private sealed record ElementFrame(string FullName, string LocalName, string NamespaceUri, int Depth,
+    private readonly record struct ElementFrame(string FullName, string LocalName, string Prefix, string NamespaceUri, int Depth,
         string XmlLang, CoreXmlSpace XmlSpace);
 }
 
