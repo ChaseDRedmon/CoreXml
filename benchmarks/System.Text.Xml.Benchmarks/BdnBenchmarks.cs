@@ -20,6 +20,8 @@ namespace P4Performance;
 
 internal static class BdnSuite
 {
+    private static readonly System.Text.Json.JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
+
     internal static int Run(string[] args)
     {
         if (!args.Contains("--filter", StringComparer.Ordinal))
@@ -60,7 +62,7 @@ internal static class BdnSuite
             ParentBenchmarkInformationalVersion = parent.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion,
             ParentBenchmarkSha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(parent.Location))),
             Rows = rows
-        }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        }, s_indentedJson);
         Console.WriteLine($"BDN-THROUGHPUT: {path}");
     }
 
@@ -293,7 +295,9 @@ public abstract class SerializerBench<T> where T : class
     public T NativeRead()
     {
         using var stream = new MemoryStream(_wire, false);
+#pragma warning disable CA5369 // Benchmark intentionally measures native System.Xml.Serialization.XmlSerializer.Deserialize(Stream).
         return (T)_native.Deserialize(stream)!;
+#pragma warning restore CA5369
     }
 
     [Benchmark, BenchmarkCategory("Read")]
@@ -410,7 +414,7 @@ public class NestedBench : SerializerBench<Order>
                     ? (19814, "38F678680739ADD52851C2BCB43B319E0A95BACDF7FB558E9BBA6F448E2337EB")
                     : (2632314, "1ED3BF4A1465D0EDF36DBB59BD6C565551F4970885AC0F90C93EB2874D303A7A");
                 byte[] bytes = Encoding.UTF8.GetBytes(xml);
-                if (bytes.Length != length || Convert.ToHexString(SHA256.HashData(bytes)) != hash)
+                if (bytes.Length != length || !string.Equals(Convert.ToHexString(SHA256.HashData(bytes)), hash, StringComparison.Ordinal))
                     throw new InvalidOperationException("Large nested fixture identity mismatch.");
             }
             return xml;
@@ -419,7 +423,7 @@ public class NestedBench : SerializerBench<Order>
 
     protected override void Check(Order? value)
     {
-        if (value is null || value.Id != 42 || value.Name != "Order Co" || value.Total != 123.45m || value.Weight != 1.5 ||
+        if (value is null || value.Id != 42 || !string.Equals(value.Name, "Order Co", StringComparison.Ordinal) || value.Total != 123.45m || value.Weight != 1.5 ||
             !value.Active || value.CreatedAt != new DateTime(2025, 1, 15, 10, 30, 0, DateTimeKind.Utc) || value.CreatedAt.Kind != DateTimeKind.Utc ||
             !value.Tags.SequenceEqual(new[] { "alpha", "beta", "gamma" }) || value.Items.Count != Items ||
             (value.Address.Street, value.Address.City, value.Address.Zip) != ("1 Main St", "Springfield", "12345"))
@@ -558,7 +562,9 @@ public sealed class IntegralWidthItem
     [StxAttribute("id"), NativeAttribute("id")] public ulong Id { get; set; }
     public sbyte SignedByte { get; set; }
     public byte Byte { get; set; }
+#pragma warning disable CA1720 // Property name matches serialized XML element <Short>.
     public short Short { get; set; }
+#pragma warning restore CA1720
     public ushort UnsignedShort { get; set; }
 }
 
@@ -767,7 +773,7 @@ public class AttributedOmissionBench : SerializerBench<AttributedOmissionItem>
         : "<AttributedOmissionItem id=\"7\"><Name>Ω &amp; Co</Name><Count>0</Count></AttributedOmissionItem>";
     protected override void Check(AttributedOmissionItem? value)
     {
-        if (value is null || value.Id != 7 || value.Name != (Nil ? null : "Ω & Co") || value.Count != (Nil ? (int?)null : 0))
+        if (value is null || value.Id != 7 || !string.Equals(value.Name, Nil ? null : "Ω & Co", StringComparison.Ordinal) || value.Count != (Nil ? (int?)null : 0))
             throw new InvalidOperationException("Attributed omission oracle mismatch.");
     }
 }

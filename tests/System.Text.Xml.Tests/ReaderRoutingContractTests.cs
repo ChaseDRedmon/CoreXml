@@ -42,7 +42,7 @@ public sealed class ReaderRoutingContractTests
                 Assert.Equal(generation, ReaderRoutingAudit.Marked(Element(value), field, false));
                 void Refuse(Action<JsonNode> change) => Reject(value, change, changed => ReaderRoutingAudit.Marked(changed, field, false));
                 foreach (string missing in new[] { "RoutingContract", field }) Refuse(r => r.AsObject().Remove(missing));
-                foreach (string extra in new[] { "EngineLabelSemantics", "HistoricalReaderProvenance", "ReaderBackend" }.Where(k => k != field)) Refuse(r => r[extra] = "mixed");
+                foreach (string extra in new[] { "EngineLabelSemantics", "HistoricalReaderProvenance", "ReaderBackend" }.Where(k => !string.Equals(k, field, StringComparison.Ordinal))) Refuse(r => r[extra] = "mixed");
                 foreach (JsonNode? marker in new JsonNode?[] { "unknown", "", null, true, 1 }) Refuse(r => r["RoutingContract"] = marker?.DeepClone());
             }
         }
@@ -55,9 +55,9 @@ public sealed class ReaderRoutingContractTests
             foreach (var (field, wrong) in new[] { ("Mode", "other-mode"), ("Engine", "wrong-engine"), ("Runtime", "different-runtime"), ("EngineLabelSemantics", "shortened") }) Refuse(r => r[field] = wrong);
             var unmarked = report.DeepClone(); RemoveMarker(unmarked);
             bool decoded = route.Route is "decoded" or "decoded-xml11";
-            if (route.Route == "historical" || decoded && generation == Current) Reject(() => ReaderRoutingAudit.Matrix(Element(unmarked), route.Route, false)); else Assert.Null(ReaderRoutingAudit.Matrix(Element(unmarked), route.Route, false));
+            if (string.Equals(route.Route, "historical", StringComparison.Ordinal) || decoded && string.Equals(generation, Current, StringComparison.Ordinal)) Reject(() => ReaderRoutingAudit.Matrix(Element(unmarked), route.Route, false)); else Assert.Null(ReaderRoutingAudit.Matrix(Element(unmarked), route.Route, false));
             if (!decoded) continue;
-            if (generation == Current)
+            if (string.Equals(generation, Current, StringComparison.Ordinal))
             {
                 Refuse(r => r["RoutingContract"] = Legacy); Refuse(RemoveMarker);
                 Refuse(r => r["EngineIdentity"]!["Components"]![0]!["Role"] = route.Components[0].Role);
@@ -90,7 +90,7 @@ public sealed class ReaderRoutingContractTests
         foreach (string generation in new[] { Legacy, Current })
         {
             var value = Identity(route.Route, generation); string before = value.ToJsonString();
-            string selected = (route.Route is "decoded" or "decoded-xml11") && generation == Legacy ? route.Route + "-v1" : route.Route;
+            string selected = (route.Route is "decoded" or "decoded-xml11") && string.Equals(generation, Legacy, StringComparison.Ordinal) ? route.Route + "-v1" : route.Route;
             void Check(JsonElement identity) => CheckIdentity(identity, route.Engine, "synthetic-runtime", selected, live: false);
             Check(Element(value)); Assert.Equal(before, value.ToJsonString());
             var roles = ComponentRoles(route.Route, generation);
@@ -120,9 +120,9 @@ public sealed class ReaderRoutingContractTests
         Reject(() => CheckIdentity(Element(owned), "production", "different-runtime", "owned", false));
         var historical = Identity("historical", Legacy);
         void Historical(JsonElement value) => CheckIdentity(value, "production", "synthetic-runtime", "historical", false);
-        foreach (string field in historical["Tool"]!.AsObject().Select(p => p.Key).Where(k => k != "Role"))
+        foreach (string field in historical["Tool"]!.AsObject().Select(p => p.Key).Where(k => !string.Equals(k, "Role", StringComparison.Ordinal)))
         foreach (bool guard in new[] { false, true })
-            Reject(historical, r => (guard ? r["Components"]![0]! : r["Tool"]!)[field] = field == "Sha256" ? new string('c', 64) : "different", Historical);
+            Reject(historical, r => (guard ? r["Components"]![0]! : r["Tool"]!)[field] = string.Equals(field, "Sha256", StringComparison.Ordinal) ? new string('c', 64) : "different", Historical);
         historical["Tool"]!["Sha256"] = new string('c', 64); historical["Components"]![0]!["Sha256"] = new string('c', 64); Historical(Element(historical));
         foreach (var (route, engine, native) in new (string, string?, bool)[] { ("inventory", null, false), ("owned", "production", false), ("historical", "production", true), ("experimental", "experimental", false), ("decoded", "decoded", false), ("decoded-xml11", "decoded-xml11", false) })
             CheckIdentity(JsonSerializer.SerializeToElement(MatrixEngineIdentity.Capture(engine, native)), engine ?? "none-inventory-only", RuntimeInformation.FrameworkDescription, route, live: true);
@@ -170,18 +170,18 @@ public sealed class ReaderRoutingContractTests
 
     private static (string Role, string Name)[] ComponentRoles(string route, string generation)
     {
-        var roles = Routes.Single(r => r.Route == route).Components;
-        return generation == Current && (route is "decoded" or "decoded-xml11") ? [(route + "-historical-profile", "System.Text.Xml"), .. roles[1..]] : roles;
+        var roles = Routes.Single(r => string.Equals(r.Route, route, StringComparison.Ordinal)).Components;
+        return string.Equals(generation, Current, StringComparison.Ordinal) && (route is "decoded" or "decoded-xml11") ? [(route + "-historical-profile", "System.Text.Xml"), .. roles[1..]] : roles;
     }
     private static JsonNode Identity(string route, string generation)
     {
         object Component(string role, string name) => new { Role = role, Name = name, AssemblyVersion = "1.0", InformationalVersion = "synthetic-info", FileVersion = "1.0", SourceRevisionBuildAssertion = "synthetic-source", Sha256 = new string('b', 64), HashStatus = "observed-on-disk-file-not-verified-loaded-image" };
-        return JsonSerializer.SerializeToNode(new { Engine = Routes.Single(r => r.Route == route).Engine, OwnedExceptionType = ExceptionType, BuildAssertion = new { SourceRevisionId = "synthetic-source", NETCoreSdkVersion = "synthetic-sdk", Status = "unverified-build-assertion" }, VerifiedSourceBinaryProvenance = false, Runtime = new { Framework = "synthetic-runtime", Version = "synthetic-version" }, Tool = Component("XmlConformance", "XmlConformance"), Components = ComponentRoles(route, generation).Select(c => Component(c.Role, c.Name)), Limitations = "Invented report metadata; no execution or authenticated binary provenance." })!;
+        return JsonSerializer.SerializeToNode(new { Engine = Routes.Single(r => string.Equals(r.Route, route, StringComparison.Ordinal)).Engine, OwnedExceptionType = ExceptionType, BuildAssertion = new { SourceRevisionId = "synthetic-source", NETCoreSdkVersion = "synthetic-sdk", Status = "unverified-build-assertion" }, VerifiedSourceBinaryProvenance = false, Runtime = new { Framework = "synthetic-runtime", Version = "synthetic-version" }, Tool = Component("XmlConformance", "XmlConformance"), Components = ComponentRoles(route, generation).Select(c => Component(c.Role, c.Name)), Limitations = "Invented report metadata; no execution or authenticated binary provenance." })!;
     }
     private static JsonNode Matrix(string route, string generation)
     {
-        var report = new JsonObject { ["RoutingContract"] = generation, ["EngineLabelSemantics"] = Label, ["Mode"] = "edition-matrix", ["Engine"] = Routes.Single(r => r.Route == route).Engine, ["Runtime"] = "synthetic-runtime", ["EngineIdentity"] = Identity(route, generation) };
-        if (generation == Current && (route is "decoded" or "decoded-xml11")) report["DecodedPolicy"] = new JsonObject { ["Reader"] = "System.Text.Xml.Internal.Reader.CandidateXmlReader", ["ReaderContract"] = "System.Text.Xml.CoreXmlReader", ["HistoricalExperimentalSemantics"] = true };
+        var report = new JsonObject { ["RoutingContract"] = generation, ["EngineLabelSemantics"] = Label, ["Mode"] = "edition-matrix", ["Engine"] = Routes.Single(r => string.Equals(r.Route, route, StringComparison.Ordinal)).Engine, ["Runtime"] = "synthetic-runtime", ["EngineIdentity"] = Identity(route, generation) };
+        if (string.Equals(generation, Current, StringComparison.Ordinal) && (route is "decoded" or "decoded-xml11")) report["DecodedPolicy"] = new JsonObject { ["Reader"] = "System.Text.Xml.Internal.Reader.CandidateXmlReader", ["ReaderContract"] = "System.Text.Xml.CoreXmlReader", ["HistoricalExperimentalSemantics"] = true };
         return report;
     }
     private static void RemoveMarker(JsonNode r) { r.AsObject().Remove("RoutingContract"); r.AsObject().Remove("EngineLabelSemantics"); }

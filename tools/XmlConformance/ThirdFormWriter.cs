@@ -5,6 +5,7 @@ namespace XmlConformance;
 
 // Tool-only: caller authenticates the finite grammar and validates through EOF.
 // Not a general DTD canonicalizer; declaration output has three finite profiles.
+[System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "In-memory MemoryStream holds no unmanaged resources and is finalized without native leaks.")]
 internal sealed class ThirdFormWriter
 {
     private const int Limit = 1024 * 1024;
@@ -52,7 +53,7 @@ internal sealed class ThirdFormWriter
     {
         if (publicOnly && multiple) throw new NotSupportedException("Conflicting declaration profiles.");
         int count = multiple ? 2 : 1;
-        if (dtd is null || dtd.Name != (multiple ? "root" : "doc") || !string.IsNullOrEmpty(dtd.PublicId)
+        if (dtd is null || !string.Equals(dtd.Name, multiple ? "root" : "doc", StringComparison.Ordinal) || !string.IsNullOrEmpty(dtd.PublicId)
             || !string.IsNullOrEmpty(dtd.SystemId) || dtd.Notations.Count != count || dtd.Entities.Count != (publicOnly ? 0 : count))
             throw new NotSupportedException("Declaration metadata outside finite profile.");
         var notations = dtd.Notations.Cast<XmlNotation>().ToList();
@@ -60,7 +61,7 @@ internal sealed class ThirdFormWriter
         // Exact finite allowlist. Relative identifiers are direct filenames, not resolution requests.
         foreach (var n in notations)
             if (publicOnly
-                ? n.Name != "n" || n.PublicId != "whatever" || !string.IsNullOrEmpty(n.SystemId)
+                ? !string.Equals(n.Name, "n", StringComparison.Ordinal) || !string.Equals(n.PublicId, "whatever", StringComparison.Ordinal) || !string.IsNullOrEmpty(n.SystemId)
                 : !string.IsNullOrEmpty(n.PublicId) || (multiple
                     ? (n.Name, n.SystemId) is not (("gif", "gif") or ("UTF-8", "UTF-8"))
                     : (n.Name, n.SystemId) != ("n", "http://www.w3.org/")))
@@ -129,7 +130,7 @@ internal sealed class ThirdFormWriter
                 else elements.Push(name);
                 break;
             case XmlNodeType.EndElement:
-                if (elements.Count == 0 || elements.Pop() != reader.Name)
+                if (elements.Count == 0 || !string.Equals(elements.Pop(), reader.Name, StringComparison.Ordinal))
                     throw new NotSupportedException("Unbalanced events.");
                 Write("</" + reader.Name + ">");
                 complete = elements.Count == 0;

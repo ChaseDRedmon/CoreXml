@@ -22,8 +22,9 @@ namespace SystemTextXml.Tests;
 
 public sealed class ZeroPrefixInitGenerationTests
 {
-    private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct()
-        .Where(p => p != typeof(XmlSerializerContext).Assembly.Location).Select(p => MetadataReference.CreateFromFile(p))
+    private static readonly JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
+    private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
+        .Where(p => !string.Equals(p, typeof(XmlSerializerContext).Assembly.Location, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p))
         .Append(MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location)).ToArray();
     private const string Globals = "global using System;global using System.Linq;global using System.Collections.Generic;global using System.Text.Xml;global using System.Text.Xml.Serialization;";
     private const string Healthy = "public class Good{public int Value{get;set;}}[XmlSerializable(typeof(Good))]public partial class Healthy:XmlSerializerContext{}";
@@ -63,11 +64,11 @@ public sealed class ZeroPrefixInitGenerationTests
                 object read = S.Deserialize(ZeroPrefixInitTests.Wire, model, context)!; // read FIRST, not a roundtrip oracle
                 Assert.Equal(4, model.GetProperty("Zeta")!.GetValue(read)); Assert.Equal("A&B", model.GetProperty("event")!.GetValue(read));
                 Assert.Equal(2, model.GetProperty("Ordinary")!.GetValue(read)); Assert.Equal(3, model.GetProperty("Tail")!.GetValue(read));
-                Assert.Equal(new[] { "ctor", "Alpha", "Zeta", "event", "before", "ordinary", "tail", "after" }, (IEnumerable<string>)model.GetProperty("Trace")!.GetValue(read)!);
+                Assert.Equal(new[] { "ctor", "Alpha", "Zeta", "event", "before", "ordinary", "tail", "after" }, (IEnumerable<string>)model.GetProperty("Trace")!.GetValue(read)!, StringComparer.Ordinal);
                 object absent = S.Deserialize("<zero/>", model, context)!;
                 Assert.Equal(false, model.GetProperty("Alpha")!.GetValue(absent)); Assert.Equal(0, model.GetProperty("Zeta")!.GetValue(absent));
                 Assert.Null(model.GetProperty("event")!.GetValue(absent)); Assert.Equal(111, model.GetProperty("Ordinary")!.GetValue(absent));
-                Assert.Equal(new[] { "ctor", "Alpha", "Zeta", "event", "before", "after" }, (IEnumerable<string>)model.GetProperty("Trace")!.GetValue(absent)!);
+                Assert.Equal(new[] { "ctor", "Alpha", "Zeta", "event", "before", "after" }, (IEnumerable<string>)model.GetProperty("Trace")!.GetValue(absent)!, StringComparer.Ordinal);
                 Assert.Equal(4, model.GetProperty("Zeta")!.GetValue(S.Deserialize(ZeroPrefixInitTests.Wire, options, info)));
                 var creators = assembly.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
                     .Where(m => Edges(m).Any(e => e.Op == OpCodes.Newobj && e.Target.DeclaringType == model)).ToArray();
@@ -208,16 +209,16 @@ public sealed class ZeroPrefixInitGenerationTests
         {
             var (output, run) = Generate(Input([body, Registration(mode)])); Assert.Empty(run.Diagnostics);
             var root = output.GetTypeByMetadataName("Model")!;
-            var owners = new Dictionary<string, INamedTypeSymbol> { ["Alpha"] = root, ["Zeta"] = root.BaseType!.BaseType!, ["event"] = root.BaseType! };
+            var owners = new Dictionary<string, INamedTypeSymbol>(StringComparer.Ordinal) { ["Alpha"] = root, ["Zeta"] = root.BaseType!.BaseType!, ["event"] = root.BaseType! };
             var generated = Assert.Single(Assert.Single(run.Results).GeneratedSources);
             var semantic = output.GetSemanticModel(generated.SyntaxTree);
             var syntax = generated.SyntaxTree.GetRoot();
-            var creation = Assert.Single(syntax.DescendantNodes().OfType<ObjectCreationExpressionSyntax>(), n => n.Type.ToString() == "global::Model");
+            var creation = Assert.Single(syntax.DescendantNodes().OfType<ObjectCreationExpressionSyntax>(), n => string.Equals(n.Type.ToString(), "global::Model", StringComparison.Ordinal));
             var selected = Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(creation).Symbol);
             Assert.True(SymbolEqualityComparer.Default.Equals(root, selected.ContainingType)); Assert.Empty(selected.Parameters);
             Assert.Equal(Accessibility.Public, selected.DeclaredAccessibility);
             var assignments = creation.Initializer!.Expressions.Cast<AssignmentExpressionSyntax>().ToArray();
-            Assert.Equal(new[] { "Alpha", "Zeta", "event" }, assignments.Select(a => ((IdentifierNameSyntax)a.Left).Identifier.ValueText));
+            Assert.Equal(new[] { "Alpha", "Zeta", "event" }, assignments.Select(a => ((IdentifierNameSyntax)a.Left).Identifier.ValueText), StringComparer.Ordinal);
             foreach (var assignment in assignments)
             {
                 string name = ((IdentifierNameSyntax)assignment.Left).Identifier.ValueText;
@@ -228,7 +229,7 @@ public sealed class ZeroPrefixInitGenerationTests
                 Assert.Equal(Accessibility.Public, actual.GetMethod!.DeclaredAccessibility);
                 var cast = Assert.IsType<CastExpressionSyntax>(assignment.Right);
                 Assert.True(SymbolEqualityComparer.Default.Equals(actual.Type, semantic.GetTypeInfo(cast.Type).Type));
-                if (name == "event")
+                if (string.Equals(name, "event", StringComparison.Ordinal))
                 {
                     Assert.Equal(NullableAnnotation.Annotated, actual.Type.NullableAnnotation);
                     Assert.Equal("string?", cast.Type.ToString());
@@ -243,18 +244,18 @@ public sealed class ZeroPrefixInitGenerationTests
             Assert.DoesNotContain("ReflectionXmlTypeInfoResolver", generated.SourceText.ToString());
             RequiredZero(output, (type, context, info) => {
                 Assert.Null(info.CreateObject); Assert.NotNull(info.CreateObjectWithArgs);
-                Assert.Equal(new[] { "Alpha", "z", "wire_event" }, info.ConstructorParameters.Select(p => p.Name));
+                Assert.Equal(new[] { "Alpha", "z", "wire_event" }, info.ConstructorParameters.Select(p => p.Name), StringComparer.Ordinal);
                 Assert.Equal(new object?[] { false, 0, null }, info.ConstructorParameterDefaults);
                 Assert.Empty(info.RequiredConstructorParameters);
-                foreach (var p in info.ConstructorParameters) { Assert.Same(info.Properties.Single(x => x.Name == p.Name), p); Assert.Null(p.Set); }
+                foreach (var p in info.ConstructorParameters) { Assert.Same(info.Properties.Single(x => string.Equals(x.Name, p.Name, StringComparison.Ordinal)), p); Assert.Null(p.Set); }
                 object read = S.Deserialize(ZeroPrefixInitTests.Wire, type, context)!;
                 Assert.Equal(4, type.GetProperty("Zeta")!.GetValue(read)); Assert.Equal("A&B", type.GetProperty("event")!.GetValue(read));
                 Assert.Equal(2, type.GetProperty("Ordinary")!.GetValue(read)); Assert.Equal(3, type.GetProperty("Tail")!.GetValue(read));
-                Assert.Equal(new[] { "base", "root", "Alpha", "Zeta", "event", "before", "ordinary", "tail", "after" }, (IEnumerable<string>)type.GetProperty("Trace")!.GetValue(read)!);
+                Assert.Equal(new[] { "base", "root", "Alpha", "Zeta", "event", "before", "ordinary", "tail", "after" }, (IEnumerable<string>)type.GetProperty("Trace")!.GetValue(read)!, StringComparer.Ordinal);
                 object absent = S.Deserialize("<zero/>", new XmlSerializerOptions { RespectRequiredConstructorParameters = true }, info)!;
                 Assert.Equal(false, type.GetProperty("Alpha")!.GetValue(absent)); Assert.Equal(0, type.GetProperty("Zeta")!.GetValue(absent)); Assert.Null(type.GetProperty("event")!.GetValue(absent));
                 Assert.Equal(111, type.GetProperty("Ordinary")!.GetValue(absent)); Assert.Equal(99, type.GetProperty("Tail")!.GetValue(absent));
-                Assert.Equal(new[] { "base", "root", "Alpha", "Zeta", "event", "before", "after" }, (IEnumerable<string>)type.GetProperty("Trace")!.GetValue(absent)!);
+                Assert.Equal(new[] { "base", "root", "Alpha", "Zeta", "event", "before", "after" }, (IEnumerable<string>)type.GetProperty("Trace")!.GetValue(absent)!, StringComparer.Ordinal);
                 var creator = Assert.Single(type.Assembly.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)), m => Edges(m).Any(e => e.Op == OpCodes.Newobj && e.Target.DeclaringType == type));
                 var edges = Edges(creator).ToArray();
                 Assert.Empty(Assert.IsAssignableFrom<ConstructorInfo>(Assert.Single(edges, e => e.Op == OpCodes.Newobj && e.Target.DeclaringType == type).Target).GetParameters());
@@ -303,14 +304,14 @@ public sealed class ZeroPrefixInitGenerationTests
                 string source = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
                 Assert.Contains("partial class Healthy", source); Assert.DoesNotContain("partial class C :", source);
                 Emit(output, success: false);
-                Emit(output.RemoveSyntaxTrees(output.SyntaxTrees.Single(t => t.ToString() == Registration(mode))));
+                Emit(output.RemoveSyntaxTrees(output.SyntaxTrees.Single(t => string.Equals(t.ToString(), Registration(mode), StringComparison.Ordinal))));
             }
             string hierarchy = Emit(Input(["public class B{public int Value{get;init;}}public class Model:B{}"]));
             var (imported, result) = Generate(Input([Registration(mode), Healthy], References.Append(MetadataReference.CreateFromFile(hierarchy))));
             Assert.NotEmpty(result.Diagnostics); Assert.All(result.Diagnostics, d => Assert.Equal("STXG002", d.Id));
             Assert.Contains("partial class Healthy", Assert.Single(Assert.Single(result.Results).GeneratedSources).SourceText.ToString());
             Emit(imported, success: false);
-            Emit(imported.RemoveSyntaxTrees(imported.SyntaxTrees.Single(t => t.ToString() == Registration(mode))));
+            Emit(imported.RemoveSyntaxTrees(imported.SyntaxTrees.Single(t => string.Equals(t.ToString(), Registration(mode), StringComparison.Ordinal))));
         }
     }
 
@@ -327,13 +328,13 @@ public sealed class ZeroPrefixInitGenerationTests
                 "namespace System{public sealed class Guid{}}public class Model{public Guid Value{get;init;}=new();}",
                 "namespace System{public delegate R Func<T,R>(T input);}public class Model{public int Value{get;init;}}"
             }) Reject(body, mode);
-            var core = References.Single(r => r.Display == typeof(XmlSerializerContext).Assembly.Location);
+            var core = References.Single(r => string.Equals(r.Display, typeof(XmlSerializerContext).Assembly.Location, StringComparison.Ordinal));
             var alias = References.Where(r => r != core).Append(core.WithProperties(core.Properties.WithAliases(["xml"])));
             var (_, hidden) = Generate(Input(["extern alias xml;public class Model{public int Value{get;init;}}[xml::System.Text.Xml.Serialization.XmlSerializable(typeof(Model))]public partial class C:xml::System.Text.Xml.Serialization.XmlSerializerContext{}"], alias));
             Assert.NotEmpty(hidden.Diagnostics); Assert.All(hidden.Diagnostics, d => Assert.Equal("STXG002", d.Id)); Assert.Empty(Assert.Single(hidden.Results).GeneratedSources);
             // Genuine scalar via extern alias, but the globally spelled initializer cast would rebound.
             string bcl = typeof(Guid).Assembly.Location;
-            var scalarRefs = References.Select(r => r.Display == bcl ? r.WithProperties(r.Properties.WithAliases(["global", "bcl"])) : r);
+            var scalarRefs = References.Select(r => string.Equals(r.Display, bcl, StringComparison.Ordinal) ? r.WithProperties(r.Properties.WithAliases(["global", "bcl"])) : r);
             var (_, rebound) = Generate(Input(["extern alias bcl;namespace System{public sealed class Guid{}}public class Model{public bcl::System.Guid Value{get;init;}}", Registration(mode), Healthy], scalarRefs));
             Assert.NotEmpty(rebound.Diagnostics); Assert.All(rebound.Diagnostics, d => Assert.Equal("STXG002", d.Id)); Assert.Contains("partial class Healthy", Assert.Single(Assert.Single(rebound.Results).GeneratedSources).SourceText.ToString());
         }
@@ -349,7 +350,7 @@ public sealed class ZeroPrefixInitGenerationTests
             var legacyInfo = context.GetTypeInfo(typeof(ZeroInitLegacy))!;
             Assert.NotNull(legacyInfo.CreateObject); Assert.Null(legacyInfo.CreateObjectWithArgs);
             var legacy = S.Deserialize<ZeroInitLegacy>("<ZeroInitLegacy><Value>3</Value></ZeroInitLegacy>", context)!;
-            Assert.Equal(3, legacy.Value); Assert.Equal(new[] { "ctor", "before", "set", "after" }, legacy.Trace);
+            Assert.Equal(3, legacy.Value); Assert.Equal(new[] { "ctor", "before", "set", "after" }, legacy.Trace, StringComparer.Ordinal);
             Assert.Equal(99, S.Deserialize<ZeroInitLegacy>("<ZeroInitLegacy/>", context)!.Value);
             DirectionalIgnoreTests.AssertReadRoutes<ZeroInitPacket>(ZeroPrefixInitTests.Wire, context.Options, info, context, ZeroPrefixInitTests.Packet);
             Assert.Throws<XmlProcessingException>(() => S.Deserialize<ZeroInitRequiredXml>("<ZeroInitRequiredXml/>", context));
@@ -388,9 +389,9 @@ public sealed class ZeroPrefixInitGenerationTests
                 Assert.Same(scope.Failure, Assert.Throws<ApplicationException>(() => S.Deserialize<ZeroInitPacket>(ZeroPrefixInitTests.Wire, context)));
                 Assert.Equal(1, scope.Constructors); var p = Assert.IsType<ZeroInitPacket>(scope.Last); Assert.False(p.Disposed);
                 string[] order = ["ctor", "Alpha", "Zeta", "event", "before", "ordinary", "tail", "after"];
-                Assert.Equal(order.Take(Array.IndexOf(order, phase) + 1), p.Trace);
-                if (phase == "Zeta") { Assert.False(p.Alpha); Assert.Equal(99, p.Zeta); }
-                if (phase == "after") { Assert.Equal(2, p.Ordinary); Assert.Equal(3, p.Tail); }
+                Assert.Equal(order.Take(Array.IndexOf(order, phase) + 1), p.Trace, StringComparer.Ordinal);
+                if (string.Equals(phase, "Zeta", StringComparison.Ordinal)) { Assert.False(p.Alpha); Assert.Equal(99, p.Zeta); }
+                if (string.Equals(phase, "after", StringComparison.Ordinal)) { Assert.Equal(2, p.Ordinary); Assert.Equal(3, p.Tail); }
             }
             var source = context.GetTypeInfo(typeof(ZeroInitPacket))!; var arrays = new ConcurrentBag<object?[]>();
             var replacement = ZeroPrefixInitTests.Typed(source, a => { arrays.Add(a); return (ZeroInitPacket)source.CreateObjectWithArgs!(a); });
@@ -442,10 +443,10 @@ public sealed class ZeroPrefixInitGenerationTests
         {
             var (output, run) = Generate(Input([body, Registration(mode)])); Assert.Empty(run.Diagnostics); Bindings(output, run);
             RequiredZero(output, (type, context, info) => {
-                Assert.Equal(new[] { "Alpha", "z", "wire_event" }, info.ConstructorParameters.Select(p => p.Name));
+                Assert.Equal(new[] { "Alpha", "z", "wire_event" }, info.ConstructorParameters.Select(p => p.Name), StringComparer.Ordinal);
                 Assert.Equal(new object?[] { false, 0, null }, info.ConstructorParameterDefaults); Assert.Empty(info.RequiredConstructorParameters);
                 Assert.All(info.ConstructorParameters, p => { Assert.Same(p, info.Properties.Single(q => ReferenceEquals(p, q))); Assert.Null(p.Set); });
-                Assert.Equal(new[] { "z" }, info.Properties.Where(p => p.IsRequired).Select(p => p.Name));
+                Assert.Equal(new[] { "z" }, info.Properties.Where(p => p.IsRequired).Select(p => p.Name), StringComparer.Ordinal);
                 foreach (var slot in info.ConstructorParameters)
                 {
                     var ignored = new XmlPropertyInfo(slot.Name, slot.PropertyType, slot.Get, null, slot.Kind, slot.NamespaceUri, false, slot.Order, null, slot.IsGetNullable, slot.IsSetNullable, XmlIgnoreCondition.WhenReading);
@@ -455,7 +456,7 @@ public sealed class ZeroPrefixInitGenerationTests
                 }
                 var value = S.Deserialize("<zero><z xmlns='urn:z'>0</z></zero>", type, context)!;
                 Assert.Equal(111, type.GetProperty("Ordinary")!.GetValue(value)); Assert.Equal(false, type.GetProperty("Alpha")!.GetValue(value)); Assert.Null(type.GetProperty("event")!.GetValue(value));
-                Assert.Equal(new[] { "ctor", "Alpha", "Zeta", "event", "before", "after" }, (IEnumerable<string>)type.GetProperty("Trace")!.GetValue(value)!);
+                Assert.Equal(new[] { "ctor", "Alpha", "Zeta", "event", "before", "after" }, (IEnumerable<string>)type.GetProperty("Trace")!.GetValue(value)!, StringComparer.Ordinal);
                 var creators = type.Assembly.GetTypes().SelectMany(t => t.GetMethods(BindingFlags.Static | BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)).Where(m => Edges(m).Any(e => e.Op == OpCodes.Newobj && e.Target.DeclaringType == type));
                 var edges = Edges(Assert.Single(creators)).ToArray(); Assert.Empty(((ConstructorInfo)Assert.Single(edges, e => e.Op == OpCodes.Newobj && e.Target.DeclaringType == type).Target).GetParameters());
                 foreach (string name in new[] { "Alpha", "Zeta", "event" }) Assert.Single(edges, e => e.Target == type.GetProperty(name)!.SetMethod);
@@ -488,7 +489,7 @@ public sealed class ZeroPrefixInitGenerationTests
         {
             foreach (string body in excluded) Reject(body, mode, body.Contains("class Outer", StringComparison.Ordinal) ? "Outer.Model" : "Model");
             foreach (string name in new[] { "Alpha", "Zeta", "Optional" })
-                Reject("public class Model{" + string.Concat(new[] { "Alpha", "Zeta", "Optional" }.Select(n => (n == name ? "[XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]" : "") + "public " + (n == "Optional" ? "" : "required ") + "int " + n + "{get;init;}")) + "}", mode);
+                Reject("public class Model{" + string.Concat(new[] { "Alpha", "Zeta", "Optional" }.Select(n => (string.Equals(n, name, StringComparison.Ordinal) ? "[XmlIgnore(Condition=XmlIgnoreCondition.WhenReading)]" : "") + "public " + (string.Equals(n, "Optional", StringComparison.Ordinal) ? "" : "required ") + "int " + n + "{get;init;}")) + "}", mode);
             foreach (int count in new[] { 32, 33 })
             {
                 string body = "public class Model{" + string.Concat(Enumerable.Range(0, count).Select(i => "public " + (i == 0 ? "required " : "") + "int P" + i + "{get;init;}=99;")) + "}";
@@ -516,17 +517,17 @@ public sealed class ZeroPrefixInitGenerationTests
             RequiredZero(output, (type, context, info) => {
                 var actual = new XmlSerializerOptions { RespectRequiredConstructorParameters = true, IgnoreNullValues = true };
                 var supplied = (XmlSerializerContext)Activator.CreateInstance(context.GetType(), [actual])!;
-                if (mapping != "[XmlText]") Assert.Throws<XmlProcessingException>(() => S.Deserialize("<Model/>", actual, info));
+                if (!string.Equals(mapping, "[XmlText]", StringComparison.Ordinal)) Assert.Throws<XmlProcessingException>(() => S.Deserialize("<Model/>", actual, info));
                 else Assert.Equal("", type.GetProperty("Value")!.GetValue(S.Deserialize("<Model/>", actual, info)));
                 if (mapping.Length != 0)
                 {
                     object nullValue = info.CreateObjectWithArgs!([null]);
                     Assert.Throws<XmlProcessingException>(() => S.Serialize(nullValue, actual, info));
-                    string wire = mapping == "[XmlAttribute(\"Value\")]" ? "<Model Value=\"A&amp;B\" />" : "<Model>A&amp;B</Model>";
+                    string wire = string.Equals(mapping, "[XmlAttribute(\"Value\")]", StringComparison.Ordinal) ? "<Model Value=\"A&amp;B\" />" : "<Model>A&amp;B</Model>";
                     object present = S.Deserialize(wire, actual, info)!;
                     Assert.Equal("A&B", type.GetProperty("Value")!.GetValue(present));
                     Assert.Equal(wire, S.Serialize(present, actual, info));
-                    if (mapping == "[XmlText]")
+                    if (string.Equals(mapping, "[XmlText]", StringComparison.Ordinal))
                     {
                         object empty = S.Deserialize("<Model/>", actual, info)!;
                         Assert.Equal("", type.GetProperty("Value")!.GetValue(empty));
@@ -634,11 +635,11 @@ public sealed class ZeroPrefixInitGenerationTests
                 Assert.Throws<XmlProcessingException>(() => S.Deserialize("<Model/>", type, context));
                 var value = S.Deserialize("<Model><Value>6</Value></Model>", type, context)!;
                 Assert.Equal(6, type.GetProperty("Value")!.GetValue(value));
-                var required = info.Properties.Single(p => p.Name == "Value");
-                var extra = info.Properties.Single(p => p.Name == "Extra");
+                var required = info.Properties.Single(p => string.Equals(p.Name, "Value", StringComparison.Ordinal));
+                var extra = info.Properties.Single(p => string.Equals(p.Name, "Extra", StringComparison.Ordinal));
                 Assert.True(required.IsRequired); Assert.NotNull(required.Set);
                 Assert.Equal(6, required.Get(value)); Assert.Equal(0, extra.Get(value));
-                Assert.Equal(new[] { "Extra", "Value" }, info.ConstructorParameters.Select(p => p.Name));
+                Assert.Equal(new[] { "Extra", "Value" }, info.ConstructorParameters.Select(p => p.Name), StringComparer.Ordinal);
                 Assert.Same(extra, info.ConstructorParameters[0]); Assert.Same(required, info.ConstructorParameters[1]);
                 var zero = S.Deserialize("<Model><Value>0</Value><Extra>7</Extra></Model>", type, context)!;
                 Assert.Equal(0, required.Get(zero)); Assert.Equal(7, extra.Get(zero));
@@ -667,10 +668,10 @@ public sealed class ZeroPrefixInitGenerationTests
                 var value = S.Deserialize("<Model><Value>6</Value></Model>", type, context)!;
                 Assert.Equal(6, type.GetProperty("Value")!.GetValue(value));
                 Assert.Equal(1, type.GetField("Constructors")!.GetValue(null));
-                Assert.Equal(new[] { "ctor", "init", "set", "before", "after" }, (IEnumerable<string>)type.GetField("Trace")!.GetValue(null)!);
-                Assert.Equal(new[] { "Extra", "Value" }, info.ConstructorParameters.Select(p => p.Name));
-                Assert.Same(info.Properties.Single(p => p.Name == "Extra"), info.ConstructorParameters[0]);
-                Assert.Same(info.Properties.Single(p => p.Name == "Value"), info.ConstructorParameters[1]);
+                Assert.Equal(new[] { "ctor", "init", "set", "before", "after" }, (IEnumerable<string>)type.GetField("Trace")!.GetValue(null)!, StringComparer.Ordinal);
+                Assert.Equal(new[] { "Extra", "Value" }, info.ConstructorParameters.Select(p => p.Name), StringComparer.Ordinal);
+                Assert.Same(info.Properties.Single(p => string.Equals(p.Name, "Extra", StringComparison.Ordinal)), info.ConstructorParameters[0]);
+                Assert.Same(info.Properties.Single(p => string.Equals(p.Name, "Value", StringComparison.Ordinal)), info.ConstructorParameters[1]);
             });
         }
     }
@@ -692,8 +693,8 @@ public sealed class ZeroPrefixInitGenerationTests
                 var type = (component ?? assembly).GetType("Model", true)!;
                 var context = (XmlSerializerContext)Activator.CreateInstance(assembly.GetType("C", true)!)!;
                 var info = context.GetTypeInfo(type)!;
-                Assert.Equal(new[] { "first", "wire" }, info.Properties.Select(p => p.Name));
-                var field = info.Properties.Single(p => p.Name == "wire"); Assert.True(field.IsGetNullable); Assert.True(field.IsSetNullable);
+                Assert.Equal(new[] { "first", "wire" }, info.Properties.Select(p => p.Name), StringComparer.Ordinal);
+                var field = info.Properties.Single(p => string.Equals(p.Name, "wire", StringComparison.Ordinal)); Assert.True(field.IsGetNullable); Assert.True(field.IsSetNullable);
                 object value = S.Deserialize("<Model><wire xmlns='urn:f'>A&amp;B</wire><first>4</first></Model>", type, context)!;
                 Assert.Equal("A&B", type.GetField("Field")!.GetValue(value)); Assert.Equal(4, type.GetProperty("Property")!.GetValue(value));
                 Assert.Equal("urn:f", field.NamespaceUri); field.Set!(value, null); Assert.Null(field.Get(value));
@@ -745,11 +746,11 @@ public sealed class ZeroPrefixInitGenerationTests
                     Assert.True(SymbolEqualityComparer.Default.Equals(model, symbol.ReturnType));
                     Assert.Equal(SpecialType.System_Object, Assert.Single(symbol.Parameters).Type.SpecialType);
                 }
-                var core = Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(References.Single(r => r.Display == typeof(XmlSerializerContext).Assembly.Location)));
+                var core = Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(References.Single(r => string.Equals(r.Display, typeof(XmlSerializerContext).Assembly.Location, StringComparison.Ordinal))));
                 var metadataType = core.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlPropertyInfo")!;
                 var expected = Assert.Single(metadataType.InstanceConstructors, c => c.Parameters.Length == 11);
                 var creations = source.SyntaxTree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
-                    .Where(n => n.Type.ToString() == "global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo").ToArray();
+                    .Where(n => string.Equals(n.Type.ToString(), "global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo", StringComparison.Ordinal)).ToArray();
                 Assert.Equal(2, creations.Length);
                 foreach (var creation in creations)
                     Assert.True(SymbolEqualityComparer.Default.Equals(expected, semantic.GetSymbolInfo(creation).Symbol));
@@ -764,12 +765,12 @@ public sealed class ZeroPrefixInitGenerationTests
                 var context = (XmlSerializerContext)Activator.CreateInstance(assembly.GetType("C", true)!)!;
                 var info = context.GetTypeInfo(type)!;
                 Assert.NotNull(info.CreateObject); object box = info.CreateObject!(); object retained = box;
-                var property = info.Properties.Single(p => p.Name == "wire"); property.Set!(box, 42);
+                var property = info.Properties.Single(p => string.Equals(p.Name, "wire", StringComparison.Ordinal)); property.Set!(box, 42);
                 Assert.Same(retained, box); Assert.Equal(42, property.Get(retained)); Assert.Equal(42, type.GetProperty("Value")!.GetValue(retained));
                 foreach (var (accessor, name) in new[] { (property.Get.Method, "get_Value"), (property.Set!.Method, "set_Value") })
                 {
                     var edges = Edges(accessor).ToArray();
-                    var unbox = Assert.IsAssignableFrom<MethodInfo>(Assert.Single(edges, e => e.Target.Name == "Unbox").Target);
+                    var unbox = Assert.IsAssignableFrom<MethodInfo>(Assert.Single(edges, e => string.Equals(e.Target.Name, "Unbox", StringComparison.Ordinal)).Target);
                     Assert.Equal(typeof(System.Runtime.CompilerServices.Unsafe), unbox.DeclaringType);
                     Assert.Equal(type, Assert.Single(unbox.GetGenericArguments())); Assert.Equal(type.MakeByRefType(), unbox.ReturnType);
                     Assert.Contains(edges, e => e.Target.Equals(type.GetMethod(name)));
@@ -806,7 +807,7 @@ public sealed class ZeroPrefixInitGenerationTests
                     string source = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
                     Assert.Contains("partial class Healthy", source); Assert.DoesNotContain("partial class C :", source);
                     Emit(output, success: false);
-                    Emit(output.RemoveSyntaxTrees(output.SyntaxTrees.Single(t => t.ToString() == registration)));
+                    Emit(output.RemoveSyntaxTrees(output.SyntaxTrees.Single(t => string.Equals(t.ToString(), registration, StringComparison.Ordinal))));
                 }
             }
             // A parent-only context preserves the legacy opaque leaf, without creating structural Child metadata.
@@ -870,6 +871,7 @@ public sealed class ZeroPrefixInitGenerationTests
         public override int Read(CoreXmlReader reader, XmlSerializerOptions options) => reader.ReadElementContentAsInt() - 100;
         public override void Write(CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value + 100);
     }
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "Test converter deliberately exposes ZeroInitPacket to assert disposal behavior.")]
     private sealed class RootConverter : XmlConverter<ZeroInitPacket>
     {
         internal readonly ZeroInitPacket Value = new(); internal int Reads;
@@ -901,21 +903,21 @@ public sealed class ZeroPrefixInitGenerationTests
         Assert.Contains("partial class Healthy", source); Assert.DoesNotContain("partial class C :", source);
         // Retain the failed whole project and partial bytes, rather than claiming it emitted.
         Emit(output, success: false);
-        var sibling = output.RemoveSyntaxTrees(output.SyntaxTrees.Single(t => t.ToString() == Registration(mode, type)));
+        var sibling = output.RemoveSyntaxTrees(output.SyntaxTrees.Single(t => string.Equals(t.ToString(), Registration(mode, type), StringComparison.Ordinal)));
         Emit(sibling, expectedWarning: "CS0436"); // genuine source-name shadow controls may warn
     }
 
     private static void Bindings(Compilation output, GeneratorDriverRunResult run)
     {
         var root = output.GetTypeByMetadataName("Model")!;
-        var core = Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(References.Single(r => r.Display == typeof(XmlSerializerContext).Assembly.Location)));
+        var core = Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(References.Single(r => string.Equals(r.Display, typeof(XmlSerializerContext).Assembly.Location, StringComparison.Ordinal))));
         foreach (var generated in Assert.Single(run.Results).GeneratedSources)
         {
             var semantic = output.GetSemanticModel(generated.SyntaxTree); var syntax = generated.SyntaxTree.GetRoot();
-            var creation = Assert.Single(syntax.DescendantNodes().OfType<ObjectCreationExpressionSyntax>(), n => n.Type.ToString() == "global::Model");
+            var creation = Assert.Single(syntax.DescendantNodes().OfType<ObjectCreationExpressionSyntax>(), n => string.Equals(n.Type.ToString(), "global::Model", StringComparison.Ordinal));
             var ctor = Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(creation).Symbol);
             Assert.True(SymbolEqualityComparer.Default.Equals(root, ctor.ContainingType)); Assert.Empty(ctor.Parameters); Assert.Equal(Accessibility.Public, ctor.DeclaredAccessibility);
-            Assert.Equal(new[] { "Alpha", "Zeta", "event" }, creation.Initializer!.Expressions.Cast<AssignmentExpressionSyntax>().Select(a => ((IdentifierNameSyntax)a.Left).Identifier.ValueText));
+            Assert.Equal(new[] { "Alpha", "Zeta", "event" }, creation.Initializer!.Expressions.Cast<AssignmentExpressionSyntax>().Select(a => ((IdentifierNameSyntax)a.Left).Identifier.ValueText), StringComparer.Ordinal);
             foreach (var assignment in creation.Initializer.Expressions.Cast<AssignmentExpressionSyntax>())
             {
                 var member = Assert.IsAssignableFrom<IPropertySymbol>(semantic.GetSymbolInfo(assignment.Left).Symbol);
@@ -951,7 +953,7 @@ public sealed class ZeroPrefixInitGenerationTests
             Options = new { input.Options.OutputKind, input.Options.ModuleName, input.Options.MainTypeName,
                 input.Options.OptimizationLevel, input.Options.CheckOverflow, input.Options.Platform, input.Options.GeneralDiagnosticOption,
                 input.Options.WarningLevel, input.Options.ConcurrentBuild, input.Options.Deterministic, input.Options.ReportSuppressedDiagnostics,
-                input.Options.MetadataImportOptions, SpecificDiagnosticOptions = input.Options.SpecificDiagnosticOptions.ToDictionary(p => p.Key, p => p.Value),
+                input.Options.MetadataImportOptions, SpecificDiagnosticOptions = input.Options.SpecificDiagnosticOptions.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
                 ((CSharpCompilationOptions)input.Options).AllowUnsafe, ((CSharpCompilationOptions)input.Options).NullableContextOptions,
                 Usings = ((CSharpCompilationOptions)input.Options).Usings.ToArray(),
                 input.Options.CryptoKeyContainer, input.Options.CryptoKeyFile, input.Options.DelaySign, input.Options.PublicSign,
@@ -965,7 +967,7 @@ public sealed class ZeroPrefixInitGenerationTests
                 Sha256 = r.Display is { } p && File.Exists(p) ? Hash(p) : throw new InvalidOperationException("References must have retained whole file inputs.") }),
             Trees = input.SyntaxTrees.Select(t => new { t.FilePath, Encoding = t.Encoding?.WebName, Language = ((CSharpParseOptions)t.Options).LanguageVersion.ToString() }),
             Producers = new[] { typeof(XmlSerializerGenerator).Assembly.Location, typeof(XmlSerializerContext).Assembly.Location, typeof(CSharpCompilation).Assembly.Location, typeof(Compilation).Assembly.Location, typeof(ZeroPrefixInitGenerationTests).Assembly.Location, typeof(object).Assembly.Location }.Select(p => new { Path = p, Sha256 = Hash(p) })
-        }, new JsonSerializerOptions { WriteIndented = true }));
+        }, s_indentedJson));
         File.WriteAllText(Path.Combine(dir, "input-diagnostics.txt"), string.Join("\n", input.GetDiagnostics()));
     }
     private static (Compilation Output, GeneratorDriverRunResult Run) Generate(Compilation input)
@@ -998,7 +1000,7 @@ public sealed class ZeroPrefixInitGenerationTests
             File.WriteAllText(Path.Combine(dir, "diagnostics.txt"), string.Join("\n", result.Diagnostics));
             File.WriteAllText(Path.Combine(dir, "emit-result.txt"), "Success=" + result.Success);
             Assert.Equal(success, result.Success);
-            if (success) Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error || d.Severity == DiagnosticSeverity.Warning && d.Id != expectedWarning);
+            if (success) Assert.DoesNotContain(result.Diagnostics, d => d.Severity == DiagnosticSeverity.Error || d.Severity == DiagnosticSeverity.Warning && !string.Equals(d.Id, expectedWarning, StringComparison.Ordinal));
             return path;
         }
         catch (Exception error) { File.WriteAllText(Path.Combine(dir, "failure.txt"), error.ToString()); throw; }

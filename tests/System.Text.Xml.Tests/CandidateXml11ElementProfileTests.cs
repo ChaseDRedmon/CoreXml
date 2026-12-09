@@ -34,7 +34,7 @@ public sealed class CandidateXml11ElementProfileTests
         ];
         foreach (var pin in pins)
         {
-            var entry = Assert.Single(catalog.Elements("TEST"), e => (string?)e.Attribute("ID") == "rmt-" + pin.Id);
+            var entry = Assert.Single(catalog.Elements("TEST"), e => string.Equals((string?)e.Attribute("ID"), "rmt-" + pin.Id, StringComparison.Ordinal));
             Assert.Equal(pin.Id + ".xml", (string?)entry.Attribute("URI"));
             Assert.Equal("1.1", (string?)entry.Attribute("VERSION"));
             Assert.Equal("XML1.1", (string?)entry.Attribute("RECOMMENDATION"));
@@ -116,8 +116,8 @@ public sealed class CandidateXml11ElementProfileTests
             if (reader.NodeType == CoreXmlNodeType.Element) names.Add(reader.Name);
             if (reader.NodeType == CoreXmlNodeType.Text) values.Add(reader.Value);
         }
-        Assert.Equal(new[] { "r", "c" }, names);
-        Assert.Equal(new[] { "text" }, values);
+        Assert.Equal(new[] { "r", "c" }, names, StringComparer.Ordinal);
+        Assert.Equal(new[] { "text" }, values, StringComparer.Ordinal);
         reader.Dispose();
         Assert.True(stream.CanRead);
         Assert.Equal(bytes ? '<' : -1, text.Read()); // Throws if the borrowed TextReader was disposed.
@@ -173,7 +173,7 @@ public sealed class CandidateXml11ElementProfileTests
         foreach (bool bytes in new[] { false, true })
         {
             using var reader = Open(Declaration + "<!DOCTYPE r [" + subset + "]><r/>", bytes);
-            Assert.Equal(subset == "<?a:b data?>" ? ParserErrorCode.ColonInProcessingInstructionTarget : ParserErrorCode.MalformedSubset,
+            Assert.Equal(string.Equals(subset, "<?a:b data?>", StringComparison.Ordinal) ? ParserErrorCode.ColonInProcessingInstructionTarget : ParserErrorCode.MalformedSubset,
                 Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
             Assert.Null(reader.Dtd);
             Assert.Equal(CoreXmlReadState.Error, reader.ReadState);

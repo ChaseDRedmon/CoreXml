@@ -41,7 +41,7 @@ public sealed class ParameterizedMetadataTests
         Row(Assert.IsType<ConstructorRow>(S.Deserialize(Input.AsSpan(), options, (XmlTypeInfo)info)));
         Row(Assert.IsType<ConstructorRow>(S.Deserialize(bytes.AsSpan(), options, (XmlTypeInfo)info)));
         using var untypedSource = new MemoryStream(bytes); Row(Assert.IsType<ConstructorRow>(S.Deserialize(untypedSource, options, (XmlTypeInfo)info))); Assert.True(untypedSource.CanRead);
-        Assert.Equal(8, calls); Assert.Equal(Enumerable.Repeat(new[] { "create", "before", "after" }, 8).SelectMany(x => x), trace);
+        Assert.Equal(8, calls); Assert.Equal(Enumerable.Repeat(new[] { "create", "before", "after" }, 8).SelectMany(x => x), trace, StringComparer.Ordinal);
         var value = new ConstructorRow(7, "Alice"); string xml = S.Serialize(value, options, info);
         var root = XElement.Parse(xml); Assert.Equal(XName.Get("row"), root.Name); Assert.Equal("7", (string?)root.Attribute("id"));
         var element = Assert.Single(root.Elements()); Assert.Equal(XName.Get("alias", "urn:n"), element.Name); Assert.Equal("Alice", element.Value); Assert.Equal(8, calls);
@@ -86,7 +86,7 @@ public sealed class ParameterizedMetadataTests
         }
         Assert.Equal(0, calls); Assert.Empty(trace);
         Assert.Throws<XmlProcessingException>(() => S.Deserialize<ConstructorRow>("<row/><!--ok--><row/>", strict, info));
-        Assert.Equal(1, calls); Assert.Equal(new[] { "before", "after" }, trace); // Object completion is not document completion.
+        Assert.Equal(1, calls); Assert.Equal(new[] { "before", "after" }, trace, StringComparer.Ordinal); // Object completion is not document completion.
     }
 
     [Fact]

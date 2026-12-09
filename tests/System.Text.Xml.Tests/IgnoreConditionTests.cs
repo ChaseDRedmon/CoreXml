@@ -71,8 +71,8 @@ public sealed class IgnoreConditionTests
             (typeof(DateTime), new DateTime(0, DateTimeKind.Utc), new DateTime(1)), (typeof(DateTimeOffset), default(DateTimeOffset), DateTimeOffset.UnixEpoch),
             (typeof(TimeSpan), TimeSpan.Zero, TimeSpan.FromTicks(1)), (typeof(Guid), Guid.Empty, Guid.Parse("11111111-1111-1111-1111-111111111111")),
             (typeof(DateOnly), default(DateOnly), new DateOnly(2000, 1, 1)), (typeof(TimeOnly), default(TimeOnly), new TimeOnly(1, 0)),
-            (typeof(Memory<byte>), default(Memory<byte>), new Memory<byte>(new byte[0])),
-            (typeof(ReadOnlyMemory<byte>), default(ReadOnlyMemory<byte>), new ReadOnlyMemory<byte>(new byte[0])),
+            (typeof(Memory<byte>), default(Memory<byte>), new Memory<byte>(Array.Empty<byte>())),
+            (typeof(ReadOnlyMemory<byte>), default(ReadOnlyMemory<byte>), new ReadOnlyMemory<byte>(Array.Empty<byte>())),
             (typeof(IgnoreEnum), IgnoreEnum.Zero, IgnoreEnum.One)
         ];
         foreach (var (type, zero, nonzero) in pairs)
@@ -225,8 +225,8 @@ public sealed class IgnoreConditionTests
             Assert.Equal(0, Assert.IsType<IgnoreArgument>(S.Deserialize("<IgnoreArgument><Value>0</Value></IgnoreArgument>", options, info)).Value);
         }
         Assert.Equal("<Int32>0</Int32>", S.Serialize(0, Options()));
-        Assert.Equal(new[] { "0", "1" }, XElement.Parse(S.Serialize(new List<int> { 0, 1 }, Options())).Elements("Item").Select(e => e.Value));
-        var dictionary = XElement.Parse(S.Serialize(new Dictionary<string, int> { ["x"] = 0 }, Options())); Assert.Equal("0", dictionary.Element("Entry")!.Element("Value")!.Value);
+        Assert.Equal(new[] { "0", "1" }, XElement.Parse(S.Serialize(new List<int> { 0, 1 }, Options())).Elements("Item").Select(e => e.Value), StringComparer.Ordinal);
+        var dictionary = XElement.Parse(S.Serialize(new Dictionary<string, int>(StringComparer.Ordinal) { ["x"] = 0 }, Options())); Assert.Equal("0", dictionary.Element("Entry")!.Element("Value")!.Value);
         Assert.Contains("nil=\"true\"", S.Serialize<string?>(null, Options()));
     }
 
@@ -235,7 +235,7 @@ public sealed class IgnoreConditionTests
     {
         var info = Info(Member(typeof(int))); var options = Options(); var values = new ConcurrentBag<string>();
         Parallel.For(0, 16, n => values.Add(S.Serialize(new IgnoreBox { Value = n }, options, info)));
-        Assert.Equal(16, values.Count); Assert.Single(values, s => s == "<n />"); Assert.True(options.IsReadOnly);
+        Assert.Equal(16, values.Count); Assert.Single(values, s => string.Equals(s, "<n />", StringComparison.Ordinal)); Assert.True(options.IsReadOnly);
         Assert.False(Assert.Single(info.Properties).IsRequired);
         using var manager = new IgnoreMemoryManager(); var memory = manager.Memory; manager.Reject = true;
         var suppressed = Info(Member(typeof(Memory<byte>), predicate: (_, _) => false));

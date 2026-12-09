@@ -108,7 +108,7 @@ public sealed class CandidateDocumentTests
             Assert.Equal(reason, error.EntityBoundaryReason);
             Assert.True(error.IsInGeneralEntityReplacement); Assert.True(error.Location.EntityId > 0);
         }
-        else if (document == "<r></x>") Assert.Null(error.EntityBoundaryReason);
+        else if (string.Equals(document, "<r></x>", StringComparison.Ordinal)) Assert.Null(error.EntityBoundaryReason);
         AssertTerminal(reader, source);
     }
 

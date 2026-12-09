@@ -23,6 +23,7 @@ namespace SystemTextXml.Tests;
 
 public sealed class FormattingOptionsGenerationTests
 {
+    private static readonly JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
     private readonly char character;
     private readonly int size;
     private readonly string N;
@@ -31,8 +32,8 @@ public sealed class FormattingOptionsGenerationTests
     { this.character = character; this.size = size; N = newline; }
     private string Pad(int depth) => new(character, checked(size * depth));
     private static readonly string Core = typeof(XmlSerializerOptions).Assembly.Location;
-    private static readonly MetadataReference[] Refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct()
-        .Where(p => p != Core).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
+    private static readonly MetadataReference[] Refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
+        .Where(p => !string.Equals(p, Core, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
     private const string Globals = "global using System;global using System.Collections.Generic;global using System.Text.Xml;global using System.Text.Xml.Serialization;";
     // Registered roots are ordinary public nonnested nongeneric classes, never standalone dictionaries/scalars.
     private const string Models = """
@@ -110,7 +111,7 @@ public sealed class FormattingOptionsGenerationTests
                     if (opaque) { Assert.Equal(18, converter.Writes); Assert.All(converter.Options, o => Assert.Same(options, o)); }
                     else Assert.Equal(0, converter.Writes);
                     var tree = XElement.Parse(actual, LoadOptions.PreserveWhitespace);
-                    Assert.Equal(new[] { "A", "Map", "C" }, tree.Elements().Select(e => e.Name.LocalName));
+                    Assert.Equal(new[] { "A", "Map", "C" }, tree.Elements().Select(e => e.Name.LocalName), StringComparer.Ordinal);
                     Assert.Equal("7", tree.Element("Map")!.Element("Entry")!.Element("Value")!.Value);
                     Assert.Equal("k", tree.Element("Map")!.Element("Entry")!.Attribute("key")!.Value);
                     if (opaque)
@@ -263,7 +264,7 @@ public sealed class FormattingOptionsGenerationTests
                 Assert.Equal(argument, d.Location.SourceTree!.GetText().ToString(d.Location.SourceSpan));
                 Assert.Equal("'" + name + "' must be " + expected + ".", d.GetMessage(System.Globalization.CultureInfo.InvariantCulture)); });
             Assert.Contains("partial class H", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString()); Emit(output, success: false);
-            var healthy = output.RemoveSyntaxTrees(output.SyntaxTrees.Where(t => t.ToString() == bad || t.ToString() == alone).ToArray());
+            var healthy = output.RemoveSyntaxTrees(output.SyntaxTrees.Where(t => string.Equals(t.ToString(), bad, StringComparison.Ordinal) || string.Equals(t.ToString(), alone, StringComparison.Ordinal)).ToArray());
             Emit(healthy);
         }
     }
@@ -276,12 +277,12 @@ public sealed class FormattingOptionsGenerationTests
         var (output, run) = Generate(Input([Models, first, later, Healthy]));
         Assert.Null(Assert.Single(run.Results).Exception);
         var diagnostic = Assert.Single(run.Diagnostics); Assert.Equal("STXG001", diagnostic.Id);
-        Assert.Contains("must be a public, concrete, partial, nonnested, nongeneric class", diagnostic.GetMessage());
-        Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error && d.Id != "CS0534");
+        Assert.Contains("must be a public, concrete, partial, nonnested, nongeneric class", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error && !string.Equals(d.Id, "CS0534", StringComparison.Ordinal));
         Assert.Contains("partial class H", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
         // Mixed declaration is deliberately compiler-invalid, never a positive whole-PE execution.
         Emit(output, success: false);
-        Emit(output.RemoveSyntaxTrees(output.SyntaxTrees.Where(t => t.ToString() == first || t.ToString() == later).ToArray()));
+        Emit(output.RemoveSyntaxTrees(output.SyntaxTrees.Where(t => string.Equals(t.ToString(), first, StringComparison.Ordinal) || string.Equals(t.ToString(), later, StringComparison.Ordinal)).ToArray()));
     }
 
     [Fact]
@@ -291,11 +292,11 @@ public sealed class FormattingOptionsGenerationTests
         {
             var (output, run) = Generate(Input([Models, Registration("Default", controls)]));
             Assert.Null(Assert.Single(run.Results).Exception);
-            Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error && d.Id != "CS0534"); Emit(output, success: false);
+            Assert.Contains(output.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error && !string.Equals(d.Id, "CS0534", StringComparison.Ordinal)); Emit(output, success: false);
         }
         foreach (string mode in new[] { "Serialization", "(XmlSourceGenerationMode)3" })
         {
-            string bad = Registration("Default", ",IndentSize=0").Replace("XmlSourceGenerationMode.Default", mode == "Serialization" ? "XmlSourceGenerationMode.Serialization" : mode, StringComparison.Ordinal);
+            string bad = Registration("Default", ",IndentSize=0").Replace("XmlSourceGenerationMode.Default", string.Equals(mode, "Serialization", StringComparison.Ordinal) ? "XmlSourceGenerationMode.Serialization" : mode, StringComparison.Ordinal);
             var (output, run) = Generate(Input([Models, bad, Healthy])); Assert.Equal("STXG004", Assert.Single(run.Diagnostics).Id); Emit(output, success: false);
             Assert.Contains("partial class H", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString());
         }
@@ -316,18 +317,18 @@ public sealed class FormattingOptionsGenerationTests
             {
                 string argument = name switch { "IndentCharacter" => "IndentCharacter=' '", "IndentSize" => "IndentSize=0", _ => "NewLine=\"\\n\"" };
                 // A malformed DTO type still has a represented, compilable attribute constant of its altered type.
-                if (owner == typeof(XmlSourceGenerationOptionsAttribute) && mutation == "property-type") argument = name + "=true";
-                var references = Refs.Where(r => r.Display != Core).Append(MetadataReference.CreateFromFile(altered));
+                if (owner == typeof(XmlSourceGenerationOptionsAttribute) && string.Equals(mutation, "property-type", StringComparison.Ordinal)) argument = name + "=true";
+                var references = Refs.Where(r => !string.Equals(r.Display, Core, StringComparison.Ordinal)).Append(MetadataReference.CreateFromFile(altered));
                 if (imported) references = references.Append(MetadataReference.CreateFromFile(models));
                 var (output, run) = Generate(Input(imported ? [Registration(mode, "," + argument), Healthy] : [Models, Registration(mode, "," + argument), Healthy], references));
                 AssertMutation(output, altered, owner, name, mutation);
-                if (owner == typeof(XmlSourceGenerationOptionsAttribute) && mutation == "owner-private")
+                if (owner == typeof(XmlSourceGenerationOptionsAttribute) && string.Equals(mutation, "owner-private", StringComparison.Ordinal))
                 {
                     Assert.Empty(run.Diagnostics);
-                    var tree = output.SyntaxTrees.Single(t => t.FilePath == (imported ? "input1.cs" : "input2.cs"));
+                    var tree = output.SyntaxTrees.Single(t => string.Equals(t.FilePath, imported ? "input1.cs" : "input2.cs", StringComparison.Ordinal));
                     var attribute = tree.GetRoot().DescendantNodes()
                         .OfType<Microsoft.CodeAnalysis.CSharp.Syntax.AttributeSyntax>()
-                        .Single(a => a.Name.ToString() == "XmlSourceGenerationOptions");
+                        .Single(a => string.Equals(a.Name.ToString(), "XmlSourceGenerationOptions", StringComparison.Ordinal));
                     var errors = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error)
                         .OrderBy(d => d.Location.SourceSpan.Start).ToArray();
                     Assert.Equal(4, errors.Length);
@@ -336,11 +337,11 @@ public sealed class FormattingOptionsGenerationTests
                         .Select(a => a.NameEquals!.Name.Span)), errors.Select(d => d.Location.SourceSpan));
 
                     var core = (IAssemblySymbol)output.GetAssemblyOrModuleSymbol(
-                        output.References.Single(r => r.Display == altered))!;
+                        output.References.Single(r => string.Equals(r.Display, altered, StringComparison.Ordinal)))!;
                     Assert.DoesNotContain(output.GetTypeByMetadataName("LayoutContext")!.GetAttributes()
                         .Where(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass,
                             core.GetTypeByMetadataName(owner.FullName!)))
-                        .SelectMany(a => a.NamedArguments), a => a.Key == name);
+                        .SelectMany(a => a.NamedArguments), a => string.Equals(a.Key, name, StringComparison.Ordinal));
 
                     var generated = Assert.Single(run.Results).GeneratedSources.Select(s => s.SourceText.ToString()).ToArray();
                     Assert.Equal(2, generated.Length);
@@ -357,8 +358,8 @@ public sealed class FormattingOptionsGenerationTests
             }
             if (mutation is "get-private" or "set-private")
             {
-                string sibling = name == "NewLine" ? "IndentSize=0" : "NewLine=\"\\n\"";
-                var (omitted, omittedRun) = Generate(Input([Models, Registration("Default", "," + sibling)], Refs.Where(r => r.Display != Core).Append(MetadataReference.CreateFromFile(altered))));
+                string sibling = string.Equals(name, "NewLine", StringComparison.Ordinal) ? "IndentSize=0" : "NewLine=\"\\n\"";
+                var (omitted, omittedRun) = Generate(Input([Models, Registration("Default", "," + sibling)], Refs.Where(r => !string.Equals(r.Display, Core, StringComparison.Ordinal)).Append(MetadataReference.CreateFromFile(altered))));
                 Assert.Empty(omittedRun.Diagnostics); Assert.Single(Assert.Single(omittedRun.Results).GeneratedSources); Emit(omitted);
             }
         }
@@ -374,7 +375,7 @@ public sealed class FormattingOptionsGenerationTests
             string argument = name switch { "IndentCharacter" => "IndentCharacter=' '", "IndentSize" => "IndentSize=0", _ => "NewLine=\"\\n\"" };
             foreach (string mode in new[] { "Default", "Metadata" })
             {
-                var (output, run) = Generate(Input([Models, Registration(mode, "," + argument), Healthy], Refs.Where(r => r.Display != Core).Append(MetadataReference.CreateFromFile(altered))));
+                var (output, run) = Generate(Input([Models, Registration(mode, "," + argument), Healthy], Refs.Where(r => !string.Equals(r.Display, Core, StringComparison.Ordinal)).Append(MetadataReference.CreateFromFile(altered))));
                 AssertMutation(output, altered, typeof(XmlSerializerOptions), name, mutation);
                 Assert.Equal("STXG001", Assert.Single(run.Diagnostics).Id);
                 Assert.Contains("partial class H", Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString()); Emit(output, success: false);
@@ -389,10 +390,10 @@ public sealed class FormattingOptionsGenerationTests
         {
             string argument = name switch { "IndentCharacter" => "IndentCharacter=' '", "IndentSize" => "IndentSize=0", _ => "NewLine=\"\\n\"" };
             var alias = MetadataReference.CreateFromFile(Core, MetadataReferenceProperties.Assembly.WithAliases(["global", "core"]));
-            var (positive, positiveRun) = Generate(Input([Models, Registration(mode, "," + argument)], Refs.Where(r => r.Display != Core).Append(alias)));
+            var (positive, positiveRun) = Generate(Input([Models, Registration(mode, "," + argument)], Refs.Where(r => !string.Equals(r.Display, Core, StringComparison.Ordinal)).Append(alias)));
             Assert.Empty(positiveRun.Diagnostics); AssertFormattingSymbols(positive, positiveRun); Emit(positive);
             string hidden = "extern alias core;[core::System.Text.Xml.Serialization.XmlSourceGenerationOptions(" + argument + ")][core::System.Text.Xml.Serialization.XmlSerializable(typeof(LayoutModel))]public partial class LayoutContext():core::System.Text.Xml.Serialization.XmlSerializerContext{}";
-            var (aliasOnly, rejected) = Generate(Input([Models, hidden], Refs.Where(r => r.Display != Core).Append(alias.WithAliases(["core"])), "global using System;global using System.Collections.Generic;"));
+            var (aliasOnly, rejected) = Generate(Input([Models, hidden], Refs.Where(r => !string.Equals(r.Display, Core, StringComparison.Ordinal)).Append(alias.WithAliases(["core"])), "global using System;global using System.Collections.Generic;"));
             Assert.Equal("STXG001", Assert.Single(rejected.Diagnostics).Id); Assert.Empty(Assert.Single(rejected.Results).GeneratedSources); Emit(aliasOnly, success: false);
             const string healthyPrimary = "public class HealthyModel{public int Value{get;set;}}[XmlSerializable(typeof(HealthyModel))]public partial class H():XmlSerializerContext{}";
             const string hider = "namespace System.Text.Xml{public class XmlSerializerOptions{}}";
@@ -401,7 +402,7 @@ public sealed class FormattingOptionsGenerationTests
             Assert.Contains("partial class H", Assert.Single(Assert.Single(shadowRun.Results).GeneratedSources).SourceText.ToString()); Emit(shadow, success: false);
             const string dtoHider = "namespace System.Text.Xml.Serialization{public class XmlSourceGenerationOptionsAttribute:System.Attribute{}}";
             string genuine = "extern alias core;" + Registration(mode, "," + argument).Replace("[XmlSourceGenerationOptions", "[core::System.Text.Xml.Serialization.XmlSourceGenerationOptions", StringComparison.Ordinal);
-            var (dtoShadow, dtoRun) = Generate(Input([Models, genuine, dtoHider, healthyPrimary], Refs.Where(r => r.Display != Core).Append(alias)));
+            var (dtoShadow, dtoRun) = Generate(Input([Models, genuine, dtoHider, healthyPrimary], Refs.Where(r => !string.Equals(r.Display, Core, StringComparison.Ordinal)).Append(alias)));
             Assert.Equal("STXG001", Assert.Single(dtoRun.Diagnostics).Id);
             Assert.Contains("partial class H", Assert.Single(Assert.Single(dtoRun.Results).GeneratedSources).SourceText.ToString()); Emit(dtoShadow, success: false);
         }
@@ -413,7 +414,7 @@ public sealed class FormattingOptionsGenerationTests
 
     private static void AssertMutation(Compilation output, string altered, Type owner, string name, string mutation)
     {
-        var core = Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(Assert.Single(output.References, r => r.Display == altered)));
+        var core = Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(Assert.Single(output.References, r => string.Equals(r.Display, altered, StringComparison.Ordinal))));
         var type = core.GetTypeByMetadataName(owner.FullName!)!;
         var property = Assert.IsAssignableFrom<IPropertySymbol>(Assert.Single(type.GetMembers(name)));
         switch (mutation)
@@ -453,7 +454,7 @@ public sealed class FormattingOptionsGenerationTests
             var handle = MetadataTokens.MethodDefinitionHandle(method.MetadataToken & 0xffffff);
             var methodDefinition = md.GetMethodDefinition(handle);
             int Blob(BlobHandle blob) => start + md.GetHeapMetadataOffset(HeapIndex.Blob) + MetadataTokens.GetHeapOffset(blob);
-            if (mutation == "owner-private")
+            if (string.Equals(mutation, "owner-private", StringComparison.Ordinal))
             {
                 int offset = start + md.GetTableMetadataOffset(TableIndex.TypeDef) + ((owner.MetadataToken & 0xffffff) - 1) * md.GetTableRowSize(TableIndex.TypeDef);
                 uint flags = BinaryPrimitives.ReadUInt32LittleEndian(image.AsSpan(offset));
@@ -468,8 +469,8 @@ public sealed class FormattingOptionsGenerationTests
             }
             else if (mutation is "property-ref" or "property-indexer" or "set-ref")
             {
-                var donorType = Assert.Single(md.TypeDefinitions, h => md.GetString(md.GetTypeDefinition(h).Name) == "CollectionShape");
-                var donorProperty = Assert.Single(md.GetTypeDefinition(donorType).GetProperties(), h => md.GetString(md.GetPropertyDefinition(h).Name) == "IsDictionary");
+                var donorType = Assert.Single(md.TypeDefinitions, h => string.Equals(md.GetString(md.GetTypeDefinition(h).Name), "CollectionShape", StringComparison.Ordinal));
+                var donorProperty = Assert.Single(md.GetTypeDefinition(donorType).GetProperties(), h => string.Equals(md.GetString(md.GetPropertyDefinition(h).Name), "IsDictionary", StringComparison.Ordinal));
                 var donor = md.GetMethodDefinition(md.GetPropertyDefinition(donorProperty).GetAccessors().Setter).Signature;
                 byte type = name switch { "IndentCharacter" => 0x03, "IndentSize" => 0x08, _ => 0x0e };
                 byte[] signature = mutation switch { "property-ref" => [0x28, 0, 0x10, type], "property-indexer" => [0x28, 1, type, 0x08], _ => [0x20, 1, 0x01, 0x10, type] };
@@ -477,7 +478,7 @@ public sealed class FormattingOptionsGenerationTests
                 image[blob] = (byte)signature.Length; signature.AsSpan().CopyTo(image.AsSpan(blob + 1));
                 int width = md.GetHeapSize(HeapIndex.Blob) > ushort.MaxValue ? 4 : 2;
                 int offset;
-                if (mutation == "set-ref")
+                if (string.Equals(mutation, "set-ref", StringComparison.Ordinal))
                 {
                     Assert.True(md.GetTableRowCount(TableIndex.Param) < ushort.MaxValue);
                     offset = start + md.GetTableMetadataOffset(TableIndex.MethodDef) + MetadataTokens.GetRowNumber(handle) * md.GetTableRowSize(TableIndex.MethodDef) - 2 - width;
@@ -486,11 +487,11 @@ public sealed class FormattingOptionsGenerationTests
                 int replacement = MetadataTokens.GetHeapOffset(donor);
                 if (width == 2) BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(offset), checked((ushort)replacement)); else BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(offset), replacement);
             }
-            else if (mutation == "set-init")
+            else if (string.Equals(mutation, "set-init", StringComparison.Ordinal))
             {
                 // Redirect to a genuine Core init signature; do not synthesize an unretained PE.
-                var donor = Assert.Single(md.TypeDefinitions, h => md.GetString(md.GetTypeDefinition(h).Name) == "CollectionShape");
-                var donorProperty = Assert.Single(md.GetTypeDefinition(donor).GetProperties(), h => md.GetString(md.GetPropertyDefinition(h).Name) == "IsDictionary");
+                var donor = Assert.Single(md.TypeDefinitions, h => string.Equals(md.GetString(md.GetTypeDefinition(h).Name), "CollectionShape", StringComparison.Ordinal));
+                var donorProperty = Assert.Single(md.GetTypeDefinition(donor).GetProperties(), h => string.Equals(md.GetString(md.GetPropertyDefinition(h).Name), "IsDictionary", StringComparison.Ordinal));
                 var signature = md.GetMethodDefinition(md.GetPropertyDefinition(donorProperty).GetAccessors().Setter).Signature;
                 byte[] donorBytes = md.GetBlobBytes(signature); Assert.Equal(0x02, donorBytes[^1]);
                 // Retain only the init modifier difference; the parameter remains the selected control's exact type.
@@ -504,15 +505,15 @@ public sealed class FormattingOptionsGenerationTests
             }
             else
             {
-                var signature = mutation == "property-type" ? definition.Signature : methodDefinition.Signature;
+                var signature = string.Equals(mutation, "property-type", StringComparison.Ordinal) ? definition.Signature : methodDefinition.Signature;
                 byte[] bytes = md.GetBlobBytes(signature);
                 Assert.InRange(bytes.Length, 3, 127);
-                Assert.Contains(bytes[mutation == "set-type" ? 3 : 2], new byte[] { 0x03, 0x08, 0x0e });
+                Assert.Contains(bytes[string.Equals(mutation, "set-type", StringComparison.Ordinal) ? 3 : 2], new byte[] { 0x03, 0x08, 0x0e });
 
                 var donorType = md.GetTypeDefinition(
                     MetadataTokens.TypeDefinitionHandle(owner.MetadataToken & 0xffffff));
                 var donorHandle = Assert.Single(donorType.GetProperties(),
-                    h => md.GetString(md.GetPropertyDefinition(h).Name) == "WriteIndented");
+                    h => string.Equals(md.GetString(md.GetPropertyDefinition(h).Name), "WriteIndented", StringComparison.Ordinal));
                 var donor = md.GetPropertyDefinition(donorHandle);
                 var donorAccessors = donor.GetAccessors();
                 var getter = md.GetMethodDefinition(donorAccessors.Getter).Signature;
@@ -536,7 +537,7 @@ public sealed class FormattingOptionsGenerationTests
                         BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(offset), replacement);
                 }
 
-                if (mutation == "property-type")
+                if (string.Equals(mutation, "property-type", StringComparison.Ordinal))
                 {
                     var accessors = definition.GetAccessors();
                     Redirect(TableIndex.Property, MetadataTokens.GetRowNumber(propertyHandle), donor.Signature);
@@ -545,7 +546,7 @@ public sealed class FormattingOptionsGenerationTests
                 }
                 else
                     Redirect(TableIndex.MethodDef, MetadataTokens.GetRowNumber(handle),
-                        mutation == "get-type" ? getter : setter);
+string.Equals(mutation, "get-type", StringComparison.Ordinal) ? getter : setter);
             }
         }
         }
@@ -560,7 +561,7 @@ public sealed class FormattingOptionsGenerationTests
 
     private static void AssertFormattingSymbols(Compilation output, GeneratorDriverRunResult run)
     {
-        var core = Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(Assert.Single(output.References, r => r.Display == Core)));
+        var core = Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(Assert.Single(output.References, r => string.Equals(r.Display, Core, StringComparison.Ordinal))));
         string[] names = ["IndentCharacter", "IndentSize", "NewLine"]; SpecialType[] types = [SpecialType.System_Char, SpecialType.System_Int32, SpecialType.System_String];
         foreach (var source in run.Results.SelectMany(r => r.GeneratedSources))
         {
@@ -639,7 +640,7 @@ public sealed class FormattingOptionsGenerationTests
             Options = new { options.OutputKind, options.ModuleName, options.MainTypeName, options.ScriptClassName, Usings = options.Usings.ToArray(),
                 options.OptimizationLevel, options.CheckOverflow, options.AllowUnsafe, options.Platform, options.GeneralDiagnosticOption, options.WarningLevel,
                 options.ConcurrentBuild, options.Deterministic, options.ReportSuppressedDiagnostics, options.MetadataImportOptions, options.NullableContextOptions,
-                SpecificDiagnosticOptions = options.SpecificDiagnosticOptions.ToDictionary(p => p.Key, p => p.Value),
+                SpecificDiagnosticOptions = options.SpecificDiagnosticOptions.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
                 options.CryptoKeyContainer, options.CryptoKeyFile, CryptoPublicKey = options.CryptoPublicKey.IsDefault ? Array.Empty<byte>() : options.CryptoPublicKey.ToArray(), options.DelaySign, options.PublicSign,
                 AssemblyIdentityComparer = options.AssemblyIdentityComparer.GetType().AssemblyQualifiedName,
                 MetadataReferenceResolver = options.MetadataReferenceResolver?.GetType().AssemblyQualifiedName,
@@ -653,7 +654,7 @@ public sealed class FormattingOptionsGenerationTests
             ParseOptions = compilation.SyntaxTrees.Select(t => new { t.FilePath, Encoding = t.Encoding?.WebName,
                 LanguageVersion = ((CSharpParseOptions)t.Options).LanguageVersion.ToString(), t.Options.Kind, t.Options.DocumentationMode,
                 Symbols = ((CSharpParseOptions)t.Options).PreprocessorSymbolNames.ToArray() }).ToArray()
-        }, new JsonSerializerOptions { WriteIndented = true }));
+        }, s_indentedJson));
         File.WriteAllText(Path.Combine(dir, "input-diagnostics.txt"), string.Join("\n", compilation.GetDiagnostics()));
     }
     private static (Compilation Output, GeneratorDriverRunResult Run) Generate(Compilation input)

@@ -46,7 +46,7 @@ public class DictionaryBench
         }
         literal.Append("</Values></catalog>");
         _wire = Encoding.UTF8.GetBytes(literal.ToString());
-        if (_wire.Length != length || Convert.ToHexString(SHA256.HashData(_wire)) != expectedSha)
+        if (_wire.Length != length || !string.Equals(Convert.ToHexString(SHA256.HashData(_wire)), expectedSha, StringComparison.Ordinal))
             throw new InvalidOperationException("Dictionary fixture identity mismatch.");
         _reflection = new() { TypeInfoResolver = ReflectionXmlTypeInfoResolver.Instance };
         _default = new DictionaryDefaultContext();
@@ -63,7 +63,7 @@ public class DictionaryBench
             if (!bytes.AsSpan().SequenceEqual(_wire)) throw new InvalidOperationException("Dictionary literal byte oracle mismatch.");
         foreach (DictionaryPayload value in new[] { ReflectionRead(), GeneratedDefaultRead(), GeneratedMetadataRead(), _sample })
             Check(value);
-        if (Convert.ToHexString(SHA256.HashData(_wire)) != expectedSha) throw new InvalidOperationException("Dictionary input changed.");
+        if (!string.Equals(Convert.ToHexString(SHA256.HashData(_wire)), expectedSha, StringComparison.Ordinal)) throw new InvalidOperationException("Dictionary input changed.");
         Console.WriteLine($"BDN-DICTIONARY-PREFLIGHT entries={Entries} bytes={length} sha256={expectedSha} " +
             $"coreSha256={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(StxSerializer).Assembly.Location)))} " +
             "defaultWriteHandler=False metadataWriteHandler=False outputs=3/3 values=3/3 native=not-comparable");
@@ -94,7 +94,7 @@ public class DictionaryBench
 [XmlRoot("catalog")]
 public sealed class DictionaryPayload
 {
-    public Dictionary<string, int> Values { get; set; } = new();
+    public Dictionary<string, int> Values { get; set; } = new(StringComparer.Ordinal);
 }
 
 [XmlSerializable(typeof(DictionaryPayload))]

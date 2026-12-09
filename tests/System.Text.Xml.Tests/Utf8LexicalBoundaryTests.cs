@@ -32,7 +32,7 @@ public sealed class Utf8LexicalBoundaryTests
         while (native.Read())
             if (native.NodeType is XmlNodeType.Comment or XmlNodeType.ProcessingInstruction or XmlNodeType.CDATA)
                 values.Add(native.Name + "|" + native.Value);
-        Assert.Equal(new[] { "|&amp;\nx", "p|a&#13;\nb", "|&lt;\nz\n", "|c", "q|", "|end", "e|done" }, values);
+        Assert.Equal(new[] { "|&amp;\nx", "p|a&#13;\nb", "|&lt;\nz\n", "|c", "q|", "|end", "e|done" }, values, StringComparer.Ordinal);
     }
 
     [Theory]
@@ -108,7 +108,7 @@ public sealed class Utf8LexicalBoundaryTests
         while (native.Read())
             if (native.NodeType is XmlNodeType.Comment or XmlNodeType.ProcessingInstruction or XmlNodeType.CDATA)
                 lexical.Add(native.Value);
-        Assert.Equal(new[] { "&amp;", "data", "<&amp;", "c", "", "end", "done" }, lexical);
+        Assert.Equal(new[] { "&amp;", "data", "<&amp;", "c", "", "end", "done" }, lexical, StringComparer.Ordinal);
     }
 
     [Theory]
@@ -126,7 +126,7 @@ public sealed class Utf8LexicalBoundaryTests
     {
         var sink = new ArrayBufferWriter<byte>(); var w = Writer(sink);
         w.StartElement("r"); w.Text("");
-        Assert.Throws<ArgumentException>(() => { if (operation == "comment") w.Comment(value); else if (operation == "pi") w.ProcessingInstruction("p", value); else w.CData(value); });
+        Assert.Throws<ArgumentException>(() => { if (string.Equals(operation, "comment", StringComparison.Ordinal)) w.Comment(value); else if (string.Equals(operation, "pi", StringComparison.Ordinal)) w.ProcessingInstruction("p", value); else w.CData(value); });
         Assert.Equal("<r>", Encoding.UTF8.GetString(sink.WrittenSpan));
         Assert.Throws<InvalidOperationException>(() => w.EndElement());
     }

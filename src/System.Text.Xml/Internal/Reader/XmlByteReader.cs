@@ -294,7 +294,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         ArgumentNullException.ThrowIfNull(name);
         for (int i = 0; i < _attributes.Count; i++)
         {
-            if (_attributes[i].Name == name)
+            if (string.Equals(_attributes[i].Name, name, StringComparison.Ordinal))
             {
                 _attrIndex = i;
                 _attributeValue = false;
@@ -313,7 +313,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         for (int i = 0; i < _attributes.Count; i++)
         {
             var a = _attributes[i];
-            if (a.LocalName == name && a.NamespaceUri == targetNs)
+            if (string.Equals(a.LocalName, name, StringComparison.Ordinal) && string.Equals(a.NamespaceUri, targetNs, StringComparison.Ordinal))
             {
                 _attrIndex = i;
                 _attributeValue = false;
@@ -328,7 +328,7 @@ internal sealed class XmlByteReader : CoreXmlReader
     public override void MoveToAttribute(int i)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(i);
-        if (i >= _attributes.Count) throw new ArgumentOutOfRangeException(nameof(i));
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(i, _attributes.Count);
         _attrIndex = i;
         _attributeValue = false;
         _chunkedRemainder = null;
@@ -349,7 +349,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         ArgumentNullException.ThrowIfNull(name);
         if (_nodeType != CoreXmlNodeType.Element && _nodeType != CoreXmlNodeType.XmlDeclaration) return null;
         for (int i = 0; i < _attributes.Count; i++)
-            if (_attributes[i].Name == name) return _attributes[i].Value;
+            if (string.Equals(_attributes[i].Name, name, StringComparison.Ordinal)) return _attributes[i].Value;
         return null;
     }
 
@@ -361,7 +361,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         for (int i = 0; i < _attributes.Count; i++)
         {
             var a = _attributes[i];
-            if (a.LocalName == name && a.NamespaceUri == targetNs)
+            if (string.Equals(a.LocalName, name, StringComparison.Ordinal) && string.Equals(a.NamespaceUri, targetNs, StringComparison.Ordinal))
                 return a.Value;
         }
         return null;
@@ -370,16 +370,15 @@ internal sealed class XmlByteReader : CoreXmlReader
     public override string GetAttribute(int index)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(index);
-        if (index >= _attributes.Count)
-            throw new ArgumentOutOfRangeException(nameof(index));
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(index, _attributes.Count);
         return _attributes[index].Value;
     }
 
     public override string? LookupNamespace(string prefix)
     {
         ArgumentNullException.ThrowIfNull(prefix);
-        if (prefix == "xml") return XmlNamespaceUri;
-        if (prefix == "xmlns") return XmlNsUri;
+        if (string.Equals(prefix, "xml", StringComparison.Ordinal)) return XmlNamespaceUri;
+        if (string.Equals(prefix, "xmlns", StringComparison.Ordinal)) return XmlNsUri;
         return _namespaces.LookupNamespace(prefix);
     }
 
@@ -444,7 +443,7 @@ internal sealed class XmlByteReader : CoreXmlReader
             if (!IsValidQName(decoded))
                 RequireFallback("Invalid XML name.");
             fullName = _nameTable.Add(decoded);
-            hasColon = fullName.IndexOf(':') >= 0;
+            hasColon = fullName.Contains(':', StringComparison.Ordinal);
         }
         if (_elementStack.Count == 0) _rootElementSeen = true;
 
@@ -479,7 +478,7 @@ internal sealed class XmlByteReader : CoreXmlReader
             else
             {
                 (elLocal, elPrefix, elUri) = ResolveElementName(fullName);
-                if (elPrefix == "xmlns")
+                if (string.Equals(elPrefix, "xmlns", StringComparison.Ordinal))
                     RequireFallback("Element names must not have the reserved 'xmlns' prefix.");
                 elLocal = _nameTable.Add(elLocal);
                 elPrefix = _nameTable.Add(elPrefix);
@@ -617,16 +616,16 @@ internal sealed class XmlByteReader : CoreXmlReader
             if (!HasOnlyValidXmlChars(value.AsSpan()))
                 RequireFallback("Invalid XML character in attribute value.");
 
-            if (attrFullName == "xmlns" || attrFullName.StartsWith("xmlns:", StringComparison.Ordinal))
+            if (string.Equals(attrFullName, "xmlns", StringComparison.Ordinal) || attrFullName.StartsWith("xmlns:", StringComparison.Ordinal))
             {
-                string nsName = attrFullName == "xmlns" ? string.Empty : attrFullName["xmlns:".Length..];
-                if (nsName == "xml" && value != XmlNamespaceUri)
+                string nsName = string.Equals(attrFullName, "xmlns", StringComparison.Ordinal) ? string.Empty : attrFullName["xmlns:".Length..];
+                if (string.Equals(nsName, "xml", StringComparison.Ordinal) && !string.Equals(value, XmlNamespaceUri, StringComparison.Ordinal))
                     RequireFallback("The 'xml' prefix is reserved for the XML namespace.");
-                if (nsName == "xmlns")
+                if (string.Equals(nsName, "xmlns", StringComparison.Ordinal))
                     RequireFallback("The 'xmlns' prefix is reserved and cannot be declared.");
-                if (nsName != "xml" && value == XmlNamespaceUri)
+                if (!string.Equals(nsName, "xml", StringComparison.Ordinal) && string.Equals(value, XmlNamespaceUri, StringComparison.Ordinal))
                     RequireFallback("The XML namespace is reserved for the 'xml' prefix.");
-                if (nsName != "xmlns" && value == XmlNsUri)
+                if (!string.Equals(nsName, "xmlns", StringComparison.Ordinal) && string.Equals(value, XmlNsUri, StringComparison.Ordinal))
                     RequireFallback("The xmlns namespace is reserved for the 'xmlns' prefix.");
                 if (nsName.Length > 0 && value.Length == 0)
                     RequireFallback("Prefix unbinding is not allowed in XML 1.0.");
@@ -656,7 +655,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         else
         {
             (local, prefix, uri) = ResolveElementName(fullName);
-            if (prefix == "xmlns")
+            if (string.Equals(prefix, "xmlns", StringComparison.Ordinal))
                 RequireFallback("Element names must not have the reserved 'xmlns' prefix.");
             local = _nameTable.Add(local);
             prefix = _nameTable.Add(prefix);
@@ -692,16 +691,16 @@ internal sealed class XmlByteReader : CoreXmlReader
             string av = raw.Value;
             if (raw.IsXmlns)
             {
-                string nsName = afn == "xmlns" ? string.Empty : afn["xmlns:".Length..];
-                string attrLocal = _nameTable.Add(afn == "xmlns" ? "xmlns" : nsName);
-                string attrPrefix = _nameTable.Add(afn == "xmlns" ? string.Empty : "xmlns");
+                string nsName = string.Equals(afn, "xmlns", StringComparison.Ordinal) ? string.Empty : afn["xmlns:".Length..];
+                string attrLocal = _nameTable.Add(string.Equals(afn, "xmlns", StringComparison.Ordinal) ? "xmlns" : nsName);
+                string attrPrefix = _nameTable.Add(string.Equals(afn, "xmlns", StringComparison.Ordinal) ? string.Empty : "xmlns");
                 string attrNs = _nameTable.Add(XmlNsUri);
                 CheckDuplicateExpandedAttribute(attrLocal, attrNs, usingExpandedSet, expandedAttrs);
                 _attributes.Add(new AttributeInfo(afn, attrLocal, attrPrefix, attrNs, av, raw.Quote, raw.StartPos));
                 continue;
             }
 
-            int colon = afn.IndexOf(':');
+            int colon = afn.IndexOf(':', StringComparison.Ordinal);
             if (colon < 0)
             {
                 CheckDuplicateExpandedAttribute(afn, string.Empty, usingExpandedSet, expandedAttrs);
@@ -712,14 +711,14 @@ internal sealed class XmlByteReader : CoreXmlReader
             string al = afn[(colon + 1)..];
             string ap = afn[..colon];
             string au;
-            if (ap == "xmlns") au = XmlNsUri;
-            else if (ap == "xml")
+            if (string.Equals(ap, "xmlns", StringComparison.Ordinal)) au = XmlNsUri;
+            else if (string.Equals(ap, "xml", StringComparison.Ordinal))
             {
                 au = XmlNamespaceUri;
-                if (al == "lang") lang = av;
-                else if (al == "space")
+                if (string.Equals(al, "lang", StringComparison.Ordinal)) lang = av;
+                else if (string.Equals(al, "space", StringComparison.Ordinal))
                 {
-                    if (av == "default") space = CoreXmlSpace.Default;
+                    if (string.Equals(av, "default", StringComparison.Ordinal)) space = CoreXmlSpace.Default;
                     else RequireFallback("xml:space requires CandidateXmlReader handling.");
                 }
             }
@@ -810,10 +809,10 @@ internal sealed class XmlByteReader : CoreXmlReader
         _pos = gt + 2;
         int ws = FirstWhitespace(content);
         string target = ws >= 0 ? content[..ws] : content;
-        if (target.Length == 0 || target.Contains(':') || !XmlNameCharacters.IsNCName(target, _fourthEdition))
+        if (target.Length == 0 || target.Contains(':', StringComparison.Ordinal) || !XmlNameCharacters.IsNCName(target, _fourthEdition))
             RequireFallback("Invalid processing instruction target.");
 
-        if (target == "xml" && tagStart == _startPos)
+        if (string.Equals(target, "xml", StringComparison.Ordinal) && tagStart == _startPos)
         {
             _nodeType = CoreXmlNodeType.XmlDeclaration;
             _name = _nameTable.Add("xml");
@@ -988,7 +987,7 @@ internal sealed class XmlByteReader : CoreXmlReader
     private bool IsValidQName(string name)
     {
         if (name.Length == 0) return false;
-        int colon = name.IndexOf(':');
+        int colon = name.IndexOf(':', StringComparison.Ordinal);
         if (colon < 0)
             return XmlNameCharacters.IsNCName(name, _fourthEdition);
         if (name.IndexOf(':', colon + 1) >= 0) return false;
@@ -1011,7 +1010,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         int i = content.StartsWith("xml", StringComparison.Ordinal) ? 3 : 0;
         while (i < content.Length && IsDeclWs(content[i])) i++;
         string text = content[i..].TrimEnd(' ', '\t', '\r', '\n');
-        if (text.Contains('\r'))
+        if (text.Contains('\r', StringComparison.Ordinal))
             text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         return text;
     }
@@ -1121,7 +1120,7 @@ internal sealed class XmlByteReader : CoreXmlReader
 
     private static string NormalizeLineEndings(string s)
     {
-        if (!s.Contains('\r')) return s;
+        if (!s.Contains('\r', StringComparison.Ordinal)) return s;
         var sb = new StringBuilder(s.Length);
         for (int i = 0; i < s.Length; i++)
         {
@@ -1238,13 +1237,13 @@ internal sealed class XmlByteReader : CoreXmlReader
 
     private (string local, string prefix, string uri) ResolveElementName(string fullName)
     {
-        int colon = fullName.IndexOf(':');
+        int colon = fullName.IndexOf(':', StringComparison.Ordinal);
         if (colon < 0)
             return (fullName, string.Empty, _namespaces.LookupNamespace(string.Empty) ?? string.Empty);
 
         string prefix = fullName[..colon];
         string local = fullName[(colon + 1)..];
-        if (prefix == "xml") return (local, prefix, XmlNamespaceUri);
+        if (string.Equals(prefix, "xml", StringComparison.Ordinal)) return (local, prefix, XmlNamespaceUri);
         string? uri = _namespaces.LookupNamespace(prefix);
         if (uri is null || uri.Length == 0)
             throw new ParserFailure(ParserErrorCode.MalformedDocument, "Unrecognized namespace prefix: '" + prefix + "'.", Location);
@@ -1305,18 +1304,18 @@ internal sealed class XmlByteReader : CoreXmlReader
 
             if (stage == 0)
             {
-                if (name != "version") RequireFallback("Invalid XML declaration attribute: '" + name + "'.");
+                if (!string.Equals(name, "version", StringComparison.Ordinal)) RequireFallback("Invalid XML declaration attribute: '" + name + "'.");
                 stage = 1;
             }
             else if (stage == 1)
             {
-                if (name == "encoding") stage = 2;
-                else if (name == "standalone") stage = 3;
+                if (string.Equals(name, "encoding", StringComparison.Ordinal)) stage = 2;
+                else if (string.Equals(name, "standalone", StringComparison.Ordinal)) stage = 3;
                 else RequireFallback("Invalid XML declaration attribute: '" + name + "'.");
             }
             else
             {
-                if (name != "standalone") RequireFallback("Invalid XML declaration attribute: '" + name + "'.");
+                if (!string.Equals(name, "standalone", StringComparison.Ordinal)) RequireFallback("Invalid XML declaration attribute: '" + name + "'.");
                 stage = 3;
             }
 
@@ -1345,19 +1344,19 @@ internal sealed class XmlByteReader : CoreXmlReader
         if (stage == 0) RequireFallback("Invalid XML version.");
         foreach (var a in _attributes)
         {
-            if (a.LocalName == "version")
+            if (string.Equals(a.LocalName, "version", StringComparison.Ordinal))
             {
                 if (!IsValidXmlVersion(a.Value)) RequireFallback("Invalid XML version.");
-                if (_fourthEdition && a.Value != "1.0") RequireFallback("XML 1.0 Fourth Edition requires version=1.0.");
-                if (a.Value == "1.1") RequireFallback("XML 1.1 declaration requires the candidate reader.");
+                if (_fourthEdition && !string.Equals(a.Value, "1.0", StringComparison.Ordinal)) RequireFallback("XML 1.0 Fourth Edition requires version=1.0.");
+                if (string.Equals(a.Value, "1.1", StringComparison.Ordinal)) RequireFallback("XML 1.1 declaration requires the candidate reader.");
             }
-            else if (a.LocalName == "encoding")
+            else if (string.Equals(a.LocalName, "encoding", StringComparison.Ordinal))
             {
                 if (!IsValidXmlEncoding(a.Value)) RequireFallback("Invalid XML encoding name.");
                 if (!string.Equals(a.Value, "utf-8", StringComparison.OrdinalIgnoreCase))
                     RequireFallback("Non-UTF-8 encoding declaration requires the candidate reader.");
             }
-            else if (a.LocalName == "standalone" && a.Value is not ("yes" or "no"))
+            else if (string.Equals(a.LocalName, "standalone", StringComparison.Ordinal) && a.Value is not ("yes" or "no"))
             {
                 RequireFallback("Invalid XML standalone value.");
             }

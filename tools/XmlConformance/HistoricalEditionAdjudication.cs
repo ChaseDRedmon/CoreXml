@@ -16,7 +16,7 @@ internal static class HistoricalEditionAdjudication
         if (cases.Select(t => (string?)t.Attribute("ID")).Distinct(StringComparer.Ordinal).Count() != cases.Count)
             throw new InvalidDataException("Historical adjudication requires globally unique IDs.");
         var cohort = cases.Where(t => t.Attribute("VERSION") is null
-            && (string?)t.Attribute("EDITION") == "1 2 3 4").ToArray();
+            && string.Equals((string?)t.Attribute("EDITION"), "1 2 3 4", StringComparison.Ordinal)).ToArray();
         using var bytes = new MemoryStream();
         void Number(int value)
         {
@@ -39,7 +39,7 @@ internal static class HistoricalEditionAdjudication
             }
         }
         string digest = Convert.ToHexString(SHA256.HashData(bytes.ToArray())).ToLowerInvariant();
-        if (cohort.Length != 309 || digest != Digest)
+        if (cohort.Length != 309 || !string.Equals(digest, Digest, StringComparison.Ordinal))
             throw new InvalidDataException("Historical edition cohort identity/metadata/ancestor path drift.");
         return cohort.ToHashSet();
     }

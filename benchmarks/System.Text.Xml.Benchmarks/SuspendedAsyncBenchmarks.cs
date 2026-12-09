@@ -157,7 +157,7 @@ public class SuspendedAsyncFlatWriteBench : IDisposable
     }
 
     [GlobalCleanup]
-    public void Dispose() => _output?.Dispose();
+    public void Dispose() { _output?.Dispose(); GC.SuppressFinalize(this); }
 
     [Benchmark(Baseline = true)]
     public Task<long> ReflectionWrite()
@@ -210,7 +210,7 @@ public class SuspendedAsyncScalarReadBench : IDisposable
         for (int i = 0; i < 2; i++)
         {
             _input.Position = 1;
-            if (await Read().ConfigureAwait(false) != "Ω & Co" || !_input.Settled || !_input.EofSeen ||
+            if (!string.Equals(await Read().ConfigureAwait(false), "Ω & Co", StringComparison.Ordinal) || !_input.Settled || !_input.EofSeen ||
                 !_input.CanRead || !_input.CanSeek || _input.CanWrite || _input.Length != expected.Length || _input.Position != _input.Length || !wire.AsSpan().SequenceEqual(expected))
                 throw new InvalidOperationException("Suspended read fixture/settlement mismatch.");
         }
@@ -218,7 +218,7 @@ public class SuspendedAsyncScalarReadBench : IDisposable
     }
 
     [GlobalCleanup]
-    public void Dispose() => _input?.Dispose();
+    public void Dispose() { _input?.Dispose(); GC.SuppressFinalize(this); }
 
     [Benchmark]
     public async Task<string?> Read()

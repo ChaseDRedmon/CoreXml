@@ -16,12 +16,12 @@ public sealed class TypedMetadataCharSpanTests
     [Fact]
     public void Signature_has_exact_typed_return_required_metadata_last_and_warning_contract()
     {
-        var definition = Assert.Single(typeof(S).GetMethods(BindingFlags.Public | BindingFlags.Static), m => m.Name == nameof(S.Deserialize) && m.IsGenericMethodDefinition &&
+        var definition = Assert.Single(typeof(S).GetMethods(BindingFlags.Public | BindingFlags.Static), m => string.Equals(m.Name, nameof(S.Deserialize), StringComparison.Ordinal) && m.IsGenericMethodDefinition &&
             m.GetParameters().Length == 3 && m.GetParameters()[0].ParameterType == typeof(ReadOnlySpan<char>) &&
             m.GetParameters()[2].ParameterType.IsGenericType && m.GetParameters()[2].ParameterType.GetGenericTypeDefinition() == typeof(XmlTypeInfo<>));
         Assert.Empty(Assert.Single(definition.GetGenericArguments()).GetGenericParameterConstraints());
         var method = definition.MakeGenericMethod(typeof(Model)); var p = method.GetParameters();
-        Assert.Equal(typeof(Model), method.ReturnType); Assert.Equal(new[] { "xml", "options", "typeInfo" }, p.Select(x => x.Name));
+        Assert.Equal(typeof(Model), method.ReturnType); Assert.Equal(new[] { "xml", "options", "typeInfo" }, p.Select(x => x.Name), StringComparer.Ordinal);
         Assert.Equal(new[] { typeof(ReadOnlySpan<char>), typeof(XmlSerializerOptions), typeof(XmlTypeInfo<Model>) }, p.Select(x => x.ParameterType));
         var n = new NullabilityInfoContext(); Assert.Equal(NullabilityState.Nullable, n.Create(method.ReturnParameter).ReadState);
         Assert.All(p, x => { Assert.False(x.IsOptional); Assert.False(x.HasDefaultValue); Assert.Equal(NullabilityState.NotNull, n.Create(x).ReadState); });
@@ -79,11 +79,11 @@ public sealed class TypedMetadataCharSpanTests
             var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => { queries++; return kind switch {
                 "success" => cached, "miss" => null, "wrong" => new XmlTypeInfo<string>("s", null, []), _ => throw fault }; }) };
             Exception? first = Xunit.Record.Exception(() => options.GetTypeInfo(typeof(Model)));
-            if (kind == "success") { Assert.Null(first); Assert.Same(cached, options.GetTypeInfo(typeof(Model))); }
-            else { Assert.NotNull(first); if (kind == "fault") Assert.Same(fault, first); }
+            if (string.Equals(kind, "success", StringComparison.Ordinal)) { Assert.Null(first); Assert.Same(cached, options.GetTypeInfo(typeof(Model))); }
+            else { Assert.NotNull(first); if (string.Equals(kind, "fault", StringComparison.Ordinal)) Assert.Same(fault, first); }
             Model? result = S.Deserialize<Model>("<chosen><v>17</v></chosen>".AsSpan(), options, explicitInfo);
             Assert.Equal(17, result!.Value); Assert.Equal(1, queries);
-            if (kind == "success") Assert.Same(cached, options.GetTypeInfo(typeof(Model)));
+            if (string.Equals(kind, "success", StringComparison.Ordinal)) Assert.Same(cached, options.GetTypeInfo(typeof(Model)));
             else Assert.Same(first, Xunit.Record.Exception(() => options.GetTypeInfo(typeof(Model))));
             Assert.Equal(1, queries);
         }
@@ -183,7 +183,7 @@ public sealed class TypedMetadataCharSpanTests
     public void Complete_document_EOF_failure_keeps_independent_string_and_native_controls()
     {
         foreach (string suffix in new[] { "<r/>", "tail", "<" }) {
-            string xml = "<r/>" + new string(' ', 200_000) + suffix; int expectedAfter = suffix == "tail" ? 0 : 1;
+            string xml = "<r/>" + new string(' ', 200_000) + suffix; int expectedAfter = string.Equals(suffix, "tail", StringComparison.Ordinal) ? 0 : 1;
             foreach (bool span in new[] { true, false }) {
                 int factories = 0, before = 0, after = 0;
                 var info = new XmlTypeInfo<Model>("r", () => { factories++; return new Model(); }, [], "", null, null, _ => before++, _ => after++);
@@ -192,7 +192,7 @@ public sealed class TypedMetadataCharSpanTests
             }
             using var reader = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { CheckCharacters = true, IgnoreWhitespace = false, DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
             Assert.Equal(XmlNodeType.Element, reader.MoveToContent());
-            if (suffix == "tail") Assert.Throws<XmlException>(() => reader.ReadStartElement());
+            if (string.Equals(suffix, "tail", StringComparison.Ordinal)) Assert.Throws<XmlException>(() => reader.ReadStartElement());
             else { reader.ReadStartElement(); Assert.Equal(XmlNodeType.Whitespace, reader.NodeType); Assert.Throws<XmlException>(() => reader.MoveToContent()); }
         }
     }

@@ -22,8 +22,8 @@ internal static class HistoricalCatalogIdentity
         if (stream.ReadByte() != -1) throw new IOException("Historical report changed while snapshotting.");
         snapshot.Charge(bytes.Length);
         string hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-        bool corrected = hash == OverlaySha256;
-        if (hash != RawSha256 && !corrected)
+        bool corrected = string.Equals(hash, OverlaySha256, StringComparison.Ordinal);
+        if (!string.Equals(hash, RawSha256, StringComparison.Ordinal) && !corrected)
             throw new InvalidDataException("Historical report is not a named retained raw/overlay artifact.");
         using var document = JsonDocument.Parse(bytes, new JsonDocumentOptions { MaxDepth = 16 });
         var report = document.RootElement;
@@ -46,11 +46,11 @@ internal static class HistoricalCatalogIdentity
         {
             var current = attributes[ordinal++];
             string id = result.GetProperty("Id").GetString()!;
-            if (!ids.Add(id) || !current.TryGetValue("ID", out var currentId) || currentId != id)
+            if (!ids.Add(id) || !current.TryGetValue("ID", out var currentId) || !string.Equals(currentId, id, StringComparison.Ordinal))
                 throw new InvalidDataException("Historical ordered case ID mismatch at ordinal " + ordinal);
             var expected = result.GetProperty("Attributes");
             if (expected.EnumerateObject().Count() != current.Count
-                || expected.EnumerateObject().Any(a => !current.TryGetValue(a.Name, out var value) || value != a.Value.GetString()))
+                || expected.EnumerateObject().Any(a => !current.TryGetValue(a.Name, out var value) || !string.Equals(value, a.Value.GetString(), StringComparison.Ordinal)))
                 throw new InvalidDataException("Historical effective TEST attributes mismatch at ordinal " + ordinal);
             string status = result.GetProperty("Status").GetString()!;
             _ = result.GetProperty("Detail").GetString();

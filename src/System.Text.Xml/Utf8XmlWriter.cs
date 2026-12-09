@@ -210,7 +210,7 @@ public sealed class Utf8XmlWriter
                 (_namespaceScope is not null && value.Length > _maxPendingTagBytes - _pendingTagBytes))
                 throw new InvalidOperationException("Attribute value byte quota exceeded.");
             ValidateName(name);
-            if (_namespaceScope is null && name == "xmlns")
+            if (_namespaceScope is null && string.Equals(name, "xmlns", StringComparison.Ordinal))
                 throw new ArgumentException("Namespace declarations are not supported.", nameof(name));
             if (_namespaceScope is not null)
             {
@@ -274,7 +274,7 @@ public sealed class Utf8XmlWriter
             if (!_startOpen)
                 throw new InvalidOperationException("Attributes require an open start tag.");
             ValidateName(name);
-            if (_namespaceScope is null && name == "xmlns")
+            if (_namespaceScope is null && string.Equals(name, "xmlns", StringComparison.Ordinal))
                 throw new ArgumentException("Namespace declarations are not supported.", nameof(name));
             ArgumentNullException.ThrowIfNull(value);
             ValidateCharacters(value);
@@ -638,11 +638,11 @@ public sealed class Utf8XmlWriter
             ArgumentNullException.ThrowIfNull(name);
             string reference = name.Length switch
             {
-                2 when name == "lt" => "&lt;",
-                2 when name == "gt" => "&gt;",
-                3 when name == "amp" => "&amp;",
-                4 when name == "apos" => "&apos;",
-                4 when name == "quot" => "&quot;",
+                2 when string.Equals(name, "lt", StringComparison.Ordinal) => "&lt;",
+                2 when string.Equals(name, "gt", StringComparison.Ordinal) => "&gt;",
+                3 when string.Equals(name, "amp", StringComparison.Ordinal) => "&amp;",
+                4 when string.Equals(name, "apos", StringComparison.Ordinal) => "&apos;",
+                4 when string.Equals(name, "quot", StringComparison.Ordinal) => "&quot;",
                 _ => throw new ArgumentException("An XML predefined bare entity name is required.", nameof(name))
             };
             CloseStart();
@@ -758,7 +758,7 @@ public sealed class Utf8XmlWriter
         try
         {
             ValidateLiteral(value, allowCarriageReturn);
-            if (value.Contains("--", StringComparison.Ordinal) || value.EndsWith("-", StringComparison.Ordinal))
+            if (value.Contains("--", StringComparison.Ordinal) || value.EndsWith('-'))
                 throw new ArgumentException("Comments cannot contain -- or end in a hyphen.", nameof(value));
             CloseStart();
             Write("<!--");
@@ -866,7 +866,7 @@ public sealed class Utf8XmlWriter
             if (_operationStarted)
                 throw new InvalidOperationException("The declaration must be the first operation.");
             ArgumentNullException.ThrowIfNull(version);
-            if (_fourthEdition ? version != "1.0" :
+            if (_fourthEdition ? !string.Equals(version, "1.0", StringComparison.Ordinal) :
                 version.Length < 3 || version[0] != '1' || version[1] != '.' ||
                 version.AsSpan(2).ContainsAnyExceptInRange('0', '9'))
                 throw new ArgumentException(_fourthEdition
@@ -874,7 +874,7 @@ public sealed class Utf8XmlWriter
                     : "An XML 1.0 Fifth Edition VersionNum (1.[0-9]+) is required.", nameof(version));
             _operationStarted = true;
             // Preserve the legacy declaration's callback chunks and quota boundaries.
-            if (version == "1.0") Write("<?xml version=\"1.0\"");
+            if (string.Equals(version, "1.0", StringComparison.Ordinal)) Write("<?xml version=\"1.0\"");
             else
             {
                 Write("<?xml version=\"");
@@ -899,7 +899,7 @@ public sealed class Utf8XmlWriter
         EnsureLexicalMode();
         ArgumentNullException.ThrowIfNull(value);
         ValidateCharacters(value);
-        if (!allowCarriageReturn && value.Contains('\r'))
+        if (!allowCarriageReturn && value.Contains('\r', StringComparison.Ordinal))
             throw new ArgumentException("Literal lexical data cannot contain CR.", nameof(value));
     }
 

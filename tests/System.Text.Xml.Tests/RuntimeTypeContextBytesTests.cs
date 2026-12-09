@@ -20,7 +20,7 @@ public sealed class RuntimeTypeContextBytesTests
         var method = typeof(S).GetMethod(nameof(S.SerializeToUtf8Bytes), BindingFlags.Public | BindingFlags.Static,
             null, [typeof(object), typeof(Type), typeof(XmlSerializerContext)], null)!;
         Assert.NotNull(method); Assert.False(method.IsGenericMethod); Assert.Equal(typeof(byte[]), method.ReturnType);
-        var args = method.GetParameters(); Assert.Equal(new[] { "value", "inputType", "context" }, args.Select(p => p.Name));
+        var args = method.GetParameters(); Assert.Equal(new[] { "value", "inputType", "context" }, args.Select(p => p.Name), StringComparer.Ordinal);
         Assert.All(args, p => { Assert.False(p.IsOptional); Assert.False(p.HasDefaultValue); });
         var n = new NullabilityInfoContext();
         Assert.Equal(NullabilityState.Nullable, n.Create(args[0]).ReadState);
@@ -74,7 +74,7 @@ public sealed class RuntimeTypeContextBytesTests
         ], "", _ => trace.Add("before"), _ => trace.Add("after"), null, null);
         var context = new SelectiveContext(t => { Assert.Equal(typeof(Base), t); return info; });
         Assert.Equal("<selected><v>17</v></selected>", Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(new Base { Value = 17 }, typeof(Base), context)));
-        Assert.Equal(new[] { "before", "get", "predicate", "after" }, trace); Assert.Equal(0, factories);
+        Assert.Equal(new[] { "before", "get", "predicate", "after" }, trace, StringComparer.Ordinal); Assert.Equal(0, factories);
         Assert.Same(factory, info.CreateObject); Assert.Same(info, context.Options.GetTypeInfo(typeof(Base))); Assert.Equal(1, context.Queries);
         trace.Clear();
         Assert.Equal("Polymorphism requires an explicit converter (not implicit type truncation).",
@@ -140,7 +140,7 @@ public sealed class RuntimeTypeContextBytesTests
         (object? Value, Type Type) profile = kind switch {
             "scalar" => (11, typeof(int)), "nullable" => (17, typeof(int?)), "nil" => (null, typeof(string)),
             "array" => (new[] { 11, 17 }, typeof(int[])), "list" => (new List<int> { 11, 17 }, typeof(IList<int>)),
-            _ => (new Dictionary<string, int> { ["Ω<&"] = 17 }, typeof(Dictionary<string, int>))
+            _ => (new Dictionary<string, int>(StringComparer.Ordinal) { ["Ω<&"] = 17 }, typeof(Dictionary<string, int>))
         };
         var context = new SelectiveContext(_ => throw new Exception("unreached metadata"));
         byte[] bytes = S.SerializeToUtf8Bytes(profile.Value, profile.Type, context);
@@ -166,18 +166,18 @@ public sealed class RuntimeTypeContextBytesTests
     {
         var fault = new InvalidOperationException("user sentinel"); var trace = new List<string>(); int factories = 0;
         var info = new XmlTypeInfo(typeof(Base), "r", () => { factories++; return new Base(); }, [
-            new XmlPropertyInfo("v", typeof(int), _ => { trace.Add("get"); if (phase == "getter") throw fault; return 17; }, null,
-                XmlMemberKind.Element, "", false, 0, (_, _) => { trace.Add("predicate"); if (phase == "predicate") throw fault; return true; })
-        ], "", _ => { trace.Add("before"); if (phase == "before") throw fault; }, _ => { trace.Add("after"); if (phase == "after") throw fault; }, null, null);
+            new XmlPropertyInfo("v", typeof(int), _ => { trace.Add("get"); if (string.Equals(phase, "getter", StringComparison.Ordinal)) throw fault; return 17; }, null,
+                XmlMemberKind.Element, "", false, 0, (_, _) => { trace.Add("predicate"); if (string.Equals(phase, "predicate", StringComparison.Ordinal)) throw fault; return true; })
+        ], "", _ => { trace.Add("before"); if (string.Equals(phase, "before", StringComparison.Ordinal)) throw fault; }, _ => { trace.Add("after"); if (string.Equals(phase, "after", StringComparison.Ordinal)) throw fault; }, null, null);
         var options = new XmlSerializerOptions(); var converter = new Converter { Fault = fault };
-        if (phase == "converter") options.Converters.Add(converter);
+        if (string.Equals(phase, "converter", StringComparison.Ordinal)) options.Converters.Add(converter);
         var context = new SelectiveContext(_ => info, options);
         Assert.Same(fault, Assert.Throws<InvalidOperationException>(() => S.SerializeToUtf8Bytes(new Base(), typeof(Base), context)));
         Assert.True(context.Options.IsReadOnly); Assert.Equal(0, factories);
         string[] expected = phase switch { "before" => ["before"], "getter" => ["before", "get"],
             "predicate" => ["before", "get", "predicate"], "after" => ["before", "get", "predicate", "after"], _ => [] };
-        Assert.Equal(expected, trace);
-        if (phase == "converter") { Assert.Equal(1, converter.Writes); Assert.Equal(0, context.Queries); }
+        Assert.Equal(expected, trace, StringComparer.Ordinal);
+        if (string.Equals(phase, "converter", StringComparison.Ordinal)) { Assert.Equal(1, converter.Writes); Assert.Equal(0, context.Queries); }
     }
 
     [Fact]

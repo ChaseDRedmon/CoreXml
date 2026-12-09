@@ -62,14 +62,14 @@ public sealed class WriterPrimaryFailureTests
         {
             var primary = new ApplicationException("model primary");
             var secondary = new IOException("secondary cleanup");
-            var options = new XmlSerializerOptions { MaxDepth = scenario == "depth" ? 1 : 64 };
+            var options = new XmlSerializerOptions { MaxDepth = string.Equals(scenario, "depth", StringComparison.Ordinal) ? 1 : 64 };
             var info = new XmlTypeInfo(typeof(Payload), "r", null, [
                 new XmlPropertyInfo("first", typeof(string), _ => "ok", null),
                 new XmlPropertyInfo("bad", typeof(string), _ =>
                 {
-                    if (scenario == "getter") ThrowPrimary(primary);
-                    return scenario == "characters" ? "\ud800" : "value";
-                }, null)], "", scenario == "callback" ? _ => ThrowPrimary(primary) : null, null, null, null);
+                    if (string.Equals(scenario, "getter", StringComparison.Ordinal)) ThrowPrimary(primary);
+                    return string.Equals(scenario, "characters", StringComparison.Ordinal) ? "\ud800" : "value";
+                }, null)], "", string.Equals(scenario, "callback", StringComparison.Ordinal) ? _ => ThrowPrimary(primary) : null, null, null, null);
             using var sink = new Sink(cleanup, secondary);
             var observed = Xunit.Record.Exception(() => S.Serialize(sink, new Payload(), options, info));
             bool earlyTransport = cleanup == 1 && (scenario is "getter" or "characters");
@@ -79,12 +79,12 @@ public sealed class WriterPrimaryFailureTests
                 Assert.Same(primary, observed);
                 Assert.Contains(nameof(ThrowPrimary), observed!.StackTrace);
             }
-            else if (scenario == "characters") Assert.IsType<ArgumentException>(observed);
+            else if (string.Equals(scenario, "characters", StringComparison.Ordinal)) Assert.IsType<ArgumentException>(observed);
             else Assert.IsType<XmlProcessingException>(observed);
-            bool terminalCharacters = scenario == "characters" && cleanup == 2;
+            bool terminalCharacters = string.Equals(scenario, "characters", StringComparison.Ordinal) && cleanup == 2;
             Assert.Equal(terminalCharacters ? 0 : 1, sink.Failures);
             Assert.Equal(earlyTransport || cleanup == 1 || terminalCharacters ? 0 : 1, sink.Flushes);
-            Assert.Equal(cleanup == 1 ? 1 : scenario is "callback" or "depth" ? 3 : scenario == "characters" ? 10 : 13, sink.Writes);
+            Assert.Equal(cleanup == 1 ? 1 : scenario is "callback" or "depth" ? 3 : string.Equals(scenario, "characters", StringComparison.Ordinal) ? 10 : 13, sink.Writes);
             Assert.Equal(cleanup == 1 ? "" : scenario switch
             {
                 "callback" or "depth" => "<r />",

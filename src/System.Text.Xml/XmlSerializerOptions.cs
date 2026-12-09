@@ -11,7 +11,7 @@ public enum XmlUnmappedMemberHandling { Skip, Disallow }
 /// <summary>Configure before first use. Concurrent reads/serialization are supported after freezing.</summary>
 public sealed class XmlSerializerOptions
 {
-    private readonly object _gate = new();
+    private readonly Lock _gate = new();
     private volatile bool _isReadOnly;
     private bool _ignoreReferenceCycles, _allowLatin1AndWindows1252;
     private Xml10Edition _xmlEdition = Xml10Edition.Fifth;
@@ -182,12 +182,12 @@ public sealed class XmlSerializerOptions
     public long MaxCharactersInDocument
     {
         get => _maxCharactersInDocument;
-        set { VerifyMutable(); if (value <= 0) throw new ArgumentOutOfRangeException(nameof(value)); _maxCharactersInDocument = value; }
+        set { VerifyMutable(); ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value); _maxCharactersInDocument = value; }
     }
     public long MaxCharactersFromEntities
     {
         get => _maxCharactersFromEntities;
-        set { VerifyMutable(); if (value <= 0) throw new ArgumentOutOfRangeException(nameof(value)); _maxCharactersFromEntities = value; }
+        set { VerifyMutable(); ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value); _maxCharactersFromEntities = value; }
     }
     public XmlUnmappedMemberHandling UnmappedMemberHandling
     {

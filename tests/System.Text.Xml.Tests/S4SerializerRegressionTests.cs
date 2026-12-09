@@ -15,7 +15,7 @@ public sealed class S4SerializerRegressionTests
 {
     public sealed class DictInner
     {
-        public Dictionary<string, int> Dict { get; set; } = new();
+        public Dictionary<string, int> Dict { get; set; } = new(StringComparer.Ordinal);
         public string? B { get; set; }
     }
 
@@ -152,10 +152,10 @@ public sealed class S4SerializerRegressionTests
         public override int Read(CoreXmlReader reader, XmlSerializerOptions options)
         {
             string s = reader.ReadElementContentAsString();
-            return int.Parse(s) + 1000;
+            return int.Parse(s, System.Globalization.CultureInfo.InvariantCulture) + 1000;
         }
         public override void Write(CoreXmlWriter writer, int value, XmlSerializerOptions options)
-            => writer.WriteString((value + 1).ToString());
+            => writer.WriteString((value + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private sealed class RecursiveConverterFactory : XmlConverterFactory
@@ -654,8 +654,8 @@ public sealed class S4SerializerRegressionTests
 
     private sealed class CustomLongConverter : XmlConverter<long>
     {
-        public override long Read(CoreXmlReader reader, XmlSerializerOptions options) => long.Parse(reader.ReadElementContentAsString()) + 10;
-        public override void Write(CoreXmlWriter writer, long value, XmlSerializerOptions options) => writer.WriteString((value + 2).ToString());
+        public override long Read(CoreXmlReader reader, XmlSerializerOptions options) => long.Parse(reader.ReadElementContentAsString(), System.Globalization.CultureInfo.InvariantCulture) + 10;
+        public override void Write(CoreXmlWriter writer, long value, XmlSerializerOptions options) => writer.WriteString((value + 2).ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
     private sealed class MutualRecursiveFactory : XmlConverterFactory
@@ -871,7 +871,7 @@ public sealed class S4SerializerRegressionTests
     public sealed class NonFlatRoot { public int X { get; set; } public FlatEmptyRoot? Child { get; set; } }
 
     public sealed class CycleListHolder { public List<CycleNode>? Items { get; set; } }
-    public sealed class CycleDictHolder { public Dictionary<string, CycleDictHolder?> Map { get; set; } = new(); }
+    public sealed class CycleDictHolder { public Dictionary<string, CycleDictHolder?> Map { get; set; } = new(StringComparer.Ordinal); }
 
     public sealed class CtorThrows
     {

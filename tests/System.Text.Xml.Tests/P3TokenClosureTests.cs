@@ -396,7 +396,7 @@ public sealed class P3TokenClosureTests
         Assert.Null(reader.Read()); Assert.Null(await reader.ReadAsync()); Assert.Equal(reads, stream.Requests.Count);
         Assert.True(stream.SyncReads > 0); Assert.True(stream.AsyncReads > 0);
         Assert.Equal(Enumerable.Range(0, bytes.Length + 1).Select(i => Math.Min(7, bytes.Length - i + 1)), stream.Requests);
-        Assert.True(actual.Single(t => t.Kind == R.TokenKind.StartElement && t.Name == "p:c").HasExpandedName("c", "v"));
+        Assert.True(actual.Single(t => t.Kind == R.TokenKind.StartElement && string.Equals(t.Name, "p:c", StringComparison.Ordinal)).HasExpandedName("c", "v"));
         Assert.True(actual.Last().HasExpandedName("r", "u"));
     }
 
@@ -433,8 +433,8 @@ public sealed class P3TokenClosureTests
         var tokens = new R(namespaceAware: true).Feed(expected, true, out int consumed);
         Assert.Equal(expected.Length, consumed);
         var elements = tokens.Where(t => t.Kind is R.TokenKind.StartElement or R.TokenKind.EndElement).ToArray();
-        Assert.Equal(new[] { "p:\U00010000", "p:c", "p:c", "p:d", "p:d", "p:\U00010000" }, elements.Select(t => t.Name));
-        Assert.Equal(new[] { "u", "v", "v", "u", "u", "u" }, elements.Select(t => t.NamespaceUri));
+        Assert.Equal(new[] { "p:\U00010000", "p:c", "p:c", "p:d", "p:d", "p:\U00010000" }, elements.Select(t => t.Name), StringComparer.Ordinal);
+        Assert.Equal(new[] { "u", "v", "v", "u", "u", "u" }, elements.Select(t => t.NamespaceUri), StringComparer.Ordinal);
         Assert.True(elements[0].HasExpandedName("\U00010000", "u"));
         Assert.True(elements[1].HasExpandedName("c", "v")); // Stored identity survives the subsequent pop.
         Assert.True(elements[^1].HasExpandedName("\U00010000", "u"));
@@ -510,8 +510,8 @@ public sealed class P3TokenClosureTests
         Assert.Equal(expected.Length, consumed);
         Assert.Equal(R.TokenKind.StartElement, tokens[0].Kind); Assert.Equal(R.TokenKind.EndElement, tokens[^1].Kind);
         Assert.All(tokens[1..^1], token => Assert.Equal(R.TokenKind.CData, token.Kind));
-        string[] sections = value == "a]]>b]]>c" ? new[] { "a]]", ">b]]", ">c" } : new[] { value };
-        Assert.Equal(sections, tokens[1..^1].Select(token => token.Value));
+        string[] sections = string.Equals(value, "a]]>b]]>c", StringComparison.Ordinal) ? new[] { "a]]", ">b]]", ">c" } : new[] { value };
+        Assert.Equal(sections, tokens[1..^1].Select(token => token.Value), StringComparer.Ordinal);
         using var native = Native(expected); native.MoveToContent();
         Assert.Equal(value, native.ReadElementContentAsString()); Assert.True(native.EOF);
     }
@@ -576,7 +576,7 @@ public sealed class P3TokenClosureTests
         Assert.True(first[4].HasExpandedName("p", "http://www.w3.org/2000/xmlns/"));
         Assert.True(first[5].HasExpandedName("q", "http://www.w3.org/2000/xmlns/"));
         Assert.Equal(new[] { "v", "v", "u", "u", "u" },
-            rest.Where(token => token.Kind is R.TokenKind.StartElement or R.TokenKind.EndElement).Select(token => token.NamespaceUri));
+            rest.Where(token => token.Kind is R.TokenKind.StartElement or R.TokenKind.EndElement).Select(token => token.NamespaceUri), StringComparer.Ordinal);
         Assert.True(first[2].HasExpandedName("!id!".AsSpan(1, 2), "!u!".AsSpan(1, 1)));
         Assert.False(first[2].HasExpandedName("ID", "u")); Assert.False(first[2].HasExpandedName("id", "U"));
     }

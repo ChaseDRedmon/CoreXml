@@ -89,7 +89,7 @@ public abstract partial class CoreXmlReader
         {
             throw NavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
         }
-        if (Name == name)
+        if (string.Equals(Name, name, StringComparison.Ordinal))
         {
             ReadNavigationNode();
         }
@@ -105,7 +105,7 @@ public abstract partial class CoreXmlReader
         {
             throw NavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
         }
-        if (LocalName == localname && NamespaceURI == ns)
+        if (string.Equals(LocalName, localname, StringComparison.Ordinal) && string.Equals(NamespaceURI, ns, StringComparison.Ordinal))
         {
             ReadNavigationNode();
         }
@@ -150,7 +150,7 @@ public abstract partial class CoreXmlReader
         {
             throw NavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
         }
-        if (Name != name)
+        if (!string.Equals(Name, name, StringComparison.Ordinal))
         {
             throw NavigationShapeError($"Element '{name}' was not found.");
         }
@@ -179,7 +179,7 @@ public abstract partial class CoreXmlReader
         {
             throw NavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
         }
-        if (LocalName != localname || NamespaceURI != ns)
+        if (!string.Equals(LocalName, localname, StringComparison.Ordinal) || !string.Equals(NamespaceURI, ns, StringComparison.Ordinal))
         {
             throw NavigationShapeError($"Element '{localname}' with namespace name '{ns}' was not found.");
         }
@@ -217,12 +217,12 @@ public abstract partial class CoreXmlReader
 
     public virtual bool IsStartElement(string name)
     {
-        return MoveToContent() == CoreXmlNodeType.Element && Name == name;
+        return MoveToContent() == CoreXmlNodeType.Element && string.Equals(Name, name, StringComparison.Ordinal);
     }
 
     public virtual bool IsStartElement(string localname, string ns)
     {
-        return MoveToContent() == CoreXmlNodeType.Element && LocalName == localname && NamespaceURI == ns;
+        return MoveToContent() == CoreXmlNodeType.Element && string.Equals(LocalName, localname, StringComparison.Ordinal) && string.Equals(NamespaceURI, ns, StringComparison.Ordinal);
     }
 
     public virtual bool ReadToFollowing(string name)

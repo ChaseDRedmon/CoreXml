@@ -44,8 +44,8 @@ internal static class ColdFlatProbe
         // Validate the retained first result, never repeat the operation for an oracle.
         Validate(route, result, wire);
         var assemblies = AppDomain.CurrentDomain.GetAssemblies().Where(a => !a.IsDynamic &&
-            a.GetName().Name is string name && (name == "System.Text.Xml" || name == "System.Text.Xml.Benchmarks" ||
-                name == "System.Private.Xml" || name.StartsWith("System.Xml.", StringComparison.Ordinal)))
+            a.GetName().Name is string name && (string.Equals(name, "System.Text.Xml", StringComparison.Ordinal) || string.Equals(name, "System.Text.Xml.Benchmarks", StringComparison.Ordinal) ||
+string.Equals(name, "System.Private.Xml", StringComparison.Ordinal) || name.StartsWith("System.Xml.", StringComparison.Ordinal)))
             .Select(a => new { Name = a.GetName().Name, Path = a.Location, Mvid = a.ManifestModule.ModuleVersionId,
                 Sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(a.Location))) }).ToArray();
         Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new
@@ -94,7 +94,9 @@ internal static class ColdFlatProbe
         if (!write)
         {
             using var input = new MemoryStream(wire, writable: false);
+#pragma warning disable CA5369 // Benchmark intentionally measures native System.Xml.Serialization.XmlSerializer.Deserialize(Stream).
             return serializer.Deserialize(input)!;
+#pragma warning restore CA5369
         }
         using var output = new MemoryStream();
         var namespaces = new System.Xml.Serialization.XmlSerializerNamespaces();

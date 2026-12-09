@@ -26,7 +26,7 @@ public sealed class LegalXmlCharacterEmissionTests
     public void Every_legal_scalar_is_emitted_with_exact_wire_and_independent_value_readback(Xml10Edition edition, string route)
     {
         var options = new XmlSerializerOptions { XmlEdition = edition, MaxDepth = 2 };
-        bool handler = route == "handler-bytes";
+        bool handler = string.Equals(route, "handler-bytes", StringComparison.Ordinal);
         bool useString = route.EndsWith("-string", StringComparison.Ordinal);
         XmlSerializerContext? context = null;
         XmlTypeInfo<LegalCharElementModel>? observed = null;

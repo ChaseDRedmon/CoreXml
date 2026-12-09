@@ -18,7 +18,7 @@ public sealed class TypedMetadataIoTests
     public void Four_IO_methods_require_explicit_options_and_metadata_and_retain_warnings()
     {
         var methods = typeof(S).GetMethods(BindingFlags.Public | BindingFlags.Static)
-            .Where(m => m.IsGenericMethodDefinition && m.GetParameters().LastOrDefault()?.Name == "typeInfo")
+            .Where(m => m.IsGenericMethodDefinition && string.Equals(m.GetParameters().LastOrDefault()?.Name, "typeInfo", StringComparison.Ordinal))
             .Select(m => m.MakeGenericMethod(typeof(Node))).ToArray();
         Assert.Equal(9, methods.Length);
         var charSpan = Assert.Single(methods, m => m.GetParameters()[0].ParameterType == typeof(ReadOnlySpan<char>));
@@ -47,15 +47,15 @@ public sealed class TypedMetadataIoTests
         var info = Definition(() => { calls++; throw new Exception("factory"); }); using var stream = new BorrowedStream("<r/>"u8.ToArray());
         bool hasStream = route is "write" or "read"; bool noInfo = stage == (hasStream ? 1 : 0), noOptions = stage == (hasStream ? 2 : 1);
         var error = Assert.Throws<ArgumentNullException>(() => {
-            if (route == "bytes") S.SerializeToUtf8Bytes(new Node(), noOptions ? null! : options, noInfo ? null! : info);
-            else if (route == "write") S.Serialize(stage == 0 ? null! : stream, new Node(), noOptions ? null! : options, noInfo ? null! : info);
-            else if (route == "read") S.Deserialize(stage == 0 ? (Stream)null! : stream, noOptions ? null! : options, noInfo ? null! : info);
+            if (string.Equals(route, "bytes", StringComparison.Ordinal)) S.SerializeToUtf8Bytes(new Node(), noOptions ? null! : options, noInfo ? null! : info);
+            else if (string.Equals(route, "write", StringComparison.Ordinal)) S.Serialize(stage == 0 ? null! : stream, new Node(), noOptions ? null! : options, noInfo ? null! : info);
+            else if (string.Equals(route, "read", StringComparison.Ordinal)) S.Deserialize(stage == 0 ? (Stream)null! : stream, noOptions ? null! : options, noInfo ? null! : info);
             else S.Deserialize("<r/>"u8, noOptions ? null! : options, noInfo ? null! : info);
         });
         Assert.Equal(parameter, error.ParamName); Assert.False(options.IsReadOnly); Assert.Equal(0, calls);
         Assert.Equal(0, stream.Reads + stream.Writes + stream.Accesses); Assert.False(stream.Closed);
-        if (route == "write" && stage == 0) Assert.Equal("utf8Xml", Assert.Throws<ArgumentNullException>(() => S.Serialize<Node>(utf8Xml: null!, value: null!, options: null!, typeInfo: null!)).ParamName);
-        if (route == "read" && stage == 0) Assert.Equal("xml", Assert.Throws<ArgumentNullException>(() => S.Deserialize<Node>(xml: (Stream)null!, options: null!, typeInfo: null!)).ParamName);
+        if (string.Equals(route, "write", StringComparison.Ordinal) && stage == 0) Assert.Equal("utf8Xml", Assert.Throws<ArgumentNullException>(() => S.Serialize<Node>(utf8Xml: null!, value: null!, options: null!, typeInfo: null!)).ParamName);
+        if (string.Equals(route, "read", StringComparison.Ordinal) && stage == 0) Assert.Equal("xml", Assert.Throws<ArgumentNullException>(() => S.Deserialize<Node>(xml: (Stream)null!, options: null!, typeInfo: null!)).ParamName);
     }
 
     [Fact]
@@ -147,8 +147,8 @@ public sealed class TypedMetadataIoTests
         byte[] bytes = Encoding.UTF8.GetBytes(xml); var options = new XmlSerializerOptions { AllowDtd = dtd, MaxDepth = depth, MaxCharactersInDocument = document, MaxCharactersFromEntities = entities };
         // Only the depth row binds an object: other rows must not fail just because objects reject text.
         var info = Definition(); var scalar = new XmlTypeInfo<string>("r", null, []); using var stream = new BorrowedStream(bytes);
-        Action readStream = message == "depth" ? () => S.Deserialize(stream, options, info) : () => S.Deserialize(stream, options, scalar);
-        Action readSpan = message == "depth" ? () => S.Deserialize(bytes.AsSpan(), options, info) : () => S.Deserialize(bytes.AsSpan(), options, scalar);
+        Action readStream = string.Equals(message, "depth", StringComparison.Ordinal) ? () => S.Deserialize(stream, options, info) : () => S.Deserialize(stream, options, scalar);
+        Action readSpan = string.Equals(message, "depth", StringComparison.Ordinal) ? () => S.Deserialize(bytes.AsSpan(), options, info) : () => S.Deserialize(bytes.AsSpan(), options, scalar);
         var first = Assert.Throws<XmlProcessingException>(readStream); Assert.False(stream.Closed);
         var second = Assert.Throws<XmlProcessingException>(readSpan);
         // Legacy row labels select the same binding/relaxed oracles, not native diagnostics.
@@ -164,8 +164,8 @@ public sealed class TypedMetadataIoTests
         if (message.Length != 0) {
             var relaxed = new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 1024 };
             using var control = new BorrowedStream(bytes);
-            if (message == "depth") { Assert.NotNull(S.Deserialize(control, relaxed, info)); Assert.NotNull(S.Deserialize(bytes.AsSpan(), relaxed, info)); }
-            else { string expected = message == "MaxCharactersInDocument" ? "123456789" : message == "MaxCharactersFromEntities" ? "123456" : "ok"; Assert.Equal(expected, S.Deserialize(control, relaxed, scalar)); Assert.Equal(expected, S.Deserialize(bytes.AsSpan(), relaxed, scalar)); }
+            if (string.Equals(message, "depth", StringComparison.Ordinal)) { Assert.NotNull(S.Deserialize(control, relaxed, info)); Assert.NotNull(S.Deserialize(bytes.AsSpan(), relaxed, info)); }
+            else { string expected = string.Equals(message, "MaxCharactersInDocument", StringComparison.Ordinal) ? "123456789" : string.Equals(message, "MaxCharactersFromEntities", StringComparison.Ordinal) ? "123456" : "ok"; Assert.Equal(expected, S.Deserialize(control, relaxed, scalar)); Assert.Equal(expected, S.Deserialize(bytes.AsSpan(), relaxed, scalar)); }
             Assert.False(control.Closed);
         }
     }

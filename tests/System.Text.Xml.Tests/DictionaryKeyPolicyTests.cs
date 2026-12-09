@@ -38,7 +38,7 @@ public sealed class DictionaryKeyPolicyTests
         Assert.Equal(NullabilityState.Nullable, nullable.Create(property).WriteState);
         var staticProperties = type.GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
             .Where(p => p.Name is not (nameof(XmlNamingPolicy.KebabCaseLower) or nameof(XmlNamingPolicy.KebabCaseUpper) or nameof(XmlNamingPolicy.SnakeCaseLower) or nameof(XmlNamingPolicy.SnakeCaseUpper))).ToArray();
-        Assert.DoesNotContain(staticProperties, p => p.Name != nameof(XmlNamingPolicy.CamelCase));
+        Assert.DoesNotContain(staticProperties, p => !string.Equals(p.Name, nameof(XmlNamingPolicy.CamelCase), StringComparison.Ordinal));
         Assert.Equal(nameof(XmlNamingPolicy.CamelCase), Assert.Single(staticProperties).Name);
         Assert.DoesNotContain(method.GetCustomAttributes(), a => a is System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute or System.Diagnostics.CodeAnalysis.RequiresDynamicCodeAttribute);
         Assert.Null(XmlSerializerOptions.Default.DictionaryKeyPolicy);
@@ -64,16 +64,16 @@ public sealed class DictionaryKeyPolicyTests
         var calls = new List<string>();
         var policy = new DelegatePolicy(s => { calls.Add(s); return "p-" + s; });
         var options = new XmlSerializerOptions { DictionaryKeyPolicy = policy };
-        var root = new Dictionary<string, Dictionary<string, string?>>
+        var root = new Dictionary<string, Dictionary<string, string?>>(StringComparer.Ordinal)
         {
-            ["first"] = new() { ["a"] = "1", ["b"] = "2" },
-            ["second"] = new() { ["a"] = "3" }
+            ["first"] = new(StringComparer.Ordinal) { ["a"] = "1", ["b"] = "2" },
+            ["second"] = new(StringComparer.Ordinal) { ["a"] = "3" }
         };
         string xml = Serializer.Serialize(root, options);
-        Assert.Equal(new[] { "first", "a", "b", "second", "a" }, calls);
+        Assert.Equal(new[] { "first", "a", "b", "second", "a" }, calls, StringComparer.Ordinal);
         Assert.Equal(5, policy.Calls);
         Assert.Contains("key=\"p-first\"", xml); Assert.Contains("key=\"p-a\"", xml);
-        Assert.Contains("key=\"p-second\"", xml); Assert.Equal(2, System.Xml.Linq.XDocument.Parse(xml).Descendants("Entry").Count(e => (string?)e.Attribute("key") == "p-a"));
+        Assert.Contains("key=\"p-second\"", xml); Assert.Equal(2, System.Xml.Linq.XDocument.Parse(xml).Descendants("Entry").Count(e => string.Equals((string?)e.Attribute("key"), "p-a", StringComparison.Ordinal)));
     }
 
     [Fact]
@@ -81,7 +81,7 @@ public sealed class DictionaryKeyPolicyTests
     {
         var policy = new DelegatePolicy(s => "x" + s);
         var options = new XmlSerializerOptions { DictionaryKeyPolicy = policy };
-        var value = new Dictionary<string, string?> { ["key"] = "v" };
+        var value = new Dictionary<string, string?>(StringComparer.Ordinal) { ["key"] = "v" };
         string first = Serializer.Serialize(value, options);
         Assert.Equal("xkey", Assert.Single(Serializer.Deserialize<Dictionary<string, string?>>(first, options)!).Key);
         string repeated = Serializer.Serialize(Serializer.Deserialize<Dictionary<string, string?>>(first, options)!, options);
@@ -95,18 +95,18 @@ public sealed class DictionaryKeyPolicyTests
         var policy = new DelegatePolicy(s => s.ToUpperInvariant());
         var options = new XmlSerializerOptions { DictionaryKeyPolicy = policy };
         Assert.Contains("xsi:nil=\"true\"", Serializer.Serialize<Dictionary<string, string?>?>(null, options));
-        Assert.Contains("<Dictionary", Serializer.Serialize(new Dictionary<string, string?>(), options));
+        Assert.Contains("<Dictionary", Serializer.Serialize(new Dictionary<string, string?>(StringComparer.Ordinal), options));
         _ = Serializer.Serialize("plain", options);
         Assert.Equal(0, policy.Calls);
 
         var opaque = new XmlSerializerOptions { DictionaryKeyPolicy = policy };
         opaque.Converters.Add(new DictionaryConverter());
-        Assert.Contains("opaque", Serializer.Serialize(new Dictionary<string, string?> { ["key"] = "v" }, opaque));
+        Assert.Contains("opaque", Serializer.Serialize(new Dictionary<string, string?>(StringComparer.Ordinal) { ["key"] = "v" }, opaque));
         Assert.Equal(0, policy.Calls);
 
         var child = new XmlSerializerOptions { DictionaryKeyPolicy = policy };
         child.Converters.Add(new StringConverter());
-        _ = Serializer.Serialize(new Dictionary<string, string?> { ["key"] = "v" }, child);
+        _ = Serializer.Serialize(new Dictionary<string, string?>(StringComparer.Ordinal) { ["key"] = "v" }, child);
         Assert.Equal(1, policy.Calls);
     }
 
@@ -115,11 +115,11 @@ public sealed class DictionaryKeyPolicyTests
     {
         var policy = new DelegatePolicy(s => s switch { "empty" => "", "markup" => "a&<\"", "unicode" => "Δ😀", _ => "1 key:xsi:nil\r\n\t" });
         var options = new XmlSerializerOptions { DictionaryKeyPolicy = policy };
-        var value = new Dictionary<string, string?> { ["empty"] = "1", ["markup"] = "2", ["unicode"] = "3", ["not-name"] = "4" };
+        var value = new Dictionary<string, string?>(StringComparer.Ordinal) { ["empty"] = "1", ["markup"] = "2", ["unicode"] = "3", ["not-name"] = "4" };
         string xml = Serializer.Serialize(value, options);
         Assert.Contains("key=\"\"", xml); Assert.Contains("a&amp;&lt;&quot;", xml); Assert.Contains("Δ😀", xml);
         var read = Serializer.Deserialize<Dictionary<string, string?>>(xml, options)!;
-        Assert.Equal(new[] { "", "a&<\"", "Δ😀", "1 key:xsi:nil\r\n\t" }, read.Keys);
+        Assert.Equal(new[] { "", "a&<\"", "Δ😀", "1 key:xsi:nil\r\n\t" }, read.Keys, StringComparer.Ordinal);
         Assert.Equal(4, policy.Calls);
     }
 
@@ -127,20 +127,20 @@ public sealed class DictionaryKeyPolicyTests
     public void Null_return_throw_and_collision_fail_before_second_entry_child_with_prior_effects_retained()
     {
         var nullPolicy = new DelegatePolicy(_ => null!);
-        var nullError = Assert.Throws<InvalidOperationException>(() => Serializer.Serialize(new Dictionary<string, string?> { ["a"] = "v" }, Options(nullPolicy)));
+        var nullError = Assert.Throws<InvalidOperationException>(() => Serializer.Serialize(new Dictionary<string, string?>(StringComparer.Ordinal) { ["a"] = "v" }, Options(nullPolicy)));
         Assert.Equal("The dictionary key naming policy returned null.", nullError.Message);
 
         var failure = new ApplicationException("policy sentinel");
-        var throwing = new DelegatePolicy(s => s == "b" ? throw failure : s);
+        var throwing = new DelegatePolicy(s => string.Equals(s, "b", StringComparison.Ordinal) ? throw failure : s);
         using var output = new MemoryStream();
         Assert.Same(failure, Assert.Throws<ApplicationException>(() => Serializer.Serialize(output,
-            new Dictionary<string, string?> { ["a"] = "v", ["b"] = "w" }, Options(throwing))));
+            new Dictionary<string, string?>(StringComparer.Ordinal) { ["a"] = "v", ["b"] = "w" }, Options(throwing))));
         Assert.True(output.CanWrite); Assert.Contains("key=\"a\"", System.Text.Encoding.UTF8.GetString(output.ToArray()));
         Assert.Equal(new[] { "a", "b" }, throwing.Seen);
 
         var collision = new DelegatePolicy(_ => "same");
         var error = Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Serialize(
-            new Dictionary<string, string?> { ["a"] = "first", ["b"] = "second" }, Options(collision)));
+            new Dictionary<string, string?>(StringComparer.Ordinal) { ["a"] = "first", ["b"] = "second" }, Options(collision)));
         Assert.Equal("Dictionary key naming policy produced duplicate key 'same'.", error.Message);
         Assert.Equal(new[] { "a", "b" }, collision.Seen);
     }
@@ -149,12 +149,12 @@ public sealed class DictionaryKeyPolicyTests
     public void Collisions_are_ordinal_independent_of_property_name_case_and_unicode_normalization()
     {
         var options = new XmlSerializerOptions { PropertyNameCaseInsensitive = true, DictionaryKeyPolicy = new DelegatePolicy(s => s) };
-        var value = new Dictionary<string, string?> { ["A"] = "1", ["a"] = "2", ["é"] = "3", ["e\u0301"] = "4" };
+        var value = new Dictionary<string, string?>(StringComparer.Ordinal) { ["A"] = "1", ["a"] = "2", ["é"] = "3", ["e\u0301"] = "4" };
         string xml = Serializer.Serialize(value, options);
         var read = Serializer.Deserialize<Dictionary<string, string?>>(xml, options)!;
         Assert.Equal(value.Keys, read.Keys); Assert.Equal(value.Values, read.Values);
         var collision = new XmlSerializerOptions { DictionaryKeyPolicy = new DelegatePolicy(s => s.ToLowerInvariant()) };
-        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Serialize(new Dictionary<string, string?> { ["A"] = "1", ["a"] = "2" }, collision));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Serialize(new Dictionary<string, string?>(StringComparer.Ordinal) { ["A"] = "1", ["a"] = "2" }, collision));
     }
 
     [Fact]
@@ -162,10 +162,10 @@ public sealed class DictionaryKeyPolicyTests
     {
         var policy = new DelegatePolicy(s => s);
         var options = new XmlSerializerOptions { MaxDepth = 1, DictionaryKeyPolicy = policy };
-        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Serialize(new Dictionary<string, string?> { ["key"] = "value" }, options));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Serialize(new Dictionary<string, string?>(StringComparer.Ordinal) { ["key"] = "value" }, options));
         Assert.Equal(0, policy.Calls);
         options = new XmlSerializerOptions { MaxDepth = 2, DictionaryKeyPolicy = policy };
-        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Serialize(new Dictionary<string, string?> { ["key"] = "value" }, options));
+        Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Serialize(new Dictionary<string, string?>(StringComparer.Ordinal) { ["key"] = "value" }, options));
         Assert.Equal(1, policy.Calls);
     }
 
@@ -175,7 +175,7 @@ public sealed class DictionaryKeyPolicyTests
         var first = new XmlSerializerOptions { DictionaryKeyPolicy = new DelegatePolicy(s => "one-" + s) };
         var second = new XmlSerializerOptions { DictionaryKeyPolicy = new DelegatePolicy(s => "two-" + s) };
         var a = new TestContext(first); var b = new TestContext(second);
-        var value = new Record { Map = new Dictionary<string, Child> { ["key"] = new() { Name = "child" } } };
+        var value = new Record { Map = new Dictionary<string, Child>(StringComparer.Ordinal) { ["key"] = new() { Name = "child" } } };
         string x = Serializer.Serialize(value, first, a.Record);
         string y = Serializer.Serialize(value, second, a.Record);
         Assert.Contains("key=\"one-key\"", x); Assert.Contains("key=\"two-key\"", y);
@@ -189,7 +189,7 @@ public sealed class DictionaryKeyPolicyTests
         var options = new XmlSerializerOptions { DictionaryKeyPolicy = policy };
         options.MakeReadOnly();
         Parallel.For(0, 32, i => Assert.Contains("key=\"k" + i + "\"", Serializer.Serialize(
-            new Dictionary<string, string?> { ["k" + i] = "v" }, options)));
+            new Dictionary<string, string?>(StringComparer.Ordinal) { ["k" + i] = "v" }, options)));
         Assert.Equal(32, policy.Calls);
     }
 
@@ -222,20 +222,20 @@ public sealed class DictionaryKeyPolicyTests
         {
             var sentinel = new ApplicationException(mode);
             var dictionary = new TrackedDictionary { Entries = [new DictionaryEntry("a", 1), new DictionaryEntry("b", 2)] };
-            if (mode == "move") dictionary.MoveFailure = sentinel;
-            if (mode == "current") dictionary.CurrentFailure = sentinel;
+            if (string.Equals(mode, "move", StringComparison.Ordinal)) dictionary.MoveFailure = sentinel;
+            if (string.Equals(mode, "current", StringComparison.Ordinal)) dictionary.CurrentFailure = sentinel;
             if (mode is "dispose" or "mask") dictionary.DisposeFailure = sentinel;
-            var policy = new DelegatePolicy(s => s == "b" && mode == "null" ? null! : s == "b" && mode == "mask" ? throw new InvalidOperationException("primary") : s == "b" && mode == "policy" ? throw sentinel : mode == "collision" ? "same" : s);
-            var options = Options(policy); var child = new CountingIntConverter(mode == "child" ? sentinel : null); options.Converters.Add(child);
+            var policy = new DelegatePolicy(s => string.Equals(s, "b", StringComparison.Ordinal) && string.Equals(mode, "null", StringComparison.Ordinal) ? null! : string.Equals(s, "b", StringComparison.Ordinal) && string.Equals(mode, "mask", StringComparison.Ordinal) ? throw new InvalidOperationException("primary") : string.Equals(s, "b", StringComparison.Ordinal) && string.Equals(mode, "policy", StringComparison.Ordinal) ? throw sentinel : string.Equals(mode, "collision", StringComparison.Ordinal) ? "same" : s);
+            var options = Options(policy); var child = new CountingIntConverter(string.Equals(mode, "child", StringComparison.Ordinal) ? sentinel : null); options.Converters.Add(child);
             using var output = new MemoryStream();
-            if (mode == "success") Serializer.Serialize(output, dictionary, options);
-            else if (mode == "collision") Assert.Equal("Dictionary key naming policy produced duplicate key 'same'.", Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(output, dictionary, options)).Message);
-            else if (mode == "null") Assert.Equal("The dictionary key naming policy returned null.", Assert.Throws<InvalidOperationException>(() => Serializer.Serialize(output, dictionary, options)).Message);
+            if (string.Equals(mode, "success", StringComparison.Ordinal)) Serializer.Serialize(output, dictionary, options);
+            else if (string.Equals(mode, "collision", StringComparison.Ordinal)) Assert.Equal("Dictionary key naming policy produced duplicate key 'same'.", Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(output, dictionary, options)).Message);
+            else if (string.Equals(mode, "null", StringComparison.Ordinal)) Assert.Equal("The dictionary key naming policy returned null.", Assert.Throws<InvalidOperationException>(() => Serializer.Serialize(output, dictionary, options)).Message);
             else Assert.Same(sentinel, Assert.Throws<ApplicationException>(() => Serializer.Serialize(output, dictionary, options)));
             Assert.Equal(1, dictionary.Enumerations); Assert.Equal(1, dictionary.Disposals); Assert.True(output.CanWrite);
-            Assert.Equal(mode == "current" ? 0 : mode is "child" or "move" ? 1 : 2, policy.Calls);
-            Assert.Equal(mode == "current" ? 0 : mode is "success" or "dispose" ? 2 : 1, child.Writes);
-            if (mode == "collision") Assert.DoesNotContain(">2<", Encoding.UTF8.GetString(output.ToArray()));
+            Assert.Equal(string.Equals(mode, "current", StringComparison.Ordinal) ? 0 : mode is "child" or "move" ? 1 : 2, policy.Calls);
+            Assert.Equal(string.Equals(mode, "current", StringComparison.Ordinal) ? 0 : mode is "success" or "dispose" ? 2 : 1, child.Writes);
+            if (string.Equals(mode, "collision", StringComparison.Ordinal)) Assert.DoesNotContain(">2<", Encoding.UTF8.GetString(output.ToArray()));
         }
     }
 
@@ -246,7 +246,7 @@ public sealed class DictionaryKeyPolicyTests
         {
             using var output = new MemoryStream(); using var native = new MemoryStream();
             var policy = new DelegatePolicy(_ => invalid);
-            Assert.Throws<ArgumentException>(() => Serializer.Serialize(output, new Dictionary<string, int> { ["a"] = 1 }, Options(policy)));
+            Assert.Throws<ArgumentException>(() => Serializer.Serialize(output, new Dictionary<string, int>(StringComparer.Ordinal) { ["a"] = 1 }, Options(policy)));
             Assert.Throws<ArgumentException>(() =>
             {
                 using var writer = XmlWriter.Create(native, new XmlWriterSettings { CheckCharacters = true, CloseOutput = false });
@@ -280,8 +280,8 @@ public sealed class DictionaryKeyPolicyTests
     [Fact]
     public void Manual_typed_and_base_definitions_keep_actual_options_and_do_not_own_policy()
     {
-        var info = new XmlTypeInfo<Dictionary<string, int>>("map", () => new(), []);
-        var value = new Dictionary<string, int> { ["a"] = 1 };
+        var info = new XmlTypeInfo<Dictionary<string, int>>("map", () => new(StringComparer.Ordinal), []);
+        var value = new Dictionary<string, int>(StringComparer.Ordinal) { ["a"] = 1 };
         var first = Options(new DelegatePolicy(s => "one-" + s)); var second = Options(new DelegatePolicy(s => "two-" + s));
         string a = Serializer.Serialize(value, first, info);
         string b = Serializer.Serialize((object)value, second, (XmlTypeInfo)info);
@@ -295,7 +295,7 @@ public sealed class DictionaryKeyPolicyTests
     [Fact]
     public void Reflection_generated_context_external_options_and_warm_definitions_agree()
     {
-        var value = new Record { Map = new Dictionary<string, Child> { ["key"] = new() { Name = "child" } } };
+        var value = new Record { Map = new Dictionary<string, Child>(StringComparer.Ordinal) { ["key"] = new() { Name = "child" } } };
         var context = new TestContext(Options(new DelegatePolicy(s => "mapped-" + s)));
         var reflection = Options(new DelegatePolicy(s => "mapped-" + s));
         var external = Options(new DelegatePolicy(s => "mapped-" + s)); external.TypeInfoResolver = context;
@@ -323,10 +323,10 @@ public sealed class DictionaryKeyPolicyTests
     public void Traversal_cycle_failure_and_unsupported_nonstring_keys_keep_existing_boundaries()
     {
         var policy = new DelegatePolicy(s => s); var options = Options(policy);
-        var cycle = new Dictionary<string, object?>(); cycle["cycle"] = cycle;
+        var cycle = new Dictionary<string, object?>(StringComparer.Ordinal); cycle["cycle"] = cycle;
         Assert.Equal("A reference cycle was detected.", Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(cycle, options)).Message);
         Assert.Equal(1, policy.Calls);
-        Assert.Contains("key=\"safe\"", Serializer.Serialize(new Dictionary<string, object?> { ["safe"] = null }, options));
+        Assert.Contains("key=\"safe\"", Serializer.Serialize(new Dictionary<string, object?>(StringComparer.Ordinal) { ["safe"] = null }, options));
         Assert.Equal("XML dictionary keys must be strings.", Assert.Throws<NotSupportedException>(() => Serializer.Serialize(new Dictionary<int, string>(), options)).Message);
         Assert.Equal(2, policy.Calls);
     }
@@ -335,8 +335,8 @@ public sealed class DictionaryKeyPolicyTests
     public void Current_write_transport_and_acquisition_routes_share_one_dictionary_engine()
     {
         var policy = new DelegatePolicy(s => "p-" + s); var options = Options(policy); var context = new TestContext(options);
-        var value = new Dictionary<string, int> { ["key"] = 1 }; var type = typeof(Dictionary<string, int>);
-        var info = new XmlTypeInfo<Dictionary<string, int>>("Dictionary", () => new(), []);
+        var value = new Dictionary<string, int>(StringComparer.Ordinal) { ["key"] = 1 }; var type = typeof(Dictionary<string, int>);
+        var info = new XmlTypeInfo<Dictionary<string, int>>("Dictionary", () => new(StringComparer.Ordinal), []);
         string Capture(Action<Stream> write) { using var stream = new MemoryStream(); write(stream); Assert.True(stream.CanWrite); return Encoding.UTF8.GetString(stream.ToArray()); }
         Func<string>[] writes = [
             () => Serializer.Serialize(value, options), () => Serializer.Serialize((object)value, type, options),
@@ -400,7 +400,7 @@ public sealed class DictionaryKeyPolicyTests
 
     private sealed class DictionaryConverter : XmlConverter<Dictionary<string, string?>>
     {
-        public override Dictionary<string, string?> Read(CoreXmlReader reader, XmlSerializerOptions options) => new();
+        public override Dictionary<string, string?> Read(CoreXmlReader reader, XmlSerializerOptions options) => new(StringComparer.Ordinal);
         public override void Write(CoreXmlWriter writer, Dictionary<string, string?> value, XmlSerializerOptions options) => writer.WriteString("opaque");
     }
 

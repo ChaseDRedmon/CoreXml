@@ -14,7 +14,7 @@ public class GeneratorBindingTests
     private static readonly PortableExecutableReference Core = MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location,
         MetadataReferenceProperties.Assembly.WithAliases(["global", "xml"]));
     private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator).Where(p => p != Core.FilePath).Select(p => MetadataReference.CreateFromFile(p)).Append(Core).ToArray();
+        .Split(Path.PathSeparator).Where(p => !string.Equals(p, Core.FilePath, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(Core).ToArray();
     private const string Header = "extern alias xml;using XS=xml::System.Text.Xml.Serialization;";
     private const string Zero = "public class Model{public int Value{get;set;}}";
     private const string Argument = "public class Model(int value){public int Value{get;}=value;}";
@@ -198,7 +198,7 @@ public class GeneratorBindingTests
         var (output, run) = Generate(source, references);
         Assert.Equal(expected, Assert.Single(run.Diagnostics).Id);
         Assert.Empty(Assert.Single(run.Results).GeneratedSources);
-        Assert.Contains(output.GetDiagnostics(), d => d.Id == "CS0534");
+        Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS0534", StringComparison.Ordinal));
         Assert.All(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), d => Assert.Equal("CS0534", d.Id));
     }
 
@@ -208,7 +208,7 @@ public class GeneratorBindingTests
         Assert.Equal(expected, Assert.Single(run.Diagnostics).Id);
         string text = Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();
         Assert.Contains("partial class Good", text); Assert.DoesNotContain("partial class C ", text);
-        Assert.Contains(output.GetDiagnostics(), d => d.Id == "CS0534");
+        Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS0534", StringComparison.Ordinal));
         Assert.All(output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error), d => Assert.Equal("CS0534", d.Id));
     }
 

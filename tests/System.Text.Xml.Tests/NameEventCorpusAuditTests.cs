@@ -19,7 +19,7 @@ public sealed class NameEventCorpusAuditTests(ITestOutputHelper output)
         string pins = Path.Combine(repository, "docs/evidence/candidate-name-corpus-pins.json");
         var oracle = NameEventCorpusAudit.Authenticate(repository, archive, pins);
         string directory = Path.Combine(CorpusRepository.ReportRoot, "legacy-name-events-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(directory);
-        var profiles = NameEventCorpusAudit.LegacyProfiles; Assert.Equal(12, profiles.Length); Assert.Equal(12, profiles.Select(p => p.Schema).Distinct().Count());
+        var profiles = NameEventCorpusAudit.LegacyProfiles; Assert.Equal(12, profiles.Length); Assert.Equal(12, profiles.Select(p => p.Schema).Distinct(StringComparer.Ordinal).Count());
         var receipts = new List<object>();
         foreach (var profile in profiles)
         {
@@ -30,7 +30,7 @@ public sealed class NameEventCorpusAuditTests(ITestOutputHelper output)
             NameEventAuditContractTests.CheckCurrentReport(report, oracle);
             var rows = report.GetProperty("Results").EnumerateArray().ToArray();
             var counts = new Dictionary<string, Dictionary<string, int>>(StringComparer.Ordinal);
-            void Count(string key, IEnumerable<JsonElement> observations) => counts.Add(key, observations.GroupBy(o => Get(o, "Classification")).ToDictionary(g => g.Key, g => g.Count()));
+            void Count(string key, IEnumerable<JsonElement> observations) => counts.Add(key, observations.GroupBy(o => Get(o, "Classification"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal));
             foreach (string field in profile.Fields)
             {
                 switch (field)
@@ -50,13 +50,13 @@ public sealed class NameEventCorpusAuditTests(ITestOutputHelper output)
                 var changed = JsonNode.Parse(rows[i].GetRawText())!; mutate(changed);
                 Assert.ThrowsAny<XunitException>(() => NameEventCorpusAudit.VerifyRow(JsonSerializer.SerializeToElement(changed), oracle[i], profile.Schema));
             }
-            if (profile.Schema == "name-event-roundtrip-v1") Refuse(0, r => r["RootMetadata"] = new JsonObject());
-            if (profile.Schema == "name-event-roundtrip-v4") Refuse(0, r => r["DependencyPaths"]!["LinqViaProductionReader"] = new JsonObject());
-            if (profile.Schema == "name-event-roundtrip-scalar-v1") Refuse(0, r => r["ScalarRoundtrip"]!["WireSha256"] = new string('0', 64));
-            if (profile.Schema == "name-event-roundtrip-production-output-v2") Refuse(0, r => r["ProductionOutputTextReader"]!["ReachedEof"] = true);
+            if (string.Equals(profile.Schema, "name-event-roundtrip-v1", StringComparison.Ordinal)) Refuse(0, r => r["RootMetadata"] = new JsonObject());
+            if (string.Equals(profile.Schema, "name-event-roundtrip-v4", StringComparison.Ordinal)) Refuse(0, r => r["DependencyPaths"]!["LinqViaProductionReader"] = new JsonObject());
+            if (string.Equals(profile.Schema, "name-event-roundtrip-scalar-v1", StringComparison.Ordinal)) Refuse(0, r => r["ScalarRoundtrip"]!["WireSha256"] = new string('0', 64));
+            if (string.Equals(profile.Schema, "name-event-roundtrip-production-output-v2", StringComparison.Ordinal)) Refuse(0, r => r["ProductionOutputTextReader"]!["ReachedEof"] = true);
             if (profile.Fields.Contains("Utf8WriterRoundtrip"))
             {
-                int different = Array.FindIndex(oracle, r => Get(r, "WireSha256") != Get(r, "ShippingWireSha256")); Assert.True(different >= 0);
+                int different = Array.FindIndex(oracle, r => !string.Equals(Get(r, "WireSha256"), Get(r, "ShippingWireSha256"), StringComparison.Ordinal)); Assert.True(different >= 0);
                 Refuse(different, r => r["Utf8WriterRoundtrip"]!["OutputSha256"] = Get(oracle[different], "WireSha256"));
                 Refuse(different, r => r["Utf8WriterRoundtrip"]!["ProductionOutputReread"]!["OutputSha256"] = Get(oracle[different], "WireSha256"));
                 if (profile.Fields.Contains("StreamWriterRoundtrip"))
@@ -108,9 +108,9 @@ public sealed class NameEventCorpusAuditTests(ITestOutputHelper output)
         Refuse(r => { var control = r["NativeNameControls"]!.AsArray().First(c => (bool)c!["XmlConvertRejected"]!)!; control["XmlConvertRejected"] = false; });
         Refuse(r => r["Utf8WriterRoundtrip"] = new JsonObject());
         Refuse(r => r["NativeOutputReread"]!["SuccessfulReads"] = 4194304);
-        int nativeRejected = Array.FindIndex(rows, r => Get(r.GetProperty("DependencyPaths").GetProperty("NativeControls").GetProperty("ProductionReader"), "Classification") == "rejected"); Assert.True(nativeRejected >= 0);
+        int nativeRejected = Array.FindIndex(rows, r => string.Equals(Get(r.GetProperty("DependencyPaths").GetProperty("NativeControls").GetProperty("ProductionReader"), "Classification"), "rejected", StringComparison.Ordinal)); Assert.True(nativeRejected >= 0);
         Refuse(r => r["DependencyPaths"]!["NativeControls"]!["ProductionReader"]!["Exception"]!["Type"] = "System.Text.Xml.XmlProcessingException", nativeRejected);
-        int bulk = Array.FindIndex(oracle, r => Get(r, "Cohort") == "dtd-element"); Assert.True(bulk >= 0);
+        int bulk = Array.FindIndex(oracle, r => string.Equals(Get(r, "Cohort"), "dtd-element", StringComparison.Ordinal)); Assert.True(bulk >= 0);
         Refuse(r => { var members = r["MemberRoundtrip"]!.AsArray(); var original = members[0]!.DeepClone(); members[0] = members[1]!.DeepClone(); members[1] = original; }, bulk);
         int split = Enumerable.Range(1, oracle[0].GetProperty("Events").GetArrayLength() - 1).First(i => !oracle[0].GetProperty("CaptureBoundaries").EnumerateArray().Any(b => b.GetInt32() == i));
         Refuse(r => { var native = r["NativeOutputReread"]!; native["ObservedEventCount"] = split; native["ObservedEvents"] = JsonSerializer.SerializeToNode(oracle[0].GetProperty("Events").EnumerateArray().Take(split).ToArray()); });
@@ -120,11 +120,11 @@ public sealed class NameEventCorpusAuditTests(ITestOutputHelper output)
             r => r["ReaderBackend"] = "owned-core-reader", r => r["EngineLabelSemantics"] = "unexpected routing"
         })
         {
-            var header = new JsonObject(); foreach (var property in report.RootElement.EnumerateObject().Where(p => p.Name != "Results")) header.Add(property.Name, JsonNode.Parse(property.Value.GetRawText()));
+            var header = new JsonObject(); foreach (var property in report.RootElement.EnumerateObject().Where(p => !string.Equals(p.Name, "Results", StringComparison.Ordinal))) header.Add(property.Name, JsonNode.Parse(property.Value.GetRawText()));
             mutate(header); Assert.ThrowsAny<XunitException>(() => NameEventCorpusAudit.CheckProvenance(JsonSerializer.SerializeToElement(header)));
         }
-        static Dictionary<string, int> Counts(IEnumerable<JsonElement> observations) => observations.GroupBy(r => Get(r, "Classification")).ToDictionary(g => g.Key, g => g.Count());
-        static Dictionary<string, Dictionary<string, int>> Routes(IEnumerable<JsonElement> routes) => routes.SelectMany(r => r.EnumerateObject().Where(p => p.Name != "NativeControls"))
-            .GroupBy(p => p.Name).ToDictionary(g => g.Key, g => Counts(g.Select(p => p.Value)));
+        static Dictionary<string, int> Counts(IEnumerable<JsonElement> observations) => observations.GroupBy(r => Get(r, "Classification"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        static Dictionary<string, Dictionary<string, int>> Routes(IEnumerable<JsonElement> routes) => routes.SelectMany(r => r.EnumerateObject().Where(p => !string.Equals(p.Name, "NativeControls", StringComparison.Ordinal)))
+            .GroupBy(p => p.Name, StringComparer.Ordinal).ToDictionary(g => g.Key, g => Counts(g.Select(p => p.Value)), StringComparer.Ordinal);
     }
 }

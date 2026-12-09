@@ -145,17 +145,17 @@ public sealed class OptionsCopyTests
         {
             calls++;
             if (repaired) return repairedInfo;
-            if (state == "exception") throw failure;
+            if (string.Equals(state, "exception", StringComparison.Ordinal)) throw failure;
             return state switch { "success" => original, "wrong" => new XmlTypeInfo(typeof(int), "wrong", null, []), _ => null };
         });
         var source = new XmlSerializerOptions { TypeInfoResolver = resolver }; var value = new ContextOptionsModel { Value = 11, Label = "seventeen" };
         Exception? sourceFailure = null;
-        if (state == "success") Assert.Equal("<original><Value>11</Value><Label>seventeen</Label></original>", Serializer.Serialize(value, source));
+        if (string.Equals(state, "success", StringComparison.Ordinal)) Assert.Equal("<original><Value>11</Value><Label>seventeen</Label></original>", Serializer.Serialize(value, source));
         else
         {
             sourceFailure = Xunit.Record.Exception(() => Serializer.Serialize(value, source)); Assert.NotNull(sourceFailure);
-            Assert.Equal(state == "miss" ? typeof(NotSupportedException) : state == "wrong" ? typeof(InvalidOperationException) : typeof(IOException), sourceFailure!.GetType());
-            if (state == "exception") Assert.Same(failure, sourceFailure);
+            Assert.Equal(string.Equals(state, "miss", StringComparison.Ordinal) ? typeof(NotSupportedException) : string.Equals(state, "wrong", StringComparison.Ordinal) ? typeof(InvalidOperationException) : typeof(IOException), sourceFailure!.GetType());
+            if (string.Equals(state, "exception", StringComparison.Ordinal)) Assert.Same(failure, sourceFailure);
         }
         Assert.Equal(1, calls); repaired = true;
         var copy = new XmlSerializerOptions(source);
@@ -164,7 +164,7 @@ public sealed class OptionsCopyTests
         Assert.Equal(wire, Serializer.Serialize(value, copy)); Assert.Equal(2, calls);
         var read = Serializer.Deserialize<ContextOptionsModel>(wire, copy)!;
         Assert.Equal(11, read.Value); Assert.Equal("seventeen", read.Label); Assert.Equal(1, factories); Assert.Equal(2, calls);
-        if (state == "success") Assert.Contains("<original>", Serializer.Serialize(value, source));
+        if (string.Equals(state, "success", StringComparison.Ordinal)) Assert.Contains("<original>", Serializer.Serialize(value, source));
         else Assert.Same(sourceFailure, Xunit.Record.Exception(() => Serializer.Serialize(value, source)));
         Assert.Equal(2, calls);
     }
@@ -269,9 +269,9 @@ public sealed class OptionsCopyTests
         {
             var source = new XmlSerializerOptions();
             if (policy is "entity" or "external" or "external-subset") source.AllowDtd = true;
-            if (policy == "depth") source.MaxDepth = 1;
-            if (policy == "document") source.MaxCharactersInDocument = 16;
-            if (policy == "entity") source.MaxCharactersFromEntities = 4;
+            if (string.Equals(policy, "depth", StringComparison.Ordinal)) source.MaxDepth = 1;
+            if (string.Equals(policy, "document", StringComparison.Ordinal)) source.MaxCharactersInDocument = 16;
+            if (string.Equals(policy, "entity", StringComparison.Ordinal)) source.MaxCharactersFromEntities = 4;
             var copy = new XmlSerializerOptions(source);
             var error = Assert.Throws<XmlProcessingException>(() => ReadAll(copy, xml, stream)); Assert.Contains(ownedReason, error.ToString());
             ParserErrorCode? code = policy switch { "depth" => ParserErrorCode.ElementNestingLimit, "document" => ParserErrorCode.DocumentLimit, "entity" => ParserErrorCode.EntityLimit, _ => null };

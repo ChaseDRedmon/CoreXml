@@ -18,7 +18,7 @@ public sealed class ThirdFormControlTests
     [InlineData("<!ENTITY e SYSTEM 'http://www.w3.org/' NDATA n><!ENTITY extra 'text'>")]
     public void Unsupported_declarations_cannot_publish_a_partial_third_form(string declarations)
     {
-        var writer = new ThirdFormWriter(new Dictionary<string, bool> { ["doc"] = true });
+        var writer = new ThirdFormWriter(new Dictionary<string, bool>(StringComparer.Ordinal) { ["doc"] = true });
         byte[] xml = Encoding.UTF8.GetBytes("<!DOCTYPE doc [<!NOTATION n SYSTEM 'http://www.w3.org/'>" + declarations + "]><doc/>");
         Assert.Throws<NotSupportedException>(() => writer.ObserveDeclarations(xml));
         Assert.Throws<InvalidOperationException>(() => writer.ObserveDeclarations(xml));
@@ -31,7 +31,7 @@ public sealed class ThirdFormControlTests
     [InlineData("xmltech.gif", "UTF-8")]
     public void Multiple_declarations_require_the_pinned_direct_filenames_and_notation_links(string file, string link)
     {
-        var writer = new ThirdFormWriter(new Dictionary<string, bool> { ["root"] = true });
+        var writer = new ThirdFormWriter(new Dictionary<string, bool>(StringComparer.Ordinal) { ["root"] = true });
         string xml = "<!DOCTYPE root [<!NOTATION gif SYSTEM 'gif'><!NOTATION UTF-8 SYSTEM 'UTF-8'>"
             + "<!ENTITY IBMlogo SYSTEM 'IBMlogo.gif' NDATA gif><!ENTITY xmltech SYSTEM '" + file + "' NDATA " + link + ">]><root/>";
         Assert.Throws<NotSupportedException>(() => writer.ObserveDeclarations(Encoding.UTF8.GetBytes(xml), multiple: true));
@@ -42,12 +42,12 @@ public sealed class ThirdFormControlTests
     public void Element_only_whitespace_is_ignorable_but_mixed_whitespace_is_content()
     {
         var element = Render("<!DOCTYPE r [<!ELEMENT r (e)><!ELEMENT e EMPTY>]><r> \n<e/>\t</r>",
-            new Dictionary<string, bool> { ["r"] = false, ["e"] = false });
+            new Dictionary<string, bool>(StringComparer.Ordinal) { ["r"] = false, ["e"] = false });
         Assert.Contains(XmlNodeType.Whitespace, element.Nodes);
         Assert.Equal(Encoding.UTF8.GetBytes("<r><e></e></r>"), element.Bytes);
 
         var mixed = Render("<!DOCTYPE r [<!ELEMENT r (#PCDATA|e)*><!ELEMENT e EMPTY>]><r> \n<e/>\t</r>",
-            new Dictionary<string, bool> { ["r"] = true, ["e"] = false });
+            new Dictionary<string, bool>(StringComparer.Ordinal) { ["r"] = true, ["e"] = false });
         Assert.DoesNotContain(XmlNodeType.Whitespace, mixed.Nodes);
         Assert.Equal(Encoding.UTF8.GetBytes("<r> &#10;<e></e>&#9;</r>"), mixed.Bytes);
     }
@@ -57,7 +57,7 @@ public sealed class ThirdFormControlTests
     {
         const string input = "<!DOCTYPE r [<!ELEMENT r (#PCDATA)><!ATTLIST r z CDATA #IMPLIED a CDATA 'default'>]>"
             + "<r z='&quot;&amp;&lt;&gt;&#9;&#10;&#13;'>&quot;&amp;&lt;&gt;&#9;&#10;&#13;</r>";
-        var result = Render(input, new Dictionary<string, bool> { ["r"] = true });
+        var result = Render(input, new Dictionary<string, bool>(StringComparer.Ordinal) { ["r"] = true });
         Assert.True(result.SawDefault);
         Assert.Equal(Encoding.UTF8.GetBytes("<r a=\"default\" z=\"&quot;&amp;&lt;&gt;&#9;&#10;&#13;\">"
             + "&quot;&amp;&lt;&gt;&#9;&#10;&#13;</r>"), result.Bytes);
@@ -69,7 +69,7 @@ public sealed class ThirdFormControlTests
         // XML 1.0 section 2.10 permits preserve. It does not change r's element-only model.
         const string input = "<!DOCTYPE r [<!ELEMENT r (e)><!ELEMENT e EMPTY>"
             + "<!ATTLIST r xml:space (default|preserve) #IMPLIED>]><r xml:space='preserve'> \n<e/>\t</r>";
-        var result = Render(input, new Dictionary<string, bool> { ["r"] = false, ["e"] = false });
+        var result = Render(input, new Dictionary<string, bool>(StringComparer.Ordinal) { ["r"] = false, ["e"] = false });
         Assert.Contains(XmlNodeType.SignificantWhitespace, result.Nodes);
         Assert.DoesNotContain(XmlNodeType.Whitespace, result.Nodes);
         Assert.Equal(Encoding.UTF8.GetBytes("<r xml:space=\"preserve\"><e></e></r>"), result.Bytes);
@@ -87,7 +87,7 @@ public sealed class ThirdFormControlTests
             : "7c3d10a81827dd1b76f1b03b0b0fcbcfc6a3127bd1786ad0471f76d9db8202d3", Hash(Encoding.UTF8.GetBytes(input)));
         byte[] bytes = Encoding.UTF8.GetBytes(expected);
         Assert.Equal(hash, Hash(bytes));
-        Assert.Equal(bytes, Render(input, new Dictionary<string, bool> { ["doc"] = true }, external).Bytes);
+        Assert.Equal(bytes, Render(input, new Dictionary<string, bool>(StringComparer.Ordinal) { ["doc"] = true }, external).Bytes);
     }
 
     private static XmlReaderSettings Settings() => new()
@@ -134,8 +134,8 @@ public sealed class ThirdFormControlTests
         public override ICredentials? Credentials { set { } }
         public override object GetEntity(Uri absoluteUri, string? role, Type? ofObjectToReturn)
         {
-            if (absoluteUri.AbsoluteUri != "https://third-form.invalid/001.ent"
-                || role is not null || (ofObjectToReturn is not null && ofObjectToReturn != typeof(Stream)))
+            if (!string.Equals(absoluteUri.AbsoluteUri, "https://third-form.invalid/001.ent"
+, StringComparison.Ordinal) || role is not null || (ofObjectToReturn is not null && ofObjectToReturn != typeof(Stream)))
                 throw new XmlException("Unexpected entity request.");
             byte[] bytes = Encoding.UTF8.GetBytes("Data\r\n");
             Assert.Equal("88e850796c1971e0a772e56fff14bb1bbf38bbca4278129b89eb9b51c0466142", Hash(bytes));

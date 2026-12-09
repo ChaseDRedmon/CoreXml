@@ -36,7 +36,7 @@ internal static class NativeDtdDerivedAudit
         [29] = ("&#38;#32;", "&#32;", "2d257b9c68b70e2d0447b6a3890ed034b8036da9f86e7d2cef7f6884d57b0d1e"),
         [31] = ("ENTITY \"7\"", "ENTITY \"undeclared\"", "9d506f065f8d84998201c4d1e0b0c22e85e0815bdfe352bf8c72bf540b85e7d3")
     };
-    private static readonly Dictionary<string, (int Bytes, string Hash)> Compound = new()
+    private static readonly Dictionary<string, (int Bytes, string Hash)> Compound = new(StringComparer.Ordinal)
     {
         ["Syntax"] = (150, "dd0762f3dfc0be4c98368cdd5a5b3ad00b8bbfafe75ebd3238f9bdac9247527d"),
         ["DefaultOnly"] = (153, "1f2b08009a10393240f09647e3a42ce378b0b43826ab36ce9ad203d775e101f4"),
@@ -51,7 +51,7 @@ internal static class NativeDtdDerivedAudit
         // original XML. The archive and every member have already been pinned.
         string Read(string member)
         {
-            var entry = Assert.Single(archive.Entries, e => e.FullName == member);
+            var entry = Assert.Single(archive.Entries, e => string.Equals(e.FullName, member, StringComparison.Ordinal));
             Assert.InRange(entry.Length, 0, 4194304);
             using var stream = entry.Open(); var bytes = new byte[checked((int)entry.Length)]; stream.ReadExactly(bytes); Assert.Equal(-1, stream.ReadByte());
             return Encoding.Latin1.GetString(bytes);
@@ -95,7 +95,7 @@ internal static class NativeDtdDerivedAudit
             if (ordinal is 29 or 31)
             {
                 string other = Read(pins[ordinal == 29 ? 27 : 30].Input.Path);
-                Assert.NotEqual(original, other); Assert.Equal(other, repaired);
+                Assert.NotEqual(original, other, StringComparer.Ordinal); Assert.Equal(other, repaired);
             }
         }
         // Independent digest of the ten transcribed original byte literals from
@@ -148,7 +148,7 @@ internal static class NativeDtdDerivedAudit
         string errata = Read("xmlconf/eduni/errata-2e/errata2e.xml");
         for (int i = 23; i < pins.Length; i++)
         {
-            string suffix = Path.GetFileName(pins[i].Input.Path); string section = Regex.Match(suffix, "^E[0-9]+").Value;
+            string suffix = Path.GetFileName(pins[i].Input.Path); string section = Regex.Match(suffix, "^E[0-9]+", RegexOptions.None, TimeSpan.FromSeconds(1)).Value;
             Unique(errata, $"<TEST RECOMMENDATION=\"XML1.0-errata2e\" SECTIONS=\"{section}\" URI=\"{suffix}\" ID=\"{pins[i].Id}\" TYPE=\"{(Repairs.ContainsKey(i) ? "invalid" : "valid")}\">");
         }
     }
@@ -201,13 +201,13 @@ internal static class NativeDtdDerivedAudit
         {
             var proof = compound.GetProperty(name); CheckProof(proof, pin);
             int errors = name is "DefaultOnly" or "RootOnly" ? 1 : 0;
-            var observation = proof.GetProperty("Observation"); CheckWitness(observation, id04, errors == 0 ? "valid" : "invalid", errors, name == "Syntax" ? "nonvalidating-syntax" : "schema-validity", true);
+            var observation = proof.GetProperty("Observation"); CheckWitness(observation, id04, errors == 0 ? "valid" : "invalid", errors, string.Equals(name, "Syntax", StringComparison.Ordinal) ? "nonvalidating-syntax" : "schema-validity", true);
             Expect(observation, "Requests", Array.Empty<object>()); CheckAttribute(observation, null);
         }
         var idError = Assert.Single(compound.GetProperty("RootOnly").GetProperty("Observation").GetProperty("Diagnostics").EnumerateArray());
         var rootError = Assert.Single(compound.GetProperty("DefaultOnly").GetProperty("Observation").GetProperty("Diagnostics").EnumerateArray());
-        Expect(idError, "Line", 4); Expect(rootError, "Line", 11); Assert.NotEqual(Get(idError, "Message"), Get(rootError, "Message"));
-        var shifted = idError.EnumerateObject().ToDictionary(p => p.Name, p => p.Value); shifted["Line"] = JsonSerializer.SerializeToElement(3);
+        Expect(idError, "Line", 4); Expect(rootError, "Line", 11); Assert.NotEqual(Get(idError, "Message"), Get(rootError, "Message"), StringComparer.Ordinal);
+        var shifted = idError.EnumerateObject().ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal); shifted["Line"] = JsonSerializer.SerializeToElement(3);
         var diagnostics = id04.GetProperty("Diagnostics").EnumerateArray().ToArray();
         Assert.Contains(diagnostics, d => Equivalent(d, rootError)); Assert.Contains(diagnostics, d => Equivalent(d, JsonSerializer.SerializeToElement(shifted)));
 

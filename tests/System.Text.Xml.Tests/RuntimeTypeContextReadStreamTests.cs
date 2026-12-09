@@ -26,7 +26,7 @@ public sealed class RuntimeTypeContextReadStreamTests
         var method = typeof(S).GetMethod(nameof(S.Deserialize), BindingFlags.Public | BindingFlags.Static,
             null, [typeof(Stream), typeof(Type), typeof(XmlSerializerContext)], null)!;
         Assert.False(method.IsGenericMethod); Assert.Equal(typeof(object), method.ReturnType);
-        var p = method.GetParameters(); Assert.Equal(new[] { "xml", "returnType", "context" }, p.Select(x => x.Name));
+        var p = method.GetParameters(); Assert.Equal(new[] { "xml", "returnType", "context" }, p.Select(x => x.Name), StringComparer.Ordinal);
         Assert.All(p, x => { Assert.False(x.IsOptional); Assert.False(x.HasDefaultValue); });
         var n = new NullabilityInfoContext();
         Assert.Equal(NullabilityState.NotNull, n.Create(p[0]).ReadState);
@@ -139,7 +139,7 @@ public sealed class RuntimeTypeContextReadStreamTests
         using var input = new SpyStream("<selected><value>17</value></selected>"u8.ToArray());
         var result = Assert.IsType<Base>(S.Deserialize(input, typeof(Base), context));
         Assert.Equal(17, result.Value); Assert.Equal(1, factories); Assert.Equal(1, sets);
-        Assert.Equal(new[] { "factory", "before:0", "set", "after:17" }, trace);
+        Assert.Equal(new[] { "factory", "before:0", "set", "after:17" }, trace, StringComparer.Ordinal);
         Assert.Same(info, context.Options.GetTypeInfo(typeof(Base))); Assert.Same(factory, info.CreateObject);
         Assert.Equal(1, resolutions); Assert.Equal(1, context.Queries); AssertOpenReadOnly(input);
     }
@@ -227,14 +227,14 @@ public sealed class RuntimeTypeContextReadStreamTests
         {
             "scalar" => (11, typeof(int)), "nullable" => (17, typeof(int?)), "nil" => (null, typeof(string)),
             "array" => (new[] { 11, 17 }, typeof(int[])), "list" => (new List<int> { 11, 17 }, typeof(IList<int>)),
-            _ => (new Dictionary<string, int> { ["Ω<&"] = 17 }, typeof(Dictionary<string, int>))
+            _ => (new Dictionary<string, int>(StringComparer.Ordinal) { ["Ω<&"] = 17 }, typeof(Dictionary<string, int>))
         };
         var (value, type) = profile;
         var context = new ProbeContext(); using var input = new SpyStream(S.SerializeToUtf8Bytes(value, type, new XmlSerializerOptions()));
         var copy = S.Deserialize(input, type, context);
         if (shape is "scalar" or "nullable") Assert.Equal(value, copy);
-        else if (shape == "nil") Assert.Null(copy);
-        else if (shape == "dictionary") Assert.Equal(17, Assert.IsType<Dictionary<string, int>>(copy)["Ω<&"]);
+        else if (string.Equals(shape, "nil", StringComparison.Ordinal)) Assert.Null(copy);
+        else if (string.Equals(shape, "dictionary", StringComparison.Ordinal)) Assert.Equal(17, Assert.IsType<Dictionary<string, int>>(copy)["Ω<&"]);
         else Assert.Equal(new[] { 11, 17 }, Assert.IsAssignableFrom<IEnumerable<int>>(copy));
         Assert.Equal(0, context.Queries); AssertOpenReadOnly(input);
     }
@@ -246,13 +246,13 @@ public sealed class RuntimeTypeContextReadStreamTests
     {
         Encoding encoding = profile switch { "utf16le" => Encoding.Unicode, "utf16be" => Encoding.BigEndianUnicode,
             "latin1" => Encoding.Latin1, "utf8bom" => new UTF8Encoding(true), _ => new UTF8Encoding(false) };
-        string value = profile is "utf16le" or "utf16be" ? "Ω😀" : profile == "latin1" ? "é" : "Ω😀";
-        string declaration = profile == "latin1" ? "<?xml version='1.0' encoding='iso-8859-1'?>" : "";
+        string value = profile is "utf16le" or "utf16be" ? "Ω😀" : string.Equals(profile, "latin1", StringComparison.Ordinal) ? "é" : "Ω😀";
+        string declaration = string.Equals(profile, "latin1", StringComparison.Ordinal) ? "<?xml version='1.0' encoding='iso-8859-1'?>" : "";
         byte[] bytes = (profile is "utf8bom" or "utf16le" or "utf16be" ? encoding.GetPreamble() : [])
             .Concat(encoding.GetBytes(declaration + $"<String>{value}</String>")).ToArray();
         using var input = new SpyStream(bytes, maxRead: 1);
         // Retain the Latin1 row/value through the genuine historical reader, not a shipping fallback.
-        if (profile == "latin1")
+        if (string.Equals(profile, "latin1", StringComparison.Ordinal))
         {
             using var historicalInput = new SpyStream(bytes, maxRead: 1);
             using (var historical = HistoricalNativeReaderFactory.CreateReader(historicalInput, new XmlSerializerOptions()))
@@ -393,7 +393,7 @@ public sealed class RuntimeTypeContextReadStreamTests
         var context = new ProbeContext(resolver: _ => info);
         using var input = new SpyStream("<r><value>17</value></r><!--ok--><broken"u8.ToArray(), maxRead: 1);
         Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(Base), context));
-        Assert.Equal(new[] { "factory", "before", "set", "after" }, trace); AssertOpenReadOnly(input);
+        Assert.Equal(new[] { "factory", "before", "set", "after" }, trace, StringComparer.Ordinal); AssertOpenReadOnly(input);
     }
 
     [Fact]

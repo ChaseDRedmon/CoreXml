@@ -24,8 +24,8 @@ public sealed class RuntimeTests
         var value = new Record
         {
             Id = 7, Label = "<x>&Ω", Count = 42, Numbers = [1, 2],
-            Children = [new Child { Name = "c" }], Map = new Dictionary<string, Child> { ["a<>&"] = new() { Name = "v" } },
-            Strings = new Dictionary<string, string?> { ["nil"] = null, ["empty"] = "" },
+            Children = [new Child { Name = "c" }], Map = new Dictionary<string, Child>(StringComparer.Ordinal) { ["a<>&"] = new() { Name = "v" } },
+            Strings = new Dictionary<string, string?>(StringComparer.Ordinal) { ["nil"] = null, ["empty"] = "" },
             @event = "keyword", Optional = 3, Bytes = [0, 255]
         };
         var reflection = Serializer.Serialize(value);
@@ -45,7 +45,7 @@ public sealed class RuntimeTests
     [Fact]
     public void Dictionary_entries_reset_default_namespace_in_strict_and_skip_modes()
     {
-        var value = new NamespacedDictionary { Values = new() { ["key"] = 12 } };
+        var value = new NamespacedDictionary { Values = new(StringComparer.Ordinal) { ["key"] = 12 } };
         var xml = Serializer.Serialize(value);
         var doc = XDocument.Parse(xml);
         Assert.Equal(XNamespace.None, doc.Descendants("Entry").Single().Name.Namespace);
@@ -107,7 +107,7 @@ public sealed class RuntimeTests
     [InlineData("<String><!--bad--comment--></String>")]
     public void Malformed_or_unsupported_xml_is_rejected(string xml)
     {
-        bool fourthEditionVersion = xml == "<?xml version='1.1'?><String/>";
+        bool fourthEditionVersion = string.Equals(xml, "<?xml version='1.1'?><String/>", StringComparison.Ordinal);
         var failure = Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>(xml,
             fourthEditionVersion ? new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth } : null));
         if (fourthEditionVersion)
@@ -329,7 +329,7 @@ public sealed class RuntimeTests
     public class InitOnly { public int Value { get; init; } }
     public class RequiredCSharp { public required string Name { get; set; } }
     public class MixedContent { [XmlText] public string Value { get; set; } = ""; public int Child { get; set; } }
-    private class Hidden { }
+    private sealed class Hidden { }
 
     private sealed class CountingResolver : IXmlTypeInfoResolver
     {

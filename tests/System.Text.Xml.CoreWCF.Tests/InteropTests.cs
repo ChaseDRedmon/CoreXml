@@ -49,6 +49,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             _bodyFactory.Close();
             _headerFactory.Close();
             _host.Dispose();
+            GC.SuppressFinalize(this);
         }
 
         // ---- Body round-trips: standard client -> adapter (STX) server ----
@@ -58,7 +59,7 @@ namespace System.Text.Xml.CoreWCF.Tests
         [Fact] public void LongRoundTrip()      => Assert.Equal(1234567890L, _bodyClient.GetLong(1234567890L));
         [Fact] public void FloatRoundTrip()     => Assert.Equal(1.5f, _bodyClient.GetFloat(1.5f));
         [Fact] public void DoubleRoundTrip()    => Assert.Equal(2.75, _bodyClient.GetDouble(2.75));
-        [Fact] public void DecimalRoundTrip()   => Assert.Equal(new decimal(3.14159), _bodyClient.GetDecimal(new decimal(3.14159)));
+        [Fact] public void DecimalRoundTrip()   => Assert.Equal(3.14159m, _bodyClient.GetDecimal(3.14159m));
         [Fact] public void StringRoundTrip()    => Assert.Equal("hello world", _bodyClient.GetString("hello world"));
         [Fact] public void WhitespaceStringRoundTrip()
         {
@@ -340,7 +341,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             return new AllPrimitives
             {
                 Byte = 200, Short = 321, Int = 42, Long = 1234567890L, Float = 1.5f, Double = 2.75,
-                Decimal = new decimal(3.14159), String = "hello world", Bool = true,
+                Decimal = 3.14159m, String = "hello world", Bool = true,
                 DateTime = new DateTime(2024, 1, 15, 10, 30, 0, DateTimeKind.Utc), TimeSpan = new TimeSpan(1, 2, 3, 4, 5, 6)
             };
         }
@@ -465,7 +466,7 @@ namespace System.Text.Xml.CoreWCF.Tests
         {
             var uri = webHost.ServerFeatures.Get<IServerAddressesFeature>().Addresses
                 .Select(a => new Uri(a))
-                .FirstOrDefault(u => u.Scheme == "http");
+                .FirstOrDefault(u => string.Equals(u.Scheme, "http", StringComparison.Ordinal));
             return uri?.Port ?? throw new NotSupportedException();
         }
 
@@ -562,7 +563,7 @@ namespace System.Text.Xml.CoreWCF.Tests
                 bool preserved = false;
                 foreach (XmlAttribute a in doc.DocumentElement.Attributes)
                 {
-                    if (a.LocalName == "attr" && a.NamespaceURI == "http://example.com/" && a.Value == "value")
+                    if (string.Equals(a.LocalName, "attr", StringComparison.Ordinal) && string.Equals(a.NamespaceURI, "http://example.com/", StringComparison.Ordinal) && string.Equals(a.Value, "value", StringComparison.Ordinal))
                     {
                         preserved = true;
                         break;
@@ -590,11 +591,11 @@ namespace System.Text.Xml.CoreWCF.Tests
         // whitespace-only or whitespace-padded string value is not truncated by the copy.
         [Fact] public void InboundCopierPreservesWhitespace()
         {
-            Assert.True("<n xml:space=\"preserve\">   </n>".Equals(StxXmlSerializer.ReadElementToString(CreateReaderAtRoot("<n xml:space=\"preserve\">   </n>"))),
+            Assert.True("<n xml:space=\"preserve\">   </n>".Equals(StxXmlSerializer.ReadElementToString(CreateReaderAtRoot("<n xml:space=\"preserve\">   </n>")), StringComparison.Ordinal),
                 "The copier must preserve xml:space=\"preserve\" whitespace content.");
-            Assert.True("<n>   </n>".Equals(StxXmlSerializer.ReadElementToString(CreateReaderAtRoot("<n>   </n>"))),
+            Assert.True("<n>   </n>".Equals(StxXmlSerializer.ReadElementToString(CreateReaderAtRoot("<n>   </n>")), StringComparison.Ordinal),
                 "The copier must preserve plain whitespace content.");
-            Assert.True("<n>  hello  </n>".Equals(StxXmlSerializer.ReadElementToString(CreateReaderAtRoot("<n>  hello  </n>"))),
+            Assert.True("<n>  hello  </n>".Equals(StxXmlSerializer.ReadElementToString(CreateReaderAtRoot("<n>  hello  </n>")), StringComparison.Ordinal),
                 "The copier must preserve leading and trailing whitespace around content.");
         }
 
@@ -719,11 +720,11 @@ namespace System.Text.Xml.CoreWCF.Tests
             bool sawNil = false, sawTag = false;
             foreach (XmlAttribute attribute in outDoc.SelectNodes("//*/@*")!)
             {
-                if (attribute.LocalName == "nil" && attribute.NamespaceURI == "http://www.w3.org/2001/XMLSchema-instance" && attribute.Value == "true")
+                if (string.Equals(attribute.LocalName, "nil", StringComparison.Ordinal) && string.Equals(attribute.NamespaceURI, "http://www.w3.org/2001/XMLSchema-instance", StringComparison.Ordinal) && string.Equals(attribute.Value, "true", StringComparison.Ordinal))
                 {
                     sawNil = true;
                 }
-                if (attribute.LocalName == "Tag" && attribute.NamespaceURI == "http://contoso.org/a" && attribute.Value == "v")
+                if (string.Equals(attribute.LocalName, "Tag", StringComparison.Ordinal) && string.Equals(attribute.NamespaceURI, "http://contoso.org/a", StringComparison.Ordinal) && string.Equals(attribute.Value, "v", StringComparison.Ordinal))
                 {
                     sawTag = true;
                 }
@@ -749,7 +750,7 @@ namespace System.Text.Xml.CoreWCF.Tests
 {
     // ASP.NET Core host wiring the CoreWCF service model. The adapter is opted in on each
     // operation method via [UseSystemTextXml].
-    internal class Startup
+    internal sealed class Startup
     {
         public void ConfigureServices(IServiceCollection services)
         {
@@ -772,7 +773,7 @@ namespace System.Text.Xml.CoreWCF.Tests
 
     // Host for the AdapterIsAppliedByCoreWcf test. Registers a service with a non-default
     // header setting; the adapter (if active) rejects it at host start.
-    internal class BadHeaderStartup
+    internal sealed class BadHeaderStartup
     {
         public void ConfigureServices(IServiceCollection services)
         {
@@ -792,7 +793,7 @@ namespace System.Text.Xml.CoreWCF.Tests
 
     // Host for the FormatterSelectedPerOperation test. Registers a service with one operation
     // opted into the STX adapter and one left on the stock formatter.
-    internal class MixedStartup
+    internal sealed class MixedStartup
     {
         public void ConfigureServices(IServiceCollection services)
         {
@@ -812,7 +813,7 @@ namespace System.Text.Xml.CoreWCF.Tests
 
     // Host for the TaskOperationHostStartsAndRoundTrips test. The service's only operation
     // is TAP; [XmlSerializerFormat] sits on the method (TaskMethod), not the contract.
-    internal class TaskStartup
+    internal sealed class TaskStartup
     {
         public void ConfigureServices(IServiceCollection services)
         {

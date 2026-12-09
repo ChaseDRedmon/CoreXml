@@ -95,4 +95,6 @@ public sealed record OptionalNumberText([property: XmlText] int Value = 7);
 public sealed class OptionalRequired { public static int Created; public OptionalRequired(int count = 7) { Count = count; Interlocked.Increment(ref Created); } [XmlAttribute("n"), XmlRequired] public int Count { get; } }
 public sealed class OptionalFault { public static readonly ApplicationException Failure = new("owned optional constructor"); public OptionalFault(int value = 7) => throw Failure; public int Value { get; } }
 public sealed class AutoOptionalMissing([Optional] int value) { public int Value { get; } = value; }
+#pragma warning disable MA0087 // Intentionally tests [DefaultParameterValue] without [Optional].
 public sealed class OptionalAttributeOnly([DefaultParameterValue(23)] int value) { public int Value { get; } = value; }
+#pragma warning restore MA0087

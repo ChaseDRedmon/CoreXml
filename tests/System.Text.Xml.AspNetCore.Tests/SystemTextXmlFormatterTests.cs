@@ -148,20 +148,20 @@ public class SystemTextXmlFormatterTests
     public void InputFormatter_SupportsXmlMediaTypes()
     {
         var formatter = new SystemTextXmlInputFormatter();
-        Assert.Contains("application/xml", formatter.SupportedMediaTypes);
-        Assert.Contains("text/xml", formatter.SupportedMediaTypes);
-        Assert.Contains("application/*+xml", formatter.SupportedMediaTypes);
-        Assert.DoesNotContain("application/json", formatter.SupportedMediaTypes);
+        Assert.Contains("application/xml", formatter.SupportedMediaTypes, StringComparer.Ordinal);
+        Assert.Contains("text/xml", formatter.SupportedMediaTypes, StringComparer.Ordinal);
+        Assert.Contains("application/*+xml", formatter.SupportedMediaTypes, StringComparer.Ordinal);
+        Assert.DoesNotContain("application/json", formatter.SupportedMediaTypes, StringComparer.Ordinal);
     }
 
     [Fact]
     public void OutputFormatter_SupportsXmlMediaTypes()
     {
         var formatter = new SystemTextXmlOutputFormatter();
-        Assert.Contains("application/xml", formatter.SupportedMediaTypes);
-        Assert.Contains("text/xml", formatter.SupportedMediaTypes);
-        Assert.Contains("application/*+xml", formatter.SupportedMediaTypes);
-        Assert.DoesNotContain("application/json", formatter.SupportedMediaTypes);
+        Assert.Contains("application/xml", formatter.SupportedMediaTypes, StringComparer.Ordinal);
+        Assert.Contains("text/xml", formatter.SupportedMediaTypes, StringComparer.Ordinal);
+        Assert.Contains("application/*+xml", formatter.SupportedMediaTypes, StringComparer.Ordinal);
+        Assert.DoesNotContain("application/json", formatter.SupportedMediaTypes, StringComparer.Ordinal);
     }
 
     [Theory]
@@ -611,7 +611,7 @@ public interface ITestContract
     string Name { get; }
 }
 
-internal class InternalFlatModel
+internal sealed class InternalFlatModel
 {
     public string Name { get; set; } = "";
 }

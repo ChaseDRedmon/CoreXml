@@ -18,7 +18,7 @@ internal static class SealedValidityAudit
         ("Fifth", "XML10-ed5", "2f155711b3a5bd3a06bbc5350740ec852f8bd71c5ae8bbc7ddd99c1735da0a77")
     ];
     // Literal first diagnostics, independently attributed; shared links overlap.
-    private static readonly Dictionary<string, (string Rule, int Count)> Direct = new()
+    private static readonly Dictionary<string, (string Rule, int Count)> Direct = new(StringComparer.Ordinal)
     {
         ["vc-roottype"] = ("RootElementType", 8), ["vc-check-rmd"] = ("StandaloneDocumentDeclaration", 24),
         ["elementvalid"] = ("ElementValid", 40), ["ValueType"] = ("AttributeValueType", 28),
@@ -29,21 +29,21 @@ internal static class SealedValidityAudit
         ["NoDuplicateTokens"] = ("NoDuplicateTokens", 4), ["enum"] = ("Enumeration", 4), ["RequiredAttr"] = ("RequiredAttribute", 4),
         ["FixedAttr"] = ("FixedAttributeDefault", 8), ["not-declared"] = ("NotationDeclared", 16), ["UniqueNotationName"] = ("UniqueNotationName", 4)
     };
-    private static readonly Dictionary<string, string[]> Shared = new()
+    private static readonly Dictionary<string, string[]> Shared = new(StringComparer.Ordinal)
     {
         ["id"] = ["attribute.id.lexical"], ["nmtok"] = ["attribute.nmtoken.invalid", "attribute.nmtokens.empty"],
         ["defattrvalid"] = ["unused.entity.lexical-invalid", "unused.idref.lexical-invalid", "unused.nmtoken.invalid"]
     };
-    private static readonly Dictionary<string, string> Other = new()
+    private static readonly Dictionary<string, string> Other = new(StringComparer.Ordinal)
     {
         ["vc-PEinMarkupDecl"] = "bounded-structural-positive", ["vc-PEinGroup"] = "structural-prior-decision-no-package-row",
         ["condsec-nesting"] = "excluded-conditional-sections", ["vc-entdeclared"] = "separate-E13-incomplete-invalid-no-package-row"
     };
-    private static readonly Dictionary<string, int> Totals = new() { ["Valid"] = 264, ["Invalid"] = 212, ["Incomplete"] = 12, ["XmlProcessingException"] = 4 };
+    private static readonly Dictionary<string, int> Totals = new(StringComparer.Ordinal) { ["Valid"] = 264, ["Invalid"] = 212, ["Incomplete"] = 12, ["XmlProcessingException"] = 4 };
 
     internal static JsonDocument Pinned(byte[] bytes, string hash)
     {
-        Assert.True(hash == Hash(bytes), "Unexpected digest; expected " + hash); // authenticate before JSON decoding
+        Assert.True(string.Equals(hash, Hash(bytes), StringComparison.Ordinal), "Unexpected digest; expected " + hash); // authenticate before JSON decoding
         return JsonDocument.Parse(bytes);
     }
 
@@ -71,18 +71,18 @@ internal static class SealedValidityAudit
             Expect(row, "matched", true); Assert.Empty(row.GetProperty("differences").EnumerateArray());
             Expect(row, "classification", complete ? "FiniteCompleteLiteralMatch" : "ContractOnly_NotNormativePass");
             object observed;
-            if (outcome == "XmlProcessingException")
+            if (string.Equals(outcome, "XmlProcessingException", StringComparison.Ordinal))
             {
                 Null(row, "actual"); Expect(exception, "type", "System.Text.Xml.XmlProcessingException"); Null(expected, "Rule", "ReachedEndOfFile", "IsComplete");
                 observed = new { Outcome = outcome, ExceptionType = Get(exception, "type"), Line = exception.GetProperty("line"), Column = exception.GetProperty("column") };
             }
             else
             {
-                Assert.Contains(outcome, Totals.Keys); Null(row, "exception"); Expect(actual, "Validity", outcome); Expect(actual, "ReachedEndOfFile", true); Expect(actual, "IsComplete", complete);
+                Assert.Contains(outcome, Totals.Keys, StringComparer.Ordinal); Null(row, "exception"); Expect(actual, "Validity", outcome); Expect(actual, "ReachedEndOfFile", true); Expect(actual, "IsComplete", complete);
                 foreach (string key in new[] { "ReachedEndOfFile", "IsComplete", "DocumentTypeName", "Standalone", "Rule" }) Equal(expected.GetProperty(key), actual.GetProperty(key));
                 foreach (var (key, field) in new[] { ("Line", "LineNumber"), ("Column", "LinePosition") })
                     if (expected.GetProperty(key).ValueKind != JsonValueKind.Null) Equal(expected.GetProperty(key), actual.GetProperty(field));
-                if (outcome == "Invalid")
+                if (string.Equals(outcome, "Invalid", StringComparison.Ordinal))
                 {
                     Assert.Equal(JsonValueKind.String, actual.GetProperty("Rule").ValueKind);
                     Assert.True(actual.GetProperty("LineNumber").GetInt32() > 0 && actual.GetProperty("LinePosition").GetInt32() > 0);
@@ -92,34 +92,34 @@ internal static class SealedValidityAudit
                     Rule = actual.GetProperty("Rule"), Line = actual.GetProperty("LineNumber"), Column = actual.GetProperty("LinePosition") };
             }
             rows.Add(JsonSerializer.SerializeToElement(new { Row = index, Fixture = fixture, Edition = edition, Transport = transport, ReadCap = cap,
-                Expected = new[] { "Outcome", "ReachedEndOfFile", "IsComplete", "Rule", "Line", "Column" }.ToDictionary(k => k, expected.GetProperty),
+                Expected = new[] { "Outcome", "ReachedEndOfFile", "IsComplete", "Rule", "Line", "Column" }.ToDictionary(k => k, expected.GetProperty, StringComparer.Ordinal),
                 Actual = observed, Classification = Get(row, "classification"), Citations = row.GetProperty("citations") }));
         }
         Assert.Equal(123, coverage.Count); Assert.All(coverage.Values, a => Assert.True(a.SetEquals(axes)));
         var profiles = new List<object>();
         foreach (var (edition, id, hash) in Profiles)
         {
-            var profile = Assert.Single(registry.GetProperty("Profiles").EnumerateArray(), p => Get(p, "Id") == id);
+            var profile = Assert.Single(registry.GetProperty("Profiles").EnumerateArray(), p => string.Equals(Get(p, "Id"), id, StringComparison.Ordinal));
             Assert.Equal(hash, CanonicalHash(profile));
-            var subset = rows.Where(r => Get(r, "Edition") == edition).ToArray(); var actual = subset.Select(r => r.GetProperty("Actual")).ToArray();
-            Equal(JsonSerializer.SerializeToElement(Totals), JsonSerializer.SerializeToElement(actual.GroupBy(r => Get(r, "Outcome")).ToDictionary(g => g.Key, g => g.Count())));
+            var subset = rows.Where(r => string.Equals(Get(r, "Edition"), edition, StringComparison.Ordinal)).ToArray(); var actual = subset.Select(r => r.GetProperty("Actual")).ToArray();
+            Equal(JsonSerializer.SerializeToElement(Totals), JsonSerializer.SerializeToElement(actual.GroupBy(r => Get(r, "Outcome"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal)));
             string uri = Get(profile, "RecommendationUri").TrimEnd('/');
             IEnumerable<string> Citations(JsonElement r) => r.GetProperty("Citations").EnumerateArray().Select(c => c.GetString()!);
             Assert.All(subset.SelectMany(Citations), c => Assert.Equal(uri, c.Split('#')[0].TrimEnd('/')));
             string FirstRule(JsonElement r) => Get(r.GetProperty("Actual"), "Rule");
-            var invalid = subset.Where(r => Get(r.GetProperty("Actual"), "Outcome") == "Invalid").ToArray();
-            var counts = Direct.Values.ToDictionary(p => p.Rule, p => p.Count); counts.Add("DeterministicContentModel", 4);
-            Equal(JsonSerializer.SerializeToElement(counts), JsonSerializer.SerializeToElement(invalid.GroupBy(FirstRule).ToDictionary(g => g.Key, g => g.Count())));
+            var invalid = subset.Where(r => string.Equals(Get(r.GetProperty("Actual"), "Outcome"), "Invalid", StringComparison.Ordinal)).ToArray();
+            var counts = Direct.Values.ToDictionary(p => p.Rule, p => p.Count, StringComparer.Ordinal); counts.Add("DeterministicContentModel", 4);
+            Equal(JsonSerializer.SerializeToElement(counts), JsonSerializer.SerializeToElement(invalid.GroupBy(FirstRule, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal)));
             var rules = new List<Dictionary<string, object?>>();
-            foreach (var rule in profile.GetProperty("Rules").EnumerateArray().Where(r => Get(r, "Kind") == "VC"))
+            foreach (var rule in profile.GetProperty("Rules").EnumerateArray().Where(r => string.Equals(Get(r, "Kind"), "VC", StringComparison.Ordinal)))
             {
                 string key = Get(rule, "Key"); bool direct = Direct.TryGetValue(key, out var first); string[] shared = Shared.GetValueOrDefault(key, []);
-                var selected = invalid.Where(r => (direct && FirstRule(r) == first.Rule) || (FirstRule(r) == "AttributeValueType" && shared.Contains(Get(r, "Fixture")))).ToArray();
+                var selected = invalid.Where(r => (direct && string.Equals(FirstRule(r), first.Rule, StringComparison.Ordinal)) || (string.Equals(FirstRule(r), "AttributeValueType", StringComparison.Ordinal) && shared.Contains(Get(r, "Fixture")))).ToArray();
                 if (Other.TryGetValue(key, out string? disposition))
                 {
-                    if (key == "vc-PEinMarkupDecl")
+                    if (string.Equals(key, "vc-PEinMarkupDecl", StringComparison.Ordinal))
                     {
-                        selected = subset.Where(r => Get(r, "Fixture") == "pe.one-level.no" && Get(r.GetProperty("Actual"), "Outcome") == "Valid").ToArray(); Assert.Equal(4, selected.Length);
+                        selected = subset.Where(r => string.Equals(Get(r, "Fixture"), "pe.one-level.no", StringComparison.Ordinal) && string.Equals(Get(r.GetProperty("Actual"), "Outcome"), "Valid", StringComparison.Ordinal)).ToArray(); Assert.Equal(4, selected.Length);
                     }
                 }
                 else
@@ -127,13 +127,13 @@ internal static class SealedValidityAudit
                     disposition = "representative-complete-invalid"; Assert.Equal((direct ? first.Count : 0) + 4 * shared.Length, selected.Length);
                 }
                 Assert.All(selected, r => Assert.Contains(Citations(r), c => c.EndsWith("#" + key, StringComparison.Ordinal)));
-                var metadata = rule.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+                var metadata = rule.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value, StringComparer.Ordinal);
                 metadata.Add("Disposition", disposition); metadata.Add("Rows", selected.Select(r => r.GetProperty("Row").GetInt32()).ToArray()); rules.Add(metadata);
             }
             Assert.Equal(26, rules.Count);
-            Assert.Equal(Direct.Keys.Concat(Shared.Keys).Concat(Other.Keys).Distinct().Order(StringComparer.Ordinal), rules.Select(r => ((JsonElement)r["Key"]!).GetString()).Order(StringComparer.Ordinal));
+            Assert.Equal(Direct.Keys.Concat(Shared.Keys).Concat(Other.Keys).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal), rules.Select(r => ((JsonElement)r["Key"]!).GetString()).Order(StringComparer.Ordinal));
             profiles.Add(new { Id = id, RecommendationUri = Get(profile, "RecommendationUri"), SourceSha256 = Get(profile, "SourceSha256"), Counts = Totals, Rules = rules,
-                Determinism = new { Anchor = "sec-element-content", Rows = invalid.Where(r => FirstRule(r) == "DeterministicContentModel").Select(r => r.GetProperty("Row").GetInt32()).ToArray() } });
+                Determinism = new { Anchor = "sec-element-content", Rows = invalid.Where(r => string.Equals(FirstRule(r), "DeterministicContentModel", StringComparison.Ordinal)).Select(r => r.GetProperty("Row").GetInt32()).ToArray() } });
         }
         return JsonSerializer.SerializeToElement(new { Schema = "stx-sealed-validity-index-v1", QualifiedRevision = Revision, ReportSha256 = ReportHash, ReceiptSha256 = ReceiptHash,
             PriorDecisionSha256 = new { ProcessorClosure = "1a308b22a06edc4158356278382f4189d1794703b9edcc455f78b5eb8f3ad942", PENesting = "c3d1f5b5b7c624f73e47349e01953f7f9bca894089ad8d178aa5d2491ca8eaa2",

@@ -420,9 +420,9 @@ public sealed class IndependentEditionReaderTests
             using var text = new BorrowedText("<Int32>42</Int32>");
             using var stream = new ObservedStream("<Int32>42</Int32>");
             var factory = new ObservedFactory();
-            var options = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth, AllowDtd = operation == "validation" };
+            var options = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth, AllowDtd = string.Equals(operation, "validation", StringComparison.Ordinal) };
             options.Converters.Add(factory);
-            if (operation == "reader")
+            if (string.Equals(operation, "reader", StringComparison.Ordinal))
             {
                 // Preserve the genuine historical Fourth refusal, without a replacement binder.
                 var error = Assert.Throws<NotSupportedException>(() =>
@@ -432,7 +432,7 @@ public sealed class IndependentEditionReaderTests
                 });
                 Assert.Equal("The native XML reader does not support explicit XML 1.0 Fourth Edition selection.", error.Message);
             }
-            else if (operation == "events")
+            else if (string.Equals(operation, "events", StringComparison.Ordinal))
             {
                 // Retired native refusal: the actual owned Fourth event route now admits this literal.
                 using var reader = Open(options, text, stream, bytes, events: true);
@@ -447,7 +447,7 @@ public sealed class IndependentEditionReaderTests
                 Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.EndElement, reader.NodeType); Assert.Equal("Int32", reader.Name);
                 Assert.False(reader.Read()); Assert.True(reader.EOF);
             }
-            else if (operation == "validation")
+            else if (string.Equals(operation, "validation", StringComparison.Ordinal))
             {
                 // Retired native refusal: no DTD yields incomplete evidence, not a valid verdict.
                 var result = Validate(options, text, stream, bytes);
@@ -467,14 +467,14 @@ public sealed class IndependentEditionReaderTests
             }
             Assert.True(options.IsReadOnly);
             Assert.Throws<InvalidOperationException>(() => options.XmlEdition = Xml10Edition.Fifth);
-            bool readsInput = operation != "reader";
-            if (readsInput && !bytes && operation != "deserialize") Assert.True(text.Reads > 0);
+            bool readsInput = !string.Equals(operation, "reader", StringComparison.Ordinal);
+            if (readsInput && !bytes && !string.Equals(operation, "deserialize", StringComparison.Ordinal)) Assert.True(text.Reads > 0);
             else Assert.Equal(0, text.Reads);
             if (readsInput && bytes) Assert.True(stream.SyncReads > 0);
             else { Assert.Equal(0, stream.CapabilityReads); Assert.Equal(0, stream.SyncReads); }
             Assert.Equal(0, text.Disposals); Assert.Equal(0, stream.AsyncReads); Assert.Equal(0, stream.Disposals);
-            Assert.Equal(operation == "deserialize" ? 1 : 0, factory.CanConvertCalls);
-            Assert.Equal(operation == "deserialize" ? 1 : 0, factory.CreateCalls);
+            Assert.Equal(string.Equals(operation, "deserialize", StringComparison.Ordinal) ? 1 : 0, factory.CanConvertCalls);
+            Assert.Equal(string.Equals(operation, "deserialize", StringComparison.Ordinal) ? 1 : 0, factory.CreateCalls);
         }
     }
 

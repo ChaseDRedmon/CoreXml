@@ -72,8 +72,8 @@ internal static class InternalDtdValidity
         string classification = resolver.Denied || policyFailure ? "policy-resource"
             : failure ?? (!sawDtd ? "missing-dtd"
                 : warnings != 0 ? "warning"
-                : (expected == "valid" ? errors == 0 : errors > 0) ? "dtd-validity" : "mismatch");
-        bool matched = classification == "dtd-validity" && eof && sawDtd
+                : (string.Equals(expected, "valid", StringComparison.Ordinal) ? errors == 0 : errors > 0) ? "dtd-validity" : "mismatch");
+        bool matched = string.Equals(classification, "dtd-validity", StringComparison.Ordinal) && eof && sawDtd
             && warnings == 0 && failure is null && !policyFailure && !resolver.Denied;
         return new(id, expected, sha256, matched, classification, eof, sawDtd,
             errors, warnings, diagnostics.ToArray(), resolver.Denied, detail);

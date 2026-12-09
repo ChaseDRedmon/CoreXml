@@ -82,8 +82,8 @@ public sealed class FifthEditionWriterContextTests
         Assert.Equal("en", candidate.XmlLang);
         Assert.Equal(CoreXmlSpace.Default, candidate.XmlSpace);
         native.WriteEndAttribute(); candidate.WriteEndAttribute(); EqualContext();
-        Assert.Equal(name == "lang" ? "fr" : "en", candidate.XmlLang);
-        Assert.Equal(name == "space" ? CoreXmlSpace.Preserve : CoreXmlSpace.Default, candidate.XmlSpace);
+        Assert.Equal(string.Equals(name, "lang", StringComparison.Ordinal) ? "fr" : "en", candidate.XmlLang);
+        Assert.Equal(string.Equals(name, "space", StringComparison.Ordinal) ? CoreXmlSpace.Preserve : CoreXmlSpace.Default, candidate.XmlSpace);
         native.WriteEndElement(); candidate.WriteEndElement(); EqualContext();
         native.WriteEndElement(); candidate.WriteEndElement();
         // With no active element, native returns null; the adapter retains its empty-string contract.
@@ -156,7 +156,7 @@ public sealed class FifthEditionWriterContextTests
         Assert.Equal(new[] {
             "Element|r|en|Preserve", "Element|c||Default", "Text|||Default",
             "EndElement|c||Default", "Element|s|en|Preserve", "Text||en|Preserve",
-            "EndElement|s|en|Preserve", "EndElement|r|en|Preserve" }, contexts);
+            "EndElement|s|en|Preserve", "EndElement|r|en|Preserve" }, contexts, StringComparer.Ordinal);
     }
 
     [Theory]

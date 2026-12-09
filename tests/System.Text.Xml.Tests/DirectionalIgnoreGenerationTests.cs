@@ -23,11 +23,12 @@ namespace SystemTextXml.Tests;
 public sealed class DirectionalIgnoreGenerationTests
 {
     private static readonly string Core = typeof(XmlPropertyInfo).Assembly.Location;
-    private static readonly MetadataReference[] Refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct()
-        .Where(p => p != Core).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
+    private static readonly MetadataReference[] Refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
+        .Where(p => !string.Equals(p, Core, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
     private const string Globals = "global using System;global using System.Collections.Generic;global using System.IO;global using System.Linq;global using System.Threading;global using System.Threading.Tasks;global using System.Text.Xml;global using System.Text.Xml.Serialization;";
     private const string Healthy = "public class Healthy{public int Value{get;set;}}[XmlSerializable(typeof(Healthy))]public partial class H:XmlSerializerContext{}";
     private static readonly string[] Names = ["Never", "Always", "WhenWritingDefault", "WhenWritingNull", "WhenWriting", "WhenReading"];
+    private static readonly JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
     private static string Registration(string mode, string settings = "") =>
         "[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode." + mode + settings + ")][XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}";
 
@@ -116,7 +117,7 @@ public sealed class DirectionalIgnoreGenerationTests
             string altered = MutateCore(field, mutation);
             foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
             {
-                var references = Refs.Where(r => r.Display != Core).Append(MetadataReference.CreateFromFile(altered));
+                var references = Refs.Where(r => !string.Equals(r.Display, Core, StringComparison.Ordinal)).Append(MetadataReference.CreateFromFile(altered));
                 if (imported) references = references.Append(MetadataReference.CreateFromFile(models));
                 var (_, run) = Generate(Input(imported ? [Registration(mode), Healthy] : [body, Registration(mode), Healthy], references));
                 AssertRejected(run, "STXG002");
@@ -126,7 +127,7 @@ public sealed class DirectionalIgnoreGenerationTests
         string wrongType = MutateCore("WhenWriting", "type");
         foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" })
         {
-            var references = Refs.Where(r => r.Display != Core).Append(MetadataReference.CreateFromFile(wrongType));
+            var references = Refs.Where(r => !string.Equals(r.Display, Core, StringComparison.Ordinal)).Append(MetadataReference.CreateFromFile(wrongType));
             if (imported) references = references.Append(MetadataReference.CreateFromFile(models));
             var (_, run) = Generate(Input(imported ? [Registration(mode), Healthy] : [body, Registration(mode), Healthy], references));
             AssertRejected(run, "STXG002");
@@ -211,7 +212,7 @@ public sealed class DirectionalIgnoreGenerationTests
                 Assert.Throws<System.Text.Xml.XmlProcessingException>(() => S.Deserialize("<r><Skip/><Skip/></r>", model, context));
                 Assert.Throws<System.Text.Xml.XmlProcessingException>(() => S.Deserialize("<r><Skip/><unknown/></r>", model, context));
                 Type plan = modelAssembly.GetType("WritePlan", true)!; var planInfo = context.GetTypeInfo(plan)!;
-                Assert.Equal(imported ? new[] { "Id", "Init" } : new[] { "Id", "Init", "Value" }, planInfo.ConstructorParameters.Select(p => p.Name));
+                Assert.Equal(imported ? new[] { "Id", "Init" } : new[] { "Id", "Init", "Value" }, planInfo.ConstructorParameters.Select(p => p.Name), StringComparer.Ordinal);
                 Assert.Equal("Id", Assert.Single(planInfo.RequiredConstructorParameters).Name);
                 var written = S.Deserialize("<WritePlan><Id>9</Id><Init>5</Init><Value>kept</Value></WritePlan>", plan, context)!;
                 Assert.Equal(9, plan.GetProperty("Id")!.GetValue(written)); Assert.Equal(5, plan.GetProperty("Init")!.GetValue(written));
@@ -237,11 +238,11 @@ public sealed class DirectionalIgnoreGenerationTests
     }
     private static void AssertGenuineDomain(Compilation output, GeneratorDriverRunResult run)
     {
-        var core = Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(Assert.Single(output.References, r => r.Display == Core)));
+        var core = Assert.IsAssignableFrom<IAssemblySymbol>(output.GetAssemblyOrModuleSymbol(Assert.Single(output.References, r => string.Equals(r.Display, Core, StringComparison.Ordinal))));
         var domain = core.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlIgnoreCondition")!;
         Assert.Equal(TypeKind.Enum, domain.TypeKind);
         var input = output.SyntaxTrees.First(t => t.ToString().Contains("partial class C", StringComparison.Ordinal) && !run.GeneratedTrees.Contains(t));
-        int position = input.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>().Single(c => c.Identifier.ValueText == "C").OpenBraceToken.Span.End;
+        int position = input.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>().Single(c => string.Equals(c.Identifier.ValueText, "C", StringComparison.Ordinal)).OpenBraceToken.Span.End;
         var semantic = output.GetSemanticModel(input);
         for (int value = 0; value < Names.Length; value++)
         {
@@ -259,10 +260,10 @@ public sealed class DirectionalIgnoreGenerationTests
     {
         var semantic = output.GetSemanticModel(tree);
         var literals = tree.GetRoot().DescendantNodes().OfType<MemberAccessExpressionSyntax>()
-            .Where(n => n.Expression.ToString() == "global::System.Text.Xml.Serialization.XmlIgnoreCondition").ToArray();
+            .Where(n => string.Equals(n.Expression.ToString(), "global::System.Text.Xml.Serialization.XmlIgnoreCondition", StringComparison.Ordinal)).ToArray();
         foreach (string name in names)
         {
-            var selected = literals.Where(n => n.Name.Identifier.ValueText == name).ToArray(); Assert.NotEmpty(selected);
+            var selected = literals.Where(n => string.Equals(n.Name.Identifier.ValueText, name, StringComparison.Ordinal)).ToArray(); Assert.NotEmpty(selected);
             foreach (var literal in selected)
             {
                 var field = Assert.IsAssignableFrom<IFieldSymbol>(semantic.GetSymbolInfo(literal).Symbol);
@@ -273,7 +274,7 @@ public sealed class DirectionalIgnoreGenerationTests
             }
         }
         foreach (var node in tree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
-            .Where(n => n.Type.ToString() == "global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo"))
+            .Where(n => string.Equals(n.Type.ToString(), "global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo", StringComparison.Ordinal)))
             Assert.Equal(12, Assert.IsAssignableFrom<IMethodSymbol>(semantic.GetSymbolInfo(node).Symbol).Parameters.Length);
     }
     private static string MutateCore(string fieldName, string mutation)
@@ -284,13 +285,13 @@ public sealed class DirectionalIgnoreGenerationTests
         using (var pe = new PEReader(new MemoryStream(image)))
         {
             var md = pe.GetMetadataReader(); int start = pe.PEHeaders.MetadataStartOffset;
-            var type = Assert.Single(md.TypeDefinitions, h => md.GetString(md.GetTypeDefinition(h).Namespace) == "System.Text.Xml.Serialization" && md.GetString(md.GetTypeDefinition(h).Name) == "XmlIgnoreCondition");
-            var handle = Assert.Single(md.GetTypeDefinition(type).GetFields(), h => md.GetString(md.GetFieldDefinition(h).Name) == fieldName);
+            var type = Assert.Single(md.TypeDefinitions, h => string.Equals(md.GetString(md.GetTypeDefinition(h).Namespace), "System.Text.Xml.Serialization", StringComparison.Ordinal) && string.Equals(md.GetString(md.GetTypeDefinition(h).Name), "XmlIgnoreCondition", StringComparison.Ordinal));
+            var handle = Assert.Single(md.GetTypeDefinition(type).GetFields(), h => string.Equals(md.GetString(md.GetFieldDefinition(h).Name), fieldName, StringComparison.Ordinal));
             var field = md.GetFieldDefinition(handle);
-            if (mutation == "value")
+            if (string.Equals(mutation, "value", StringComparison.Ordinal))
             {
                 var constant = md.GetConstant(field.GetDefaultValue()); Assert.Equal(ConstantTypeCode.Int32, constant.TypeCode);
-                var other = Assert.Single(md.GetTypeDefinition(type).GetFields(), h => md.GetString(md.GetFieldDefinition(h).Name) == (fieldName == "Never" ? "WhenReading" : "Never"));
+                var other = Assert.Single(md.GetTypeDefinition(type).GetFields(), h => string.Equals(md.GetString(md.GetFieldDefinition(h).Name), string.Equals(fieldName, "Never", StringComparison.Ordinal) ? "WhenReading" : "Never", StringComparison.Ordinal));
                 int replacement = MetadataTokens.GetHeapOffset(md.GetConstant(md.GetFieldDefinition(other).GetDefaultValue()).Value);
                 int width = md.GetHeapSize(HeapIndex.Blob) > ushort.MaxValue ? 4 : 2;
                 int offset = start + md.GetTableMetadataOffset(TableIndex.Constant) + MetadataTokens.GetRowNumber(field.GetDefaultValue()) * md.GetTableRowSize(TableIndex.Constant) - width;
@@ -298,7 +299,7 @@ public sealed class DirectionalIgnoreGenerationTests
                 if (width == 2) BinaryPrimitives.WriteUInt16LittleEndian(image.AsSpan(offset), checked((ushort)replacement));
                 else BinaryPrimitives.WriteInt32LittleEndian(image.AsSpan(offset), replacement);
             }
-            else if (mutation == "type")
+            else if (string.Equals(mutation, "type", StringComparison.Ordinal))
             {
                 int blob = start + md.GetHeapMetadataOffset(HeapIndex.Blob) + MetadataTokens.GetHeapOffset(field.Signature);
                 Assert.InRange(image[blob], (byte)3, (byte)127); Assert.Equal(0x06, image[blob + 1]); Assert.Equal(0x11, image[blob + 2]);
@@ -343,7 +344,7 @@ public sealed class DirectionalIgnoreGenerationTests
             Options = new { options.OutputKind, options.ModuleName, options.MainTypeName, options.ScriptClassName, Usings = options.Usings.ToArray(),
                 options.OptimizationLevel, options.CheckOverflow, options.AllowUnsafe, options.Platform, options.GeneralDiagnosticOption, options.WarningLevel,
                 options.ConcurrentBuild, options.Deterministic, options.ReportSuppressedDiagnostics, options.MetadataImportOptions, options.NullableContextOptions,
-                SpecificDiagnosticOptions = options.SpecificDiagnosticOptions.ToDictionary(p => p.Key, p => p.Value),
+                SpecificDiagnosticOptions = options.SpecificDiagnosticOptions.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal),
                 options.CryptoKeyContainer, options.CryptoKeyFile, CryptoPublicKey = options.CryptoPublicKey.IsDefault ? Array.Empty<byte>() : options.CryptoPublicKey.ToArray(), options.DelaySign, options.PublicSign,
                 AssemblyIdentityComparer = options.AssemblyIdentityComparer.GetType().AssemblyQualifiedName,
                 MetadataReferenceResolver = options.MetadataReferenceResolver?.GetType().AssemblyQualifiedName,
@@ -357,7 +358,7 @@ public sealed class DirectionalIgnoreGenerationTests
             ParseOptions = compilation.SyntaxTrees.Select(t => new { t.FilePath, Encoding = t.Encoding?.WebName,
                 LanguageVersion = ((CSharpParseOptions)t.Options).LanguageVersion.ToString(), t.Options.Kind, t.Options.DocumentationMode,
                 Symbols = ((CSharpParseOptions)t.Options).PreprocessorSymbolNames.ToArray() }).ToArray()
-        }, new JsonSerializerOptions { WriteIndented = true }));
+        }, s_indentedJson));
         File.WriteAllText(Path.Combine(dir, "input-diagnostics.txt"), string.Join("\n", compilation.GetDiagnostics()));
     }
     private static (Compilation Output, GeneratorDriverRunResult Run) Generate(Compilation input)

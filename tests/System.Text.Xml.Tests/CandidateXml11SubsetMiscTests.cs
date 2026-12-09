@@ -93,7 +93,7 @@ public sealed class CandidateXml11SubsetMiscTests
         var subset = new InternalSubsetReader(input, (value, _) => comments.Add(value),
             (_, value, _) => pis.Add(value), xml11ElementDeclarations: true);
         subset.ReadModel();
-        Assert.Equal(new[] { "a\nb\nc\nd\ne" }, comments);
+        Assert.Equal(new[] { "a\nb\nc\nd\ne" }, comments, StringComparer.Ordinal);
         Assert.Equal(comments, pis);
     }
 

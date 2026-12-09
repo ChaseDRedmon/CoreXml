@@ -57,7 +57,9 @@ internal sealed class CoreXmlFrameworkReader : XmlReader, IXmlLineInfo, IXmlName
     public override bool ReadAttributeValue() => reader.ReadAttributeValue();
     public override bool Read() => reader.Read();
     public override void Close() => reader.Close();
-    protected override void Dispose(bool disposing) { } // The Core owner disposes exactly once.
+#pragma warning disable CA2215 // The Core owner disposes exactly once; base XmlReader.Dispose(true) would close the borrowed cursor.
+    protected override void Dispose(bool disposing) { }
+#pragma warning restore CA2215
     public override string? LookupNamespace(string prefix) => reader.LookupNamespace(prefix);
     public string? LookupPrefix(string namespaceName) => reader.LookupPrefix(namespaceName);
     public IDictionary<string, string> GetNamespacesInScope(XmlNamespaceScope scope) =>

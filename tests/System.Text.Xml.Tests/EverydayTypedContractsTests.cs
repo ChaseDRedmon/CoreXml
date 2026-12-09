@@ -64,7 +64,7 @@ public sealed class EverydayTypedContractsTests
         options.Converters.Add(new Factory((_, o) => { Assert.Same(options, o); return new IntConverter(Interlocked.Increment(ref calls)); }));
         options.MakeReadOnly(); var values = new ConcurrentBag<string>();
         Parallel.For(0, 32, _ => values.Add(XElement.Parse(S.Serialize(0, options, Number())).Value));
-        Assert.Single(values.Distinct()); Assert.InRange(calls, 1, 32);
+        Assert.Single(values.Distinct(StringComparer.Ordinal)); Assert.InRange(calls, 1, 32);
         Assert.Equal(values.First(), XElement.Parse(S.Serialize(0, options, Number())).Value);
     }
 
@@ -79,7 +79,7 @@ public sealed class EverydayTypedContractsTests
         var value = new Population(); var items = value.Items;
         var result = S.Deserialize("<p><items><Item>2</Item><Item>3</Item></items></p>", new XmlSerializerOptions(), PopulationInfo(value));
         Assert.Same(value, result); Assert.Same(items, result!.Items); Assert.Equal(new[] { 1, 2, 3 }, items);
-        Assert.Equal(new[] { "before", "after" }, value.Trace);
+        Assert.Equal(new[] { "before", "after" }, value.Trace, StringComparer.Ordinal);
     }
 
     [Theory]
@@ -92,7 +92,7 @@ public sealed class EverydayTypedContractsTests
         var error = Xunit.Record.Exception(() => S.Deserialize(xml, new XmlSerializerOptions(), PopulationInfo(value)));
         if (xml.Contains("bad", StringComparison.Ordinal)) Assert.IsType<FormatException>(error);
         else Assert.IsType<XmlProcessingException>(error);
-        Assert.Equal(count, value.Items!.Count); Assert.Equal(new[] { "before" }, value.Trace);
+        Assert.Equal(count, value.Items!.Count); Assert.Equal(new[] { "before" }, value.Trace, StringComparer.Ordinal);
     }
 
     [Fact]

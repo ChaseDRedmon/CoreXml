@@ -19,8 +19,8 @@ namespace SystemTextXml.Tests;
 
 public sealed class MemberIgnoreConditionGenerationTests
 {
-    private static readonly MetadataReference[] Refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct()
-        .Where(p => p != typeof(XmlSerializerOptions).Assembly.Location).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(typeof(XmlSerializerOptions).Assembly.Location)).ToArray();
+    private static readonly MetadataReference[] Refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
+        .Where(p => !string.Equals(p, typeof(XmlSerializerOptions).Assembly.Location, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(typeof(XmlSerializerOptions).Assembly.Location)).ToArray();
     private const string Globals = "global using System;global using System.Collections.Generic;global using System.IO;global using System.Linq;global using System.Threading;global using System.Threading.Tasks;global using System.Text.Xml;global using System.Text.Xml.Serialization;";
     private const string Healthy = "public class Healthy{public int Value{get;set;}}[XmlSerializable(typeof(Healthy))]public partial class H:XmlSerializerContext{}";
     private const string Models = "[XmlRoot(\"n\")]public class Model{[XmlIgnore(Condition=XmlIgnoreCondition.Never)]public string? Never{get;set;}[XmlIgnore(Condition=XmlIgnoreCondition.WhenWritingDefault)]public int Default{get;set;}[XmlIgnore(Condition=XmlIgnoreCondition.WhenWritingNull)]public string? Null{get;set;}[XmlRequired,XmlIgnore(Condition=XmlIgnoreCondition.WhenWritingDefault)]public int Required{get;set;}[XmlIgnore]public object Always=>throw new Exception();} [XmlRoot(\"c\")]public class Args{[XmlIgnore(Condition=XmlIgnoreCondition.WhenWritingDefault)]public int Value{get;}public Args(int value){Value=value;}}";
@@ -63,7 +63,7 @@ public sealed class MemberIgnoreConditionGenerationTests
             foreach (var generated in Assert.Single(run.Results).GeneratedSources)
             {
                 var text = generated.SourceText.ToString(); Assert.DoesNotContain("XmlPropertyInfo.Create", text);
-                foreach (var node in generated.SyntaxTree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Where(n => n.Type.ToString() == "global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo"))
+                foreach (var node in generated.SyntaxTree.GetRoot().DescendantNodes().OfType<ObjectCreationExpressionSyntax>().Where(n => string.Equals(n.Type.ToString(), "global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo", StringComparison.Ordinal)))
                 { var method = Assert.IsAssignableFrom<IMethodSymbol>(output.GetSemanticModel(generated.SyntaxTree).GetSymbolInfo(node).Symbol); Assert.Equal(text.Contains("partial class H", StringComparison.Ordinal) ? 11 : 12, method.Parameters.Length); }
             }
             var image = Emit(output); var load = new AssemblyLoadContext("member-conditions", true);
@@ -123,11 +123,11 @@ public sealed class MemberIgnoreConditionGenerationTests
         File.WriteAllBytes(Path.Combine(archive, "original-core.dll"), originalCore); File.WriteAllBytes(Path.Combine(archive, "private12-core.dll"), hidden); // Compile-only metadata; never invoked as a target Core.
         foreach (string mode in new[] { "Default", "Metadata" }) foreach (string variant in new[] { "genuine", "enumShadow", "private12", "unusedDelegates" })
         {
-            var refs = Refs.Where(r => r.Display != typeof(XmlSerializerOptions).Assembly.Location).Append(variant == "private12" ? MetadataReference.CreateFromImage(hidden) : MetadataReference.CreateFromFile(typeof(XmlSerializerOptions).Assembly.Location)).Append(MetadataReference.CreateFromImage(models));
+            var refs = Refs.Where(r => !string.Equals(r.Display, typeof(XmlSerializerOptions).Assembly.Location, StringComparison.Ordinal)).Append(string.Equals(variant, "private12", StringComparison.Ordinal) ? MetadataReference.CreateFromImage(hidden) : MetadataReference.CreateFromFile(typeof(XmlSerializerOptions).Assembly.Location)).Append(MetadataReference.CreateFromImage(models));
             // Func/Action are target-typed and unspelled. System.Type is spelled in GetTypeInfo, so is not an unused-name control.
-            string extra = variant == "enumShadow" ? "namespace System.Text.Xml.Serialization{public enum XmlIgnoreCondition{Never=0,Always=1,WhenWritingDefault=2,WhenWritingNull=3}}" : variant == "unusedDelegates" ? "namespace System{public delegate R Func<T,R>(T value);public delegate R Func<T,U,R>(T first,U second);public delegate void Action<T,U>(T first,U second);}" : "";
+            string extra = string.Equals(variant, "enumShadow", StringComparison.Ordinal) ? "namespace System.Text.Xml.Serialization{public enum XmlIgnoreCondition{Never=0,Always=1,WhenWritingDefault=2,WhenWritingNull=3}}" : string.Equals(variant, "unusedDelegates", StringComparison.Ordinal) ? "namespace System{public delegate R Func<T,R>(T value);public delegate R Func<T,U,R>(T first,U second);public delegate void Action<T,U>(T first,U second);}" : "";
             var registration = Registration(mode);
-            if (variant == "unusedDelegates")
+            if (string.Equals(variant, "unusedDelegates", StringComparison.Ordinal))
             {
                 var (_, rejected) = Generate(Input([registration, Healthy, extra], refs)); // Existing C0 Func2 identity denial stays intact.
                 Assert.NotEmpty(rejected.Diagnostics); Assert.All(rejected.Diagnostics, d => Assert.Equal("STXG002", d.Id)); Assert.Contains("partial class H", Assert.Single(Assert.Single(rejected.Results).GeneratedSources).SourceText.ToString());

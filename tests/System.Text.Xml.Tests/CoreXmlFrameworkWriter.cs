@@ -72,5 +72,7 @@ internal sealed class CoreXmlFrameworkWriter : XmlWriter
     public override void WriteValue(long value) => _writer.WriteValue(value);
     public override void Flush() => _writer.Flush();
     public override void Close() => _writer.Close();
-    protected override void Dispose(bool disposing) { } // The existing owner retains completion/disposal.
+#pragma warning disable CA2215 // The existing owner retains completion/disposal.
+    protected override void Dispose(bool disposing) { }
+#pragma warning restore CA2215
 }

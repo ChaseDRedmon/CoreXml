@@ -159,8 +159,7 @@ public sealed class IndependentNameGrammarTests
     {
         var assembly = typeof(XmlSerializerGenerator).Assembly;
         Assert.Equal("System.Text.Xml.SourceGeneration", assembly.GetName().Name);
-        Assert.DoesNotContain(assembly.GetReferencedAssemblies(), reference =>
-            reference.Name == "System.Xml" || reference.Name!.StartsWith("System.Xml.", StringComparison.Ordinal));
+        Assert.DoesNotContain(assembly.GetReferencedAssemblies(), reference => string.Equals(reference.Name, "System.Xml", StringComparison.Ordinal) || reference.Name!.StartsWith("System.Xml.", StringComparison.Ordinal));
     }
 
     private static void AssertRoot(string xml, string expected)

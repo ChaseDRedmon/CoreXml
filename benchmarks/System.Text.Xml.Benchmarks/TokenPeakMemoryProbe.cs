@@ -30,8 +30,8 @@ internal static class TokenPeakMemoryProbe
     {
         byte[] wire = fixture.CreateWire();
         var pin = fixture.FixturePin();
-        if (wire.Length != pin.Bytes || Convert.ToHexString(SHA256.HashData(wire)) != pin.WireSha256 ||
-            NamespaceTokenBench.EventHash(fixture.ExpectedEvents()) != pin.EventSha256)
+        if (wire.Length != pin.Bytes || !string.Equals(Convert.ToHexString(SHA256.HashData(wire)), pin.WireSha256, StringComparison.Ordinal) ||
+!string.Equals(NamespaceTokenBench.EventHash(fixture.ExpectedEvents()), pin.EventSha256, StringComparison.Ordinal))
             throw new InvalidOperationException("Incremental token fixture identity mismatch.");
         return wire;
     }
@@ -56,7 +56,7 @@ internal static class TokenPeakMemoryProbe
                 using var stream = new MemoryStream(wire, writable: false);
                 Validate(fixture, stream, native);
             }
-            if (Convert.ToHexString(SHA256.HashData(wire)) != fixture.FixturePin().WireSha256)
+            if (!string.Equals(Convert.ToHexString(SHA256.HashData(wire)), fixture.FixturePin().WireSha256, StringComparison.Ordinal))
                 throw new InvalidOperationException("Incremental token input changed.");
         }
         Console.WriteLine("TOKEN-PEAK-VERIFY: 4/4 incremental fixture routes passed (no peak measurements).");
@@ -71,7 +71,7 @@ internal static class TokenPeakMemoryProbe
         int events;
         using (var stream = new FileStream(args[2], FileMode.Open, FileAccess.Read, FileShare.Read,
             bufferSize: 4096, options: FileOptions.SequentialScan))
-            events = Validate(fixture, stream, args[1] == "native");
+            events = Validate(fixture, stream, string.Equals(args[1], "native", StringComparison.Ordinal));
 
         // The runner pins actual file bytes before and after; do not construct or hash
         // the whole document or expected-event array inside the observed child.
@@ -121,7 +121,7 @@ internal static class TokenPeakMemoryProbe
                         bool empty = reader.IsEmptyElement;
                         if (reader.MoveToFirstAttribute())
                         {
-                            do { Match(NamespaceTokenBench.Event(reader.NamespaceURI == Xmlns ? Kind.NamespaceDeclaration : Kind.Attribute,
+                            do { Match(NamespaceTokenBench.Event(string.Equals(reader.NamespaceURI, Xmlns, StringComparison.Ordinal) ? Kind.NamespaceDeclaration : Kind.Attribute,
                                 reader.Name, reader.Value, reader.NamespaceURI)); } while (reader.MoveToNextAttribute());
                             reader.MoveToElement();
                         }

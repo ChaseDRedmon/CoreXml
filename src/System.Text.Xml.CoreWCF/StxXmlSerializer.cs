@@ -37,6 +37,7 @@ namespace System.Text.Xml.CoreWCF
         private const NumberStyles FloatingStyle = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
         private const NumberStyles UnsignedStyle = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
 
+        private static readonly string[] s_timeOnlyFormats = ["HH:mm:ss", "HH:mm:ss.FFFFFFF"];
         private static readonly UTF8Encoding s_utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
         private static readonly XmlWriterSettings s_fragmentWriterSettings = new XmlWriterSettings
         {
@@ -89,8 +90,8 @@ namespace System.Text.Xml.CoreWCF
 
         public void SerializeBody(XmlDictionaryWriter writer, object returnValue, object[] parameters)
         {
-            if (writer == null) throw new ArgumentNullException(nameof(writer));
-            if (parameters == null) throw new ArgumentNullException(nameof(parameters));
+            ArgumentNullException.ThrowIfNull(writer);
+            ArgumentNullException.ThrowIfNull(parameters);
 
             // The wrapper is written only when the message declares one (WrapperName).
             if (_rootName != null)
@@ -118,8 +119,8 @@ namespace System.Text.Xml.CoreWCF
 
         public object DeserializeBody(XmlDictionaryReader reader, object[] parameters)
         {
-            if (reader == null) throw new ArgumentNullException(nameof(reader));
-            if (parameters == null) throw new ArgumentNullException(nameof(parameters));
+            ArgumentNullException.ThrowIfNull(reader);
+            ArgumentNullException.ThrowIfNull(parameters);
 
             // The reader is positioned on the body root element (the wrapper) when the
             // message declares one. Verify the wrapper and advance into it.
@@ -193,8 +194,8 @@ namespace System.Text.Xml.CoreWCF
 
         public void SerializeHeaders(XmlDictionaryWriter writer, object[] headerValues)
         {
-            if (writer == null) throw new ArgumentNullException(nameof(writer));
-            if (headerValues == null) throw new ArgumentNullException(nameof(headerValues));
+            ArgumentNullException.ThrowIfNull(writer);
+            ArgumentNullException.ThrowIfNull(headerValues);
 
             for (int i = 0; i < _headerParts.Length; i++)
             {
@@ -204,7 +205,7 @@ namespace System.Text.Xml.CoreWCF
 
         internal MessageHeader[] CreateMessageHeaders(object[] headerValues)
         {
-            if (headerValues == null) throw new ArgumentNullException(nameof(headerValues));
+            ArgumentNullException.ThrowIfNull(headerValues);
 
             var headers = new MessageHeader[_headerParts.Length];
             for (int i = 0; i < _headerParts.Length; i++)
@@ -216,7 +217,7 @@ namespace System.Text.Xml.CoreWCF
 
         public object[] DeserializeHeaders(XmlDictionaryReader reader)
         {
-            if (reader == null) throw new ArgumentNullException(nameof(reader));
+            ArgumentNullException.ThrowIfNull(reader);
 
             object[] results = new object[_headerParts.Length];
             if (reader.IsEmptyElement)
@@ -562,7 +563,7 @@ namespace System.Text.Xml.CoreWCF
             if (t == typeof(Uri)) return new Uri(text, UriKind.RelativeOrAbsolute);
             if (t == typeof(Version)) return Version.Parse(text);
             if (t == typeof(DateOnly)) return DateOnly.ParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            if (t == typeof(TimeOnly)) return TimeOnly.ParseExact(text, new[] { "HH:mm:ss", "HH:mm:ss.FFFFFFF" }, CultureInfo.InvariantCulture);
+            if (t == typeof(TimeOnly)) return TimeOnly.ParseExact(text, s_timeOnlyFormats, CultureInfo.InvariantCulture);
             if (t.IsEnum) return ParseEnum(text, t);
             throw new NotSupportedException($"Unsupported scalar type: {t.FullName}.");
         }
@@ -579,20 +580,20 @@ namespace System.Text.Xml.CoreWCF
 
         private static float ParseSingle(string text)
         {
-            if (text == null) throw new ArgumentNullException(nameof(text));
+            ArgumentNullException.ThrowIfNull(text);
             ReadOnlySpan<char> value = text.AsSpan().Trim(" \t\r\n");
-            if (value.SequenceEqual("-INF")) return float.NegativeInfinity;
-            if (value.SequenceEqual("INF")) return float.PositiveInfinity;
+            if (value is "-INF") return float.NegativeInfinity;
+            if (value is "INF") return float.PositiveInfinity;
             float result = float.Parse(value, FloatingStyle, NumberFormatInfo.InvariantInfo);
             return result == 0 && value.Length > 0 && value[0] == '-' ? -0f : result;
         }
 
         private static double ParseDouble(string text)
         {
-            if (text == null) throw new ArgumentNullException(nameof(text));
+            ArgumentNullException.ThrowIfNull(text);
             ReadOnlySpan<char> value = text.AsSpan().Trim(" \t\r\n");
-            if (value.SequenceEqual("-INF")) return double.NegativeInfinity;
-            if (value.SequenceEqual("INF")) return double.PositiveInfinity;
+            if (value is "-INF") return double.NegativeInfinity;
+            if (value is "INF") return double.PositiveInfinity;
             double result = double.Parse(value, FloatingStyle | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
             return result == 0 && value.Length > 0 && value[0] == '-' ? -0d : result;
         }
@@ -658,12 +659,12 @@ namespace System.Text.Xml.CoreWCF
             {
                 throw new InvalidOperationException($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
             }
-            return string.Join(" ", parts);
+            return string.Join(' ', parts);
         }
 
         private static object ParseEnum(string text, Type enumType)
         {
-            if (text == null) throw new ArgumentNullException(nameof(text));
+            ArgumentNullException.ThrowIfNull(text);
             EnumContract contract = _enumContracts.GetOrAdd(enumType, static t => new EnumContract(t));
             if (contract.OversizedMessage != null) throw new OverflowException(contract.OversizedMessage);
             string[] names = contract.Names;
@@ -730,7 +731,7 @@ namespace System.Text.Xml.CoreWCF
                 }
                 Names = names.ToArray();
                 Values = values.ToArray();
-                IsFlags = enumType.GetCustomAttributes(typeof(FlagsAttribute), inherit: false).Length > 0;
+                IsFlags = Attribute.IsDefined(enumType, typeof(FlagsAttribute), inherit: false);
                 WriteDisplay = (enumType.FullName ?? enumType.Name).Replace('+', '.');
                 OversizedMessage = oversized;
             }
@@ -748,7 +749,7 @@ namespace System.Text.Xml.CoreWCF
                 return false;
             }
             ReadOnlySpan<char> trimmed = value.AsSpan().Trim();
-            return trimmed.SequenceEqual("true") || trimmed.SequenceEqual("1");
+            return trimmed is "true" or "1";
         }
 
         internal static object NilValue(Type type)
@@ -786,7 +787,7 @@ namespace System.Text.Xml.CoreWCF
             bool isEmpty = reader.IsEmptyElement;
             while (reader.MoveToNextAttribute())
             {
-                if (reader.NamespaceURI == XmlnsNamespace)
+                if (string.Equals(reader.NamespaceURI, XmlnsNamespace, StringComparison.Ordinal))
                 {
                     continue;
                 }
@@ -808,7 +809,7 @@ namespace System.Text.Xml.CoreWCF
                         writer.WriteStartElement(reader.LocalName, reader.NamespaceURI);
                         while (reader.MoveToNextAttribute())
                         {
-                            if (reader.NamespaceURI == XmlnsNamespace)
+                            if (string.Equals(reader.NamespaceURI, XmlnsNamespace, StringComparison.Ordinal))
                             {
                                 continue;
                             }

@@ -522,8 +522,8 @@ internal sealed partial class CandidateXmlReader
         for (int i = 0; i < visibleAttributes.Count; i++)
         {
             var attribute = visibleAttributes[i];
-            if (attribute.ValueParts is not null && (attribute.Name == "xmlns" || attribute.Prefix == "xmlns" ||
-                attribute.Prefix == "xml" && (attribute.LocalName is "space" or "lang")))
+            if (attribute.ValueParts is not null && (string.Equals(attribute.Name, "xmlns", StringComparison.Ordinal) || string.Equals(attribute.Prefix, "xmlns", StringComparison.Ordinal) ||
+string.Equals(attribute.Prefix, "xml", StringComparison.Ordinal) && (attribute.LocalName is "space" or "lang")))
                 _input.Throw(ParserErrorCode.UnsupportedDtdProfile,
                     "Unresolved references in namespace or XML context attributes are unsupported.", attribute.Location);
         }
@@ -531,8 +531,8 @@ internal sealed partial class CandidateXmlReader
         for (int i = 0; i < visibleAttributes.Count; i++)
         {
             var attribute = visibleAttributes[i];
-            if (attribute.Name == "xmlns") AddNamespace("", attribute.Value);
-            else if (attribute.Prefix == "xmlns") AddNamespace(attribute.LocalName, attribute.Value);
+            if (string.Equals(attribute.Name, "xmlns", StringComparison.Ordinal)) AddNamespace("", attribute.Value);
+            else if (string.Equals(attribute.Prefix, "xmlns", StringComparison.Ordinal)) AddNamespace(attribute.LocalName, attribute.Value);
         }
         HashSet<(string, string)>? expandedNames = null;
         string lang = XmlLang;
@@ -540,13 +540,13 @@ internal sealed partial class CandidateXmlReader
         for (int i = 0; i < visibleAttributes.Count; i++)
         {
             var attribute = visibleAttributes[i];
-            string uri = attribute.Name == "xmlns" || attribute.Prefix == "xmlns" ? XmlnsUri
+            string uri = string.Equals(attribute.Name, "xmlns", StringComparison.Ordinal) || string.Equals(attribute.Prefix, "xmlns", StringComparison.Ordinal) ? XmlnsUri
                 : attribute.Prefix.Length == 0 ? "" : ResolvePrefix(attribute.Prefix);
             attribute = attribute with { NamespaceUri = Atom(uri) };
             visibleAttributes[i] = attribute;
             if (!(expandedNames ??= new()).Add((attribute.LocalName, uri))) Error("Duplicate expanded attribute name.");
-            if (uri == XmlUri && attribute.LocalName == "lang") lang = attribute.Value;
-            if (uri == XmlUri && attribute.LocalName == "space")
+            if (string.Equals(uri, XmlUri, StringComparison.Ordinal) && string.Equals(attribute.LocalName, "lang", StringComparison.Ordinal)) lang = attribute.Value;
+            if (string.Equals(uri, XmlUri, StringComparison.Ordinal) && string.Equals(attribute.LocalName, "space", StringComparison.Ordinal))
                 space = attribute.Value.AsSpan().Trim(" \t\r\n") switch
                 {
                     "default" => CoreXmlSpace.Default, "preserve" => CoreXmlSpace.Preserve,
@@ -555,7 +555,7 @@ internal sealed partial class CandidateXmlReader
                 };
         }
         var (prefix, local) = SplitName(name);
-        if (prefix == "xmlns") Error("The xmlns prefix cannot name an element.");
+        if (string.Equals(prefix, "xmlns", StringComparison.Ordinal)) Error("The xmlns prefix cannot name an element.");
         _node = new Node(CoreXmlNodeType.Element, Atom(name), Atom(local), Atom(prefix),
             Atom(ResolvePrefix(prefix)), Depth: _elements.Count, Empty: empty, Location: origin)
             { Attributes = visibleAttributes };
@@ -571,7 +571,7 @@ internal sealed partial class CandidateXmlReader
         await SkipSpaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         if (_elements.Count == 0) Error("Unexpected end element.");
         var frame = _elements.Peek();
-        if (frame.Start.Name != name)
+        if (!string.Equals(frame.Start.Name, name, StringComparison.Ordinal))
             Error("End element does not match its start element/entity.");
         if (frame.EntityId != origin.EntityId)
             _input.Throw(ParserErrorCode.EntityBoundaryMismatch,
@@ -584,8 +584,8 @@ internal sealed partial class CandidateXmlReader
 
     private void AddNamespace(string prefix, string uri)
     {
-        if (prefix == "xmlns" || uri == XmlnsUri || (uri == XmlUri && prefix != "xml") ||
-            (prefix == "xml" && uri != XmlUri) || (!_input.Xml11 && prefix.Length != 0 && uri.Length == 0))
+        if (string.Equals(prefix, "xmlns", StringComparison.Ordinal) || string.Equals(uri, XmlnsUri, StringComparison.Ordinal) || (string.Equals(uri, XmlUri, StringComparison.Ordinal) && !string.Equals(prefix, "xml", StringComparison.Ordinal)) ||
+            (string.Equals(prefix, "xml", StringComparison.Ordinal) && !string.Equals(uri, XmlUri, StringComparison.Ordinal)) || (!_input.Xml11 && prefix.Length != 0 && uri.Length == 0))
             Error("Invalid namespace declaration.");
         _namespaces.AddNamespace(prefix, Atom(uri));
     }
@@ -681,7 +681,7 @@ internal sealed partial class CandidateXmlReader
         if (Standalone == true && model is not null) _lexer.RequireDeclaredEntityValueReferences();
         // A header without '[' still supplies a complete, empty declaration set.
         // Keep ordinary readers' historical evidence-free model unchanged.
-        Dtd = model ?? new DtdModel(new(), new(), new(), new(), false,
+        Dtd = model ?? new DtdModel(new(), new(), new(StringComparer.Ordinal), new(StringComparer.Ordinal), false,
             _observeDtdValidation ? new DtdValidationEvidence() : null);
         _defaults = Dtd.Attributes.Values.ToLookup(d => d.ElementName, StringComparer.Ordinal);
         _doctypeSeen = true;
@@ -692,7 +692,7 @@ internal sealed partial class CandidateXmlReader
     {
         await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         string target = (asynchronous ? await _lexer.ReadProcessingInstructionTargetAsync(cancellationToken).ConfigureAwait(false) : _lexer.ReadProcessingInstructionTarget());
-        if (target == "xml" && _atStart) { await ReadDeclarationAsync(origin, asynchronous, cancellationToken).ConfigureAwait(false); return; }
+        if (string.Equals(target, "xml", StringComparison.Ordinal) && _atStart) { await ReadDeclarationAsync(origin, asynchronous, cancellationToken).ConfigureAwait(false); return; }
         if (_atStart) _streamInput?.CompleteEncoding(null);
         if (asynchronous) await _lexer.ReadProcessingInstructionAsync(origin, _publishProcessingInstruction, target, cancellationToken).ConfigureAwait(false);
         else _lexer.ReadProcessingInstruction(origin, _publishProcessingInstruction, target);
@@ -726,7 +726,7 @@ internal sealed partial class CandidateXmlReader
         if (!version.StartsWith("1.", StringComparison.Ordinal) || version.Length < 3 ||
             version.AsSpan(2).ContainsAnyExceptInRange('0', '9')) Error("Invalid XML version.");
         int index = 1;
-        if (index < attributes.Count && attributes[index].Name == "encoding")
+        if (index < attributes.Count && string.Equals(attributes[index].Name, "encoding", StringComparison.Ordinal))
         {
             string encoding = attributes[index++].Value;
             if (encoding.Length == 0 || !char.IsAsciiLetter(encoding[0]) ||
@@ -735,15 +735,15 @@ internal sealed partial class CandidateXmlReader
         }
         if (index < attributes.Count && attributes[index].Value is not ("yes" or "no"))
             Error("Invalid XML standalone value.");
-        if (_input.FourthEdition && version != "1.0") Error("XML 1.0 Fourth Edition requires version=1.0.");
-        if (_input.Xml11 && version != "1.1")
+        if (_input.FourthEdition && !string.Equals(version, "1.0", StringComparison.Ordinal)) Error("XML 1.0 Fourth Edition requires version=1.0.");
+        if (_input.Xml11 && !string.Equals(version, "1.1", StringComparison.Ordinal))
             _input.Throw(ParserErrorCode.UnsupportedXml11Profile, "The selected XML 1.1 profile requires version=1.1.");
-        _streamInput?.CompleteEncoding(attributes.Count > 1 && attributes[1].Name == "encoding" ? attributes[1].Value : null);
+        _streamInput?.CompleteEncoding(attributes.Count > 1 && string.Equals(attributes[1].Name, "encoding", StringComparison.Ordinal) ? attributes[1].Value : null);
         // Do not peek here: payload bytes must not be decoded before encoding selection.
         _input.Xml11DeclarationComplete = true;
-        Standalone = attributes[^1].Name == "standalone" ? attributes[^1].Value == "yes" : null;
+        Standalone = string.Equals(attributes[^1].Name, "standalone", StringComparison.Ordinal) ? string.Equals(attributes[^1].Value, "yes", global::System.StringComparison.Ordinal) : null;
         // XML 1.0 §2.11 applies to physical separators retained in the declaration value.
-        if (!_input.Xml11 && text.Contains('\r'))
+        if (!_input.Xml11 && text.Contains('\r', StringComparison.Ordinal))
             text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
         _node = new Node(CoreXmlNodeType.XmlDeclaration, "xml", "xml", Value: text, Location: origin) { Attributes = attributes };
 
@@ -822,7 +822,7 @@ internal sealed partial class CandidateXmlReader
     }
     private static (string Prefix, string Local) SplitName(string name)
     {
-        int colon = name.IndexOf(':');
+        int colon = name.IndexOf(':', StringComparison.Ordinal);
         return colon < 0 ? ("", name) : (name[..colon], name[(colon + 1)..]);
     }
     private string Atom(string text) => _nameTable.Add(text);

@@ -43,9 +43,9 @@ public sealed class InterfaceCallbackTests
     {
         var (options, info) = Owner(generated); Assert.All(Slots(info), a => Assert.NotNull(a)); var value = new InterfaceLifecycleModel { A = 1, V = 2 }; value.Trace.Clear();
         string xml = Write(route, value, options); var tree = XElement.Parse(xml); Assert.Equal("7", tree.Attribute("a")!.Value); Assert.Equal("9", tree.Element("V")!.Value); Assert.Equal(99, value.RawV); Assert.Same(value, value.Receiver);
-        Assert.Equal(new[] { "before-write", "get-a", "get-v", "after-write" }, value.Trace);
+        Assert.Equal(new[] { "before-write", "get-a", "get-v", "after-write" }, value.Trace, StringComparer.Ordinal);
         var copy = Read(route, "<m a='12'><V>11</V></m>", options)!; Assert.Equal(12, copy.RawA); Assert.Equal(12, copy.RawV); Assert.Same(copy, copy.Receiver);
-        Assert.Equal(new[] { "ctor", "before-read", "set-a", "set-v", "after-read" }, copy.Trace);
+        Assert.Equal(new[] { "ctor", "before-read", "set-a", "set-v", "after-read" }, copy.Trace, StringComparer.Ordinal);
     }
 
     [Theory]
@@ -58,8 +58,8 @@ public sealed class InterfaceCallbackTests
             1 => new XmlTypeInfo<InterfaceLifecycleModel>("m", () => (InterfaceLifecycleModel)i.CreateObject!(), i.Properties),
             _ => new XmlTypeInfo(i.Type, "m", i.CreateObject, i.Properties, "", o => { custom++; ((InterfaceLifecycleModel)o).V = 23; }, null, null, o => { custom++; ((InterfaceLifecycleModel)o).V = 16; }) };
         var options = new XmlSerializerOptions { TypeInfoResolver = new FixedResolver(source).WithAddedModifier(i => { modifiers++; return Replacement(i); }) }; var value = new InterfaceLifecycleModel { A = 1, V = 2 }; value.Trace.Clear();
-        Assert.Equal(form == 2 ? "23" : "2", XElement.Parse(S.Serialize(value, options)).Element("V")!.Value); Assert.DoesNotContain("before-write", value.Trace); Assert.DoesNotContain("after-write", value.Trace);
-        var copy = S.Deserialize<InterfaceLifecycleModel>("<m a='12'><V>11</V></m>", options)!; Assert.Equal(form == 2 ? 16 : 11, copy.RawV); Assert.Equal(12, copy.RawA); Assert.DoesNotContain("before-read", copy.Trace); Assert.DoesNotContain("after-read", copy.Trace); Assert.Equal(1, modifiers); Assert.Equal(form == 2 ? 2 : 0, custom); Assert.All(Slots(source), a => Assert.NotNull(a));
+        Assert.Equal(form == 2 ? "23" : "2", XElement.Parse(S.Serialize(value, options)).Element("V")!.Value); Assert.DoesNotContain("before-write", value.Trace, StringComparer.Ordinal); Assert.DoesNotContain("after-write", value.Trace, StringComparer.Ordinal);
+        var copy = S.Deserialize<InterfaceLifecycleModel>("<m a='12'><V>11</V></m>", options)!; Assert.Equal(form == 2 ? 16 : 11, copy.RawV); Assert.Equal(12, copy.RawA); Assert.DoesNotContain("before-read", copy.Trace, StringComparer.Ordinal); Assert.DoesNotContain("after-read", copy.Trace, StringComparer.Ordinal); Assert.Equal(1, modifiers); Assert.Equal(form == 2 ? 2 : 0, custom); Assert.All(Slots(source), a => Assert.NotNull(a));
         var manual = Replacement(source); Assert.Equal(form == 2, manual.OnSerializing is not null);
     }
 
@@ -68,7 +68,7 @@ public sealed class InterfaceCallbackTests
     public void Converter_first_paths_stay_opaque_and_explicit_discovered_slots_conflict_even_for_nil(bool generated)
     {
         var (_, info) = Owner(generated); var resolver = new FixedResolver(info); var converter = new Converter(); var options = new XmlSerializerOptions { TypeInfoResolver = resolver }; options.Converters.Add(converter); var value = new InterfaceLifecycleModel(); value.Trace.Clear();
-        Assert.Equal("<InterfaceLifecycleModel>opaque</InterfaceLifecycleModel>", S.Serialize(value, options)); var opaque = S.Deserialize<InterfaceLifecycleModel>("<InterfaceLifecycleModel>opaque</InterfaceLifecycleModel>", options)!; Assert.Equal(new[] { "ctor" }, opaque.Trace); Assert.Null(opaque.Receiver); Assert.Equal(0, resolver.Calls); Assert.Empty(value.Trace); Assert.Equal(1, converter.Reads); Assert.Equal(1, converter.Writes);
+        Assert.Equal("<InterfaceLifecycleModel>opaque</InterfaceLifecycleModel>", S.Serialize(value, options)); var opaque = S.Deserialize<InterfaceLifecycleModel>("<InterfaceLifecycleModel>opaque</InterfaceLifecycleModel>", options)!; Assert.Equal(new[] { "ctor" }, opaque.Trace, StringComparer.Ordinal); Assert.Null(opaque.Receiver); Assert.Equal(0, resolver.Calls); Assert.Empty(value.Trace); Assert.Equal(1, converter.Reads); Assert.Equal(1, converter.Writes);
         for (int route = 0; route < 3; route++) foreach (bool nil in new[] { false, true }) {
             Assert.Equal("Lifecycle callbacks cannot be combined with an opaque converter.", Assert.Throws<NotSupportedException>(() => Write(route, nil ? null : value, options, info)).Message);
             Assert.Throws<NotSupportedException>(() => Read(route, nil ? "<m xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>" : "<m>opaque</m>", options, info));
@@ -95,7 +95,7 @@ public sealed class InterfaceCallbackTests
             Exception failure = cancel ? new OperationCanceledException(new CancellationToken(true)) : new IOException("hook"); var value = new InterfaceLifecycleModel { Fault = names[slot], Failure = failure }; value.Trace.Clear();
             var info = new XmlTypeInfo(source.Type, "m", () => value, source.Properties, "", source.OnSerializing, source.OnSerialized, source.OnDeserializing, source.OnDeserialized);
             Exception? error = slot < 2 ? Xunit.Record.Exception(() => S.Serialize((object)value, new XmlSerializerOptions(), info)) : Xunit.Record.Exception(() => S.Deserialize("<m a='12'><V>11</V></m>", new XmlSerializerOptions(), info));
-            Assert.Same(failure, error); Assert.Equal(1, value.Trace.Count(s => s == names[slot])); if (slot == 0) Assert.DoesNotContain("after-write", value.Trace); if (slot == 2) Assert.DoesNotContain("after-read", value.Trace); Assert.Same(value, value.Receiver);
+            Assert.Same(failure, error); Assert.Equal(1, value.Trace.Count(s => string.Equals(s, names[slot], StringComparison.Ordinal))); if (slot == 0) Assert.DoesNotContain("after-write", value.Trace, StringComparer.Ordinal); if (slot == 2) Assert.DoesNotContain("after-read", value.Trace, StringComparer.Ordinal); Assert.Same(value, value.Receiver);
         }
     }
 
@@ -104,30 +104,30 @@ public sealed class InterfaceCallbackTests
     public void Callback_initializers_do_not_satisfy_required_presence(bool generated)
     {
         var (_, source) = Owner(generated); var value = new InterfaceLifecycleModel(); value.Trace.Clear(); var info = new XmlTypeInfo(source.Type, "m", () => value, source.Properties, "", source.OnSerializing, source.OnSerialized, source.OnDeserializing, source.OnDeserialized);
-        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<m a='12'/>", new XmlSerializerOptions(), info)); Assert.Equal(100, value.RawV); Assert.Contains("before-read", value.Trace); Assert.DoesNotContain("after-read", value.Trace);
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize("<m a='12'/>", new XmlSerializerOptions(), info)); Assert.Equal(100, value.RawV); Assert.Contains("before-read", value.Trace, StringComparer.Ordinal); Assert.DoesNotContain("after-read", value.Trace, StringComparer.Ordinal);
     }
 
     [Theory]
     [InlineData(false)] [InlineData(true)]
     public void Nested_direct_list_and_dictionary_objects_each_receive_their_own_hooks(bool generated)
     {
-        var (options, _) = Owner(generated); var root = new InterfaceEnvelope { Direct = new(), Items = [new()], Map = new() { ["k"] = new() } }; var originals = new[] { root.Direct, root.Items[0], root.Map["k"] };
-        var xml = S.Serialize(root, options); foreach (var model in originals) { Assert.Equal(99, model.RawV); Assert.Equal(1, model.Trace.Count(s => s == "before-write")); Assert.Equal(1, model.Trace.Count(s => s == "after-write")); Assert.Same(model, model.Receiver); }
-        var copy = S.Deserialize<InterfaceEnvelope>(xml, options)!; foreach (var model in new[] { copy.Direct, copy.Items[0], copy.Map["k"] }) { Assert.Equal(10, model.RawV); Assert.Equal(7, model.RawA); Assert.Equal(1, model.Trace.Count(s => s == "ctor")); Assert.Equal(1, model.Trace.Count(s => s == "before-read")); Assert.Equal(1, model.Trace.Count(s => s == "after-read")); Assert.Same(model, model.Receiver); }
+        var (options, _) = Owner(generated); var root = new InterfaceEnvelope { Direct = new(), Items = [new()], Map = new(StringComparer.Ordinal) { ["k"] = new() } }; var originals = new[] { root.Direct, root.Items[0], root.Map["k"] };
+        var xml = S.Serialize(root, options); foreach (var model in originals) { Assert.Equal(99, model.RawV); Assert.Equal(1, model.Trace.Count(s => string.Equals(s, "before-write", StringComparison.Ordinal))); Assert.Equal(1, model.Trace.Count(s => string.Equals(s, "after-write", StringComparison.Ordinal))); Assert.Same(model, model.Receiver); }
+        var copy = S.Deserialize<InterfaceEnvelope>(xml, options)!; foreach (var model in new[] { copy.Direct, copy.Items[0], copy.Map["k"] }) { Assert.Equal(10, model.RawV); Assert.Equal(7, model.RawA); Assert.Equal(1, model.Trace.Count(s => string.Equals(s, "ctor", StringComparison.Ordinal))); Assert.Equal(1, model.Trace.Count(s => string.Equals(s, "before-read", StringComparison.Ordinal))); Assert.Equal(1, model.Trace.Count(s => string.Equals(s, "after-read", StringComparison.Ordinal))); Assert.Same(model, model.Receiver); }
     }
 
     [Theory]
     [InlineData(false)] [InlineData(true)]
     public void Callback_public_reentry_uses_an_independent_operation(bool generated)
     {
-        var (options, _) = Owner(generated); var value = new InterfaceLifecycleModel { ReentryOptions = options }; S.Serialize(value, options); Assert.Equal("<inner>7</inner>", value.InnerWire); Assert.Equal(1, value.Trace.Count(s => s == "before-write")); Assert.Equal(1, value.Trace.Count(s => s == "after-write"));
+        var (options, _) = Owner(generated); var value = new InterfaceLifecycleModel { ReentryOptions = options }; S.Serialize(value, options); Assert.Equal("<inner>7</inner>", value.InnerWire); Assert.Equal(1, value.Trace.Count(s => string.Equals(s, "before-write", StringComparison.Ordinal))); Assert.Equal(1, value.Trace.Count(s => string.Equals(s, "after-write", StringComparison.Ordinal)));
     }
 
     [Theory]
     [InlineData(false)] [InlineData(true)]
     public void Shared_definitions_do_not_share_per_instance_execution_state(bool generated)
     {
-        var (options, info) = Owner(generated); options.MakeReadOnly(); Parallel.For(0, 32, _ => { var value = new InterfaceLifecycleModel(); value.Trace.Clear(); string xml = S.Serialize(value, options); Assert.Equal(99, value.RawV); Assert.Equal(1, value.Trace.Count(s => s == "before-write")); Assert.Equal(1, value.Trace.Count(s => s == "after-write")); var copy = S.Deserialize<InterfaceLifecycleModel>(xml, options)!; Assert.Equal(10, copy.RawV); Assert.Equal(1, copy.Trace.Count(s => s == "before-read")); Assert.Equal(1, copy.Trace.Count(s => s == "after-read")); Assert.Same(copy, copy.Receiver); }); Assert.All(Slots(info), a => Assert.NotNull(a));
+        var (options, info) = Owner(generated); options.MakeReadOnly(); Parallel.For(0, 32, _ => { var value = new InterfaceLifecycleModel(); value.Trace.Clear(); string xml = S.Serialize(value, options); Assert.Equal(99, value.RawV); Assert.Equal(1, value.Trace.Count(s => string.Equals(s, "before-write", StringComparison.Ordinal))); Assert.Equal(1, value.Trace.Count(s => string.Equals(s, "after-write", StringComparison.Ordinal))); var copy = S.Deserialize<InterfaceLifecycleModel>(xml, options)!; Assert.Equal(10, copy.RawV); Assert.Equal(1, copy.Trace.Count(s => string.Equals(s, "before-read", StringComparison.Ordinal))); Assert.Equal(1, copy.Trace.Count(s => string.Equals(s, "after-read", StringComparison.Ordinal))); Assert.Same(copy, copy.Receiver); }); Assert.All(Slots(info), a => Assert.NotNull(a));
     }
 
     private static (XmlSerializerOptions Options, XmlTypeInfo Info) Owner(bool generated) { if (generated) { var c = new TestContext(); return (c.Options, c.GetTypeInfo(typeof(InterfaceLifecycleModel))!); } return (new XmlSerializerOptions(), ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(InterfaceLifecycleModel))!); }
@@ -176,7 +176,7 @@ public sealed class InterfaceLifecycleModel : IXmlOnSerializing, IXmlOnSerialize
     [XmlIgnore] public string Fault { get; set; } = "";
     [XmlIgnore] public XmlSerializerOptions? ReentryOptions { get; set; }
     [XmlIgnore] public string? InnerWire { get; private set; }
-    private void Call(string name) { Receiver = this; Trace.Add(name); if (Fault == name) throw Failure!; }
+    private void Call(string name) { Receiver = this; Trace.Add(name); if (string.Equals(Fault, name, StringComparison.Ordinal)) throw Failure!; }
     public void OnSerializing() { Call("before-write"); _a = 7; _v = 9; if (ReentryOptions is not null) InnerWire = S.Serialize(7, ReentryOptions, new XmlTypeInfo<int>("inner", null, [])); }
     public void OnSerialized() { Call("after-write"); _v = 99; }
     public void OnDeserializing() { Call("before-read"); _v = 100; }

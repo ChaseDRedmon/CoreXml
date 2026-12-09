@@ -20,10 +20,10 @@ public sealed class TypedMetadataStringTests
 
         void Check(string name, Type result, params Type[] parameters)
         {
-            var method = Assert.Single(methods.Where(m => m.Name == name && m.IsGenericMethodDefinition && m.GetGenericArguments().Length == 1)
+            var method = Assert.Single(methods.Where(m => string.Equals(m.Name, name, StringComparison.Ordinal) && m.IsGenericMethodDefinition && m.GetGenericArguments().Length == 1)
                 .Select(m => m.MakeGenericMethod(typeof(Model))), m => m.GetParameters().Select(p => p.ParameterType).SequenceEqual(parameters));
             Assert.Equal(result, method.ReturnType);
-            Assert.Equal(new[] { name == nameof(Serializer.Serialize) ? "value" : "xml", "options", "typeInfo" }, method.GetParameters().Select(p => p.Name));
+            Assert.Equal(new[] { string.Equals(name, nameof(Serializer.Serialize), StringComparison.Ordinal) ? "value" : "xml", "options", "typeInfo" }, method.GetParameters().Select(p => p.Name), StringComparer.Ordinal);
             Assert.All(method.GetParameters(), p => Assert.False(p.IsOptional));
             Assert.All(method.GetParameters().Skip(1), p => Assert.Equal(NullabilityState.NotNull, new NullabilityInfoContext().Create(p).ReadState));
             Assert.NotNull(method.GetCustomAttribute<System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute>());
@@ -148,7 +148,7 @@ public sealed class TypedMetadataStringTests
         Assert.Equal("ok", Serializer.Deserialize<string>("<text xmlns='urn:x'>ok</text>", options, Info<string>("text", null, "urn:x")));
         Assert.Equal("<items><Item>2</Item></items>", Serializer.Serialize(new List<int> { 2 }, options, Info<List<int>>("items", null)));
         Assert.Equal(new[] { 2 }, Serializer.Deserialize<List<int>>("<items><Item>2</Item></items>", options, Info<List<int>>("items", null)));
-        Assert.Equal("<map><Entry key=\"k\"><Value>3</Value></Entry></map>", Serializer.Serialize(new Dictionary<string, int> { ["k"] = 3 }, options, Info<Dictionary<string, int>>("map", null)));
+        Assert.Equal("<map><Entry key=\"k\"><Value>3</Value></Entry></map>", Serializer.Serialize(new Dictionary<string, int>(StringComparer.Ordinal) { ["k"] = 3 }, options, Info<Dictionary<string, int>>("map", null)));
         var nilXml = System.Xml.Linq.XElement.Parse(Serializer.Serialize<string?>(null, options, Info<string?>("nil", null)));
         Assert.Equal("nil", nilXml.Name.LocalName);
         Assert.Equal("true", (string?)nilXml.Attribute(System.Xml.Linq.XName.Get("nil", "http://www.w3.org/2001/XMLSchema-instance")));
@@ -269,7 +269,7 @@ public sealed class TypedMetadataStringTests
         var foreign = new XmlTypeInfo<ChildModel>("unused", () => new ChildModel(), [new XmlPropertyInfo("Back", typeof(Model), o => ((ChildModel)o).Back, (o,v) => ((ChildModel)o).Back = (Model?)v)]);
         var resolver = new CountingResolver(t => t == typeof(ChildModel) ? foreign : throw new Xunit.Sdk.XunitException("root rediscovery"));
         var options = new XmlSerializerOptions { TypeInfoResolver = resolver, IgnoreNullValues = true };
-        var value = new Model { Value = "root", Other = new ChildModel { Back = new Model { Value = "via" } }, Items = [new Model { Value = "list" }], Map = new() { ["k"] = new Model { Value = "dict" } } };
+        var value = new Model { Value = "root", Other = new ChildModel { Back = new Model { Value = "via" } }, Items = [new Model { Value = "list" }], Map = new(StringComparer.Ordinal) { ["k"] = new Model { Value = "dict" } } };
         string xml = Serializer.Serialize(value, options, root); var tree = System.Xml.Linq.XElement.Parse(xml);
         Assert.Equal("urn:manual", tree.Name.NamespaceName); Assert.Equal("via", tree.Element("Via")!.Element("Back")!.Element("Provided")!.Value);
         Assert.Equal("list", tree.Element("Items")!.Element("Item")!.Element("Provided")!.Value);

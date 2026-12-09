@@ -13,13 +13,15 @@ using Serializer = System.Text.Xml.XmlSerializer;
 // The original --write-cost route remains a handwritten control, not a generated-handler result.
 internal static class WriteCostBenchmarks
 {
+    private static readonly System.Text.Json.JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
+
     public static void Run(string[] args) => RunCore(args, generated: false);
 
     public static void RunGenerated(string[] args) => RunCore(args, generated: true);
 
     private static void RunCore(string[] args, bool generated)
     {
-        bool verify = args.Length == 1 && args[0] == "--verify-only";
+        bool verify = args.Length == 1 && string.Equals(args[0], "--verify-only", StringComparison.Ordinal);
         if (args.Length != 0 && !verify)
             throw new ArgumentException(generated
                 ? "Use --generated-write-cost [--verify-only]. No serializer options are accepted."
@@ -125,17 +127,17 @@ internal static class WriteCostBenchmarks
                 Name = name,
                 ActualRoute = index == 0 ? "public Serialize(string result) / candidate writer, empty converters"
                     : generated ? "benchmark-generated direct / BCL XmlWriter" : "hand-written direct / BCL XmlWriter",
-                MedianNs = verify ? (double?)null : Median(trials.Where(s => s.Operation == name)
+                MedianNs = verify ? (double?)null : Median(trials.Where(s => string.Equals(s.Operation, name, StringComparison.Ordinal))
                     .Select(s => s.Ticks * (1e9 / Stopwatch.Frequency) / s.Count)),
-                MedianBytes = verify ? (double?)null : Median(trials.Where(s => s.Operation == name)
+                MedianBytes = verify ? (double?)null : Median(trials.Where(s => string.Equals(s.Operation, name, StringComparison.Ordinal))
                     .Select(s => s.AllocatedBytes / (double)s.Count)),
-                MeasuredBatchesBelowTarget = trials.Count(s => s.Operation == name && s.Ticks * 1000.0 / Stopwatch.Frequency < targetMs)
+                MeasuredBatchesBelowTarget = trials.Count(s => string.Equals(s.Operation, name, StringComparison.Ordinal) && s.Ticks * 1000.0 / Stopwatch.Frequency < targetMs)
             }),
             Calibration = calibration, Trials = trials,
             Limits = generated
                 ? "Warm fixed WriteCostSample only, frozen default options; generated metadata Serializer.Serialize versus actual build-time GeneratedWriteCostHandler.Serialize. The public route uses the candidate writer (empty converters); the benchmark-generated direct string handler uses BCL XmlWriter. Both return strings through StringBuilder/StringWriter, but the writer backends are not matched; direct path also omits general dispatch and boxing. Literal multi-value preflight and endpoint checks, not every timed output. Same calibrated count, alternating paired order and cooperative deadline overhead. Thread managed allocations only; process-wide GC. External runner owns fresh-process replication and hard timeout. No cold-start, CPU isolation, confidence interval, general XML/backend/AOT, performance target or acceptance claim. No fallback demonstration or configurable direct route."
                 : "Warm flat non-null scalar model, fixed default options only; no supplied options ignored. The public route uses the candidate writer (empty converters); the handwritten control uses BCL XmlWriter with fixed native settings. Both paths read each getter once in member order, use string identity/XmlConvert formatting and StringBuilder/StringWriter output, but the writer backends are not matched. Proxy omits general contract/option/cycle dispatch and boxing: observed differences apply only to these two measured paths, NOT a bound, generated-handler result or guaranteed speedup. Literal endpoint validation, not every timed output. Deadline overhead included; thread managed allocations only, process-wide GC. No cold-start, CPU isolation, confidence interval, general XML/backend/AOT or acceptance claim. External runner owns fresh-process replication and hard timeout; paired operation order alternates within each process."
-        }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        }, s_indentedJson));
     }
 
     private static void ValidateGenerated(XmlSerializerOptions options)

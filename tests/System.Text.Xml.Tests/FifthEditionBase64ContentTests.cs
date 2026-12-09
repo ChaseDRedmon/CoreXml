@@ -327,7 +327,7 @@ public sealed class FifthEditionBase64ContentTests
         // Framework serializer implementations may skip WriteBase64 for an empty array.
         if (length == 0)
             Assert.Contains(Encoding.UTF8.GetString(sink.Buffer.WrittenSpan),
-                new[] { declaration + body, declaration + "<binary><data/></binary>" });
+                new[] { declaration + body, declaration + "<binary><data/></binary>" }, StringComparer.Ordinal);
         else
             AssertWire(sink, declaration + body);
         using var input = new MemoryStream(sink.Buffer.WrittenSpan.ToArray());

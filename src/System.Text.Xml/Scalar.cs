@@ -50,14 +50,20 @@ internal static class Scalar
         if (type == typeof(Memory<byte>)) return value is Memory<byte> mem && mem.Equals(default);
         if (type == typeof(ReadOnlyMemory<byte>)) return value is ReadOnlyMemory<byte> rmem && rmem.Equals(default);
         if (Nullable.GetUnderlyingType(type) is not null)
+        {
+#pragma warning disable CA2201, MA0012 // Preserves BCL unbox/nullable default-check exception parity.
             throw new NullReferenceException();
+#pragma warning restore CA2201, MA0012
+        }
         throw new ArgumentException($"Type '{type}' must be a value type.", nameof(type));
     }
 
     internal static string FormatDeclared(object value, Type type)
     {
         var actualType = Nullable.GetUnderlyingType(type) ?? type;
+#pragma warning disable MA0015 // Contract pins ParamName == null for malformed property-getter assignability failures.
         if (!actualType.IsInstanceOfType(value)) throw new ArgumentException($"Value is not assignable to '{type}'.");
+#pragma warning restore MA0015
         return Format(value, type);
     }
 
@@ -211,7 +217,7 @@ internal static class Scalar
             throw new InvalidOperationException($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
 
         // Zero with no zero-valued member formats as empty text; stock serializes that as an empty element.
-        return string.Join(" ", parts);
+        return string.Join(' ', parts);
     }
 
     internal static object ParseEnum(string text, Type enumType)
@@ -292,7 +298,7 @@ internal static class Scalar
             }
             Names = names.ToArray();
             Values = values.ToArray();
-            IsFlags = enumType.GetCustomAttributes(typeof(FlagsAttribute), inherit: false).Length > 0;
+            IsFlags = Attribute.IsDefined(enumType, typeof(FlagsAttribute), inherit: false);
             // Stock message type displays (oracle runs 4-5): writes use the dot-separated full name
             // ("Ns.Plain"; nested "Outer.Inner"); flags reads prepend C# symbol display "global::";
             // ordinary reads keep the bare type name at their throw site. '+' becomes '.' in both forms.
@@ -318,8 +324,8 @@ internal static class Scalar
     {
         ArgumentNullException.ThrowIfNull(text);
         var value = text.AsSpan().Trim(" \t\r\n");
-        if (value.SequenceEqual("-INF")) return float.NegativeInfinity;
-        if (value.SequenceEqual("INF")) return float.PositiveInfinity;
+        if (value is "-INF") return float.NegativeInfinity;
+        if (value is "INF") return float.PositiveInfinity;
         float result = float.Parse(value, FloatingStyle, NumberFormatInfo.InvariantInfo);
         return result == 0 && value[0] == '-' ? -0f : result;
     }
@@ -328,8 +334,8 @@ internal static class Scalar
     {
         ArgumentNullException.ThrowIfNull(text);
         var value = text.AsSpan().Trim(" \t\r\n");
-        if (value.SequenceEqual("-INF")) return double.NegativeInfinity;
-        if (value.SequenceEqual("INF")) return double.PositiveInfinity;
+        if (value is "-INF") return double.NegativeInfinity;
+        if (value is "INF") return double.PositiveInfinity;
         // Preserve the historical double-specific whitespace styles after XML trimming.
         double result = double.Parse(value, FloatingStyle | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
         return result == 0 && value[0] == '-' ? -0d : result;

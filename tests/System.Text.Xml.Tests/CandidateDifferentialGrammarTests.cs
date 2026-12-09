@@ -15,7 +15,7 @@ public sealed class CandidateDifferentialGrammarTests
     [Fact]
     public void Seeded_grammar_matches_independent_events_on_original_bytes()
     {
-        var coverage = new HashSet<string>();
+        var coverage = new HashSet<string>(StringComparer.Ordinal);
         uint state = Seed;
         for (int sample = 0; sample < 96; sample++)
         {
@@ -181,7 +181,7 @@ public sealed class CandidateDifferentialGrammarTests
                 }
             }
         }
-        Assert.Equal(10, mutations.Select(x => x.Reason).Distinct().Count());
+        Assert.Equal(10, mutations.Select(x => x.Reason).Distinct(StringComparer.Ordinal).Count());
     }
 
     private static void Check(List<string> expected, CoreXmlReader reader, string repro)
@@ -189,7 +189,7 @@ public sealed class CandidateDifferentialGrammarTests
         List<string>? actual = null;
         Exception? error = Xunit.Record.Exception(() => actual = ReadEvents(reader));
         Assert.True(error is null, repro + $", unexpected error={error}");
-        Assert.True(expected.SequenceEqual(actual!), repro + "\nexpected=" + string.Join("\n", expected) +
+        Assert.True(expected.SequenceEqual(actual!, StringComparer.Ordinal), repro + "\nexpected=" + string.Join("\n", expected) +
             "\nactual=" + string.Join("\n", actual!));
     }
 
@@ -198,7 +198,7 @@ public sealed class CandidateDifferentialGrammarTests
         List<string>? actual = null;
         Exception? error = Xunit.Record.Exception(() => actual = ReadEvents(reader));
         Assert.True(error is null, repro + $", unexpected error={error}");
-        Assert.True(expected.SequenceEqual(actual!), repro + "\nexpected=" + string.Join("\n", expected) +
+        Assert.True(expected.SequenceEqual(actual!, StringComparer.Ordinal), repro + "\nexpected=" + string.Join("\n", expected) +
             "\nactual=" + string.Join("\n", actual!));
     }
 

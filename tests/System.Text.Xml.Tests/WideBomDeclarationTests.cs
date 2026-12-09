@@ -164,7 +164,7 @@ public sealed class WideBomDeclarationTests
                 // Default UTF-8 reaches the lexer: LE has NUL after '<'; BE starts with NUL.
                 AssertParserFailure(await Assert.ThrowsAsync<XmlProcessingException>(() => Read(route, input)),
                     ParserErrorCode.MalformedSubset, order == 0 ? "Invalid XML name character." : "Invalid XML character.");
-            else if (!bom && name == "utf-16")
+            else if (!bom && string.Equals(name, "utf-16", StringComparison.Ordinal))
                 AssertParserFailure(await Assert.ThrowsAsync<XmlProcessingException>(() => Read(route, input)),
                     ParserErrorCode.InvalidEncoding, "Generic UTF-16 requires a matching byte-order mark.");
             else
@@ -207,7 +207,7 @@ public sealed class WideBomDeclarationTests
             AssertHistoricalOutcome(bytes, fragment, route, expected, nativeError);
             using var input = new Fragmented(bytes, fragment, route >= 2);
             var error = await Assert.ThrowsAsync<XmlProcessingException>(() => Read(route, input));
-            bool opposite = order == 0 ? name == "unicodeFFFE" : name.Equals("unicode", StringComparison.OrdinalIgnoreCase);
+            bool opposite = order == 0 ? string.Equals(name, "unicodeFFFE", StringComparison.Ordinal) : name.Equals("unicode", StringComparison.OrdinalIgnoreCase);
             if (opposite)
                 AssertParserFailure(error, ParserErrorCode.InvalidEncoding,
                     "XML encoding declaration contradicts the byte-order mark or signature.");
@@ -254,8 +254,8 @@ public sealed class WideBomDeclarationTests
             if (order >= 2)
                 AssertParserFailure(error, ParserErrorCode.UnsupportedEncoding, "Unsupported XML byte signature/order.");
             else
-                AssertParserFailure(error, ParserErrorCode.InvalidEncoding, name == "utf-32"
-                    ? "UTF-32 declaration contradicts the byte signature."
+                AssertParserFailure(error, ParserErrorCode.InvalidEncoding, string.Equals(name, "utf-32"
+, StringComparison.Ordinal) ? "UTF-32 declaration contradicts the byte signature."
                     : "XML encoding declaration contradicts the byte-order mark or signature.");
             Assert.False(input.Closed);
         }

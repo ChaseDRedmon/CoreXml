@@ -70,7 +70,7 @@ public sealed class ElementContentWhitespaceTests
                 if (reader.NodeType == CoreXmlNodeType.Element)
                 {
                     scopes.Add((reader.Name, reader.XmlSpace));
-                    if (reader.Name == "r")
+                    if (string.Equals(reader.Name, "r", StringComparison.Ordinal))
                     {
                         Assert.True(reader.MoveToAttribute("xml:space"));
                         Assert.True(reader.IsDefault); Assert.Equal(CoreXmlSpace.Preserve, reader.XmlSpace);

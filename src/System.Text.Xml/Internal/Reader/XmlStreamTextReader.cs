@@ -27,7 +27,7 @@ internal sealed class XmlStreamTextReader : TextReader
     private bool _initialized, _configured, _bom, _eof, _closed;
     private bool _utf8ScalarBoundary;
     private volatile bool _failed;
-    private readonly object _operationGate = new();
+    private readonly Lock _operationGate = new();
     private bool _reading;
 
     internal XmlStreamTextReader(Stream source, bool strictUtf8Utf16 = false, bool historicalExperimentalSemantics = false,

@@ -35,7 +35,7 @@ public sealed class ProductionTransportArchiveTests(ITestOutputHelper output)
             Assert.All(results, r => Expect(r, "Agreement", true));
             if (structured)
             {
-                Expect(results[^1], "OutcomeAgreementCounts", new Dictionary<string, int> { ["accepted-to-eof"] = 1, ["rejected"] = 2, ["policy-excluded"] = 0 });
+                Expect(results[^1], "OutcomeAgreementCounts", new Dictionary<string, int>(StringComparer.Ordinal) { ["accepted-to-eof"] = 1, ["rejected"] = 2, ["policy-excluded"] = 0 });
                 ProductionTransportContractTests.CheckPreflight(a.RootElement, b.RootElement, ordinary, capped, originals, catalog, overlay, archive, directory);
             }
             output.WriteLine($"Selected original transport reports ({(structured ? "structured" : "unstructured")}) and comparisons: {directory}");
@@ -102,7 +102,7 @@ public sealed class ProductionTransportArchiveTests(ITestOutputHelper output)
         var first = Validate(ordinary, false, candidate, originals, catalog, overlay, archive, live, structured);
         var second = Validate(capped, true, candidate, originals, catalog, overlay, archive, live, structured);
         var strict = Compare(ordinary, capped, first, second, false);
-        var metadataFields = strict.EnumerateObject().Where(p => p.Name != "ArchiveBinding").ToDictionary(p => p.Name, p => p.Value);
+        var metadataFields = strict.EnumerateObject().Where(p => !string.Equals(p.Name, "ArchiveBinding", StringComparison.Ordinal)).ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
         Equal(unbound, JsonSerializer.SerializeToElement(metadataFields));
         var inputs = new { Ordinary = Hash(ReadBounded(ordinaryPath, CanonicalCorpusAudit.ReportLimit)), ShortRead = Hash(ReadBounded(cappedPath, CanonicalCorpusAudit.ReportLimit)) };
         if (!structured)
@@ -116,7 +116,7 @@ public sealed class ProductionTransportArchiveTests(ITestOutputHelper output)
 
     internal static void WriteComparison(string path, JsonElement value, object inputs)
     {
-        var result = value.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value); result.Add("InputReportSha256", inputs);
+        var result = value.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value, StringComparer.Ordinal); result.Add("InputReportSha256", inputs);
         byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(result); Assert.InRange(bytes.Length, 1, 32 * 1024 * 1024); using var file = new FileStream(path, FileMode.CreateNew); file.Write(bytes);
     }
 

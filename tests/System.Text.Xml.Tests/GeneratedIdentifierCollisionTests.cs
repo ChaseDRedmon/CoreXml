@@ -62,8 +62,8 @@ public sealed class GeneratedIdentifierCollisionTests
     public void CollidingNamespaceBoundaryModels_CompileAndBindInBothDirections()
     {
         MetadataReference[] references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator).Distinct()
-            .Where(p => p != Core).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
+            .Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
+            .Where(p => !string.Equals(p, Core, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
         var compilation = CSharpCompilation.Create("IdentCollision" + Guid.NewGuid().ToString("N"),
             [CSharpSyntaxTree.ParseText(Sources, path: "input.cs", encoding: Encoding.UTF8)], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
@@ -135,8 +135,8 @@ public sealed class GeneratedIdentifierCollisionTests
         // Member XML names are runtime literals, never identifier fragments — dotted, underscored and dashed
         // names in one model keep working unchanged.
         MetadataReference[] references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator).Distinct()
-            .Where(p => p != Core).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
+            .Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
+            .Where(p => !string.Equals(p, Core, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
         var compilation = CSharpCompilation.Create("IdentMembers" + Guid.NewGuid().ToString("N"),
             [CSharpSyntaxTree.ParseText(Sources, path: "input.cs", encoding: Encoding.UTF8)], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
@@ -182,8 +182,8 @@ public sealed class GeneratedIdentifierCollisionTests
         // Review P3: the nested-member and collection-item identifier references (distinct derivation sites)
         // must also resolve the colliding types correctly, not just the top-level dispatch.
         MetadataReference[] references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator).Distinct()
-            .Where(p => p != Core).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
+            .Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
+            .Where(p => !string.Equals(p, Core, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
         var compilation = CSharpCompilation.Create("IdentBag" + Guid.NewGuid().ToString("N"),
             [CSharpSyntaxTree.ParseText(Sources, path: "input.cs", encoding: Encoding.UTF8)], references,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));

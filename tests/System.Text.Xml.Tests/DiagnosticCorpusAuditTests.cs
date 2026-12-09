@@ -34,11 +34,11 @@ public sealed class DiagnosticCorpusAuditTests(ITestOutputHelper output)
     {
         string evidence = Path.Combine(CorpusRepository.ReportRoot, $"diagnostic-audit-{Guid.NewGuid():N}");
         string corpus = Path.Combine(evidence, "xmlconf"); Directory.CreateDirectory(corpus);
-        var pins = Selected.Concat(Extra).Select(id => DiagnosticOracle.Cases.Single(p => p.Id == id)).ToArray();
+        var pins = Selected.Concat(Extra).Select(id => DiagnosticOracle.Cases.Single(p => string.Equals(p.Id, id, StringComparison.Ordinal))).ToArray();
         Assert.Equal("29dd3b2d800767218dd4152355e3dcd07260249eb755c583bd7b6d15a6435959",
             CanonicalHash(JsonSerializer.SerializeToElement(pins.Select(p => new { p.Id, p.RelativePath, p.Length, p.Sha256, p.Offset, p.SpanLength, p.Category }))));
         Assert.Equal("33206abc531dabfec8d89adedb68e2f6fa7024f618f20c20a484f9c3db867665",
-            CanonicalHash(JsonSerializer.SerializeToElement(pins.Where(p => Extra.Contains(p.Id)).ToDictionary(p => p.Id, p => p.AttributesSha256))));
+            CanonicalHash(JsonSerializer.SerializeToElement(pins.Where(p => Extra.Contains(p.Id)).ToDictionary(p => p.Id, p => p.AttributesSha256, StringComparer.Ordinal))));
         try
         {
             PrepareOriginals(corpus, pins);
@@ -55,7 +55,7 @@ public sealed class DiagnosticCorpusAuditTests(ITestOutputHelper output)
             foreach (string id in Extra) Pair([id], false, 1, id);
             Pair(Selected, false, 2, "all-raw");
             Pair(Selected.Where(id => !IsBom(id)).ToArray(), false, 0, "previous-all");
-            Pair(Selected.Where(id => id != "hst-lhs-008").ToArray(), true, 0, "eight-overlay");
+            Pair(Selected.Where(id => !string.Equals(id, "hst-lhs-008", StringComparison.Ordinal)).ToArray(), true, 0, "eight-overlay");
             Pair(Selected, true, 0, "all");
             Assert.Equal(54, launches); Assert.Equal(24, comparisons); Assert.Equal(45, observations);
             CheckIntegrity(corpus, evidence, pins, manifest, overlay);
@@ -121,9 +121,9 @@ public sealed class DiagnosticCorpusAuditTests(ITestOutputHelper output)
         foreach (string id in new[] { "hst-lhs-007", "hst-lhs-008" })
         {
             // Existing independent ordinary valid corpus originals of matching length.
-            string positive = id == "hst-lhs-007" ? "ibm/valid/P22/ibm22v02.xml" : "xmltest/valid/sa/117.xml";
+            string positive = string.Equals(id, "hst-lhs-007", StringComparison.Ordinal) ? "ibm/valid/P22/ibm22v02.xml" : "xmltest/valid/sa/117.xml";
             byte[] replacement = ReadBounded(Path.Combine(CorpusRepository.CorpusRoot, positive), 4194304);
-            Assert.Equal(id == "hst-lhs-007" ? "f6f036fd8b997f44a3ef64f684fa1c19aa7addeb1873f21f3f18c0346fff5d56" : "298b129881b69782c2767d085029e7585dd34f57ec3250f47cf073d8d1ed5627", Hash(replacement));
+            Assert.Equal(string.Equals(id, "hst-lhs-007", StringComparison.Ordinal) ? "f6f036fd8b997f44a3ef64f684fa1c19aa7addeb1873f21f3f18c0346fff5d56" : "298b129881b69782c2767d085029e7585dd34f57ec3250f47cf073d8d1ed5627", Hash(replacement));
             foreach (bool parity in new[] { false, true })
             {
                 string suffix = id + "-" + (parity ? "parity" : "baseline");
@@ -136,10 +136,10 @@ public sealed class DiagnosticCorpusAuditTests(ITestOutputHelper output)
 
         void InputControls(string id, string[] options, string suffix, byte[] replacement)
         {
-            var pin = pins.Single(p => p.Id == id);
+            var pin = pins.Single(p => string.Equals(p.Id, id, StringComparison.Ordinal));
             string path = Path.Combine(corpus, pin.RelativePath);
             byte[] original = File.ReadAllBytes(path);
-            Assert.Equal(pin.Sha256, Hash(original)); Assert.Equal(pin.Length, replacement.Length); Assert.NotEqual(pin.Sha256, Hash(replacement));
+            Assert.Equal(pin.Sha256, Hash(original)); Assert.Equal(pin.Length, replacement.Length); Assert.NotEqual(pin.Sha256, Hash(replacement), StringComparer.Ordinal);
             // The independent positive document is only used to check rejection by the
             // immutable input identity fence, not as a new parser negative case.
             try
@@ -173,7 +173,7 @@ public sealed class DiagnosticCorpusAuditTests(ITestOutputHelper output)
         var directories = new HashSet<string>(StringComparer.Ordinal) { corpus };
         foreach (string file in files)
         {
-            for (var parent = Path.GetDirectoryName(file); parent is not null && parent != corpus; parent = Path.GetDirectoryName(parent))
+            for (var parent = Path.GetDirectoryName(file); parent is not null && !string.Equals(parent, corpus, StringComparison.Ordinal); parent = Path.GetDirectoryName(parent))
                 directories.Add(parent);
             File.Delete(file);
         }
@@ -211,7 +211,7 @@ public sealed class DiagnosticCorpusAuditTests(ITestOutputHelper output)
         }
     }
 
-    internal static DiagnosticCase[] HistoricalPins() => Selected.Concat(Extra).Select(id => DiagnosticOracle.Cases.Single(p => p.Id == id)).ToArray();
+    internal static DiagnosticCase[] HistoricalPins() => Selected.Concat(Extra).Select(id => DiagnosticOracle.Cases.Single(p => string.Equals(p.Id, id, StringComparison.Ordinal))).ToArray();
 
     internal static void CheckArchivedParity(JsonElement baseline, JsonElement report) => CheckParity(baseline, report, null, HistoricalPins(), false, null);
 
@@ -225,26 +225,26 @@ public sealed class DiagnosticCorpusAuditTests(ITestOutputHelper output)
             bool has = baseline.TryGetProperty(key, out var value); Assert.Equal(has, report.TryGetProperty(key, out var actual)); if (has) Equal(value, actual);
         }
         bool owned = OwnedContract(baseline); Assert.Equal(owned, OwnedContract(report));
-        bool consolidated = generation == "consolidated-core-reader-source-v2";
+        bool consolidated = string.Equals(generation, "consolidated-core-reader-source-v2", StringComparison.Ordinal);
         if (live) { CheckIdentityAndScope(baseline, overlay, corpus!); CheckIdentityAndScope(report, overlay, corpus!); }
         var oldRows = baseline.GetProperty("Results").EnumerateArray().ToArray();
         var rows = report.GetProperty("Results").EnumerateArray().ToArray();
         Assert.NotEmpty(oldRows); Assert.Equal(oldRows.Length, rows.Length);
-        if (ids is not null) { Assert.Equal(ids.Order(StringComparer.Ordinal), oldRows.Select(Id)); Assert.Equal(ids.Order(StringComparer.Ordinal), rows.Select(Id)); }
+        if (ids is not null) { Assert.Equal(ids.Order(StringComparer.Ordinal), oldRows.Select(Id), StringComparer.Ordinal); Assert.Equal(ids.Order(StringComparer.Ordinal), rows.Select(Id), StringComparer.Ordinal); }
         // Only explicitly opted-in transport rows may change the baseline report.
-        var stripped = report.EnumerateObject().ToDictionary(p => p.Name, p => p.Value);
+        var stripped = report.EnumerateObject().ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
         stripped["Results"] = JsonSerializer.SerializeToElement(rows.Select(row => row.EnumerateObject()
-            .Where(p => p.Name != "TransportParity" && !(IsRaw(Id(row)) && p.Name is "Utf8FeedSplits" or "Utf8Sequence"))
-            .ToDictionary(p => p.Name, p => p.Value)));
+            .Where(p => !string.Equals(p.Name, "TransportParity", StringComparison.Ordinal) && !(IsRaw(Id(row)) && p.Name is "Utf8FeedSplits" or "Utf8Sequence"))
+            .ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal)));
         Equal(baseline, JsonSerializer.SerializeToElement(stripped));
         foreach (var row in oldRows)
         {
             Assert.False(row.TryGetProperty("TransportParity", out _));
-            CheckRaw(row, pins.Single(p => p.Id == Id(row)), false);
+            CheckRaw(row, pins.Single(p => string.Equals(p.Id, Id(row), StringComparison.Ordinal)), false);
         }
         foreach (var row in rows)
         {
-            var pin = pins.Single(p => p.Id == Id(row)); CheckOracle(row, pin, corpus); CheckDecoded(row, pin.Id); CheckRaw(row, pin, true);
+            var pin = pins.Single(p => string.Equals(p.Id, Id(row), StringComparison.Ordinal)); CheckOracle(row, pin, corpus); CheckDecoded(row, pin.Id); CheckRaw(row, pin, true);
             var observations = row.GetProperty("Observations").EnumerateArray().ToArray();
             Assert.Equal(2, observations.Length); Assert.Equal(Engines.Order(StringComparer.Ordinal), observations.Select(o => Get(o, "Engine")).Order(StringComparer.Ordinal));
             foreach (var observation in observations) CheckObservation(observation, pin, owned, consolidated);
@@ -258,7 +258,7 @@ public sealed class DiagnosticCorpusAuditTests(ITestOutputHelper output)
                 if (cap == 1) Assert.True(delivered > 1 && calls >= delivered);
                 var actual = p.GetProperty("Observation"); CheckObservation(actual, pin, owned, consolidated);
                 string engine = Get(p, "Engine"); Expect(actual, "Engine", engine);
-                var expected = observations.Single(o => Get(o, "Engine") == engine);
+                var expected = observations.Single(o => string.Equals(Get(o, "Engine"), engine, StringComparison.Ordinal));
                 foreach (string field in IsExpanded(pin.Id) ? [.. MatchFields, "PublishedElements"] : MatchFields) Equal(expected.GetProperty(field), actual.GetProperty(field));
                 foreach (string field in new[] { "NativeResourceTextMatch", "DiagnosticBasis", "ImmediateInnerExceptionType" })
                 {
@@ -328,27 +328,27 @@ public sealed class DiagnosticCorpusAuditTests(ITestOutputHelper output)
         foreach (var c in controls)
         {
             Fields(c, "Engine", "DeclaredEncoding", "RootName", "Eof", "Outcome");
-            Expect(c, "DeclaredEncoding", id == "hst-lhs-008" ? "utf-8" : "iso-8859-1"); Expect(c, "RootName", "x"); Expect(c, "Eof", true); Expect(c, "Outcome", "accepted-decoded-control");
+            Expect(c, "DeclaredEncoding", string.Equals(id, "hst-lhs-008", StringComparison.Ordinal) ? "utf-8" : "iso-8859-1"); Expect(c, "RootName", "x"); Expect(c, "Eof", true); Expect(c, "Outcome", "accepted-decoded-control");
         }
     }
 
     internal static void CheckObservation(JsonElement observation, DiagnosticCase pin, bool owned, bool consolidated)
     {
-        string id = pin.Id, engine = Get(observation, "Engine"); Assert.Contains(engine, Engines);
-        bool decoded = engine == "decoded-experimental";
+        string id = pin.Id, engine = Get(observation, "Engine"); Assert.Contains(engine, Engines, StringComparer.Ordinal);
+        bool decoded = string.Equals(engine, "decoded-experimental", StringComparison.Ordinal);
         if (owned || Extra.Contains(id)) Expect(observation, "ExceptionType", decoded ? consolidated ? "System.Text.Xml.Internal.Reader.ParserFailure" : "System.Text.Xml.Experimental.Reader.ParserFailure" : "System.Xml.XmlException");
         Nonempty(observation, "Message", "ExceptionType"); Assert.True(observation.GetProperty("Line").GetInt32() >= 0); Assert.True(observation.GetProperty("Column").GetInt32() >= 0);
         string message = Get(observation, "Message");
         if (Extra.Contains(id))
         {
-            string[] optional = id == "rmt-e2e-61" ? ["NativeResourceTextMatch"] : id == "rmt-e2e-27" ? ["DiagnosticBasis", "ImmediateInnerExceptionType"] : [];
+            string[] optional = string.Equals(id, "rmt-e2e-61", StringComparison.Ordinal) ? ["NativeResourceTextMatch"] : string.Equals(id, "rmt-e2e-27", global::System.StringComparison.Ordinal) ? ["DiagnosticBasis", "ImmediateInnerExceptionType"] : [];
             Fields(observation, [.. ObservationFields, .. optional.Where(n => observation.TryGetProperty(n, out _))]);
             if (decoded)
             {
                 Expect(observation, "Outcome", "normative-rejection-corroborated"); Expect(observation, "Category", pin.Category);
                 Expect(observation, "Code", IsRaw(id) ? "MalformedDocument" : "InvalidEncoding");
-                Phrase(message, IsRaw(id) ? "']]>' is forbidden in character data." : id == "rmt-e2e-27" ? "Invalid or truncated XML byte sequence." : "Generic UTF-16 requires a matching byte-order mark.");
-                if (id == "rmt-e2e-27")
+                Phrase(message, IsRaw(id) ? "']]>' is forbidden in character data." : string.Equals(id, "rmt-e2e-27", StringComparison.Ordinal) ? "Invalid or truncated XML byte sequence." : "Generic UTF-16 requires a matching byte-order mark.");
+                if (string.Equals(id, "rmt-e2e-27", StringComparison.Ordinal))
                 {
                     Expect(observation, "DiagnosticBasis", "experimental-owned-decoder: InvalidEncoding + Invalid or truncated XML byte sequence. + immediate System.Text.DecoderFallbackException"); Expect(observation, "ImmediateInnerExceptionType", "System.Text.DecoderFallbackException");
                 }
@@ -357,9 +357,9 @@ public sealed class DiagnosticCorpusAuditTests(ITestOutputHelper output)
             else
             {
                 Expect(observation, "Outcome", "rejection-unclassified"); Null(observation, "Category", "Code"); Assert.False(observation.TryGetProperty("DiagnosticBasis", out _));
-                if (id == "rmt-e2e-61")
+                if (string.Equals(id, "rmt-e2e-61", StringComparison.Ordinal))
                 {
-                    bool marker = observation.GetProperty("Line").GetInt32() == 0 && observation.GetProperty("Column").GetInt32() == 0 && message == "There is no Unicode byte order mark. Cannot switch to Unicode.";
+                    bool marker = observation.GetProperty("Line").GetInt32() == 0 && observation.GetProperty("Column").GetInt32() == 0 && string.Equals(message, "There is no Unicode byte order mark. Cannot switch to Unicode.", StringComparison.Ordinal);
                     Assert.Equal(marker, observation.TryGetProperty("NativeResourceTextMatch", out _)); if (marker) Expect(observation, "NativeResourceTextMatch", "Xml_MissingByteOrderMark");
                 }
             }
@@ -375,7 +375,7 @@ public sealed class DiagnosticCorpusAuditTests(ITestOutputHelper output)
         }
         if (IsBom(id))
         {
-            Phrase(message, decoded ? "XML encoding declaration contradicts the byte-order mark or signature." : id == "hst-lhs-008" ? "The XML encoding declaration conflicts with the byte order mark." : "The XML encoding declaration conflicts with the UTF-8 byte order mark.");
+            Phrase(message, decoded ? "XML encoding declaration contradicts the byte-order mark or signature." : string.Equals(id, "hst-lhs-008", StringComparison.Ordinal) ? "The XML encoding declaration conflicts with the byte order mark." : "The XML encoding declaration conflicts with the UTF-8 byte order mark.");
             if (decoded) Expect(observation, "Code", "InvalidEncoding");
         }
         if (IsDtd(id))
@@ -409,7 +409,7 @@ public sealed class DiagnosticCorpusAuditTests(ITestOutputHelper output)
     private static string Id(JsonElement row) => Get(row.GetProperty("Oracle"), "Id");
     private static bool IsBom(string id) => id is "hst-lhs-007" or "hst-lhs-008";
     private static bool IsRaw(string id) => id is "not-wf-sa-025" or "not-wf-sa-026" or "not-wf-sa-029";
-    private static bool IsExpanded(string id) => id == "rmt-ns10-012";
+    private static bool IsExpanded(string id) => string.Equals(id, "rmt-ns10-012", StringComparison.Ordinal);
     private static bool IsDtd(string id) => id is "rmt-ns10-043" or "rmt-ns10-044";
-    private static void Phrase(string message, string phrase) => Assert.True(message == phrase || message.StartsWith(phrase + " ", StringComparison.Ordinal));
+    private static void Phrase(string message, string phrase) => Assert.True(string.Equals(message, phrase, StringComparison.Ordinal) || message.StartsWith(phrase + " ", StringComparison.Ordinal));
 }

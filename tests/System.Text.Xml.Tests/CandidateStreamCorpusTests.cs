@@ -15,6 +15,7 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
     private const int RequiredIds = 2585;
     private const int MaxInputBytes = 16 * 1024 * 1024;
     private static readonly int[] Buffers = [1, 7, 64];
+    private static readonly JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
 
     [CorpusFact, Trait("Category", "Corpus")]
     public void Fifth_edition_stream_corpus_discovery_accounts_for_every_case_and_buffer()
@@ -89,7 +90,7 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
                     using var candidate = new CandidateXmlReader(input, true,
                         elementDepthLimit: 1024, bufferSize: buffer, historicalExperimentalSemantics: true);
                     while (candidate.Read()) { }
-                    records.Add(new(id, buffer, kind, expected, "accept", expected == "accept" ? "pass" : "mismatch", "", hash));
+                    records.Add(new(id, buffer, kind, expected, "accept", string.Equals(expected, "accept", StringComparison.Ordinal) ? "pass" : "mismatch", "", hash));
                 }
                 catch (ParserFailure e)
                 {
@@ -103,7 +104,7 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
             }
         }
 
-        var counts = records.GroupBy(x => x.Status).ToDictionary(g => g.Key, g => g.Count());
+        var counts = records.GroupBy(x => x.Status, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
         var reportPath = Path.Combine(CorpusRepository.ReportRoot, $"candidate-stream-corpus-{DateTime.UtcNow:yyyyMMddTHHmmssfffZ}-{Guid.NewGuid():N}.json");
         Directory.CreateDirectory(Path.GetDirectoryName(reportPath)!);
         using (var file = new FileStream(reportPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
@@ -119,7 +120,7 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
                         ElementDepthLimit = 1024, EntityDepthLimit = 64, ContentModelDepthLimit = 64 }
                 },
                 UniqueIds = byId.Count, Rows = records.Count, Counts = counts, Results = records
-            }, new JsonSerializerOptions { WriteIndented = true });
+            }, s_indentedJson);
 
         output.WriteLine("Candidate stream discovery report: " + reportPath);
         Assert.Equal(RequiredIds * Buffers.Length, records.Count);
@@ -127,9 +128,9 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
         Assert.DoesNotContain(records, x => x.Status is "harness-error" or "unexpected-error");
         foreach (var group in records.GroupBy(x => (x.Id, x.Buffer)))
             Assert.Single(group);
-        foreach (var group in records.GroupBy(x => x.Id))
+        foreach (var group in records.GroupBy(x => x.Id, StringComparer.Ordinal))
             Assert.Equal(3, group.Count());
-        foreach (var group in records.GroupBy(x => x.Id))
+        foreach (var group in records.GroupBy(x => x.Id, StringComparer.Ordinal))
             Assert.Single(group.Select(x => (x.Actual, x.Status)).Distinct());
     }
 
@@ -155,7 +156,7 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
     // constraints must not silently become malformed-subset syntax credit.
     private static (string Actual, string Status) ClassifyFailure(ParserFailure error, string expected)
     {
-        string result = expected == "reject" ? "pass" : "mismatch";
+        string result = string.Equals(expected, "reject", StringComparison.Ordinal) ? "pass" : "mismatch";
         return error.Code switch
         {
             ParserErrorCode.InvalidXmlSpace => ("unverified", "optional-report"),
@@ -198,7 +199,7 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
     {
         var error = new ParserFailure(Enum.Parse<ParserErrorCode>(code), "not a classifier input", new("", 1, 1, 0));
         Assert.Equal((actual, status), ClassifyFailure(error, "reject"));
-        if (actual == "reject")
+        if (string.Equals(actual, "reject", StringComparison.Ordinal))
             Assert.Equal((actual, status.Replace("pass", "mismatch", StringComparison.Ordinal)), ClassifyFailure(error, "accept"));
     }
 

@@ -1,8 +1,8 @@
 using System.Text.Json;
 using XmlParserAudit;
 
-bool inventoryMode = args.Length > 0 && args[0] == "--api-inventory";
-if (inventoryMode ? args.Length != 3 : args.Length is < 3 or > 4 || (args.Length == 4 && args[3] != "--fetch"))
+bool inventoryMode = args.Length > 0 && string.Equals(args[0], "--api-inventory", StringComparison.Ordinal);
+if (inventoryMode ? args.Length != 3 : args.Length is < 3 or > 4 || (args.Length == 4 && !string.Equals(args[3], "--fetch", StringComparison.Ordinal)))
 {
     Console.Error.WriteLine("Usage: XmlParserAudit <source-directory> <net10-reference-directory> <report.json> [--fetch]");
     Console.Error.WriteLine("   or: XmlParserAudit --api-inventory <net10-reference-directory> <fresh-report.json>");

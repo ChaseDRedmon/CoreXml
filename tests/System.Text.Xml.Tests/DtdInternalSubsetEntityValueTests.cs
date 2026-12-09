@@ -31,8 +31,8 @@ public sealed class DtdInternalSubsetEntityValueTests
     {
         string owner = (duplicate ? "<!ENTITY " + (parameter ? "% " : "") + "owner 'kept'>" : "") +
             "<!ENTITY " + (parameter ? "% " : "") + "owner 'é😀&missing;'>";
-        string subset = "<!ENTITY % unused ''>" + (history == "empty-before" ? Pe("") : "") + owner +
-            (history == "comment-after" ? Pe(Comment) : "");
+        string subset = "<!ENTITY % unused ''>" + (string.Equals(history, "empty-before", StringComparison.Ordinal) ? Pe("") : "") + owner +
+            (string.Equals(history, "comment-after", StringComparison.Ordinal) ? Pe(Comment) : "");
         string xml = Declaration(standalone) + "<!DOCTYPE r [\r\n<!--😀-->\r\n" + subset + "\r\n]>\r\n<r/>";
         foreach (int chunk in new[] { 1, 7, 64 })
         foreach (bool bytes in new[] { false, true })
@@ -41,10 +41,10 @@ public sealed class DtdInternalSubsetEntityValueTests
             using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true)
                 : new CandidateXmlReader(text, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true);
             Drain(reader); Assert.NotNull(reader.Dtd);
-            Assert.Equal(history != "none", reader.Dtd.HasParameterEntityReferences);
+            Assert.Equal(!string.Equals(history, "none", StringComparison.Ordinal), reader.Dtd.HasParameterEntityReferences);
             Assert.Equal(duplicate ? "kept" : "é😀&missing;", reader.Dtd.Entities[("owner", parameter)].Text);
             Assert.False(reader.Dtd.Entities.ContainsKey(("missing", false))); Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
-            long expanded = history == "comment-after" ? Comment.Length : 0;
+            long expanded = string.Equals(history, "comment-after", StringComparison.Ordinal) ? Comment.Length : 0;
             Assert.Equal(expanded, reader.Input.Budget.EntityCharacters);
             Assert.Equal(xml.Length + expanded, reader.Input.Budget.DocumentCharacters);
             Assert.Equal(standalone is null ? (bool?)null : false, reader.Standalone);
@@ -108,11 +108,11 @@ public sealed class DtdInternalSubsetEntityValueTests
     public void All_publication_paths_fail_at_the_saved_token_without_rewinding_or_charging(string mode)
     {
         const string subset = "\r\n<!ENTITY owner 'é😀&missing;'>";
-        bool bracket = mode == "bracket";
+        bool bracket = string.Equals(mode, "bracket", StringComparison.Ordinal);
         using var source = new RecordingReader(subset + (bracket ? "]unread" : ""), 1);
         using var input = new ParserInput(source, documentLimit: subset.Length + (bracket ? 1 : 0), entityLimit: 1, bufferSize: 1, baseUri: Base);
         var lexer = new InternalSubsetReader(input);
-        var entities = mode == "projection" ? lexer.ReadAll() : lexer.ReadModel(stopAtEndBracket: bracket).Entities;
+        var entities = string.Equals(mode, "projection", StringComparison.Ordinal) ? lexer.ReadAll() : lexer.ReadModel(stopAtEndBracket: bracket).Entities;
         Assert.Equal("é😀&missing;", entities[("owner", false)].Text);
         Assert.Equal(subset.Length + (bracket ? 1 : 0), source.Supplied);
         Assert.Equal(source.Supplied, input.Budget.DocumentCharacters); Assert.Equal(0, input.Budget.EntityCharacters);
@@ -129,11 +129,11 @@ public sealed class DtdInternalSubsetEntityValueTests
     [InlineData("document")] [InlineData("entity")] [InlineData("depth")]
     public void Failed_admission_limits_precede_pending_publication_checks(string kind)
     {
-        string subset = "<!ENTITY owner '&missing;'>" + (kind == "depth" ? Pe(Pe(Comment, "q")) : Pe(Comment));
-        using var input = new ParserInput(new StringReader(subset), documentLimit: kind == "document" ? subset.Length + Comment.Length - 1 : 10_000,
-            entityLimit: kind == "entity" ? Comment.Length - 1 : 10_000, entityDepthLimit: kind == "depth" ? 1 : 64, bufferSize: 1);
+        string subset = "<!ENTITY owner '&missing;'>" + (string.Equals(kind, "depth", StringComparison.Ordinal) ? Pe(Pe(Comment, "q")) : Pe(Comment));
+        using var input = new ParserInput(new StringReader(subset), documentLimit: string.Equals(kind, "document", StringComparison.Ordinal) ? subset.Length + Comment.Length - 1 : 10_000,
+            entityLimit: string.Equals(kind, "entity", StringComparison.Ordinal) ? Comment.Length - 1 : 10_000, entityDepthLimit: string.Equals(kind, "depth", StringComparison.Ordinal) ? 1 : 64, bufferSize: 1);
         var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
-        Assert.Equal(kind == "document" ? ParserErrorCode.DocumentLimit : kind == "entity" ? ParserErrorCode.EntityLimit : ParserErrorCode.EntityNestingLimit, error.Code);
+        Assert.Equal(string.Equals(kind, "document", StringComparison.Ordinal) ? ParserErrorCode.DocumentLimit : string.Equals(kind, "entity", StringComparison.Ordinal) ? ParserErrorCode.EntityLimit : ParserErrorCode.EntityNestingLimit, error.Code);
         Assert.Null(error.UnresolvedReference); Assert.Equal(ParserInputState.Error, input.State); Assert.Equal(0, input.EntityDepth);
     }
 
@@ -159,7 +159,7 @@ public sealed class DtdInternalSubsetEntityValueTests
     {
         foreach (string? standalone in new string?[] { null, "no" })
         {
-            string xml = Declaration(standalone) + "<!DOCTYPE r []>" + (context == "Content" ? "<r>&missing;</r>" : "<r a='&missing;'/>");
+            string xml = Declaration(standalone) + "<!DOCTYPE r []>" + (string.Equals(context, "Content", StringComparison.Ordinal) ? "<r>&missing;</r>" : "<r a='&missing;'/>");
             using var reader = new CandidateXmlReader(new StringReader(xml), true, bufferSize: 1, baseUri: Base, historicalExperimentalSemantics: true);
             var error = Assert.Throws<ParserFailure>(() => Drain(reader)); Assert.NotNull(reader.Dtd);
             var reference = Assert.IsType<UnresolvedEntityReference>(error.UnresolvedReference);

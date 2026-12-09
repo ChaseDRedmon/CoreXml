@@ -114,8 +114,8 @@ internal sealed class RawXmlFragmentValidator
     }
 
     private static bool IsWrapper(CandidateXmlReader reader, CoreXmlNodeType type, string uri) =>
-        reader.NodeType == type && reader.Depth == 0 && reader.Name == "r" &&
-        reader.LocalName == "r" && reader.Prefix.Length == 0 && reader.NamespaceURI == uri;
+        reader.NodeType == type && reader.Depth == 0 && string.Equals(reader.Name, "r", StringComparison.Ordinal) &&
+string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.Length == 0 && string.Equals(reader.NamespaceURI, uri, StringComparison.Ordinal);
 
     private static void AppendAttribute(StringBuilder builder, string value)
     {

@@ -57,7 +57,7 @@ public sealed class OwnedAsyncReaderOwnershipTests
                     (_, false) => await reader.ReadContentAsAsync(typeof(int), null),
                     _ => await reader.ReadElementContentAsAsync(typeof(int), null!)
                 };
-                if (kind == "typed") Assert.Equal(123, Assert.IsType<int>(result));
+                if (string.Equals(kind, "typed", StringComparison.Ordinal)) Assert.Equal(123, Assert.IsType<int>(result));
                 else Assert.Equal("123", Assert.IsType<string>(result));
             }
         }
@@ -174,10 +174,10 @@ public sealed class OwnedAsyncReaderOwnershipTests
                 Assert.False(reader.EOF);
                 Assert.Equal("urn:child", reader.LookupNamespace("p"));
                 Assert.True(reader.HasLineInfo());
-                return prefix == "p" ? "urn:explicit" : "urn:context";
+                return string.Equals(prefix, "p", StringComparison.Ordinal) ? "urn:explicit" : "urn:context";
             });
             await resources.Drive(gates, Convert());
-            Assert.Equal(suppliedContext ? (list ? new[] { "p", "", "p" } : new[] { "p" }) : Array.Empty<string>(), context.Calls);
+            Assert.Equal(suppliedContext ? (list ? new[] { "p", "", "p" } : new[] { "p" }) : Array.Empty<string>(), context.Calls, StringComparer.Ordinal);
             Assert.Equal((CoreXmlNodeType.Element, "after", "urn:parent"), (reader.NodeType, reader.Name, reader.LookupNamespace("p")));
             reader.Close();
             Assert.False(stream.Closed);
@@ -224,7 +224,7 @@ public sealed class OwnedAsyncReaderOwnershipTests
             await resources.Drive(gates, Convert());
             if (edition == Xml10Edition.Fifth)
             {
-                Assert.Equal(new[] { "" }, context.Calls);
+                Assert.Equal(new[] { "" }, context.Calls, StringComparer.Ordinal);
                 Assert.True(gates.Reads > atLookup);
                 Assert.True(gates.Eof);
                 Assert.True(reader.EOF);
@@ -268,7 +268,7 @@ public sealed class OwnedAsyncReaderOwnershipTests
         var reader = resources.Own(Open(bytes, edition, stream, text));
         var context = new Context(_ => "urn:explicit");
         await resources.Drive(gates, Convert());
-        Assert.Equal(new[] { "p" }, context.Calls);
+        Assert.Equal(new[] { "p" }, context.Calls, StringComparer.Ordinal);
         Assert.Equal((CoreXmlNodeType.EndElement, "value", CoreXmlReadState.Interactive), (reader.NodeType, reader.Name, reader.ReadState));
 
         async Task Convert()
@@ -301,7 +301,7 @@ public sealed class OwnedAsyncReaderOwnershipTests
                 throw primary;
             });
             await resources.Drive(gates, Convert());
-            Assert.Equal(new[] { "p" }, context.Calls);
+            Assert.Equal(new[] { "p" }, context.Calls, StringComparer.Ordinal);
             if (navigate)
             {
                 var cause = Assert.IsType<ParserFailure>(first!.InnerException);

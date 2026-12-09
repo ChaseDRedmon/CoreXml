@@ -68,14 +68,14 @@ public sealed class OwnedExpandedNameTests
         Assert.True(type.IsSealed);
         Assert.Same(typeof(XmlSerializerOptions).Assembly, type.Assembly);
         var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance);
-        Assert.Equal(new[] { "IsEmpty", "Name", "Namespace" }, properties.Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal));
+        Assert.Equal(new[] { "IsEmpty", "Name", "Namespace" }, properties.Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal), StringComparer.Ordinal);
         foreach (var property in properties)
         {
             Assert.NotNull(property.GetMethod);
             Assert.True(property.GetMethod!.IsPublic);
             Assert.Null(property.GetSetMethod(nonPublic: true));
             Assert.Empty(property.GetIndexParameters());
-            Assert.Equal(property.Name == "IsEmpty" ? typeof(bool) : typeof(string), property.PropertyType);
+            Assert.Equal(string.Equals(property.Name, "IsEmpty", StringComparison.Ordinal) ? typeof(bool) : typeof(string), property.PropertyType);
         }
         foreach (var metadataType in new[] { typeof(XmlTypeInfo), typeof(XmlTypeInfo<TokenInteropMessage>) })
         {
@@ -126,19 +126,19 @@ public sealed class OwnedExpandedNameTests
         };
         XmlTypeInfo info = context is not null
             ? Assert.IsType<XmlTypeInfo<TokenInteropMessage>>(context.GetTypeInfo(typeof(TokenInteropMessage)))
-            : route == "explicit" ? Info("message", "urn:wire") : options.GetTypeInfo(typeof(TokenInteropMessage));
+            : string.Equals(route, "explicit", StringComparison.Ordinal) ? Info("message", "urn:wire") : options.GetTypeInfo(typeof(TokenInteropMessage));
         Assert.IsType<XmlExpandedName>(info.RootName);
         Assert.Equal(new XmlExpandedName("message", "urn:wire"), info.RootName);
         var value = new TokenInteropMessage { Id = "A", Count = 7, Text = "a & <" };
         string actual = context is not null ? S.Serialize(value, context)
-            : route == "explicit" ? S.Serialize(value, options, info) : S.Serialize(value, options);
+            : string.Equals(route, "explicit", StringComparison.Ordinal) ? S.Serialize(value, options, info) : S.Serialize(value, options);
         byte[] bytes = context is not null ? S.SerializeToUtf8Bytes(value, context)
-            : route == "explicit" ? S.SerializeToUtf8Bytes(value, options, info) : S.SerializeToUtf8Bytes(value, options);
+            : string.Equals(route, "explicit", StringComparison.Ordinal) ? S.SerializeToUtf8Bytes(value, options, info) : S.SerializeToUtf8Bytes(value, options);
         Assert.Equal(wire, actual);
         Assert.Equal(Encoding.UTF8.GetBytes(wire), bytes);
         // Parse the independent literal, not the serializer's own output.
         var parsed = context is not null ? S.Deserialize<TokenInteropMessage>(wire, context)
-            : route == "explicit" ? (TokenInteropMessage?)S.Deserialize(wire, options, info) : S.Deserialize<TokenInteropMessage>(wire, options);
+            : string.Equals(route, "explicit", StringComparison.Ordinal) ? (TokenInteropMessage?)S.Deserialize(wire, options, info) : S.Deserialize<TokenInteropMessage>(wire, options);
         Assert.NotNull(parsed);
         Assert.Equal("A", parsed.Id);
         Assert.Equal(7, parsed.Count);

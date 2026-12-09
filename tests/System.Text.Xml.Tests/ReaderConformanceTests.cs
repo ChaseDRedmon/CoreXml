@@ -33,7 +33,7 @@ public sealed class ReaderConformanceTests
         AssertFaulted(streamReader);
         Assert.True(input.CanRead);
         // Non-ASCII declaration values fail the lexical field check before VersionNum validation.
-        string message = version == "1.0١" ? "Invalid XML declaration value." : "Invalid XML version.";
+        string message = string.Equals(version, "1.0١", StringComparison.Ordinal) ? "Invalid XML declaration value." : "Invalid XML version.";
         AssertMalformed(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>(xml, new XmlSerializerOptions())), message);
         using var serializedInput = new MemoryStream(Encoding.UTF8.GetBytes(xml));
         AssertMalformed(Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<string>(serializedInput, new XmlSerializerOptions())), message);

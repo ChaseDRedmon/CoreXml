@@ -36,7 +36,7 @@ public sealed class W3cCorpusReaderConformanceTests(ITestOutputHelper output)
 
     // Audit mode collects every divergence in one walk instead of failing at the first; use it to
     // build the known-gap registry, then run in gate mode (unset) for pass/fail.
-    private static readonly bool AuditMode = Environment.GetEnvironmentVariable("STX_CONFORMANCE_AUDIT") == "1";
+    private static readonly bool AuditMode = string.Equals(Environment.GetEnvironmentVariable("STX_CONFORMANCE_AUDIT"), "1", StringComparison.Ordinal);
 
     internal enum WalkFailureDisposition
     {
@@ -110,7 +110,7 @@ public sealed class W3cCorpusReaderConformanceTests(ITestOutputHelper output)
             catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException or InvalidDataException)
             {
                 divergences.Add($"{id} ({kind}): harness error reading case: {e.GetType().Name}: {e.Message}");
-                if (!AuditMode) throw new Xunit.Sdk.XunitException($"{id}: harness error: {e.Message}");
+                if (!AuditMode) throw new Xunit.Sdk.XunitException($"{id}: harness error: {e.Message}", e);
                 output.WriteLine("DIVERGENCE " + $"{id} ({kind}): harness error: {e.Message}");
                 continue;
             }
@@ -140,7 +140,7 @@ public sealed class W3cCorpusReaderConformanceTests(ITestOutputHelper output)
                             ? $"reader rejected a well-formed/validity-acceptable case ({status})"
                             : $"reader threw unexpected error ({status})";
                         divergences.Add($"{id} ({kind}): {reason}: {e.GetType().Name}: {FirstLine(e.Message)}");
-                        if (!AuditMode) throw new Xunit.Sdk.XunitException(divergences[^1]);
+                        if (!AuditMode) throw new Xunit.Sdk.XunitException(divergences[^1], e);
                         output.WriteLine("DIVERGENCE " + divergences[^1]);
                         continue;
                 }
@@ -212,7 +212,7 @@ public sealed class W3cCorpusReaderConformanceTests(ITestOutputHelper output)
         while (error is XmlProcessingException processing and not ParserFailure && processing.InnerException is not null)
             error = processing.InnerException;
 
-        if (readerSelection == "token")
+        if (string.Equals(readerSelection, "token", StringComparison.Ordinal))
         {
             if (error is Utf8XmlReader.PolicyException policy)
             {

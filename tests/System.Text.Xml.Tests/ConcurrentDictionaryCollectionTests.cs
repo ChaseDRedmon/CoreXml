@@ -1,3 +1,4 @@
+#pragma warning disable MA0002, MA0024 // Tests explicitly verify native BCL default comparer semantics.
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Globalization;
@@ -41,7 +42,7 @@ public sealed class ConcurrentDictionaryCollectionTests
         {
             Assert.NotNull(context.GetTypeInfo(typeof(ConcurrentDictionaryLeaf)));
             var generated = Assert.IsType<XmlTypeInfo<ConcurrentDictionaryEnvelope>>(context.GetTypeInfo(typeof(ConcurrentDictionaryEnvelope)));
-            Assert.Equal(typeof(ConcurrentDictionary<string, int>), Assert.Single(generated.Properties, p => p.Name == "Values").PropertyType);
+            Assert.Equal(typeof(ConcurrentDictionary<string, int>), Assert.Single(generated.Properties, p => string.Equals(p.Name, "Values", StringComparison.Ordinal)).PropertyType);
             foreach (var info in new XmlTypeInfo[] { reflection, manual, generated })
             {
                 var copy = Assert.IsType<ConcurrentDictionaryEnvelope>(S.Deserialize(input, new XmlSerializerOptions(), info));
@@ -245,7 +246,7 @@ public sealed class ConcurrentDictionaryCollectionTests
         var iterator = ((IDictionary)control).GetEnumerator();
         Assert.True(iterator.MoveNext()); var captured = iterator.Entry;
         control["a"] = 99; control["b"] = 99;
-        Assert.Equal((string)captured.Key == "a" ? 1 : 2, captured.Value);
+        Assert.Equal(string.Equals((string)captured.Key, "a", StringComparison.Ordinal) ? 1 : 2, captured.Value);
         Assert.True(iterator.MoveNext()); Assert.NotEqual(captured.Key, iterator.Entry.Key); Assert.Equal(99, iterator.Entry.Value);
         Assert.False(iterator.MoveNext()); Assert.Equal(99, control["a"]); Assert.Equal(99, control["b"]);
         var live = new ConcurrentDictionary<string, int> { ["a"] = 1, ["b"] = 2 };
@@ -259,7 +260,7 @@ public sealed class ConcurrentDictionaryCollectionTests
         Assert.Equal(2, callbacks); Assert.Equal(2, entries.Count);
         Assert.True(entries.Select(e => (string)e.Attribute("key")!).ToHashSet(StringComparer.Ordinal).SetEquals(["a", "b"]));
         string firstKey = (string)entries[0].Attribute("key")!;
-        Assert.Equal(firstKey == "a" ? "1" : "2", entries[0].Element("Value")!.Value);
+        Assert.Equal(string.Equals(firstKey, "a", StringComparison.Ordinal) ? "1" : "2", entries[0].Element("Value")!.Value);
         Assert.Equal("99", entries[1].Element("Value")!.Value);
         Assert.Equal(99, live["a"]); Assert.Equal(99, live["b"]);
         var reference = new ConcurrentDictionaryLeaf { N = 1 };

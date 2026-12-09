@@ -660,7 +660,7 @@ public sealed partial class Utf8XmlReader
                 {
                     attributeName = TakeName();
                     if (attributeCount == _maxAttributes) Quota("Attribute limit.");
-                    if ((namespaces == null && attributeName == "xmlns") || !attributes.Add(attributeName)) Fail("Namespace or duplicate attribute.");
+                    if ((namespaces == null && string.Equals(attributeName, "xmlns", StringComparison.Ordinal)) || !attributes.Add(attributeName)) Fail("Namespace or duplicate attribute.");
                     attributeCount++;
                     if (c == '=') state = State.BeforeValue;
                     else if (Space(c)) state = State.BeforeEquals;

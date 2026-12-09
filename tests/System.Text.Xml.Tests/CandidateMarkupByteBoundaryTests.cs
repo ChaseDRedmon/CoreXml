@@ -116,7 +116,7 @@ public sealed class CandidateMarkupByteBoundaryTests
             source.Observe = () => AssertUnpublished(reader);
             var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
             Assert.Equal(Enum.Parse<ParserErrorCode>(code), error.Code);
-            if (code == "InvalidEncoding") Assert.IsType<DecoderFallbackException>(error.InnerException);
+            if (string.Equals(code, "InvalidEncoding", StringComparison.Ordinal)) Assert.IsType<DecoderFallbackException>(error.InnerException);
             AssertTerminal(reader, source);
         }
     }

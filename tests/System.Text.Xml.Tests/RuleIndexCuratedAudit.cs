@@ -28,9 +28,9 @@ internal static class RuleIndexCuratedAudit
         var details = doc.RootElement.GetProperty("Cases"); Assert.Equal(1592, details.EnumerateObject().Count());
         byte[] fixtureRaw = ReadBounded(Path.Combine(CorpusRepository.Root, "tools/XmlConformance/rules/original-fixture-members.json"), 1048576);
         Assert.Equal("37bcc3de4a7d2a21f88350938da519a94e5f6e637963b63b83defa3e76d75bd5", Hash(fixtureRaw));
-        using var fixtures = ReadReportBytes(fixtureRaw); var masks = fixtures.RootElement.GetProperty("Profiles").EnumerateObject().ToDictionary(p => p.Name, p => Convert.FromBase64String(p.Value.GetString()!));
-        var companions = fixtures.RootElement.GetProperty("CompanionMembers"); var originalById = originals.Select((o, i) => (o, i)).ToDictionary(p => p.o.Id);
-        var byId = identities.ToDictionary(p => p.Id); var pins = new Dictionary<string, Pin>(StringComparer.Ordinal);
+        using var fixtures = ReadReportBytes(fixtureRaw); var masks = fixtures.RootElement.GetProperty("Profiles").EnumerateObject().ToDictionary(p => p.Name, p => Convert.FromBase64String(p.Value.GetString()!), StringComparer.Ordinal);
+        var companions = fixtures.RootElement.GetProperty("CompanionMembers"); var originalById = originals.Select((o, i) => (o, i)).ToDictionary(p => p.o.Id, StringComparer.Ordinal);
+        var byId = identities.ToDictionary(p => p.Id, StringComparer.Ordinal); var pins = new Dictionary<string, Pin>(StringComparer.Ordinal);
         var companionCache = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         JsonElement Companion(string member)
         {
@@ -43,7 +43,7 @@ internal static class RuleIndexCuratedAudit
         foreach (var row in graph)
         {
             var detail = details.GetProperty(row.Id); var links = detail.GetProperty("Links").EnumerateArray().ToArray(); Assert.Equal(row.Links.Length, links.Length);
-            if (row.Source == "transport")
+            if (string.Equals(row.Source, "transport", StringComparison.Ordinal))
             {
                 var original = originalById[row.Id].o; string member = FourthMatrixAudit.Member(original); string sha = Hash(ReadMember(archive, member));
                 var link = Assert.Single(row.Links); var source = Assert.Single(links); Fields(source, "Rationale");
@@ -51,19 +51,20 @@ internal static class RuleIndexCuratedAudit
                 pins.Add(row.Id, new(row.Id, row.Profile, sha, null, false, row.Links, [evidence])); continue;
             }
             var pin = byId[row.Id]; var attrs = new Dictionary<string, string>(pin.CatalogAttributes, StringComparer.Ordinal);
-            foreach (var value in detail.GetProperty("OmittedDefaults").EnumerateArray()) { string key = value.GetString()!; Assert.Contains(key, new[] { "ENTITIES", "NAMESPACE", "RECOMMENDATION" }); Assert.True(attrs.Remove(key)); }
+            foreach (var value in detail.GetProperty("OmittedDefaults").EnumerateArray()) { string key = value.GetString()!; Assert.Contains(key, new[] { "ENTITIES", "NAMESPACE", "RECOMMENDATION" }, StringComparer.Ordinal); Assert.True(attrs.Remove(key)); }
             int ordinal = originalById[row.Id].i; var mask = masks[row.Profile]; bool hasCompanions = (mask[ordinal / 8] & (1 << (ordinal % 8))) != 0;
             JsonElement[]? required = hasCompanions ? companions.TryGetProperty(row.Id, out var names) ? names.EnumerateArray().Select(v => Companion(v.GetString()!)).ToArray() : [] : null;
             var evidenceRows = row.Links.Select((link, i) =>
             {
                 var source = links[i]; string kind = link.Kind; bool validation = source.TryGetProperty("RequiresValidation", out var flag);
                 if (validation) { Assert.Equal("production", kind); Assert.True(flag.GetBoolean()); }
-                var fields = new Dictionary<string, object?> { ["EvidenceKind"] = EvidenceKind, ["Profile"] = row.Profile, ["Member"] = pin.Member, ["Catalog"] = pin.Catalog, ["CatalogAttributes"] = attrs,
+                var fields = new Dictionary<string, object?>(StringComparer.Ordinal)
+                { ["EvidenceKind"] = EvidenceKind, ["Profile"] = row.Profile, ["Member"] = pin.Member, ["Catalog"] = pin.Catalog, ["CatalogAttributes"] = attrs,
                     ["Kind"] = kind, ["Key"] = link.Key, ["Expectation"] = Get(source, "Expectation"), ["Rationale"] = Get(source, "Rationale"), ["PinnedInputSha256"] = pin.Sha256, ["InputHashMatched"] = false };
                 if (required is not null) fields.Add("RequiredCompanions", required);
                 if (detail.TryGetProperty("RecommendationLinks", out var recommendations)) fields.Add("RecommendationLinks", recommendations);
-                if (kind != "production" || validation) fields.Add("RequiresValidation", kind == "VC" || validation);
-                fields.Add("Claim", kind == "production" ? validation ? row.Profile == "NS10-ed3" ? "Reviewed fixture relevance only; nonvalidating observations cannot prove namespace validity." : "Reviewed fixture relevance only; nonvalidating observations cannot prove validity." : SyntaxClaim : "Reviewed fixture relevance only; nonvalidating observations do not prove validity expectations.");
+                if (!string.Equals(kind, "production", StringComparison.Ordinal) || validation) fields.Add("RequiresValidation", string.Equals(kind, "VC", StringComparison.Ordinal) || validation);
+                fields.Add("Claim", string.Equals(kind, "production", StringComparison.Ordinal) ? validation ? string.Equals(row.Profile, "NS10-ed3", StringComparison.Ordinal) ? "Reviewed fixture relevance only; nonvalidating observations cannot prove namespace validity." : "Reviewed fixture relevance only; nonvalidating observations cannot prove validity." : SyntaxClaim : "Reviewed fixture relevance only; nonvalidating observations do not prove validity expectations.");
                 return JsonSerializer.SerializeToElement(fields);
             }).ToArray();
             pins.Add(row.Id, new(row.Id, row.Profile, pin.Sha256, attrs, detail.GetProperty("Named").GetBoolean(), row.Links, evidenceRows));
@@ -75,19 +76,19 @@ internal static class RuleIndexCuratedAudit
 
     internal static JsonElement[] Project(IReadOnlyDictionary<string, Pin> pins, JsonElement observation, string target, IReadOnlySet<Rule> rules)
     {
-        if (!pins.TryGetValue(Get(observation, "Id"), out var pin) || pin.Profile != target) return [];
-        string? sha = observation.GetProperty("InputSha256").GetString(); Assert.True(sha is null || sha == pin.Sha256, "curated fixture input hash mismatch: " + pin.Id);
+        if (!pins.TryGetValue(Get(observation, "Id"), out var pin) || !string.Equals(pin.Profile, target, StringComparison.Ordinal)) return [];
+        string? sha = observation.GetProperty("InputSha256").GetString(); Assert.True(sha is null || string.Equals(sha, pin.Sha256, StringComparison.Ordinal), "curated fixture input hash mismatch: " + pin.Id);
         if (pin.Attributes is { } attributes)
         {
             var supplied = observation.GetProperty("Attributes");
-            foreach (var (key, value) in attributes) Assert.True(supplied.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String && v.GetString() == value, "curated fixture catalog metadata mismatch: " + pin.Id);
+            foreach (var (key, value) in attributes) Assert.True(supplied.TryGetProperty(key, out var v) && v.ValueKind == JsonValueKind.String && string.Equals(v.GetString(), value, StringComparison.Ordinal), "curated fixture catalog metadata mismatch: " + pin.Id);
         }
         Assert.True(pin.Links.Distinct().Count() == pin.Links.Length, "duplicate curated fixture rule");
         Assert.All(pin.Links, link => Assert.True(rules.Contains(link), "curated fixture rule missing"));
         if (sha is null) return pin.Evidence;
         return pin.Evidence.Select(e =>
         {
-            var fields = e.EnumerateObject().ToDictionary(p => p.Name, p => p.Value); fields["InputHashMatched"] = JsonSerializer.SerializeToElement(true); return JsonSerializer.SerializeToElement(fields);
+            var fields = e.EnumerateObject().ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal); fields["InputHashMatched"] = JsonSerializer.SerializeToElement(true); return JsonSerializer.SerializeToElement(fields);
         }).ToArray();
     }
 
@@ -121,10 +122,10 @@ internal static class RuleIndexCuratedAudit
             ("NS10-ed3", "ns.html", "b4a649e5fdab9852d68eca21442481599164949bcdee5549f2ec7e38fb3cd3a8", "https://www.w3.org/TR/2009/REC-xml-names-20091208/")
         })
         {
-            byte[] bytes = ReadBounded(Path.Combine(root, filename), 64 * 1024 * 1024); Assert.Equal(hash, Hash(bytes)); string text = new UTF8Encoding(false, true).GetString(bytes); string plain = Regex.Replace(text, "<[^>]*>", "");
-            var named = pins.Values.Where(p => p.Named && p.Profile == profile).ToArray();
+            byte[] bytes = ReadBounded(Path.Combine(root, filename), 64 * 1024 * 1024); Assert.Equal(hash, Hash(bytes)); string text = new UTF8Encoding(false, true).GetString(bytes); string plain = Regex.Replace(text, "<[^>]*>", "", RegexOptions.None, TimeSpan.FromSeconds(1));
+            var named = pins.Values.Where(p => p.Named && string.Equals(p.Profile, profile, StringComparison.Ordinal)).ToArray();
             foreach (var link in named.SelectMany(p => p.Links).Distinct())
-                if (link.Kind == "production") Assert.Matches(@"\[\s*" + Regex.Escape(link.Key) + @"\s*\]", plain); else Assert.Contains($"id=\"{link.Key}\"", text, StringComparison.Ordinal);
+                if (string.Equals(link.Kind, "production", StringComparison.Ordinal)) Assert.Matches(@"\[\s*" + Regex.Escape(link.Key) + @"\s*\]", plain); else Assert.Contains($"id=\"{link.Key}\"", text, StringComparison.Ordinal);
             foreach (var recommendation in named.SelectMany(p => p.Evidence[0].TryGetProperty("RecommendationLinks", out var field) ? field.EnumerateArray().Select(v => v.GetString()!) : []).Distinct(StringComparer.Ordinal))
             { Assert.StartsWith(uri + "#", recommendation, StringComparison.Ordinal); Assert.Contains($"id=\"{recommendation[(uri.Length + 1)..]}\"", text, StringComparison.Ordinal); }
             output.WriteLine($"Exact dated REC {profile} bytes and all named rule/related recommendation anchors checked for {named.Length} source pins.");

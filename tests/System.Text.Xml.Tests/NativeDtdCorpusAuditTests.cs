@@ -63,7 +63,7 @@ public sealed class NativeDtdCorpusAuditTests(ITestOutputHelper output)
             foreach (var pin in auth.EnumerateArray()) CheckMember(Get(pin, "Member"), pin.GetProperty("Bytes").GetInt32(), Get(pin, "Sha256"));
             NativeDtdDerivedAudit.AuthenticateSources(zip, pins);
             void CheckMember(string member, int length, string hash)
-            { Assert.Single(zip.Entries, e => e.FullName == member); VerifyMember(zip, member, length, hash); }
+            { Assert.Single(zip.Entries, e => string.Equals(e.FullName, member, StringComparison.Ordinal)); VerifyMember(zip, member, length, hash); }
         }
         string ordinary = Path.Combine(directory, "validation.json"), paired = Path.Combine(directory, "paired-originals.json");
         int ordinaryExit = DtdValidationComparison.Run(["--validate-dtd", archive, ordinary]);
@@ -131,7 +131,7 @@ public sealed class NativeDtdCorpusAuditTests(ITestOutputHelper output)
         for (int i = 0; i < rows.Length; i++)
         {
             var row = rows[i]; var pin = pins[i];
-            bool miss = nativeComparison && pin.Id is "rmt-e2e-15g" or "rmt-e2e-15h" && Get(row, "Status") == "fail";
+            bool miss = nativeComparison && pin.Id is "rmt-e2e-15g" or "rmt-e2e-15h" && string.Equals(Get(row, "Status"), "fail", StringComparison.Ordinal);
             if (miss) misses.Add(pin.Id);
             CheckResult(row, pin.Id, Errors[i] == 0 ? "valid" : "invalid", miss ? 0 : Errors[i], "schema-validity", miss ? "fail" : "pass", nativeComparison);
             Expect(row, "Requests", pin.Dependencies.Select(f => new { Uri = $"https://dtd-fixture-{i}.invalid/{f.Path}", Status = "served-authenticated-bytes", Bytes = f.Length, f.Sha256 }));
@@ -155,9 +155,9 @@ public sealed class NativeDtdCorpusAuditTests(ITestOutputHelper output)
             if (i == 21)
             {
                 string[] messages = row.GetProperty("Diagnostics").EnumerateArray().Select(d => Get(d, "Message")).ToArray();
-                Assert.Equal(2, messages.Distinct().Count());
+                Assert.Equal(2, messages.Distinct(StringComparer.Ordinal).Count());
                 string[] names = ["raw", "ascii"];
-                static bool Names(string message, string name) => Regex.IsMatch(message, "['\"]" + name + "['\"]", RegexOptions.CultureInvariant);
+                static bool Names(string message, string name) => Regex.IsMatch(message, "['\"]" + name + "['\"]", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
                 foreach (string name in names) Assert.Single(messages, m => Names(m, name));
                 Assert.All(messages, m => { Assert.Single(names, n => Names(m, n)); Assert.Contains("notation", m, StringComparison.OrdinalIgnoreCase);
                     Assert.True(m.Contains("undeclared", StringComparison.OrdinalIgnoreCase) || m.Contains("not declared", StringComparison.OrdinalIgnoreCase)); });
@@ -174,7 +174,7 @@ public sealed class NativeDtdCorpusAuditTests(ITestOutputHelper output)
         foreach (var d in diagnostics)
         {
             Expect(d, "Severity", "Error"); Nonempty(d, "Message"); int line = d.GetProperty("Line").GetInt32(), column = d.GetProperty("Position").GetInt32();
-            if (nativeComparison && id == "rmt-e2e-9b" && errors == 1 && line == 0 && column == 0)
+            if (nativeComparison && string.Equals(id, "rmt-e2e-9b", StringComparison.Ordinal) && errors == 1 && line == 0 && column == 0)
                 Equal(JsonSerializer.SerializeToElement(new { Severity = "Error", Message = "The default value of 'bar' attribute is invalid according to its datatype.", Line = 0, Position = 0 }), d);
             else Assert.True(line > 0 && column > 0, id);
         }
@@ -205,9 +205,9 @@ public sealed class NativeDtdCorpusAuditTests(ITestOutputHelper output)
             Expect(syntax, "Mode", "native-ValidationType.None-original"); Expect(syntax, "Input", pins[i].Input); Expect(syntax, "DependenciesComplete", true);
             Equal(a[i].GetProperty("Requests"), syntax.GetProperty("Requests"));
             CheckResult(syntax, pins[i].Id, Get(a[i], "Expected"), 0, "nonvalidating-syntax");
-            stripped.Add(JsonSerializer.SerializeToElement(b[i].EnumerateObject().Where(p => p.Name != "NonvalidatingOriginal").ToDictionary(p => p.Name, p => p.Value)));
+            stripped.Add(JsonSerializer.SerializeToElement(b[i].EnumerateObject().Where(p => !string.Equals(p.Name, "NonvalidatingOriginal", StringComparison.Ordinal)).ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal)));
         }
-        var report = paired.EnumerateObject().ToDictionary(p => p.Name, p => p.Value); report["Mode"] = JsonSerializer.SerializeToElement("finite-pinned-dtd-validation"); report["Results"] = JsonSerializer.SerializeToElement(stripped);
+        var report = paired.EnumerateObject().ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal); report["Mode"] = JsonSerializer.SerializeToElement("finite-pinned-dtd-validation"); report["Results"] = JsonSerializer.SerializeToElement(stripped);
         Equal(ordinary, JsonSerializer.SerializeToElement(report));
     }
 
@@ -215,7 +215,7 @@ public sealed class NativeDtdCorpusAuditTests(ITestOutputHelper output)
     {
         if (value.ValueKind == JsonValueKind.Object)
         {
-            foreach (var p in value.EnumerateObject()) { Assert.NotEqual("NonvalidatingOriginal", p.Name); NoPairedFields(p.Value); }
+            foreach (var p in value.EnumerateObject()) { Assert.NotEqual("NonvalidatingOriginal", p.Name, StringComparer.Ordinal); NoPairedFields(p.Value); }
         }
         else if (value.ValueKind == JsonValueKind.Array) foreach (var child in value.EnumerateArray()) NoPairedFields(child);
     }

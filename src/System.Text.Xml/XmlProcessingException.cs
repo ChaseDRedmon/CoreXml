@@ -1,3 +1,5 @@
+using System.Globalization;
+
 namespace System.Text.Xml;
 
 /// <summary>An error reported by owned XML processing or object binding.</summary>
@@ -23,6 +25,6 @@ public class XmlProcessingException : Exception
     {
         message ??= "An XML error has occurred.";
         return lineNumber == 0 ? message
-            : message + FormattableString.Invariant($" Line {lineNumber}, position {linePosition}.");
+            : message + string.Create(CultureInfo.InvariantCulture, $" Line {lineNumber}, position {linePosition}.");
     }
 }

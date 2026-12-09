@@ -23,7 +23,7 @@ internal sealed partial class InternalSubsetReader
         await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         string? publicId = null;
-        if (identifierKind == "PUBLIC")
+        if (string.Equals(identifierKind, "PUBLIC", StringComparison.Ordinal))
         {
             publicId = await ReadExternalIdLiteralAsync(true, retain, asynchronous, cancellationToken).ConfigureAwait(false);
             await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
@@ -51,7 +51,7 @@ internal sealed partial class InternalSubsetReader
             string keyword = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
             if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0 && "NDATA".StartsWith(keyword, StringComparison.Ordinal))
                 Truncated("Truncated NDATA keyword.");
-            if (keyword != "NDATA") _input.Throw(ParserErrorCode.MalformedSubset, "Expected NDATA or declaration end.");
+            if (!string.Equals(keyword, "NDATA", StringComparison.Ordinal)) _input.Throw(ParserErrorCode.MalformedSubset, "Expected NDATA or declaration end.");
             await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             notationName = await ReadNameTokenAsync(false, NameTokenContext.NDataNotation, asynchronous, cancellationToken).ConfigureAwait(false);

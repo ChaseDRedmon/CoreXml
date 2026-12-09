@@ -18,6 +18,7 @@ internal static class DtdValidationComparison
     private const int CaseLimit = 32, DependencyLimit = 128, RequestLimit = 64;
     private const int DocumentLimit = 4 * 1024 * 1024, EntityLimit = 1024 * 1024;
     private const int DepthLimit = 128, DiagnosticLimit = 16, TextLimit = 512, OutputLimit = 4 * 1024 * 1024;
+    private static readonly JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
     private sealed class PolicyError(string message) : IOException(message) { }
     internal sealed record Request(string Uri, string Status, int Bytes, string? Sha256);
     private sealed record Diagnostic(string Severity, string Message, int Line, int Position);
@@ -121,13 +122,13 @@ internal static class DtdValidationComparison
 
     internal static int Run(string[] args)
     {
-        bool production = args.Length > 0 && args[0] == "--validate-production-dtd";
-        bool required = args.Length == 4 && args[0] == "--validate-dtd" && args[1] == "--probe-required-attribute-rule";
-        bool children = args.Length > 0 && args[0] == "--probe-children-content-rule";
-        bool paired = args.Length == 4 && args[1] == "--paired-originals";
+        bool production = args.Length > 0 && string.Equals(args[0], "--validate-production-dtd", StringComparison.Ordinal);
+        bool required = args.Length == 4 && string.Equals(args[0], "--validate-dtd", StringComparison.Ordinal) && string.Equals(args[1], "--probe-required-attribute-rule", StringComparison.Ordinal);
+        bool children = args.Length > 0 && string.Equals(args[0], "--probe-children-content-rule", StringComparison.Ordinal);
+        bool paired = args.Length == 4 && string.Equals(args[1], "--paired-originals", StringComparison.Ordinal);
         int archiveIndex = paired || required ? 2 : 1, reportIndex = paired || required ? 3 : 2;
         if ((production && args.Length != 3) || (!paired && !required && args.Length != 3)
-            || (children ? paired : !production && args[0] != "--validate-dtd")
+            || (children ? paired : !production && !string.Equals(args[0], "--validate-dtd", StringComparison.Ordinal))
             || string.IsNullOrWhiteSpace(args[archiveIndex]) || string.IsNullOrWhiteSpace(args[reportIndex])
             || args[archiveIndex].StartsWith("--", StringComparison.Ordinal)
             || args[reportIndex].StartsWith("--", StringComparison.Ordinal))
@@ -158,7 +159,7 @@ internal static class DtdValidationComparison
                 input.ReadExactly(bytes);
                 if (input.ReadByte() != -1) throw new IOException("Archive changed while snapshotting.");
             }
-            if (Hash(bytes) != ArchiveHash) throw new InvalidDataException("Archive SHA-256 mismatch.");
+            if (!string.Equals(Hash(bytes), ArchiveHash, StringComparison.Ordinal)) throw new InvalidDataException("Archive SHA-256 mismatch.");
             using var source = new MemoryStream(bytes, false);
             using var archive = new ZipArchive(source, ZipArchiveMode.Read);
             if (archive.Entries.Count > MatrixArchiveVerification.MemberLimit) throw new PolicyError("Archive member limit.");
@@ -181,7 +182,7 @@ internal static class DtdValidationComparison
                 .Concat(DtdValidationOracle.RequiredAttributeCases.Select(p => p.Original))
                 .Append(DtdValidationOracle.ProductionEntityDeclaredCase).ToArray()
                 : required ? DtdValidationOracle.RequiredAttributeCases.Select(p => p.Original).ToArray() : children
-                ? ChildrenPins.Select(p => DtdValidationOracle.Cases.Single(c => c.Id == p.Id)).ToArray()
+                ? ChildrenPins.Select(p => DtdValidationOracle.Cases.Single(c => string.Equals(c.Id, p.Id, StringComparison.Ordinal))).ToArray()
                 : DtdValidationOracle.Cases.ToArray();
             if (pins.Length == 0 || pins.Length > (production ? 35 : CaseLimit)
                 || (production && (pins.Length != 35 || DtdValidationOracle.Cases.Count != 32
@@ -319,13 +320,13 @@ internal static class DtdValidationComparison
                     ArchiveMemberLimit = MatrixArchiveVerification.MemberLimit,
                     ArchiveExpandedLimit = MatrixArchiveVerification.ExpandedLimit },
                 Authentication = authentication, Results = productionResults,
-                Summary = new { Passed = productionResults.Count(r => r.Status == "pass"),
-                    Failed = productionResults.Count(r => r.Status == "fail"),
-                    Excluded = productionResults.Count(r => r.Status == "policy-excluded"),
+                Summary = new { Passed = productionResults.Count(r => string.Equals(r.Status, "pass", StringComparison.Ordinal)),
+                    Failed = productionResults.Count(r => string.Equals(r.Status, "fail", StringComparison.Ordinal)),
+                    Excluded = productionResults.Count(r => string.Equals(r.Status, "policy-excluded", StringComparison.Ordinal)),
                     DenialAgreed = productionResults.Count(r => r.DenialAgreement == true),
                     DenialFailed = productionResults.Count(r => r.DenialAgreement == false) }
             };
-            byte[] output = JsonSerializer.SerializeToUtf8Bytes(report, new JsonSerializerOptions { WriteIndented = true });
+            byte[] output = JsonSerializer.SerializeToUtf8Bytes(report, s_indentedJson);
             if (output.Length > OutputLimit) throw new PolicyError("Report byte limit.");
             using var destination = new FileStream(args[reportIndex], FileMode.CreateNew, FileAccess.Write, FileShare.None);
             destination.Write(output);
@@ -333,20 +334,20 @@ internal static class DtdValidationComparison
         catch (Exception e) when (e is IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException
             || (production && e is (JsonException or InvalidOperationException)))
         { Console.Error.WriteLine("Report failure: " + Clip(e.Message)); return 2; }
-        if (production) return failure is not null || stage != "complete" || productionResults.Count != 35
-            || productionResults.Count(r => r.Status == "pass") != 28
-            || productionResults.Count(r => r.Status == "policy-excluded") != 7
-            || productionResults.Any(r => r.Status == "fail" || r.DenialAgreement == false) ? 1 : 0;
-        if (required) return failure is not null || stage != "complete" || requiredResults.Count != 2
-            || requiredResults.Any(r => r.LocalRule.Status != "pass"
-                || r.NonvalidatingOriginal is not { Status: "pass", Eof: true, DependenciesComplete: true }
+        if (production) return failure is not null || !string.Equals(stage, "complete", StringComparison.Ordinal) || productionResults.Count != 35
+            || productionResults.Count(r => string.Equals(r.Status, "pass", StringComparison.Ordinal)) != 28
+            || productionResults.Count(r => string.Equals(r.Status, "policy-excluded", StringComparison.Ordinal)) != 7
+            || productionResults.Any(r => string.Equals(r.Status, "fail", StringComparison.Ordinal) || r.DenialAgreement == false) ? 1 : 0;
+        if (required) return failure is not null || !string.Equals(stage, "complete", StringComparison.Ordinal) || requiredResults.Count != 2
+            || requiredResults.Any(r => !string.Equals(r.LocalRule.Status, "pass"
+, StringComparison.Ordinal) || r.NonvalidatingOriginal is not { Status: "pass", Eof: true, DependenciesComplete: true }
                 || r.NativeValidation is not { Stage: "complete", Classification: "schema-validity", Eof: true }
                 || r.NativeValidation.Requests.Count != 0 || r.NonvalidatingOriginal.Requests.Count != 0) ? 1 : 0;
-        if (children) return failure is not null || stage != "complete" || childrenResults.Count != 4
-            || childrenResults.Any(r => r.LocalRule.Status != "pass"
-                || r.Adjudication is not { Qualified: true, ExpectedAgreement: true }) ? 1 : 0;
-        return failure is not null || results.Any(r => r.Status != "pass"
-            || (paired && r.NonvalidatingOriginal is not { Status: "pass" })) ? 1 : 0;
+        if (children) return failure is not null || !string.Equals(stage, "complete", StringComparison.Ordinal) || childrenResults.Count != 4
+            || childrenResults.Any(r => !string.Equals(r.LocalRule.Status, "pass"
+, StringComparison.Ordinal) || r.Adjudication is not { Qualified: true, ExpectedAgreement: true }) ? 1 : 0;
+        return failure is not null || results.Any(r => !string.Equals(r.Status, "pass"
+, StringComparison.Ordinal) || (paired && r.NonvalidatingOriginal is not { Status: "pass" })) ? 1 : 0;
     }
 
     private sealed record ProductionVerdict(string Validity, bool ReachedEndOfFile, bool IsComplete,
@@ -396,11 +397,11 @@ internal static class DtdValidationComparison
     }
 
     private static bool SameProductionException(ProductionException? left, ProductionException? right)
-        => left is null ? right is null : right is not null && left.Type == right.Type
-            && left.Message == right.Message && left.HResult == right.HResult
-            && left.SourceUri == right.SourceUri && left.LineNumber == right.LineNumber
-            && left.LinePosition == right.LinePosition && left.ParserCode == right.ParserCode
-            && SameProductionException(left.Inner, right.Inner);
+        => left is null ? right is null : right is not null && string.Equals(left.Type, right.Type
+, StringComparison.Ordinal) && string.Equals(left.Message, right.Message, StringComparison.Ordinal) && left.HResult == right.HResult
+            && string.Equals(left.SourceUri, right.SourceUri, StringComparison.Ordinal) && left.LineNumber == right.LineNumber
+            && left.LinePosition == right.LinePosition && string.Equals(left.ParserCode, right.ParserCode
+, StringComparison.Ordinal) && SameProductionException(left.Inner, right.Inner);
 
     private static bool ProductionDenial(ProductionObservation observation)
         => observation is { Status: "threw", Validation: null,
@@ -413,8 +414,8 @@ internal static class DtdValidationComparison
         if (e13) return result is { Validity: "Invalid", IsComplete: false, Rule: "EntityDeclared",
             BaseUri: "", LineNumber: > 0, LinePosition: > 0 } && !string.IsNullOrEmpty(result.Message);
         if (!result.IsComplete) return false;
-        return result.Validity == "Valid"
-            ? result.Rule is null && result.Message is null && result.BaseUri is null
+        return string.Equals(result.Validity, "Valid"
+, StringComparison.Ordinal) ? result.Rule is null && result.Message is null && result.BaseUri is null
                 && result.LineNumber is null && result.LinePosition is null
             : result is { Validity: "Invalid", BaseUri: "", LineNumber: > 0, LinePosition: > 0 }
                 && !string.IsNullOrEmpty(result.Rule) && !string.IsNullOrEmpty(result.Message);
@@ -426,7 +427,7 @@ internal static class DtdValidationComparison
         // never supplied to this route. Observe and compare BEFORE consulting the expected verdict.
         var ordinary = ObserveProduction(fixture.Files[fixture.Pin.Input.Path], false);
         var capped = ObserveProduction(fixture.Files[fixture.Pin.Input.Path], true);
-        bool parity = ordinary.Status == capped.Status && ordinary.Validation == capped.Validation
+        bool parity = string.Equals(ordinary.Status, capped.Status, StringComparison.Ordinal) && ordinary.Validation == capped.Validation
             && SameProductionException(ordinary.Exception, capped.Exception);
         bool excluded = fixture.Pin.Dependencies.Length != 0;
         bool e13 = ordinal == 34 && fixture.Pin == DtdValidationOracle.ProductionEntityDeclaredCase;
@@ -435,8 +436,8 @@ internal static class DtdValidationComparison
         bool? denial = excluded ? parity && ProductionDenial(ordinary) && ProductionDenial(capped) : null;
         bool? agreement = excluded ? null : qualified && (ordinary.Validation!.Validity switch
         {
-            "Valid" => fixture.Pin.Expected == "valid",
-            "Invalid" => fixture.Pin.Expected == "invalid",
+            "Valid" => string.Equals(fixture.Pin.Expected, "valid", global::System.StringComparison.Ordinal),
+            "Invalid" => string.Equals(fixture.Pin.Expected, "invalid", global::System.StringComparison.Ordinal),
             _ => false
         });
         return new(ordinal, ordinal < 32 ? "historical32" : ordinal < 34 ? "required2" : "e13",
@@ -448,11 +449,11 @@ internal static class DtdValidationComparison
 
     private static DtdValidationOracle.RequiredAttributeRulePin QualifyRequiredAttribute(Fixture fixture)
     {
-        var contract = DtdValidationOracle.RequiredAttributeCases.Single(p => p.Original.Id == fixture.Pin.Id);
+        var contract = DtdValidationOracle.RequiredAttributeCases.Single(p => string.Equals(p.Original.Id, fixture.Pin.Id, StringComparison.Ordinal));
         var pin = contract.Original;
         if (fixture.Pin != pin || fixture.Pin.Dependencies.Length != 0 || fixture.RepairedDependency
             || fixture.Files.Count != 1 || !fixture.Files.TryGetValue(pin.Input.Path, out var content)
-            || content.Length != pin.Input.Length || Hash(content) != pin.Input.Sha256)
+            || content.Length != pin.Input.Length || !string.Equals(Hash(content), pin.Input.Sha256, StringComparison.Ordinal))
             throw new InvalidDataException("Required Attribute original qualification failed.");
         return contract;
     }
@@ -463,10 +464,10 @@ internal static class DtdValidationComparison
         && !model.HasParameterEntityReferences && model.Entities.Count == 0 && model.Notations.Count == 0
         && model.Elements.Count == 3 && model.Attributes.Count == 2
         && new[] { "Java", "one", "two" }.All(name => model.Elements.TryGetValue(name, out var d)
-            && d.Name == name && !d.Origin.IsExternalMarkupDeclaration
-            && d.ContentKind == (name == "Java" ? DtdContentKind.Any : DtdContentKind.Empty))
+            && string.Equals(d.Name, name, StringComparison.Ordinal) && !d.Origin.IsExternalMarkupDeclaration
+            && d.ContentKind == (string.Equals(name, "Java", StringComparison.Ordinal) ? DtdContentKind.Any : DtdContentKind.Empty))
         && new[] { "one", "two" }.All(name => model.Attributes.TryGetValue((name, "chapter"), out var d)
-            && d.ElementName == name && d.Name == "chapter" && d.Type == DtdAttributeType.CData
+            && string.Equals(d.ElementName, name, StringComparison.Ordinal) && string.Equals(d.Name, "chapter", StringComparison.Ordinal) && d.Type == DtdAttributeType.CData
             && d.DefaultKind == DtdDefaultKind.Required && d.DefaultValue is null && d.ValueParts is null
             && d.AllowedValues.Count == 0 && !d.Origin.IsExternalMarkupDeclaration);
 
@@ -496,7 +497,7 @@ internal static class DtdValidationComparison
                     string name = reader.Name;
                     elements.Add(name);
                     missingDeclaration |= reader.Dtd is null || !reader.Dtd.Elements.ContainsKey(name);
-                    if (reader.Depth != (name == "Java" ? 0 : 1)) missingDeclaration = true;
+                    if (reader.Depth != (string.Equals(name, "Java", StringComparison.Ordinal) ? 0 : 1)) missingDeclaration = true;
                     int line = reader.LineNumber, position = reader.LinePosition;
                     var attributes = new Dictionary<string, bool>(StringComparer.Ordinal);
                     for (int i = 0; i < reader.AttributeCount; i++)
@@ -509,8 +510,8 @@ internal static class DtdValidationComparison
                     }
                     reader.MoveToElement();
                     if (reader.Dtd is not { } dtd) continue;
-                    foreach (var declaration in dtd.Attributes.Values.Where(d => d.ElementName == name
-                        && d.DefaultKind == DtdDefaultKind.Required))
+                    foreach (var declaration in dtd.Attributes.Values.Where(d => string.Equals(d.ElementName, name
+, StringComparison.Ordinal) && d.DefaultKind == DtdDefaultKind.Required))
                     {
                         if (checks.Count == 2) throw new PolicyError("Finite Required Attribute check limit.");
                         bool present = attributes.TryGetValue(declaration.Name, out bool isDefault);
@@ -526,8 +527,8 @@ internal static class DtdValidationComparison
                 declarationsComplete = CompleteRequiredAttributeModel(reader.Dtd);
                 incomplete = missingDeclaration || !declarationsComplete
                     || !elements.SequenceEqual(new[] { "Java", "one", "two" }, StringComparer.Ordinal)
-                    || checks.Count != 2 || checks[0].ElementName != "one" || checks[1].ElementName != "two"
-                    || checks.Any(c => c.AttributeName != "chapter");
+                    || checks.Count != 2 || !string.Equals(checks[0].ElementName, "one", StringComparison.Ordinal) || !string.Equals(checks[1].ElementName, "two"
+, StringComparison.Ordinal) || checks.Any(c => !string.Equals(c.AttributeName, "chapter", StringComparison.Ordinal));
                 stage = "complete";
             }
             finally
@@ -541,12 +542,12 @@ internal static class DtdValidationComparison
             incomplete = true;
             detail = Clip(e.Message);
         }
-        bool qualified = detail.Length == 0 && stage == "complete" && eof && state == "EndOfFile"
-            && external == false && !unresolved && !incomplete;
-        bool agreement = qualified && (contract.ExpectedLocalObservation == "no-local-violation"
-            ? violation is null && checks.All(c => c.Present && c.IsDefault == false)
-            : contract.ExpectedLocalObservation == "missing:two.chapter"
-                && checks[0] is { Present: true, IsDefault: false }
+        bool qualified = detail.Length == 0 && string.Equals(stage, "complete", StringComparison.Ordinal) && eof && string.Equals(state, "EndOfFile"
+, StringComparison.Ordinal) && external == false && !unresolved && !incomplete;
+        bool agreement = qualified && (string.Equals(contract.ExpectedLocalObservation, "no-local-violation"
+, StringComparison.Ordinal) ? violation is null && checks.All(c => c.Present && c.IsDefault == false)
+            : string.Equals(contract.ExpectedLocalObservation, "missing:two.chapter"
+, StringComparison.Ordinal) && checks[0] is { Present: true, IsDefault: false }
                 && checks[1] is { Present: false, IsDefault: null }
                 && violation is { ElementName: "two", AttributeName: "chapter" });
         if (detail.Length == 0 && !qualified) detail = "Missing successful EOF or complete declared internal-only evidence; not rule agreement.";
@@ -562,7 +563,7 @@ internal static class DtdValidationComparison
     {
         bool nativeComplete = native is { Stage: "complete", Classification: "schema-validity", Eof: true }
             && native.Requests.Count == 0 && native.Detail.Length == 0
-            && native.Diagnostics.All(d => d.Severity == "Error")
+            && native.Diagnostics.All(d => string.Equals(d.Severity, "Error", StringComparison.Ordinal))
             && native.ValidityErrors == native.Diagnostics.Count;
         string nativeOutcome = !nativeComplete ? "unknown" : native.ValidityErrors == 0 ? "valid" : "invalid";
         bool syntaxComplete = syntax is { Status: "pass", Stage: "complete", Classification: "nonvalidating-syntax",
@@ -572,16 +573,16 @@ internal static class DtdValidationComparison
         bool controlsComplete = native.Controls is null || native.Controls is
             { Syntax: { Status: "pass", Stage: "complete", Classification: "nonvalidating-syntax", Eof: true },
               Repaired: { Status: "pass", Stage: "complete", Classification: "schema-validity", Eof: true } };
-        bool violation = local.FirstLocalViolation is { } first && first.ParentName == local.RootName
-            && first.Kind is "NonWhitespaceLiteral" or "ReferenceCharacterData" or "CData";
+        bool violation = local.FirstLocalViolation is { } first && string.Equals(first.ParentName, local.RootName
+, StringComparison.Ordinal) && first.Kind is "NonWhitespaceLiteral" or "ReferenceCharacterData" or "CData";
         bool qualified = nativeComplete && syntaxComplete && controlsComplete && local.Qualified
             && (local.FirstLocalViolation is null || violation);
         if (!qualified) return new(false, "unknown", nativeOutcome, "none", false,
             "Complete qualified local EOF, native validating/syntax evidence and existing controls are mandatory; no adjudication.");
-        string outcome = violation || nativeOutcome == "invalid" ? "invalid" : "valid";
+        string outcome = violation || string.Equals(nativeOutcome, "invalid", StringComparison.Ordinal) ? "invalid" : "valid";
         string basis = violation ? "local-children-content-violation"
-            : nativeOutcome == "invalid" ? "native-validity-error" : "native-validity-success-and-no-local-violation";
-        return new(true, outcome, nativeOutcome, basis, outcome == expected,
+            : string.Equals(nativeOutcome, "invalid", StringComparison.Ordinal) ? "native-validity-error" : "native-validity-success-and-no-local-violation";
+        return new(true, outcome, nativeOutcome, basis, string.Equals(outcome, expected, StringComparison.Ordinal),
             "Finite combined-rule authority only; raw native status/diagnostics are not replaced.");
     }
 
@@ -636,11 +637,11 @@ internal static class DtdValidationComparison
         {
             detail = Clip(e.Message);
         }
-        bool qualified = detail.Length == 0 && stage == "complete" && eof && roots == 1 && declaredChildren
+        bool qualified = detail.Length == 0 && string.Equals(stage, "complete", StringComparison.Ordinal) && eof && roots == 1 && declaredChildren
             && external == false && !unresolved && !incomplete;
         bool agreement = qualified && (expectViolation
-            ? violation is { Kind: "ReferenceCharacterData" } && violation.ParentName == rootName
-            : violation is null);
+            ? violation is { Kind: "ReferenceCharacterData" } && string.Equals(violation.ParentName, rootName
+, StringComparison.Ordinal) : violation is null);
         if (detail.Length == 0 && !qualified) detail = "Missing successful EOF, declared lexical Children root, or complete internal-only evidence.";
         else if (detail.Length == 0 && !agreement) detail = "Local observation differs from the independent E15 rule expectation.";
         return new(agreement ? "pass" : "fail", stage, eof, state, rootName, rootKind, declaredChildren,
@@ -650,43 +651,41 @@ internal static class DtdValidationComparison
     private static void QualifyDuplicateTokens(Fixture fixture, bool repaired, string expected)
     {
         if (fixture.Pin.Id is not (DuplicateEnumerationCase or DuplicateNotationCase)) return;
-        bool enumeration = fixture.Pin.Id == DuplicateEnumerationCase;
+        bool enumeration = string.Equals(fixture.Pin.Id, DuplicateEnumerationCase, StringComparison.Ordinal);
         var pin = DuplicateTokenPins[enumeration ? 0 : 1];
         string path = enumeration ? "xmlconf/eduni/errata-2e/E2a.xml" : "xmlconf/eduni/errata-2e/E2b.xml";
         if (fixture.Pin.Input != new DtdFilePin(path, pin.Original, pin.Bytes)
-            || fixture.Pin.Expected != expected || fixture.Pin.Dependencies.Length != 0
+            || !string.Equals(fixture.Pin.Expected, expected, StringComparison.Ordinal) || fixture.Pin.Dependencies.Length != 0
             || fixture.RepairedDependency || fixture.Files.Count != 1
             || !fixture.Files.TryGetValue(path, out var content)
             || content.Length != (repaired ? pin.RepairedBytes : pin.Bytes)
-            || Hash(content) != (repaired ? pin.Repaired : pin.Original))
+            || !string.Equals(Hash(content), repaired ? pin.Repaired : pin.Original, StringComparison.Ordinal))
             throw new InvalidDataException("No Duplicate Tokens control qualification failed.");
     }
 
     private static void QualifyChildren(Fixture fixture, bool repaired, string? expected = null)
     {
-        var pin = ChildrenPins.SingleOrDefault(p => p.Id == fixture.Pin.Id);
+        var pin = ChildrenPins.SingleOrDefault(p => string.Equals(p.Id, fixture.Pin.Id, StringComparison.Ordinal));
         if (pin.Id is null) return;
         if (fixture.Pin.Input != new DtdFilePin(pin.Path, pin.Original, pin.Bytes)
-            || fixture.Pin.Expected != (expected ?? pin.Expected)
-            || fixture.Pin.Dependencies.Length != 0 || fixture.RepairedDependency || fixture.Files.Count != 1
+            || !string.Equals(fixture.Pin.Expected, expected ?? pin.Expected, StringComparison.Ordinal) || fixture.Pin.Dependencies.Length != 0 || fixture.RepairedDependency || fixture.Files.Count != 1
             || !fixture.Files.TryGetValue(pin.Path, out var content)
             || (repaired && pin.Repaired.Length == 0)
             || content.Length != (repaired ? pin.RepairedBytes : pin.Bytes)
-            || Hash(content) != (repaired ? pin.Repaired : pin.Original))
+            || !string.Equals(Hash(content), repaired ? pin.Repaired : pin.Original, StringComparison.Ordinal))
             throw new InvalidDataException("Element Valid children control qualification failed.");
     }
 
     private static void QualifyEntityDefault(Fixture fixture, bool repaired, string? expected = null)
     {
         if (fixture.Pin.Id is not (EntityDefaultValidCase or EntityDefaultInvalidCase)) return;
-        bool valid = fixture.Pin.Id == EntityDefaultValidCase;
+        bool valid = string.Equals(fixture.Pin.Id, EntityDefaultValidCase, StringComparison.Ordinal);
         string path = "xmlconf/eduni/errata-2e/" + (valid ? "E9a.xml" : "E9b.xml");
         if (fixture.Pin.Input != new DtdFilePin(path, valid ? EntityDefaultValidHash : EntityDefaultInvalidHash, valid ? 193 : 184)
-            || fixture.Pin.Expected != (expected ?? (valid ? "valid" : "invalid"))
-            || fixture.Pin.Dependencies.Length != 0 || fixture.RepairedDependency || fixture.Files.Count != 1
+            || !string.Equals(fixture.Pin.Expected, expected ?? (valid ? "valid" : "invalid"), StringComparison.Ordinal) || fixture.Pin.Dependencies.Length != 0 || fixture.RepairedDependency || fixture.Files.Count != 1
             || !fixture.Files.TryGetValue(path, out var content) || (valid && repaired)
             || content.Length != (valid || repaired ? 193 : 184)
-            || Hash(content) != (valid || repaired ? EntityDefaultValidHash : EntityDefaultInvalidHash))
+            || !string.Equals(Hash(content), valid || repaired ? EntityDefaultValidHash : EntityDefaultInvalidHash, StringComparison.Ordinal))
             throw new InvalidDataException("Attribute Default Value Syntactically Correct qualification failed.");
     }
 
@@ -735,15 +734,15 @@ internal static class DtdValidationComparison
                 ? "policy-resource" : e is XmlException ? "syntax" : "harness";
         }
         if (resolver.Rejected || policyFailure) classification = "policy-resource";
-        if (classification == "nonvalidating-syntax" && diagnostics.Count != 0)
+        if (string.Equals(classification, "nonvalidating-syntax", StringComparison.Ordinal) && diagnostics.Count != 0)
             classification = "nonvalidating-diagnostics";
         bool dependenciesComplete = resolver.Complete(fixture.Pin.Dependencies);
-        if (classification == "nonvalidating-syntax" && !dependenciesComplete)
+        if (string.Equals(classification, "nonvalidating-syntax", StringComparison.Ordinal) && !dependenciesComplete)
         {
             classification = "harness";
             detail = "Expected dependency request set/count/digests not observed.";
         }
-        bool matched = eof && diagnostics.Count == 0 && dependenciesComplete && classification == "nonvalidating-syntax";
+        bool matched = eof && diagnostics.Count == 0 && dependenciesComplete && string.Equals(classification, "nonvalidating-syntax", StringComparison.Ordinal);
         return new("native-ValidationType.None-original", fixture.Pin.Id, fixture.Pin.Expected, fixture.Pin.Input,
             matched ? "pass" : "fail", stage, classification, eof, errors, diagnostics, resolver.Requests,
             dependenciesComplete, detail);
@@ -761,9 +760,9 @@ internal static class DtdValidationComparison
         var resolver = new FixtureResolver(fixture, ordinal);
         bool requiresDefault = validating && runControls && fixture.Pin.Id is "valid-not-sa-007" or "valid-not-sa-005";
         DefaultAttributeResult? defaultAttribute = null;
-        bool fixedCase = fixture.Pin.Id == FixedCase;
-        bool standaloneColor = validating && fixture.Pin.Id == "ibm-invalid-P32-ibm32i01.xml";
-        bool standaloneClass = validating && fixture.Pin.Id == "ibm-invalid-P32-ibm32i03.xml";
+        bool fixedCase = string.Equals(fixture.Pin.Id, FixedCase, StringComparison.Ordinal);
+        bool standaloneColor = validating && string.Equals(fixture.Pin.Id, "ibm-invalid-P32-ibm32i01.xml", StringComparison.Ordinal);
+        bool standaloneClass = validating && string.Equals(fixture.Pin.Id, "ibm-invalid-P32-ibm32i03.xml", StringComparison.Ordinal);
         bool entityDefault = validating && fixture.Pin.Id is EntityDefaultValidCase or EntityDefaultInvalidCase;
         string? attributeName = entityDefault ? "bar" : requiresDefault ? "a1" : fixedCase ? "chapter"
             : standaloneColor ? "color" : standaloneClass ? "class" : null;
@@ -779,16 +778,15 @@ internal static class DtdValidationComparison
             QualifyEntityDefault(fixture, validating && !runControls, runControls ? null : "valid");
             if (fixture.Pin.Id is NotationValueCase or NotationNamesCase)
             {
-                var pin = NotationPins[fixture.Pin.Id == NotationValueCase ? 0 : 1];
+                var pin = NotationPins[string.Equals(fixture.Pin.Id, NotationValueCase, StringComparison.Ordinal) ? 0 : 1];
                 bool repaired = validating && !runControls;
                 byte[] content = fixture.Files[fixture.Pin.Input.Path];
                 if (fixture.Pin.Input != new DtdFilePin(
-                        fixture.Pin.Id == NotationValueCase ? "xmlconf/ibm/invalid/P58/ibm58i01.xml" : "xmlconf/ibm/invalid/P58/ibm58i02.xml",
+string.Equals(fixture.Pin.Id, NotationValueCase, StringComparison.Ordinal) ? "xmlconf/ibm/invalid/P58/ibm58i01.xml" : "xmlconf/ibm/invalid/P58/ibm58i02.xml",
                         pin.Original, pin.Bytes)
                     || fixture.Pin.Dependencies.Length != 0 || fixture.Files.Count != 1
-                    || fixture.Pin.Expected != (runControls ? "invalid" : "valid")
-                    || content.Length != (repaired ? pin.RepairedBytes : pin.Bytes)
-                    || Hash(content) != (repaired ? pin.Repaired : pin.Original))
+                    || !string.Equals(fixture.Pin.Expected, runControls ? "invalid" : "valid", StringComparison.Ordinal) || content.Length != (repaired ? pin.RepairedBytes : pin.Bytes)
+                    || !string.Equals(Hash(content), repaired ? pin.Repaired : pin.Original, StringComparison.Ordinal))
                     throw new InvalidDataException("Notation Attributes control qualification failed.");
             }
             if (fixedCase)
@@ -797,31 +795,28 @@ internal static class DtdValidationComparison
                 byte[] content = fixture.Files[fixture.Pin.Input.Path];
                 if (fixture.Pin.Input != new DtdFilePin("xmlconf/ibm/invalid/P60/ibm60i02.xml", FixedPins[0].Hash, 443)
                     || fixture.Pin.Dependencies.Length != 0 || fixture.Files.Count != 1
-                    || content.Length != pin.Bytes || Hash(content) != pin.Hash
-                    || fixture.Pin.Expected != (runControls ? "invalid" : "valid")
-                    || (runControls && fixedForm != 0) || (!validating && fixedForm != 0))
+                    || content.Length != pin.Bytes || !string.Equals(Hash(content), pin.Hash
+, StringComparison.Ordinal) || !string.Equals(fixture.Pin.Expected, runControls ? "invalid" : "valid", StringComparison.Ordinal) || (runControls && fixedForm != 0) || (!validating && fixedForm != 0))
                     throw new InvalidDataException("Fixed Attribute Default control qualification failed.");
             }
             // Qualify this declaration-only control independently of mutable oracle metadata.
-            if (fixture.Pin.Id == "id05")
+            if (string.Equals(fixture.Pin.Id, "id05", StringComparison.Ordinal))
             {
                 bool repairedControl = validating && !runControls;
                 if (fixture.Pin.Input != new DtdFilePin("xmlconf/sun/invalid/id05.xml", IdDefaultHash, 182)
                     || fixture.Pin.Dependencies.Length != 0 || fixture.Files.Count != 1
-                    || fixture.Pin.Expected != (runControls ? "invalid" : "valid")
-                    || fixture.Files[fixture.Pin.Input.Path].Length != (repairedControl ? 178 : 182)
-                    || Hash(fixture.Files[fixture.Pin.Input.Path]) != (repairedControl ? IdDefaultRepairHash : IdDefaultHash))
+                    || !string.Equals(fixture.Pin.Expected, runControls ? "invalid" : "valid", StringComparison.Ordinal) || fixture.Files[fixture.Pin.Input.Path].Length != (repairedControl ? 178 : 182)
+                    || !string.Equals(Hash(fixture.Files[fixture.Pin.Input.Path]), repairedControl ? IdDefaultRepairHash : IdDefaultHash, StringComparison.Ordinal))
                     throw new InvalidDataException("ID Attribute Default control qualification failed.");
             }
-            if (fixture.Pin.Id == "id04")
+            if (string.Equals(fixture.Pin.Id, "id04", StringComparison.Ordinal))
             {
                 var pin = CompoundPins[compoundForm];
                 byte[] content = fixture.Files[fixture.Pin.Input.Path];
                 if (fixture.Pin.Input != new DtdFilePin("xmlconf/sun/invalid/id04.xml", CompoundPins[0].Hash, 150)
                     || fixture.Pin.Dependencies.Length != 0 || fixture.Files.Count != 1
-                    || content.Length != pin.Bytes || Hash(content) != pin.Hash
-                    || fixture.Pin.Expected != (!validating || compoundForm == 3 ? "valid" : "invalid")
-                    || (runControls && compoundForm != 0))
+                    || content.Length != pin.Bytes || !string.Equals(Hash(content), pin.Hash
+, StringComparison.Ordinal) || !string.Equals(fixture.Pin.Expected, !validating || compoundForm == 3 ? "valid" : "invalid", StringComparison.Ordinal) || (runControls && compoundForm != 0))
                     throw new InvalidDataException("Compound ID control qualification failed.");
             }
             var settings = ReaderSettings(resolver, validating);
@@ -840,7 +835,7 @@ internal static class DtdValidationComparison
                 if (reader.NodeType == XmlNodeType.DocumentType) hasDtd = true;
                 if (reader.Depth > DepthLimit) throw new PolicyError("XML depth limit.");
                 if (attributeName is not null && reader.NodeType == XmlNodeType.Element
-                    && reader.Depth == (fixedCase ? 1 : 0) && reader.Name == attributeElement)
+                    && reader.Depth == (fixedCase ? 1 : 0) && string.Equals(reader.Name, attributeElement, StringComparison.Ordinal))
                 {
                     attributeElements++;
                     if (reader.MoveToAttribute(attributeName))
@@ -856,7 +851,7 @@ internal static class DtdValidationComparison
                         if (reader.NodeType == XmlNodeType.DocumentType
                             && fixture.Pin.Id is "valid-sa-091" or "ibm-valid-P54-ibm54v01.xml" or "valid-sa-069")
                             thirdForm.ObserveDeclarations(fixture.Files[fixture.Pin.Input.Path],
-                                fixture.Pin.Id == "ibm-valid-P54-ibm54v01.xml", fixture.Pin.Id == "valid-sa-069");
+string.Equals(fixture.Pin.Id, "ibm-valid-P54-ibm54v01.xml", StringComparison.Ordinal), string.Equals(fixture.Pin.Id, "valid-sa-069", StringComparison.Ordinal));
                         thirdForm.Observe(reader);
                     }
                     catch (Exception e) when (e is XmlException or IOException or ArgumentException or InvalidOperationException or NotSupportedException)
@@ -880,27 +875,26 @@ internal static class DtdValidationComparison
         // Native validation may translate resolver/limit failures into events rather than throw.
         if (resolver.Rejected || policyFailure) classification = "policy-resource";
         bool dependenciesComplete = resolver.Complete(fixture.Pin.Dependencies);
-        if (classification == "schema-validity" && !dependenciesComplete)
+        if (string.Equals(classification, "schema-validity", StringComparison.Ordinal) && !dependenciesComplete)
         { classification = "harness"; detail = "Expected dependency request set/count/digests not observed."; }
-        if (classification == "schema-validity" && attributeName is not null
+        if (string.Equals(classification, "schema-validity", StringComparison.Ordinal) && attributeName is not null
             && (attributeElements != 1 || defaultAttribute is null))
         { classification = "harness"; detail = "Exactly one actual target attribute at the required element is mandatory."; }
-        if (classification == "schema-validity" && entityDefault
+        if (string.Equals(classification, "schema-validity", StringComparison.Ordinal) && entityDefault
             && defaultAttribute != new DefaultAttributeResult("bar", "declared", false))
         { classification = "harness"; detail = "Validating root foo.bar=declared explicit provenance mismatch."; }
-        if (classification == "schema-validity" && standaloneColor
+        if (string.Equals(classification, "schema-validity", StringComparison.Ordinal) && standaloneColor
             && defaultAttribute != new DefaultAttributeResult("color", "yellow", runControls))
         { classification = "harness"; detail = "Validating root animal.color value/default provenance mismatch."; }
-        if (classification == "schema-validity" && standaloneClass
+        if (string.Equals(classification, "schema-validity", StringComparison.Ordinal) && standaloneClass
             && defaultAttribute != new DefaultAttributeResult("class", "NMTOKEN_with_leading_and_trailing_space", false))
         { classification = "harness"; detail = "Validating root animal.class normalization/provenance mismatch."; }
-        if (classification == "schema-validity" && requiresDefault
+        if (string.Equals(classification, "schema-validity", StringComparison.Ordinal) && requiresDefault
             && defaultAttribute is not { Name: "a1", Value: "v1", IsDefault: true })
         { classification = "harness"; detail = "Validating reader default doc.a1=v1 was not observed."; }
-        if (classification == "schema-validity" && fixedCase
-            && (defaultAttribute is null || defaultAttribute.Name != "chapter"
-                || defaultAttribute.Value != (fixedForm == 0 ? "JavaBeans" : "Introduction")
-                || defaultAttribute.IsDefault != (fixedForm == 2)))
+        if (string.Equals(classification, "schema-validity", StringComparison.Ordinal) && fixedCase
+            && (defaultAttribute is null || !string.Equals(defaultAttribute.Name, "chapter"
+, StringComparison.Ordinal) || !string.Equals(defaultAttribute.Value, fixedForm == 0 ? "JavaBeans" : "Introduction", StringComparison.Ordinal) || defaultAttribute.IsDefault != (fixedForm == 2)))
         { classification = "harness"; detail = "Exactly one actual one.chapter attribute observation required."; }
         CompoundControl? omittedControl = null;
         DerivedControls? controls = null;
@@ -927,7 +921,7 @@ internal static class DtdValidationComparison
         };
         if (runControls && repair.Target.Length != 0)
         {
-            bool repairDependency = fixture.Pin.Id == GroupCase;
+            bool repairDependency = string.Equals(fixture.Pin.Id, GroupCase, StringComparison.Ordinal);
             string repairedMember = repairDependency ? GroupDtd : fixture.Pin.Input.Path;
             string original = Encoding.UTF8.GetString(fixture.Files[repairedMember]);
             string target = repair.Target;
@@ -937,27 +931,27 @@ internal static class DtdValidationComparison
             byte[] repaired = Encoding.UTF8.GetBytes(original.Replace(target, repair.Replacement, StringComparison.Ordinal));
             if (fixture.Pin.Id is "rmt-e2e-15g" or "rmt-e2e-15h")
             {
-                var pin = ChildrenPins.Single(p => p.Id == fixture.Pin.Id);
-                if (repaired.Length != pin.RepairedBytes || Hash(repaired) != pin.Repaired)
+                var pin = ChildrenPins.Single(p => string.Equals(p.Id, fixture.Pin.Id, StringComparison.Ordinal));
+                if (repaired.Length != pin.RepairedBytes || !string.Equals(Hash(repaired), pin.Repaired, StringComparison.Ordinal))
                     throw new InvalidDataException("Derived Element Valid children hash/length mismatch.");
             }
-            if (fixture.Pin.Id == EntityDefaultInvalidCase
-                && (repaired.Length != 193 || Hash(repaired) != EntityDefaultValidHash))
+            if (string.Equals(fixture.Pin.Id, EntityDefaultInvalidCase
+, StringComparison.Ordinal) && (repaired.Length != 193 || !string.Equals(Hash(repaired), EntityDefaultValidHash, StringComparison.Ordinal)))
                 throw new InvalidDataException("Derived E9b-to-E9a hash/length mismatch.");
-            if (repairDependency && (repaired.Length != GroupRepairLength || Hash(repaired) != GroupRepairHash))
+            if (repairDependency && (repaired.Length != GroupRepairLength || !string.Equals(Hash(repaired), GroupRepairHash, StringComparison.Ordinal)))
                 throw new InvalidDataException("Derived DTD hash/length mismatch.");
-            if (fixture.Pin.Id == "id05" && (repaired.Length != 178 || Hash(repaired) != IdDefaultRepairHash))
+            if (string.Equals(fixture.Pin.Id, "id05", StringComparison.Ordinal) && (repaired.Length != 178 || !string.Equals(Hash(repaired), IdDefaultRepairHash, StringComparison.Ordinal)))
                 throw new InvalidDataException("Derived ID Attribute Default hash/length mismatch.");
             if (fixture.Pin.Id is NotationValueCase or NotationNamesCase)
             {
-                var pin = NotationPins[fixture.Pin.Id == NotationValueCase ? 0 : 1];
-                if (repaired.Length != pin.RepairedBytes || Hash(repaired) != pin.Repaired)
+                var pin = NotationPins[string.Equals(fixture.Pin.Id, NotationValueCase, StringComparison.Ordinal) ? 0 : 1];
+                if (repaired.Length != pin.RepairedBytes || !string.Equals(Hash(repaired), pin.Repaired, StringComparison.Ordinal))
                     throw new InvalidDataException("Derived Notation Attributes hash/length mismatch.");
             }
             if (fixture.Pin.Id is DuplicateEnumerationCase or DuplicateNotationCase)
             {
-                var pin = DuplicateTokenPins[fixture.Pin.Id == DuplicateEnumerationCase ? 0 : 1];
-                if (repaired.Length != pin.RepairedBytes || Hash(repaired) != pin.Repaired)
+                var pin = DuplicateTokenPins[string.Equals(fixture.Pin.Id, DuplicateEnumerationCase, StringComparison.Ordinal) ? 0 : 1];
+                if (repaired.Length != pin.RepairedBytes || !string.Equals(Hash(repaired), pin.Repaired, StringComparison.Ordinal))
                     throw new InvalidDataException("Derived No Duplicate Tokens hash/length mismatch.");
             }
             var files = new Dictionary<string, byte[]>(fixture.Files, StringComparer.Ordinal)
@@ -977,7 +971,7 @@ internal static class DtdValidationComparison
             }
         }
         CompoundControlResults? compoundControls = null;
-        if (runControls && fixture.Pin.Id == "id04")
+        if (runControls && string.Equals(fixture.Pin.Id, "id04", StringComparison.Ordinal))
         {
             string original = Encoding.UTF8.GetString(fixture.Files[fixture.Pin.Input.Path]);
             const string defaultTarget = "\"x23\"", rootTarget = "<!DOCTYPE root [\n";
@@ -992,7 +986,7 @@ internal static class DtdValidationComparison
                 if (form is 2 or 3) text = text.Replace(rootTarget, rootTarget + "    <!ELEMENT root ANY>\n", StringComparison.Ordinal);
                 byte[] content = Encoding.UTF8.GetBytes(text);
                 var pin = CompoundPins[form];
-                if (content.Length != pin.Bytes || Hash(content) != pin.Hash)
+                if (content.Length != pin.Bytes || !string.Equals(Hash(content), pin.Hash, StringComparison.Ordinal))
                     throw new InvalidDataException("Compound derived hash/length mismatch.");
                 var files = new Dictionary<string, byte[]>(fixture.Files, StringComparer.Ordinal)
                 { [fixture.Pin.Input.Path] = content };
@@ -1005,29 +999,29 @@ internal static class DtdValidationComparison
         // A warning is never validity-error proof. Only i04 requires three errors (one per
         // direct whitespace group); all earlier invalid controls still require exactly one.
         // Both clean syntax EOF and a successful single-rule repair are mandatory.
-        int expectedErrors = fixture.Pin.Id == "ibm-invalid-P32-ibm32i04.xml" ? 3 : 1;
+        int expectedErrors = string.Equals(fixture.Pin.Id, "ibm-invalid-P32-ibm32i04.xml", StringComparison.Ordinal) ? 3 : 1;
         bool attributed = repair.Target.Length != 0 && errors == expectedErrors
             && controls is { Syntax.Status: "pass", Repaired.Status: "pass" };
-        if (fixture.Pin.Id == NotationNamesCase)
+        if (string.Equals(fixture.Pin.Id, NotationNamesCase, StringComparison.Ordinal))
         {
             // Count alone cannot establish two independently undeclared notation names.
-            var actual = diagnostics.Where(d => d.Severity == "Error").ToArray();
+            var actual = diagnostics.Where(d => string.Equals(d.Severity, "Error", StringComparison.Ordinal)).ToArray();
             attributed = repair.Target.Length != 0 && errors == 2 && actual.Length == 2
                 && actual.Count(d => d.Message.Contains("'raw'", StringComparison.Ordinal)
                     && !d.Message.Contains("'ascii'", StringComparison.Ordinal)) == 1
                 && actual.Count(d => d.Message.Contains("'ascii'", StringComparison.Ordinal)
                     && !d.Message.Contains("'raw'", StringComparison.Ordinal)) == 1
-                && actual[0].Message != actual[1].Message
-                && controls is { Syntax.Status: "pass", Repaired.Status: "pass" };
+                && !string.Equals(actual[0].Message, actual[1].Message
+, StringComparison.Ordinal) && controls is { Syntax.Status: "pass", Repaired.Status: "pass" };
         }
         if (fixedCase) attributed &= omittedControl is { Observation.Status: "pass" };
-        if (fixture.Pin.Id == "id04")
+        if (string.Equals(fixture.Pin.Id, "id04", StringComparison.Ordinal))
         {
             // Partial controls admit exactly one actual error only for their authenticated form.
             // Original attribution compares actual isolated diagnostics, not localized message literals.
             bool isolated = !runControls && compoundForm is 1 or 2 && errors == 1
-                && diagnostics.Count == 1 && diagnostics[0].Severity == "Error"
-                && diagnostics[0].Line == (compoundForm == 1 ? 11 : 4)
+                && diagnostics.Count == 1 && string.Equals(diagnostics[0].Severity, "Error"
+, StringComparison.Ordinal) && diagnostics[0].Line == (compoundForm == 1 ? 11 : 4)
                 && diagnostics[0].Position > 0;
             bool pair = false;
             if (compoundControls is { Syntax.Observation.Status: "pass", DefaultOnly.Observation.Status: "pass",
@@ -1035,18 +1029,18 @@ internal static class DtdValidationComparison
             {
                 var root = cc.DefaultOnly.Observation.Diagnostics.Single();
                 var id = cc.RootOnly.Observation.Diagnostics.Single();
-                pair = root.Message != id.Message
-                    && diagnostics.Count(d => d.Message == root.Message && d.Line == root.Line && d.Position == root.Position) == 1
-                    && diagnostics.Count(d => d.Message == id.Message && d.Line == id.Line - 1 && d.Position == id.Position) == 1;
+                pair = !string.Equals(root.Message, id.Message
+, StringComparison.Ordinal) && diagnostics.Count(d => string.Equals(d.Message, root.Message, StringComparison.Ordinal) && d.Line == root.Line && d.Position == root.Position) == 1
+                    && diagnostics.Count(d => string.Equals(d.Message, id.Message, StringComparison.Ordinal) && d.Line == id.Line - 1 && d.Position == id.Position) == 1;
             }
             attributed = isolated || pair;
         }
-        bool matched = eof && classification == "schema-validity" && dependenciesComplete
-            && diagnostics.All(d => d.Severity == "Error")
-            && (fixture.Pin.Expected == "valid" ? errors == 0 : attributed);
+        bool matched = eof && string.Equals(classification, "schema-validity", StringComparison.Ordinal) && dependenciesComplete
+            && diagnostics.All(d => string.Equals(d.Severity, "Error", StringComparison.Ordinal))
+            && (string.Equals(fixture.Pin.Expected, "valid", StringComparison.Ordinal) ? errors == 0 : attributed);
         if (thirdForm is not null)
         {
-            if (!matched || !validating || fixture.Pin.Expected != "valid")
+            if (!matched || !validating || !string.Equals(fixture.Pin.Expected, "valid", StringComparison.Ordinal))
                 thirdFormResult = new("withheld", "Successful validating EOF and authenticated dependencies required.");
             else
             {
@@ -1061,39 +1055,39 @@ internal static class DtdValidationComparison
             }
         }
         // This profile is admitted end-to-end, not merely as a validity observation.
-        if (fixture.Pin.Id == "valid-sa-069")
-            matched &= model is not null && thirdFormResult.Classification == "actual-third-form-utf8";
-        if (fixture.Pin.Id == "rmt-e2e-24")
-            matched &= model is not null && thirdFormResult.Classification == "actual-third-form-utf8"
-                && thirdFormResult.Bytes == 39
-                && thirdFormResult.Sha256 == "16f7edb164ba2fc480e3fb4874a8facfefe659266865512c767a1eecb7c31c44"
-                && thirdFormResult.Utf8Base64 == Convert.ToBase64String(Encoding.UTF8.GetBytes("<foo>You can use ]]&gt; or ]]&gt;</foo>"));
+        if (string.Equals(fixture.Pin.Id, "valid-sa-069", StringComparison.Ordinal))
+            matched &= model is not null && string.Equals(thirdFormResult.Classification, "actual-third-form-utf8", StringComparison.Ordinal);
+        if (string.Equals(fixture.Pin.Id, "rmt-e2e-24", StringComparison.Ordinal))
+            matched &= model is not null && string.Equals(thirdFormResult.Classification, "actual-third-form-utf8"
+, StringComparison.Ordinal) && thirdFormResult.Bytes == 39
+                && string.Equals(thirdFormResult.Sha256, "16f7edb164ba2fc480e3fb4874a8facfefe659266865512c767a1eecb7c31c44"
+, StringComparison.Ordinal) && string.Equals(thirdFormResult.Utf8Base64, Convert.ToBase64String(Encoding.UTF8.GetBytes("<foo>You can use ]]&gt; or ]]&gt;</foo>")), StringComparison.Ordinal);
         return new(fixture.Pin.Id, fixture.Pin.Expected, fixture.Pin.Rule, matched ? "pass" : "fail", stage,
-            !validating && classification == "schema-validity" ? "nonvalidating-syntax" : classification,
+            !validating && string.Equals(classification, "schema-validity", StringComparison.Ordinal) ? "nonvalidating-syntax" : classification,
             eof, errors, diagnostics, resolver.Requests, detail, controls, thirdFormResult, defaultAttribute, compoundControls, omittedControl);
     }
 
-    private static IReadOnlyDictionary<string, ThirdFormWriter.ContentModel>? ThirdFormModel(Fixture fixture)
+    private static Dictionary<string, ThirdFormWriter.ContentModel>? ThirdFormModel(Fixture fixture)
     {
         // Independent exact eligibility allowlist, not an inference from Expected=valid.
         var p = fixture.Pin;
-        if (p.Expected != "valid") return null;
-        if (p.Id == "rmt-e2e-24")
-            return p.Input.Path == "xmlconf/eduni/errata-2e/E24.xml"
-                && p.Input.Length == 96
-                && p.Input.Sha256 == "39682dc4e8210578ec916631d05867c0154e256f49718ab1c2ccf543cc718174"
-                && p.Dependencies.Length == 0 && fixture.Files.Count == 1
+        if (!string.Equals(p.Expected, "valid", StringComparison.Ordinal)) return null;
+        if (string.Equals(p.Id, "rmt-e2e-24", StringComparison.Ordinal))
+            return string.Equals(p.Input.Path, "xmlconf/eduni/errata-2e/E24.xml"
+, StringComparison.Ordinal) && p.Input.Length == 96
+                && string.Equals(p.Input.Sha256, "39682dc4e8210578ec916631d05867c0154e256f49718ab1c2ccf543cc718174"
+, StringComparison.Ordinal) && p.Dependencies.Length == 0 && fixture.Files.Count == 1
                 && fixture.Files[p.Input.Path].Length == 96
-                && Hash(fixture.Files[p.Input.Path]) == "39682dc4e8210578ec916631d05867c0154e256f49718ab1c2ccf543cc718174"
-                ? new Dictionary<string, ThirdFormWriter.ContentModel>(StringComparer.Ordinal)
+                && string.Equals(Hash(fixture.Files[p.Input.Path]), "39682dc4e8210578ec916631d05867c0154e256f49718ab1c2ccf543cc718174"
+, StringComparison.Ordinal) ? new Dictionary<string, ThirdFormWriter.ContentModel>(StringComparer.Ordinal)
                     { ["foo"] = ThirdFormWriter.ContentModel.Any }
                 : null;
-        if (p.Id == "valid-sa-069")
-            return p.Input.Path == "xmlconf/xmltest/valid/sa/069.xml"
-                && p.Dependencies.Length == 0 && fixture.Files.Count == 1
+        if (string.Equals(p.Id, "valid-sa-069", StringComparison.Ordinal))
+            return string.Equals(p.Input.Path, "xmlconf/xmltest/valid/sa/069.xml"
+, StringComparison.Ordinal) && p.Dependencies.Length == 0 && fixture.Files.Count == 1
                 && fixture.Files[p.Input.Path].Length == 93
-                && Hash(fixture.Files[p.Input.Path]) == "66e4c40d6eda52f783783480d85929f3bc145fdb4f059d159c70a707d6b720d2"
-                ? new Dictionary<string, ThirdFormWriter.ContentModel>(StringComparer.Ordinal)
+                && string.Equals(Hash(fixture.Files[p.Input.Path]), "66e4c40d6eda52f783783480d85929f3bc145fdb4f059d159c70a707d6b720d2"
+, StringComparison.Ordinal) ? new Dictionary<string, ThirdFormWriter.ContentModel>(StringComparer.Ordinal)
                     { ["doc"] = ThirdFormWriter.ContentModel.Mixed }
                 : null;
         return (p.Id, p.Input.Path, Hash(fixture.Files[p.Input.Path])) switch
@@ -1104,22 +1098,22 @@ internal static class DtdValidationComparison
             ("valid-ext-sa-001", "xmlconf/xmltest/valid/ext-sa/001.xml",
                 "4844b0782236032a6232da17cd6907300b7aa94c7156b440bad41ab971d0024f") when
                 p.Dependencies.Length == 1
-                && p.Dependencies[0].Path == "xmlconf/xmltest/valid/ext-sa/001.ent"
-                && Hash(fixture.Files[p.Dependencies[0].Path]) == "88e850796c1971e0a772e56fff14bb1bbf38bbca4278129b89eb9b51c0466142" =>
+                && string.Equals(p.Dependencies[0].Path, "xmlconf/xmltest/valid/ext-sa/001.ent"
+, StringComparison.Ordinal) && string.Equals(Hash(fixture.Files[p.Dependencies[0].Path]), "88e850796c1971e0a772e56fff14bb1bbf38bbca4278129b89eb9b51c0466142", StringComparison.Ordinal) =>
                 new Dictionary<string, ThirdFormWriter.ContentModel>(StringComparer.Ordinal) { ["doc"] = ThirdFormWriter.ContentModel.Mixed },
             ("valid-not-sa-007", "xmlconf/xmltest/valid/not-sa/007.xml",
                 "8d7dfd7e48e0137737b830e16c37633e1993b770fddbf0259ff8cf2514367511") when
                 p.Dependencies.Length == 1
-                && p.Dependencies[0].Path == "xmlconf/xmltest/valid/not-sa/007.ent"
-                && Hash(fixture.Files[p.Dependencies[0].Path]) == "cf4639ae052de30278cf41f5f15f6e4f1b8f73fec3934061ddeda1ce66bdf851" =>
+                && string.Equals(p.Dependencies[0].Path, "xmlconf/xmltest/valid/not-sa/007.ent"
+, StringComparison.Ordinal) && string.Equals(Hash(fixture.Files[p.Dependencies[0].Path]), "cf4639ae052de30278cf41f5f15f6e4f1b8f73fec3934061ddeda1ce66bdf851", StringComparison.Ordinal) =>
                 new Dictionary<string, ThirdFormWriter.ContentModel>(StringComparer.Ordinal) { ["doc"] = ThirdFormWriter.ContentModel.Mixed },
             ("valid-not-sa-005", "xmlconf/xmltest/valid/not-sa/005.xml",
                 "0b1a5f842a0debc4f027c3e16662a9e19a5bfa053f554ffb73ff3e92fca879a8") when
                 p.Dependencies.Length == 2
-                && p.Dependencies[0].Path == "xmlconf/xmltest/valid/not-sa/005-1.ent"
-                && Hash(fixture.Files[p.Dependencies[0].Path]) == "40fdf576937b66e503d956146747fcac69fc7f50e23ed4af7a3a4169ae908113"
-                && p.Dependencies[1].Path == "xmlconf/xmltest/valid/not-sa/005-2.ent"
-                && Hash(fixture.Files[p.Dependencies[1].Path]) == "ed6b0fb3986c93740daaffb2d8a85bb8dfca17b644869d1823991dbcfaf0384b" =>
+                && string.Equals(p.Dependencies[0].Path, "xmlconf/xmltest/valid/not-sa/005-1.ent"
+, StringComparison.Ordinal) && string.Equals(Hash(fixture.Files[p.Dependencies[0].Path]), "40fdf576937b66e503d956146747fcac69fc7f50e23ed4af7a3a4169ae908113"
+, StringComparison.Ordinal) && string.Equals(p.Dependencies[1].Path, "xmlconf/xmltest/valid/not-sa/005-2.ent"
+, StringComparison.Ordinal) && string.Equals(Hash(fixture.Files[p.Dependencies[1].Path]), "ed6b0fb3986c93740daaffb2d8a85bb8dfca17b644869d1823991dbcfaf0384b", StringComparison.Ordinal) =>
                 new Dictionary<string, ThirdFormWriter.ContentModel>(StringComparer.Ordinal) { ["doc"] = ThirdFormWriter.ContentModel.ElementOnly },
             ("sa01", "xmlconf/sun/valid/sa01.xml",
                 "777ee7b988f8c61b4732802c9c9537322ea92656bafafb3ec3fb0f9059a2738b") when p.Dependencies.Length == 0 =>
@@ -1155,24 +1149,23 @@ internal static class DtdValidationComparison
             inputUri = Origin(fixture.Pin.Input.Path).AbsoluteUri;
             requestOrder = fixture.Pin.Dependencies.Select(p => Origin(p.Path).AbsoluteUri).ToArray();
             repairedDependency = fixture.RepairedDependency;
-            if (repairedDependency && (fixture.Pin.Id != GroupCase || fixture.Pin.Expected != "valid"
-                || fixture.Pin.Input.Path != "xmlconf/ibm/invalid/P49/ibm49i01.xml"
-                || Hash(fixture.Files[fixture.Pin.Input.Path]) != "661c2dbd6832dc4af639b95173619b7e9588bf0e82520f1cc3e8b2dcf8c4aa59"
-                || fixture.Pin.Dependencies.Length != 1 || fixture.Pin.Dependencies[0] != new DtdFilePin(GroupDtd,
+            if (repairedDependency && (!string.Equals(fixture.Pin.Id, GroupCase, StringComparison.Ordinal) || !string.Equals(fixture.Pin.Expected, "valid"
+, StringComparison.Ordinal) || !string.Equals(fixture.Pin.Input.Path, "xmlconf/ibm/invalid/P49/ibm49i01.xml"
+, StringComparison.Ordinal) || !string.Equals(Hash(fixture.Files[fixture.Pin.Input.Path]), "661c2dbd6832dc4af639b95173619b7e9588bf0e82520f1cc3e8b2dcf8c4aa59"
+, StringComparison.Ordinal) || fixture.Pin.Dependencies.Length != 1 || fixture.Pin.Dependencies[0] != new DtdFilePin(GroupDtd,
                     "c901bd03f969cde24ceb93e67bea2cc78fba62d21ff6d345d3b818efc4c70f6a", 241)))
                 throw new InvalidDataException("Derived dependency outside exact repaired control.");
             foreach (var file in fixture.Pin.Dependencies)
             {
                 byte[] content = fixture.Files[file.Path];
-                if (repairedDependency && (content.Length != GroupRepairLength || Hash(content) != GroupRepairHash))
+                if (repairedDependency && (content.Length != GroupRepairLength || !string.Equals(Hash(content), GroupRepairHash, StringComparison.Ordinal)))
                     throw new InvalidDataException("Derived dependency authentication failed before serving.");
                 allowed.Add(Origin(file.Path).AbsoluteUri, content);
             }
         }
         internal bool Complete(DtdFilePin[] dependencies) => !Rejected && Requests.Count == dependencies.Length
-            && dependencies.Select((pin, i) => Requests[i].Uri == Origin(pin.Path).AbsoluteUri
-                && Requests[i].Status == (repairedDependency ? "served-derived-repair-bytes" : "served-authenticated-bytes")
-                && Requests[i].Bytes == (repairedDependency ? GroupRepairLength : pin.Length)
+            && dependencies.Select((pin, i) => string.Equals(Requests[i].Uri, Origin(pin.Path).AbsoluteUri
+, StringComparison.Ordinal) && string.Equals(Requests[i].Status, repairedDependency ? "served-derived-repair-bytes" : "served-authenticated-bytes", StringComparison.Ordinal) && Requests[i].Bytes == (repairedDependency ? GroupRepairLength : pin.Length)
                 && string.Equals(Requests[i].Sha256, repairedDependency ? GroupRepairHash : pin.Sha256, StringComparison.OrdinalIgnoreCase)).All(match => match);
         internal Uri Origin(string path) => new(origin + string.Join("/", path.Split('/').Select(Uri.EscapeDataString)));
         public override ICredentials? Credentials { set { if (value is not null) throw Reject("", "Credentials forbidden."); } }
@@ -1184,7 +1177,7 @@ internal static class DtdValidationComparison
                 throw Reject(relativeUri, "Invalid URI");
             // XmlReader also resolves the supplied input base URI during construction.
             // It is never available from GetEntity as a dependency.
-            if (!(baseUri is null && resolved.AbsoluteUri == inputUri) && !allowed.ContainsKey(resolved.AbsoluteUri))
+            if (!(baseUri is null && string.Equals(resolved.AbsoluteUri, inputUri, StringComparison.Ordinal)) && !allowed.ContainsKey(resolved.AbsoluteUri))
                 throw Reject(resolved.AbsoluteUri, "Not allowlisted");
             return resolved;
         }
@@ -1193,14 +1186,14 @@ internal static class DtdValidationComparison
             if (Requests.Count >= RequestLimit) throw Reject(absoluteUri.AbsoluteUri, "Request limit");
             // Enforce single-use ordered retrieval BEFORE returning any bytes, for every case.
             // This establishes served-byte order, not the caller's original URI spelling/base provenance.
-            if (Rejected || Requests.Count >= requestOrder.Length || absoluteUri.AbsoluteUri != requestOrder[Requests.Count])
+            if (Rejected || Requests.Count >= requestOrder.Length || !string.Equals(absoluteUri.AbsoluteUri, requestOrder[Requests.Count], StringComparison.Ordinal))
                 throw Reject(absoluteUri.AbsoluteUri, "Unexpected dependency request order/reuse");
             if ((ofObjectToReturn is not null && ofObjectToReturn != typeof(Stream))
                 || !allowed.TryGetValue(absoluteUri.AbsoluteUri, out var bytes))
                 throw Reject(absoluteUri.AbsoluteUri, "Not allowlisted/type");
             if (bytes.Length > TotalLimit - servedBytes) throw Reject(absoluteUri.AbsoluteUri, "Served byte limit");
             servedBytes += bytes.Length;
-            if (repairedDependency && (bytes.Length != GroupRepairLength || Hash(bytes) != GroupRepairHash))
+            if (repairedDependency && (bytes.Length != GroupRepairLength || !string.Equals(Hash(bytes), GroupRepairHash, StringComparison.Ordinal)))
                 throw Reject(absoluteUri.AbsoluteUri, "Derived dependency changed before serving");
             Requests.Add(new(absoluteUri.AbsoluteUri, repairedDependency ? "served-derived-repair-bytes" : "served-authenticated-bytes", bytes.Length, Hash(bytes)));
             return new MemoryStream(bytes, false);

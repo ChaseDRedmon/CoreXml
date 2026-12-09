@@ -32,7 +32,7 @@ public sealed class ProductionTransportContractTests
         foreach (var (outcome, kind, status) in new[] { ("accepted-to-eof", "valid", "pass"), ("accepted-to-eof", "not-wf", "fail"), ("rejected", "valid", "fail"), ("rejected", "not-wf", "pass"), ("policy-excluded", "valid", "policy-excluded") })
         {
             var row = Case(status, kind: kind, outcome: outcome); ValidateEvaluation(Element(row), null);
-            var changed = row.DeepClone(); changed["Status"] = status == "fail" ? "pass" : "fail"; changed["ExecutionStatus"] = status == "fail" ? "pass" : "mismatch";
+            var changed = row.DeepClone(); changed["Status"] = string.Equals(status, "fail", StringComparison.Ordinal) ? "pass" : "fail"; changed["ExecutionStatus"] = string.Equals(status, "fail", StringComparison.Ordinal) ? "pass" : "mismatch";
             Reject(() => ValidateEvaluation(Element(changed), null));
         }
         var policy = Case("policy-excluded", outcome: "policy-excluded"); policy["ProductionEvaluation"]!["LineNumber"] = true; Reject(() => ValidateEvaluation(Element(policy), null));
@@ -40,7 +40,7 @@ public sealed class ProductionTransportContractTests
         foreach (string type in new[] { "System.Text.Xml.XmlProcessingException", "System.Xml.XmlException" })
         {
             var row = Case("fail", outcome: "rejected", type: type); ValidateEvaluation(Element(row), type);
-            string other = type == "System.Xml.XmlException" ? "System.Text.Xml.XmlProcessingException" : "System.Xml.XmlException";
+            string other = string.Equals(type, "System.Xml.XmlException", StringComparison.Ordinal) ? "System.Text.Xml.XmlProcessingException" : "System.Xml.XmlException";
             Refuse(row, r => r["ProductionEvaluation"]!["ExceptionType"] = other, v => ValidateEvaluation(v, type));
             foreach (string coordinate in new[] { "LineNumber", "LinePosition" })
             {
@@ -102,7 +102,7 @@ public sealed class ProductionTransportContractTests
             if (differentReason) { Expect(result, "Agreement", false); Assert.True(result.GetProperty("Differences")[0].GetProperty("Fields").TryGetProperty("Reason", out _)); }
             if (status is "harness-error" or "unverified") { Expect(result, "Agreement", false); Assert.True(result.GetProperty("Differences")[0].GetProperty("Fields").TryGetProperty("InsufficientEvidence", out _)); }
             Expect(result.GetProperty("OutcomeAgreementCounts"), "rejected", 0); Expect(result, "EqualExpectationMismatchCount", 0);
-            if (status != "policy-excluded" || differentReason) Assert.All(result.GetProperty("OutcomeAgreementCounts").EnumerateObject(), p => Assert.Equal(0, p.Value.GetInt32()));
+            if (!string.Equals(status, "policy-excluded", StringComparison.Ordinal) || differentReason) Assert.All(result.GetProperty("OutcomeAgreementCounts").EnumerateObject(), p => Assert.Equal(0, p.Value.GetInt32()));
         }
         // Cross-generation / cross-profile comparisons cannot acquire credit.
         var old = Report(Case("fail")); var marked = old.DeepClone(); marked["RoutingContract"] = "historical-native-reader-source-v1"; marked["EngineLabelSemantics"] = "fixture";
@@ -131,7 +131,7 @@ public sealed class ProductionTransportContractTests
             r => r["Provenance"]!["SelectedSnapshot"]!["Members"]![0]!["Member"] = "xmlconf/../bad",
             r => r["ReportAcceptance"]!["ExitCodeIsAcceptance"] = true, r => r["Executions"] = 0
         }) Refuse(original, mutate, ValidateChanged);
-        int rejectIndex = original["Rows"]![4]!["Results"]!.AsArray().Select((r, i) => (r, i)).First(p => (string?)p.r?["ProductionEvaluation"]?["Outcome"] == "rejected").i;
+        int rejectIndex = original["Rows"]![4]!["Results"]!.AsArray().Select((r, i) => (r, i)).First(p => string.Equals((string?)p.r?["ProductionEvaluation"]?["Outcome"], "rejected", StringComparison.Ordinal)).i;
         Refuse(original, r => r["Rows"]![4]!["Results"]![rejectIndex]!["ProductionEvaluation"]!["LineNumber"] = true, ValidateChanged);
         string other = candidate ? "System.Xml.XmlException" : "System.Text.Xml.XmlProcessingException";
         Refuse(original, r => r["Rows"]![4]!["Results"]![rejectIndex]!["ProductionEvaluation"]!["ExceptionType"] = other, ValidateChanged);
@@ -145,7 +145,7 @@ public sealed class ProductionTransportContractTests
         // Both metadata-only reports are internally consistent and agree; the
         // real archive binding must fail before any output file is created.
         var rows = a["Rows"]![4]!["Results"]!.AsArray(); var attempts = rows.Select((r, i) => (r, i)).Where(p => p.r!["InputSha256"] is not null).ToArray();
-        string firstHash = (string)attempts[0].r!["InputSha256"]!; string otherHash = (string)attempts.First(p => (string)p.r!["InputSha256"]! != firstHash).r!["InputSha256"]!;
+        string firstHash = (string)attempts[0].r!["InputSha256"]!; string otherHash = (string)attempts.First(p => !string.Equals((string)p.r!["InputSha256"]!, firstHash, StringComparison.Ordinal)).r!["InputSha256"]!;
         foreach (var report in new[] { a, b }) report["Rows"]![4]!["Results"]![attempts[0].i]!["InputSha256"] = otherHash;
         var left = Element(a); var right = Element(b); var x = ValidateMetadata(left, false, true); var y = ValidateMetadata(right, true, true);
         Expect(Compare(left, right, x, y, false), "Agreement", true);
@@ -153,7 +153,7 @@ public sealed class ProductionTransportContractTests
         Assert.ThrowsAny<XunitException>(() => ProductionTransportArchiveTests.CheckPair(left, right, ordinaryPath, cappedPath, originals, catalog, overlay, archive, invalidDirectory, true, true));
         Assert.Empty(Directory.EnumerateFiles(invalidDirectory));
         string existing = Path.Combine(directory, "strict.json"); byte[] before = ReadBounded(existing, CanonicalCorpusAudit.ReportLimit); using var doc = JsonDocument.Parse(before);
-        var value = doc.RootElement.EnumerateObject().Where(p => p.Name != "InputReportSha256").ToDictionary(p => p.Name, p => p.Value);
+        var value = doc.RootElement.EnumerateObject().Where(p => !string.Equals(p.Name, "InputReportSha256", StringComparison.Ordinal)).ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
         Assert.ThrowsAny<IOException>(() => ProductionTransportArchiveTests.WriteComparison(existing, JsonSerializer.SerializeToElement(value), doc.RootElement.GetProperty("InputReportSha256")));
         Assert.Equal(before, ReadBounded(existing, CanonicalCorpusAudit.ReportLimit));
         // A complete but vacuous metadata matrix must still refuse comparison.
@@ -163,7 +163,7 @@ public sealed class ProductionTransportContractTests
             var cases = family!["Results"]!.AsArray();
             foreach (var row in cases.Where(r => r!["InputSha256"] is not null))
             { row!["InputSha256"] = null; row["Status"] = "not-evaluated"; row["ExecutionStatus"] = "not-run"; row["ProductionEvaluation"] = null; }
-            family["Counts"] = Node(cases.GroupBy(r => (string)r!["Status"]!).ToDictionary(g => g.Key, g => g.Count()));
+            family["Counts"] = Node(cases.GroupBy(r => (string)r!["Status"]!, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal));
             var summary = family["ReportAcceptance"]!; summary["Attempted"] = 0; summary["Mismatch"] = 0; summary["NotRun"] = cases.Count; summary["Acceptance"] = "not-run";
             ValidateSummary(Element(summary), cases.Select(r => Element(r!)).ToArray());
         }
@@ -178,7 +178,7 @@ public sealed class ProductionTransportContractTests
     {
         Ordinal = 1, Id = "control", Attributes = new { TYPE = kind, RECOMMENDATION = recommendation }, InputSha256 = sha, Status = status,
         ExecutionStatus = sha is null ? "not-run" : status switch { "pass" => "pass", "fail" => "mismatch", "policy-excluded" => "policy-excluded", _ => "indeterminate" }, CoverageStatus = coverage, CoverageReason = "control", Reason = "shared failure",
-        ProductionEvaluation = sha is null || outcome is null ? null : new { Outcome = outcome, ExceptionType = outcome == "accepted-to-eof" ? null : type, LineNumber = outcome == "accepted-to-eof" ? (int?)null : 2, LinePosition = outcome == "accepted-to-eof" ? (int?)null : 3, SourceUri = outcome == "accepted-to-eof" ? null : "file:///fixture.xml" }
+        ProductionEvaluation = sha is null || outcome is null ? null : new { Outcome = outcome, ExceptionType = string.Equals(outcome, "accepted-to-eof", StringComparison.Ordinal) ? null : type, LineNumber = string.Equals(outcome, "accepted-to-eof", StringComparison.Ordinal) ? (int?)null : 2, LinePosition = string.Equals(outcome, "accepted-to-eof", StringComparison.Ordinal) ? (int?)null : 3, SourceUri = string.Equals(outcome, "accepted-to-eof", StringComparison.Ordinal) ? null : "file:///fixture.xml" }
     });
     private static JsonNode Report(JsonNode row)
     {
@@ -188,7 +188,7 @@ public sealed class ProductionTransportContractTests
     private static JsonNode Row(JsonNode report) => report["Rows"]![0]!["Results"]![0]!;
     private static Bound BindingFor(JsonNode report, bool archive)
     {
-        var row = Row(report); string? sha = (string?)row["InputSha256"]; return new(new() { [(string)row["Status"]!] = 1 }, archive ? new() { [Target] = sha is null ? 0 : 1 } : new(), archive && sha is not null ? [new(Target, 1, "control", sha)] : [], archive);
+        var row = Row(report); string? sha = (string?)row["InputSha256"]; return new(new(StringComparer.Ordinal) { [(string)row["Status"]!] = 1 }, archive ? new(global::System.StringComparer.Ordinal) { [Target] = sha is null ? 0 : 1 } : new(global::System.StringComparer.Ordinal), archive && sha is not null ? [new(Target, 1, "control", sha)] : [], archive);
     }
     private static void Refuse(JsonNode original, Action<JsonNode> mutate, Action<JsonElement> check) { var changed = original.DeepClone(); mutate(changed); Reject(() => check(Element(changed))); }
     private static void Reject(Action action) { var error = Xunit.Record.Exception(action); Assert.True(error is XunitException or KeyNotFoundException or InvalidOperationException, error?.ToString() ?? "Unexpected acceptance"); }

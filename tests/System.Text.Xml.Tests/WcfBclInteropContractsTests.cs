@@ -30,7 +30,7 @@ public sealed class WcfBclInteropContractsTests
         [XmlArrayItem(Namespace = "urn:only-ns")]
         public List<string> OnlyNs { get; set; } = [];
 
-        public Dictionary<string, int> Map { get; set; } = new();
+        public Dictionary<string, int> Map { get; set; } = new(StringComparer.Ordinal);
     }
 
     [Fact]
@@ -41,12 +41,12 @@ public sealed class WcfBclInteropContractsTests
             Numbers = [1, 2, 3],
             Labels = ["a", null, "b"],
             OnlyNs = ["x"],
-            Map = new Dictionary<string, int> { ["k"] = 9 }
+            Map = new Dictionary<string, int>(StringComparer.Ordinal) { ["k"] = 9 }
         };
 
         string xml = S.Serialize(model);
         var doc = XDocument.Parse(xml);
-        Assert.Equal(new[] { "1", "2", "3" }, doc.Root!.Element("Numbers")!.Elements("Num").Select(e => e.Value));
+        Assert.Equal(new[] { "1", "2", "3" }, doc.Root!.Element("Numbers")!.Elements("Num").Select(e => e.Value), StringComparer.Ordinal);
         Assert.Empty(doc.Root.Element("Numbers")!.Elements("Item"));
         var tags = doc.Root.Element(XName.Get("Tags", "urn:outer"))!;
         Assert.Equal(3, tags.Elements(XName.Get("Tag", "urn:inner")).Count());
@@ -57,7 +57,7 @@ public sealed class WcfBclInteropContractsTests
         var copy = S.Deserialize<ArrayItemModel>(xml)!;
         Assert.Equal(new[] { 1, 2, 3 }, copy.Numbers);
         Assert.Equal(new string?[] { "a", null, "b" }, copy.Labels);
-        Assert.Equal(new[] { "x" }, copy.OnlyNs);
+        Assert.Equal(new[] { "x" }, copy.OnlyNs, StringComparer.Ordinal);
         Assert.Equal(9, copy.Map["k"]);
     }
 
@@ -70,7 +70,7 @@ public sealed class WcfBclInteropContractsTests
         [XmlArrayItem("CustomItem")]
         public int[]? Values { get; set; }
 
-        public Dictionary<string, int> Counts { get; set; } = new();
+        public Dictionary<string, int> Counts { get; set; } = new(StringComparer.Ordinal);
     }
 
     [Fact]
@@ -81,22 +81,22 @@ public sealed class WcfBclInteropContractsTests
         {
             ItemRow = ["one", "two"],
             Values = [10, 20],
-            Counts = new Dictionary<string, int> { ["a"] = 1 }
+            Counts = new Dictionary<string, int>(StringComparer.Ordinal) { ["a"] = 1 }
         };
 
         string xml = S.Serialize(model, options);
         XNamespace ns = "http://tempuri.org/";
         var doc = XDocument.Parse(xml);
         var outerRow = doc.Root!.Element(ns + "ItemRow")!;
-        Assert.Equal(new[] { "one", "two" }, outerRow.Elements(ns + "ItemRow").Select(e => e.Value));
+        Assert.Equal(new[] { "one", "two" }, outerRow.Elements(ns + "ItemRow").Select(e => e.Value), StringComparer.Ordinal);
         Assert.Contains("<ItemRow xmlns=\"http://tempuri.org/\"><ItemRow>one</ItemRow><ItemRow>two</ItemRow></ItemRow>", xml, StringComparison.Ordinal);
 
         var outerValues = doc.Root.Element(ns + "Custom")!;
-        Assert.Equal(new[] { "10", "20" }, outerValues.Elements(ns + "CustomItem").Select(e => e.Value));
+        Assert.Equal(new[] { "10", "20" }, outerValues.Elements(ns + "CustomItem").Select(e => e.Value), StringComparer.Ordinal);
         Assert.Equal("1", doc.Root.Element("Counts")!.Element("Entry")!.Element("Value")!.Value);
 
         var copy = S.Deserialize<RepeatedNameCollectionModel>(xml, options)!;
-        Assert.Equal(new[] { "one", "two" }, copy.ItemRow);
+        Assert.Equal(new[] { "one", "two" }, copy.ItemRow, StringComparer.Ordinal);
         Assert.Equal(new[] { 10, 20 }, copy.Values);
         Assert.Equal(1, copy.Counts["a"]);
     }
@@ -599,14 +599,14 @@ public sealed class WcfBclInteropContractsTests
             Assert.Null(doc.Root!.Element("NullList"));
             Assert.Equal("true", doc.Root.Element("Queue")!.Elements("QItem").ElementAt(1).Attribute(XName.Get("nil", Xsi))?.Value);
             Assert.Equal("true", doc.Root.Element("Imm")!.Elements("IItem").ElementAt(1).Attribute(XName.Get("nil", Xsi))?.Value);
-            Assert.Equal(new[] { "10", "20" }, doc.Root.Element("Arr")!.Elements("AItem").Select(e => e.Value));
+            Assert.Equal(new[] { "10", "20" }, doc.Root.Element("Arr")!.Elements("AItem").Select(e => e.Value), StringComparer.Ordinal);
             Assert.Equal("true", doc.Root.Element("List")!.Elements("LItem").ElementAt(1).Attribute(XName.Get("nil", Xsi))?.Value);
 
             var copy = S.Deserialize<MultiCollectionArrayItemModel>(xml, options)!;
             Assert.Equal(new string?[] { "q1", null, "q2" }, copy.Queue.ToArray());
-            Assert.Equal(new string?[] { "i1", null, "i2" }, copy.Imm);
+            Assert.Equal(new string?[] { "i1", null, "i2" }, copy.Imm, StringComparer.Ordinal);
             Assert.Equal(new[] { 10, 20 }, copy.Arr);
-            Assert.Equal(new string?[] { "l1", null }, copy.List);
+            Assert.Equal(new string?[] { "l1", null }, copy.List, StringComparer.Ordinal);
             Assert.Null(copy.NullList);
         }
     }
@@ -638,10 +638,10 @@ public sealed class WcfBclInteropContractsTests
 
         string xml = S.Serialize(model, options);
         var doc = XDocument.Parse(xml);
-        Assert.Equal(new[] { "1", "2" }, doc.Root!.Element(XName.Get("Inherited", "urn:outer"))!.Elements(XName.Get("Inherited", "urn:outer")).Select(e => e.Value));
-        Assert.Equal(new[] { "3", "4" }, doc.Root.Element(XName.Get("Unbound", "urn:outer"))!.Elements(XName.Get("UnboundItem", "")).Select(e => e.Value));
+        Assert.Equal(new[] { "1", "2" }, doc.Root!.Element(XName.Get("Inherited", "urn:outer"))!.Elements(XName.Get("Inherited", "urn:outer")).Select(e => e.Value), StringComparer.Ordinal);
+        Assert.Equal(new[] { "3", "4" }, doc.Root.Element(XName.Get("Unbound", "urn:outer"))!.Elements(XName.Get("UnboundItem", "")).Select(e => e.Value), StringComparer.Ordinal);
         Assert.Contains("<UnboundItem xmlns=\"\">3</UnboundItem>", xml, StringComparison.Ordinal);
-        Assert.Equal(new[] { "5" }, doc.Root.Element(XName.Get("OnlyNs", "urn:outer"))!.Elements(XName.Get("OnlyNs", "urn:inner")).Select(e => e.Value));
+        Assert.Equal(new[] { "5" }, doc.Root.Element(XName.Get("OnlyNs", "urn:outer"))!.Elements(XName.Get("OnlyNs", "urn:inner")).Select(e => e.Value), StringComparer.Ordinal);
 
         var copy = S.Deserialize<UnbindNamespaceCollectionModel>(xml, options)!;
         Assert.Equal(new[] { 1, 2 }, copy.Inherited);
@@ -698,7 +698,7 @@ public sealed class WcfBclInteropContractsTests
         var resolver = XmlTypeInfoResolver.WithAddedModifier(ReflectionXmlTypeInfoResolver.Instance, info =>
         {
             if (info.Type != typeof(PlainCollectionHost)) return info;
-            var modifiedProps = info.Properties.Select(p => p.Name == "Items" ? p.WithCollectionItem("ModifiedItem", "urn:mod") : p).ToArray();
+            var modifiedProps = info.Properties.Select(p => string.Equals(p.Name, "Items", StringComparison.Ordinal) ? p.WithCollectionItem("ModifiedItem", "urn:mod") : p).ToArray();
             return new XmlTypeInfo(info.Type, info.RootName.Name, info.CreateObject, modifiedProps, info.RootName.Namespace);
         });
         var options = new XmlSerializerOptions { TypeInfoResolver = resolver };

@@ -9,7 +9,7 @@ namespace P4Performance;
 
 // The caller owns these two streams. Every operation resets the appropriate stream,
 // creates/completes its own reader or writer, and returns without disposing the stream.
-public abstract class BorrowedStreamBench<T> where T : class
+public abstract class BorrowedStreamBench<T> : IDisposable where T : class
 {
     private SerializerBench<T> _fixture = null!;
     private MemoryStream _input = null!;
@@ -135,6 +135,14 @@ public abstract class BorrowedStreamBench<T> where T : class
     {
         _input.Position = 0;
         return _fixture.MetadataStreamRead(_input);
+    }
+
+    [GlobalCleanup]
+    public void Dispose()
+    {
+        _input?.Dispose();
+        _output?.Dispose();
+        GC.SuppressFinalize(this);
     }
 }
 

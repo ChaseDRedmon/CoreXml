@@ -39,12 +39,12 @@ public sealed class P3OwnedByteCarrierTests
             var value = new P3OwnedPayload();
             byte[] bytes = Write(route, value, options, info, context);
             Assert.Equal(Encoding.UTF8.GetBytes(Wire), bytes);
-            Assert.Equal(Order, value.Calls);
+            Assert.Equal(Order, value.Calls, StringComparer.Ordinal);
             Assert.True(options.IsReadOnly);
             bytes[0] = 0; // Returned storage belongs to this call, not metadata or a shared buffer.
             var next = new P3OwnedPayload();
             Assert.Equal(Encoding.UTF8.GetBytes(Wire), Write(route, next, options, info, context));
-            Assert.Equal(Order, next.Calls);
+            Assert.Equal(Order, next.Calls, StringComparer.Ordinal);
         }
     }
 
@@ -56,7 +56,7 @@ public sealed class P3OwnedByteCarrierTests
         var options = P3PublicWriterProfileTests.NativeOptions();
         var value = new P3OwnedPayload();
         Assert.Equal(Encoding.UTF8.GetBytes(Wire), S.SerializeToUtf8Bytes(value, options, context.P3OwnedPayload));
-        Assert.Equal(Order, value.Calls);
+        Assert.Equal(Order, value.Calls, StringComparer.Ordinal);
         Assert.True(options.IsReadOnly);
 
         // Historical name retained: registration now selects owned metadata fallback,
@@ -71,11 +71,11 @@ public sealed class P3OwnedByteCarrierTests
             });
         var direct = new P3OwnedPayload();
         Assert.Equal(Encoding.UTF8.GetBytes(Wire), S.SerializeToUtf8Bytes(direct, new XmlSerializerOptions(), observed));
-        Assert.Equal(Order, direct.Calls);
+        Assert.Equal(Order, direct.Calls, StringComparer.Ordinal);
         Assert.Equal(1, handlers);
         var fallback = new P3OwnedPayload();
         Assert.Equal(Encoding.UTF8.GetBytes(Wire), S.SerializeToUtf8Bytes(fallback, options, observed));
-        Assert.Equal(Order, fallback.Calls);
+        Assert.Equal(Order, fallback.Calls, StringComparer.Ordinal);
         Assert.Equal(1, handlers);
     }
 
@@ -91,7 +91,7 @@ public sealed class P3OwnedByteCarrierTests
             var primary = new InvalidOperationException("ordinary getter failure");
             var value = new P3OwnedPayload { Failure = primary };
             Assert.Same(primary, Xunit.Record.Exception(() => Write(route, value, context.Options, info, context)));
-            Assert.Equal(new[] { "Number", "Flag", "Text" }, value.Calls);
+            Assert.Equal(new[] { "Number", "Flag", "Text" }, value.Calls, StringComparer.Ordinal);
             Assert.True(context.Options.IsReadOnly);
         }
     }
@@ -119,20 +119,20 @@ public sealed class P3OwnedByteCarrierTests
             var value = new P4MixedAttributes();
             var options = new XmlSerializerOptions { XmlEdition = edition };
             Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, options, info));
-            Assert.Equal(order, value.Calls);
+            Assert.Equal(order, value.Calls, StringComparer.Ordinal);
         }
         var fallback = new P4MixedAttributes();
         var fallbackOptions = P3PublicWriterProfileTests.NativeOptions(new XmlSerializerOptions { XmlEdition = edition });
         Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(fallback, fallbackOptions, observed));
-        Assert.Equal(order, fallback.Calls);
+        Assert.Equal(order, fallback.Calls, StringComparer.Ordinal);
         Assert.Equal(1, handlers);
         var context = new P4AttributeDefaultContext(new XmlSerializerOptions { XmlEdition = edition });
         var contextual = new P4MixedAttributes();
         Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(contextual, context));
-        Assert.Equal(order, contextual.Calls);
+        Assert.Equal(order, contextual.Calls, StringComparer.Ordinal);
         var reflected = new P4MixedAttributes();
         Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(reflected, new XmlSerializerOptions { XmlEdition = edition }));
-        Assert.Equal(order, reflected.Calls);
+        Assert.Equal(order, reflected.Calls, StringComparer.Ordinal);
     }
 
     [Theory]
@@ -161,14 +161,14 @@ public sealed class P3OwnedByteCarrierTests
             {
                 var value = NewValue();
                 Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, new XmlSerializerOptions { XmlEdition = edition, RespectNullableAnnotations = respect }, info));
-                Assert.Equal(order, value.Calls);
+                Assert.Equal(order, value.Calls, StringComparer.Ordinal);
             }
             var reflected = NewValue();
             Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(reflected, new XmlSerializerOptions { XmlEdition = edition }));
-            Assert.Equal(order, reflected.Calls); Assert.Equal(1, handlers);
+            Assert.Equal(order, reflected.Calls, StringComparer.Ordinal); Assert.Equal(1, handlers);
             var failed = NewValue(); failed.Failure = new InvalidOperationException("numeric getter");
             Assert.Same(failed.Failure, Xunit.Record.Exception(() => S.SerializeToUtf8Bytes(failed, new XmlSerializerOptions { XmlEdition = edition }, observed)));
-            Assert.Equal(order[..4], failed.Calls); Assert.Equal(2, handlers);
+            Assert.Equal(order[..4], failed.Calls, StringComparer.Ordinal); Assert.Equal(2, handlers);
         }
         finally { System.Globalization.CultureInfo.CurrentCulture = previous; }
         P4WideNumericPayload NewValue() => new() { OptionalLong = nil ? null : 0, OptionalDecimal = nil ? null : 0.000m,
@@ -234,17 +234,17 @@ public sealed class P3OwnedByteCarrierTests
             {
                 var value = new P4IntegralWidthPayload();
                 Assert.Equal(wire, Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(value, new XmlSerializerOptions { XmlEdition = edition }, info)));
-                Assert.Equal(order, value.Calls);
+                Assert.Equal(order, value.Calls, StringComparer.Ordinal);
             }
             var reflected = new P4IntegralWidthPayload();
             Assert.Equal(wire, Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(reflected, new XmlSerializerOptions { XmlEdition = edition })));
-            Assert.Equal(order, reflected.Calls);
+            Assert.Equal(order, reflected.Calls, StringComparer.Ordinal);
             var pretty = new P4IntegralWidthPayload();
             Assert.Equal(indented, Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(pretty, new XmlSerializerOptions { XmlEdition = edition, WriteIndented = true, NewLine = "\n", IndentSize = 3 }, observed)));
-            Assert.Equal(order, pretty.Calls); Assert.Equal(1, handlers);
+            Assert.Equal(order, pretty.Calls, StringComparer.Ordinal); Assert.Equal(1, handlers);
             var failed = new P4IntegralWidthPayload { Failure = new InvalidOperationException("integral getter") };
             Assert.Same(failed.Failure, Xunit.Record.Exception(() => S.SerializeToUtf8Bytes(failed, new XmlSerializerOptions { XmlEdition = edition }, observed)));
-            Assert.Equal(order[..4], failed.Calls); Assert.Equal(2, handlers);
+            Assert.Equal(order[..4], failed.Calls, StringComparer.Ordinal); Assert.Equal(2, handlers);
         }
         finally { System.Globalization.CultureInfo.CurrentCulture = previous; }
     }
@@ -289,17 +289,17 @@ public sealed class P3OwnedByteCarrierTests
             var value = new P4NullableElements { Number = number, Flag = flag };
             var options = new XmlSerializerOptions { XmlEdition = edition, RespectNullableAnnotations = respect };
             Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, options, info));
-            Assert.Equal(new[] { "Count", "Number", "Flag" }, value.Calls);
+            Assert.Equal(new[] { "Count", "Number", "Flag" }, value.Calls, StringComparer.Ordinal);
         }
         var omitted = new P4NullableElements();
         Assert.Equal(Encoding.UTF8.GetBytes("<optional count=\"3\" />"), S.SerializeToUtf8Bytes(omitted,
             new XmlSerializerOptions { XmlEdition = edition, IgnoreNullValues = true }, observed));
-        Assert.Equal(new[] { "Count", "Number", "Flag" }, omitted.Calls);
+        Assert.Equal(new[] { "Count", "Number", "Flag" }, omitted.Calls, StringComparer.Ordinal);
         Assert.Equal(1, handlers);
         var contextual = new P4NullableElements { Number = number, Flag = flag };
         Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(contextual,
             new P4NullableDefaultContext(new XmlSerializerOptions { XmlEdition = edition })));
-        Assert.Equal(new[] { "Count", "Number", "Flag" }, contextual.Calls);
+        Assert.Equal(new[] { "Count", "Number", "Flag" }, contextual.Calls, StringComparer.Ordinal);
     }
 
     [Theory]
@@ -321,13 +321,13 @@ public sealed class P3OwnedByteCarrierTests
             var value = new P4NullableAttributes { Count = count, Flag = flag };
             var options = new XmlSerializerOptions { XmlEdition = edition, RespectNullableAnnotations = respect, WriteIndented = indent };
             Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, options, info));
-            Assert.Equal(new[] { "Count", "Flag" }, value.Calls);
+            Assert.Equal(new[] { "Count", "Flag" }, value.Calls, StringComparer.Ordinal);
         }
         Assert.Equal(1, handlers);
         var contextual = new P4NullableAttributes { Count = count, Flag = flag };
         Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(contextual,
             new P4NullableDefaultContext(new XmlSerializerOptions { XmlEdition = edition })));
-        Assert.Equal(new[] { "Count", "Flag" }, contextual.Calls);
+        Assert.Equal(new[] { "Count", "Flag" }, contextual.Calls, StringComparer.Ordinal);
     }
 
     [Fact]
@@ -347,7 +347,7 @@ public sealed class P3OwnedByteCarrierTests
                 var item = new P4NullableAttributeWithElement();
                 Assert.Equal("<P4NullableAttributeWithElement count=\"-7\"><Value>17</Value></P4NullableAttributeWithElement>",
                     Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(item, new XmlSerializerOptions(), info)));
-                Assert.Equal(new[] { "Count", "Value" }, item.Calls);
+                Assert.Equal(new[] { "Count", "Value" }, item.Calls, StringComparer.Ordinal);
             }
         }
         finally { System.Globalization.CultureInfo.CurrentCulture = prior; }
@@ -399,11 +399,11 @@ public sealed class P3OwnedByteCarrierTests
                 string content = text.Length == 0 ? "" : "Ω &amp; &lt;😀&#xD;";
                 Assert.Equal(Encoding.UTF8.GetBytes("<message enabled=\"true\" count=\"-7\">" + content + "</message>"), S.SerializeToUtf8Bytes(model, options, info));
             }
-            Assert.Equal(new[] { "Enabled", "Count", "Value" }, model.Calls);
+            Assert.Equal(new[] { "Enabled", "Count", "Value" }, model.Calls, StringComparer.Ordinal);
             var failure = new InvalidOperationException("ordinary text getter failure");
             var failed = new P4TextPayload { Failure = failure };
             Assert.Same(failure, Xunit.Record.Exception(() => S.SerializeToUtf8Bytes(failed, options, info)));
-            Assert.Equal(new[] { "Enabled", "Count", "Value" }, failed.Calls);
+            Assert.Equal(new[] { "Enabled", "Count", "Value" }, failed.Calls, StringComparer.Ordinal);
         }
         Assert.Equal(2, handlers);
     }
@@ -450,11 +450,11 @@ public sealed class P3OwnedByteCarrierTests
             var options = new XmlSerializerOptions { XmlEdition = edition, RespectNullableAnnotations = respect };
             var value = new P4NamespacePayload { OperationOptions = options };
             Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, options, info));
-            Assert.Equal(new[] { "Count", "Same", "Other", "Reset", "NilOther", "Content", "Again" }, value.Calls);
+            Assert.Equal(new[] { "Count", "Same", "Other", "Reset", "NilOther", "Content", "Again" }, value.Calls, StringComparer.Ordinal);
             var failure = new InvalidOperationException("ordinary namespace getter failure");
             var failed = new P4NamespacePayload { Failure = failure, OperationOptions = options };
             Assert.Same(failure, Xunit.Record.Exception(() => S.SerializeToUtf8Bytes(failed, options, info)));
-            Assert.Equal(new[] { "Count", "Same", "Other" }, failed.Calls);
+            Assert.Equal(new[] { "Count", "Same", "Other" }, failed.Calls, StringComparer.Ordinal);
         }
         Assert.Equal(2, handlers);
         var context = new P4NamespaceDefaultContext(new XmlSerializerOptions { XmlEdition = edition });
@@ -470,7 +470,7 @@ public sealed class P3OwnedByteCarrierTests
         var reflectionOptions = new XmlSerializerOptions { XmlEdition = edition };
         var reflected = new P4NamespacePayload { OperationOptions = reflectionOptions };
         Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(reflected, reflectionOptions));
-        Assert.Equal(new[] { "Count", "Same", "Other", "Reset", "NilOther", "Content", "Again" }, reflected.Calls);
+        Assert.Equal(new[] { "Count", "Same", "Other", "Reset", "NilOther", "Content", "Again" }, reflected.Calls, StringComparer.Ordinal);
     }
 
     [Fact]
@@ -515,7 +515,7 @@ public sealed class P3OwnedByteCarrierTests
             var options = Options();
             var value = new P4IndentPayload { OperationOptions = options };
             Assert.Equal(expected, S.SerializeToUtf8Bytes(value, options, info));
-            Assert.Equal(calls, value.Calls);
+            Assert.Equal(calls, value.Calls, StringComparer.Ordinal);
         }
         Assert.Equal(1, handlers);
         var context = new P4IndentDefaultContext(Options());
@@ -523,16 +523,16 @@ public sealed class P3OwnedByteCarrierTests
         var fallbackOptions = P3PublicWriterProfileTests.NativeOptions(Options());
         var fallback = new P4IndentPayload { OperationOptions = fallbackOptions };
         Assert.Equal(expected, S.SerializeToUtf8Bytes(fallback, fallbackOptions, observed));
-        Assert.Equal(calls, fallback.Calls);
+        Assert.Equal(calls, fallback.Calls, StringComparer.Ordinal);
         Assert.Equal(1, handlers);
         var failure = new InvalidOperationException("ordinary indent getter failure");
         var failed = new P4IndentPayload { Failure = failure };
         Assert.Same(failure, Xunit.Record.Exception(() => S.SerializeToUtf8Bytes(failed, Options(), observed)));
-        Assert.Equal(calls, failed.Calls);
+        Assert.Equal(calls, failed.Calls, StringComparer.Ordinal);
         Assert.Equal(2, handlers);
         var compact = new P4IndentPayload();
         Assert.Equal(Encoding.UTF8.GetBytes("<r><A>1</A><B>true</B></r>"), S.SerializeToUtf8Bytes(compact, new XmlSerializerOptions(), observed));
-        Assert.Equal(calls, compact.Calls);
+        Assert.Equal(calls, compact.Calls, StringComparer.Ordinal);
         Assert.Equal(3, handlers);
     }
 
@@ -553,7 +553,7 @@ public sealed class P3OwnedByteCarrierTests
         }) };
         value.OperationOptions = options;
         Assert.Equal(Encoding.UTF8.GetBytes("<r>\n  <A>1</A>\n  <B>true</B>\n</r>"), S.SerializeToUtf8Bytes(value, options));
-        Assert.Equal(new[] { "resolve", "A", "B" }, value.Calls);
+        Assert.Equal(new[] { "resolve", "A", "B" }, value.Calls, StringComparer.Ordinal);
         Assert.Equal(0, handlers);
     }
 
@@ -599,7 +599,7 @@ public sealed class P3OwnedByteCarrierTests
             var options = new XmlSerializerOptions { XmlEdition = edition, RespectNullableAnnotations = respect, DefaultIgnoreCondition = global };
             var value = new P4NullOmissionPayload { Name = name, Count = count, Enabled = enabled, OperationOptions = options };
             Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, options, info));
-            Assert.Equal(new[] { "Name", "Count", "Enabled" }, value.Calls);
+            Assert.Equal(new[] { "Name", "Count", "Enabled" }, value.Calls, StringComparer.Ordinal);
         }
         Assert.Equal(1, handlers);
         var context = new P4OmissionDefaultContext(new XmlSerializerOptions { XmlEdition = edition });
@@ -607,7 +607,7 @@ public sealed class P3OwnedByteCarrierTests
         var failure = new InvalidOperationException("ordinary omission getter failure");
         var failed = new P4NullOmissionPayload { Name = name, Failure = failure };
         Assert.Same(failure, Xunit.Record.Exception(() => S.SerializeToUtf8Bytes(failed, new XmlSerializerOptions { XmlEdition = edition }, observed)));
-        Assert.Equal(new[] { "Name", "Count" }, failed.Calls); Assert.Equal(2, handlers);
+        Assert.Equal(new[] { "Name", "Count" }, failed.Calls, StringComparer.Ordinal); Assert.Equal(2, handlers);
     }
 
     [Fact]
@@ -623,10 +623,10 @@ public sealed class P3OwnedByteCarrierTests
         {
             var value = new P4OmissionAttributes { Name = name };
             Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(value, new XmlSerializerOptions(), observed));
-            Assert.Equal(new[] { "Id", "Name" }, value.Calls);
+            Assert.Equal(new[] { "Id", "Name" }, value.Calls, StringComparer.Ordinal);
             var reflected = new P4OmissionAttributes { Name = name };
             Assert.Equal(Encoding.UTF8.GetBytes(wire), S.SerializeToUtf8Bytes(reflected));
-            Assert.Equal(new[] { "Id", "Name" }, reflected.Calls);
+            Assert.Equal(new[] { "Id", "Name" }, reflected.Calls, StringComparer.Ordinal);
         }
         Assert.Equal(2, handlers);
         Assert.Null(context.P4RequiredOmission.SerializeHandler);
@@ -654,7 +654,7 @@ public sealed class P3OwnedByteCarrierTests
         {
             var value = new P4MixedOmission();
             Assert.Equal(expected, S.SerializeToUtf8Bytes(value, new XmlSerializerOptions { RespectNullableAnnotations = respect }, observed));
-            Assert.Equal(new[] { "Omit", "Keep" }, value.Calls);
+            Assert.Equal(new[] { "Omit", "Keep" }, value.Calls, StringComparer.Ordinal);
         }
         Assert.Equal(1, handlers);
     }

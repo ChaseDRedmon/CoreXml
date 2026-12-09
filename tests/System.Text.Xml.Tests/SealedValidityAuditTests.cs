@@ -25,15 +25,15 @@ public sealed class SealedValidityAuditTests(ITestOutputHelper output)
         var rows = projection.GetProperty("Observations").EnumerateArray().ToArray();
         foreach (var profile in projection.GetProperty("Profiles").EnumerateArray())
         {
-            var dispositions = profile.GetProperty("Rules").EnumerateArray().ToDictionary(r => Get(r, "Key"));
+            var dispositions = profile.GetProperty("Rules").EnumerateArray().ToDictionary(r => Get(r, "Key"), StringComparer.Ordinal);
             int[] Links(string key) => dispositions[key].GetProperty("Rows").EnumerateArray().Select(r => r.GetInt32()).ToArray();
-            Assert.Equal(26, dispositions.Count); Assert.Equal(22, dispositions.Values.Count(r => Get(r, "Disposition") == "representative-complete-invalid"));
+            Assert.Equal(26, dispositions.Count); Assert.Equal(22, dispositions.Values.Count(r => string.Equals(Get(r, "Disposition"), "representative-complete-invalid", StringComparison.Ordinal)));
             var valueType = Links("ValueType"); Assert.Equal(28, valueType.Length); Assert.Equal(4, Links("id").Intersect(valueType).Count());
             Assert.Empty(Links("nmtok").Except(valueType)); Assert.Empty(Links("defattrvalid").Except(valueType));
             foreach (string key in new[] { "vc-PEinGroup", "vc-entdeclared", "condsec-nesting" }) Assert.Empty(Links(key));
             Assert.Equal(4, Links("vc-PEinMarkupDecl").Length);
             var linked = dispositions.Keys.SelectMany(Links).Distinct().ToArray(); Assert.Equal(212, linked.Length);
-            Assert.All(linked, i => { Expect(rows[i].GetProperty("Actual"), "IsComplete", true); Assert.NotEqual("pe.empty.yes.incomplete", Get(rows[i], "Fixture")); });
+            Assert.All(linked, i => { Expect(rows[i].GetProperty("Actual"), "IsComplete", true); Assert.NotEqual("pe.empty.yes.incomplete", Get(rows[i], "Fixture"), StringComparer.Ordinal); });
             var determinism = profile.GetProperty("Determinism"); Expect(determinism, "Anchor", "sec-element-content");
             var deterministic = determinism.GetProperty("Rows").EnumerateArray().ToArray(); Assert.Equal(4, deterministic.Length);
             Assert.All(deterministic, i => Expect(rows[i.GetInt32()].GetProperty("Actual"), "Outcome", "Invalid"));
@@ -72,7 +72,7 @@ public sealed class SealedValidityAuditTests(ITestOutputHelper output)
         {
             var expected = (JsonObject)JsonNode.Parse(row.GetProperty("Expected").GetRawText())!; expected["DocumentTypeName"] = null; expected["Standalone"] = null;
             var actual = row.GetProperty("Actual"); string outcome = Get(actual, "Outcome"); object? observed = null, exception = null;
-            if (outcome == "XmlProcessingException") exception = new { type = Get(actual, "ExceptionType"), line = actual.GetProperty("Line"), column = actual.GetProperty("Column") };
+            if (string.Equals(outcome, "XmlProcessingException", StringComparison.Ordinal)) exception = new { type = Get(actual, "ExceptionType"), line = actual.GetProperty("Line"), column = actual.GetProperty("Column") };
             else observed = new { Validity = outcome, ReachedEndOfFile = actual.GetProperty("ReachedEndOfFile"), IsComplete = actual.GetProperty("IsComplete"), DocumentTypeName = (string?)null, Standalone = (bool?)null,
                 Rule = actual.GetProperty("Rule"), LineNumber = actual.GetProperty("Line"), LinePosition = actual.GetProperty("Column") };
             observations.Add(JsonSerializer.SerializeToNode(new { fixtureId = Get(row, "Fixture"), edition = Get(row, "Edition"), transport = Get(row, "Transport"), readCap = row.GetProperty("ReadCap"), expected,
@@ -87,13 +87,13 @@ public sealed class SealedValidityAuditTests(ITestOutputHelper output)
         Action<JsonNode, JsonNode>[] mutations =
         [
             (r, _) => r["observations"]![0]!["edition"] = "other",
-            (_, g) => g["Profiles"]!.AsArray().Single(p => (string?)p!["Id"] == "XML10-ed4")!["Rules"]!.AsArray().Single(p => (string?)p!["Key"] == "id")!["Anchor"] = "idref",
-            (r, _) => { var row = First(r, x => (string?)x["expected"]!["Rule"] == "IDREF"); row["expected"]!["Rule"] = "StandaloneDocumentDeclaration"; row["actual"]!["Rule"] = "StandaloneDocumentDeclaration"; },
+            (_, g) => g["Profiles"]!.AsArray().Single(p => string.Equals((string?)p!["Id"], "XML10-ed4", StringComparison.Ordinal))!["Rules"]!.AsArray().Single(p => string.Equals((string?)p!["Key"], "id", StringComparison.Ordinal))!["Anchor"] = "idref",
+            (r, _) => { var row = First(r, x => string.Equals((string?)x["expected"]!["Rule"], "IDREF", StringComparison.Ordinal)); row["expected"]!["Rule"] = "StandaloneDocumentDeclaration"; row["actual"]!["Rule"] = "StandaloneDocumentDeclaration"; },
             (r, _) => { var a = r["observations"]!.AsArray(); a.RemoveAt(a.Count - 1); },
             (r, _) => { var a = r["observations"]!.AsArray(); a.Add(a[0]!.DeepClone()); },
-            (r, _) => First(r, x => (string?)x["expected"]!["Outcome"] == "Invalid")["actual"]!["IsComplete"] = false,
-            (r, _) => First(r, x => (string?)x["expected"]!["Outcome"] == "Incomplete")["classification"] = "FiniteCompleteLiteralMatch",
-            (r, _) => { var row = First(r, x => (string?)x["fixtureId"] == "pe.entity-origin.idref-missing.yes"); var citations = row["citations"]!.AsArray(); Assert.True(citations.Remove(citations.First(c => ((string)c!).EndsWith("#idref", StringComparison.Ordinal)))); }
+            (r, _) => First(r, x => string.Equals((string?)x["expected"]!["Outcome"], "Invalid", StringComparison.Ordinal))["actual"]!["IsComplete"] = false,
+            (r, _) => First(r, x => string.Equals((string?)x["expected"]!["Outcome"], "Incomplete", StringComparison.Ordinal))["classification"] = "FiniteCompleteLiteralMatch",
+            (r, _) => { var row = First(r, x => string.Equals((string?)x["fixtureId"], "pe.entity-origin.idref-missing.yes", StringComparison.Ordinal)); var citations = row["citations"]!.AsArray(); Assert.True(citations.Remove(citations.First(c => ((string)c!).EndsWith("#idref", StringComparison.Ordinal)))); }
         ];
         foreach (var mutate in mutations)
         {

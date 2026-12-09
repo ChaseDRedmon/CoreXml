@@ -34,7 +34,7 @@ public static class Auditor
     public static bool IsWithin(string root, string path)
     {
         string relative = Path.GetRelativePath(Path.GetFullPath(root), Path.GetFullPath(path));
-        return !Path.IsPathRooted(relative) && relative != ".." && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
+        return !Path.IsPathRooted(relative) && !string.Equals(relative, "..", StringComparison.Ordinal) && !relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal);
     }
 
     // Explicit opt-in download only. Existing files must match; never replace them.
@@ -79,10 +79,10 @@ public static class Auditor
     {
         // FrameworkList includes facades without ReferenceAssemblyAttribute. Pin the complete approved pack instead.
         var actual = Directory.GetFiles(referenceDirectory, "*.dll").Select(Path.GetFileName).Order(StringComparer.Ordinal);
-        if (!actual.SequenceEqual(ReferencePack.Files.Select(p => p.Path)))
+        if (!actual.SequenceEqual(ReferencePack.Files.Select(p => p.Path), StringComparer.Ordinal))
             throw new InvalidDataException("Reference DLL inventory differs from the pinned .NET 10.0.8 pack.");
         string manifest = Path.Combine(referenceDirectory, "..", "..", "data", "FrameworkList.xml");
-        if (Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(manifest))) != ReferencePack.ManifestSha256.ToUpperInvariant())
+        if (!string.Equals(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(manifest))), ReferencePack.ManifestSha256.ToUpperInvariant(), StringComparison.Ordinal))
             throw new InvalidDataException("Reference pack manifest hash differs from the approved pack.");
         return ReferencePack.Files.Select(pin =>
         {
@@ -125,8 +125,8 @@ public static class Auditor
                 .Select(p => new SourcePin(Path.GetFileName(p), Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(p))))).ToArray(),
             Pins, ReferencePack,
             new { LanguageVersion = "CSharp14", Output = "Library", AllowUnsafe = true, Nullable = "Enable", Optimize = "Release", Deterministic = true, Defines = Array.Empty<string>(), Transformations = Array.Empty<string>(), Resources = Array.Empty<string>() },
-            emit.Success, diagnostics.Count(d => d.Severity == "Error"), diagnostics.Count(d => d.Severity == "Warning"),
-            diagnostics.GroupBy(d => d.Id).ToDictionary(g => g.Key, g => g.Count()), diagnostics,
+            emit.Success, diagnostics.Count(d => string.Equals(d.Severity, "Error", StringComparison.Ordinal)), diagnostics.Count(d => string.Equals(d.Severity, "Warning", StringComparison.Ordinal)),
+            diagnostics.GroupBy(d => d.Id, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal), diagnostics,
             new[] { "r", "\u02FE", "\u037F", "\u200C", "\U00010000", "\U000EFFFF", "\u037E", "a b" }.Select(ProbeName).ToArray());
     }
 

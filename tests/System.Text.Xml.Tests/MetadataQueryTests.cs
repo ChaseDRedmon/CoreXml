@@ -38,7 +38,7 @@ public sealed class MetadataQueryTests
         Assert.Equal(NullabilityState.NotNull, nullability.Create(parameter).ReadState);
         Assert.Equal(NullabilityState.NotNull, nullability.Create(method.ReturnParameter).ReadState);
         Assert.Empty(method.GetGenericArguments());
-        var explicitRoute = typeof(Serializer).GetMethods().Single(m => m.Name == nameof(Serializer.Serialize) && m.GetParameters() is var p && p.Length == 3 && p[2].ParameterType == typeof(XmlTypeInfo));
+        var explicitRoute = typeof(Serializer).GetMethods().Single(m => string.Equals(m.Name, nameof(Serializer.Serialize), StringComparison.Ordinal) && m.GetParameters() is var p && p.Length == 3 && p[2].ParameterType == typeof(XmlTypeInfo));
         foreach (var attribute in new[] { typeof(System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute), typeof(System.Diagnostics.CodeAnalysis.RequiresDynamicCodeAttribute) })
             Assert.Equal(explicitRoute.GetCustomAttribute(attribute)!.GetType().GetProperty("Message")!.GetValue(explicitRoute.GetCustomAttribute(attribute)),
                 method.GetCustomAttribute(attribute)!.GetType().GetProperty("Message")!.GetValue(method.GetCustomAttribute(attribute)));
@@ -125,7 +125,7 @@ public sealed class MetadataQueryTests
     [InlineData("typed")] [InlineData("io")]
     public void Resolver_exceptions_are_cached_exactly_without_coercion_and_shared(string kind)
     {
-        Exception expected = kind == "io" ? new IOException("resolver io") : new NotSupportedException("user resolver");
+        Exception expected = string.Equals(kind, "io", StringComparison.Ordinal) ? new IOException("resolver io") : new NotSupportedException("user resolver");
         var resolver = Resolver(_ => throw expected); var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
         var first = Xunit.Record.Exception(() => options.GetTypeInfo(typeof(Model)));
         Assert.Same(expected, first); Assert.Same(first, Xunit.Record.Exception(() => Serializer.Serialize(new Model(), options))); Assert.Equal(1, resolver.Calls);
@@ -272,13 +272,13 @@ public sealed class MetadataQueryTests
         foreach (bool stream in new[] { false, true })
         {
             var options = new XmlSerializerOptions { AllowDtd = policy is "internal" or "external" or "entity" };
-            if (policy == "depth") options.MaxDepth = 1;
-            if (policy == "document") options.MaxCharactersInDocument = 16;
-            if (policy == "entity") options.MaxCharactersFromEntities = 1;
+            if (string.Equals(policy, "depth", StringComparison.Ordinal)) options.MaxDepth = 1;
+            if (string.Equals(policy, "document", StringComparison.Ordinal)) options.MaxCharactersInDocument = 16;
+            if (string.Equals(policy, "entity", StringComparison.Ordinal)) options.MaxCharactersFromEntities = 1;
             options.GetTypeInfo(typeof(Model));
             string xml = policy switch { "external" => "<!DOCTYPE r SYSTEM 'urn:stx:blocked'><r/>", "depth" => "<r><c/></r>",
                 "document" => "<r>0123456789012345678901234567890123456789</r>", _ => "<!DOCTYPE r [<!ENTITY x 'ok'>]><r>&x;</r>" };
-            if (policy == "internal") Assert.Equal("ok", Read(options, xml, stream));
+            if (string.Equals(policy, "internal", StringComparison.Ordinal)) Assert.Equal("ok", Read(options, xml, stream));
             else
             {
                 string reason = policy switch { "dtd" => "DTD", "depth" => "XML element nesting limit exceeded.", "document" => "XML document character limit exceeded.",
@@ -323,7 +323,7 @@ public sealed class MetadataQueryTests
     [InlineData("miss")] [InlineData("wrong")] [InlineData("typed")] [InlineData("io")]
     public void Serializer_first_failure_is_shared_with_public_query_without_retry(string kind)
     {
-        Exception failure = kind == "io" ? new IOException("io") : new NotSupportedException("user");
+        Exception failure = string.Equals(kind, "io", StringComparison.Ordinal) ? new IOException("io") : new NotSupportedException("user");
         var probe = Resolver(_ => kind switch { "miss" => null, "wrong" => Info(typeof(Other)), _ => throw failure });
         var options = new XmlSerializerOptions { TypeInfoResolver = probe };
         var first = Xunit.Record.Exception(() => Serializer.Serialize(new Model { Value = 17 }, options)); Assert.NotNull(first);

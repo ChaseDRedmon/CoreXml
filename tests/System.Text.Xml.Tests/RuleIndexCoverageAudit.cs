@@ -47,13 +47,13 @@ internal static class RuleIndexCoverageAudit
         {
             var a = o.Attributes; bool ns = a["RECOMMENDATION"].StartsWith("NS", StringComparison.Ordinal);
             static string[] Parts(string value) => value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries);
-            if (ns) { if (a["RECOMMENDATION"] == "NS1.1") continue; }
+            if (ns) { if (string.Equals(a["RECOMMENDATION"], "NS1.1", StringComparison.Ordinal)) continue; }
             else
             {
                 if (a.ContainsKey("EDITION") && !a.ContainsKey("VERSION") || a.TryGetValue("VERSION", out var version) && !Parts(version).Contains("1.0", StringComparer.Ordinal)) continue;
                 if (a.TryGetValue("EDITION", out var edition) && !Parts(edition).Contains("5", StringComparer.Ordinal)) continue;
             }
-            if (a["NAMESPACE"] == "no" || a["ENTITIES"] != "none" || a["TYPE"] == "error") continue;
+            if (string.Equals(a["NAMESPACE"], "no", StringComparison.Ordinal) || !string.Equals(a["ENTITIES"], "none", StringComparison.Ordinal) || string.Equals(a["TYPE"], "error", StringComparison.Ordinal)) continue;
             mandatory[ns ? targets[1] : targets[0]].Add(o.Id);
         }
         Assert.Equal(1670, mandatory[targets[0]].Count); Assert.Equal(48, mandatory[targets[1]].Count);
@@ -62,19 +62,19 @@ internal static class RuleIndexCoverageAudit
         using var namesDocument = JsonDocument.Parse(namesRaw); var names = namesDocument.RootElement.GetProperty("Cases").EnumerateArray().ToArray();
         var nameIds = names.Select(p => Get(p, "Id")).ToHashSet(StringComparer.Ordinal); Assert.Equal(313, names.Length); Assert.Equal(313, nameIds.Count);
         foreach (var name in names) Assert.Equal(Get(name, "Sha256"), MemberHash(archive, "xmlconf/" + Get(name, "Path")));
-        var curatedXml = mandatory[targets[0]].Where(i => byId.TryGetValue(i, out var row) && row.Source == "curated" && row.Profile == targets[0]).ToHashSet(StringComparer.Ordinal);
-        var transport = mandatory[targets[0]].Where(i => byId.TryGetValue(i, out var row) && row.Source == "transport").ToHashSet(StringComparer.Ordinal);
+        var curatedXml = mandatory[targets[0]].Where(i => byId.TryGetValue(i, out var row) && string.Equals(row.Source, "curated", StringComparison.Ordinal) && string.Equals(row.Profile, targets[0], StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
+        var transport = mandatory[targets[0]].Where(i => byId.TryGetValue(i, out var row) && string.Equals(row.Source, "transport", StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
         Assert.Equal(1352, curatedXml.Count); Assert.Equal(5, transport.Count);
         Assert.False(curatedXml.Overlaps(nameIds) || transport.Overlaps(nameIds) || transport.Overlaps(curatedXml));
         Assert.True(mandatory[targets[0]].SetEquals(curatedXml.Concat(transport).Concat(nameIds)));
-        Assert.True(mandatory[targets[1]].SetEquals(mandatory[targets[1]].Where(i => byId.TryGetValue(i, out var row) && row.Source == "curated" && row.Profile == targets[1])));
+        Assert.True(mandatory[targets[1]].SetEquals(mandatory[targets[1]].Where(i => byId.TryGetValue(i, out var row) && string.Equals(row.Source, "curated", StringComparison.Ordinal) && string.Equals(row.Profile, targets[1], StringComparison.Ordinal))));
         // Actual source digest from the independent archive-pin audit, not a
         // runtime observation. Transport-only sources bind exact original bytes.
         var hashes = new Dictionary<string, string>(curatedHashes, StringComparer.Ordinal);
-        foreach (var row in links.Where(r => r.Source == "transport"))
+        foreach (var row in links.Where(r => string.Equals(r.Source, "transport", StringComparison.Ordinal)))
         {
-            var original = Assert.Single(originals, o => o.Id == row.Id); string member = original.InputMember!;
-            if (row.Id == "hst-lhs-007") { Assert.Equal("xmlconf/eduni/namespaces/misc/007.xml", member); member = "xmlconf/eduni/misc/007.xml"; }
+            var original = Assert.Single(originals, o => string.Equals(o.Id, row.Id, StringComparison.Ordinal)); string member = original.InputMember!;
+            if (string.Equals(row.Id, "hst-lhs-007", StringComparison.Ordinal)) { Assert.Equal("xmlconf/eduni/namespaces/misc/007.xml", member); member = "xmlconf/eduni/misc/007.xml"; }
             hashes.Add(row.Id, MemberHash(archive, member));
         }
         Assert.Equal(1592, hashes.Count);
@@ -90,25 +90,25 @@ internal static class RuleIndexCoverageAudit
                 string id = Get(c, "Id"); Assert.Equal(originals[ordinal].Id, id);
                 var observation = c.GetProperty("Observation").Deserialize<Observation>()!;
                 Assert.Equal("not-run", observation.Status); Assert.Equal("not-run", observation.ExecutionStatus); Assert.Null(observation.InputSha256);
-                Evidence[] evidence = byId.TryGetValue(id, out var row) && row.Profile == target
-                    ? row.Links.Select(l => new Evidence(l.Kind, l.Key, hashes[id], observation.InputSha256 == hashes[id])).ToArray() : [];
+                Evidence[] evidence = byId.TryGetValue(id, out var row) && string.Equals(row.Profile, target
+, StringComparison.Ordinal) ? row.Links.Select(l => new Evidence(l.Kind, l.Key, hashes[id], string.Equals(observation.InputSha256, hashes[id], StringComparison.Ordinal))).ToArray() : [];
                 Assert.All(evidence, e => Assert.False(e.InputHashMatched));
                 return new Case(id, observation, evidence);
             }).ToArray();
-            var reverse = rules[i].Select(r => new { r.Kind, r.Key, CuratedFixtureIds = cases.Where(c => c.CuratedFixtureEvidence.Any(e => e.Kind == r.Kind && e.Key == r.Key)).Select(c => c.Id).ToArray() }).ToArray();
+            var reverse = rules[i].Select(r => new { r.Kind, r.Key, CuratedFixtureIds = cases.Where(c => c.CuratedFixtureEvidence.Any(e => string.Equals(e.Kind, r.Kind, StringComparison.Ordinal) && string.Equals(e.Key, r.Key, StringComparison.Ordinal))).Select(c => c.Id).ToArray() }).ToArray();
             // Check each forward link has a corresponding reverse record, and
             // each reverse identity has the corresponding forward link. The
             // independent complete projection pin below also fixes the order.
             foreach (var c in cases)
             foreach (var e in c.CuratedFixtureEvidence)
-                Assert.Contains(c.Id, Assert.Single(reverse, r => r.Kind == e.Kind && r.Key == e.Key).CuratedFixtureIds);
+                Assert.Contains(c.Id, Assert.Single(reverse, r => string.Equals(r.Kind, e.Kind, StringComparison.Ordinal) && string.Equals(r.Key, e.Key, StringComparison.Ordinal)).CuratedFixtureIds, StringComparer.Ordinal);
             int withEvidence = cases.Count(c => c.CuratedFixtureEvidence.Length != 0); Assert.Equal(i == 0 ? 1541 : 51, withEvidence);
             Assert.Equal(i == 0 ? 2443 : 51, cases.Sum(c => c.CuratedFixtureEvidence.Length));
             var summary = RuleIndexMetadataAudit.EvidenceSummary(JsonSerializer.SerializeToElement(new { Cases = cases, Rules = reverse }));
             if (i == 1)
             {
-                var reserved = Assert.Single(reverse, r => r.Kind == "NSC" && r.Key == "xmlReserved");
-                foreach (string id in new[] { "rmt-ns10-027", "rmt-ns10-029", "rmt-ns10-034", "ht-ns10-047", "ht-ns10-048" }) Assert.Contains(id, reserved.CuratedFixtureIds);
+                var reserved = Assert.Single(reverse, r => string.Equals(r.Kind, "NSC", StringComparison.Ordinal) && string.Equals(r.Key, "xmlReserved", StringComparison.Ordinal));
+                foreach (string id in new[] { "rmt-ns10-027", "rmt-ns10-029", "rmt-ns10-034", "ht-ns10-047", "ht-ns10-048" }) Assert.Contains(id, reserved.CuratedFixtureIds, StringComparer.Ordinal);
             }
             projections.Add(new { Id = target, Cases = cases, Rules = reverse, Summary = summary });
         }

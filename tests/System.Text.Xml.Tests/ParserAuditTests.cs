@@ -39,8 +39,8 @@ public sealed class ParserAuditTests
         var emit = compilation.Emit(output);
         Assert.False(emit.Success);
         var descriptions = Auditor.Describe(compilation.GetDiagnostics().Concat(emit.Diagnostics));
-        Assert.Equal("Hidden", Assert.Single(descriptions, d => d.Id == "CS8019").Severity);
-        Assert.Equal("Error", Assert.Single(descriptions, d => d.Id == "CS0246").Severity);
+        Assert.Equal("Hidden", Assert.Single(descriptions, d => string.Equals(d.Id, "CS8019", StringComparison.Ordinal)).Severity);
+        Assert.Equal("Error", Assert.Single(descriptions, d => string.Equals(d.Id, "CS0246", StringComparison.Ordinal)).Severity);
         Assert.Equal(descriptions.Length, descriptions.Distinct().Count());
     }
 
@@ -108,7 +108,7 @@ public sealed class ParserAuditTests
             Directory.CreateDirectory(Path.GetDirectoryName(Manifest)!);
             foreach (var pin in Auditor.ReferencePack.Files)
             {
-                if (Path.GetFileName(pin.Path) != pin.Path) throw new InvalidDataException("Unexpected reference pin path.");
+                if (!string.Equals(Path.GetFileName(pin.Path), pin.Path, StringComparison.Ordinal)) throw new InvalidDataException("Unexpected reference pin path.");
                 File.Copy(Path.Combine(source, pin.Path), Path.Combine(References, pin.Path));
             }
             File.Copy(Path.Combine(source, "..", "..", "data", "FrameworkList.xml"), Manifest);

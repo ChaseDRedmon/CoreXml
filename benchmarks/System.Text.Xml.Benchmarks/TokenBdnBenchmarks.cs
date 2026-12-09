@@ -232,7 +232,7 @@ public class NamespaceTokenBench
                         bool empty = reader.IsEmptyElement;
                         if (reader.MoveToFirstAttribute())
                         {
-                            do { events.Add(Event(reader.NamespaceURI == Xmlns ? Kind.NamespaceDeclaration : Kind.Attribute,
+                            do { events.Add(Event(string.Equals(reader.NamespaceURI, Xmlns, StringComparison.Ordinal) ? Kind.NamespaceDeclaration : Kind.Attribute,
                                 reader.Name, reader.Value, reader.NamespaceURI)); } while (reader.MoveToNextAttribute());
                             reader.MoveToElement();
                         }
@@ -286,7 +286,7 @@ public class NamespaceTokenBench
                         bool empty = reader.IsEmptyElement;
                         if (reader.MoveToFirstAttribute())
                         {
-                            do { events.Add(Event(reader.NamespaceURI == Xmlns ? Kind.NamespaceDeclaration : Kind.Attribute,
+                            do { events.Add(Event(string.Equals(reader.NamespaceURI, Xmlns, StringComparison.Ordinal) ? Kind.NamespaceDeclaration : Kind.Attribute,
                                 reader.Name, await reader.GetValueAsync().ConfigureAwait(false), reader.NamespaceURI)); } while (reader.MoveToNextAttribute());
                             reader.MoveToElement();
                         }
@@ -367,7 +367,7 @@ public class SuspendedTokenWriteBench : IDisposable
     {
         byte[] expected = _fixture.CreateWire();
         string hash = Convert.ToHexString(SHA256.HashData(expected));
-        if (expected.Length != 17317 || hash != "7BB634FF395C8C237A6224089B4280FFFB82D3408FA512EBE4F07035215C52E3")
+        if (expected.Length != 17317 || !string.Equals(hash, "7BB634FF395C8C237A6224089B4280FFFB82D3408FA512EBE4F07035215C52E3", StringComparison.Ordinal))
             throw new InvalidOperationException("Suspended token fixture identity mismatch.");
         _output = new(expected.Length + 17);
         int nativeFlushes = await Check(NativeWrite).ConfigureAwait(false);
@@ -401,7 +401,7 @@ public class SuspendedTokenWriteBench : IDisposable
     }
 
     [GlobalCleanup]
-    public void Dispose() => _output?.Dispose();
+    public void Dispose() { _output?.Dispose(); GC.SuppressFinalize(this); }
 
     [Benchmark(Baseline = true)]
     public async Task<byte[]> NativeWrite()
@@ -457,8 +457,8 @@ public class SuspendedTokenReadBench : IDisposable
         string hash = Convert.ToHexString(SHA256.HashData(original));
         string eventHash = NamespaceTokenBench.EventHash(expected);
         if (original.Length != 17317 || expected.Count != 963 ||
-            hash != "7BB634FF395C8C237A6224089B4280FFFB82D3408FA512EBE4F07035215C52E3" ||
-            eventHash != "2AA6E0EEDF95C13D5D340806423C38183A0298D1B99DB132D050E35526528AAA")
+!string.Equals(hash, "7BB634FF395C8C237A6224089B4280FFFB82D3408FA512EBE4F07035215C52E3", StringComparison.Ordinal) ||
+!string.Equals(eventHash, "2AA6E0EEDF95C13D5D340806423C38183A0298D1B99DB132D050E35526528AAA", StringComparison.Ordinal))
             throw new InvalidOperationException("Suspended token read fixture identity mismatch.");
         _input = new(_wire);
         foreach (Func<Task<Token[]>> read in new Func<Task<Token[]>>[] { NativeRead, PublicRead })
@@ -481,7 +481,7 @@ public class SuspendedTokenReadBench : IDisposable
     }
 
     [GlobalCleanup]
-    public void Dispose() => _input?.Dispose();
+    public void Dispose() { _input?.Dispose(); GC.SuppressFinalize(this); }
 
     [Benchmark(Baseline = true)]
     public Task<Token[]> NativeRead()

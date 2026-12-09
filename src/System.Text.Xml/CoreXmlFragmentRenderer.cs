@@ -118,7 +118,11 @@ internal static class CoreXmlFragmentRenderer
                     string whitespace = reader.Value;
                     foreach (char character in whitespace)
                         if (character is not (' ' or '\t' or '\r' or '\n'))
+                        {
+#pragma warning disable MA0015 // Reached via zero-parameter ReadInnerXml/ReadOuterXml; preserve ParamName == null.
                             throw new ArgumentException("XML whitespace is required.");
+#pragma warning restore MA0015
+                        }
                     Escape(whitespace, attribute: false);
                     break;
                 case CoreXmlNodeType.CDATA:
@@ -126,7 +130,12 @@ internal static class CoreXmlFragmentRenderer
                     break;
                 case CoreXmlNodeType.Comment:
                     string comment = reader.Value;
-                    if (comment.EndsWith('-')) throw new ArgumentException("Invalid XML comment.");
+                    if (comment.EndsWith('-'))
+                    {
+#pragma warning disable MA0015 // Reached via zero-parameter ReadInnerXml/ReadOuterXml; preserve ParamName == null.
+                        throw new ArgumentException("Invalid XML comment.");
+#pragma warning restore MA0015
+                    }
                     Literal("<!--", "-->", "--");
                     break;
                 case CoreXmlNodeType.ProcessingInstruction:
@@ -166,7 +175,7 @@ internal static class CoreXmlFragmentRenderer
                     string local = reader.LocalName;
                     string attributeUri = reader.NamespaceURI;
                     string attributeName = QName(attributePrefix, local);
-                    bool declaration = attributePrefix == "xmlns" || attributePrefix.Length == 0 && local == "xmlns";
+                    bool declaration = string.Equals(attributePrefix, "xmlns", StringComparison.Ordinal) || attributePrefix.Length == 0 && string.Equals(local, "xmlns", StringComparison.Ordinal);
                     if (declaration)
                     {
                         string declaredPrefix = attributePrefix.Length == 0 ? "" : local;
@@ -175,7 +184,7 @@ internal static class CoreXmlFragmentRenderer
                         Bind(declaredPrefix, declaredUri);
                         pending.Remove(declaredPrefix);
                     }
-                    else if (attributeUri.Length != 0 && attributePrefix != "xml")
+                    else if (attributeUri.Length != 0 && !string.Equals(attributePrefix, "xml", StringComparison.Ordinal))
                     {
                         // XmlTextWriter reuses the newest named binding when the
                         // requested prefix was already declared in this start tag.
@@ -207,34 +216,34 @@ internal static class CoreXmlFragmentRenderer
         private string? Lookup(string prefix)
         {
             for (int i = _bindings.Count - 1; i >= 0; i--)
-                if (_bindings[i].Prefix == prefix) return _bindings[i].Uri;
+                if (string.Equals(_bindings[i].Prefix, prefix, StringComparison.Ordinal)) return _bindings[i].Uri;
             return null;
         }
 
         private bool LocalBinding(string prefix, int first)
         {
             for (int i = _bindings.Count - 1; i >= first; i--)
-                if (_bindings[i].Prefix == prefix) return true;
+                if (string.Equals(_bindings[i].Prefix, prefix, StringComparison.Ordinal)) return true;
             return false;
         }
 
         private string? FindPrefix(string uri)
         {
             for (int i = _bindings.Count - 1; i >= 0; i--)
-                if (_bindings[i].Prefix.Length != 0 && _bindings[i].Uri == uri &&
-                    Lookup(_bindings[i].Prefix) == uri) return _bindings[i].Prefix;
+                if (_bindings[i].Prefix.Length != 0 && string.Equals(_bindings[i].Uri, uri, StringComparison.Ordinal) &&
+                    string.Equals(Lookup(_bindings[i].Prefix), uri, StringComparison.Ordinal)) return _bindings[i].Prefix;
             return null;
         }
 
         private void Bind(string prefix, string uri)
         {
-            if (Lookup(prefix) != uri) _bindings.Add((prefix, uri));
+            if (!string.Equals(Lookup(prefix), uri, StringComparison.Ordinal)) _bindings.Add((prefix, uri));
         }
 
         private void RequireBinding(string prefix, string uri, List<string> pending)
         {
             ValidateBinding(prefix, uri);
-            if (Lookup(prefix) == uri) return;
+            if (string.Equals(Lookup(prefix), uri, StringComparison.Ordinal)) return;
             Bind(prefix, uri);
             pending.Add(prefix);
         }
@@ -242,7 +251,11 @@ internal static class CoreXmlFragmentRenderer
         private static void ValidateBinding(string prefix, string uri)
         {
             if (Utf8XmlNamespaceScope.InvalidBinding(prefix, uri))
+            {
+#pragma warning disable MA0015 // Reached via zero-parameter ReadInnerXml/ReadOuterXml; preserve ParamName == null.
                 throw new ArgumentException("Invalid namespace binding.");
+#pragma warning restore MA0015
+            }
             Utf8XmlWriter.ValidateCharacters(uri);
         }
 
@@ -259,13 +272,17 @@ internal static class CoreXmlFragmentRenderer
         {
             if (!XmlNameCharacters.IsNCName(local, _fourthEdition) ||
                 prefix.Length != 0 && !XmlNameCharacters.IsNCName(prefix, _fourthEdition))
+            {
+#pragma warning disable MA0015 // Reached via zero-parameter ReadInnerXml/ReadOuterXml; preserve ParamName == null.
                 throw new ArgumentException("An XML qualified name is required.");
+#pragma warning restore MA0015
+            }
             return prefix.Length == 0 ? local : prefix + ":" + local;
         }
 
         private string QNameName(string name)
         {
-            int colon = name.IndexOf(':');
+            int colon = name.IndexOf(':', StringComparison.Ordinal);
             return colon < 0 ? QName("", name) : QName(name[..colon], name[(colon + 1)..]);
         }
 
@@ -279,7 +296,11 @@ internal static class CoreXmlFragmentRenderer
             string value = reader.Value;
             Utf8XmlWriter.ValidateCharacters(value);
             if (value.Contains(forbidden, StringComparison.Ordinal))
+            {
+#pragma warning disable MA0015 // Reached via zero-parameter ReadInnerXml/ReadOuterXml; preserve ParamName == null.
                 throw new ArgumentException("Invalid XML delimited content.");
+#pragma warning restore MA0015
+            }
             Output.Append(start).Append(value).Append(end);
         }
 

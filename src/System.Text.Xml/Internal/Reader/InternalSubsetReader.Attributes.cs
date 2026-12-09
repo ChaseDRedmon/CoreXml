@@ -91,7 +91,7 @@ internal sealed partial class InternalSubsetReader
             RejectSimpleAttributesProfile();
         if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated attribute type.");
         if ((int)type >= 0) return (type, Array.Empty<string>());
-        if (token == "NOTATION")
+        if (string.Equals(token, "NOTATION", StringComparison.Ordinal))
         {
             await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             return (DtdAttributeType.Notation, await ReadEnumerationAsync(false, retain, observedAllowed, asynchronous, cancellationToken).ConfigureAwait(false));

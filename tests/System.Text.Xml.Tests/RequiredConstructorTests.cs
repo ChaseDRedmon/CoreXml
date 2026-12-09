@@ -18,7 +18,7 @@ public sealed class RequiredConstructorTests
     private static void Value(RequiredPacket? p)
     {
         Assert.NotNull(p); Assert.Equal(3, p.Id); Assert.False(p.Enabled); Assert.Equal("A&B", p.Label); Assert.Equal("N", p.Name); Assert.Equal(2, p.Amount);
-        Assert.Equal(new[] { "base:3", "ctor", "enabled", "label", "before", "amount", "name", "after" }, p.Trace);
+        Assert.Equal(new[] { "base:3", "ctor", "enabled", "label", "before", "amount", "name", "after" }, p.Trace, StringComparer.Ordinal);
     }
     private static XmlTypeInfo<RequiredPacket> Info(Func<object?[], RequiredPacket> creator)
     {
@@ -30,17 +30,17 @@ public sealed class RequiredConstructorTests
     public void Genuine_selected_Sets_root_keeps_CLR_prefix_initializer_slots_and_bound_required_setter_suppression()
     {
         int before = RequiredBase.Created; var options = new XmlSerializerOptions(); var info = options.GetTypeInfo(typeof(RequiredPacket)); Assert.Equal(before, RequiredBase.Created);
-        Assert.Equal(new[] { "key", "enabled", "label" }, info.ConstructorParameters.Select(p => p.Name)); Assert.Equal(new object?[] { 7, false, null }, info.ConstructorParameterDefaults); Assert.All(info.Properties, p => Assert.False(p.IsRequired)); Assert.All(info.ConstructorParameters, p => Assert.Null(p.Set)); Assert.Single(typeof(RequiredPacket).GetConstructors().Single(c => c.GetParameters().Length == 1).GetParameters());
+        Assert.Equal(new[] { "key", "enabled", "label" }, info.ConstructorParameters.Select(p => p.Name), StringComparer.Ordinal); Assert.Equal(new object?[] { 7, false, null }, info.ConstructorParameterDefaults); Assert.All(info.Properties, p => Assert.False(p.IsRequired)); Assert.All(info.ConstructorParameters, p => Assert.Null(p.Set)); Assert.Single(typeof(RequiredPacket).GetConstructors().Single(c => c.GetParameters().Length == 1).GetParameters());
         Value(S.Deserialize<RequiredPacket>(Wire, options)); Value(Assert.IsType<RequiredPacket>(S.Deserialize(Wire, typeof(RequiredPacket), options))); Value(S.Deserialize<RequiredPacket>(Wire.AsSpan(), options)); byte[] bytes = Encoding.UTF8.GetBytes(Wire); Value(S.Deserialize<RequiredPacket>(bytes.AsSpan(), options)); using var input = new MemoryStream(bytes); Value(S.Deserialize<RequiredPacket>(input, options)); Assert.True(input.CanRead); Value(S.Deserialize<RequiredPacket>(Wire, options, Info(Direct)));
         var xml = XElement.Parse(S.Serialize(S.Deserialize<RequiredPacket>(Wire, options)!, options)); Assert.Equal(XName.Get("required", "urn:r"), xml.Name); Assert.Equal("3", xml.Attribute("key")!.Value); Assert.Equal(new[] { XName.Get("name", "urn:n"), XName.Get("label", "urn:l") }, xml.Elements().Select(e => e.Name)); Assert.Equal("A&B", xml.Elements().Last().Value);
     }
     [Fact]
     public void Keyword_is_not_presence_or_nullability_and_missing_init_differs_from_missing_ordinary_required_setter()
     {
-        var p = S.Deserialize<RequiredPacket>("<required xmlns='urn:r'/>")!; Assert.Equal(7, p.Id); Assert.False(p.Enabled); Assert.Null(p.Label); Assert.Equal("callback", p.Name); Assert.Equal(111, p.Amount); Assert.Equal(new[] { "base:7", "ctor", "enabled", "label", "before", "after" }, p.Trace);
+        var p = S.Deserialize<RequiredPacket>("<required xmlns='urn:r'/>")!; Assert.Equal(7, p.Id); Assert.False(p.Enabled); Assert.Null(p.Label); Assert.Equal("callback", p.Name); Assert.Equal(111, p.Amount); Assert.Equal(new[] { "base:7", "ctor", "enabled", "label", "before", "after" }, p.Trace, StringComparer.Ordinal);
         p = S.Deserialize<RequiredPacket>("<required xmlns='urn:r' enabled='true'><label xmlns='urn:l'/><name xmlns='urn:n' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></required>")!; Assert.True(p.Enabled); Assert.Equal("", p.Label); Assert.Null(p.Name);
         var output = XElement.Parse(S.Serialize(p, new XmlSerializerOptions { IgnoreNullValues = true })); Assert.Empty(output.Elements(XName.Get("name", "urn:n")));
-        int before = RequiredExplicit.Created; Assert.Throws<XmlProcessingException>(() => S.Deserialize<RequiredExplicit>("<RequiredExplicit/>")); Assert.Equal(before, RequiredExplicit.Created); var explicitInfo = new XmlSerializerOptions().GetTypeInfo(typeof(RequiredExplicit)); Assert.True(explicitInfo.Properties.Single(m => m.Name == "Value").IsRequired); Assert.Null(S.Deserialize<RequiredExplicit>("<RequiredExplicit><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></RequiredExplicit>")!.Value);
+        int before = RequiredExplicit.Created; Assert.Throws<XmlProcessingException>(() => S.Deserialize<RequiredExplicit>("<RequiredExplicit/>")); Assert.Equal(before, RequiredExplicit.Created); var explicitInfo = new XmlSerializerOptions().GetTypeInfo(typeof(RequiredExplicit)); Assert.True(explicitInfo.Properties.Single(m => string.Equals(m.Name, "Value", StringComparison.Ordinal)).IsRequired); Assert.Null(S.Deserialize<RequiredExplicit>("<RequiredExplicit><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></RequiredExplicit>")!.Value);
         Assert.Null(S.Deserialize<RequiredNonNullable>("<RequiredNonNullable><Value xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></RequiredNonNullable>")!.Value);
         var text = S.Deserialize<RequiredText>("<RequiredText/>")!; Assert.Equal("", text.Text); Assert.Equal(7, text.Id);
     }
@@ -56,10 +56,10 @@ public sealed class RequiredConstructorTests
     [Fact]
     public void Creation_and_remaining_faults_keep_existing_exception_identity_phases_and_no_rollback_or_disposal()
     {
-        var wrapped = Assert.Throws<TargetInvocationException>(() => S.Deserialize<RequiredPacket>("<required xmlns='urn:r' amount='2'><label xmlns='urn:l'>fail</label></required>")); Assert.Same(RequiredPacket.InitFailure, wrapped.InnerException); var last = Assert.IsType<RequiredPacket>(RequiredBase.Last); Assert.Equal(new[] { "base:7", "ctor", "enabled", "label" }, last.Trace); Assert.Equal("ctor", last.Name); Assert.Equal(99, last.Amount); Assert.False(last.Disposed);
+        var wrapped = Assert.Throws<TargetInvocationException>(() => S.Deserialize<RequiredPacket>("<required xmlns='urn:r' amount='2'><label xmlns='urn:l'>fail</label></required>")); Assert.Same(RequiredPacket.InitFailure, wrapped.InnerException); var last = Assert.IsType<RequiredPacket>(RequiredBase.Last); Assert.Equal(new[] { "base:7", "ctor", "enabled", "label" }, last.Trace, StringComparer.Ordinal); Assert.Equal("ctor", last.Name); Assert.Equal(99, last.Amount); Assert.False(last.Disposed);
         Assert.Same(RequiredPacket.InitFailure, Assert.Throws<ApplicationException>(() => S.Deserialize<RequiredPacket>("<required xmlns='urn:r'><label xmlns='urn:l'>fail</label></required>", new(), Info(Direct))));
-        Assert.Same(RequiredPacket.CtorFailure, Assert.Throws<ApplicationException>(() => S.Deserialize<RequiredPacket>("<required xmlns='urn:r' key='-1'/>"))); Assert.Same(RequiredPacket.BeforeFailure, Assert.Throws<ApplicationException>(() => S.Deserialize<RequiredPacket>("<required xmlns='urn:r' key='-2' amount='2'/>"))); Assert.DoesNotContain("amount", RequiredBase.Last!.Trace);
-        wrapped = Assert.Throws<TargetInvocationException>(() => S.Deserialize<RequiredPacket>("<required xmlns='urn:r'><name xmlns='urn:n'>failset</name></required>")); Assert.Same(RequiredPacket.SetFailure, wrapped.InnerException); Assert.DoesNotContain("after", RequiredBase.Last!.Trace); Assert.Same(RequiredPacket.AfterFailure, Assert.Throws<ApplicationException>(() => S.Deserialize<RequiredPacket>("<required xmlns='urn:r' key='-3' amount='2'/>"))); Assert.Equal(2, Assert.IsType<RequiredPacket>(RequiredBase.Last).Amount);
+        Assert.Same(RequiredPacket.CtorFailure, Assert.Throws<ApplicationException>(() => S.Deserialize<RequiredPacket>("<required xmlns='urn:r' key='-1'/>"))); Assert.Same(RequiredPacket.BeforeFailure, Assert.Throws<ApplicationException>(() => S.Deserialize<RequiredPacket>("<required xmlns='urn:r' key='-2' amount='2'/>"))); Assert.DoesNotContain("amount", RequiredBase.Last!.Trace, StringComparer.Ordinal);
+        wrapped = Assert.Throws<TargetInvocationException>(() => S.Deserialize<RequiredPacket>("<required xmlns='urn:r'><name xmlns='urn:n'>failset</name></required>")); Assert.Same(RequiredPacket.SetFailure, wrapped.InnerException); Assert.DoesNotContain("after", RequiredBase.Last!.Trace, StringComparer.Ordinal); Assert.Same(RequiredPacket.AfterFailure, Assert.Throws<ApplicationException>(() => S.Deserialize<RequiredPacket>("<required xmlns='urn:r' key='-3' amount='2'/>"))); Assert.Equal(2, Assert.IsType<RequiredPacket>(RequiredBase.Last).Amount);
     }
     [Fact]
     public void Creator_arrays_escape_success_failure_and_cached_concurrent_reads_have_independent_state()
@@ -86,7 +86,7 @@ public abstract class RequiredBase : IDisposable
     private readonly int id; protected RequiredBase(int id) { this.id = id; Interlocked.Increment(ref Created); Last = this; Trace.Add("base:" + id); }
     public static int Created; public static RequiredBase? Last;
     [XmlAttribute("key")] public required int Id { get => id; init => throw new Exception("bound required init replay"); }
-    [XmlIgnore] public List<string> Trace { get; } = []; [XmlIgnore] public bool Disposed { get; private set; } public void Dispose() => Disposed = true;
+    [XmlIgnore] public List<string> Trace { get; } = []; [XmlIgnore] public bool Disposed { get; private set; } public void Dispose() { Disposed = true; GC.SuppressFinalize(this); }
 }
 public sealed class RequiredPacket : RequiredBase, IXmlOnDeserializing, IXmlOnDeserialized
 {
@@ -95,8 +95,8 @@ public sealed class RequiredPacket : RequiredBase, IXmlOnDeserializing, IXmlOnDe
     [SetsRequiredMembers] public RequiredPacket() : base(-9) => throw new Exception("unselected");
     [XmlConstructor, SetsRequiredMembers] public RequiredPacket(int id = 7) : base(id) { Trace.Add("ctor"); if (id == -1) throw CtorFailure; }
     [XmlAttribute("enabled")] public required bool Enabled { get => enabled; init { Trace.Add("enabled"); enabled = value; } }
-    [XmlElement("label", Namespace = "urn:l"), XmlPropertyOrder(20)] public required string? Label { get => label; init { Trace.Add("label"); if (value == "fail") throw InitFailure; label = value; } }
-    [XmlElement("name", Namespace = "urn:n"), XmlPropertyOrder(-10)] public required string? Name { get => name; set { Trace.Add("name"); if (value == "failset") throw SetFailure; name = value; } }
+    [XmlElement("label", Namespace = "urn:l"), XmlPropertyOrder(20)] public required string? Label { get => label; init { Trace.Add("label"); if (string.Equals(value, "fail", StringComparison.Ordinal)) throw InitFailure; label = value; } }
+    [XmlElement("name", Namespace = "urn:n"), XmlPropertyOrder(-10)] public required string? Name { get => name; set { Trace.Add("name"); if (string.Equals(value, "failset", StringComparison.Ordinal)) throw SetFailure; name = value; } }
     [XmlAttribute("amount")] public int Amount { get => amount; set { Trace.Add("amount"); amount = value; } }
     public void OnDeserializing() { Trace.Add("before"); if (Id == -2) throw BeforeFailure; name = "callback"; amount = 111; } public void OnDeserialized() { Trace.Add("after"); if (Id == -3) throw AfterFailure; }
 }
@@ -106,7 +106,7 @@ public sealed class RequiredText { [SetsRequiredMembers] public RequiredText(int
 public sealed class RequiredNoSets(int id) { public int Id { get; } = id; public required int Value { get; init; } }
 public sealed class RequiredZero { [SetsRequiredMembers] public RequiredZero() { Value = 1; } public required int Value { get; set; } }
 public sealed class RequiredLegacyZero { [SetsRequiredMembers] public RequiredLegacyZero() { } public int Value { get; set; } }
-public sealed class RequiredField { [SetsRequiredMembers] public RequiredField(int id) => Id = id; public int Id { get; } public required int Value = 0; }
+public sealed class RequiredField { [SetsRequiredMembers] public RequiredField(int id) => Id = id; public int Id { get; } public required int Value; }
 public sealed class RequiredIgnored { [SetsRequiredMembers] public RequiredIgnored(int id) { Id = id; Value = 0; } public int Id { get; } [XmlIgnore] public required int Value { get; init; } }
 public sealed class RequiredPrivateGet { [SetsRequiredMembers] public RequiredPrivateGet(int id) { Id = id; Value = 0; } public int Id { get; } public required int Value { private get; set; } }
 public sealed class RequiredCollection { [SetsRequiredMembers] public RequiredCollection(int id) { Id = id; Value = []; } public int Id { get; } public required List<int> Value { get; set; } }

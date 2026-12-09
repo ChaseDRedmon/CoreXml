@@ -25,7 +25,7 @@ public sealed class FourthMatrixAuditContractTests(ITestOutputHelper output)
         foreach (var (kind, outcome, status) in new[] { ("valid", "accepted-to-eof", "pass"), ("invalid", "accepted-to-eof", "pass"), ("not-wf", "rejected", "pass"), ("not-wf", "accepted-to-eof", "fail"), ("valid", "rejected", "fail"), ("valid", "policy-excluded", "policy-excluded"), ("valid", "incomplete", "unverified") })
         {
             var row = Case(kind, outcome, status); ValidateOutcome(Element(row), null);
-            row["Status"] = status == "pass" ? "fail" : "pass"; row["ExecutionStatus"] = status == "pass" ? "mismatch" : "pass"; Reject(() => ValidateOutcome(Element(row), null));
+            row["Status"] = string.Equals(status, "pass", StringComparison.Ordinal) ? "fail" : "pass"; row["ExecutionStatus"] = string.Equals(status, "pass", StringComparison.Ordinal) ? "mismatch" : "pass"; Reject(() => ValidateOutcome(Element(row), null));
         }
         var absent = Case(); absent["InputSha256"] = null; absent["ProductionEvaluation"] = null; absent["ExecutionStatus"] = "not-run";
         Reject(() => ValidateOutcome(Element(absent), null)); absent["Status"] = "not-evaluated"; ValidateOutcome(Element(absent), null);
@@ -43,20 +43,20 @@ public sealed class FourthMatrixAuditContractTests(ITestOutputHelper output)
         { changed = identity.DeepClone(); changed[field] = wrong; Reject(() => ProcessingExceptionType(Element(changed))); }
         changed = identity.DeepClone(); changed["Components"]![0]!["Role"] = "production-secure-wrapper"; Reject(() => ProcessingExceptionType(Element(changed)));
 
-        var originals = new[] { "rmt-014", "rmt-016", "rmt-019", "other" }.Select(id => new CanonicalCorpusAudit.Original(id, new() { ["RECOMMENDATION"] = id == "other" ? "XML1.0-errata4e" : "XML1.1", ["VERSION"] = "1.0", ["EDITION"] = "1 2 3 4" }, null, null)).ToArray();
+        var originals = new[] { "rmt-014", "rmt-016", "rmt-019", "other" }.Select(id => new CanonicalCorpusAudit.Original(id, new(StringComparer.Ordinal) { ["RECOMMENDATION"] = string.Equals(id, "other", StringComparison.Ordinal) ? "XML1.0-errata4e" : "XML1.1", ["VERSION"] = "1.0", ["EDITION"] = "1 2 3 4" }, null, null)).ToArray();
         VerifyExplicitProvenance(originals); Reject(() => VerifyExplicitProvenance(originals[1..])); originals[^1].Attributes["RECOMMENDATION"] = "XML1.1"; Reject(() => VerifyExplicitProvenance(originals));
-        var attrs = new Dictionary<string, string> { ["ID"] = "synthetic", ["TYPE"] = "valid", ["RECOMMENDATION"] = "XML1.0", ["EDITION"] = "1 2 3 4" }; var before = JsonSerializer.SerializeToElement(attrs);
+        var attrs = new Dictionary<string, string>(StringComparer.Ordinal) { ["ID"] = "synthetic", ["TYPE"] = "valid", ["RECOMMENDATION"] = "XML1.0", ["EDITION"] = "1 2 3 4" }; var before = JsonSerializer.SerializeToElement(attrs);
         Assert.True(Cohort(attrs)); Assert.Equal("unresolved", Classification("XML10-ed4", attrs, false)); Assert.Equal("applicable", Classification("XML10-ed4", attrs, true)); Assert.True(Selectable(attrs)); Equal(before, JsonSerializer.SerializeToElement(attrs));
         attrs["VERSION"] = "1.0"; Assert.False(Cohort(attrs)); Assert.Equal("not-applicable", Classification("XML10-ed5", attrs, false));
-        var original = new CanonicalCorpusAudit.Original("hst-bh-001", new(), "xmlconf/eduni/namespaces/misc/example.xml", null);
+        var original = new CanonicalCorpusAudit.Original("hst-bh-001", new(StringComparer.Ordinal), "xmlconf/eduni/namespaces/misc/example.xml", null);
         Assert.Equal("xmlconf/eduni/misc/example.xml", Member(original)); Assert.Equal(original.InputMember, Member(original with { Id = "unrelated" })); Reject(() => Member(original with { InputMember = "xmlconf/unrelated/example.xml" }));
-        original = new("synthetic", new(), "xmlconf/original", null);
-        var identities = new Dictionary<string, FileIdentity> { ["xmlconf/original"] = new("xmlconf/original", 10, new string('a', 64)), ["xmlconf/other"] = new("xmlconf/other", 10, new string('b', 64)) };
+        original = new("synthetic", new(StringComparer.Ordinal), "xmlconf/original", null);
+        var identities = new Dictionary<string, FileIdentity>(StringComparer.Ordinal) { ["xmlconf/original"] = new("xmlconf/original", 10, new string('a', 64)), ["xmlconf/other"] = new("xmlconf/other", 10, new string('b', 64)) };
         var attempt = Case(); Assert.Equal("xmlconf/original", BindInput(Element(attempt), original, identities)); attempt["InputSha256"] = new string('b', 64); Reject(() => BindInput(Element(attempt), original, identities));
         attempt["InputSha256"] = new string('a', 64); identities.Remove("xmlconf/original"); Reject(() => BindInput(Element(attempt), original, identities));
         var provenance = new[] { "xmlconf/xmlconf.xml", "xmlconf/ibm/ibm_oasis_readme.txt", "xmlconf/xmltest/readme.html" };
         var members = provenance.Select(m => JsonSerializer.SerializeToElement(new { Member = m, Bytes = 0, Sha256 = new string('a', 64) })).ToArray();
-        CheckCatalogMembers(members, provenance.ToHashSet()); Reject(() => CheckCatalogMembers(members, provenance.Append("xmlconf/catalog.dtd").ToHashSet()));
+        CheckCatalogMembers(members, provenance.ToHashSet(StringComparer.Ordinal)); Reject(() => CheckCatalogMembers(members, provenance.Append("xmlconf/catalog.dtd").ToHashSet(StringComparer.Ordinal)));
         Reject(() => Expect(JsonSerializer.SerializeToElement(new { Count = true }), "Count", 1));
 
         string? archived = Environment.GetEnvironmentVariable("STX_XML_TEST_FOURTH_REPORT_ROOT");
@@ -81,7 +81,7 @@ public sealed class FourthMatrixAuditContractTests(ITestOutputHelper output)
         using var ordinaryDoc = ReadReport(ordinary, CanonicalCorpusAudit.ReportLimit); using var cappedDoc = ReadReport(capped, CanonicalCorpusAudit.ReportLimit);
         var altered = Parse(ordinaryDoc.RootElement); var other = Parse(cappedDoc.RootElement);
         var attempted = altered["Rows"]![3]!["Results"]!.AsArray().Where(c => c!["InputSha256"] is not null).ToArray();
-        string sha = (string)attempted[0]!["InputSha256"]!; var replacement = attempted.First(c => (string)c!["InputSha256"]! != sha)!["InputSha256"]!.DeepClone();
+        string sha = (string)attempted[0]!["InputSha256"]!; var replacement = attempted.First(c => !string.Equals((string)c!["InputSha256"]!, sha, StringComparison.Ordinal))!["InputSha256"]!.DeepClone();
         int ordinal = (int)attempted[0]!["Ordinal"]!; attempted[0]!["InputSha256"] = replacement.DeepClone(); other["Rows"]![3]!["Results"]![ordinal - 1]!["InputSha256"] = replacement;
         string alteredOrdinary = Save("altered-ordinary.json", altered), alteredCapped = Save("altered-capped.json", other);
         Refuse(() => AuditPair(archive, alteredOrdinary, alteredCapped, registry, root, overlay, rejected));
@@ -89,7 +89,7 @@ public sealed class FourthMatrixAuditContractTests(ITestOutputHelper output)
         string different = Save("different-capped.json", other);
         Refuse(() => AuditPair(archive, ordinary, different, registry, root, overlay, rejected));
         using var registryDoc = ReadReport(registry, CanonicalCorpusAudit.ReportLimit); var changedRegistry = Parse(registryDoc.RootElement);
-        changedRegistry["Profiles"]!.AsArray().Single(p => (string)p!["Id"]! == "XML10-ed4")!["Rules"]![0]!["Anchor"] = "different";
+        changedRegistry["Profiles"]!.AsArray().Single(p => string.Equals((string)p!["Id"]!, "XML10-ed4", StringComparison.Ordinal))!["Rules"]![0]!["Anchor"] = "different";
         string invalidRegistry = Save("wrong-registry.json", changedRegistry);
         Refuse(() => AuditPair(archive, ordinary, capped, invalidRegistry, root, overlay, rejected));
         string existing = Path.Combine(controls, "existing-output"); Directory.CreateDirectory(existing); string index = Path.Combine(existing, "fourth-rule-index.json"); byte[] original = [7, 8, 9]; File.WriteAllBytes(index, original);
@@ -109,9 +109,9 @@ public sealed class FourthMatrixAuditContractTests(ITestOutputHelper output)
         Assert.Equal(122, rules.Length); Assert.Equal(72, rules.Count(r => r.GetProperty("CuratedFixtureIds").GetArrayLength() != 0));
         void Links(string key, string name, params int[] ordinals)
         {
-            var rule = Assert.Single(rules, r => Get(r, "Kind") == "production" && Get(r, "Key") == key); Expect(rule, "Name", name);
+            var rule = Assert.Single(rules, r => string.Equals(Get(r, "Kind"), "production", StringComparison.Ordinal) && string.Equals(Get(r, "Key"), key, StringComparison.Ordinal)); Expect(rule, "Name", name);
             Expect(rule, "CuratedFixtureIds", ordinals.Select(o => Get(cases[o], "Id")).ToArray());
-            Assert.Equal(ordinals, cases.Where(c => c.Value.GetProperty("CuratedFixtureEvidence").EnumerateArray().Any(e => Get(e, "Key") == key && Get(e, "Name") == name)).Select(c => c.Key));
+            Assert.Equal(ordinals, cases.Where(c => c.Value.GetProperty("CuratedFixtureEvidence").EnumerateArray().Any(e => string.Equals(Get(e, "Key"), key, StringComparison.Ordinal) && string.Equals(Get(e, "Name"), name, StringComparison.Ordinal))).Select(c => c.Key));
         }
         void Group(int[] ordinals, params (string Key, string Name)[] group) { foreach (var (key, name) in group) Links(key, name, ordinals); }
         Links("1", "document", 1664); Links("2", "Char", 1665); Links("3", "S", 1666);
@@ -125,8 +125,8 @@ public sealed class FourthMatrixAuditContractTests(ITestOutputHelper output)
         Group([256], ("9", "EntityValue"), ("68", "EntityRef"), ("70", "EntityDecl"), ("71", "GEDecl"), ("73", "EntityDef")); Links("10", "AttValue", 571, 1664); Links("66", "CharRef", 1798); Links("67", "Reference", 256, 1798);
         Group([1665], ("4", "NameChar"), ("88", "Digit")); Links("6", "Names", 1768); Group([261], ("7", "Nmtoken"), ("8", "Nmtokens")); Links("86", "Ideographic", 1809); Links("87", "CombiningChar", 1810); Links("89", "Extender", 1812);
         Group([568, 582], ("11", "SystemLiteral"), ("75", "ExternalID"), ("82", "NotationDecl")); Group([582], ("12", "PubidLiteral"), ("13", "PubidChar"), ("76", "NDataDecl"), ("83", "PublicID"));
-        foreach (string key in new[] { "30", "31", "69", "72", "74", "77", "78" }) Assert.Empty(Assert.Single(rules, r => Get(r, "Kind") == "production" && Get(r, "Key") == key).GetProperty("CuratedFixtureIds").EnumerateArray());
-        string Rationale(int ordinal, string key) => Get(Assert.Single(cases[ordinal].GetProperty("CuratedFixtureEvidence").EnumerateArray(), e => Get(e, "Key") == key), "Rationale");
+        foreach (string key in new[] { "30", "31", "69", "72", "74", "77", "78" }) Assert.Empty(Assert.Single(rules, r => string.Equals(Get(r, "Kind"), "production", StringComparison.Ordinal) && string.Equals(Get(r, "Key"), key, StringComparison.Ordinal)).GetProperty("CuratedFixtureIds").EnumerateArray());
+        string Rationale(int ordinal, string key) => Get(Assert.Single(cases[ordinal].GetProperty("CuratedFixtureEvidence").EnumerateArray(), e => string.Equals(Get(e, "Key"), key, StringComparison.Ordinal)), "Rationale");
         foreach (var (ordinal, key, literal) in new (int, string, string)[] { (1665, "17", "NAME_09- ends at the tab"), (1700, "20", "angle brackets are literal text"), (1665, "27", "subset Comment and PI are not Misc"), (1664, "32", "double-quoted standalone=yes"), (256, "50", "singleton sequence"), (557, "51", "zero named repetitions"), (567, "56", "no token-value or entity-use"), (568, "58", "inert system identifiers"), (571, "60", "No default insertion or fixed-value enforcement"), (1798, "66", "four decimal and twenty hexadecimal"), (256, "73", "not ExternalID"), (1665, "4", "later samples are PI data"), (261, "8", "not an observed delivered value"), (1810, "87", "210 distinct non-ASCII"), (1812, "89", "16 distinct non-ASCII"), (582, "75", "not the PUBLIC ExternalID alternative"), (582, "76", "neither entity is referenced"), (1664, "80", "double-quoted utf-8"), (1665, "80", "double-quoted UTF-8") }) Assert.Contains(literal, Rationale(ordinal, key), StringComparison.Ordinal);
         foreach (int ordinal in new[] { 1664, 1665, 1700 }) { Assert.Contains("no ExternalID", Rationale(ordinal, "28"), StringComparison.Ordinal); Assert.Contains("not PEReference", Rationale(ordinal, "28a"), StringComparison.Ordinal); }
         string[] spacing = ["no whitespace before or after", "no whitespace before or after", "one ASCII space before and none after", "no whitespace before and one ASCII space after", "one ASCII space before and after"];
@@ -157,7 +157,7 @@ public sealed class FourthMatrixAuditContractTests(ITestOutputHelper output)
             var changed = (shortRead ? second : first).DeepClone(); var rows = changed["Rows"]![0]!["Results"]!.AsArray(); var row = rows.Single(r => (int)r!["Ordinal"]! == ordinal)!; mutate(row);
             Reject(() => PositiveIndex(Element(shortRead ? first : changed), Element(shortRead ? changed : second), originals, catalog, identities, registry, inputs));
         }
-        var badRegistry = Parse(registry); badRegistry["Profiles"]!.AsArray().Single(p => (string?)p!["Id"] == "XML10-ed4")!["Rules"]![0]!["Anchor"] = "other";
+        var badRegistry = Parse(registry); badRegistry["Profiles"]!.AsArray().Single(p => string.Equals((string?)p!["Id"], "XML10-ed4", StringComparison.Ordinal))!["Rules"]![0]!["Anchor"] = "other";
         Reject(() => PositiveIndex(Element(first), Element(second), originals, catalog, identities, Element(badRegistry), inputs));
         foreach (var (ordinal, wrong) in new[] { (1664, "other"), (256, "xmlconf/ibm/valid/sa/053.xml"), (1723, "other"), (1700, "other"), (568, "other"), (1798, "other"), (1768, "other"), (582, "other") })
         {
@@ -166,7 +166,7 @@ public sealed class FourthMatrixAuditContractTests(ITestOutputHelper output)
         }
         foreach (var (ordinal, key) in new[] { (1664, "SECTIONS"), (557, "OUTPUT") })
         {
-            var changed = (CanonicalCorpusAudit.Original[])originals.Clone(); var attrs = new Dictionary<string, string>(changed[ordinal - 1].Attributes) { [key] = "other" }; changed[ordinal - 1] = changed[ordinal - 1] with { Attributes = attrs };
+            var changed = (CanonicalCorpusAudit.Original[])originals.Clone(); var attrs = new Dictionary<string, string>(changed[ordinal - 1].Attributes, StringComparer.Ordinal) { [key] = "other" }; changed[ordinal - 1] = changed[ordinal - 1] with { Attributes = attrs };
             Reject(() => PositiveIndex(Element(first), Element(second), changed, catalog, identities, registry, inputs));
         }
         var missing = first.DeepClone(); var missingRows = missing["Rows"]![0]!["Results"]!.AsArray(); missingRows.Remove(missingRows.Single(r => (int)r!["Ordinal"]! == 1664));

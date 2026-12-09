@@ -42,7 +42,7 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
             byte[] bytes = File.ReadAllBytes(Path.Combine(configured, pin.Path));
             Assert.Equal(pin.Length, bytes.Length);
             Assert.Equal(pin.Sha256, Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant());
-            bool encodingSensitive = pin.Id == "hst-lhs-007";
+            bool encodingSensitive = string.Equals(pin.Id, "hst-lhs-007", StringComparison.Ordinal);
             int bom = bytes.AsSpan().StartsWith(new byte[] { 0xEF, 0xBB, 0xBF }) ? 3 : 0;
             string text = new UTF8Encoding(false, true).GetString(bytes, bom, bytes.Length - bom);
             Assert.DoesNotContain("<!DOCTYPE", text);
@@ -245,7 +245,7 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
     }
 
     private void Report(Pin pin, string route, string actual) =>
-        output.WriteLine($"{pin.Id}: {route}; expected=reject; actual={actual}; status={(actual == "reject" ? "syntax agreement" : "NORMATIVE DISCREPANCY")}");
+        output.WriteLine($"{pin.Id}: {route}; expected=reject; actual={actual}; status={(string.Equals(actual, "reject", StringComparison.Ordinal) ? "syntax agreement" : "NORMATIVE DISCREPANCY")}");
 
     private sealed record Pin(string Id, string Path, int Length, string Sha256, string Rule, bool SharedGrammar);
 }

@@ -105,9 +105,9 @@ public sealed class DtdStandaloneEntityValueTests
         using var input = new ParserInput(new StringReader(subset), bufferSize: 1);
         // Historical M22 missing-name cases now publish as raw EntityValue data.
         var model = new InternalSubsetReader(input).ReadModel();
-        Assert.Equal(kind == "unused-cycle" ? "&owner;" : "&target;", model.Entities[("owner", false)].Text);
+        Assert.Equal(string.Equals(kind, "unused-cycle", StringComparison.Ordinal) ? "&owner;" : "&target;", model.Entities[("owner", false)].Text);
         Assert.Equal(kind is "charref-amp" or "reference-in-pe", model.HasParameterEntityReferences);
-        if (kind == "reference-in-pe") Assert.True(model.Entities[("owner", false)].Origin!.Value.IsFromParameterEntity);
+        if (string.Equals(kind, "reference-in-pe", StringComparison.Ordinal)) Assert.True(model.Entities[("owner", false)].Origin!.Value.IsFromParameterEntity);
         if (kind is "forward-root" or "missing" or "unused-cycle" or "root-external" or "parameter-name-only") Assert.Equal(0, input.Budget.EntityCharacters);
     }
 
@@ -156,10 +156,10 @@ public sealed class DtdStandaloneEntityValueTests
     public void Quota_failure_during_parsing_precedes_publication_check(string quota)
     {
         const string target = "<!ENTITY target 'value'>"; string subset = "<!ENTITY owner '&target;'>" + Pe(target);
-        using var input = new ParserInput(new StringReader(subset), documentLimit: subset.Length + target.Length - (quota == "document" ? 1 : 0),
-            entityLimit: target.Length - (quota == "entity" ? 1 : 0), bufferSize: 1);
+        using var input = new ParserInput(new StringReader(subset), documentLimit: subset.Length + target.Length - (string.Equals(quota, "document", StringComparison.Ordinal) ? 1 : 0),
+            entityLimit: target.Length - (string.Equals(quota, "entity", StringComparison.Ordinal) ? 1 : 0), bufferSize: 1);
         var error = Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel());
-        Assert.Equal(quota == "document" ? ParserErrorCode.DocumentLimit : ParserErrorCode.EntityLimit, error.Code); Assert.Null(error.UnresolvedReference);
+        Assert.Equal(string.Equals(quota, "document", StringComparison.Ordinal) ? ParserErrorCode.DocumentLimit : ParserErrorCode.EntityLimit, error.Code); Assert.Null(error.UnresolvedReference);
         Assert.DoesNotContain("Standalone EntityValue", error.Message); Assert.Equal(0, input.EntityDepth);
     }
 

@@ -99,7 +99,7 @@ public sealed class CaseInsensitiveMemberTests
         var previous = CultureInfo.CurrentCulture;
         try
         {
-            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture); var assigned = new Dictionary<string, int>();
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture); var assigned = new Dictionary<string, int>(StringComparer.Ordinal);
             XmlPropertyInfo P(string name, string key, string ns, XmlMemberKind kind = XmlMemberKind.Element) =>
                 Member(name, (_, v) => assigned.Add(key, (int)v!), kind, ns);
             var info = new XmlTypeInfo(typeof(Pair), "wire", () => new Pair(), [P("I", "attribute", "urn:A", XmlMemberKind.Attribute),
@@ -125,7 +125,7 @@ public sealed class CaseInsensitiveMemberTests
         Assert.Equal((0, 0, 0, 0), (factories, before, after, sets));
         var sensitive = Options(info, false); Read("<wire/>", sensitive, info); Assert.Equal((1, 1, 1, 0), (factories, before, after, sets));
         Assert.Equal(Serializer.Serialize(new Pair { A = 11, B = 17 }, sensitive, info), Serializer.Serialize(new Pair { A = 11, B = 17 }, enabled, info));
-        Assert.Equal(new[] { "Name", "name" }, info.Properties.Select(p => p.Name));
+        Assert.Equal(new[] { "Name", "name" }, info.Properties.Select(p => p.Name), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -173,7 +173,7 @@ public sealed class CaseInsensitiveMemberTests
             "entry" => "<wire><entry key='x'><Value>17</Value></entry></wire>", "value" => "<wire><Entry key='x'><value>17</value></Entry></wire>",
             "key" => "<wire><Entry Key='x'><Value>17</Value></Entry></wire>", "nil-alias" => "<wire xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:NIL='true'/>",
             _ => "<wire xmlns='urn:wrong'/>" };
-        if (kind == "item") Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize(xml, options, new XmlTypeInfo<List<int>>("wire", () => [], [])));
+        if (string.Equals(kind, "item", StringComparison.Ordinal)) Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize(xml, options, new XmlTypeInfo<List<int>>("wire", () => [], [])));
         else if (kind is "entry" or "value" or "key") Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize(xml, options, new XmlTypeInfo<Dictionary<string, int>>("wire", () => [], [])));
         else Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Read(xml, options, info));
     }
@@ -247,7 +247,7 @@ public sealed class CaseInsensitiveMemberTests
         var resolver = new Probe(_ => original).WithAddedModifier(_ => second);
         var modified = new XmlSerializerOptions { PropertyNameCaseInsensitive = true, TypeInfoResolver = resolver };
         Assert.Equal(17, Serializer.Deserialize<Pair>("<wire><REPLACEMENT>17</REPLACEMENT></wire>", modified)!.B);
-        Assert.Same(second, modified.GetTypeInfo(typeof(Pair))); Assert.Equal(new[] { "Name", "name" }, original.Properties.Select(p => p.Name));
+        Assert.Same(second, modified.GetTypeInfo(typeof(Pair))); Assert.Equal(new[] { "Name", "name" }, original.Properties.Select(p => p.Name), StringComparer.Ordinal);
     }
 
     [Theory]
@@ -257,7 +257,7 @@ public sealed class CaseInsensitiveMemberTests
         foreach (bool stream in new[] { false, true })
         {
             var options = new XmlSerializerOptions { PropertyNameCaseInsensitive = true, AllowDtd = policy is "external" or "entity" };
-            if (policy == "depth") options.MaxDepth = 1; if (policy == "document") options.MaxCharactersInDocument = 16; if (policy == "entity") options.MaxCharactersFromEntities = 1;
+            if (string.Equals(policy, "depth", StringComparison.Ordinal)) options.MaxDepth = 1; if (string.Equals(policy, "document", StringComparison.Ordinal)) options.MaxCharactersInDocument = 16; if (string.Equals(policy, "entity", StringComparison.Ordinal)) options.MaxCharactersFromEntities = 1;
             string xml = policy switch { "external" => "<!DOCTYPE r SYSTEM 'urn:blocked'><r/>", "depth" => "<r><c/></r>", "document" => "<r>012345678901234567890123456789</r>",
                 _ => "<!DOCTYPE r [<!ENTITY x 'long'>]><r>&x;</r>" };
             string reason = policy switch { "dtd" => "DTD", "external" => "External XML entities and DTDs are not permitted.", "depth" => "XML element nesting limit exceeded.",
@@ -296,6 +296,6 @@ public sealed class CaseInsensitiveMemberTests
         Assert.Same(info, enabled.GetTypeInfo(typeof(Pair))); Assert.Same(info, disabled.GetTypeInfo(typeof(Pair)));
         Parallel.For(0, 64, i => { var value = Serializer.Deserialize<Pair>(Alias, i % 2 == 0 ? enabled : disabled)!;
             Assert.Equal(i % 2 == 0 ? (11, 17) : (0, 0), (value.A, value.B)); });
-        Assert.Equal(2, probe.Calls); Assert.Equal(new[] { "Id", "Value" }, info.Properties.Select(p => p.Name));
+        Assert.Equal(2, probe.Calls); Assert.Equal(new[] { "Id", "Value" }, info.Properties.Select(p => p.Name), StringComparer.Ordinal);
     }
 }

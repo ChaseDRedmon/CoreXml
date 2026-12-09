@@ -8,10 +8,11 @@ namespace XmlConformance;
 /// <summary>A single explicit catalog-path correction; never changes expected outcomes or test contents.</summary>
 public sealed record CatalogOverlay(string ManifestSha256, string FromBaseUri, string ToBaseUri, string Reason)
 {
+    private static readonly JsonSerializerOptions s_strictJson = new() { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false };
+
     public static AppliedCatalogOverlay Apply(XDocument catalog, string manifest, string overlayPath)
     {
-        var settings = new JsonSerializerOptions { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false };
-        var overlay = JsonSerializer.Deserialize<CatalogOverlay>(File.ReadAllText(overlayPath), settings)
+        var overlay = JsonSerializer.Deserialize<CatalogOverlay>(File.ReadAllText(overlayPath), s_strictJson)
             ?? throw new InvalidDataException("Expected a catalog overlay object.");
         if (string.IsNullOrWhiteSpace(overlay.Reason) || string.IsNullOrWhiteSpace(overlay.ManifestSha256))
             throw new InvalidDataException("Overlay needs a manifest hash and reason.");
@@ -21,10 +22,10 @@ public sealed record CatalogOverlay(string ManifestSha256, string FromBaseUri, s
             throw new InvalidDataException("Overlay does not match the manifest SHA-256.");
         ValidateRelativeDirectory(overlay.FromBaseUri);
         ValidateRelativeDirectory(overlay.ToBaseUri);
-        if (overlay.FromBaseUri == overlay.ToBaseUri)
+        if (string.Equals(overlay.FromBaseUri, overlay.ToBaseUri, StringComparison.Ordinal))
             throw new InvalidDataException("Overlay must change the catalog base URI.");
         var targets = catalog.Descendants("TESTCASES")
-            .Where(e => (string?)e.Attribute(XNamespace.Xml + "base") == overlay.FromBaseUri).ToArray();
+            .Where(e => string.Equals((string?)e.Attribute(XNamespace.Xml + "base"), overlay.FromBaseUri, StringComparison.Ordinal)).ToArray();
         if (targets.Length != 1)
             throw new InvalidDataException("Overlay must match exactly one TESTCASES xml:base.");
         // Check both the actual parent base and the replacement before changing the in-memory catalog.
@@ -40,9 +41,9 @@ public sealed record CatalogOverlay(string ManifestSha256, string FromBaseUri, s
 
     private static void ValidateRelativeDirectory(string? value)
     {
-        if (string.IsNullOrWhiteSpace(value) || !value.EndsWith("/", StringComparison.Ordinal)
+        if (string.IsNullOrWhiteSpace(value) || !value.EndsWith('/')
             || value.Contains('\\') || value.Contains('%') || value.Contains(':') || value.Contains('?') || value.Contains('#')
-            || value.StartsWith("/", StringComparison.Ordinal) || value.Split('/').Any(s => s is "." or ".."))
+            || value.StartsWith('/') || value.Split('/').Any(s => s is "." or ".."))
             throw new InvalidDataException("Overlay base URIs must be plain relative directory paths without traversal.");
     }
 }

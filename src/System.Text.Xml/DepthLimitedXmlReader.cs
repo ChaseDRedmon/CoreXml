@@ -1,3 +1,4 @@
+using System.Globalization;
 using System.Runtime.ExceptionServices;
 
 namespace System.Text.Xml;
@@ -357,9 +358,9 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
             if (inner.NodeType == CoreXmlNodeType.Element)
             {
                 if (inner.Depth >= maxDepth)
-                    throw GuardError($"XML depth exceeds the limit of {maxDepth}.", LineNumber, LinePosition);
+                    throw GuardError(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {maxDepth}."), LineNumber, LinePosition);
                 // Namespaces 1.0 §3: xmlns declares bindings; it cannot prefix an element.
-                if (inner.Prefix == "xmlns")
+                if (string.Equals(inner.Prefix, "xmlns", StringComparison.Ordinal))
                     throw GuardError("Element names must not have the reserved 'xmlns' prefix.", LineNumber, LinePosition);
                 // Value/GetAttribute can flatten incomplete values; inspect their events before exposing the element.
                 if (!EventObservation && inner.MoveToFirstAttribute())

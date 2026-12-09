@@ -12,13 +12,13 @@ using XmlTools.Shared;
 using Serializer = System.Text.Xml.XmlSerializer;
 using BclSerializer = System.Xml.Serialization.XmlSerializer;
 
-if (args.Length > 0 && args[0] == "--cold-flat-verify")
+if (args.Length > 0 && string.Equals(args[0], "--cold-flat-verify", StringComparison.Ordinal))
 {
     P4Performance.ColdFlatProbe.Verify(args[1..]);
     return;
 }
 
-if (args.Length > 0 && args[0] == "--cold-flat")
+if (args.Length > 0 && string.Equals(args[0], "--cold-flat", StringComparison.Ordinal))
 {
 #if DEBUG
     throw new InvalidOperationException("Cold-flat measurements require a Release build.");
@@ -28,13 +28,13 @@ if (args.Length > 0 && args[0] == "--cold-flat")
 #endif
 }
 
-if (args.Length > 0 && args[0] == "--cold-nested-verify")
+if (args.Length > 0 && string.Equals(args[0], "--cold-nested-verify", StringComparison.Ordinal))
 {
     P4Performance.ColdNestedProbe.Verify(args[1..]);
     return;
 }
 
-if (args.Length > 0 && args[0] == "--cold-nested")
+if (args.Length > 0 && string.Equals(args[0], "--cold-nested", StringComparison.Ordinal))
 {
 #if DEBUG
     throw new InvalidOperationException("Cold-nested measurements require a Release build.");
@@ -44,13 +44,13 @@ if (args.Length > 0 && args[0] == "--cold-nested")
 #endif
 }
 
-if (args.Length > 0 && args[0] == "--nested-retention-verify")
+if (args.Length > 0 && string.Equals(args[0], "--nested-retention-verify", StringComparison.Ordinal))
 {
     P4Performance.NestedRetentionProbe.Verify(args[1..]);
     return;
 }
 
-if (args.Length > 0 && args[0] == "--nested-retention")
+if (args.Length > 0 && string.Equals(args[0], "--nested-retention", StringComparison.Ordinal))
 {
 #if DEBUG
     throw new InvalidOperationException("Retention observations require a Release build.");
@@ -60,19 +60,19 @@ if (args.Length > 0 && args[0] == "--nested-retention")
 #endif
 }
 
-if (args.Length > 0 && args[0] == "--token-peak-prepare")
+if (args.Length > 0 && string.Equals(args[0], "--token-peak-prepare", StringComparison.Ordinal))
 {
     P4Performance.TokenPeakMemoryProbe.Prepare(args[1..]);
     return;
 }
 
-if (args.Length > 0 && args[0] == "--token-peak-verify")
+if (args.Length > 0 && string.Equals(args[0], "--token-peak-verify", StringComparison.Ordinal))
 {
     P4Performance.TokenPeakMemoryProbe.Verify(args[1..]);
     return;
 }
 
-if (args.Length > 0 && args[0] == "--token-peak")
+if (args.Length > 0 && string.Equals(args[0], "--token-peak", StringComparison.Ordinal))
 {
 #if DEBUG
     throw new InvalidOperationException("Peak process memory observations require a Release build.");
@@ -82,13 +82,13 @@ if (args.Length > 0 && args[0] == "--token-peak")
 #endif
 }
 
-if (args.Length > 0 && args[0] == "--bdn-verify")
+if (args.Length > 0 && string.Equals(args[0], "--bdn-verify", StringComparison.Ordinal))
 {
     P4Performance.BdnSuite.Verify(args[1..]);
     return;
 }
 
-if (args.Length > 0 && args[0] == "--bdn")
+if (args.Length > 0 && string.Equals(args[0], "--bdn", StringComparison.Ordinal))
 {
 #if DEBUG
     throw new InvalidOperationException("BenchmarkDotNet measurements require a Release build.");
@@ -98,25 +98,25 @@ if (args.Length > 0 && args[0] == "--bdn")
 #endif
 }
 
-if (args.Length > 0 && args[0] == "--verify-generated-utf8")
+if (args.Length > 0 && string.Equals(args[0], "--verify-generated-utf8", StringComparison.Ordinal))
 {
     GeneratedUtf8Verification.Run(args[1..]);
     return;
 }
 
-if (args.Length > 0 && args[0] == "--write-cost")
+if (args.Length > 0 && string.Equals(args[0], "--write-cost", StringComparison.Ordinal))
 {
     WriteCostBenchmarks.Run(args[1..]);
     return;
 }
 
-if (args.Length > 0 && args[0] == "--generated-write-cost")
+if (args.Length > 0 && string.Equals(args[0], "--generated-write-cost", StringComparison.Ordinal))
 {
     WriteCostBenchmarks.RunGenerated(args[1..]);
     return;
 }
 
-if (args.Length > 0 && args[0] == "--tokens")
+if (args.Length > 0 && string.Equals(args[0], "--tokens", StringComparison.Ordinal))
 {
     TokenBenchmarks.Run(args[1..]);
     return;
@@ -148,8 +148,8 @@ Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new {
             string? output = op.Write ? (string)op.Invoke()! : null;
             return new {
                 op.Name,
-                MedianNs = verifyOnly ? (double?)null : Median(trials.Where(t => t.Case == c.Name && t.Operation == op.Name).Select(t => t.Ns)),
-                MedianBytes = verifyOnly ? (double?)null : Median(trials.Where(t => t.Case == c.Name && t.Operation == op.Name).Select(t => t.Bytes)),
+                MedianNs = verifyOnly ? (double?)null : Median(trials.Where(t => string.Equals(t.Case, c.Name, StringComparison.Ordinal) && string.Equals(t.Operation, op.Name, StringComparison.Ordinal)).Select(t => t.Ns)),
+                MedianBytes = verifyOnly ? (double?)null : Median(trials.Where(t => string.Equals(t.Case, c.Name, StringComparison.Ordinal) && string.Equals(t.Operation, op.Name, StringComparison.Ordinal)).Select(t => t.Bytes)),
                 PostRunOutput = output is null ? null : new {
                     Utf8Bytes = Encoding.UTF8.GetByteCount(output),
                     Sha256 = Convert.ToHexString(SHA256.HashData(new UTF8Encoding(false, true).GetBytes(output))),
@@ -165,7 +165,7 @@ Console.WriteLine(System.Text.Json.JsonSerializer.Serialize(new {
 static (int Iterations, bool VerifyOnly) Parse(string[] args)
 {
     if (args.Length > 1) throw new ArgumentException("Use [positive iterations] or --verify-only.");
-    if (args.Length == 1 && args[0] == "--verify-only") return (20_000, true);
+    if (args.Length == 1 && string.Equals(args[0], "--verify-only", StringComparison.Ordinal)) return (20_000, true);
     int count = args.Length == 0 ? 20_000 : int.Parse(args[0], CultureInfo.InvariantCulture);
     if (count <= 0) throw new ArgumentOutOfRangeException(nameof(args), "Iterations must be positive.");
     return (count, false);
@@ -208,7 +208,7 @@ static List<Trial> Run(Scenario[] cases, int iterations, bool verifyOnly)
     // All cases must pass before ANY warmup/timing, not just before their own measurement.
     foreach (var c in cases)
         foreach (var op in c.Operations)
-            if (op.Name == "BCL write") CheckXml(c.Wire, op.Invoke(), c.Name + "/" + op.Name);
+            if (string.Equals(op.Name, "BCL write", StringComparison.Ordinal)) CheckXml(c.Wire, op.Invoke(), c.Name + "/" + op.Name);
             else if (op.Write) CheckWire(c.Wire, op.Invoke(), c.Name + "/" + op.Name);
             else CheckModel(c.Value, op.Invoke(), c.Name + "/" + op.Name);
     var trials = new List<Trial>();

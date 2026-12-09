@@ -9,6 +9,7 @@ namespace XmlParserAudit;
 /// <summary>Declared, externally visible Roslyn symbols; not an ABI contract or XML parity assessment.</summary>
 public static class ApiInventory
 {
+    private static readonly JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
     private static readonly SymbolDisplayFormat Format = SymbolDisplayFormat.FullyQualifiedFormat
         .WithGenericsOptions(SymbolDisplayGenericsOptions.IncludeTypeParameters | SymbolDisplayGenericsOptions.IncludeVariance | SymbolDisplayGenericsOptions.IncludeTypeConstraints)
         .WithMemberOptions(SymbolDisplayMemberOptions.IncludeAccessibility | SymbolDisplayMemberOptions.IncludeModifiers | SymbolDisplayMemberOptions.IncludeType |
@@ -24,10 +25,10 @@ public static class ApiInventory
         var compilation = CSharpCompilation.Create("ApiInventory", references: references,
             options: new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, metadataImportOptions: MetadataImportOptions.All));
         var assemblies = references.Select(compilation.GetAssemblyOrModuleSymbol).OfType<IAssemblySymbol>()
-            .Where(a => a.Identity.Name == "System.Text.Json").ToArray();
+            .Where(a => string.Equals(a.Identity.Name, "System.Text.Json", StringComparison.Ordinal)).ToArray();
         if (assemblies.Length != 1) throw new InvalidDataException("Expected exactly one pinned System.Text.Json reference assembly.");
         var surface = Describe(assemblies[0]);
-        return new(Auditor.ReferencePack, Auditor.ReferencePack.Files.Single(p => p.Path == "System.Text.Json.dll"),
+        return new(Auditor.ReferencePack, Auditor.ReferencePack.Files.Single(p => string.Equals(p.Path, "System.Text.Json.dll", StringComparison.Ordinal)),
             new[] { typeof(CSharpCompilation).Assembly.Location, typeof(Compilation).Assembly.Location }
                 .Select(p => new SourcePin(Path.GetFileName(p), Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(p))))).ToArray(),
             typeof(CSharpCompilation).Assembly.GetName().Version!.ToString(), surface,
@@ -49,7 +50,7 @@ public static class ApiInventory
                 throw new InvalidDataException("Unresolved or self-targeting type forwarder.");
             return new ApiForwarder(Id(type), type.ContainingAssembly.Identity.ToString());
         }).OrderBy(f => f.Id, StringComparer.Ordinal).ToArray();
-        if (forwarded.Select(f => f.Id).Distinct(StringComparer.Ordinal).Count() != forwarded.Length || forwarded.Any(f => ordered.Any(e => e.Id == f.Id)))
+        if (forwarded.Select(f => f.Id).Distinct(StringComparer.Ordinal).Count() != forwarded.Length || forwarded.Any(f => ordered.Any(e => string.Equals(e.Id, f.Id, StringComparison.Ordinal))))
             throw new InvalidDataException("Duplicate or declared-and-forwarded type ID.");
         return new(assembly.Identity.ToString(), ordered, forwarded);
 
@@ -102,7 +103,7 @@ public static class ApiInventory
     {
         string full = CheckOutputPath(referenceDirectory, reportPath);
         var report = Run(referenceDirectory);
-        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(report, new JsonSerializerOptions { WriteIndented = true });
+        byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(report, s_indentedJson);
         Directory.CreateDirectory(Path.GetDirectoryName(full)!);
         using (var output = new FileStream(full, FileMode.CreateNew, FileAccess.Write, FileShare.None)) output.Write(bytes);
         return report;

@@ -101,7 +101,7 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
         string? value = _reader.GetAttribute(name);
         if (value is not null) return value;
         foreach (NodeData attribute in _nsAttributes)
-            if (attribute.Name == name) return attribute.Value;
+            if (string.Equals(attribute.Name, name, StringComparison.Ordinal)) return attribute.Value;
         return null;
     }
 
@@ -111,7 +111,7 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
         string? value = _reader.GetAttribute(name, namespaceURI);
         if (value is not null) return value;
         foreach (NodeData attribute in _nsAttributes)
-            if (attribute.LocalName == name && namespaceURI == _xmlnsUri) return attribute.Value;
+            if (string.Equals(attribute.LocalName, name, StringComparison.Ordinal) && string.Equals(namespaceURI, _xmlnsUri, StringComparison.Ordinal)) return attribute.Value;
         return null;
     }
 
@@ -134,7 +134,7 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
             return true;
         }
         for (int i = 0; i < _nsAttributes.Count; i++)
-            if (_nsAttributes[i].Name == name) { MoveToNsAttribute(i); return true; }
+            if (string.Equals(_nsAttributes[i].Name, name, StringComparison.Ordinal)) { MoveToNsAttribute(i); return true; }
         return false;
     }
 
@@ -148,7 +148,7 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
             return true;
         }
         for (int i = 0; i < _nsAttributes.Count; i++)
-            if (_nsAttributes[i].LocalName == name && ns == _xmlnsUri) { MoveToNsAttribute(i); return true; }
+            if (string.Equals(_nsAttributes[i].LocalName, name, StringComparison.Ordinal) && string.Equals(ns, _xmlnsUri, StringComparison.Ordinal)) { MoveToNsAttribute(i); return true; }
         return false;
     }
 
@@ -277,7 +277,11 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
         }
     }
 
-    protected override void Dispose(bool disposing) => Close();
+    protected override void Dispose(bool disposing)
+    {
+        Close();
+        base.Dispose(disposing);
+    }
 
     public override void Skip()
     {
@@ -372,7 +376,7 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
     public override string? LookupNamespace(string prefix) => Active ? _namespaces.LookupNamespace(prefix) : null;
     public override string? LookupPrefix(string namespaceName) => Active ? _namespaces.LookupPrefix(namespaceName) : null;
     public override IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope) =>
-        Active ? _namespaces.GetNamespacesInScope(scope) : new Dictionary<string, string>();
+        Active ? _namespaces.GetNamespacesInScope(scope) : new Dictionary<string, string>(StringComparer.Ordinal);
 
     private void ProcessNamespaces()
     {
@@ -382,7 +386,7 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
                 _namespaces.PushScope();
                 string prefix = _reader.Prefix;
                 string ns = _reader.NamespaceURI;
-                if (_namespaces.LookupNamespace(prefix) != ns) AddNamespace(prefix, ns);
+                if (!string.Equals(_namespaces.LookupNamespace(prefix), ns, StringComparison.Ordinal)) AddNamespace(prefix, ns);
                 if (_reader.MoveToFirstAttribute())
                 {
                     do
@@ -403,7 +407,7 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
                                 RemoveNamespace(_xmlns, prefix);
                             }
                         }
-                        else if (prefix.Length != 0 && _namespaces.LookupNamespace(prefix) != ns)
+                        else if (prefix.Length != 0 && !string.Equals(_namespaces.LookupNamespace(prefix), ns, StringComparison.Ordinal))
                             AddNamespace(prefix, ns);
                     } while (_reader.MoveToNextAttribute());
                     _reader.MoveToElement();

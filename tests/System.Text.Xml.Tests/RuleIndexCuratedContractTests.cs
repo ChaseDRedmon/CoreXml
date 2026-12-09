@@ -35,16 +35,16 @@ internal static class RuleIndexCuratedContractTests
             }
             if (attrs is not null)
             {
-                var changed = new Dictionary<string, string>(attrs) { ["TYPE"] = "tampered" };
+                var changed = new Dictionary<string, string>(attrs, StringComparer.Ordinal) { ["TYPE"] = "tampered" };
                 Reject(() => Project(pins, Case(pin, "pass", pin.Sha256, changed), pin.Profile, rules), "catalog metadata mismatch");
                 // Type remains pinned even with a null input: source relevance
                 // does not authorize altered metadata. Wrong family is ignored.
                 Reject(() => Project(pins, Case(pin, "not-run", null, changed), pin.Profile, rules), "catalog metadata mismatch");
-                Assert.Empty(Project(pins, Case(pin, "not-run", null, changed), pin.Profile == "XML10-ed5" ? "NS10-ed3" : "XML10-ed5", rules));
+                Assert.Empty(Project(pins, Case(pin, "not-run", null, changed), string.Equals(pin.Profile, "XML10-ed5", StringComparison.Ordinal) ? "NS10-ed3" : "XML10-ed5", rules));
             }
             else
             {
-                var otherHash = pins.Values.First(p => p.Attributes is null && p.Sha256 != pin.Sha256).Sha256;
+                var otherHash = pins.Values.First(p => p.Attributes is null && !string.Equals(p.Sha256, pin.Sha256, StringComparison.Ordinal)).Sha256;
                 Reject(() => Project(pins, Case(pin, "pass", otherHash, attrs), pin.Profile, rules), "input hash mismatch");
                 Assert.Empty(Project(pins, observed, "NS10-ed3", rules));
                 Assert.Equal("tests/System.Text.Xml.Tests/CorpusTransportAgreementTests.cs", Get(Assert.Single(baseline), "SourceTest"));
@@ -62,7 +62,7 @@ internal static class RuleIndexCuratedContractTests
         {
             var pin = pins[id]; Assert.Equal(sha, pin.Sha256); var rules = pin.Links.ToHashSet();
             foreach (string status in new[] { "pass", "fail", "not-run" })
-            { var constraint = Assert.Single(Project(pins, Case(pin, status, status == "not-run" ? null : sha, pin.Attributes), "XML10-ed5", rules), e => Get(e, "Kind") == "VC" && Get(e, "Key") == key); Expect(constraint, "Expectation", expectation); Expect(constraint, "RequiresValidation", true); }
+            { var constraint = Assert.Single(Project(pins, Case(pin, status, string.Equals(status, "not-run", StringComparison.Ordinal) ? null : sha, pin.Attributes), "XML10-ed5", rules), e => string.Equals(Get(e, "Kind"), "VC", StringComparison.Ordinal) && string.Equals(Get(e, "Key"), key, StringComparison.Ordinal)); Expect(constraint, "Expectation", expectation); Expect(constraint, "RequiresValidation", true); }
         }
         foreach (string id in new[] { "ibm-not-wf-P68-ibm68n04.xml", "ibm-not-wf-P68-ibm68n05.xml", "ibm-not-wf-P68-ibm68n07.xml", "not-wf-sa-072", "not-wf-sa-073", "not-wf-sa-076", "not-wf-sa-077", "not-wf-sa-078", "not-wf-sa-180" })
         { Assert.True(pins[id].Named); Assert.Equal(new Rule("WFC", "wf-entdeclared"), pins[id].Links[0]); }
@@ -74,7 +74,7 @@ internal static class RuleIndexCuratedContractTests
         })
         {
             var pin = pins[id]; Assert.Equal(sha, pin.Sha256);
-            var attrs = new Dictionary<string, string> { ["RECOMMENDATION"] = "NS1.0", ["SECTIONS"] = sections, ["URI"] = suffix + ".xml", ["ID"] = id, ["TYPE"] = category };
+            var attrs = new Dictionary<string, string>(StringComparer.Ordinal) { ["RECOMMENDATION"] = "NS1.0", ["SECTIONS"] = sections, ["URI"] = suffix + ".xml", ["ID"] = id, ["TYPE"] = category };
             foreach (string? digest in new[] { null, sha })
             { var e = Assert.Single(Project(pins, Case(pin, digest is null ? "not-run" : "pass", digest, attrs), "NS10-ed3", new HashSet<Rule> { new("NSC", "xmlReserved") })); Expect(e, "Member", "xmlconf/eduni/namespaces/1.0/" + suffix + ".xml"); Expect(e, "Catalog", "xmlconf/eduni/namespaces/1.0/rmt-ns10.xml"); Expect(e, "CatalogAttributes", attrs); Expect(e, "Expectation", expectation); Expect(e, "RequiresValidation", false); }
         }
@@ -90,20 +90,20 @@ internal static class RuleIndexCuratedContractTests
             var pin = pins[id]; Assert.Equal(sha, pin.Sha256); Assert.Equal(keys, pin.Links); Assert.True(pin.Named); var rules = keys.ToHashSet();
             foreach (var e in Project(pins, Case(pin, "pass", sha, pin.Attributes), pin.Profile, rules))
             {
-                string kind = Get(e, "Kind"), key = Get(e, "Key"); bool validation = kind == "VC" || id == "id09" && key == "6";
+                string kind = Get(e, "Kind"), key = Get(e, "Key"); bool validation = string.Equals(kind, "VC", StringComparison.Ordinal) || string.Equals(id, "id09", StringComparison.Ordinal) && string.Equals(key, "6", StringComparison.Ordinal);
                 Assert.Equal(validation, e.TryGetProperty("RequiresValidation", out var v) && v.GetBoolean());
-                Expect(e, "Expectation", kind == "VC" ? "constraint-violated" : "production-satisfied"); Nonempty(e, "Rationale");
-                if (kind == "production") Expect(e, "Claim", validation ? "Reviewed fixture relevance only; nonvalidating observations cannot prove validity." : "Reviewed fixture relevance only; not general rule conformance or an execution verdict.");
+                Expect(e, "Expectation", string.Equals(kind, "VC", StringComparison.Ordinal) ? "constraint-violated" : "production-satisfied"); Nonempty(e, "Rationale");
+                if (string.Equals(kind, "production", StringComparison.Ordinal)) Expect(e, "Claim", validation ? "Reviewed fixture relevance only; nonvalidating observations cannot prove validity." : "Reviewed fixture relevance only; not general rule conformance or an execution verdict.");
             }
             foreach (var key in keys)
                 Reject(() => Project(pins, Case(pin, "pass", sha, pin.Attributes), pin.Profile, rules.Where(r => r != key).Append(new Rule("WFC", key.Key)).ToHashSet()), "rule missing");
             foreach (var key in pin.Attributes!.Keys)
-            { var altered = new Dictionary<string, string>(pin.Attributes) { [key] = pin.Attributes[key] + "-wrong" }; Reject(() => Project(pins, Case(pin, "pass", sha, altered), pin.Profile, rules), "catalog metadata mismatch"); }
+            { var altered = new Dictionary<string, string>(pin.Attributes, StringComparer.Ordinal) { [key] = pin.Attributes[key] + "-wrong" }; Reject(() => Project(pins, Case(pin, "pass", sha, altered), pin.Profile, rules), "catalog metadata mismatch"); }
         }
         var duplicate = pins["id04"];
         foreach (var links in new[] { new[] { duplicate.Links[0], duplicate.Links[0] }, new[] { duplicate.Links[0], duplicate.Links[1], duplicate.Links[1] } })
         {
-            var changedPins = new Dictionary<string, Pin>(pins) { [duplicate.Id] = duplicate with { Links = links } };
+            var changedPins = new Dictionary<string, Pin>(pins, StringComparer.Ordinal) { [duplicate.Id] = duplicate with { Links = links } };
             Reject(() => Project(changedPins, Case(duplicate, "pass", duplicate.Sha256, duplicate.Attributes), duplicate.Profile, duplicate.Links.ToHashSet()), "duplicate curated fixture rule");
         }
     }

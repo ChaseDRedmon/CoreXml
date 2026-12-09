@@ -71,7 +71,7 @@ public sealed class P3PublicReaderProfileTests
         using var list = new ShortInput(Wire(order, bom, declaration, "<List><Item>éΩ😀</Item><Item>next</Item></List>"), 2, asyncOnly: true);
         var values = new List<string?>();
         await foreach (var value in S.DeserializeAsyncEnumerable<string>(list, cancellationToken: deadline.Token)) values.Add(value);
-        Assert.Equal(new[] { "éΩ😀", "next" }, values);
+        Assert.Equal(new[] { "éΩ😀", "next" }, values, StringComparer.Ordinal);
         Assert.True(list.AsyncReads > 0);
         AssertOpen(list);
     }
@@ -134,7 +134,7 @@ public sealed class P3PublicReaderProfileTests
         yield return new object[] { "le", true, "unicode", "éΩ" };
         yield return new object[] { "be", true, "unicodefffe", "éΩ" };
         foreach (string order in new[] { "utf32le", "utf32be" })
-        foreach (string name in new[] { "utf-32", "ucs-4", "iso-10646-ucs-4", order == "utf32le" ? "utf-32le" : "utf-32be" })
+        foreach (string name in new[] { "utf-32", "ucs-4", "iso-10646-ucs-4", string.Equals(order, "utf32le", StringComparison.Ordinal) ? "utf-32le" : "utf-32be" })
             yield return new object[] { order, true, name, "éΩ" };
     }
 
@@ -588,8 +588,8 @@ public sealed class P3PublicReaderProfileTests
         foreach (string policy in new[] { "document", "entity", "depth", "dtd" })
         {
             string xml = policy is "entity" or "dtd" ? "<!DOCTYPE r [<!ENTITY word 'hello'>]><r>&word;</r>" : "<r><c/></r>";
-            var options = new XmlSerializerOptions { AllowDtd = policy == "entity", MaxCharactersInDocument = policy == "document" ? 8 : 512,
-                MaxCharactersFromEntities = policy == "entity" ? 4 : 64, MaxDepth = policy == "depth" ? 1 : 8 };
+            var options = new XmlSerializerOptions { AllowDtd = string.Equals(policy, "entity", StringComparison.Ordinal), MaxCharactersInDocument = string.Equals(policy, "document", StringComparison.Ordinal) ? 8 : 512,
+                MaxCharactersFromEntities = string.Equals(policy, "entity", StringComparison.Ordinal) ? 4 : 64, MaxDepth = string.Equals(policy, "depth", StringComparison.Ordinal) ? 1 : 8 };
             using var text = new TrackingTextReader(xml);
             using var input = new ShortInput(Encoding.UTF8.GetBytes(xml), 1);
             var failure = Assert.Throws<XmlProcessingException>(() =>
@@ -691,7 +691,7 @@ public sealed class P3PublicReaderProfileTests
     [InlineData("be", "00")]
     public void Default_public_byte_factory_rejects_ordinary_malformed_and_truncated_code_units(string order, string suffix)
     {
-        byte[] wire = Wire(order, order != "utf8", null, "<r>").Concat(Convert.FromHexString(suffix)).ToArray();
+        byte[] wire = Wire(order, !string.Equals(order, "utf8", StringComparison.Ordinal), null, "<r>").Concat(Convert.FromHexString(suffix)).ToArray();
         using var input = new ShortInput(wire, 1);
         var error = Assert.Throws<XmlProcessingException>(() =>
         {

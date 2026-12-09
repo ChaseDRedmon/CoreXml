@@ -24,7 +24,7 @@ public sealed class CandidateXml11SimpleAttributeTests
             (Id: "033", Length: 241, Hash: "5192f159b5dd2866b29e2769c58ca32af6b5baee7f9840a8a6de772b3f38eeec", Latin1: false)
         })
         {
-            var entry = Assert.Single(catalog.Elements("TEST"), e => (string?)e.Attribute("ID") == "rmt-" + pin.Id);
+            var entry = Assert.Single(catalog.Elements("TEST"), e => string.Equals((string?)e.Attribute("ID"), "rmt-" + pin.Id, StringComparison.Ordinal));
             Assert.Equal(pin.Id + ".xml", (string?)entry.Attribute("URI"));
             Assert.Equal("out/" + pin.Id + ".xml", (string?)entry.Attribute("OUTPUT"));
             Assert.Equal("valid", (string?)entry.Attribute("TYPE"));
@@ -85,14 +85,14 @@ public sealed class CandidateXml11SimpleAttributeTests
         foreach (int buffer in new[] { 1, 7 })
         foreach (string mode in new[] { "instance", "default", "fixed" })
         {
-            string definition = mode == "instance" ? "#IMPLIED" : (mode == "fixed" ? "#FIXED " : "") + "'" + literal + "'";
+            string definition = string.Equals(mode, "instance", StringComparison.Ordinal) ? "#IMPLIED" : (string.Equals(mode, "fixed", StringComparison.Ordinal) ? "#FIXED " : "") + "'" + literal + "'";
             string xml = Declaration + "<!DOCTYPE r [<!ELEMENT r ANY><!ATTLIST r a " + type + " " + definition + ">]>" +
-                "<r" + (mode == "instance" ? " a='" + literal + "'" : "") + "/>";
+                "<r" + (string.Equals(mode, "instance", StringComparison.Ordinal) ? " a='" + literal + "'" : "") + "/>";
             using var reader = Open(xml, bytes, buffer);
             Root(reader);
             Assert.Equal(expected, reader.GetAttribute("a"));
             Assert.True(reader.MoveToAttribute("a"));
-            Assert.Equal(mode != "instance", reader.IsDefault);
+            Assert.Equal(!string.Equals(mode, "instance", StringComparison.Ordinal), reader.IsDefault);
             reader.MoveToElement();
             Drain(reader);
         }
@@ -315,7 +315,7 @@ public sealed class CandidateXml11SimpleAttributeTests
         foreach (int buffer in new[] { 1, 7 })
         foreach (string mode in new[] { "instance", "default", "fixed", "override" })
         {
-            string definition = mode == "instance" ? "#IMPLIED" :
+            string definition = string.Equals(mode, "instance", StringComparison.Ordinal) ? "#IMPLIED" :
                 (mode is "fixed" or "override" ? "#FIXED " : "") + "'  declared  value  '";
             string value = "  9bad\t name&#x20;  !&#x9;&#x85;  ";
             string xml = Declaration + "<!DOCTYPE r [<!ELEMENT r ANY><!ATTLIST r a " + type + " " +

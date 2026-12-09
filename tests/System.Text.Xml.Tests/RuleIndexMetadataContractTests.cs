@@ -22,22 +22,22 @@ public sealed class RuleIndexMetadataContractTests
         Assert.Equal(new[] { "4a", "10" }, References("[4a,10][4a]"));
         foreach (string raw in new[] { "[4-8]", "[E2]", "[04]", "[[4]]", "[4", "[4,]", "[4 5]", "[4 ]", "[ 4]", "[4]\n]", "[]" }) Assert.Null(References(raw));
         Assert.Empty(References("B. 2.3")!);
-        var attrs = new Dictionary<string, string> { ["SECTIONS"] = "4.3.3 [84]", ["RECOMMENDATION"] = "XML1.0" };
+        var attrs = new Dictionary<string, string>(StringComparer.Ordinal) { ["SECTIONS"] = "4.3.3 [84]", ["RECOMMENDATION"] = "XML1.0" };
         var before = JsonSerializer.SerializeToElement(attrs);
-        var result = Citation(attrs, "XML10-ed5"); Expect(result, "Qualification", "historical-or-edition-unspecified"); Expect(result, "OriginalEditionNames", new Dictionary<string, string> { ["84"] = "Letter" }); Expect(result, "ExactRuleKeys", Array.Empty<string>()); Equal(before, JsonSerializer.SerializeToElement(attrs));
+        var result = Citation(attrs, "XML10-ed5"); Expect(result, "Qualification", "historical-or-edition-unspecified"); Expect(result, "OriginalEditionNames", new Dictionary<string, string>(StringComparer.Ordinal) { ["84"] = "Letter" }); Expect(result, "ExactRuleKeys", Array.Empty<string>()); Equal(before, JsonSerializer.SerializeToElement(attrs));
         attrs["SECTIONS"] = "2.3 [4a]"; attrs["EDITION"] = "5"; Expect(Citation(attrs, "XML10-ed5"), "ExactRuleKeys", Array.Empty<string>());
         attrs["SECTIONS"] = "[4a][5]"; Expect(Citation(attrs, "XML10-ed5"), "Qualification", "historical-or-edition-unspecified");
         attrs["VERSION"] = "1.1"; Expect(Citation(attrs, "XML10-ed5"), "ExactRuleKeys", Array.Empty<string>()); Expect(Citation(attrs, "XML10-ed5"), "Qualification", "historical-or-other-recommendation");
         foreach (var (number, key) in new[] { (140, "4"), (141, "5") })
         {
-            attrs = new() { ["NAMESPACE"] = "yes", ["RECOMMENDATION"] = "XML1.0-errata4e", ["TYPE"] = "invalid", ["ENTITIES"] = "none", ["ID"] = $"invalid-sa-{number}", ["URI"] = $"{number}.xml", ["SECTIONS"] = $"2.3 [{key}]", ["EDITION"] = "5", ["VERSION"] = "1.0" };
+            attrs = new(StringComparer.Ordinal) { ["NAMESPACE"] = "yes", ["RECOMMENDATION"] = "XML1.0-errata4e", ["TYPE"] = "invalid", ["ENTITIES"] = "none", ["ID"] = $"invalid-sa-{number}", ["URI"] = $"{number}.xml", ["SECTIONS"] = $"2.3 [{key}]", ["EDITION"] = "5", ["VERSION"] = "1.0" };
             result = Citation(attrs, "XML10-ed5"); Expect(result, "Qualification", "historical-or-other-recommendation"); Expect(result, "ExactRuleKeys", Array.Empty<string>());
         }
         foreach (var (profile, family) in new[] { ("XML10-ed5", "XML1.0"), ("NS10-ed3", "NS1.0") })
         foreach (string suffix in new[] { "-errata4e", "-other", "garbage", " " })
-            Expect(Citation(new Dictionary<string, string> { ["SECTIONS"] = "[4]", ["RECOMMENDATION"] = family + suffix, ["EDITION"] = "5" }, profile), "Qualification", "historical-or-other-recommendation");
-        Expect(Citation(new Dictionary<string, string>(), "XML10-ed5"), "Qualification", "unmapped");
-        Expect(Citation(new Dictionary<string, string> { ["SECTIONS"] = "[04]" }, "XML10-ed5"), "Qualification", "ambiguous");
+            Expect(Citation(new Dictionary<string, string>(StringComparer.Ordinal) { ["SECTIONS"] = "[4]", ["RECOMMENDATION"] = family + suffix, ["EDITION"] = "5" }, profile), "Qualification", "historical-or-other-recommendation");
+        Expect(Citation(new Dictionary<string, string>(StringComparer.Ordinal), "XML10-ed5"), "Qualification", "unmapped");
+        Expect(Citation(new Dictionary<string, string>(StringComparer.Ordinal) { ["SECTIONS"] = "[04]" }, "XML10-ed5"), "Qualification", "ambiguous");
     }
 
     [Fact, Trait("Category", "Corpus")]

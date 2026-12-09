@@ -331,9 +331,9 @@ internal sealed class ParserInput : IDisposable
     {
         RequireActive();
         ArgumentNullException.ThrowIfNull(entity);
-        ArgumentException.ThrowIfNullOrEmpty(entity.Name);
-        ArgumentNullException.ThrowIfNull(entity.Text);
-        ArgumentNullException.ThrowIfNull(entity.BaseUri);
+        ArgumentException.ThrowIfNullOrEmpty(entity.Name, nameof(entity));
+        ArgumentNullException.ThrowIfNull(entity.Text, nameof(entity));
+        ArgumentNullException.ThrowIfNull(entity.BaseUri, nameof(entity));
         if (entity.Line <= 0 || entity.Column <= 0) throw new ArgumentOutOfRangeException(nameof(entity));
         if (entity.IsUnparsed) Throw(ParserErrorCode.MalformedSubset, "Unparsed entities cannot be referenced as parsed XML.");
         if (entity.IsExternal) RejectExternal();
