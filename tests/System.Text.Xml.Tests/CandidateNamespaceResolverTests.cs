@@ -153,7 +153,8 @@ public sealed class CandidateNamespaceResolverTests(ITestOutputHelper output)
             foreach (var scope in Enum.GetValues<CoreXmlNamespaceScope>()) resolver.GetNamespacesInScope(scope);
             Assert.Equal("p", resolver.LookupPrefix("urn:p")); Assert.Equal("urn:p", resolver.LookupNamespace("p"));
             Assert.Equal(2, reader.ReadValueChunk(chunk, 0, 2)); Assert.Equal("n:", new string(chunk));
-            Assert.Equal("p", reader.Value); Assert.Equal("p", reader.GetAttribute("xmlns:p"));
+            // #419 keeps _node.Attributes immutable so GetAttribute returns "urn:p" (CheckNative retains System.Xml's destructive trim quirk).
+            Assert.Equal("p", reader.Value); Assert.Equal("urn:p", reader.GetAttribute("xmlns:p"));
             Assert.Equal("urn:p", resolver.LookupNamespace("p")); Assert.Equal("p", resolver.LookupPrefix("urn:p"));
             reader.Read(); Assert.Equal("urn:p", reader.NamespaceURI);
         }

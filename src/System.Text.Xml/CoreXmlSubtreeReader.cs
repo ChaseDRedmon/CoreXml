@@ -46,20 +46,25 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
         _curNode = _emptyNode;
     }
 
-    private bool Active => _state is State.Interactive or State.PopNamespaceScope or State.ClearNsAttributes;
+    private bool ParentFaultedOrClosed => _reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.Closed;
+    private bool Active => _state is State.Interactive or State.PopNamespaceScope or State.ClearNsAttributes && !ParentFaultedOrClosed;
     public override CoreXmlNodeType NodeType => _useCurNode ? _curNode.Type : _reader.NodeType;
     public override string Name => _useCurNode ? _curNode.Name : _reader.Name;
     public override string LocalName => _useCurNode ? _curNode.LocalName : _reader.LocalName;
     public override string Prefix => _useCurNode ? _curNode.Prefix : _reader.Prefix;
     public override string NamespaceURI => _useCurNode ? _curNode.NamespaceUri : _reader.NamespaceURI;
     public override string Value => _useCurNode ? _curNode.Value : _reader.Value;
-    public override int Depth => _reader.Depth - _initialDepth +
-        (_curNsAttr < 0 ? 0 : _curNode.Type == CoreXmlNodeType.Text ? 2 : 1);
+    public override int Depth =>
+        _state is State.Initial or State.EndOfFile or State.Closed or State.Error || ParentFaultedOrClosed ? 0
+        : !_useCurNode ? Math.Max(0, _reader.Depth - _initialDepth)
+        : _curNsAttr < 0 ? 0 : Math.Max(0, _reader.Depth - _initialDepth) + (_curNode.Type == CoreXmlNodeType.Text ? 2 : 1);
     public override string BaseURI => _reader.BaseURI;
-    public override bool IsEmptyElement => _reader.IsEmptyElement;
-    public override bool HasValue => _reader.HasValue;
-    public override bool IsDefault => _reader.IsDefault;
-    public override char QuoteChar => _reader.QuoteChar;
+    public override bool IsEmptyElement => !_useCurNode && _state != State.Error && !ParentFaultedOrClosed && _reader.IsEmptyElement;
+    public override bool HasValue => _useCurNode
+        ? _state != State.Error && !ParentFaultedOrClosed && _curNode.Type is CoreXmlNodeType.Attribute or CoreXmlNodeType.Text
+        : _state != State.Error && !ParentFaultedOrClosed && _reader.HasValue;
+    public override bool IsDefault => !_useCurNode && _state != State.Error && !ParentFaultedOrClosed && _reader.IsDefault;
+    public override char QuoteChar => _useCurNode || _state == State.Error || ParentFaultedOrClosed ? '"' : _reader.QuoteChar;
     public override string XmlLang => _reader.XmlLang;
     public override CoreXmlSpace XmlSpace => _reader.XmlSpace;
     public override Type ValueType => _reader.ValueType;
@@ -196,11 +201,12 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
     public override bool ReadAttributeValue()
     {
         if (!Active) return false;
-        if (_curNsAttr < 0) return _reader.ReadAttributeValue();
+        if (!_useCurNode || _curNsAttr < 0) return _reader.ReadAttributeValue();
         if (_curNode.Type == CoreXmlNodeType.Text) return false;
         _emptyNode.Type = CoreXmlNodeType.Text;
         _emptyNode.Value = _curNode.Value;
         _curNode = _emptyNode;
+        _nsIncReadOffset = 0;
         _useCurNode = true;
         return true;
     }
@@ -346,7 +352,7 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
     public override int ReadValueChunk(char[] buffer, int index, int count)
     {
         if (!Active) return 0;
-        return _curNsAttr != -1 && _reader.CanReadValueChunk
+        return _useCurNode && _curNsAttr != -1 && _reader.CanReadValueChunk
             ? ReadNamespaceChunk(buffer, index, count)
             : _reader.ReadValueChunk(buffer, index, count);
     }

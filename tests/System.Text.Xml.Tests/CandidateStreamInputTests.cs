@@ -181,7 +181,8 @@ public sealed class CandidateStreamInputTests
     {
         const string replacement = "<!ENTITY e 'é😀'><!ATTLIST r d CDATA '&e;'>";
         string document = $"<?xml version='1.0' encoding='{codec}'?><!DOCTYPE r [<!ENTITY % p \"{replacement}\">%p;]><r>&e;</r>";
-        int expanded = replacement.Length + 6;
+        // Include 1 + "d".Length + "é😀".Length (5) for the materialized DTD default attribute (#417).
+        int expanded = replacement.Length + 6 + 5;
         foreach (int buffer in new[] { 1, 2, 64 })
         {
             byte[] bytes = Encode(codec, document, false);

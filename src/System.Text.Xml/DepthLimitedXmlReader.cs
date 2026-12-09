@@ -11,6 +11,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
     private readonly bool _normalizeParserFailures;
     private readonly CoreXmlReaderSettings _candidateSettings;
     private ExceptionDispatchInfo? _failure;
+    private int _failureLineNumber, _failureLinePosition;
     private XmlDtdMetadata? _dtdMetadata;
     private List<XmlDtdProcessingInstruction>? _dtdInstructions;
 
@@ -46,6 +47,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
         catch (Exception error)
         {
             ThrowIfFailed();
+            CaptureFailureLocation(error);
             _failure ??= CaptureFailure(error);
             _failure.Throw();
             throw;
@@ -160,6 +162,8 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
         {
             // Deterministic observation order: declarations/ordinary content, attributes,
             // then parser-site E15. This is not a source-position sort across entities.
+            if (first is null && candidate.FirstEmptyElementReferenceViolation is { } emptyViolation)
+                first = ("ElementValid", "An EMPTY element cannot contain entity references.", emptyViolation);
             first ??= content?.FirstDiagnostic;
             if (first is null && attributes?.FirstDiagnostic is { } attribute)
                 first = (attribute.Rule.Replace(" ", "", StringComparison.Ordinal), attribute.Message, attribute.Location);
@@ -228,6 +232,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
         catch (Exception error)
         {
             ThrowIfFailed();
+            CaptureFailureLocation(error);
             _failure ??= CaptureFailure(error);
             if (_normalizeParserFailures && error is Internal.Reader.ParserFailure) _failure.Throw();
             throw;
@@ -243,6 +248,21 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
         _normalizeParserFailures && error is Internal.Reader.ParserFailure failure
             ? new XmlProcessingException(failure.RawMessage, failure, failure.LineNumber, failure.LinePosition)
             : error);
+
+    private void CaptureFailureLocation(Exception error)
+    {
+        if (_failure is not null) return;
+        if (inner.HasLineInfo())
+        {
+            _failureLineNumber = inner.LineNumber;
+            _failureLinePosition = inner.LinePosition;
+        }
+        else if (error is XmlProcessingException processing && processing.LineNumber > 0)
+        {
+            _failureLineNumber = processing.LineNumber;
+            _failureLinePosition = processing.LinePosition;
+        }
+    }
 
     private void CheckCandidateNavigation()
     {
@@ -337,7 +357,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
             if (inner.NodeType == CoreXmlNodeType.Element)
             {
                 if (inner.Depth >= maxDepth)
-                    throw GuardError($"XML depth exceeds the limit of {maxDepth}.");
+                    throw GuardError($"XML depth exceeds the limit of {maxDepth}.", LineNumber, LinePosition);
                 // Namespaces 1.0 §3: xmlns declares bindings; it cannot prefix an element.
                 if (inner.Prefix == "xmlns")
                     throw GuardError("Element names must not have the reserved 'xmlns' prefix.", LineNumber, LinePosition);
@@ -346,7 +366,8 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
                 {
                     do
                     {
-                        while (inner.ReadAttributeValue()) RejectEntityReference();
+                        if (inner.CurrentAttributeHasValueParts)
+                            while (inner.ReadAttributeValue()) RejectEntityReference();
                     } while (inner.MoveToNextAttribute());
                     inner.MoveToElement();
                 }
@@ -358,6 +379,8 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
         catch (Exception error)
         {
             ThrowIfFailed();
+            CaptureFailureLocation(error);
+            inner.Fault();
             _failure ??= CaptureFailure(error);
             if (_normalizeParserFailures && error is Internal.Reader.ParserFailure) _failure.Throw();
             throw;
@@ -428,6 +451,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
         catch (Exception error)
         {
             ThrowIfFailed();
+            CaptureFailureLocation(error);
             _failure ??= CaptureFailure(error);
             if (_normalizeParserFailures && error is Internal.Reader.ParserFailure) _failure.Throw();
             throw;
@@ -524,7 +548,13 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
         CheckCandidateNavigation();
         inner.Close();
     }
-    public override bool HasLineInfo() => inner.HasLineInfo();
-    public override int LineNumber => inner.LineNumber;
-    public override int LinePosition => inner.LinePosition;
+    public override bool HasLineInfo() => _failure is not null
+        ? ReadState != CoreXmlReadState.Closed && _failureLineNumber > 0
+        : inner.HasLineInfo();
+    public override int LineNumber => _failure is not null
+        ? (ReadState == CoreXmlReadState.Closed ? 0 : _failureLineNumber)
+        : inner.LineNumber;
+    public override int LinePosition => _failure is not null
+        ? (ReadState == CoreXmlReadState.Closed ? 0 : _failureLinePosition)
+        : inner.LinePosition;
 }

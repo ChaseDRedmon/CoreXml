@@ -225,7 +225,8 @@ public sealed class DtdPolicyMetadataTests
                     _ => EntityReferenceContext.AttributeDefault }, reference.Context);
                 Assert.True(reference.HasParameterEntityReferences); Assert.False(reference.IsInParameterEntity);
                 Assert.Equal(xml.IndexOf("&missing;", StringComparison.Ordinal) + 1, reference.Location.Column);
-                Assert.Equal(0, reader.Input.Budget.EntityCharacters); Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
+                // #417 charges 1 + "a".Length + "&missing;".Length (11) when the default attribute is materialized.
+                Assert.Equal(context == "default" ? 1 + "a".Length + "&missing;".Length : 0, reader.Input.Budget.EntityCharacters); Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
                 Assert.Equal(standalone is null ? (bool?)null : false, reader.Standalone); Assert.False(reader.Read());
                 continue;
             }
@@ -319,7 +320,8 @@ public sealed class DtdPolicyMetadataTests
             Assert.False(reader.ReadAttributeValue()); Assert.True(reader.MoveToElement());
             Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType); Assert.Equal("T", reader.Value);
             Drain(reader); Assert.Same(model, reader.Dtd); Assert.Equal(0, reader.Input.EntityDepth);
-            Assert.Equal(3, reader.Input.Budget.EntityCharacters); Assert.Equal(xml.Length + 3, reader.Input.Budget.DocumentCharacters);
+            // #417 adds 51 for the 4 materialized default attributes (xmlns:p [13] + xml:lang [11] + xml:space [18] + p:a [9]).
+            Assert.Equal(3 + 51, reader.Input.Budget.EntityCharacters); Assert.Equal(xml.Length + 3 + 51, reader.Input.Budget.DocumentCharacters);
         });
         foreach (string losing in new[] { "<!ENTITY % p 'never expanded'>", "<!ENTITY % p SYSTEM 'urn:never-open'>" })
             Check(Document("<!ENTITY % p ''>" + losing + "%p;%p;"), reader =>
