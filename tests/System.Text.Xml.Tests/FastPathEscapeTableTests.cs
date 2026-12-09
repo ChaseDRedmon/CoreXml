@@ -103,13 +103,13 @@ public sealed class FastPathEscapeTableTests
         string generated = string.Concat(driver.GetRunResult().Results.SelectMany(r => r.GeneratedSources).Select(x => x.SourceText.ToString()));
         // The helpers keep their names and shape; the chains are gone; each library call sits directly
         // after its legality guard (the #385/#273 ordering: validate, then escape).
-        Assert.Contains("private static void AppendEscaped(System.Text.StringBuilder sb, string? value)", generated);
-        Assert.Contains("private static void AppendEscapedAttr(System.Text.StringBuilder sb, string? value)", generated);
+        Assert.Contains("private static void AppendEscaped(ref global::System.Text.Xml.Internal.FastUtf8Buffer sb, string? value)", generated);
+        Assert.Contains("private static void AppendEscapedAttr(ref global::System.Text.Xml.Internal.FastUtf8Buffer sb, string? value)", generated);
         Assert.DoesNotContain("(char)38", generated);
         Assert.DoesNotContain("else if (__c ==", generated);
         string normalized = generated.Replace("\r\n", "\n");
-        Assert.Equal(1, CountOccurrences(normalized, "System.Text.Xml.Internal.FastWriteValidation.Validate(value);\nSystem.Text.Xml.Internal.FastXmlEscape.AppendText(sb, value);"));
-        Assert.Equal(1, CountOccurrences(normalized, "System.Text.Xml.Internal.FastWriteValidation.Validate(value);\nSystem.Text.Xml.Internal.FastXmlEscape.AppendAttribute(sb, value);"));
+        Assert.Equal(1, CountOccurrences(normalized, "global::System.Text.Xml.Internal.FastWriteValidation.Validate(value);\nglobal::System.Text.Xml.Internal.FastXmlEscape.WriteText(ref sb, value);"));
+        Assert.Equal(1, CountOccurrences(normalized, "global::System.Text.Xml.Internal.FastWriteValidation.Validate(value);\nglobal::System.Text.Xml.Internal.FastXmlEscape.WriteAttribute(ref sb, value);"));
     }
 
     /// <summary>The pre-#273 per-character decision of Utf8XmlWriter's switch, re-expressed independently.</summary>

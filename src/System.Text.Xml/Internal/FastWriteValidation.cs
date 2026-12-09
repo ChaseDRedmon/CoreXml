@@ -30,21 +30,17 @@ public static class FastWriteValidation
         Utf8XmlWriter.ValidateCharacters(span[suspicious..]);
     }
 
-    // ponytail: chunks that cannot build the +1 window fall through to the scalar oracle; a single
-    // globally pair-aware SIMD pass would only matter for exotic shapes (issue #385 follow-up).
     private static int FirstSuspicious(ReadOnlySpan<char> span)
     {
         int width = Vector<ushort>.Count;
         if (span.Length < width) return TailSuspicious(span, 0);
 
-        Span<ushort> a = stackalloc ushort[width];
-        Span<ushort> b = stackalloc ushort[width];
-        Span<ushort> c = stackalloc ushort[width];
+        ReadOnlySpan<ushort> u16 = MemoryMarshal.Cast<char, ushort>(span);
+        ref ushort baseRef = ref MemoryMarshal.GetReference(u16);
         int offset = 0;
         while (span.Length - offset >= width)
         {
-            MemoryMarshal.Cast<char, ushort>(span.Slice(offset, width)).CopyTo(a);
-            var v = new Vector<ushort>(a);
+            var v = Vector.LoadUnsafe(ref baseRef, (nuint)offset);
             if (!Vector.EqualsAny<ushort>(Vector.GreaterThanOrEqual<ushort>(v, B(0xD800)), B(0xFFFF)))
             {
                 // No unit reaches the surrogate zone: only the low bands and controls matter.
@@ -71,8 +67,7 @@ public static class FastWriteValidation
             {
                 // Every high surrogate must be immediately followed by a low one in the string.
                 if (offset + width + 1 > span.Length) return offset;
-                MemoryMarshal.Cast<char, ushort>(span.Slice(offset + 1, width)).CopyTo(b);
-                var lowNext = RangeMask(new Vector<ushort>(b), 0xDC00, 0xDFFF);
+                var lowNext = RangeMask(Vector.LoadUnsafe(ref baseRef, (nuint)(offset + 1)), 0xDC00, 0xDFFF);
                 if (Vector.EqualsAny<ushort>(high & ~lowNext, B(0xFFFF))) return offset;
             }
             if (anyLow)
@@ -80,14 +75,13 @@ public static class FastWriteValidation
                 // Every low surrogate must be immediately preceded by a high one.
                 if (offset >= 1)
                 {
-                    MemoryMarshal.Cast<char, ushort>(span.Slice(offset - 1, width)).CopyTo(c);
-                    var highPrev = RangeMask(new Vector<ushort>(c), 0xD800, 0xDBFF);
+                    var highPrev = RangeMask(Vector.LoadUnsafe(ref baseRef, (nuint)(offset - 1)), 0xD800, 0xDBFF);
                     if (Vector.EqualsAny<ushort>(low & ~highPrev, B(0xFFFF))) return offset;
                 }
                 else
                 {
                     for (int i = 0; i < width; i++)
-                        if (IsLow((char)a[i]) && !(i > 0 && IsHigh((char)a[i - 1]))) return offset;
+                        if (IsLow(span[i]) && !(i > 0 && IsHigh(span[i - 1]))) return offset;
                 }
             }
             offset += width;

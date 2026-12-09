@@ -203,7 +203,7 @@ internal static class Scalar
 
     private const NumberStyles FloatingStyle = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
 
-    private static float ParseSingle(string text)
+    internal static float ParseSingle(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
         var value = text.AsSpan().Trim(" \t\r\n");
@@ -213,7 +213,7 @@ internal static class Scalar
         return result == 0 && value[0] == '-' ? -0f : result;
     }
 
-    private static double ParseDouble(string text)
+    internal static double ParseDouble(string text)
     {
         ArgumentNullException.ThrowIfNull(text);
         var value = text.AsSpan().Trim(" \t\r\n");
