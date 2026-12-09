@@ -31,7 +31,23 @@ public class NDListHolder
     [XmlElement("I")] public List<NDChild> Items { get; } = new();
 }
 
-[XmlSerializable(typeof(NDChild)), XmlSerializable(typeof(NDParent)), XmlSerializable(typeof(NDListHolder))]
+public class NDTextNode
+{
+    // The self-closing empty-body rewrite (review P2-1) exists for nullable value-type text members.
+    [XmlText] public int? T { get; set; }
+}
+
+public class NDTextDerived : NDTextNode
+{
+    [XmlElement("D")] public string? D { get; set; }
+}
+
+public class NDTextParent
+{
+    [XmlElement("C")] public NDTextNode? C { get; set; }
+}
+
+[XmlSerializable(typeof(NDChild)), XmlSerializable(typeof(NDParent)), XmlSerializable(typeof(NDListHolder)), XmlSerializable(typeof(NDTextNode)), XmlSerializable(typeof(NDTextParent))]
 public partial class NDDerivedContext : XmlSerializerContext;
 
 public sealed class FastPathNestedDerivedTests
@@ -73,6 +89,32 @@ public sealed class FastPathNestedDerivedTests
         Assert.Equal(IdentityMessage, viaReflection!.Message);
         Assert.Equal(viaReflection.GetType(), viaFast!.GetType());
         Assert.Equal(viaReflection.Message, viaFast.Message);
+    }
+
+    // Review P2-1: the nullable-text self-closing rewrite never invokes Serialize{M}, so without a site
+    // guard a derived child with null text serializes silently instead of throwing reflection's identity error.
+    [Fact]
+    public void NullTextDerivedChild_SelfClosingPathThrowsReflectionParity()
+    {
+        var parent = new NDTextParent { C = new NDTextDerived { T = null, D = "d" } };
+
+        var viaFast = Xunit.Record.Exception(() => new NDDerivedContext(new XmlSerializerOptions()).TrySerialize(typeof(NDTextParent), parent, out _));
+        var viaReflection = Xunit.Record.Exception(() => S.SerializeToUtf8Bytes((object)parent, typeof(NDTextParent), new XmlSerializerOptions()));
+
+        Assert.NotNull(viaFast);
+        Assert.NotNull(viaReflection);
+        Assert.IsType<NotSupportedException>(viaReflection);
+        Assert.Equal(IdentityMessage, viaReflection!.Message);
+        Assert.Equal(viaReflection.GetType(), viaFast!.GetType());
+        Assert.Equal(viaReflection.Message, viaFast.Message);
+
+        // Exact control: the same shape with an exact-typed child keeps its self-closing bytes.
+        var exactParent = new NDTextParent { C = new NDTextNode() };
+        byte[] wire = S.SerializeToUtf8Bytes(exactParent, new XmlSerializerOptions());
+        Assert.Contains("/>", System.Text.Encoding.UTF8.GetString(wire));
+        var ctx = new NDDerivedContext(new XmlSerializerOptions());
+        Assert.True(ctx.TrySerialize(typeof(NDTextParent), exactParent, out var fast));
+        Assert.Equal(wire, fast);
     }
 
     [Fact]
