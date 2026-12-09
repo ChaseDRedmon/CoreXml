@@ -153,11 +153,11 @@ public sealed class FastPathInvalidCharacterTests
         Assert.Contains("AppendEscapedAttr", generated);
         Assert.DoesNotContain("(uint)", generated);
         Assert.DoesNotContain("checked(", generated);
-        Assert.Contains("System.Text.Xml.Internal.FastWriteValidation.Validate(value);", generated);
+        Assert.Contains("global::System.Text.Xml.Internal.FastWriteValidation.Validate(value);", generated);
         // Both the text and the attribute helper carry the guard exactly once, immediately after
         // the null check (review finding for #385: pin each emission site, not just one).
         string normalized = generated.Replace("\r\n", "\n");
-        Assert.Equal(2, CountOccurrences(normalized, "if (value is null) return;\nSystem.Text.Xml.Internal.FastWriteValidation.Validate(value);"));
+        Assert.Equal(2, CountOccurrences(normalized, "if (value is null) return;\nglobal::System.Text.Xml.Internal.FastWriteValidation.Validate(value);"));
     }
 
     [Fact]

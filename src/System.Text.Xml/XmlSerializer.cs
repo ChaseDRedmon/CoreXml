@@ -441,6 +441,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(inputType);
         ArgumentNullException.ThrowIfNull(context);
         _ = ValidateRootType(inputType);
+        if (context.TrySerialize(inputType, value, out byte[]? bytes)) return bytes!;
         return SerializeToUtf8Bytes(value, inputType, context.Options);
     }
 

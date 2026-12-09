@@ -73,26 +73,35 @@ public sealed class FastPathReadFidelityTests
     {
         var ctx = new FidelityTxtContext(new XmlSerializerOptions());
         // 0x41 + 2^32: an unchecked int cast decoded this as 'A' before the fix.
-        Assert.Throws<XmlException>(() => ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#4294967361;</FidelityTxt>"), out _));
-        Assert.Throws<XmlException>(() => ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#x100000041;</FidelityTxt>"), out _));
-        // 2^64: the long accumulator wrapped to zero; now it declines as malformed.
-        Assert.Throws<XmlException>(() => ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#18446744073709551616;</FidelityTxt>"), out _));
-        // 2^64 + 'A': without the guard this wraps to exactly 65 and decoded as 'A' (review P3 —
-        // the 2^64 row above already failed pre-fix via the old zero check, so it proves nothing here).
-        Assert.Throws<XmlException>(() => ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#18446744073709551681;</FidelityTxt>"), out _));
-        Assert.Throws<XmlException>(() => ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#x10000000000000041;</FidelityTxt>"), out _));
-        // A too-large-but-accurate reference keeps its full code point in the message.
-        var ex = Assert.Throws<XmlException>(() => ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#99999999999;</FidelityTxt>"), out _));
-        Assert.Contains("99999999999", ex.Message);
+        foreach (string xml in new[]
+        {
+            "<FidelityTxt>&#4294967361;</FidelityTxt>",
+            "<FidelityTxt>&#x100000041;</FidelityTxt>",
+            // 2^64: the long accumulator wrapped to zero; now it declines as malformed.
+            "<FidelityTxt>&#18446744073709551616;</FidelityTxt>",
+            // 2^64 + 'A': without the guard this wraps to exactly 65 and decoded as 'A' (review P3 —
+            // the 2^64 row above already failed pre-fix via the old zero check, so it proves nothing here).
+            "<FidelityTxt>&#18446744073709551681;</FidelityTxt>",
+            "<FidelityTxt>&#x10000000000000041;</FidelityTxt>",
+        })
+        {
+            Assert.False(ctx.TryDeserialize(typeof(FidelityTxt), Utf(xml), out _));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<FidelityTxt>(Utf(xml), ctx));
+        }
+        // #415: FastXmlReader declines cleanly instead of throwing XmlException so reflection reports XmlProcessingException.
+        Assert.False(ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#99999999999;</FidelityTxt>"), out _));
+        var ex = Assert.Throws<XmlProcessingException>(() => S.Deserialize<FidelityTxt>(Utf("<FidelityTxt>&#99999999999;</FidelityTxt>"), ctx));
+        Assert.Contains("Unicode range", ex.Message);
     }
 
     [Fact]
     public void UpperXHexMarker_IsMalformed_AndTheMessageSpellsItOnce()
     {
         var ctx = new FidelityTxtContext(new XmlSerializerOptions());
-        // The CharRef production allows only the lowercase 'x' marker; reflection and BCL reject '&#X41;'.
-        var ex = Assert.Throws<XmlException>(() => ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#X41;</FidelityTxt>"), out _));
-        Assert.Contains("&#X41;", ex.Message);
+        // The CharRef production allows only the lowercase 'x' marker; fast path declines cleanly (#415) so reflection rejects '&#X41;'.
+        Assert.False(ctx.TryDeserialize(typeof(FidelityTxt), Utf("<FidelityTxt>&#X41;</FidelityTxt>"), out _));
+        var ex = Assert.Throws<XmlProcessingException>(() => S.Deserialize<FidelityTxt>(Utf("<FidelityTxt>&#X41;</FidelityTxt>"), ctx));
+        Assert.Contains("digits", ex.Message);
     }
 
     [Theory]
@@ -103,7 +112,8 @@ public sealed class FastPathReadFidelityTests
     public void IllegalLiteralAndReferencedCharacters_Reject(string xml)
     {
         var ctx = new FidelityTxtContext(new XmlSerializerOptions());
-        Assert.Throws<XmlException>(() => ctx.TryDeserialize(typeof(FidelityTxt), Utf(xml), out _));
+        Assert.False(ctx.TryDeserialize(typeof(FidelityTxt), Utf(xml), out _));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<FidelityTxt>(Utf(xml), ctx));
     }
 
     [Theory]
@@ -122,9 +132,16 @@ public sealed class FastPathReadFidelityTests
     public void AttributeValues_ValidateLiteralsAndReferences_WithoutOverRejecting()
     {
         var ctx = new FidelityAttrsContext(new XmlSerializerOptions());
-        Assert.Throws<XmlException>(() => ctx.TryDeserialize(typeof(FidelityAttrs), Utf("<FidelityAttrs A=\"x\u0001\"></FidelityAttrs>"), out _));
-        Assert.Throws<XmlException>(() => ctx.TryDeserialize(typeof(FidelityAttrs), Utf("<FidelityAttrs A=\"&#1;\"></FidelityAttrs>"), out _));
-        Assert.Throws<XmlException>(() => ctx.TryDeserialize(typeof(FidelityAttrs), Utf("<FidelityAttrs A=\"&#xFFFE;\"></FidelityAttrs>"), out _));
+        foreach (string bad in new[]
+        {
+            "<FidelityAttrs A=\"x\u0001\"></FidelityAttrs>",
+            "<FidelityAttrs A=\"&#1;\"></FidelityAttrs>",
+            "<FidelityAttrs A=\"&#xFFFE;\"></FidelityAttrs>",
+        })
+        {
+            Assert.False(ctx.TryDeserialize(typeof(FidelityAttrs), Utf(bad), out _));
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<FidelityAttrs>(Utf(bad), ctx));
+        }
         // A tab arriving by reference is legal and survives, matching reflection (issue #358 semantics).
         Assert.True(ctx.TryDeserialize(typeof(FidelityAttrs), Utf("<FidelityAttrs A=\"a&#9;b\"></FidelityAttrs>"), out object? ok));
         Assert.Equal("a\tb", Assert.IsType<FidelityAttrs>(ok).A);
