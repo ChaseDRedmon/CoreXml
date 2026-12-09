@@ -28,7 +28,8 @@ public sealed class XmlSerializerOptions
     private readonly ConcurrentDictionary<Type, Lazy<(XmlTypeInfo? Info, NotSupportedException? Missing)>> _contracts = new();
     private readonly ConcurrentDictionary<Type, CollectionShape> _collections = new();
     private readonly ConverterCollection _converters;
-    private Dictionary<Type, XmlConverter?>? _resolvedConverters;
+    private volatile XmlConverter[]? _frozenConverters;
+    private volatile ConcurrentDictionary<Type, XmlConverter?>? _resolvedConverters;
     [ThreadStatic]
     private static HashSet<(XmlSerializerOptions Options, Type Type)>? s_resolvingConverters;
 
@@ -227,12 +228,16 @@ public sealed class XmlSerializerOptions
 
     private void InitializeConverterCache()
     {
-        foreach (var converter in _converters)
-            if (converter is XmlConverterFactory)
+        var frozen = _converters.Count == 0 ? Array.Empty<XmlConverter>() : [.. _converters];
+        _frozenConverters = frozen;
+        for (int i = 0; i < frozen.Length; i++)
+        {
+            if (frozen[i] is XmlConverterFactory)
             {
-                _resolvedConverters = new();
+                _resolvedConverters = new ConcurrentDictionary<Type, XmlConverter?>();
                 break;
             }
+        }
     }
 
     internal void VerifyMutable()
@@ -289,16 +294,22 @@ public sealed class XmlSerializerOptions
     internal XmlConverter? FindConverter(Type type)
     {
         if (_resolvedConverters is not null) return ResolveConverter(type);
-        foreach (var converter in _converters)
-            if (converter.Type == type) return converter;
+        if (_frozenConverters is { } snapshot)
+        {
+            if (snapshot.Length == 0) return null;
+            for (int i = 0; i < snapshot.Length; i++)
+                if (snapshot[i].Type == type) return snapshot[i];
+            return null;
+        }
+        for (int i = 0; i < _converters.Count; i++)
+            if (_converters[i].Type == type) return _converters[i];
         return null;
     }
 
     private XmlConverter? ResolveConverter(Type type)
     {
         var cache = _resolvedConverters!;
-        lock (_gate)
-            if (cache.TryGetValue(type, out var cached)) return cached;
+        if (cache.TryGetValue(type, out var cached)) return cached;
 
         var active = s_resolvingConverters ??= new();
         var key = (this, type);
@@ -306,9 +317,11 @@ public sealed class XmlSerializerOptions
         XmlConverter? result = null;
         try
         {
-            // User callbacks, including ordinary converter Type getters, run outside the gate.
-            foreach (var converter in _converters)
+            // User callbacks, including ordinary converter Type getters, run outside locks.
+            var snapshot = _frozenConverters!;
+            for (int i = 0; i < snapshot.Length; i++)
             {
+                var converter = snapshot[i];
                 if (converter is XmlConverterFactory factory)
                 {
                     if (!factory.CanConvert(type)) continue;
@@ -326,12 +339,7 @@ public sealed class XmlSerializerOptions
         }
 
         // Publish only completed resolutions, including misses; all successful racers use the winner.
-        lock (_gate)
-        {
-            if (cache.TryGetValue(type, out var winner)) return winner;
-            cache.Add(type, result);
-            return result;
-        }
+        return cache.GetOrAdd(type, result);
     }
 
     /// <summary>Creates a bounded document reader implementing <see cref="ICoreXmlNamespaceResolver"/>. Leaves input open; freezes these options.</summary>

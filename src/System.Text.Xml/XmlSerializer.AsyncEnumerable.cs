@@ -120,7 +120,18 @@ public static partial class XmlSerializer
                 if (!containerClosed)
                 {
                     await Content().ConfigureAwait(false);
-                    if (reader!.NodeType != CoreXmlNodeType.EndElement)
+                    while (reader!.NodeType == CoreXmlNodeType.Element && reader.LocalName != "Item")
+                    {
+                        Unknown(reader, options);
+                        if (!reader.IsEmptyElement)
+                        {
+                            int depth = reader.Depth;
+                            while (await ReadAsyncNode(reader, token).ConfigureAwait(false) && reader.Depth > depth) { }
+                            if (reader.NodeType != CoreXmlNodeType.EndElement) break;
+                        }
+                        await Content().ConfigureAwait(false);
+                    }
+                    if (reader.NodeType != CoreXmlNodeType.EndElement)
                     {
                         if (reader.NodeType != CoreXmlNodeType.Element || reader.LocalName != "Item" || reader.NamespaceURI.Length != 0)
                             throw Error(reader, "Expected collection item '{}Item'.");
