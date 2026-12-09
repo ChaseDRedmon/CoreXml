@@ -96,7 +96,7 @@ namespace System.Text.Xml.CoreWCF
             var (isRpc, isEncoded) = GetFormat(description);
             dispatch.Formatter = new StxOperationFormatter(description, isRpc, isEncoded);
             dispatch.DeserializeRequest = true;
-            dispatch.SerializeReply = true;
+            dispatch.SerializeReply = !description.IsOneWay;
             lock (_appliedLock)
             {
                 // Prune on registration too: with no production reader of the observation
@@ -115,7 +115,7 @@ namespace System.Text.Xml.CoreWCF
             var (isRpc, isEncoded) = GetFormat(description);
             proxy.Formatter = new StxOperationFormatter(description, isRpc, isEncoded);
             proxy.SerializeRequest = true;
-            proxy.DeserializeReply = true;
+            proxy.DeserializeReply = !description.IsOneWay;
         }
 
         // Validates that the operation's body parts and headers are within the set of

@@ -11,9 +11,10 @@ namespace System.Text.Xml.CoreWCF
     //
     // Note: the base MessageHeader hardcodes mustUnderstand/actor/relay to their
     // defaults, so this header only supports the default flag settings. Contracts with
-    // non-default settings are rejected by StxXmlSerializerOperationBehavior.
+    // non-default settings are rejected by UseSystemTextXmlAttribute.
     internal sealed class XmlElementHeader : MessageHeader
     {
+        private const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
         private readonly XmlElement _element;
 
         public XmlElementHeader(XmlElement element, bool mustUnderstand, string actor, bool relay)
@@ -28,22 +29,20 @@ namespace System.Text.Xml.CoreWCF
         protected override void OnWriteHeaderContents(XmlDictionaryWriter writer, MessageVersion messageVersion)
         {
             // Copy the header element's own attributes before its content so markers such
-            // as xsi:nil (a null value) and namespaced attributes survive the re-emit. The
-            // namespace URI is written per attribute, so prefixes are rebound correctly.
+            // as xsi:nil (a null value) and namespaced attributes survive the re-emit.
+            // Namespace declarations are synthesized automatically by the writer and must
+            // not be copied verbatim via WriteAttributeString.
             foreach (XmlAttribute attribute in _element.Attributes)
             {
+                if (attribute.NamespaceURI == XmlnsNamespace)
+                {
+                    continue;
+                }
                 writer.WriteAttributeString(attribute.LocalName, attribute.NamespaceURI, attribute.Value);
             }
             foreach (XmlNode node in _element.ChildNodes)
             {
-                if (node is XmlElement child)
-                {
-                    writer.WriteRaw(child.OuterXml);
-                }
-                else if (node is XmlNode textNode)
-                {
-                    writer.WriteString(textNode.Value);
-                }
+                node.WriteTo(writer);
             }
         }
     }

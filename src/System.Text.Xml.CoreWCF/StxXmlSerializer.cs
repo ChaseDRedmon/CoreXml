@@ -2,10 +2,16 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Collections;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Globalization;
 using System.IO;
 using System.Linq;
+using System.Reflection;
+using System.Text;
 using System.Xml;
+using CoreWCF.Channels;
 using System.Text.Xml;
 using System.Text.Xml.Serialization.Metadata;
 
@@ -22,10 +28,24 @@ namespace System.Text.Xml.CoreWCF
     // child carrying its own namespace.
     //
     // Root element names are controlled through the public XmlTypeInfo resolver
-    // (WithAddedModifier) because the public System.Text.Xml surface has no
-    // RootElementName/RootElementNamespace options.
+    // (WithAddedModifier) or explicit collection XmlTypeInfo because the public
+    // System.Text.Xml surface resolves scalar/collection root names before TypeInfoResolver.
     internal sealed class StxXmlSerializer
     {
+        internal const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
+        internal const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
+        private const NumberStyles FloatingStyle = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
+        private const NumberStyles UnsignedStyle = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
+
+        private static readonly UTF8Encoding s_utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
+        private static readonly XmlWriterSettings s_fragmentWriterSettings = new XmlWriterSettings
+        {
+            OmitXmlDeclaration = true,
+            CloseOutput = false,
+            Encoding = s_utf8NoBom,
+            NewLineHandling = NewLineHandling.Entitize
+        };
+
         private readonly string _rootName;
         private readonly string _rootNamespace;
         private readonly bool _hasReturnValue;
@@ -112,9 +132,9 @@ namespace System.Text.Xml.CoreWCF
                 if (reader.IsEmptyElement)
                 {
                     // An empty wrapper still consumes its element so the caller is
-                    // positioned past it, matching the stock serializer's contract.
+                    // positioned past it, and initializes omitted value-type parts to default(T).
                     reader.Read();
-                    return null;
+                    return InitializeOmittedBodyResults(parameters);
                 }
                 reader.Read();
             }
@@ -123,18 +143,27 @@ namespace System.Text.Xml.CoreWCF
             for (int i = 0; i < _bodyParts.Length; i++)
             {
                 PartInfo part = _bodyParts[i];
-                if (!reader.IsStartElement())
-                {
-                    results[i] = null;
-                    continue;
-                }
-                // Content-based matching: the element must match the part's name and
-                // namespace before it is deserialized as that part.
+                // Omitted optional/null parts leave the reader at a later part's element
+                // or the wrapper's end element; keep the reader untouched and assign default(T).
                 if (!reader.IsStartElement(part.Name, part.DeserializeNamespace))
                 {
-                    throw new XmlException($"Expected body part '{part.Name}' in namespace '{part.DeserializeNamespace}' but found element '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
+                    results[i] = DefaultValue(part.Type);
+                    continue;
                 }
-                results[i] = DeserializePart(ReadElementToString(reader), part);
+                results[i] = DeserializePart(reader, part);
+            }
+
+            if (_rootName != null)
+            {
+                if (reader.MoveToContent() != XmlNodeType.EndElement)
+                {
+                    throw new XmlException($"Expected body root end element '{_rootName}' in namespace '{_rootNamespace}' but found {reader.NodeType} '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
+                }
+                reader.ReadEndElement();
+            }
+            else if (_bodyParts.Length > 0 && reader.IsStartElement())
+            {
+                throw new XmlException($"Unexpected body element '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
             }
 
             object returnValue = null;
@@ -151,6 +180,17 @@ namespace System.Text.Xml.CoreWCF
             return returnValue;
         }
 
+        private object InitializeOmittedBodyResults(object[] parameters)
+        {
+            bool hasReturnValue = _hasReturnValue && !_isTypedMessage;
+            int index = hasReturnValue ? 1 : 0;
+            for (int i = index; i < _bodyParts.Length; i++)
+            {
+                parameters[_bodyParts[i].Index] = DefaultValue(_bodyParts[i].Type);
+            }
+            return hasReturnValue ? DefaultValue(_bodyParts[0].Type) : null;
+        }
+
         public void SerializeHeaders(XmlDictionaryWriter writer, object[] headerValues)
         {
             if (writer == null) throw new ArgumentNullException(nameof(writer));
@@ -158,8 +198,20 @@ namespace System.Text.Xml.CoreWCF
 
             for (int i = 0; i < _headerParts.Length; i++)
             {
-                writer.WriteRaw(SerializePart(headerValues[i], _headerParts[i]));
+                WritePart(writer, headerValues[i], _headerParts[i]);
             }
+        }
+
+        internal MessageHeader[] CreateMessageHeaders(object[] headerValues)
+        {
+            if (headerValues == null) throw new ArgumentNullException(nameof(headerValues));
+
+            var headers = new MessageHeader[_headerParts.Length];
+            for (int i = 0; i < _headerParts.Length; i++)
+            {
+                headers[i] = new StxPartMessageHeader(_headerParts[i], headerValues[i]);
+            }
+            return headers;
         }
 
         public object[] DeserializeHeaders(XmlDictionaryReader reader)
@@ -167,29 +219,112 @@ namespace System.Text.Xml.CoreWCF
             if (reader == null) throw new ArgumentNullException(nameof(reader));
 
             object[] results = new object[_headerParts.Length];
-            if (!reader.IsEmptyElement)
+            if (reader.IsEmptyElement)
             {
-                reader.Read();
                 for (int i = 0; i < _headerParts.Length; i++)
                 {
-                    results[i] = DeserializePart(ReadElementToString(reader), _headerParts[i]);
+                    results[i] = DefaultValue(_headerParts[i].Type);
                 }
+                reader.Read();
+                return results;
+            }
+
+            reader.Read();
+            for (int i = 0; i < _headerParts.Length; i++)
+            {
+                PartInfo part = _headerParts[i];
+                if (!reader.IsStartElement(part.Name, part.DeserializeNamespace))
+                {
+                    results[i] = DefaultValue(part.Type);
+                    continue;
+                }
+                results[i] = DeserializePart(reader, part);
+            }
+            if (reader.MoveToContent() == XmlNodeType.EndElement)
+            {
+                reader.ReadEndElement();
             }
             return results;
         }
 
         private static void WritePart(XmlDictionaryWriter writer, object value, PartInfo part)
         {
-            writer.WriteRaw(SerializePart(value, part));
+            if (IsScalarType(part.Type))
+            {
+                writer.WriteStartElement(part.Name, part.SerializeNamespace);
+                if (value == null)
+                {
+                    if (part.Type.IsValueType && Nullable.GetUnderlyingType(part.Type) is null)
+                    {
+                        throw new InvalidOperationException($"Null cannot represent '{part.Type}'.");
+                    }
+                    // Stock wire form for a null scalar: xsi:nil with no content.
+                    writer.WriteAttributeString("nil", XsiNamespace, "true");
+                }
+                else
+                {
+                    string text = FormatScalar(value, part.Type);
+                    if (text.Length > 0)
+                    {
+                        writer.WriteString(text);
+                    }
+                }
+                writer.WriteEndElement();
+                return;
+            }
+
+            if (value == null)
+            {
+                if (part.Type.IsValueType && Nullable.GetUnderlyingType(part.Type) is null)
+                {
+                    throw new InvalidOperationException($"Null cannot represent '{part.Type}'.");
+                }
+                writer.WriteStartElement(part.Name, part.SerializeNamespace);
+                writer.WriteAttributeString("nil", XsiNamespace, "true");
+                writer.WriteEndElement();
+                return;
+            }
+
+            byte[] utf8 = SerializeNonScalarPartToUtf8Bytes(value, part);
+            using var ms = new MemoryStream(utf8, writable: false);
+            using var xmlReader = XmlDictionaryReader.CreateTextReader(ms, XmlDictionaryReaderQuotas.Max);
+            xmlReader.MoveToContent();
+            WriteElement(xmlReader, writer);
+        }
+
+        internal static byte[] SerializeNonScalarPartToUtf8Bytes(object value, PartInfo part)
+        {
+            if (IsCollectionType(part.Type))
+            {
+                var typeInfo = GetCollectionTypeInfo(part.Name, part.Type, part.SerializeNamespace);
+                return XmlSerializer.SerializeToUtf8Bytes(value, XmlSerializerOptions.Default, typeInfo);
+            }
+            var options = GetPartOptions(part.Name, part.Type, part.SerializeNamespace);
+            return XmlSerializer.SerializeToUtf8Bytes(value, part.Type, options);
         }
 
         // Caches frozen options per part (type, name, namespace) so the reflection contract
         // resolution and property reconstruction are not repeated on every message.
         private static readonly ConcurrentDictionary<(Type, string, string), XmlSerializerOptions> _optionsCache = new();
+        private static readonly ConcurrentDictionary<(Type, string, string), XmlTypeInfo> _collectionTypeInfoCache = new();
+        private static readonly ConcurrentDictionary<Type, EnumContract> _enumContracts = new();
 
-        // WCF emits object members in the contract namespace, but the reflection metadata
+        internal static XmlSerializerOptions GetPartOptions(string rootName, Type rootType, string namespaceUri)
+        {
+            return _optionsCache.GetOrAdd((rootType, rootName, namespaceUri),
+                static key => CreatePartOptions(key.Item2, key.Item1, key.Item3));
+        }
+
+        internal static XmlTypeInfo GetCollectionTypeInfo(string rootName, Type rootType, string namespaceUri)
+        {
+            return _collectionTypeInfoCache.GetOrAdd((rootType, rootName, namespaceUri),
+                static key => new XmlTypeInfo(key.Item1, key.Item2, null, Array.Empty<XmlPropertyInfo>(), key.Item3));
+        }
+
+        // WCF emits object element members in the contract namespace, but the reflection metadata
         // leaves members with an empty namespace. Rebuild the metadata with the contract
-        // namespace for members that did not declare one explicitly, and use the given root
+        // namespace for element members that did not declare one explicitly (leaving unqualified
+        // [XmlAttribute] and [XmlText] members in the empty namespace), and use the given root
         // name for the top-level type. The rebuild must preserve every other capability of
         // the resolved definition (lifecycle callbacks, unmapped-member policy, creator
         // plans), so it forwards them through the fullest public constructor each shape
@@ -202,7 +337,7 @@ namespace System.Text.Xml.CoreWCF
                 var properties = info.Properties.Select(p =>
                     new XmlPropertyInfo(
                         p.Name, p.PropertyType, p.Get, p.Set, p.Kind,
-                        p.NamespaceUri.Length == 0 ? namespaceUri : p.NamespaceUri,
+                        p.Kind == XmlMemberKind.Element && p.NamespaceUri.Length == 0 ? namespaceUri : p.NamespaceUri,
                         p.IsRequired, p.Order, p.ShouldSerialize,
                         p.IsGetNullable, p.IsSetNullable, p.IgnoreCondition, p.ObjectCreationHandling))
                     .ToList();
@@ -242,154 +377,346 @@ namespace System.Text.Xml.CoreWCF
             return new XmlSerializerOptions { TypeInfoResolver = resolver };
         }
 
-        private static string SerializePart(object value, PartInfo part)
+        private static object DeserializePart(XmlDictionaryReader reader, PartInfo part)
         {
-            if (IsScalarType(part.Type))
-            {
-                return SerializeScalar(value, part.Name, part.SerializeNamespace);
-            }
-            var options = _optionsCache.GetOrAdd((part.Type, part.Name, part.SerializeNamespace),
-                key => CreatePartOptions(key.Item2, key.Item1, key.Item3));
-            return XmlSerializer.Serialize(value, part.Type, options);
+            return DeserializePart(reader, part.Type, part.Name, part.DeserializeNamespace);
         }
 
-        private static object DeserializePart(string xml, PartInfo part)
+        internal static object DeserializePart(XmlDictionaryReader reader, Type type, string name, string deserializeNamespace)
         {
+            if (reader.NodeType == XmlNodeType.None)
+            {
+                reader.MoveToContent();
+            }
+
             // xsi:nil unbinds to null before any type-specific conversion (body and
             // header parts share this path).
-            if (IsNilXml(xml))
+            if (IsNilElement(reader))
             {
-                return NilValue(part.Type);
+                object nilValue = NilValue(type);
+                reader.Skip();
+                return nilValue;
             }
-            if (IsScalarType(part.Type))
+
+            if (IsScalarType(type))
             {
-                return ConvertScalar(ReadElementText(xml), part.Type);
+                return ConvertScalar(reader.ReadElementContentAsString(), type);
             }
-            var options = _optionsCache.GetOrAdd((part.Type, part.Name, part.DeserializeNamespace),
-                key => CreatePartOptions(key.Item2, key.Item1, key.Item3));
-            return XmlSerializer.Deserialize(xml, part.Type, options);
+
+            using var ms = new MemoryStream();
+            using (var tempWriter = XmlWriter.Create(ms, s_fragmentWriterSettings))
+            {
+                WriteElement(reader, tempWriter);
+                tempWriter.Flush();
+            }
+            reader.Read();
+            ms.Position = 0;
+
+            if (IsCollectionType(type))
+            {
+                var typeInfo = GetCollectionTypeInfo(name, type, deserializeNamespace);
+                return XmlSerializer.Deserialize(ms, XmlSerializerOptions.Default, typeInfo);
+            }
+
+            var options = GetPartOptions(name, type, deserializeNamespace);
+            return XmlSerializer.Deserialize(ms, type, options);
         }
 
         // Scalar body/header parts are serialized with the WCF part name as the root
-        // element. The System.Text.Xml serializer uses the type name for scalar roots
-        // (and cannot be overridden through the public API), so the scalar element is
-        // written directly. The text content is produced by STX (BCL-compatible) for
-        // serialization and parsed with XmlConvert for deserialization.
-        //
-        // This is the single shared scalar path used for both body parts and headers. It
-        // covers the built-in scalar types plus enums (wire form: member name) and char
-        // (wire form: decimal code point). Since the BCL code-point char change, STX and
-        // BCL XmlSerializer agree on every type listed here, including char; the stock
-        // oracle pins live in tests/System.Text.Xml.CoreWCF.Tests/ScalarWireTests.cs.
+        // element. This covers every type in STX's Scalar.IsSupported set plus [Flags]
+        // enum space-separated combinations and char decimal code points.
         internal static bool IsScalarType(Type type)
         {
             Type t = Nullable.GetUnderlyingType(type) ?? type;
-            return t == typeof(string) || t == typeof(bool) || t == typeof(int) || t == typeof(long)
-                || t == typeof(short) || t == typeof(ushort) || t == typeof(byte) || t == typeof(sbyte)
-                || t == typeof(uint) || t == typeof(ulong)
-                || t == typeof(double) || t == typeof(float)
-                || t == typeof(decimal) || t == typeof(Guid) || t == typeof(DateTime) || t == typeof(TimeSpan)
-                || t == typeof(char) || t.IsEnum;
+            return t.IsEnum || t == typeof(string) || t == typeof(char) || t == typeof(bool)
+                || t == typeof(byte) || t == typeof(sbyte) || t == typeof(short) || t == typeof(ushort)
+                || t == typeof(int) || t == typeof(uint) || t == typeof(long) || t == typeof(ulong)
+                || t == typeof(Int128) || t == typeof(UInt128)
+                || t == typeof(float) || t == typeof(double) || t == typeof(decimal) || t == typeof(Half)
+                || t == typeof(DateTime) || t == typeof(DateTimeOffset) || t == typeof(TimeSpan)
+                || t == typeof(Guid) || t == typeof(byte[]) || t == typeof(Uri)
+                || t == typeof(Memory<byte>) || t == typeof(ReadOnlyMemory<byte>)
+                || t == typeof(DateOnly) || t == typeof(TimeOnly) || t == typeof(Version);
         }
 
-        private static string SerializeScalar(object value, string name, string namespaceUri)
+        internal static bool IsCollectionType(Type type)
         {
-            var sw = new StringWriter();
-            using (var w = XmlWriter.Create(sw, new XmlWriterSettings { OmitXmlDeclaration = true }))
+            Type t = Nullable.GetUnderlyingType(type) ?? type;
+            return !IsScalarType(t) && typeof(IEnumerable).IsAssignableFrom(t);
+        }
+
+        internal static object DefaultValue(Type type)
+        {
+            if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
             {
-                w.WriteStartElement(name, namespaceUri);
-                if (value == null)
-                {
-                    // Stock wire form for a null scalar: xsi:nil with no content.
-                    w.WriteAttributeString("nil", XsiNamespace, "true");
-                }
-                else
-                {
-                    w.WriteString(GetScalarText(value));
-                }
-                w.WriteEndElement();
-                w.Flush();
+                return Activator.CreateInstance(type);
             }
-            return sw.ToString();
+            return null;
         }
 
-        private static string GetScalarText(object value)
+        internal static string FormatScalar(object value, Type type)
         {
-            string xml = XmlSerializer.Serialize(value, value.GetType(), (XmlSerializerOptions)null);
-            var doc = new XmlDocument();
-            doc.Load(new StringReader(xml));
-            return doc.DocumentElement.InnerText ?? string.Empty;
+            Type t = Nullable.GetUnderlyingType(type) ?? type;
+            if (t.IsEnum) return FormatEnum(t, value);
+            string result = value switch
+            {
+                string v => v,
+                char v => ((int)v).ToString(CultureInfo.InvariantCulture),
+                bool v => v ? "true" : "false",
+                byte v => v.ToString(CultureInfo.InvariantCulture),
+                sbyte v => v.ToString(CultureInfo.InvariantCulture),
+                short v => v.ToString(CultureInfo.InvariantCulture),
+                ushort v => v.ToString(CultureInfo.InvariantCulture),
+                int v => v.ToString(CultureInfo.InvariantCulture),
+                uint v => v.ToString(CultureInfo.InvariantCulture),
+                long v => v.ToString(CultureInfo.InvariantCulture),
+                ulong v => v.ToString(CultureInfo.InvariantCulture),
+                Int128 v => v.ToString(CultureInfo.InvariantCulture),
+                UInt128 v => v.ToString(CultureInfo.InvariantCulture),
+                float v => FormatSingle(v),
+                double v => FormatDouble(v),
+                decimal v => v.ToString(NumberFormatInfo.InvariantInfo),
+                Half v => FormatSingle((float)v),
+                DateTime v => FormatDateTime(v),
+                DateTimeOffset v => FormatDateTimeOffset(v),
+                TimeSpan v => XmlConvert.ToString(v),
+                Guid v => v.ToString(),
+                byte[] v => Convert.ToBase64String(v),
+                Memory<byte> v => Convert.ToBase64String(v.Span),
+                ReadOnlyMemory<byte> v => Convert.ToBase64String(v.Span),
+                Uri v => v.OriginalString,
+                DateOnly v => v.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
+                TimeOnly v => v.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture),
+                Version v => v.ToString(),
+                _ => throw new NotSupportedException($"Unsupported scalar type: {t.FullName}.")
+            };
+            GC.KeepAlive(value);
+            return result;
         }
 
         internal static object ConvertScalar(string text, Type type)
         {
             Type t = Nullable.GetUnderlyingType(type) ?? type;
             if (t == typeof(string)) return text;
-            if (t == typeof(bool)) return XmlConvert.ToBoolean(text);
-            if (t == typeof(int)) return XmlConvert.ToInt32(text);
-            if (t == typeof(long)) return XmlConvert.ToInt64(text);
-            if (t == typeof(short)) return XmlConvert.ToInt16(text);
-            if (t == typeof(ushort)) return XmlConvert.ToUInt16(text);
-            if (t == typeof(byte)) return XmlConvert.ToByte(text);
-            if (t == typeof(sbyte)) return XmlConvert.ToSByte(text);
-            if (t == typeof(uint)) return XmlConvert.ToUInt32(text);
-            if (t == typeof(ulong)) return XmlConvert.ToUInt64(text);
-            if (t == typeof(double)) return XmlConvert.ToDouble(text);
-            if (t == typeof(float)) return XmlConvert.ToSingle(text);
-            if (t == typeof(decimal)) return XmlConvert.ToDecimal(text);
-            if (t == typeof(Guid)) return XmlConvert.ToGuid(text);
+            if (t == typeof(bool)) return ParseBoolean(text);
+            if (t == typeof(char)) return (char)ushort.Parse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo);
+            if (t == typeof(byte)) return byte.Parse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo);
+            if (t == typeof(sbyte)) return sbyte.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+            if (t == typeof(short)) return short.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+            if (t == typeof(ushort)) return ushort.Parse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo);
+            if (t == typeof(int)) return int.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+            if (t == typeof(uint)) return uint.Parse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo);
+            if (t == typeof(long)) return long.Parse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo);
+            if (t == typeof(ulong)) return ulong.Parse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo);
+            if (t == typeof(Int128)) return Int128.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
+            if (t == typeof(UInt128)) return UInt128.Parse(text, NumberStyles.Integer, CultureInfo.InvariantCulture);
+            if (t == typeof(Half))
+            {
+                float value = ParseSingle(text);
+                return float.IsFinite(value) ? Half.Parse(text, NumberStyles.Float, CultureInfo.InvariantCulture) : (Half)value;
+            }
+            if (t == typeof(float)) return ParseSingle(text);
+            if (t == typeof(double)) return ParseDouble(text);
+            if (t == typeof(decimal)) return decimal.Parse(text, NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
             // RoundtripKind preserves the wire form's offset and kind exactly as the BCL
-            // XmlSerializer does (pinned by StockOraclePins.DateTimeReadsMatchRoundtripKind);
-            // Utc mode previously rewrote offset-bearing values.
+            // XmlSerializer does (pinned by StockOraclePins.DateTimeReadsMatchRoundtripKind).
             if (t == typeof(DateTime)) return XmlConvert.ToDateTime(text, XmlDateTimeSerializationMode.RoundtripKind);
+            if (t == typeof(DateTimeOffset)) return XmlConvert.ToDateTimeOffset(text);
             if (t == typeof(TimeSpan)) return XmlConvert.ToTimeSpan(text);
-            if (t == typeof(char))
-            {
-                // Wire form is the decimal code point (BCL-compatible). Stock accepts
-                // whitespace-padded values (oracle recording), so trim before parsing.
-                uint codePoint = XmlConvert.ToUInt32(text.Trim());
-                if (codePoint > 0xFFFF)
-                {
-                    throw new FormatException($"The character code point {codePoint} is outside the Unicode range.");
-                }
-                return (char)codePoint;
-            }
-            if (t.IsEnum)
-            {
-                // Stock parses enum values as exact, case-sensitive member names only;
-                // numeric text ("7"), other case variants and comma-separated combinations
-                // are rejected (stock oracle recording). Enum.Parse would wrongly accept
-                // numbers and comma lists, so match the member names directly and parse
-                // only the verified match.
-                // ponytail: Enum.GetNames allocates per read; add a per-type cache if enum
-                // parts ever show up in a hot path.
-                foreach (string name in Enum.GetNames(t))
-                {
-                    if (string.Equals(name, text, StringComparison.Ordinal))
-                    {
-                        return Enum.Parse(t, name, ignoreCase: false);
-                    }
-                }
-                throw new InvalidOperationException($"Value '{text}' is not a valid {t.Name}.");
-            }
+            if (t == typeof(Guid)) return XmlConvert.ToGuid(text);
+            if (t == typeof(byte[])) return Convert.FromBase64String(text);
+            if (t == typeof(Memory<byte>)) return new Memory<byte>(Convert.FromBase64String(text));
+            if (t == typeof(ReadOnlyMemory<byte>)) return new ReadOnlyMemory<byte>(Convert.FromBase64String(text));
+            if (t == typeof(Uri)) return new Uri(text, UriKind.RelativeOrAbsolute);
+            if (t == typeof(Version)) return Version.Parse(text);
+            if (t == typeof(DateOnly)) return DateOnly.ParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (t == typeof(TimeOnly)) return TimeOnly.ParseExact(text, new[] { "HH:mm:ss", "HH:mm:ss.FFFFFFF" }, CultureInfo.InvariantCulture);
+            if (t.IsEnum) return ParseEnum(text, t);
             throw new NotSupportedException($"Unsupported scalar type: {t.FullName}.");
         }
 
-        private const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
+        private static string FormatSingle(float value) => float.IsNegativeInfinity(value) ? "-INF"
+            : float.IsPositiveInfinity(value) ? "INF"
+            : value == 0 && float.IsNegative(value) ? "-0"
+            : value.ToString("R", NumberFormatInfo.InvariantInfo);
+
+        private static string FormatDouble(double value) => double.IsNegativeInfinity(value) ? "-INF"
+            : double.IsPositiveInfinity(value) ? "INF"
+            : value == 0 && double.IsNegative(value) ? "-0"
+            : value.ToString("R", NumberFormatInfo.InvariantInfo);
+
+        private static float ParseSingle(string text)
+        {
+            if (text == null) throw new ArgumentNullException(nameof(text));
+            ReadOnlySpan<char> value = text.AsSpan().Trim(" \t\r\n");
+            if (value.SequenceEqual("-INF")) return float.NegativeInfinity;
+            if (value.SequenceEqual("INF")) return float.PositiveInfinity;
+            float result = float.Parse(value, FloatingStyle, NumberFormatInfo.InvariantInfo);
+            return result == 0 && value.Length > 0 && value[0] == '-' ? -0f : result;
+        }
+
+        private static double ParseDouble(string text)
+        {
+            if (text == null) throw new ArgumentNullException(nameof(text));
+            ReadOnlySpan<char> value = text.AsSpan().Trim(" \t\r\n");
+            if (value.SequenceEqual("-INF")) return double.NegativeInfinity;
+            if (value.SequenceEqual("INF")) return double.PositiveInfinity;
+            double result = double.Parse(value, FloatingStyle | NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite, NumberFormatInfo.InvariantInfo);
+            return result == 0 && value.Length > 0 && value[0] == '-' ? -0d : result;
+        }
+
+        private static bool ParseBoolean(string text) => text.AsSpan().Trim(" \t\r\n") switch
+        {
+            "true" or "1" => true,
+            "false" or "0" => false,
+            _ => throw new FormatException($"The string '{text}' is not a valid Boolean value.")
+        };
+
+        private static string FormatDateTime(DateTime value)
+        {
+            string timestamp = value.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture);
+            return value.Kind switch
+            {
+                DateTimeKind.Utc => timestamp + "Z",
+                DateTimeKind.Local => timestamp + FormatOffset(TimeZoneInfo.Local.GetUtcOffset(value)),
+                _ => timestamp
+            };
+        }
+
+        private static string FormatDateTimeOffset(DateTimeOffset value) =>
+            value.DateTime.ToString("yyyy-MM-dd'T'HH:mm:ss.FFFFFFF", CultureInfo.InvariantCulture)
+            + (value.Offset == TimeSpan.Zero ? "Z" : FormatOffset(value.Offset));
+
+        private static string FormatOffset(TimeSpan offset)
+        {
+            string sign = offset < TimeSpan.Zero ? "-" : "+";
+            offset = offset.Duration();
+            return sign + offset.Hours.ToString("D2", CultureInfo.InvariantCulture) + ":"
+                + offset.Minutes.ToString("D2", CultureInfo.InvariantCulture);
+        }
+
+        private static string FormatEnum(Type enumType, object value)
+        {
+            EnumContract contract = _enumContracts.GetOrAdd(enumType, static t => new EnumContract(t));
+            if (contract.OversizedMessage != null) throw new OverflowException(contract.OversizedMessage);
+            long bits = Convert.ToInt64(value, CultureInfo.InvariantCulture);
+            string[] names = contract.Names;
+            long[] values = contract.Values;
+            for (int i = 0; i < names.Length; i++)
+            {
+                if (values[i] == bits) return names[i];
+            }
+            if (!contract.IsFlags)
+            {
+                throw new InvalidOperationException($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
+            }
+
+            var parts = new List<string>();
+            long covered = 0;
+            for (int i = 0; i < names.Length; i++)
+            {
+                long bit = values[i];
+                if (bit != 0 && (bits & bit) == bit)
+                {
+                    parts.Add(names[i]);
+                    covered |= bit;
+                }
+            }
+            if (covered != bits)
+            {
+                throw new InvalidOperationException($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
+            }
+            return string.Join(" ", parts);
+        }
+
+        private static object ParseEnum(string text, Type enumType)
+        {
+            if (text == null) throw new ArgumentNullException(nameof(text));
+            EnumContract contract = _enumContracts.GetOrAdd(enumType, static t => new EnumContract(t));
+            if (contract.OversizedMessage != null) throw new OverflowException(contract.OversizedMessage);
+            string[] names = contract.Names;
+            long[] values = contract.Values;
+            if (!contract.IsFlags)
+            {
+                for (int i = 0; i < names.Length; i++)
+                {
+                    if (string.Equals(text, names[i], StringComparison.Ordinal))
+                    {
+                        return Enum.ToObject(enumType, values[i]);
+                    }
+                }
+                throw new InvalidOperationException($"Instance validation error: '{text}' is not a valid value for {enumType.Name}.");
+            }
+
+            long result = 0;
+            foreach (string token in text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries))
+            {
+                int match = -1;
+                for (int i = 0; i < names.Length; i++)
+                {
+                    if (string.Equals(token, names[i], StringComparison.Ordinal))
+                    {
+                        match = i;
+                        break;
+                    }
+                }
+                if (match < 0)
+                {
+                    throw new InvalidOperationException($"Instance validation error: '{token}' is not a valid value for global::{contract.WriteDisplay}.");
+                }
+                result |= values[match];
+            }
+            return Enum.ToObject(enumType, result);
+        }
+
+        private sealed class EnumContract
+        {
+            public string[] Names { get; }
+            public long[] Values { get; }
+            public bool IsFlags { get; }
+            public string WriteDisplay { get; }
+            public string OversizedMessage { get; }
+
+            public EnumContract(Type enumType)
+            {
+                var names = new List<string>();
+                var values = new List<long>(16);
+                string oversized = null;
+                foreach (FieldInfo field in enumType.GetFields(BindingFlags.Public | BindingFlags.Static))
+                {
+                    if (!field.IsLiteral) continue;
+                    names.Add(field.Name);
+                    try
+                    {
+                        values.Add(Convert.ToInt64(field.GetRawConstantValue(), CultureInfo.InvariantCulture));
+                    }
+                    catch (OverflowException ex)
+                    {
+                        oversized ??= ex.Message;
+                        values.Add(0);
+                    }
+                }
+                Names = names.ToArray();
+                Values = values.ToArray();
+                IsFlags = enumType.GetCustomAttributes(typeof(FlagsAttribute), inherit: false).Length > 0;
+                WriteDisplay = (enumType.FullName ?? enumType.Name).Replace('+', '.');
+                OversizedMessage = oversized;
+            }
+        }
 
         // xsi:nil detection shared by body parts and headers so the null semantics are
         // defined once. Stock behavior (recorded against BCL XmlSerializer): nil unbinds
         // to null for reference types and Nullable<T>; a non-nullable value type cannot
         // represent null and fails like the stock formatter does.
-        internal static bool IsNilXml(string xml)
+        internal static bool IsNilElement(XmlDictionaryReader reader)
         {
-            var doc = new XmlDocument();
-            doc.Load(new StringReader(xml));
-            // XML Schema boolean lexical forms: "true" and "1" (whitespace-padded variants
-            // included) mark the element nil and stock unbinds both spellings to null.
-            // Anything else - including "false"/"0" - is ordinary content, not nil.
-            string value = doc.DocumentElement?.GetAttribute("nil", XsiNamespace)?.Trim();
-            return value == "true" || value == "1";
+            string value = reader.GetAttribute("nil", XsiNamespace);
+            if (value == null)
+            {
+                return false;
+            }
+            ReadOnlySpan<char> trimmed = value.AsSpan().Trim();
+            return trimmed.SequenceEqual("true") || trimmed.SequenceEqual("1");
         }
 
         internal static object NilValue(Type type)
@@ -401,19 +728,12 @@ namespace System.Text.Xml.CoreWCF
             return null;
         }
 
-        private static string ReadElementText(string xml)
-        {
-            var doc = new XmlDocument();
-            doc.Load(new StringReader(xml));
-            return doc.DocumentElement.InnerText ?? string.Empty;
-        }
-
         // Reads the element the reader is positioned on, producing its XML text
         // with the namespace preserved, then advances the reader past the element.
         internal static string ReadElementToString(XmlDictionaryReader reader)
         {
-            var sw = new StringWriter();
-            using (var writer = XmlWriter.Create(sw, new XmlWriterSettings { OmitXmlDeclaration = true }))
+            using var sw = new StringWriter();
+            using (var writer = XmlWriter.Create(sw, new XmlWriterSettings { OmitXmlDeclaration = true, NewLineHandling = NewLineHandling.Entitize }))
             {
                 WriteElement(reader, writer);
                 writer.Flush();
@@ -422,18 +742,28 @@ namespace System.Text.Xml.CoreWCF
             return sw.ToString();
         }
 
-        private static void WriteElement(XmlDictionaryReader reader, XmlWriter writer)
+        internal static void WriteElement(XmlDictionaryReader reader, XmlWriter writer)
+        {
+            writer.WriteStartElement(reader.LocalName, reader.NamespaceURI);
+            WriteElementContents(reader, writer);
+            writer.WriteEndElement();
+        }
+
+        internal static void WriteElementContents(XmlDictionaryReader reader, XmlWriter writer)
         {
             bool isEmpty = reader.IsEmptyElement;
-            writer.WriteStartElement(reader.LocalName, reader.NamespaceURI);
             while (reader.MoveToNextAttribute())
             {
+                if (reader.NamespaceURI == XmlnsNamespace)
+                {
+                    continue;
+                }
                 // Preserve the attribute's namespace (a prefix-only copy would lose it).
                 writer.WriteAttributeString(reader.LocalName, reader.NamespaceURI, reader.Value);
             }
+            reader.MoveToElement();
             if (isEmpty)
             {
-                writer.WriteEndElement();
                 return;
             }
             reader.Read();
@@ -446,8 +776,13 @@ namespace System.Text.Xml.CoreWCF
                         writer.WriteStartElement(reader.LocalName, reader.NamespaceURI);
                         while (reader.MoveToNextAttribute())
                         {
+                            if (reader.NamespaceURI == XmlnsNamespace)
+                            {
+                                continue;
+                            }
                             writer.WriteAttributeString(reader.LocalName, reader.NamespaceURI, reader.Value);
                         }
+                        reader.MoveToElement();
                         writer.WriteEndElement();
                         reader.Read();
                     }
@@ -466,12 +801,71 @@ namespace System.Text.Xml.CoreWCF
                     writer.WriteString(reader.Value);
                     reader.Read();
                 }
+                else if (reader.NodeType == XmlNodeType.Comment)
+                {
+                    writer.WriteComment(reader.Value);
+                    reader.Read();
+                }
+                else if (reader.NodeType == XmlNodeType.ProcessingInstruction)
+                {
+                    writer.WriteProcessingInstruction(reader.Name, reader.Value);
+                    reader.Read();
+                }
                 else
                 {
                     reader.Read();
                 }
             }
-            writer.WriteEndElement();
+        }
+
+        private sealed class StxPartMessageHeader : MessageHeader
+        {
+            private readonly PartInfo _part;
+            private readonly object _value;
+            private readonly byte[] _utf8Element;
+
+            public StxPartMessageHeader(PartInfo part, object value)
+            {
+                _part = part;
+                _value = value;
+                if (value == null)
+                {
+                    if (part.Type.IsValueType && Nullable.GetUnderlyingType(part.Type) is null)
+                    {
+                        throw new InvalidOperationException($"Null cannot represent '{part.Type}'.");
+                    }
+                }
+                else if (!IsScalarType(part.Type))
+                {
+                    _utf8Element = SerializeNonScalarPartToUtf8Bytes(value, part);
+                }
+            }
+
+            public override string Name => _part.Name;
+
+            public override string Namespace => _part.SerializeNamespace;
+
+            protected override void OnWriteHeaderContents(XmlDictionaryWriter writer, MessageVersion messageVersion)
+            {
+                if (_value == null)
+                {
+                    writer.WriteAttributeString("nil", XsiNamespace, "true");
+                    return;
+                }
+                if (IsScalarType(_part.Type))
+                {
+                    string text = FormatScalar(_value, _part.Type);
+                    if (text.Length > 0)
+                    {
+                        writer.WriteString(text);
+                    }
+                    return;
+                }
+                using var ms = new MemoryStream(_utf8Element, writable: false);
+                using var reader = XmlDictionaryReader.CreateTextReader(ms, XmlDictionaryReaderQuotas.Max);
+                reader.MoveToContent();
+                WriteElementContents(reader, writer);
+            }
         }
     }
 }
