@@ -230,7 +230,8 @@ public sealed class FastXmlReader
     {
         ReadOnlySpan<byte> literal = NormalizeLineEndings(_bytes, start, length) ?? _bytes.AsSpan(start, length);
         if (literal.Contains((byte)'&')) return Unescape(literal.ToArray());
-        return Encoding.UTF8.GetString(literal);
+        if (TryDecodeValue(literal, out var decoded)) return decoded;
+        return ""; // malformed UTF-8 already latched; completion checks reject the read (#404)
     }
 
     /// <summary>Decodes CDATA section content: literal character data with line endings normalized, never entity-decoded.</summary>
@@ -239,7 +240,8 @@ public sealed class FastXmlReader
         // The ReadText scan jumps over CDATA spans, so their content is validated here (probe C4).
         for (int i = start; i < start + length; i++) RejectIllegalLiteralChar(_bytes[i]);
         ReadOnlySpan<byte> literal = NormalizeLineEndings(_bytes, start, length) ?? _bytes.AsSpan(start, length);
-        return Encoding.UTF8.GetString(literal);
+        if (TryDecodeValue(literal, out var decoded)) return decoded;
+        return ""; // malformed UTF-8 already latched (#404)
     }
 
     /// <summary>Normalizes literal line endings (CRLF and lone CR become LF). Returns null when the range has no CR,
@@ -434,7 +436,9 @@ public sealed class FastXmlReader
             int next = NextAttributeToken(i, out var name, out int equals);
             if (IsPrefixedNamespaceDeclaration(name))
             {
-                string prefix = Encoding.UTF8.GetString(name.Slice(6));
+                // Issue #404: malformed UTF-8 in a declaration's prefix or URI latches instead of decoding to
+                // replacement characters and accepting the document where reflection throws.
+                if (!TryDecodeValue(name.Slice(6), out var prefix)) { i = next; continue; }
                 // 'S*' may precede '=' (#358): read the URI from the declared value.
                 int v = equals + 1;
                 while (v < _attrEnd && IsWhitespace(_bytes[v])) v++;
@@ -444,7 +448,7 @@ public sealed class FastXmlReader
                     int valEnd = IndexOf(quote, v + 1);
                     if (valEnd >= 0)
                     {
-                        string uri = Encoding.UTF8.GetString(_bytes.AsSpan(v + 1, valEnd - v - 1));
+                        if (!TryDecodeValue(_bytes.AsSpan(v + 1, valEnd - v - 1), out var uri)) { i = next; continue; } // latched (#404)
                         if (uri == XsiNamespace) merged.Add(prefix);
                         else merged.Remove(prefix);
                     }
@@ -593,7 +597,9 @@ public sealed class FastXmlReader
                     byte quote = _bytes[valStart];
                     int valEnd = IndexOf(quote, valStart + 1);
                     if (valEnd < 0) return null;
-                    return Encoding.UTF8.GetString(_bytes.AsSpan(valStart + 1, valEnd - valStart - 1).ToArray());
+                    // Issue #404: strict decode; a latched failure declines the read like reflection does.
+                    if (!TryDecodeValue(_bytes.AsSpan(valStart + 1, valEnd - valStart - 1), out var uri)) return null;
+                    return uri;
                 }
             }
             i = next;
@@ -800,6 +806,18 @@ public sealed class FastXmlReader
         return false;
     }
 
+    // Issue #404: malformed UTF-8 in value regions must fail closed - the reflection reader throws
+    // "Invalid or truncated XML byte sequence.", while Encoding.UTF8.GetString's replacement fallback silently
+    // corrupted values. One shared strict encoder; valid sequences pay nothing (same conversion loop, no throw).
+    private static readonly System.Text.UTF8Encoding s_strictUtf8 = new(false, throwOnInvalidBytes: true);
+
+    /// <summary>Decodes value bytes strictly; a malformed sequence latches StructuralError and returns false.</summary>
+    private bool TryDecodeValue(ReadOnlySpan<byte> bytes, out string text)
+    {
+        try { text = s_strictUtf8.GetString(bytes); return true; }
+        catch (System.Text.DecoderFallbackException) { text = ""; StructuralError = true; return false; }
+    }
+
     private int IndexOf(byte b, int from)
     {
         for (int i = from; i < _bytes.Length; i++)
@@ -826,9 +844,10 @@ public sealed class FastXmlReader
         return -1;
     }
 
-    private static string Unescape(byte[] text)
+    // Issue #404: instance method so every decoded segment can latch StructuralError on malformed UTF-8.
+    private string Unescape(byte[] text)
     {
-        if (!text.AsSpan().Contains((byte)'&')) return Encoding.UTF8.GetString(text);
+        if (!text.AsSpan().Contains((byte)'&')) return TryDecodeValue(text, out var plain) ? plain : "";
         var sb = new StringBuilder(text.Length);
         int i = 0, n = text.Length;
         while (i < n)
@@ -838,13 +857,15 @@ public sealed class FastXmlReader
                 // Decode the run of non-entity bytes as UTF-8 so multi-byte characters are preserved.
                 int start = i;
                 while (i < n && text[i] != (byte)'&') i++;
-                sb.Append(Encoding.UTF8.GetString(text, start, i - start));
+                sb.Append(TryDecodeValue(text.AsSpan(start, i - start), out var run) ? run : ""); // latched on malformed UTF-8 (#404)
                 continue;
             }
             int j = i + 1;
             while (j < n && text[j] != (byte)';') j++;
             if (j >= n) throw new System.Xml.XmlException("Malformed XML: unterminated character reference.");
-            sb.Append(DecodeCharReference(Encoding.UTF8.GetString(text, i + 1, j - i - 1)));
+            // A reference body with malformed UTF-8 latches instead of decoding to replacement characters (#404).
+            if (!TryDecodeValue(text.AsSpan(i + 1, j - i - 1), out var body)) { i = j + 1; continue; }
+            sb.Append(DecodeCharReference(body));
             i = j + 1;
         }
         return sb.ToString();
