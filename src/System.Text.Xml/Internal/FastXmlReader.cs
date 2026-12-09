@@ -821,16 +821,31 @@ public sealed class FastXmlReader
         catch (System.Text.DecoderFallbackException) { text = ""; StructuralError = true; return false; }
     }
 
-    /// <summary>True when bytes form valid UTF-8; an ASCII-only span short-circuits without decoding. Allocation-free, so
-    /// the hot attribute walk pays nothing on ordinary names (issue #404 review P2: malformed name bytes used to decode to
-    /// replacement characters and the token was then ignored - acceptance where reflection throws).</summary>
+    /// <summary>True when bytes form valid UTF-8 per RFC 3629 - the same sequences throwOnInvalidBytes rejects. An
+    /// ASCII-only span short-circuits; multi-byte sequences are validated by inspection: no decoding, no allocation, no
+    /// exceptions (issue #404 review P3). Malformed name bytes used to replace-decode and the token was then ignored -
+    /// acceptance where reflection throws.</summary>
     private static bool IsValidUtf8(ReadOnlySpan<byte> bytes)
     {
         int i = 0;
-        while (i < bytes.Length && bytes[i] < 0x80) i++;
-        if (i == bytes.Length) return true;
-        try { _ = s_strictUtf8.GetString(bytes.Slice(i)); return true; }
-        catch (System.Text.DecoderFallbackException) { return false; }
+        while (i < bytes.Length)
+        {
+            byte b = bytes[i];
+            if (b < 0x80) { i++; continue; } // ASCII fast path: the dominant shape, byte-compare only; interleaved runs stay valid.
+            int extra; // continuation bytes required after the lead
+            if (b is >= 0xC2 and <= 0xDF) extra = 1;
+            else if (b is >= 0xE0 and <= 0xEF) extra = 2;
+            else if (b is >= 0xF0 and <= 0xF4) extra = 3;
+            else return false; // C0/C1 overlong leads, stray continuation bytes (80-BF), F5-FF: invalid.
+            if (i + extra >= bytes.Length) return false; // truncated sequence or span end inside it.
+            byte lo = b switch { 0xE0 => 0xA0, 0xED => 0x80, 0xF0 => 0x90, 0xF4 => 0x80, _ => (byte)0x80 };
+            byte hi = b switch { 0xED => 0x9F, 0xF4 => 0x8F, _ => (byte)0xBF };
+            if (bytes[i + 1] < lo || bytes[i + 1] > hi) return false; // first continuation: overlong, surrogate or > U+10FFFF bound.
+            for (int k = 2; k <= extra; k++)
+                if (bytes[i + k] is < 0x80 or > 0xBF) return false;
+            i += extra + 1;
+        }
+        return true;
     }
 
     private int IndexOf(byte b, int from)
