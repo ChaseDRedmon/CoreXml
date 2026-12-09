@@ -2969,6 +2969,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.AppendLine();
                 b.Append("} else {");
                 b.AppendLine();
+                // Review P2-2: reflection rejects a runtime-type mismatch before reading the child's attributes
+                // (XmlSerializer.cs:738 precedes attribute enumeration), so the guard opens this block ahead of
+                // AppendAttributes below; Serialize{M}'s own entry guard would fire too late.
+                EmitIdentityGuard(b, local, nested, "__idG");
                 b.Append("    sb.Append(").Append(Literal("<" + xmlName)).Append(");");
                 b.AppendLine();
                 if (HasAttributeProperties(coreAssembly, nested))
@@ -3094,7 +3098,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             // Same rule as nested models: a written text member commits reflection to an explicit close.
             var itemHasText = GetTextMember(coreAssembly, nn) is not null;
             b.Append("foreach (var __it in ").Append(sourceExpr).Append(") {");
-            b.AppendLine();            if (supportIndentation)
+            b.AppendLine();            // Review P2-2: same ordering rule as nested members - the identity guard precedes AppendAttributes
+            // and every member read for the item; null items keep their existing behavior (reflection skips them).
+            EmitIdentityGuard(b, "__it", nn, "__idI");            if (supportIndentation)
             {
                 b.Append("    if (Options.WriteIndented) AppendLayout(sb, depth + 2);");
                 b.AppendLine();
