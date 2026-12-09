@@ -2667,6 +2667,23 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     }
 
 
+    // Reflection rejects instances whose runtime type differs from the declared object-model contract
+    // ("Polymorphism requires an explicit converter (not implicit type truncation).", XmlSerializer.cs:738)
+    // before reading members or attributes, and skips null values. Every emitted fragment that writes an
+    // instance calls this helper so the guard precedes attribute getters, member reads and empty-body
+    // rewrites. Object.GetType is nonvirtual, so a model-hidden GetType cannot intercept it; the separate
+    // object-typed local keeps the parameter trusted non-null downstream (testing o directly warns CS8602).
+    private static void EmitIdentityGuard(StringBuilder b, string sourceExpr, INamedTypeSymbol model, string localName = "__ident")
+    {
+        var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        // The entry guard declares __ident at method scope; guards inside nested blocks must use distinct names
+        // (CS0136), while disjoint sibling blocks may share one.
+        b.Append("global::System.Object? ").Append(localName).Append(" = ").Append(sourceExpr).Append(";");
+        b.AppendLine();
+        b.Append("if (").Append(localName).Append(" is not null && ").Append(localName).Append(".GetType() != typeof(").Append(full).Append(")) throw new global::System.NotSupportedException(\"Polymorphism requires an explicit converter (not implicit type truncation).\");");
+        b.AppendLine();
+    }
+
     private static void EmitWriteMethod(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
         List<INamedTypeSymbol> writeModels, HashSet<INamedTypeSymbol> nsModels, bool supportIndentation)
     {
@@ -2684,10 +2701,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         // method already handles null o the way it always has. The check tests a separate object-typed local so
         // o stays trusted non-null downstream (testing o directly would mark it maybe-null and warn on every
         // member read), and Object.GetType is nonvirtual, so a model-hidden GetType cannot intercept.
-        b.Append("global::System.Object? __ident = o;");
-        b.AppendLine();
-        b.Append("if (__ident is not null && __ident.GetType() != typeof(").Append(full).Append(")) throw new global::System.NotSupportedException(\"Polymorphism requires an explicit converter (not implicit type truncation).\");");
-        b.AppendLine();
+        EmitIdentityGuard(b, "o", model);
         bool hasTextMember = GetTextMember(coreAssembly, model) is not null;
         if (!hasTextMember && supportIndentation)
         {
@@ -2921,6 +2935,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     b.AppendLine();
                     b.Append("} else if (__cn.").Append(childTextProp).Append(" is not null) {");
                     b.AppendLine();
+                    // Guard before EmitNestedElementOpen: it appends the child's attributes (review P2-2 ordering),
+                    // and this branch reaches Serialize only after them.
+                    EmitIdentityGuard(b, "__cn", nested, "__idT");
                     EmitNestedElementOpen(b, xmlName, coreAssembly, nested, "__cn", nsModels, model, childNs, "    ");
                     b.Append("    sb.Append(").Append(Literal(">")).Append(");");
                     b.AppendLine();
@@ -2930,6 +2947,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     b.AppendLine();
                     b.Append("} else {");
                     b.AppendLine();
+                    // Review P2-1: the self-closing rewrite never invokes Serialize{M}, so the entry guard cannot
+                    // fire here; a derived child with null text must still be rejected before any attribute read.
+                    EmitIdentityGuard(b, "__cn", nested, "__idT");
                     EmitNestedElementOpen(b, xmlName, coreAssembly, nested, "__cn", nsModels, model, childNs, "    ");
                     b.Append("    sb.Append(").Append(Literal(" />")).Append(");");
                     b.AppendLine();
@@ -3074,8 +3094,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             // Same rule as nested models: a written text member commits reflection to an explicit close.
             var itemHasText = GetTextMember(coreAssembly, nn) is not null;
             b.Append("foreach (var __it in ").Append(sourceExpr).Append(") {");
-            b.AppendLine();
-            if (supportIndentation)
+            b.AppendLine();            if (supportIndentation)
             {
                 b.Append("    if (Options.WriteIndented) AppendLayout(sb, depth + 2);");
                 b.AppendLine();
