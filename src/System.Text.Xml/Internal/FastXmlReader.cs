@@ -697,6 +697,9 @@ public sealed class FastXmlReader
         int seenCount = 0;
         HashSet<string>? dupSet = null;             // upgraded hash set once a region passes the pairwise cap
         bool anyToken = false;
+        // Issue #402 review P2-2: prefixed non-declaration tokens are counted (excluding the predefined 'xml'
+        // prefix, which cannot collide); two or more decline to the fallback reader below.
+        int prefixedCount = 0;
         i = _attrStart;
         while (i < _attrEnd)
         {
@@ -743,6 +746,13 @@ public sealed class FastXmlReader
                         string prefix = Encoding.UTF8.GetString(name.Slice(0, colon));
                         // The xml prefix is predefined by the XML Namespaces specification.
                         if (prefix != "xml" && !(scope?.Contains(prefix) ?? false)) StructuralError = true;
+                        // Issue #402 review P2-2: expanded-name uniqueness cannot be verified here (scopes hold
+                        // prefixes, not URIs), and reflection rejects duplicate expanded names bound through
+                        // different prefixes ("Duplicate expanded attribute name.", e.g. p:z / q:z on one URI).
+                        // Two or more non-declaration prefixed attributes therefore decline to the fallback
+                        // reader; a single prefixed attribute keeps today's acceptance and 'xml:'-prefixed
+                        // attributes cannot collide with anything.
+                        if (prefix != "xml") prefixedCount++;
                     }
                 }
             }
@@ -778,6 +788,7 @@ public sealed class FastXmlReader
             }
             i = next;
         }
+        if (prefixedCount >= 2) StructuralError = true;
         _prefixScopes.Push(own ?? parentScope);
         return hasNonNamespace;
     }

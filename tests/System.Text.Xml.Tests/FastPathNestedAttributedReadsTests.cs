@@ -44,7 +44,17 @@ public class RDTextOuter
     public RDTextAttr? TA { get; set; }
 }
 
-[SX.XmlSerializable(typeof(RDAttrInner)), SX.XmlSerializable(typeof(RDOuter)), SX.XmlSerializable(typeof(RDPlainNested))]
+public class RDReqAttrItem
+{
+    [SX.XmlAttribute("A"), SX.XmlRequired] public string A { get; set; } = "";
+}
+
+public class RDReqAttrOuter
+{
+    public List<RDReqAttrItem> Items { get; set; } = new();
+}
+
+[SX.XmlSerializable(typeof(RDReqAttrItem)), SX.XmlSerializable(typeof(RDReqAttrOuter)), SX.XmlSerializable(typeof(RDAttrInner)), SX.XmlSerializable(typeof(RDOuter)), SX.XmlSerializable(typeof(RDPlainNested))]
 [SX.XmlSerializable(typeof(RDTextAttr)), SX.XmlSerializable(typeof(RDTextOuter))]
 public partial class RDReadContext : XmlSerializerContext;
 
@@ -176,6 +186,53 @@ public class FastPathNestedAttributedReadsTests
         var itemEx = Xunit.Record.Exception(() => S.Deserialize(item, typeof(RDOuter), new XmlSerializerOptions()));
         Assert.NotNull(itemEx);
         Assert.Contains("not permitted in an attribute value", itemEx!.Message);
+    }
+
+    [Fact]
+    public void PrefixedAttributeDuplicates_Decline_SinglePrefixedStillAccepts()
+    {
+        // Oracle S3/S4: reflection rejects duplicate expanded names bound through different prefixes
+        // ("Duplicate expanded attribute name."), which the lexical duplicate latch cannot see. Two or more
+        // non-declaration prefixed attributes now decline; a single bound prefixed attribute keeps its
+        // acceptance (the fallback reader ignores its unknown expanded name exactly as before).
+        var dup = Utf("<RDOuter><At A=\"x\" xmlns:p=\"urn:u\" xmlns:q=\"urn:u\" p:z=\"1\" q:z=\"2\"></At></RDOuter>");
+        Assert.False(Ctx().TryDeserialize(typeof(RDOuter), dup, out _));
+        var ex = Xunit.Record.Exception(() => S.Deserialize(dup, typeof(RDOuter), new XmlSerializerOptions()));
+        Assert.NotNull(ex);
+        Assert.Contains("Duplicate expanded attribute name", ex!.Message);
+
+        var single = Utf("<RDOuter><At A=\"x\" xmlns:p=\"urn:u\" p:z=\"1\"></At></RDOuter>");
+        Assert.True(Ctx().TryDeserialize(typeof(RDOuter), single, out var value));
+        var doc = Assert.IsType<RDOuter>(value);
+        Assert.Equal("x", doc.At!.A);
+        var refDoc = Assert.IsType<RDOuter>(S.Deserialize(single, typeof(RDOuter), new XmlSerializerOptions()));
+        Assert.Equal(refDoc.At!.A, doc.At.A);
+    }
+
+    [Fact]
+    public void AttributedItemModels_SelfClosingAttributeFree_Defaults_And_RequiredOpenForm_Accepts()
+    {
+        // Review coverage gaps: an attribute-FREE self-closing item of an attributed model still default-entries
+        // (no attributes to lose), and a required-attribute item model accepts its open-form attributed tag.
+        var freeWire = Utf("<RDOuter><Items><Item/><Item A=\"y\"><E>2</E></Item></Items></RDOuter>");
+        Assert.True(Ctx().TryDeserialize(typeof(RDOuter), freeWire, out var freeValue));
+        var freeDoc = Assert.IsType<RDOuter>(freeValue);
+        Assert.Equal(2, freeDoc.Items.Count);
+        Assert.Equal("a", freeDoc.Items[0].A); // the declared default, as reflection materializes it
+
+        var reqCtx = new RDReadContext(new XmlSerializerOptions());
+        var reqWire = Utf("<RDReqAttrOuter><Items><Item A=\"q\"></Item></Items></RDReqAttrOuter>");
+        Assert.True(reqCtx.TryDeserialize(typeof(RDReqAttrOuter), reqWire, out var reqValue));
+        var reqDoc = Assert.IsType<RDReqAttrOuter>(reqValue);
+        Assert.Single(reqDoc.Items);
+        Assert.Equal("q", reqDoc.Items[0].A);
+
+        // The self-closing required-attribute item declines; reflection reports the missing member.
+        var missWire = Utf("<RDReqAttrOuter><Items><Item/></Items></RDReqAttrOuter>");
+        Assert.False(reqCtx.TryDeserialize(typeof(RDReqAttrOuter), missWire, out _));
+        var reqEx = Xunit.Record.Exception(() => S.Deserialize(missWire, typeof(RDReqAttrOuter), new XmlSerializerOptions()));
+        Assert.NotNull(reqEx);
+        Assert.Contains("Required member", reqEx!.Message);
     }
 
     [Fact]
