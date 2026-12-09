@@ -66,7 +66,27 @@ public class NDAttrParent
     [XmlElement("X")] public NDAttrChild? X { get; set; }
 }
 
-[XmlSerializable(typeof(NDChild)), XmlSerializable(typeof(NDParent)), XmlSerializable(typeof(NDListHolder)), XmlSerializable(typeof(NDTextNode)), XmlSerializable(typeof(NDTextParent)), XmlSerializable(typeof(NDAttrParent))]
+public class NDTextValChild
+{
+    // Side-effecting nullable-text getter: the round-2 fix must reject derived instances before the
+    // branch condition reads it.
+    public static int TextGetterRuns;
+
+    [XmlText]
+    public int? T { get { TextGetterRuns++; return null; } }
+}
+
+public class NDTextValDerived : NDTextValChild
+{
+    [XmlElement("D")] public string? D { get; set; }
+}
+
+public class NDTextValParent
+{
+    [XmlElement("C")] public NDTextValChild? C { get; set; }
+}
+
+[XmlSerializable(typeof(NDChild)), XmlSerializable(typeof(NDParent)), XmlSerializable(typeof(NDListHolder)), XmlSerializable(typeof(NDTextNode)), XmlSerializable(typeof(NDTextParent)), XmlSerializable(typeof(NDAttrParent)), XmlSerializable(typeof(NDTextValParent))]
 public partial class NDDerivedContext : XmlSerializerContext;
 
 public sealed class FastPathNestedDerivedTests
@@ -162,6 +182,35 @@ public sealed class FastPathNestedDerivedTests
         Assert.Equal(1, NDAttrChild.GetterRuns);
         var ctx = new NDDerivedContext(new XmlSerializerOptions());
         Assert.True(ctx.TrySerialize(typeof(NDAttrParent), exact, out var fast));
+        Assert.Equal(wire, fast);
+    }
+
+    // Review round-2 P2: the nullable-text branch condition itself read a derived child's text getter
+    // before any guard fired. One guard now precedes every __cn read in the block.
+    [Fact]
+    public void DerivedChild_TextGetterNeverRuns_IdentityThrowParity()
+    {
+        NDTextValChild.TextGetterRuns = 0;
+        var parent = new NDTextValParent { C = new NDTextValDerived { D = "d" } };
+
+        var viaFast = Xunit.Record.Exception(() => new NDDerivedContext(new XmlSerializerOptions()).TrySerialize(typeof(NDTextValParent), parent, out _));
+        var viaReflection = Xunit.Record.Exception(() => S.SerializeToUtf8Bytes((object)parent, typeof(NDTextValParent), new XmlSerializerOptions()));
+
+        Assert.NotNull(viaFast);
+        Assert.NotNull(viaReflection);
+        Assert.IsType<NotSupportedException>(viaReflection);
+        Assert.Equal(IdentityMessage, viaReflection!.Message);
+        Assert.Equal(viaReflection.GetType(), viaFast!.GetType());
+        Assert.Equal(viaReflection.Message, viaFast.Message);
+        Assert.Equal(0, NDTextValChild.TextGetterRuns);
+
+        // Exact control: the same shape with an exact-typed child self-closes after one getter read.
+        NDTextValChild.TextGetterRuns = 0;
+        var exact = new NDTextValParent { C = new NDTextValChild() };
+        byte[] wire = S.SerializeToUtf8Bytes(exact, new XmlSerializerOptions());
+        Assert.Equal(1, NDTextValChild.TextGetterRuns);
+        var ctx = new NDDerivedContext(new XmlSerializerOptions());
+        Assert.True(ctx.TrySerialize(typeof(NDTextValParent), exact, out var fast));
         Assert.Equal(wire, fast);
     }
 
