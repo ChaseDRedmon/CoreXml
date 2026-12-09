@@ -254,6 +254,34 @@ public sealed class FastPathOptionsFallbackTests
     }
 
     [Fact]
+    public void ModelHidingGetType_SubclassStillDeclines_AndRoutesMatchReflection()
+    {
+        var derived = new HidingDerivedModel { B = "b", D = "d" };
+        HidingBaseModel upcast = derived;
+
+        var ctx = new HidingBaseContext(new XmlSerializerOptions());
+        Assert.False(ctx.TrySerialize(typeof(HidingBaseModel), derived, out var fastBytes));
+        Assert.Null(fastBytes);
+
+        // Exact instances stay fast even with the hidden member present: Object.GetType virtual dispatch never
+        // calls it. (value.GetType() binds statically through System.Object.)
+        var exact = new HidingBaseModel { B = "b" };
+        byte[] wire = S.SerializeToUtf8Bytes(exact, new XmlSerializerOptions());
+        Assert.True(ctx.TrySerialize(typeof(HidingBaseModel), exact, out var exactBytes));
+        Assert.Equal(wire, exactBytes);
+
+        // The subclass instance throws identically on every public route (hidden member must not intercept).
+        var viaGenericCtx = Xunit.Record.Exception(() => S.SerializeToUtf8Bytes(upcast, new HidingBaseContext(new XmlSerializerOptions())));
+        var viaReflection = Xunit.Record.Exception(() => S.SerializeToUtf8Bytes((object)upcast, typeof(HidingBaseModel), new XmlSerializerOptions()));
+        Assert.NotNull(viaGenericCtx);
+        Assert.NotNull(viaReflection);
+        Assert.IsType<NotSupportedException>(viaReflection);
+        Assert.Equal("Polymorphism requires an explicit converter (not implicit type truncation).", viaReflection!.Message);
+        Assert.Equal(viaReflection.Message, viaGenericCtx!.Message);
+        Assert.Equal(viaReflection.GetType(), viaGenericCtx.GetType());
+    }
+
+    [Fact]
     public void ExactInstance_StillFastAndByteParity()
     {
         // The identity guard must not affect exact-runtime-type instances: control stays fast and byte-exact.
@@ -280,3 +308,20 @@ public class WriteDerivedModel : WriteBaseModel
 
 [XmlSerializable(typeof(WriteBaseModel))]
 public partial class WriteBaseContext : XmlSerializerContext;
+
+// Review P2: a model can hide object.GetType(); the emitted guard must bind through value (System.Object)
+// so virtual dispatch always observes the runtime type. The hider below returns its own declaring type even
+// for subclass instances, which would let an assignability-only or __v-bound check truncate silently.
+public class HidingBaseModel
+{
+    [XmlElement("B")] public string? B { get; set; }
+    public new Type GetType() => typeof(HidingBaseModel);
+}
+
+public class HidingDerivedModel : HidingBaseModel
+{
+    [XmlElement("D")] public string? D { get; set; }
+}
+
+[XmlSerializable(typeof(HidingBaseModel))]
+public partial class HidingBaseContext : XmlSerializerContext;
