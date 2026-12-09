@@ -74,6 +74,27 @@ public class FastPathSelfClosingHolder
 [XmlSerializable(typeof(FastPathSelfClosingHolder))]
 public partial class FastPathSelfClosingContext : XmlSerializerContext;
 
+// Required-member shapes for the review-fix regression: #360's presence checks live at Read… completion, so
+// self-closing acceptance must decline these models instead of constructing an empty pending that skips them.
+public class FastPathRequiredInner
+{
+    [XmlRequired] public string? V { get; set; }
+}
+
+public class FastPathRequiredItem
+{
+    [XmlRequired] public int N { get; set; }
+}
+
+public class FastPathRequiredHolder
+{
+    public FastPathRequiredInner? R { get; set; }
+    public List<FastPathRequiredItem> Its { get; set; } = new();
+}
+
+[XmlSerializable(typeof(FastPathRequiredHolder))]
+public partial class FastPathRequiredContext : XmlSerializerContext;
+
 // Empty collection bodies, empty attribute-only nested models, and populated graphs must be
 // byte-identical to the reflection writer in both compact and indented modes: the generated
 // one-pass write path rewrites an open tag as self-closing whenever its body stays empty
@@ -301,5 +322,38 @@ public sealed class FastPathEmptySelfClosingTests
         Assert.Equal("", ((FastPathTextHolder)pv!).T!.Text);
         Assert.True(ctx.TryDeserialize(typeof(FastPathTextHolder), Doc("<FastPathTextHolder><L /></FastPathTextHolder>"), out var lv));
         Assert.Empty(((FastPathTextHolder)lv!).L);
+    }
+    [Fact]
+    public void SelfClosingWithMissingRequiredMembers_DeclinesAndReflectionThrowsIdentically()
+    {
+        // Review P2 (oracle run-11/12): an empty pending would skip Read…'s required-presence checks and
+        // silently accept what reflection rejects with "Required member 'X' is missing.", so models with any
+        // [XmlRequired] member decline at both self-closing acceptance sites.
+        const string nestedDoc = "<FastPathRequiredHolder><R /></FastPathRequiredHolder>";
+        const string itemDoc = "<FastPathRequiredHolder><Its><Item /></Its></FastPathRequiredHolder>";
+        var gate = new FastPathRequiredContext(new XmlSerializerOptions());
+        Assert.False(gate.TryDeserialize(typeof(FastPathRequiredHolder), Doc(nestedDoc), out _));
+        Assert.False(gate.TryDeserialize(typeof(FastPathRequiredHolder), Doc(itemDoc), out _));
+
+        // The public route surfaces reflection's throw unchanged on both shapes.
+        var pub = new FastPathRequiredContext(new XmlSerializerOptions());
+        var nestedCtx = Xunit.Record.Exception(() => S.Deserialize<FastPathRequiredHolder>(Doc(nestedDoc), pub));
+        var nestedRef = Xunit.Record.Exception(() => S.Deserialize<FastPathRequiredHolder>(Doc(nestedDoc), new XmlSerializerOptions()));
+        Assert.NotNull(nestedCtx);
+        Assert.Contains("Required member 'V'", nestedCtx!.Message);
+        Assert.Equal(nestedRef!.Message, nestedCtx.Message);
+        var itemCtx = Xunit.Record.Exception(() => S.Deserialize<FastPathRequiredHolder>(Doc(itemDoc), pub));
+        var itemRef = Xunit.Record.Exception(() => S.Deserialize<FastPathRequiredHolder>(Doc(itemDoc), new XmlSerializerOptions()));
+        Assert.NotNull(itemCtx);
+        Assert.Contains("Required member 'N'", itemCtx!.Message);
+        Assert.Equal(itemRef!.Message, itemCtx.Message);
+
+        // Eligibility is not lost broadly: a populated required member still takes the fast route, and an
+        // empty wrapper (zero items constructs nothing) keeps its acceptance for required-item collections.
+        var ok = new FastPathRequiredContext(new XmlSerializerOptions());
+        Assert.True(ok.TryDeserialize(typeof(FastPathRequiredHolder), Doc("<FastPathRequiredHolder><R><V>x</V></R></FastPathRequiredHolder>"), out var pv));
+        Assert.Equal("x", ((FastPathRequiredHolder)pv!).R!.V);
+        Assert.True(ok.TryDeserialize(typeof(FastPathRequiredHolder), Doc("<FastPathRequiredHolder><Its /></FastPathRequiredHolder>"), out var iv));
+        Assert.Empty(((FastPathRequiredHolder)iv!).Its);
     }
 }
