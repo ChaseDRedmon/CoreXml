@@ -227,4 +227,101 @@ public sealed class FastPathOptionsFallbackTests
         Assert.Equal(wire, bytes);
         Assert.True(ctx.TryDeserialize(typeof(DepthOuter), wire, out _));
     }
+    [Fact]
+    public void SubclassInstance_Declines_AndEveryRouteMatchesReflectionThrow()
+    {
+        var derived = new WriteDerivedModel { B = "b", D = "d" };
+        WriteBaseModel upcast = derived;
+
+        // The generated gate declines instead of emitting truncated base-view bytes.
+        var ctx = new WriteBaseContext(new XmlSerializerOptions());
+        Assert.False(ctx.TrySerialize(typeof(WriteBaseModel), derived, out var fastBytes));
+        Assert.Null(fastBytes);
+
+        // Every public context route and pure reflection throw identically (type and message).
+        var viaGenericCtx = Xunit.Record.Exception(() => S.SerializeToUtf8Bytes(upcast, new WriteBaseContext(new XmlSerializerOptions())));
+        var viaObjectCtx = Xunit.Record.Exception(() => S.SerializeToUtf8Bytes((object)upcast, typeof(WriteBaseModel), new WriteBaseContext(new XmlSerializerOptions())));
+        var viaReflection = Xunit.Record.Exception(() => S.SerializeToUtf8Bytes((object)upcast, typeof(WriteBaseModel), new XmlSerializerOptions()));
+        Assert.NotNull(viaGenericCtx);
+        Assert.NotNull(viaObjectCtx);
+        Assert.NotNull(viaReflection);
+        Assert.Equal("Polymorphism requires an explicit converter (not implicit type truncation).", viaReflection!.Message);
+        Assert.IsType<NotSupportedException>(viaReflection);
+        Assert.Equal(viaReflection.Message, viaGenericCtx!.Message);
+        Assert.Equal(viaReflection.GetType(), viaGenericCtx.GetType());
+        Assert.Equal(viaReflection.Message, viaObjectCtx!.Message);
+        Assert.Equal(viaReflection.GetType(), viaObjectCtx.GetType());
+    }
+
+    [Fact]
+    public void ModelHidingGetType_SubclassStillDeclines_AndRoutesMatchReflection()
+    {
+        var derived = new HidingDerivedModel { B = "b", D = "d" };
+        HidingBaseModel upcast = derived;
+
+        var ctx = new HidingBaseContext(new XmlSerializerOptions());
+        Assert.False(ctx.TrySerialize(typeof(HidingBaseModel), derived, out var fastBytes));
+        Assert.Null(fastBytes);
+
+        // Exact instances stay fast even with the hidden member present: the emitted guard casts to
+        // System.Object, whose nonvirtual GetType can never be intercepted by the hidden member.
+        var exact = new HidingBaseModel { B = "b" };
+        byte[] wire = S.SerializeToUtf8Bytes(exact, new XmlSerializerOptions());
+        Assert.True(ctx.TrySerialize(typeof(HidingBaseModel), exact, out var exactBytes));
+        Assert.Equal(wire, exactBytes);
+
+        // The subclass instance throws identically on every public route (hidden member must not intercept).
+        var viaGenericCtx = Xunit.Record.Exception(() => S.SerializeToUtf8Bytes(upcast, new HidingBaseContext(new XmlSerializerOptions())));
+        var viaReflection = Xunit.Record.Exception(() => S.SerializeToUtf8Bytes((object)upcast, typeof(HidingBaseModel), new XmlSerializerOptions()));
+        Assert.NotNull(viaGenericCtx);
+        Assert.NotNull(viaReflection);
+        Assert.IsType<NotSupportedException>(viaReflection);
+        Assert.Equal("Polymorphism requires an explicit converter (not implicit type truncation).", viaReflection!.Message);
+        Assert.Equal(viaReflection.Message, viaGenericCtx!.Message);
+        Assert.Equal(viaReflection.GetType(), viaGenericCtx.GetType());
+    }
+
+    [Fact]
+    public void ExactInstance_StillFastAndByteParity()
+    {
+        // The identity guard must not affect exact-runtime-type instances: control stays fast and byte-exact.
+        var model = new WriteBaseModel { B = "b" };
+        byte[] wire = S.SerializeToUtf8Bytes(model, new XmlSerializerOptions());
+        var ctx = new WriteBaseContext(new XmlSerializerOptions());
+        Assert.True(ctx.TrySerialize(typeof(WriteBaseModel), model, out var bytes));
+        Assert.Equal(wire, bytes);
+    }
 }
+
+// Derived-instance write acceptance (queued #279 investigation candidate): reflection requires exact
+// runtime-type identity for object models — an upcast subclass instance throws on every route — so the
+// generated TrySerialize must decline rather than silently writing a base view with derived data missing.
+public class WriteBaseModel
+{
+    [XmlElement("B")] public string? B { get; set; }
+}
+
+public class WriteDerivedModel : WriteBaseModel
+{
+    [XmlElement("D")] public string? D { get; set; }
+}
+
+[XmlSerializable(typeof(WriteBaseModel))]
+public partial class WriteBaseContext : XmlSerializerContext;
+
+// Review P2: a model can hide object.GetType(); the emitted guard binds through an explicit System.Object cast
+// so the nonvirtual Object.GetType always observes the runtime type. The hider below returns its own declaring type even
+// for subclass instances, which would let an assignability-only or __v-bound check truncate silently.
+public class HidingBaseModel
+{
+    [XmlElement("B")] public string? B { get; set; }
+    public new Type GetType() => typeof(HidingBaseModel);
+}
+
+public class HidingDerivedModel : HidingBaseModel
+{
+    [XmlElement("D")] public string? D { get; set; }
+}
+
+[XmlSerializable(typeof(HidingBaseModel))]
+public partial class HidingBaseContext : XmlSerializerContext;
