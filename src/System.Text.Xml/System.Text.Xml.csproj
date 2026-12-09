@@ -9,20 +9,23 @@
     <RepositoryUrl>https://github.com/ChaseDRedmon/System.Text.Xml</RepositoryUrl>
   </PropertyGroup>
 
-  <!-- Debug-only conformance seam (issue #287). -->
+  <!-- Debug-only conformance seam (issue #287): the Internal/Conformance folder and its test
+       consumer exist only in DEBUG builds. Release excludes the sources via the Compile Remove
+       below; any leaked source file fails the build loudly instead of shipping dead code. -->
   <ItemGroup Condition="'$(Configuration)' != 'Debug'">
     <Compile Remove="Internal/Conformance/**/*.cs" />
   </ItemGroup>
   <Target Name="VerifyNoReleaseConformanceSeamReferences" AfterTargets="Build">
-    <Error Condition="'$(Configuration)' != 'Debug' And '@(Compile->WithMetadataValue('Identity', '**/Internal/Conformance/*.cs'))' != ''"
-           Text="Debug conformance seam sources leaked into a '$(Configuration)' build." />
+    <ItemGroup Condition="'$(Configuration)' != 'Debug'">
+      <_LeakedConformanceSeam Include="@(Compile)"
+                              Condition="$([System.String]::Copy('%(Identity)').Replace('\', '/').Contains('Internal/Conformance/'))" />
+    </ItemGroup>
+    <Error Condition="'$(Configuration)' != 'Debug' And '@(_LeakedConformanceSeam)' != ''"
+           Text="Debug conformance seam sources leaked into a '$(Configuration)' build: @(_LeakedConformanceSeam)." />
   </Target>
   <ItemGroup>
     <InternalsVisibleTo Include="System.Text.Xml.Tests" />
     <InternalsVisibleTo Include="XmlConformance" />
-    <!-- Debug-only conformance seam (issue #287): the Internal/Conformance folder and its test
-         consumer exist only in DEBUG builds. Release excludes the sources via the Compile Remove
-         below; any leaked reference fails the build loudly instead of shipping dead code. -->
     <None Include="../../README.md" Pack="true" PackagePath="/" />
     <None Update="DOTNET-LICENSE.txt" Pack="true" PackagePath="/" />
   </ItemGroup>

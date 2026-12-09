@@ -5,11 +5,11 @@
 // ParserErrorCode-based failure classification identical to CandidateStreamCorpusTests. The seam's
 // only new capability is reader injection (IXmlReader adapters in the core's Internal/Conformance
 // folder, Debug-only). Development aids: STX_CONFORMANCE_AUDIT=1 collects every divergence in one
-// walk instead of failing at the first; known core gaps are pinned in the registry below.
+// walk instead of failing at the first; STX_CONFORMANCE_READER=candidate|options|token selects the
+// injected reader route; known core gaps are pinned in the registry below.
 
 using System.Security.Cryptography;
 using System.Text;
-using System.Text.Json;
 using System.Text.Xml;
 using System.Text.Xml.Internal.Conformance;
 using System.Text.Xml.Internal.Reader;
@@ -27,13 +27,25 @@ public sealed class W3cCorpusReaderConformanceTests(ITestOutputHelper output)
     private const long MaxInputBytes = 16 * 1024 * 1024;
 
     // Development knob: "candidate" = internal event reader (the established corpus profile);
-    // "options" = public CreateReader(Stream); "token" = public byte/token reader. Switch for
-    // local debugging; the Release build excludes this whole file.
-    private const string ReaderSelection = "candidate";
+    // "options" = public CreateReader(Stream); "token" = public byte/token reader. Switch via
+    // STX_CONFORMANCE_READER for local debugging; the Release build excludes this whole file.
+    private static readonly string ReaderSelection =
+        Environment.GetEnvironmentVariable("STX_CONFORMANCE_READER") is { Length: > 0 } selection
+            ? selection
+            : "candidate";
 
     // Audit mode collects every divergence in one walk instead of failing at the first; use it to
     // build the known-gap registry, then run in gate mode (unset) for pass/fail.
     private static readonly bool AuditMode = Environment.GetEnvironmentVariable("STX_CONFORMANCE_AUDIT") == "1";
+
+    internal enum WalkFailureDisposition
+    {
+        PolicyQuota,
+        Unsupported,
+        Unverified,
+        Rejected,
+        Divergence,
+    }
 
     [CorpusFact, Trait("Category", "Corpus")]
     public void Corpus_catalog_cases_walk_through_injected_readers()
@@ -116,16 +128,18 @@ public sealed class W3cCorpusReaderConformanceTests(ITestOutputHelper output)
             }
             catch (Exception e) when (e is not Xunit.Sdk.XunitException)
             {
-                // Failure classification identical to CandidateStreamCorpusTests.ClassifyFailure.
-                var (outcome, status) = ClassifyWalkFailure(e, kind);
-                switch (status)
+                var (disposition, status) = EvaluateWalkFailure(e, kind, ReaderSelection);
+                switch (disposition)
                 {
-                    case "policy/quota": policyQuota++; break;
-                    case "unsupported": unsupported++; break;
-                    case "unverified": unverified++; break;
+                    case WalkFailureDisposition.PolicyQuota: policyQuota++; break;
+                    case WalkFailureDisposition.Unsupported: unsupported++; break;
+                    case WalkFailureDisposition.Unverified: unverified++; break;
+                    case WalkFailureDisposition.Rejected: rejected++; break;
                     default:
-                        if (kind is "not-wf" or "error") { rejected++; break; } // expected rejection: a pass
-                        divergences.Add($"{id} ({kind}): reader rejected a well-formed/validity-acceptable case: {e.GetType().Name}: {FirstLine(e.Message)}");
+                        string reason = status is "mismatch" or "namespace-mismatch"
+                            ? $"reader rejected a well-formed/validity-acceptable case ({status})"
+                            : $"reader threw unexpected error ({status})";
+                        divergences.Add($"{id} ({kind}): {reason}: {e.GetType().Name}: {FirstLine(e.Message)}");
                         if (!AuditMode) throw new Xunit.Sdk.XunitException(divergences[^1]);
                         output.WriteLine("DIVERGENCE " + divergences[^1]);
                         continue;
@@ -175,9 +189,44 @@ public sealed class W3cCorpusReaderConformanceTests(ITestOutputHelper output)
         return options.CreateReader(new MemoryStream(bytes));
     }
 
-    /// <summary>Walk-failure classification mirroring CandidateStreamCorpusTests.ClassifyFailure.</summary>
-    private static (string Outcome, string Status) ClassifyWalkFailure(Exception error, string kind)
+    internal static (WalkFailureDisposition Disposition, string Status) EvaluateWalkFailure(
+        Exception error, string kind, string readerSelection = "candidate")
     {
+        var (_, status) = ClassifyWalkFailure(error, kind, readerSelection);
+        var disposition = status switch
+        {
+            "policy/quota" => WalkFailureDisposition.PolicyQuota,
+            "unsupported" => WalkFailureDisposition.Unsupported,
+            "unverified" or "optional-report" => WalkFailureDisposition.Unverified,
+            "pass" or "namespace-pass" => WalkFailureDisposition.Rejected,
+            _ => WalkFailureDisposition.Divergence,
+        };
+        return (disposition, status);
+    }
+
+    /// <summary>Walk-failure classification mirroring CandidateStreamCorpusTests.ClassifyFailure,
+    /// also unwrapping XmlProcessingException wrappers from public CreateReader facades.</summary>
+    internal static (string Outcome, string Status) ClassifyWalkFailure(
+        Exception error, string kind, string readerSelection = "candidate")
+    {
+        while (error is XmlProcessingException processing and not ParserFailure && processing.InnerException is not null)
+            error = processing.InnerException;
+
+        if (readerSelection == "token")
+        {
+            if (error is Utf8XmlReader.PolicyException policy)
+            {
+                return policy.Kind switch
+                {
+                    Utf8XmlReader.FailureKind.ResourceLimit => ("not-run", "policy/quota"),
+                    Utf8XmlReader.FailureKind.Unsupported => ("not-run", "unsupported"),
+                    _ => ("unexpected-error", "unexpected-error"),
+                };
+            }
+            if (error is FormatException)
+                return ("reject", kind is "not-wf" or "error" ? "pass" : "mismatch");
+        }
+
         if (error is not ParserFailure failure) return ("unexpected-error", "unexpected-error");
         string result = kind is "not-wf" or "error" ? "pass" : "mismatch";
         return failure.Code switch
