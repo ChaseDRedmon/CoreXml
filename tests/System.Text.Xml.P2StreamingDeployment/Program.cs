@@ -50,8 +50,6 @@ internal static class Program
             Reject<NotSupportedException>(() => S.Serialize(missingValue, missing));
             await RejectAsync<NotSupportedException>(() => S.DeserializeAsync<Graph>(probeStream, context.Options).AsTask());
             Reject<NotSupportedException>(() => S.DeserializeAsyncEnumerable<Graph>(probeStream, context.Options));
-            await RejectAsync<NotSupportedException>(() => S.SerializeAsync(probeStream, graph, context.Options));
-            await RejectAsync<NotSupportedException>(() => S.SerializeAsync(probeStream, graph, context.Options, info));
             await RejectAsync<NotSupportedException>(() => S.SerializeAsync(probeStream, missingValue, missing));
             using var canceled = new CancellationTokenSource();
             canceled.Cancel();

@@ -72,4 +72,14 @@ public static class NegativeConsumer
     public static void Route55(CoreXmlReader reader, XmlSerializerContext context) { _ = Serializer.Deserialize(reader, typeof(ProbeModel), context); }
     public static void Route56(CoreXmlReader reader, XmlSerializerOptions options, XmlTypeInfo<ProbeModel> typedInfo) { _ = Serializer.Deserialize<ProbeModel>(reader, options, typedInfo); }
     public static void Route57(CoreXmlReader reader, XmlSerializerOptions options, XmlTypeInfo info) { _ = Serializer.Deserialize(reader, options, info); }
+    public static void Route58(System.IO.Pipelines.PipeWriter writer, ProbeModel model, XmlSerializerOptions options) { _ = Serializer.SerializeAsync<ProbeModel>(writer, model, options, default); }
+    public static void Route59(System.IO.Pipelines.PipeWriter writer, ProbeModel model, XmlSerializerOptions options) { _ = Serializer.SerializeAsync(writer, model, typeof(ProbeModel), options, default); }
+    public static void Route60(System.IO.Pipelines.PipeWriter writer, ProbeModel model, XmlSerializerContext context) { _ = Serializer.SerializeAsync<ProbeModel>(writer, model, context, default); }
+    public static void Route61(System.IO.Pipelines.PipeWriter writer, ProbeModel model, XmlSerializerContext context) { _ = Serializer.SerializeAsync(writer, model, typeof(ProbeModel), context, default); }
+    public static void Route62(System.IO.Pipelines.PipeWriter writer, ProbeModel model, XmlSerializerOptions options, XmlTypeInfo<ProbeModel> typedInfo) { _ = Serializer.SerializeAsync<ProbeModel>(writer, model, options, typedInfo, default); }
+    public static void Route63(System.IO.Pipelines.PipeWriter writer, ProbeModel model, XmlSerializerOptions options, XmlTypeInfo info) { _ = Serializer.SerializeAsync(writer, model, options, info, default); }
+    public static void Route64(Stream stream, ProbeModel model, XmlSerializerOptions options) { _ = Serializer.SerializeAsync(stream, model, typeof(ProbeModel), options, default); }
+    public static void Route65(Stream stream, ProbeModel model, XmlSerializerContext context) { _ = Serializer.SerializeAsync<ProbeModel>(stream, model, context, default); }
+    public static void Route66(Stream stream, ProbeModel model, XmlSerializerContext context) { _ = Serializer.SerializeAsync(stream, model, typeof(ProbeModel), context, default); }
+    public static void Route67(Stream stream, ProbeModel model, XmlSerializerOptions options, XmlTypeInfo info) { _ = Serializer.SerializeAsync(stream, model, options, info, default); }
 }

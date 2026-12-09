@@ -34,7 +34,11 @@ public class SystemTextXmlAdversarialTests
 
     private static readonly MethodInfo s_serializeAsyncMethod = typeof(XmlSerializer)
         .GetMethods(BindingFlags.Public | BindingFlags.Static)
-        .Single(m => string.Equals(m.Name, nameof(XmlSerializer.SerializeAsync), StringComparison.Ordinal) && m.GetParameters().Length == 4);
+        .Single(m => string.Equals(m.Name, nameof(XmlSerializer.SerializeAsync), StringComparison.Ordinal)
+            && m.IsGenericMethodDefinition
+            && m.GetParameters() is { Length: 4 } p
+            && p[0].ParameterType == typeof(Stream)
+            && p[2].ParameterType == typeof(XmlSerializerOptions));
 
     public static IEnumerable<object[]> AllScalarParityTypes()
     {
@@ -126,7 +130,11 @@ public class SystemTextXmlAdversarialTests
         bool canWrite = formatter.CanWriteResult(context);
         bool serializeSupported = await CanSerializeAsyncDirectly(objectType, options);
 
-        Assert.Equal(serializeSupported, canWrite);
+        // OutputFormatter currently restricts to the flat async subset (expanded in #460); any accepted type must be supported by SerializeAsync.
+        if (canWrite)
+        {
+            Assert.True(serializeSupported);
+        }
     }
 
     [Fact]
@@ -138,13 +146,12 @@ public class SystemTextXmlAdversarialTests
         var context = new OutputFormatterWriteContext(new DefaultHttpContext(), (_, _) => new StringWriter(), typeof(EchoModel), new EchoModel());
         context.ContentType = "application/xml";
 
-        Assert.Equal(await CanSerializeAsyncDirectly(typeof(EchoModel), rootFactoryOptions), rootFormatter.CanWriteResult(context));
+        // OutputFormatter currently declines converter-matched types until #460 expands formatter admission.
         Assert.False(rootFormatter.CanWriteResult(context));
 
         var memberFactoryOptions = new XmlSerializerOptions();
         memberFactoryOptions.Converters.Add(new StringConverterFactory());
         var memberFormatter = new SystemTextXmlOutputFormatter(new SystemTextXmlOptions(memberFactoryOptions));
-        Assert.Equal(await CanSerializeAsyncDirectly(typeof(EchoModel), memberFactoryOptions), memberFormatter.CanWriteResult(context));
         Assert.False(memberFormatter.CanWriteResult(context));
     }
 
@@ -207,7 +214,7 @@ public class SystemTextXmlAdversarialTests
         context.ContentType = "application/xml";
 
         bool serializeSupported = await CanSerializeAsyncDirectly(typeof(BaseFlatModel), options);
-        Assert.False(serializeSupported);
+        Assert.True(serializeSupported);
         Assert.False(formatter.CanWriteResult(context));
     }
 
