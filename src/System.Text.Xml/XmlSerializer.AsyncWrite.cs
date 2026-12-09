@@ -146,8 +146,10 @@ public static partial class XmlSerializer
             stage = new Utf8XmlStreamWriter.Stage(FifthEditionXmlWriter.AsyncPendingTagBudget + 4096);
             writer = FifthEditionXmlWriter.CreateAsyncStage(stage, options);
         }
-        if (0 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
-        await StartElementAsync(info.RootName.Name, info.RootName.Namespace).ConfigureAwait(false);
+        try
+        {
+            if (0 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
+            await StartElementAsync(info.RootName.Name, info.RootName.Namespace).ConfigureAwait(false);
         token.ThrowIfCancellationRequested();
         if (value is null)
             await AttributeAsync("xsi", "nil", Xsi, "true").ConfigureAwait(false);
@@ -238,7 +240,12 @@ public static partial class XmlSerializer
             token.ThrowIfCancellationRequested();
             await destination.FlushAsync(token).ConfigureAwait(false);
         }
-        token.ThrowIfCancellationRequested();
+            token.ThrowIfCancellationRequested();
+        }
+        finally
+        {
+            stage?.Dispose();
+        }
         // Never Close/Dispose: success completes explicitly; failure has no cleanup tail.
 
         ValueTask StartElementAsync(string name, string ns) => candidate is not null

@@ -194,11 +194,16 @@ public sealed class Utf8XmlStreamWriter
                     Volatile.Write(ref _completedWriteBytes, _writer.BytesWritten);
                     cancellationToken.ThrowIfCancellationRequested();
                 }
-                if (operation == Operation.Complete) _completed = true;
+                if (operation == Operation.Complete)
+                {
+                    _completed = true;
+                    _stage.Dispose();
+                }
             }
             catch
             {
                 _faulted = true;
+                _stage.Dispose();
                 throw;
             }
         }
@@ -207,37 +212,62 @@ public sealed class Utf8XmlStreamWriter
 
     private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference, PredefinedEntityReference, CDataSections, DocumentWhitespace, FullEnd, Xml10Declaration, Preamble, TextRange, BinHex, Base64Value, TextUtf8, AttributeUtf8, LiteralElementWhitespace }
 
-    // A real fixed-capacity sink: neither GetMemory/GetSpan nor Advance can grow it.
+    // Bounded pooled staging sink: lazily rents 4 KiB up to capacity and returns via Dispose.
     // Shared only with private serializer staging; public callers cannot bypass validation.
-    internal sealed class Stage : IBufferWriter<byte>
+    internal sealed class Stage : IBufferWriter<byte>, IDisposable
     {
-        private readonly byte[] _bytes;
-        public Stage(int capacity) => _bytes = new byte[capacity];
-        public int Capacity => _bytes.Length;
+        private byte[] _bytes;
+        private readonly int _capacity;
+        private bool _pooled;
+        public Stage(int capacity)
+        {
+            _capacity = capacity;
+            _bytes = Array.Empty<byte>();
+        }
+        public int Capacity => _capacity;
         public int Count { get; private set; }
         public ReadOnlyMemory<byte> WrittenMemory => _bytes.AsMemory(0, Count);
         public void Reset() => Count = 0;
         public void Advance(int count)
         {
-            if (count < 0 || count > _bytes.Length - Count)
+            if (count < 0 || count > Math.Min(_bytes.Length, _capacity) - Count)
                 throw new InvalidOperationException("Operation staging budget exceeded.");
             Count += count;
         }
         public Memory<byte> GetMemory(int sizeHint = 0)
         {
             EnsureCapacity(sizeHint);
-            return _bytes.AsMemory(Count);
+            return _bytes.AsMemory(Count, Math.Min(_bytes.Length, _capacity) - Count);
         }
         public Span<byte> GetSpan(int sizeHint = 0)
         {
             EnsureCapacity(sizeHint);
-            return _bytes.AsSpan(Count);
+            return _bytes.AsSpan(Count, Math.Min(_bytes.Length, _capacity) - Count);
         }
         private void EnsureCapacity(int sizeHint)
         {
             if (sizeHint < 0) throw new ArgumentOutOfRangeException(nameof(sizeHint));
-            if (Math.Max(1, sizeHint) > _bytes.Length - Count)
+            int needed = Math.Max(1, sizeHint);
+            if (needed > _capacity - Count)
                 throw new InvalidOperationException("Operation staging budget exceeded.");
+            if (needed <= _bytes.Length - Count) return;
+            int target = Math.Min(_capacity, Math.Max(4096, Math.Max(_bytes.Length * 2, Count + needed)));
+            byte[] next = ArrayPool<byte>.Shared.Rent(target);
+            if (Count > 0) _bytes.AsSpan(0, Count).CopyTo(next);
+            if (_pooled) ArrayPool<byte>.Shared.Return(_bytes);
+            _bytes = next;
+            _pooled = true;
+        }
+        public void Dispose()
+        {
+            if (_pooled)
+            {
+                byte[] bytes = _bytes;
+                _bytes = Array.Empty<byte>();
+                _pooled = false;
+                Count = 0;
+                ArrayPool<byte>.Shared.Return(bytes);
+            }
         }
     }
 }

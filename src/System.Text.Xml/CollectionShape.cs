@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 
 namespace System.Text.Xml;
@@ -16,6 +17,7 @@ internal sealed class CollectionShape
     internal Func<object>? Create { get; private init; }
     internal Action<object, object?>? Add { get; private init; }
     internal Func<object, object>? Complete { get; private init; }
+    internal Func<object, IEnumerable<DictionaryEntry>>? DictionaryEntries { get; private init; }
 
     internal static CollectionShape Inspect(Type type)
     {
@@ -35,7 +37,16 @@ internal sealed class CollectionShape
         if (type.IsArray)
         {
             if (type.GetArrayRank() != 1 || !type.IsSZArray) throw new NotSupportedException("Only zero-based, one-dimensional arrays are supported.");
-            return new() { ItemType = type.GetElementType()!, IsArray = true };
+            var itemType = type.GetElementType()!;
+            var listType = typeof(List<>).MakeGenericType(itemType);
+            var toArray = MethodInvoker.Create(listType.GetMethod(nameof(List<int>.ToArray))!);
+            return new()
+            {
+                ItemType = itemType,
+                IsArray = true,
+                Create = Factory(listType),
+                Complete = target => toArray.Invoke(target)!
+            };
         }
         if (type.IsGenericType && (type.GetGenericTypeDefinition() == typeof(ImmutableList<>) ||
             type.GetGenericTypeDefinition() == typeof(ImmutableHashSet<>) || type.GetGenericTypeDefinition() == typeof(ImmutableSortedSet<>) ||
@@ -81,7 +92,8 @@ internal sealed class CollectionShape
                 ItemType = args[1],
                 IsDictionary = true,
                 Create = Factory((sorted ? typeof(SortedDictionary<,>) : typeof(Dictionary<,>)).MakeGenericType(args)),
-                Complete = target => invoker.Invoke(null, target)!
+                Complete = target => invoker.Invoke(null, target)!,
+                DictionaryEntries = CreateDictionaryEnumerator(args[1])
             };
         }
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LinkedList<>))
@@ -101,7 +113,7 @@ internal sealed class CollectionShape
             var concrete = type.IsInterface ? typeof(Dictionary<,>).MakeGenericType(args) : type;
             if (!type.IsAssignableFrom(concrete) || !typeof(IDictionary).IsAssignableFrom(concrete))
                 throw new NotSupportedException("Dictionary must implement non-generic IDictionary.");
-            return new() { ItemType = args[1], IsDictionary = true, Create = Factory(concrete) };
+            return new() { ItemType = args[1], IsDictionary = true, Create = Factory(concrete), DictionaryEntries = CreateDictionaryEnumerator(args[1]) };
         }
         if (type.IsGenericType && (type.GetGenericTypeDefinition() == typeof(HashSet<>) || type.GetGenericTypeDefinition() == typeof(SortedSet<>)))
             return SetShape(type, type.GetGenericArguments()[0]);
@@ -156,6 +168,39 @@ internal sealed class CollectionShape
     {
         var constructor = type.GetConstructor(Type.EmptyTypes)
             ?? throw new NotSupportedException($"'{type}' needs a public parameterless constructor.");
-        return () => constructor.Invoke(null);
+        var invoker = ConstructorInvoker.Create(constructor);
+        return () => invoker.Invoke();
+    }
+
+    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(IEnumerable<>))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(IEnumerator<>))]
+    [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(KeyValuePair<,>))]
+    private static Func<object, IEnumerable<DictionaryEntry>> CreateDictionaryEnumerator(Type itemType)
+    {
+        var pairType = typeof(KeyValuePair<,>).MakeGenericType(typeof(string), itemType);
+        var enumerable = typeof(IEnumerable<>).MakeGenericType(pairType);
+        var getEnumeratorInfo = enumerable.GetMethod(nameof(IEnumerable.GetEnumerator))!;
+        var getEnumerator = MethodInvoker.Create(getEnumeratorInfo);
+        var current = MethodInvoker.Create(getEnumeratorInfo.ReturnType.GetProperty(nameof(IEnumerator.Current))!.GetMethod!);
+        var getKey = MethodInvoker.Create(pairType.GetProperty(nameof(KeyValuePair<string, object>.Key))!.GetMethod!);
+        var getValue = MethodInvoker.Create(pairType.GetProperty(nameof(KeyValuePair<string, object>.Value))!.GetMethod!);
+        return value => Enumerate(value, getEnumerator, current, getKey, getValue);
+
+        static IEnumerable<DictionaryEntry> Enumerate(object value, MethodInvoker getEnumerator,
+            MethodInvoker current, MethodInvoker getKey, MethodInvoker getValue)
+        {
+            var cursor = (IEnumerator)getEnumerator.Invoke(value)!;
+            try
+            {
+                while (cursor.MoveNext())
+                {
+                    var pair = current.Invoke(cursor)!;
+                    var key = (string?)getKey.Invoke(pair);
+                    ArgumentNullException.ThrowIfNull(key);
+                    yield return new DictionaryEntry(key, getValue.Invoke(pair));
+                }
+            }
+            finally { ((IDisposable?)cursor)?.Dispose(); }
+        }
     }
 }
