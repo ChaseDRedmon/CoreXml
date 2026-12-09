@@ -25,6 +25,8 @@ public ref struct FastXmlReader
     private int _i;
     private int _attrStart;
     private int _attrEnd;
+    private int _lastNameStart;
+    private int _lastNameLength;
     private int _scopeDepth;
     private bool _hasNamespaceState;
 
@@ -505,16 +507,52 @@ public ref struct FastXmlReader
         return top.Length > 0 && _bytes.Slice(top.Start, top.Length).SequenceEqual(name);
     }
 
+    /// <summary>Consumes the body of a nil element, accepting self-closing tags and empty or whitespace/comment/PI-only element bodies.</summary>
+    public bool TryConsumeNilElementBody()
+    {
+        if (StructuralError) return false;
+        if (IsSelfClosing) return true;
+        return !NextTag(out var closeTag) && closeTag.Length > 0 && !StructuralError;
+    }
+
     /// <summary>Skips the current element entirely (cursor just past its opening tag) (#412).</summary>
     public void SkipElement()
     {
+        if (_lastNameLength <= 0 || _lastNameStart + _lastNameLength > _bytes.Length)
+        {
+            StructuralError = true;
+            _i = _bytes.Length;
+            return;
+        }
+        TrySkipElementCore(_bytes.Slice(_lastNameStart, _lastNameLength), validateTopName: true);
+    }
+
+    /// <summary>Validates and skips the current unknown element and its entire subtree (cursor just past its opening tag).</summary>
+    /// <returns><see langword="true"/> when the element and its subtree are well-formed and skipped; <see langword="false"/> to decline to reflection.</returns>
+    public bool TrySkipElement(ReadOnlySpan<byte> tagName) =>
+        TrySkipElementCore(tagName, validateTopName: true);
+
+    private bool TrySkipElementCore(ReadOnlySpan<byte> tagName, bool validateTopName)
+    {
+        if (StructuralError || _scopeDepth > 60)
+        {
+            StructuralError = true;
+            _i = _bytes.Length;
+            return false;
+        }
+        if (validateTopName && !IsValidElementTagName(tagName))
+        {
+            StructuralError = true;
+            _i = _bytes.Length;
+            return false;
+        }
         if (IsSelfClosing)
         {
             PopNamespace();
             HasAttributes = false;
             HasNamespacePrefix = false;
             IsSelfClosing = false;
-            return;
+            return true;
         }
         int depth = 1;
         while (depth > 0)
@@ -524,7 +562,18 @@ public ref struct FastXmlReader
             {
                 StructuralError = true;
                 _i = _bytes.Length;
-                return;
+                return false;
+            }
+            if (lt > _i)
+            {
+                ReadOnlySpan<byte> textSpan = _bytes.Slice(_i, lt - _i);
+                if (textSpan.IndexOf("]]>"u8) >= 0 || !IsValidXmlUtf8(textSpan) ||
+                    (textSpan.IndexOf((byte)'&') >= 0 && !AreAttributeReferencesValid(textSpan)))
+                {
+                    StructuralError = true;
+                    _i = _bytes.Length;
+                    return false;
+                }
             }
             _i = lt;
             byte c2 = _bytes[_i + 1];
@@ -535,14 +584,14 @@ public ref struct FastXmlReader
                 {
                     StructuralError = true;
                     _i = _bytes.Length;
-                    return;
+                    return false;
                 }
                 var closeName = CloseName(_i + 2, gt);
                 if (!NameMatchesTop(closeName))
                 {
                     StructuralError = true;
                     _i = _bytes.Length;
-                    return;
+                    return false;
                 }
                 PopName();
                 PopNamespace();
@@ -553,16 +602,17 @@ public ref struct FastXmlReader
             {
                 if (IsCommentAt(_i, _bytes.Length))
                 {
-                    if (!TrySkipComment()) return;
+                    if (!TrySkipComment()) return false;
                 }
                 else if (IsCdataAt(_i))
                 {
-                    int close = IndexOfCdataEnd(_i + 9);
-                    if (close < 0)
+                    int contentStart = _i + 9;
+                    int close = IndexOfCdataEnd(contentStart);
+                    if (close < 0 || !IsValidXmlUtf8(_bytes.Slice(contentStart, close - contentStart)))
                     {
                         StructuralError = true;
                         _i = _bytes.Length;
-                        return;
+                        return false;
                     }
                     _i = close + 3;
                 }
@@ -570,17 +620,22 @@ public ref struct FastXmlReader
                 {
                     StructuralError = true;
                     _i = _bytes.Length;
-                    return;
+                    return false;
                 }
             }
             else if (c2 == (byte)'?')
             {
-                if (!TrySkipProcessingInstruction()) return;
+                if (!TrySkipProcessingInstruction()) return false;
             }
             else
             {
-                ReadOpenTag();
-                if (StructuralError) return;
+                var childName = ReadOpenTag();
+                if (StructuralError || !IsValidElementTagName(childName) || _scopeDepth > 60)
+                {
+                    StructuralError = true;
+                    _i = _bytes.Length;
+                    return false;
+                }
                 if (IsSelfClosing)
                 {
                     PopNamespace();
@@ -595,6 +650,20 @@ public ref struct FastXmlReader
         HasAttributes = false;
         HasNamespacePrefix = false;
         IsSelfClosing = false;
+        return true;
+    }
+
+    private bool IsValidElementTagName(scoped ReadOnlySpan<byte> name)
+    {
+        if (name.IsEmpty) return false;
+        int colon = name.IndexOf((byte)':');
+        if (colon < 0) return IsValidFourthEditionUtf8NCName(name);
+        if (colon == 0 || colon == name.Length - 1) return false;
+        var prefix = name.Slice(0, colon);
+        var local = name.Slice(colon + 1);
+        if (!IsValidFourthEditionUtf8NCName(prefix) || !IsValidFourthEditionUtf8NCName(local)) return false;
+        if (prefix.SequenceEqual("xmlns"u8) || prefix.SequenceEqual("xml"u8)) return false;
+        return IsPrefixInScope(prefix);
     }
 
     /// <summary>Returns the value of the named attribute on the most recently read opening tag, unescaped and with
@@ -734,7 +803,9 @@ public ref struct FastXmlReader
             int next = NextAttributeToken(i, out var name, out int equals);
             if (IsPrefixedNamespaceDeclaration(name) && equals >= 0)
             {
-                if (!TryDecodeValue(name.Slice(6), out var prefix)) { i = next; continue; }
+                var pfxBytes = name.Slice(6);
+                if (pfxBytes.SequenceEqual("xml"u8)) { i = next; continue; }
+                if (!TryDecodeValue(pfxBytes, out var prefix)) { i = next; continue; }
                 int v = equals + 1;
                 while (v < _attrEnd && IsWhitespace(_bytes[v])) v++;
                 if (v < _attrEnd && (_bytes[v] == (byte)'\'' || _bytes[v] == (byte)'"'))
@@ -856,6 +927,8 @@ public ref struct FastXmlReader
         HasAttributes = hasAttrs;
         HasNamespacePrefix = hasNs;
         IsSelfClosing = selfClosing;
+        _lastNameStart = nameStart;
+        _lastNameLength = nameEnd - nameStart;
         if (!selfClosing) PushName(nameStart, nameEnd - nameStart);
         if (hasDefaultNs && !StructuralError)
         {
@@ -1026,6 +1099,7 @@ public ref struct FastXmlReader
             }
 
             bool isNsDecl = IsNamespaceDeclaration(name);
+            bool isXmlPrefixDecl = false;
             if (!isNsDecl)
             {
                 hasNonNamespace = true;
@@ -1072,7 +1146,8 @@ public ref struct FastXmlReader
             {
                 hasPrefixedNs = true;
                 var pfx = name.Slice(6);
-                if (pfx.SequenceEqual("xml"u8) || pfx.SequenceEqual("xmlns"u8) || !IsValidFourthEditionUtf8NCName(pfx))
+                isXmlPrefixDecl = pfx.SequenceEqual("xml"u8);
+                if (!isXmlPrefixDecl && (pfx.SequenceEqual("xmlns"u8) || !IsValidFourthEditionUtf8NCName(pfx)))
                     StructuralError = true;
             }
 
@@ -1101,7 +1176,12 @@ public ref struct FastXmlReader
                         ReadOnlySpan<byte> valSpan = _bytes.Slice(v + 1, close - v - 1);
                         if (isNsDecl)
                         {
-                            if (name.Length > 6 && valSpan.Length == 0)
+                            if (isXmlPrefixDecl)
+                            {
+                                if (!valSpan.SequenceEqual(ReservedXmlNamespace))
+                                    StructuralError = true;
+                            }
+                            else if (name.Length > 6 && valSpan.Length == 0)
                                 StructuralError = true;
                             else if (valSpan.IndexOfAny((byte)'<', (byte)'&') >= 0 || !IsValidXmlUtf8(valSpan))
                                 StructuralError = true;
