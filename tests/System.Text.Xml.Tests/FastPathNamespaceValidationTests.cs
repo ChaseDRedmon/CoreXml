@@ -111,6 +111,20 @@ public class NsSiblingModel
 [XmlSerializable(typeof(NsSiblingModel))]
 public partial class NsSiblingContext : XmlSerializerContext;
 
+// Issue #406: declarations binding the reserved XML namespace URI are invalid where reflection throws
+// "Invalid namespace declaration." (oracle X6/X8, probe runs 19-21). The trigger is the bound URI, not the
+// prefix spelling (X7 with an ordinary URI stays accepted), and the legal xml-prefix redefinition (X13)
+// declines on the existing reserved-prefix rule - a documented perf-only fallback gap.
+public class RsvLeaf
+{
+    [XmlAttribute("A")] public string A { get; set; } = "a";
+}
+
+public class RsvRoot { public RsvLeaf? At { get; set; } }
+
+[XmlSerializable(typeof(RsvLeaf)), XmlSerializable(typeof(RsvRoot))]
+public partial class RsvContext : XmlSerializerContext;
+
 public sealed class FastPathNamespaceValidationTests
 {
     private static void Declined(XmlSerializerContext ctx, System.Type type, string doc, string fragment)
@@ -303,5 +317,47 @@ public sealed class FastPathNamespaceValidationTests
         var model = Assert.IsType<NsSiblingModel>(S.Deserialize(doc, typeof(NsSiblingModel), ctx)!);
         Assert.Null(model.Inner);
         Assert.Equal(2, model.W);
+    }
+
+    // ---- Issue #406: reserved XML namespace URI declarations ----
+
+    [Fact]
+    public void ReservedUriDeclaration_Declines()
+    {
+        const string Reserved = "http://www.w3.org/XML/1998/namespace";
+
+        // X6 shape: declaration inside an attributed nested tag.
+        var x6 = Encoding.UTF8.GetBytes("<RsvRoot><At A=\"x\" xmlns:m2=\"" + Reserved + "\"></At></RsvRoot>");
+        Assert.False(new RsvContext(new XmlSerializerOptions()).TryDeserialize(typeof(RsvRoot), x6, out _));
+        var ex = Xunit.Record.Exception(() => S.Deserialize(x6, typeof(RsvRoot), new XmlSerializerOptions()));
+        Assert.NotNull(ex);
+        Assert.Contains("Invalid namespace declaration", ex!.Message);
+
+        // X8 shape: declaration on the root tag.
+        var x8 = Encoding.UTF8.GetBytes("<RsvRoot xmlns:m3=\"" + Reserved + "\"><At A=\"x\"></At></RsvRoot>");
+        Assert.False(new RsvContext(new XmlSerializerOptions()).TryDeserialize(typeof(RsvRoot), x8, out _));
+    }
+
+    [Fact]
+    public void ReservedPrefixFormWithOrdinaryUri_StillAccepts()
+    {
+        // X7: the reserved-prefix FORM ("xmlx") with an ordinary URI is not the trigger - acceptance unchanged.
+        var wire = Encoding.UTF8.GetBytes("<RsvRoot xmlns:xmlx=\"urn:x\"><At A=\"ok\"></At></RsvRoot>");
+        Assert.True(new RsvContext(new XmlSerializerOptions()).TryDeserialize(typeof(RsvRoot), wire, out var value));
+        var doc = Assert.IsType<RsvRoot>(value);
+        Assert.Equal("ok", doc.At!.A);
+    }
+
+    [Fact]
+    public void DefaultReservedUriDeclaration_StillDeclines()
+    {
+        // X12: the default-namespace form already failed closed through name resolution; pinned so a future
+        // change cannot flip it into acceptance. Ordinary prefixed declarations stay accepted (URI-equality latch only).
+        var wire = Encoding.UTF8.GetBytes("<RsvRoot xmlns=\"http://www.w3.org/XML/1998/namespace\"><At A=\"x\"></At></RsvRoot>");
+        Assert.False(new RsvContext(new XmlSerializerOptions()).TryDeserialize(typeof(RsvRoot), wire, out _));
+
+        var ordinary = Encoding.UTF8.GetBytes("<RsvRoot xmlns:plain=\"urn:p\"><At A=\"y\"></At></RsvRoot>");
+        Assert.True(new RsvContext(new XmlSerializerOptions()).TryDeserialize(typeof(RsvRoot), ordinary, out var ov));
+        Assert.Equal("y", Assert.IsType<RsvRoot>(ov).At!.A);
     }
 }
