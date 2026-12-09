@@ -448,6 +448,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(inputType);
         ArgumentNullException.ThrowIfNull(context);
         _ = ValidateRootType(inputType);
+        if (context.TrySerializeToString(inputType, value, out string? xml)) return xml!;
         return Serialize(value, inputType, context.Options);
     }
 
@@ -480,6 +481,11 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
         ArgumentNullException.ThrowIfNull(context);
+        if (context.TrySerialize(typeof(T), value, utf8Xml))
+        {
+            utf8Xml.Flush();
+            return;
+        }
         Serialize(utf8Xml, value, context.Options);
     }
 
@@ -493,6 +499,11 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(inputType);
         ArgumentNullException.ThrowIfNull(context);
         _ = ValidateRootType(inputType);
+        if (context.TrySerialize(inputType, value, utf8Xml))
+        {
+            utf8Xml.Flush();
+            return;
+        }
         Serialize(utf8Xml, value, inputType, context.Options);
     }
 
