@@ -227,4 +227,56 @@ public sealed class FastPathOptionsFallbackTests
         Assert.Equal(wire, bytes);
         Assert.True(ctx.TryDeserialize(typeof(DepthOuter), wire, out _));
     }
+    [Fact]
+    public void SubclassInstance_Declines_AndEveryRouteMatchesReflectionThrow()
+    {
+        var derived = new WriteDerivedModel { B = "b", D = "d" };
+        WriteBaseModel upcast = derived;
+
+        // The generated gate declines instead of emitting truncated base-view bytes.
+        var ctx = new WriteBaseContext(new XmlSerializerOptions());
+        Assert.False(ctx.TrySerialize(typeof(WriteBaseModel), derived, out var fastBytes));
+        Assert.Null(fastBytes);
+
+        // Every public context route and pure reflection throw identically (type and message).
+        var viaGenericCtx = Xunit.Record.Exception(() => S.SerializeToUtf8Bytes(upcast, new WriteBaseContext(new XmlSerializerOptions())));
+        var viaObjectCtx = Xunit.Record.Exception(() => S.SerializeToUtf8Bytes((object)upcast, typeof(WriteBaseModel), new WriteBaseContext(new XmlSerializerOptions())));
+        var viaReflection = Xunit.Record.Exception(() => S.SerializeToUtf8Bytes((object)upcast, typeof(WriteBaseModel), new XmlSerializerOptions()));
+        Assert.NotNull(viaGenericCtx);
+        Assert.NotNull(viaObjectCtx);
+        Assert.NotNull(viaReflection);
+        Assert.Equal("Polymorphism requires an explicit converter (not implicit type truncation).", viaReflection!.Message);
+        Assert.IsType<NotSupportedException>(viaReflection);
+        Assert.Equal(viaReflection.Message, viaGenericCtx!.Message);
+        Assert.Equal(viaReflection.GetType(), viaGenericCtx.GetType());
+        Assert.Equal(viaReflection.Message, viaObjectCtx!.Message);
+        Assert.Equal(viaReflection.GetType(), viaObjectCtx.GetType());
+    }
+
+    [Fact]
+    public void ExactInstance_StillFastAndByteParity()
+    {
+        // The identity guard must not affect exact-runtime-type instances: control stays fast and byte-exact.
+        var model = new WriteBaseModel { B = "b" };
+        byte[] wire = S.SerializeToUtf8Bytes(model, new XmlSerializerOptions());
+        var ctx = new WriteBaseContext(new XmlSerializerOptions());
+        Assert.True(ctx.TrySerialize(typeof(WriteBaseModel), model, out var bytes));
+        Assert.Equal(wire, bytes);
+    }
 }
+
+// Derived-instance write acceptance (queued #279 investigation candidate): reflection requires exact
+// runtime-type identity for object models — an upcast subclass instance throws on every route — so the
+// generated TrySerialize must decline rather than silently writing a base view with derived data missing.
+public class WriteBaseModel
+{
+    [XmlElement("B")] public string? B { get; set; }
+}
+
+public class WriteDerivedModel : WriteBaseModel
+{
+    [XmlElement("D")] public string? D { get; set; }
+}
+
+[XmlSerializable(typeof(WriteBaseModel))]
+public partial class WriteBaseContext : XmlSerializerContext;
