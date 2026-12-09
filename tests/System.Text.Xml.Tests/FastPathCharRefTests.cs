@@ -69,7 +69,8 @@ public sealed class FastPathCharRefTests
     {
         // 'foo' is not a predefined entity; well-formedness requires it to be rejected.
         var xml = Encoding.UTF8.GetBytes("<CharRefTextModel>&foo;</CharRefTextModel>");
-        Assert.Throws<System.Xml.XmlException>(() => Context.TryDeserialize(typeof(CharRefTextModel), xml, out _));
+        Assert.False(Context.TryDeserialize(typeof(CharRefTextModel), xml, out _));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<CharRefTextModel>(xml, Context));
     }
 
     [Fact]
@@ -77,7 +78,8 @@ public sealed class FastPathCharRefTests
     {
         // 0xD800 is a surrogate, which is not a valid character reference code point.
         var xml = Encoding.UTF8.GetBytes("<CharRefTextModel>&#xD800;</CharRefTextModel>");
-        Assert.Throws<System.Xml.XmlException>(() => Context.TryDeserialize(typeof(CharRefTextModel), xml, out _));
+        Assert.False(Context.TryDeserialize(typeof(CharRefTextModel), xml, out _));
+        Assert.Throws<XmlProcessingException>(() => S.Deserialize<CharRefTextModel>(xml, Context));
     }
 
     [Fact]
