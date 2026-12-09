@@ -46,7 +46,7 @@ public sealed class LinkedListCollectionTests
         Assert.Empty(Serializer.Deserialize<LinkedListMemberModel>("<LinkedListMemberModel><Values/></LinkedListMemberModel>")!.Values!);
         Assert.Null(Serializer.Deserialize<LinkedList<int>>($"<LinkedList xmlns:xsi='{Xsi}' xsi:nil='true'/>"));
         var references = Serializer.Deserialize<LinkedList<string?>>($"<LinkedList xmlns:xsi='{Xsi}'><Item xsi:nil='true'/><Item/><Item xsi:nil='true'/><Item>a&lt;&amp;</Item></LinkedList>")!;
-        Assert.Equal(new string?[] { null, "", null, "a<&" }, references.ToList());
+        Assert.Equal(new string?[] { null, "", null, "a<&" }, references.ToList(), StringComparer.Ordinal);
         Assert.Contains("a&lt;&amp;", Serializer.Serialize(references));
         Assert.Equal(new int?[] { null, 1, null }, Serializer.Deserialize<LinkedList<int?>>($"<LinkedList xmlns:xsi='{Xsi}'><Item xsi:nil='true'/><Item>1</Item><Item xsi:nil='true'/></LinkedList>")!.ToList());
         Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<LinkedList<int>>($"<LinkedList xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></LinkedList>"));
@@ -149,7 +149,7 @@ public sealed class LinkedListCollectionTests
         Assert.Same(ownerList, inner.List); Assert.Same(previous, inner.Previous); Assert.Same(next, inner.Next);
         Assert.Same(previous, ownerList.First); Assert.Same(next, ownerList.Last);
         Assert.Same(inner, previous!.Next); Assert.Same(inner, next!.Previous);
-        Assert.Equal(new[] { "before", "owned", "after" }, ownerList);
+        Assert.Equal(new[] { "before", "owned", "after" }, ownerList, StringComparer.Ordinal);
 
         var live = new LinkedList<int>([1, 2]); var mutate = new MutatingIntConverter(live); var mutatingOptions = new XmlSerializerOptions(); mutatingOptions.Converters.Add(mutate);
         Assert.Throws<InvalidOperationException>(() => Serializer.Serialize(live, mutatingOptions));

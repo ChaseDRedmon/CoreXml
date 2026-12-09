@@ -54,7 +54,7 @@ public sealed class P4FiniteDoubleTests
                 ? "<numbers>\n  <value>1.5</value>\n  <maybe>-0</maybe>\n  <values>\n    <Item>5E-324</Item>\n    <Item>-1.7976931348623157E+308</Item>\n  </values>\n</numbers>"
                 : "<numbers><value>1.5</value><maybe>-0</maybe><values><Item>5E-324</Item><Item>-1.7976931348623157E+308</Item></values></numbers>";
             P4FiniteDoubleModel NewValue() => new() { Value = 1.5, Maybe = NegativeZero, Values = [double.Epsilon, double.MinValue] };
-            void Check(P4FiniteDoubleModel value) => Assert.Equal(new[] { "Value", "Maybe", "Values" }, value.Calls);
+            void Check(P4FiniteDoubleModel value) => Assert.Equal(new[] { "Value", "Maybe", "Values" }, value.Calls, StringComparer.Ordinal);
             var owned = NewValue(); Assert.Equal(Encoding.UTF8.GetBytes(expected), S.SerializeToUtf8Bytes(owned, options)); Check(owned);
             var text = NewValue(); Assert.Equal(expected, S.Serialize(text, options)); Check(text);
             var borrowed = NewValue(); using var stream = new MemoryStream();

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
@@ -19,6 +20,7 @@ namespace System.Text.Xml;
 /// awaited to settlement, even if it ignores cancellation; a transport fault wins over
 /// cancellation observed after that await. No stream capability probes are performed.
 /// </summary>
+[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "Stage returns pooled buffers on Complete or fault; public contract intentionally omits IDisposable.")]
 public sealed class Utf8XmlStreamWriter
 {
     private readonly Stream _destination;
@@ -246,7 +248,7 @@ public sealed class Utf8XmlStreamWriter
         }
         private void EnsureCapacity(int sizeHint)
         {
-            if (sizeHint < 0) throw new ArgumentOutOfRangeException(nameof(sizeHint));
+            ArgumentOutOfRangeException.ThrowIfNegative(sizeHint);
             int needed = Math.Max(1, sizeHint);
             if (needed > _capacity - Count)
                 throw new InvalidOperationException("Operation staging budget exceeded.");

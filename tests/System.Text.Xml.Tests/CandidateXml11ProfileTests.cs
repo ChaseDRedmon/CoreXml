@@ -213,7 +213,7 @@ public sealed class CandidateXml11ProfileTests
     {
         string root = CorpusRepository.CorpusRoot;
         Assert.True(Path.IsPathFullyQualified(root));
-        var catalogs = new Dictionary<string, XElement>();
+        var catalogs = new Dictionary<string, XElement>(StringComparer.Ordinal);
         foreach (var catalog in new[]
         {
             (Path: "eduni/xml-1.1/xml11.xml", Length: 13748,
@@ -242,14 +242,14 @@ public sealed class CandidateXml11ProfileTests
         foreach (var pin in pins)
         {
             var entry = Assert.Single(catalogs[Path.GetDirectoryName(pin.Path)!].Elements("TEST"),
-                e => (string?)e.Attribute("URI") == Path.GetFileName(pin.Path));
+                e => string.Equals((string?)e.Attribute("URI"), Path.GetFileName(pin.Path), StringComparison.Ordinal));
             Assert.Equal("1.1", (string?)entry.Attribute("VERSION"));
             Assert.Null(entry.Attribute("EDITION"));
             bool ns11 = pin.Path.Contains("namespaces");
             Assert.Equal(ns11 ? "NS1.1" : "XML1.1", (string?)entry.Attribute("RECOMMENDATION"));
             Assert.Equal(pin.Name is null ? "not-wf" : "invalid", (string?)entry.Attribute("TYPE"));
             string number = Path.GetFileNameWithoutExtension(pin.Path);
-            Assert.Equal(ns11 ? (number == "005" ? "rmt-ns11-005" : $"ht-bh-ns11-{number}") : $"rmt-{number}",
+            Assert.Equal(ns11 ? (string.Equals(number, "005", StringComparison.Ordinal) ? "rmt-ns11-005" : $"ht-bh-ns11-{number}") : $"rmt-{number}",
                 (string?)entry.Attribute("ID"));
             byte[] original = File.ReadAllBytes(Path.Combine(root, pin.Path));
             Assert.Equal(pin.Length, original.Length);
@@ -290,7 +290,7 @@ public sealed class CandidateXml11ProfileTests
                     }
                 }
                 Assert.Equal(new[] { CoreXmlNodeType.XmlDeclaration, CoreXmlNodeType.Comment, CoreXmlNodeType.Element }, kinds);
-                Assert.Equal(new[] { pin.Name }, elements);
+                Assert.Equal(new[] { pin.Name }, elements, StringComparer.Ordinal);
             }
         }
     }

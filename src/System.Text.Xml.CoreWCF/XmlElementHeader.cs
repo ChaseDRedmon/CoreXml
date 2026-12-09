@@ -34,7 +34,7 @@ namespace System.Text.Xml.CoreWCF
             // not be copied verbatim via WriteAttributeString.
             foreach (XmlAttribute attribute in _element.Attributes)
             {
-                if (attribute.NamespaceURI == XmlnsNamespace)
+                if (string.Equals(attribute.NamespaceURI, XmlnsNamespace, StringComparison.Ordinal))
                 {
                     continue;
                 }

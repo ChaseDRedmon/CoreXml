@@ -31,7 +31,7 @@ internal static class RuleIndexArchiveContractTests
         {
             var pin = JsonNode.Parse(RuleIndexArchiveAudit.ExplicitPins[id].GetRawText())!;
             var fixtures = bound.GetProperty("StaticFixtureSourceVerification").GetProperty("Fixtures");
-            var actual = Assert.Single(fixtures.EnumerateArray(), f => Get(f, "Id") == id).GetProperty("HistoricalOutput");
+            var actual = Assert.Single(fixtures.EnumerateArray(), f => string.Equals(Get(f, "Id"), id, StringComparison.Ordinal)).GetProperty("HistoricalOutput");
             var alternatives = new List<JsonNode?> { new JsonObject(), new JsonArray(), "OUTPUT" };
             if (actual.ValueKind == JsonValueKind.Null)
             {
@@ -50,12 +50,12 @@ internal static class RuleIndexArchiveContractTests
             foreach (var wrong in alternatives)
             {
                 var changed = pin.DeepClone(); changed["HistoricalOutput"] = wrong?.DeepClone();
-                Refuse(() => Bind(matrix, true, new Dictionary<string, JsonElement> { [id] = Element(changed) }));
+                Refuse(() => Bind(matrix, true, new Dictionary<string, JsonElement>(StringComparer.Ordinal) { [id] = Element(changed) }));
             }
-            if (id == "valid-sa-001")
+            if (string.Equals(id, "valid-sa-001", StringComparison.Ordinal))
             {
                 var omitted = pin.DeepClone(); omitted.AsObject().Remove("HistoricalOutput");
-                Equal(bound, Bind(matrix, true, new Dictionary<string, JsonElement> { [id] = Element(omitted) }));
+                Equal(bound, Bind(matrix, true, new Dictionary<string, JsonElement>(StringComparer.Ordinal) { [id] = Element(omitted) }));
                 foreach (Action<JsonNode> change in new Action<JsonNode>[]
                 {
                     p => p["Member"] = "xmlconf/xmltest/valid/sa/002.xml", p => p["Sha256"] = new string('0', 64), p => p["CatalogAttributes"]!["OUTPUT"] = "",
@@ -63,7 +63,7 @@ internal static class RuleIndexArchiveContractTests
                 })
                 {
                     var changed = pin.DeepClone(); change(changed);
-                    Refuse(() => Bind(matrix, true, new Dictionary<string, JsonElement> { [id] = Element(changed) }));
+                    Refuse(() => Bind(matrix, true, new Dictionary<string, JsonElement>(StringComparer.Ordinal) { [id] = Element(changed) }));
                 }
             }
         }
@@ -88,7 +88,7 @@ internal static class RuleIndexArchiveContractTests
         var expected = new List<object>(); int i = 0;
         foreach (var idElement in overlay.GetProperty("CaseIds").EnumerateArray())
         {
-            string id = idElement.GetString()!; int ordinal = Array.FindIndex(originals, o => o.Id == id); Assert.True(ordinal >= 0);
+            string id = idElement.GetString()!; int ordinal = Array.FindIndex(originals, o => string.Equals(o.Id, id, StringComparison.Ordinal)); Assert.True(ordinal >= 0);
             var row = observed["Rows"]![0]!["Results"]![ordinal]!; var pin = pins[i]; string file = FormattableString.Invariant($"{++i:000}.xml");
             string member = "xmlconf/eduni/misc/" + file;
             row["InputSha256"] = pin.Sha256; row["Status"] = "unverified"; row["ExecutionStatus"] = "indeterminate"; row["CoverageStatus"] = "applicable";

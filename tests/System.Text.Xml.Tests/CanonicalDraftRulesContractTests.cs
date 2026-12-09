@@ -18,8 +18,8 @@ public sealed class CanonicalDraftRulesContractTests
         // wires, not from a renderer or the historical OUTPUT.
         Assert.Equal(326, p29.Length); Assert.Equal("70bb1d8fccce8f9a32a0697775d3763f80a28a045081af2d0f44717a9b31c57b", Hash(p29));
         Assert.Equal(439, sa02.Length); Assert.Equal("64d3358312a240c31565208a6c38823c661dc4fdb851e56d96d43630c5e6dc2b", Hash(sa02));
-        Assert.NotEqual("d0b12b8b1d1813f4fe901abad6c90e2e81050a6eae1681dc675e5236bd4ef4b9", Hash(p29));
-        Assert.NotEqual("41ce20200a223450f8b016aa71a424b4539d9bc0e97b26c7cc754817b592f8cb", Hash(sa02));
+        Assert.NotEqual("d0b12b8b1d1813f4fe901abad6c90e2e81050a6eae1681dc675e5236bd4ef4b9", Hash(p29), StringComparer.Ordinal);
+        Assert.NotEqual("41ce20200a223450f8b016aa71a424b4539d9bc0e97b26c7cc754817b592f8cb", Hash(sa02), StringComparer.Ordinal);
         byte[] relative = RuleExpected(Sa02, "file:///dev/input.xml"); Assert.Equal(424, relative.Length);
         Assert.Equal("1b4fbe628a35b420cf870c5bf9d3ee928b2e357d47f739f40d73f8e08c427195", Hash(relative));
         foreach (string uri in new[] { "https://example.invalid/input.xml", "file:///fixture/a%20b.xml", "file:///a/../input.xml" })
@@ -43,8 +43,8 @@ public sealed class CanonicalDraftRulesContractTests
                 Attributes = original.Original.Attributes, Status = "mismatch", Detail = "historical mismatch", Actual = Identity(payload), FirstDifferingByte = difference };
             var report = Node(new { Profile = CanonicalCorpusAudit.Profile, FileLimit = 4194304, TotalLimit = CanonicalCorpusAudit.ReportLimit,
                 Manifest = "/fixture/xmlconf.xml", ManifestIdentity = context.ManifestIdentity, Results = new[] { result } });
-            var capture = Node(new { ComparisonReport = Identity(Bytes(report)), Results = new[] { new { Id = P29, Attribute = "OUTPUT", OutputBase64 = Convert.ToBase64String(payload) } } });
-            return (report, capture);
+            var captureNode = Node(new { ComparisonReport = Identity(Bytes(report)), Results = new[] { new { Id = P29, Attribute = "OUTPUT", OutputBase64 = Convert.ToBase64String(payload) } } });
+            return (report, captureNode);
         }
         var pair = Pair(expected); var matched = Observe(context, Bytes(pair.Report), Bytes(pair.Capture)); Assert.Equal(1, matched.ExitCode);
         var rows = matched.Observation.GetProperty("Results"); var first = rows[0]; var second = rows[1];
@@ -79,7 +79,7 @@ public sealed class CanonicalDraftRulesContractTests
             Assert.ThrowsAny<XunitException>(() => Observe(context, Bytes(failed), Bytes(capture)));
             capture["Results"]![0]!["OutputBase64"] = null;
             var observation = Observe(context, Bytes(failed), Bytes(capture)); Assert.Equal(1, observation.ExitCode);
-            Expect(observation.Observation.GetProperty("Results")[0], "RuleStatus", status == "unsupported" ? "unsupported" : "not-evaluated");
+            Expect(observation.Observation.GetProperty("Results")[0], "RuleStatus", string.Equals(status, "unsupported", StringComparison.Ordinal) ? "unsupported" : "not-evaluated");
         }
     }
     private static JsonNode Node<T>(T value) => JsonSerializer.SerializeToNode(value)!;

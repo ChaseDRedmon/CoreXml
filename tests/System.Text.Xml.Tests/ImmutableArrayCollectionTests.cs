@@ -94,7 +94,7 @@ public sealed class ImmutableArrayCollectionTests
         Type type = Target(nullable); string nil = $"<{Root} xmlns:i='{Xsi}' i:nil='true'/>";
         if (nullable) Assert.Null(S.Deserialize(nil, type)); else Assert.Throws<XmlProcessingException>(() => S.Deserialize(nil, type));
         Assert.Throws<InvalidOperationException>(() => S.Serialize(default(ImmutableArray<int>), type));
-        if (nullable) Assert.True(XElement.Parse(S.Serialize((object?)null, type)).Attribute(XName.Get("nil", Xsi))!.Value == "true");
+        if (nullable) Assert.Equal("true", XElement.Parse(S.Serialize((object?)null, type)).Attribute(XName.Get("nil", Xsi))!.Value);
         else Assert.Throws<InvalidOperationException>(() => S.Serialize((object?)null, type));
         var whole = new WholeConverter<ImmutableArray<int>>(ImmutableArray.Create(99));
         var maybe = new WholeConverter<ImmutableArray<int>?>(ImmutableArray.Create(98));

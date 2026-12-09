@@ -44,7 +44,7 @@ public class EnumValidationBench
         _intControl = new IntHolder { V = 42 };
 
         string ordinaryOut = Serializer.Serialize(_ordinary);
-        if (ordinaryOut != OrdinaryWire)
+        if (!string.Equals(ordinaryOut, OrdinaryWire, StringComparison.Ordinal))
             throw new InvalidOperationException($"Ordinary fixture wire drift: '{ordinaryOut}'");
         Holder roundTripped = Serializer.Deserialize<Holder>(Serializer.Serialize(_holder))!;
         if (roundTripped.C != _holder.C || roundTripped.P != _holder.P)

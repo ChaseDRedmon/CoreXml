@@ -44,10 +44,10 @@ internal sealed class Utf8XmlNamespaceScope
         if (activePrefixes?.ContainsKey("") != true) yield return new("", "");
         if (activePrefixes?.ContainsKey("xml") != true) yield return new("xml", Xml);
     }
-    public static bool IsDeclaration(string qname) => qname == "xmlns" || qname.StartsWith("xmlns:", StringComparison.Ordinal);
+    public static bool IsDeclaration(string qname) => string.Equals(qname, "xmlns", StringComparison.Ordinal) || qname.StartsWith("xmlns:", StringComparison.Ordinal);
 
-    internal static bool InvalidBinding(string prefix, string uri) => prefix == "xmlns" || uri == XmlnsNamespace ||
-        (prefix == "xml" ? uri != Xml : uri == Xml) || (prefix.Length != 0 && uri.Length == 0);
+    internal static bool InvalidBinding(string prefix, string uri) => string.Equals(prefix, "xmlns", StringComparison.Ordinal) || string.Equals(uri, XmlnsNamespace, StringComparison.Ordinal) ||
+        (string.Equals(prefix, "xml", StringComparison.Ordinal) ? !string.Equals(uri, Xml, StringComparison.Ordinal) : string.Equals(uri, Xml, StringComparison.Ordinal)) || (prefix.Length != 0 && uri.Length == 0);
 
     private void EnsureFrames()
     {
@@ -79,7 +79,7 @@ internal sealed class Utf8XmlNamespaceScope
     {
         int elementColon = ValidateQName(elementName.AsSpan());
         ReadOnlySpan<char> prefix = elementColon < 0 ? ReadOnlySpan<char>.Empty : elementName.AsSpan(0, elementColon);
-        if (prefix.SequenceEqual("xmlns")) throw new FormatException("Reserved element prefix.");
+        if (prefix is "xmlns") throw new FormatException("Reserved element prefix.");
         if (attributes.Count == 0)
         {
             if (elementColon < 0 && activePrefixes is null && (frames is null || frames.Count == 0))
@@ -144,7 +144,7 @@ internal sealed class Utf8XmlNamespaceScope
                 for (int i = 0; i < attributes.Count; i++)
                 {
                     var attribute = attributes[i];
-                    int colon = attribute.Key.IndexOf(':');
+                    int colon = attribute.Key.IndexOf(':', StringComparison.Ordinal);
                     if (colon >= 0 && !IsDeclaration(attribute.Key))
                     {
                         Resolve(attribute.Key.AsSpan(0, colon));
@@ -167,7 +167,7 @@ internal sealed class Utf8XmlNamespaceScope
                 for (int i = 0; i < attributes.Count; i++)
                 {
                     var attribute = attributes[i];
-                    int colon = attribute.Key.IndexOf(':');
+                    int colon = attribute.Key.IndexOf(':', StringComparison.Ordinal);
                     if (colon < 0 || IsDeclaration(attribute.Key)) continue;
                     // Production callers own the staged lists; these same strings passed validation above.
                     Binding binding = Resolve(attribute.Key.AsSpan(0, colon));
@@ -225,7 +225,7 @@ internal sealed class Utf8XmlNamespaceScope
     internal string AttributeNamespaceValidated(string qname)
     {
         if (IsDeclaration(qname)) return XmlnsNamespace;
-        int colon = qname.IndexOf(':');
+        int colon = qname.IndexOf(':', StringComparison.Ordinal);
         return colon < 0 ? "" : Resolve(qname.AsSpan(0, colon)).Uri;
     }
 
@@ -257,7 +257,7 @@ internal sealed class Utf8XmlNamespaceScope
     private Binding Acquire(string uri)
     {
         if (uri.Length == 0) return Empty;
-        if (uri == Xml) return XmlBinding;
+        if (string.Equals(uri, Xml, StringComparison.Ordinal)) return XmlBinding;
         activeUris ??= new Dictionary<string, Binding>(StringComparer.Ordinal);
         if (!activeUris.TryGetValue(uri, out var binding))
         {
@@ -277,7 +277,7 @@ internal sealed class Utf8XmlNamespaceScope
 
     private Binding Resolve(ReadOnlySpan<char> prefix)
     {
-        if (prefix.SequenceEqual("xml")) return XmlBinding;
+        if (prefix is "xml") return XmlBinding;
         if (activePrefixes != null && activePrefixes.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(prefix, out Binding? value)) return value;
         if (prefix.Length == 0) return Empty;
         throw new FormatException("Unbound namespace prefix.");

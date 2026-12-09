@@ -29,7 +29,7 @@ public sealed class NormalizedBindingRuleTests
     private sealed class DeclarationEvents(string attribute) : XmlTextReader(new StringReader(
         $"<!DOCTYPE r><r {attribute}='urn:test'/>"))
     {
-        public override string Value => NodeType == XmlNodeType.Attribute && Name == attribute ? Xmlns : base.Value;
+        public override string Value => NodeType == XmlNodeType.Attribute && string.Equals(Name, attribute, StringComparison.Ordinal) ? Xmlns : base.Value;
     }
 
     // Values here are already normalized by the reader. Do not resolve, trim or fold them.

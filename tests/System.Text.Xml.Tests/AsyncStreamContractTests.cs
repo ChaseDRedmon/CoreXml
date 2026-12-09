@@ -258,7 +258,7 @@ public sealed class AsyncStreamContractTests
         await Bounded(XmlSerializer.SerializeAsync(stream, new Flat(),
             new XmlSerializerOptions { WriteIndented = true, IndentCharacter = '\t', IndentSize = 1, NewLine = "\n" }, info));
         Assert.Equal("<chosen id=\"a&quot;b\">\n\t<first>ok</first>\n\t<later>&lt;&amp;</later>\n</chosen>", stream.Text);
-        Assert.Equal(new[] { "id", "first", "later" }, calls);
+        Assert.Equal(new[] { "id", "first", "later" }, calls, StringComparer.Ordinal);
         Assert.True(stream.Flushes > 0);
         Assert.False(stream.Closed);
     }
@@ -514,7 +514,7 @@ public sealed class AsyncStreamContractTests
     [InlineData("large")]
     public async Task Invalid_xml_space_fails_before_later_getter_or_output(string space)
     {
-        if (space == "large") space = new string(' ', 100000) + "invalid" + new string(' ', 100000);
+        if (string.Equals(space, "large", StringComparison.Ordinal)) space = new string(' ', 100000) + "invalid" + new string(' ', 100000);
         int later = 0;
         var info = new XmlTypeInfo<Flat>("root", () => new(), new[] {
             new XmlPropertyInfo("space", typeof(string), _ => space, null, XmlMemberKind.Attribute, "http://www.w3.org/XML/1998/namespace"),
@@ -769,15 +769,15 @@ public sealed class AsyncStreamContractTests
         string name = new string('é', bytes / 2) + (bytes % 2 == 0 ? "" : "a");
         Assert.Equal(bytes, Encoding.UTF8.GetByteCount(name));
         int gets = 0;
-        string root = mapping == "root" ? name : "root";
-        string member = mapping == "element" ? name : "value";
+        string root = string.Equals(mapping, "root", StringComparison.Ordinal) ? name : "root";
+        string member = string.Equals(mapping, "element", StringComparison.Ordinal) ? name : "value";
         var members = new List<XmlPropertyInfo>();
-        if (mapping == "attribute") members.Add(new(name, typeof(int), _ => 4, null, XmlMemberKind.Attribute));
+        if (string.Equals(mapping, "attribute", StringComparison.Ordinal)) members.Add(new(name, typeof(int), _ => 4, null, XmlMemberKind.Attribute));
         members.Add(new(member, typeof(int), _ => { gets++; return 1; }, null));
         var info = new XmlTypeInfo<Flat>(root, () => new(), members);
         using var stream = new Transport();
         await Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info));
-        Assert.Equal("<" + root + (mapping == "attribute" ? " " + name + "=\"4\"" : "") + "><" + member + ">1</" + member + "></" + root + ">", stream.Text);
+        Assert.Equal("<" + root + (string.Equals(mapping, "attribute", StringComparison.Ordinal) ? " " + name + "=\"4\"" : "") + "><" + member + ">1</" + member + "></" + root + ">", stream.Text);
         // Historical bool labels identify compact versus extended owned staging.
         Assert.Equal(bytes > 1024, native);
         Assert.Equal(4, stream.Writes);
@@ -811,7 +811,7 @@ public sealed class AsyncStreamContractTests
         using var stream = new Transport();
         await Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), options, info));
         Assert.Equal("<root" + attributes + ">\n" + new string(' ', width) + "<value>1</value>\n</root>", stream.Text);
-        Assert.Equal(members.Select(p => p.Name), effects);
+        Assert.Equal(members.Select(p => p.Name), effects, StringComparer.Ordinal);
         // Both owned routes submit layout separately. Actual '<root...>' is two
         // bytes shorter than selection's conservative spaced-close bound, so even
         // the extended row's root plus layout fits one physical <=4096-byte slice.
@@ -837,7 +837,7 @@ public sealed class AsyncStreamContractTests
     {
         var calls = new List<string>();
         var fault = new InvalidOperationException("model primary");
-        void Step(string name) { calls.Add(name); if (name == failAt) throw fault; }
+        void Step(string name) { calls.Add(name); if (string.Equals(name, failAt, StringComparison.Ordinal)) throw fault; }
         XmlPropertyInfo Member(string name, XmlMemberKind kind, int order, bool include = true) =>
             new(name, typeof(string), _ => { Step("get:" + name); return name; }, null, kind, "", false, order,
                 (_, value) => { Assert.Equal(name, value); Step("predicate:" + name); return include; });
@@ -855,12 +855,12 @@ public sealed class AsyncStreamContractTests
         {
             await Bounded(pending);
             Assert.Equal("<root id=\"id\"><first>first</first><later>later</later></root>", stream.Text);
-            Assert.Equal(expected, calls);
+            Assert.Equal(expected, calls, StringComparer.Ordinal);
         }
         else
         {
             Assert.Same(fault, await Assert.ThrowsAsync<InvalidOperationException>(() => Bounded(pending)));
-            Assert.Equal(expected.Take(Array.IndexOf(expected, failAt) + 1), calls);
+            Assert.Equal(expected.Take(Array.IndexOf(expected, failAt) + 1), calls, StringComparer.Ordinal);
             int failure = Array.IndexOf(expected, failAt);
             string prefix = failure < 5 ? "" : failure < 9
                 ? "<root id=\"id\"><first>first</first>"
@@ -885,7 +885,7 @@ public sealed class AsyncStreamContractTests
             new(name, typeof(string), _ =>
             {
                 calls.Add("get:" + name);
-                if (name == "later") throw primary;
+                if (string.Equals(name, "later", StringComparison.Ordinal)) throw primary;
                 return name;
             }, null, kind, "", false, order,
                 (_, value) => { Assert.Equal(name, value); calls.Add("predicate:" + name); return include; });
@@ -897,7 +897,7 @@ public sealed class AsyncStreamContractTests
             _ => calls.Add("before"), _ => calls.Add("after"), null, null);
         using var stream = new Transport { Fault = transport };
         Assert.Same(transport, await Assert.ThrowsAsync<IOException>(() => Bounded(XmlSerializer.SerializeAsync(stream, new Flat(), new(), info))));
-        Assert.Equal(new[] { "before", "get:id", "predicate:id", "get:first", "predicate:first" }, calls);
+        Assert.Equal(new[] { "before", "get:id", "predicate:id", "get:first", "predicate:first" }, calls, StringComparer.Ordinal);
         Assert.Equal(1, stream.Writes);
         Assert.Equal(0, stream.Flushes);
         Assert.Empty(stream.Text);
@@ -986,7 +986,7 @@ public sealed class AsyncStreamContractTests
             Reads++; Active++; LastToken = token;
             try
             {
-                if (BlockRead || (tail is not null && Offset >= tailStart)) { Entered.TrySetResult(); await Release.Task.WaitAsync(Limit); }
+                if (BlockRead || (tail is not null && Offset >= tailStart)) { Entered.TrySetResult(); await Release.Task.WaitAsync(Limit, CancellationToken.None); }
                 if (Fault is not null) throw Fault;
                 int count = Math.Min(Math.Min(buffer.Length, chunk), source.Length - Offset);
                 if (tail is not null && Offset < tailStart) count = Math.Min(count, tailStart - Offset);
@@ -1003,7 +1003,7 @@ public sealed class AsyncStreamContractTests
             MaxWrite = Math.Max(MaxWrite, buffer.Length);
             try
             {
-                if (BlockWrite) { Entered.TrySetResult(); await Release.Task.WaitAsync(Limit); }
+                if (BlockWrite) { Entered.TrySetResult(); await Release.Task.WaitAsync(Limit, CancellationToken.None); }
                 if (Fault is not null) throw Fault;
                 await output.WriteAsync(buffer, CancellationToken.None);
             }
@@ -1014,7 +1014,7 @@ public sealed class AsyncStreamContractTests
             Flushes++; Active++; LastToken = token;
             try
             {
-                if (BlockFlush) { Entered.TrySetResult(); await Release.Task.WaitAsync(Limit); }
+                if (BlockFlush) { Entered.TrySetResult(); await Release.Task.WaitAsync(Limit, CancellationToken.None); }
                 if (FlushFault is not null) throw FlushFault;
                 if (Fault is not null) throw Fault;
             }

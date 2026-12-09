@@ -26,7 +26,7 @@ public sealed class ProtocolAttributeTests
         foreach (bool nested in new[] { false, true })
         {
             string body = content switch { "value" => nested ? "<Value><Name>ok</Name></Value>" : "<Value>1</Value>", "text" => "payload", _ => "" };
-            string entry = "<Entry xmlns:p='" + Xsi + "' key='k' p:nil='" + lexical + "'" + (content == "self-closing" ? "/>" : ">" + body + "</Entry>");
+            string entry = "<Entry xmlns:p='" + Xsi + "' key='k' p:nil='" + lexical + "'" + (string.Equals(content, "self-closing", StringComparison.Ordinal) ? "/>" : ">" + body + "</Entry>");
             string xml = nested ? "<record xmlns='urn:root'><Map xmlns=''>" + entry + "</Map></record>" : "<Dictionary>" + entry + "</Dictionary>";
             var failure = Assert.Throws<XmlProcessingException>(() => {
                 if (nested) Read<Record>(xml, mode, profile, route);
@@ -47,7 +47,7 @@ public sealed class ProtocolAttributeTests
         for (int profile = 0; profile < 3; profile++)
         for (int route = 0; route < 4; route++)
         {
-            if (lexical == "not-a-boolean") Assert.Throws<FormatException>(() => CheckHost(host, lexical, mode, profile, route));
+            if (string.Equals(lexical, "not-a-boolean", StringComparison.Ordinal)) Assert.Throws<FormatException>(() => CheckHost(host, lexical, mode, profile, route));
             else CheckHost(host, lexical, mode, profile, route);
         }
     }

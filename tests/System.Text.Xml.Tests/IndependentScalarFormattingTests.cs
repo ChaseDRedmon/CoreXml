@@ -55,7 +55,7 @@ public sealed class IndependentScalarFormattingTests
             CheckOutputs(new List<T> { value }, "<List><Item>" + literal + "</Item></List>");
         else
             CheckOutputs(new[] { value }, "<Array><Item>" + literal + "</Item></Array>");
-        CheckOutputs(new Dictionary<string, T> { ["k"] = value },
+        CheckOutputs(new Dictionary<string, T>(StringComparer.Ordinal) { ["k"] = value },
             "<Dictionary><Entry key=\"k\"><Value>" + literal + "</Value></Entry></Dictionary>");
     }
 

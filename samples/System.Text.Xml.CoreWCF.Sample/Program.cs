@@ -79,14 +79,14 @@ namespace System.Text.Xml.CoreWCF.Sample
     }
 
     // ---- ASP.NET Core host wiring CoreWCF ----
-    internal class Startup
+    internal sealed class Startup
     {
-        public void ConfigureServices(IServiceCollection services)
+        public static void ConfigureServices(IServiceCollection services)
         {
             services.AddServiceModelServices();
         }
 
-        public void Configure(IApplicationBuilder app)
+        public static void Configure(IApplicationBuilder app)
         {
             app.UseServiceModel(builder =>
             {
@@ -123,7 +123,7 @@ namespace System.Text.Xml.CoreWCF.Sample
                 Console.WriteLine($"Text (body):    {resp.Text}");
                 Console.WriteLine($"EchoKey (header): {resp.EchoKey}");
 
-                var ok = resp.Text == "hello" && resp.EchoKey == "secret";
+                var ok = string.Equals(resp.Text, "hello", StringComparison.Ordinal) && string.Equals(resp.EchoKey, "secret", StringComparison.Ordinal);
                 Console.WriteLine(ok ? "PASS" : "FAIL");
                 factory.Close();
                 return ok ? 0 : 1;
@@ -138,7 +138,7 @@ namespace System.Text.Xml.CoreWCF.Sample
         {
             var uri = webHost.ServerFeatures.Get<IServerAddressesFeature>().Addresses
                 .Select(a => new Uri(a))
-                .FirstOrDefault(u => u.Scheme == "http");
+                .FirstOrDefault(u => string.Equals(u.Scheme, "http", StringComparison.Ordinal));
             return uri?.Port ?? throw new NotSupportedException();
         }
     }

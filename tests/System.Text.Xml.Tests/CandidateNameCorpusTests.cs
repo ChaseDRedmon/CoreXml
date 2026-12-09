@@ -14,6 +14,7 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
 {
     private const string ManifestHash = "a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52";
     private const int ExpectedCases = 313;
+    private static readonly JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
 
     [CorpusFact, Trait("Category", "Corpus")]
     public void Fifth_edition_name_cases_match_without_policy_or_unsupported_passes()
@@ -53,7 +54,7 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
                 (string?)test.Attribute("VERSION") ?? "", (string?)test.Attribute("EDITION") ?? "",
                 (string?)test.Attribute("NAMESPACE") ?? "", (string?)test.Attribute("ENTITIES") ?? "");
             Assert.Null(skip);
-            Assert.Contains(kind, new[] { "valid", "invalid" });
+            Assert.Contains(kind, new[] { "valid", "invalid" }, StringComparer.Ordinal);
             Uri baseUri = Catalog.ResolveBaseUri(manifest, test.AncestorsAndSelf().Reverse());
             string path = LocalCatalogResolver.CheckedPath(root, new Uri(baseUri, (string)test.Attribute("URI")!));
             var pin = pinsById[id];
@@ -94,10 +95,10 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
         string reportPath = Path.Combine(reportDir, $"candidate-name-corpus-{DateTime.UtcNow:yyyyMMddTHHmmssfffZ}-{Guid.NewGuid():N}.json");
         using (var file = new FileStream(reportPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
             JsonSerializer.Serialize(file, new { Profile = "Decoded BOM-free strict UTF8 XML5 name subset, nonvalidating; not a Stream/encoding or full corpus gate", Cases = ExpectedCases, Runs = records.Count, Results = records },
-                new JsonSerializerOptions { WriteIndented = true });
+                s_indentedJson);
         output.WriteLine("Candidate corpus report: " + reportPath);
         Assert.Equal(ExpectedCases * 3, records.Count);
-        Assert.All(records, record => Assert.True(record.Expected == "accept" && record.Actual == "accept" && record.Status == "accept",
+        Assert.All(records, record => Assert.True(string.Equals(record.Expected, "accept", StringComparison.Ordinal) && string.Equals(record.Actual, "accept", StringComparison.Ordinal) && string.Equals(record.Status, "accept", StringComparison.Ordinal),
             record.Id + ": " + record.Actual + "/" + record.Status + " " + record.Reason));
     }
 

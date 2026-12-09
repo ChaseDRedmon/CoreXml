@@ -25,7 +25,7 @@ public sealed class Xml11AuditContractTests(ITestOutputHelper output)
                 Refuse(original, r => r["DecodedPolicy"]!["ReaderContract"] = marker, Check);
             foreach (string target in new[] { "component", "tool" })
             foreach (var (key, value) in new (string, string? )[] { ("Sha256", null), ("Sha256", new string('A', 64)), ("Sha256", new string('a', 63)), ("HashStatus", "wrong") })
-                Refuse(original, r => (target == "tool" ? r["EngineIdentity"]!["Tool"] : r["EngineIdentity"]!["Components"]![0])![key] = value, Check);
+                Refuse(original, r => (string.Equals(target, "tool", StringComparison.Ordinal) ? r["EngineIdentity"]!["Tool"] : r["EngineIdentity"]!["Components"]![0])![key] = value, Check);
             Refuse(original, r => r["EngineIdentity"]!["Engine"] = "other", Check); Refuse(original, r => r["EngineIdentity"]!["VerifiedSourceBinaryProvenance"] = true, Check);
             Refuse(original, r => r["EngineIdentity"]!["BuildAssertion"]!["Status"] = "passed", Check);
         }
@@ -84,7 +84,7 @@ public sealed class Xml11AuditContractTests(ITestOutputHelper output)
 
     private static JsonObject Prefix(bool owned, string? generation)
     {
-        bool consolidated = generation == "consolidated-core-reader-source-v2";
+        bool consolidated = string.Equals(generation, "consolidated-core-reader-source-v2", StringComparison.Ordinal);
         object Component(string role, string name) => new { Role = role, Name = name, AssemblyVersion = "1", InformationalVersion = "fixture", FileVersion = "1", SourceRevisionBuildAssertion = "fixture", Sha256 = new string('a', 64), HashStatus = "observed-on-disk-file-not-verified-loaded-image" };
         var components = new List<object> { Component(consolidated ? "decoded-xml11-historical-profile" : "decoded-xml11-experimental", consolidated ? "System.Text.Xml" : "System.Text.Xml.Reader.Experimental") };
         if (owned) components.Add(Component("decoded-owned-reader-base", "System.Text.Xml")); components.Add(Component("System.Xml-support-not-production-parser", "System.Private.Xml"));
@@ -105,7 +105,7 @@ public sealed class Xml11AuditContractTests(ITestOutputHelper output)
     internal static void CheckCurrentReport(JsonElement report, Context context, int mask)
     {
         bool attributes = (mask & 1) != 0, models = (mask & 2) != 0, entities = (mask & 4) != 0;
-        var header = new JsonObject(); foreach (var property in report.EnumerateObject().Where(p => p.Name != "Rows" && p.Name != "Provenance")) header[property.Name] = JsonNode.Parse(property.Value.GetRawText());
+        var header = new JsonObject(); foreach (var property in report.EnumerateObject().Where(p => !string.Equals(p.Name, "Rows", StringComparison.Ordinal) && !string.Equals(p.Name, "Provenance", StringComparison.Ordinal))) header[property.Name] = JsonNode.Parse(property.Value.GetRawText());
         void Policy(JsonElement value) => CheckPolicy(value, attributes, models, entities, live: false);
         foreach (string key in new[] { "Xml11SimpleAttributes", "Xml11TokenizedNames", "Xml11ContentModels", "Xml11TextEntities" })
         {
@@ -117,19 +117,19 @@ public sealed class Xml11AuditContractTests(ITestOutputHelper output)
         { Refuse(header, r => r["DecodedPolicy"]!.AsObject().Remove("TextEntityReplacementCharacterLimit"), Policy); Refuse(header, r => r["DecodedPolicy"]!["TextEntityReplacementCharacterLimit"] = 1025, Policy); }
         else Refuse(header, r => r["DecodedPolicy"]!["TextEntityReplacementCharacterLimit"] = 1024, Policy);
         if (entities) Refuse(header, r => r["ProcessingAxes"]!["Dtd"] = Get(report.GetProperty("ProcessingAxes"), "Dtd").Split('+')[0], Policy);
-        var matrix = report.GetProperty("Rows").EnumerateArray().ToDictionary(r => Get(r.GetProperty("Profile"), "Id"), r => r.GetProperty("Results").EnumerateArray().ToDictionary(c => Get(c, "Id"), StringComparer.Ordinal));
+        var matrix = report.GetProperty("Rows").EnumerateArray().ToDictionary(r => Get(r.GetProperty("Profile"), "Id"), r => r.GetProperty("Results").EnumerateArray().ToDictionary(c => Get(c, "Id"), StringComparer.Ordinal), StringComparer.Ordinal);
         const string prefix = "CandidateXmlReader; original bytes; encoding=utf-8; ";
         foreach (var pin in context.Pins)
         {
-            string id = Get(pin, "Id"), group = Get(pin, "Group"); if (group == "physical" || group == "always" && mask != 0) continue;
+            string id = Get(pin, "Id"), group = Get(pin, "Group"); if (string.Equals(group, "physical", StringComparison.Ordinal) || string.Equals(group, "always", StringComparison.Ordinal) && mask != 0) continue;
             string target = id.Contains("ns11", StringComparison.Ordinal) ? "NS11-ed2" : "XML11-ed2"; var actual = matrix[target][id]; var source = Read(context.Archive, Get(pin, "Member"));
             void Check(JsonElement value) => CheckPin(value, target, pin, mask, source);
             var row = JsonNode.Parse(actual.GetRawText())!; Check(Element(row));
-            string status = Get(actual, "Status"); Refuse(row, r => r["Status"] = status == "pass" ? "policy-excluded" : "pass", Check);
+            string status = Get(actual, "Status"); Refuse(row, r => r["Status"] = string.Equals(status, "pass", StringComparison.Ordinal) ? "policy-excluded" : "pass", Check);
             Refuse(row, r => r["InputSha256"] = null, Check); Refuse(row, r => r["InputSha256"] = "wrong", Check);
-            if (group == "text") Refuse(row, r => r["Attributes"]!["TYPE"] = "not-wf", Check);
-            if (group == "subset-misc") Assert.Equal(id.EndsWith("01.xml", StringComparison.Ordinal) || entities && (id.EndsWith("03.xml", StringComparison.Ordinal) || models), status == "pass");
-            if (group != "always") continue;
+            if (string.Equals(group, "text", StringComparison.Ordinal)) Refuse(row, r => r["Attributes"]!["TYPE"] = "not-wf", Check);
+            if (string.Equals(group, "subset-misc", StringComparison.Ordinal)) Assert.Equal(id.EndsWith("01.xml", StringComparison.Ordinal) || entities && (id.EndsWith("03.xml", StringComparison.Ordinal) || models), string.Equals(status, "pass", StringComparison.Ordinal));
+            if (!string.Equals(group, "always", StringComparison.Ordinal)) continue;
             string other = target.Replace("ed2", "ed1", StringComparison.Ordinal); CheckPin(matrix[other][id], other, pin, mask, null);
             Refuse(row, r => { r["Status"] = "not-evaluated"; r["InputSha256"] = null; }, Check);
             foreach (string reason in new[] { "UnsupportedXml11Profile: rejected", "No complete validated declaration", "EOF reached with unresolved entity references; no normative syntax verdict.", "Unresolved entity reference; no normative syntax verdict. ; MalformedDocument: rejected" }) Refuse(row, r => r["Reason"] = prefix + reason, Check);

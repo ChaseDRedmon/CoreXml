@@ -109,7 +109,9 @@ public static class XmlSchemaProjection
     private static void VerifyRuntimeType(Type type)
     {
         // object.GetType is nonvirtual; never ask a supplied Type wrapper about itself.
+#pragma warning disable MA0130 // Deliberately checks the concrete runtime Type implementation, not the represented type.
         if (!ReferenceEquals(((object)type).GetType(), typeof(object).GetType())) throw Unsupported();
+#pragma warning restore MA0130
     }
 
     private static string SchemaType(Type type)

@@ -21,7 +21,7 @@ internal static class ReaderRoutingAudit
         { Assert.False(live); Assert.Empty(present); return null; }
         Assert.Equal(new[] { "RoutingContract", field }.Order(StringComparer.Ordinal), present.Order(StringComparer.Ordinal));
         Assert.Equal(JsonValueKind.String, contract.ValueKind); string generation = contract.GetString()!;
-        Assert.Contains(generation, new[] { Legacy, Current }); if (live) Assert.Equal(Current, generation);
+        Assert.Contains(generation, new[] { Legacy, Current }, StringComparer.Ordinal); if (live) Assert.Equal(Current, generation);
         return generation;
     }
 
@@ -33,7 +33,7 @@ internal static class ReaderRoutingAudit
             string engine = route switch { "owned" or "event" or "decoded-public" or "historical" => "production", "inventory" => "none-inventory-only", _ => route };
             Expect(report, "Mode", "edition-matrix"); Expect(report, "Engine", engine); Expect(report, "EngineLabelSemantics", Label);
             string runtime = Get(report, "Runtime"); Assert.False(string.IsNullOrEmpty(runtime));
-            CheckIdentity(report.GetProperty("EngineIdentity"), engine, runtime, decoded && generation == Legacy ? route + "-v1" : route, live);
+            CheckIdentity(report.GetProperty("EngineIdentity"), engine, runtime, decoded && string.Equals(generation, Legacy, StringComparison.Ordinal) ? route + "-v1" : route, live);
         }
         else if (report.TryGetProperty("EngineIdentity", out var identity) && identity.ValueKind == JsonValueKind.Object && identity.TryGetProperty("Components", out var components) && components.ValueKind == JsonValueKind.Array)
         {
@@ -41,12 +41,12 @@ internal static class ReaderRoutingAudit
             {
                 if (component.ValueKind != JsonValueKind.Object || !component.TryGetProperty("Role", out var role) || role.ValueKind != JsonValueKind.String) continue;
                 string name = role.GetString()!;
-                Assert.DoesNotContain(name, new[] { "nonshipping-historical-native-reader-guard", "historical-owned-reader-base", "decoded-historical-profile", "decoded-xml11-historical-profile" });
-                if (decoded && (name is "decoded-experimental" or "decoded-xml11-experimental") && component.TryGetProperty("Name", out var assembly)) Assert.False(assembly.ValueKind == JsonValueKind.String && assembly.GetString() == "System.Text.Xml");
+                Assert.DoesNotContain(name, new[] { "nonshipping-historical-native-reader-guard", "historical-owned-reader-base", "decoded-historical-profile", "decoded-xml11-historical-profile" }, StringComparer.Ordinal);
+                if (decoded && (name is "decoded-experimental" or "decoded-xml11-experimental") && component.TryGetProperty("Name", out var assembly)) Assert.False(assembly.ValueKind == JsonValueKind.String && string.Equals(assembly.GetString(), "System.Text.Xml", StringComparison.Ordinal));
             }
         }
         bool policyObject = report.TryGetProperty("DecodedPolicy", out var policy) && policy.ValueKind == JsonValueKind.Object;
-        if (decoded && generation == Current)
+        if (decoded && string.Equals(generation, Current, StringComparison.Ordinal))
         {
             Assert.True(policyObject); Expect(policy, "Reader", "System.Text.Xml.Internal.Reader.CandidateXmlReader"); Expect(policy, "ReaderContract", "System.Text.Xml.CoreXmlReader"); Expect(policy, "HistoricalExperimentalSemantics", true);
         }

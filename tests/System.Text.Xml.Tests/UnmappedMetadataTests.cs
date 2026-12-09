@@ -175,10 +175,10 @@ public sealed class UnmappedMetadataTests
             "depth" => "<r><Noise><x><y/></x></Noise><V>17</V></r>",
             "document" => "<r><Noise>" + new string('x', 200) + "</Noise><V>17</V></r>",
             _ => "<!DOCTYPE r [<!ENTITY e 'abcdefghij'>]><r><Noise>&e;</Noise><V>17</V></r>" };
-        var strict = new XmlSerializerOptions { AllowDtd = policy != "dtd", UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
-        if (policy == "depth") strict.MaxDepth = 2;
-        if (policy == "document") strict.MaxCharactersInDocument = 32;
-        if (policy == "entity") strict.MaxCharactersFromEntities = 1;
+        var strict = new XmlSerializerOptions { AllowDtd = !string.Equals(policy, "dtd", StringComparison.Ordinal), UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
+        if (string.Equals(policy, "depth", StringComparison.Ordinal)) strict.MaxDepth = 2;
+        if (string.Equals(policy, "document", StringComparison.Ordinal)) strict.MaxCharactersInDocument = 32;
+        if (string.Equals(policy, "entity", StringComparison.Ordinal)) strict.MaxCharactersFromEntities = 1;
         var info = Info(XmlUnmappedMemberHandling.Skip);
         Assert.Throws<XmlProcessingException>(() => Read(xml, strict, info, 1, false));
         var copy = Read(xml, new XmlSerializerOptions { AllowDtd = true, MaxDepth = 8, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128 }, info, 1, false)!;
@@ -201,11 +201,11 @@ public sealed class UnmappedMetadataTests
         var info = Info(XmlUnmappedMemberHandling.Skip, () => { trace.Add("factory"); return new Model(); },
             _ => trace.Add("before-write"), _ => trace.Add("after-write"), _ => trace.Add("before-read"), _ => trace.Add("after-read"), required: true);
         Assert.Contains("<V>17</V>", S.Serialize(new Model { V = 17 }, new XmlSerializerOptions(), info));
-        Assert.Equal(new[] { "before-write", "after-write" }, trace); trace.Clear();
+        Assert.Equal(new[] { "before-write", "after-write" }, trace, StringComparer.Ordinal); trace.Clear();
         var copy = S.Deserialize("<r a='11' xmlns:q='urn:q'><V>17</V><v>not an int</v><q:V>not an int</q:V><Noise/></r>", new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, info)!;
-        Assert.Equal(11, copy.A); Assert.Equal(17, copy.V); Assert.Equal(2, copy.Assignments); Assert.Equal(new[] { "factory", "before-read", "after-read" }, trace);
+        Assert.Equal(11, copy.A); Assert.Equal(17, copy.V); Assert.Equal(2, copy.Assignments); Assert.Equal(new[] { "factory", "before-read", "after-read" }, trace, StringComparer.Ordinal);
         foreach (var xml in new[] { "<r><Noise/></r>", "<r><V>17</V><V>18</V></r>", "<r>unexpected text<V>17</V></r>" }) {
-            trace.Clear(); Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, new XmlSerializerOptions(), info)); Assert.Equal(new[] { "factory", "before-read" }, trace);
+            trace.Clear(); Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, new XmlSerializerOptions(), info)); Assert.Equal(new[] { "factory", "before-read" }, trace, StringComparer.Ordinal);
         }
         var failure = new IOException("hook");
         var throwing = Info(XmlUnmappedMemberHandling.Skip, onDeserializing: _ => throw failure, onDeserialized: _ => throw new Exception("no finally hook"));

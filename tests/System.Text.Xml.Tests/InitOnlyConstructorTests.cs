@@ -17,7 +17,7 @@ public sealed class InitOnlyConstructorTests
     private static void Value(InitOnlyPacket? p)
     {
         Assert.NotNull(p); Assert.Equal(3, p.Id); Assert.Equal("N", p.Name); Assert.False(p.Alpha); Assert.Equal("A&B", p.Label); Assert.Equal(4, p.Zeta); Assert.Equal(2, p.Amount);
-        Assert.Equal(new[] { "base:3", "ctor:N", "alpha", "label", "zeta", "before", "amount", "after" }, p.Trace);
+        Assert.Equal(new[] { "base:3", "ctor:N", "alpha", "label", "zeta", "before", "amount", "after" }, p.Trace, StringComparer.Ordinal);
     }
     private static XmlTypeInfo<InitOnlyPacket> Info(Func<object?[], InitOnlyPacket> create)
     {
@@ -30,7 +30,7 @@ public sealed class InitOnlyConstructorTests
     {
         int before = InitOnlyBase.Created; var options = new XmlSerializerOptions(); var info = options.GetTypeInfo(typeof(InitOnlyPacket));
         Assert.Equal(before, InitOnlyBase.Created); Assert.Equal(2, typeof(InitOnlyPacket).GetConstructors().Single(c => c.GetParameters().Length == 2).GetParameters().Length);
-        Assert.Equal(new[] { "name", "id", "enabled", "label", "z" }, info.ConstructorParameters.Select(p => p.Name)); Assert.Equal(new object?[] { "arg", 7, false, null, 0 }, info.ConstructorParameterDefaults); Assert.All(info.ConstructorParameters, p => Assert.Null(p.Set)); Assert.Single(info.Properties, p => p.Set is not null);
+        Assert.Equal(new[] { "name", "id", "enabled", "label", "z" }, info.ConstructorParameters.Select(p => p.Name), StringComparer.Ordinal); Assert.Equal(new object?[] { "arg", 7, false, null, 0 }, info.ConstructorParameterDefaults); Assert.All(info.ConstructorParameters, p => Assert.Null(p.Set)); Assert.Single(info.Properties, p => p.Set is not null);
         Value(S.Deserialize<InitOnlyPacket>(Wire, options)); Value(Assert.IsType<InitOnlyPacket>(S.Deserialize(Wire, typeof(InitOnlyPacket), options))); Value(S.Deserialize<InitOnlyPacket>(Wire.AsSpan(), options)); var bytes = Encoding.UTF8.GetBytes(Wire); Value(S.Deserialize<InitOnlyPacket>(bytes.AsSpan(), options)); using var stream = new MemoryStream(bytes); Value(S.Deserialize<InitOnlyPacket>(stream, options)); Assert.True(stream.CanRead); Value(Assert.IsType<InitOnlyPacket>(S.Deserialize(Wire, options, info)));
         var xml = XElement.Parse(S.Serialize(S.Deserialize<InitOnlyPacket>(Wire, options)!, options)); Assert.Equal(XName.Get("initial", "urn:i"), xml.Name); Assert.Equal(new[] { XName.Get("name", "urn:n"), XName.Get("z", "urn:v"), XName.Get("label", "urn:l") }, xml.Elements().Select(e => e.Name)); Assert.Equal("A&B", xml.Elements().Last().Value);
         var old = S.Deserialize<RemainingInit>("<RemainingInit><Id>3</Id><Extra>2</Extra></RemainingInit>")!; Assert.Equal(3, old.Id); Assert.Equal(2, old.Extra);
@@ -38,7 +38,7 @@ public sealed class InitOnlyConstructorTests
     [Fact]
     public void Absent_initializers_use_true_typed_zero_before_callbacks_while_ordinary_absence_retains_callback_state()
     {
-        var p = S.Deserialize<InitOnlyPacket>("<initial xmlns='urn:i'/>")!; Assert.Equal(7, p.Id); Assert.Equal("arg", p.Name); Assert.False(p.Alpha); Assert.Null(p.Label); Assert.Equal(0, p.Zeta); Assert.Equal(111, p.Amount); Assert.Equal(new[] { "base:7", "ctor:arg", "alpha", "label", "zeta", "before", "after" }, p.Trace);
+        var p = S.Deserialize<InitOnlyPacket>("<initial xmlns='urn:i'/>")!; Assert.Equal(7, p.Id); Assert.Equal("arg", p.Name); Assert.False(p.Alpha); Assert.Null(p.Label); Assert.Equal(0, p.Zeta); Assert.Equal(111, p.Amount); Assert.Equal(new[] { "base:7", "ctor:arg", "alpha", "label", "zeta", "before", "after" }, p.Trace, StringComparer.Ordinal);
         var z = S.Deserialize<InitOnlyZeros>("<InitOnlyZeros/>")!; Assert.False(z.Flag); Assert.Equal(0, z.Number); Assert.Equal(default, z.Kind); Assert.Null(z.OptionalKind); Assert.Equal(default, z.Memory); Assert.Null(z.OptionalMemory); Assert.Equal(default, z.Date); Assert.Equal(0m, z.Money); Assert.Equal(0, BitConverter.DoubleToInt64Bits(z.Double)); Assert.Equal(0, BitConverter.SingleToInt32Bits(z.Single)); Assert.Equal((Half)0, z.Half); Assert.Equal(Guid.Empty, z.Guid); Assert.Null(z.Bytes); Assert.Null(z.Version);
         var present = S.Deserialize<InitOnlyPacket>("<initial xmlns='urn:i' enabled='true'><label xmlns='urn:l'/><z xmlns='urn:v'>0</z></initial>")!; Assert.True(present.Alpha); Assert.Equal("", present.Label); Assert.Equal(0, present.Zeta);
         Assert.Null(S.Deserialize<InitOnlyPacket>("<initial xmlns='urn:i'><label xmlns='urn:l' xmlns:x='http://www.w3.org/2001/XMLSchema-instance' x:nil='true'/></initial>")!.Label);
@@ -58,11 +58,11 @@ public sealed class InitOnlyConstructorTests
     public void Initializer_fault_is_inside_creation_before_hooks_and_remaining_setters_without_rollback_or_exception_retargeting()
     {
         const string bad = "<initial xmlns='urn:i' a='2'><label xmlns='urn:l'>fail</label></initial>";
-        var wrapped = Assert.Throws<TargetInvocationException>(() => S.Deserialize<InitOnlyPacket>(bad)); Assert.Same(InitOnlyPacket.InitFailure, wrapped.InnerException); var last = Assert.IsType<InitOnlyPacket>(InitOnlyBase.Last); Assert.False(last.Alpha); Assert.Equal(99, last.Zeta); Assert.Equal(99, last.Amount); Assert.Equal(new[] { "base:7", "ctor:arg", "alpha", "label" }, last.Trace); Assert.False(last.Disposed);
+        var wrapped = Assert.Throws<TargetInvocationException>(() => S.Deserialize<InitOnlyPacket>(bad)); Assert.Same(InitOnlyPacket.InitFailure, wrapped.InnerException); var last = Assert.IsType<InitOnlyPacket>(InitOnlyBase.Last); Assert.False(last.Alpha); Assert.Equal(99, last.Zeta); Assert.Equal(99, last.Amount); Assert.Equal(new[] { "base:7", "ctor:arg", "alpha", "label" }, last.Trace, StringComparer.Ordinal); Assert.False(last.Disposed);
         Assert.Same(InitOnlyPacket.InitFailure, Assert.Throws<ApplicationException>(() => S.Deserialize<InitOnlyPacket>(bad, new(), Info(Direct))));
         Assert.Same(InitOnlyPacket.CtorFailure, Assert.Throws<ApplicationException>(() => S.Deserialize<InitOnlyPacket>("<initial xmlns='urn:i' id='-1'/>")));
-        Assert.Same(InitOnlyPacket.BeforeFailure, Assert.Throws<ApplicationException>(() => S.Deserialize<InitOnlyPacket>("<initial xmlns='urn:i' id='-2' a='2'/>"))); last = Assert.IsType<InitOnlyPacket>(InitOnlyBase.Last); Assert.Equal(0, last.Zeta); Assert.DoesNotContain("amount", last.Trace); Assert.DoesNotContain("after", last.Trace);
-        wrapped = Assert.Throws<TargetInvocationException>(() => S.Deserialize<InitOnlyPacket>("<initial xmlns='urn:i' a='-5'/>")); Assert.Same(InitOnlyPacket.AmountFailure, wrapped.InnerException); Assert.DoesNotContain("after", InitOnlyBase.Last!.Trace);
+        Assert.Same(InitOnlyPacket.BeforeFailure, Assert.Throws<ApplicationException>(() => S.Deserialize<InitOnlyPacket>("<initial xmlns='urn:i' id='-2' a='2'/>"))); last = Assert.IsType<InitOnlyPacket>(InitOnlyBase.Last); Assert.Equal(0, last.Zeta); Assert.DoesNotContain("amount", last.Trace, StringComparer.Ordinal); Assert.DoesNotContain("after", last.Trace, StringComparer.Ordinal);
+        wrapped = Assert.Throws<TargetInvocationException>(() => S.Deserialize<InitOnlyPacket>("<initial xmlns='urn:i' a='-5'/>")); Assert.Same(InitOnlyPacket.AmountFailure, wrapped.InnerException); Assert.DoesNotContain("after", InitOnlyBase.Last!.Trace, StringComparer.Ordinal);
         Assert.Same(InitOnlyPacket.AfterFailure, Assert.Throws<ApplicationException>(() => S.Deserialize<InitOnlyPacket>("<initial xmlns='urn:i' id='-3' a='2'/>"))); Assert.Equal(2, Assert.IsType<InitOnlyPacket>(InitOnlyBase.Last).Amount);
     }
     [Fact]
@@ -96,7 +96,7 @@ public abstract class InitOnlyBase : IDisposable
     [XmlConstructor] protected InitOnlyBase(int id) { this.id = id; Interlocked.Increment(ref Created); Last = this; Trace.Add("base:" + id); }
     [XmlAttribute("id"), XmlPropertyOrder(5)] public int Id { get => id; set => throw new Exception("bound setter"); }
     [XmlElement("z", Namespace = "urn:v"), XmlPropertyOrder(-10)] public int Zeta { get => zeta; init { Trace.Add("zeta"); zeta = value; } }
-    [XmlIgnore] public List<string> Trace { get; } = []; [XmlIgnore] public bool Disposed { get; private set; } public void Dispose() => Disposed = true;
+    [XmlIgnore] public List<string> Trace { get; } = []; [XmlIgnore] public bool Disposed { get; private set; } public void Dispose() { Disposed = true; GC.SuppressFinalize(this); }
 }
 public sealed class InitOnlyPacket : InitOnlyBase, IXmlOnDeserializing, IXmlOnDeserialized
 {
@@ -105,7 +105,7 @@ public sealed class InitOnlyPacket : InitOnlyBase, IXmlOnDeserializing, IXmlOnDe
     public InitOnlyPacket() : base(-1) => throw new Exception("unselected"); [XmlConstructor] public InitOnlyPacket(string? name = "arg", int id = 7) : base(id) { this.name = name; Trace.Add("ctor:" + name); if (id == -1) throw CtorFailure; }
     [XmlElement("name", Namespace = "urn:n"), XmlPropertyOrder(-20)] public string? Name { get => name; init => throw new Exception("bound init replay"); }
     [XmlAttribute("enabled")] public bool Alpha { get => alpha; init { Trace.Add("alpha"); alpha = value; } }
-    [XmlElement("label", Namespace = "urn:l"), XmlPropertyOrder(50)] public string? Label { get => label; init { Trace.Add("label"); if (value == "fail") throw InitFailure; label = value; } }
+    [XmlElement("label", Namespace = "urn:l"), XmlPropertyOrder(50)] public string? Label { get => label; init { Trace.Add("label"); if (string.Equals(value, "fail", StringComparison.Ordinal)) throw InitFailure; label = value; } }
     [XmlAttribute("a"), XmlPropertyOrder(20)] public int Amount { get => amount; set { Trace.Add("amount"); if (value == -5) throw AmountFailure; amount = value; } }
     public void OnDeserializing() { Trace.Add("before"); if (Id == -2) throw BeforeFailure; amount = 111; } public void OnDeserialized() { Trace.Add("after"); if (Id == -3) throw AfterFailure; }
 }

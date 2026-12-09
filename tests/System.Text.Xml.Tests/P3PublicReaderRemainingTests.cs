@@ -62,7 +62,7 @@ public sealed class P3PublicReaderRemainingTests
             Assert.IsType<DepthLimitedXmlReader>(reader);
             Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.XmlDeclaration, reader.NodeType);
             Assert.Equal(standalone, reader.GetAttribute("standalone"));
-            if (standalone == "yes" && replacement.Length != 0)
+            if (string.Equals(standalone, "yes", StringComparison.Ordinal) && replacement.Length != 0)
             {
                 var error = Assert.Throws<XmlProcessingException>(() => reader.Read());
                 Assert.Equal(Code.UnsupportedDtdProfile, Assert.IsType<Failure>(error.InnerException).Code);
@@ -238,7 +238,7 @@ public sealed class P3PublicReaderRemainingTests
             Assert.Equal(code, Assert.IsType<Failure>(error.InnerException).Code.ToString());
             Assert.Equal(1, error.LineNumber); Assert.Equal(xml.IndexOf(spelling, StringComparison.Ordinal) + 1, error.LinePosition);
             Assert.Equal(new XmlProcessingException(message, null, error.LineNumber, error.LinePosition).Message, error.Message);
-            Assert.Equal(code == nameof(Code.UnsupportedDtdProfile) ? "unsupported-dtd-profile-policy" : null,
+            Assert.Equal(string.Equals(code, nameof(Code.UnsupportedDtdProfile), StringComparison.Ordinal) ? "unsupported-dtd-profile-policy" : null,
                 XmlConformance.Selection.PolicyReason(error));
         }
     }

@@ -18,11 +18,11 @@ public sealed class ExplicitReflectionFreezeTests
     public void Public_shape_and_trimming_annotations_are_exact_and_parameterless_api_is_unchanged()
     {
         var type = typeof(XmlSerializerOptions);
-        var oldMethod = Assert.Single(type.GetMethods(BindingFlags.Public | BindingFlags.Instance), m => m.Name == "MakeReadOnly" && m.GetParameters().Length == 0);
+        var oldMethod = Assert.Single(type.GetMethods(BindingFlags.Public | BindingFlags.Instance), m => string.Equals(m.Name, "MakeReadOnly", StringComparison.Ordinal) && m.GetParameters().Length == 0);
         Assert.Equal(typeof(void), oldMethod.ReturnType);
         Assert.Null(oldMethod.GetCustomAttribute<RequiresUnreferencedCodeAttribute>());
         Assert.Null(oldMethod.GetCustomAttribute<RequiresDynamicCodeAttribute>());
-        var method = Assert.Single(type.GetMethods(BindingFlags.Public | BindingFlags.Instance), m => m.Name == "MakeReadOnly" && m.GetParameters().Length == 1);
+        var method = Assert.Single(type.GetMethods(BindingFlags.Public | BindingFlags.Instance), m => string.Equals(m.Name, "MakeReadOnly", StringComparison.Ordinal) && m.GetParameters().Length == 1);
         Assert.Equal(typeof(void), method.ReturnType);
         var parameter = Assert.Single(method.GetParameters());
         Assert.Equal("populateMissingResolver", parameter.Name); Assert.Equal(typeof(bool), parameter.ParameterType);
@@ -111,10 +111,10 @@ public sealed class ExplicitReflectionFreezeTests
         var value = new Model { Value = 11, Label = "é🙂" }; value.Trace.Clear();
         const string wire = "<wire><Value>17</Value><Label>é🙂</Label></wire>";
         Assert.Equal(wire, Serializer.Serialize(value, options));
-        Assert.Equal(new[] { "before-write", "after-write" }, value.Trace);
+        Assert.Equal(new[] { "before-write", "after-write" }, value.Trace, StringComparer.Ordinal);
         var copy = Serializer.Deserialize<Model>(wire, options)!;
         Assert.Equal(11, copy.Value); Assert.Equal("é🙂", copy.Label);
-        Assert.Equal(new[] { "before-read", "after-read" }, copy.Trace);
+        Assert.Equal(new[] { "before-read", "after-read" }, copy.Trace, StringComparer.Ordinal);
         Assert.Equal(2, Model.Constructions); Assert.Equal(1, converter.Writes); Assert.Equal(1, converter.Reads);
     }
 
@@ -165,8 +165,8 @@ public sealed class ExplicitReflectionFreezeTests
         });
         var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
         Exception? first = null;
-        if (state == "success") Assert.Same(info, options.GetTypeInfo(typeof(Model)));
-        else if (state == "miss")
+        if (string.Equals(state, "success", StringComparison.Ordinal)) Assert.Same(info, options.GetTypeInfo(typeof(Model)));
+        else if (string.Equals(state, "miss", StringComparison.Ordinal))
         {
             first = Assert.Throws<NotSupportedException>(() => options.GetTypeInfo(typeof(Model)));
             Assert.Equal($"No XML contract was supplied for '{typeof(Model)}'.", first.Message);
@@ -174,13 +174,13 @@ public sealed class ExplicitReflectionFreezeTests
         else
         {
             first = Assert.Throws<InvalidOperationException>(() => options.GetTypeInfo(typeof(Model)));
-            if (state == "wrong") Assert.Equal("Resolver returned metadata for a different type.", first.Message);
+            if (string.Equals(state, "wrong", StringComparison.Ordinal)) Assert.Equal("Resolver returned metadata for a different type.", first.Message);
             else Assert.Same(failure, first);
         }
         Assert.Equal(1, calls);
         options.MakeReadOnly(true); options.MakeReadOnly(false);
         Assert.Same(resolver, options.TypeInfoResolver); Assert.Equal(1, calls);
-        if (state == "success") Assert.Same(info, options.GetTypeInfo(typeof(Model)));
+        if (string.Equals(state, "success", StringComparison.Ordinal)) Assert.Same(info, options.GetTypeInfo(typeof(Model)));
         else Assert.Same(first, Xunit.Record.Exception(() => options.GetTypeInfo(typeof(Model))));
         Assert.Equal(1, calls);
     }

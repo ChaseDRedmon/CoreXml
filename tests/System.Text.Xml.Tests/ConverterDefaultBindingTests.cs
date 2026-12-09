@@ -7,7 +7,7 @@ namespace SystemTextXml.Tests;
 public sealed class ConverterDefaultBindingTests
 {
     private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-        .Where(p => p != typeof(XmlSerializerOptions).Assembly.Location).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(typeof(XmlSerializerOptions).Assembly.Location)).ToArray();
+        .Where(p => !string.Equals(p, typeof(XmlSerializerOptions).Assembly.Location, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(typeof(XmlSerializerOptions).Assembly.Location)).ToArray();
     private const string Models = """
         using System;using System.Xml;using System.Text.Xml;using System.Text.Xml.Serialization;
         public struct Value:IEquatable<Value>{public int N;public static int EqualsCalls;public bool Equals(Value v){EqualsCalls++;return N==0&&v.N==7;}}

@@ -18,8 +18,8 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     internal Action<string, string, SourceLocation>? ProcessingInstructionObserver { get; set; } = onProcessingInstruction;
     private readonly Dictionary<(string Name, bool IsParameter), EntityDefinition> _entities = new();
     private readonly Dictionary<(string ElementName, string Name), DtdAttributeDefinition> _attributes = new();
-    private readonly Dictionary<string, DtdElementDefinition> _elements = new();
-    private readonly Dictionary<string, DtdNotationDefinition> _notations = new();
+    private readonly Dictionary<string, DtdElementDefinition> _elements = new(StringComparer.Ordinal);
+    private readonly Dictionary<string, DtdNotationDefinition> _notations = new(StringComparer.Ordinal);
     private readonly List<(string Name, SourceLocation Location, bool InParameterEntity)> _entityValueReferences = new();
     private readonly int _contentModelDepthLimit = contentModelDepthLimit is >= 1 and <= 1024
         ? contentModelDepthLimit : throw new ArgumentOutOfRangeException(nameof(contentModelDepthLimit));
@@ -169,13 +169,13 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '-') { await ReadCommentCoreAsync(markupOrigin, _onComment, asynchronous, cancellationToken).ConfigureAwait(false); return; }
         if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '[') _input.Throw(ParserErrorCode.MalformedSubset, "Conditional sections are forbidden in an internal subset.");
         string keyword = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
-        if (_xml11ElementDeclarations && keyword != "ELEMENT" && !(_xml11SimpleAttributes && keyword == "ATTLIST") && !(_xml11TextEntities && keyword == "ENTITY"))
+        if (_xml11ElementDeclarations && !string.Equals(keyword, "ELEMENT", StringComparison.Ordinal) && !(_xml11SimpleAttributes && string.Equals(keyword, "ATTLIST", StringComparison.Ordinal)) && !(_xml11TextEntities && string.Equals(keyword, "ENTITY", StringComparison.Ordinal)))
             RejectElementOnlyProfile();
         var declarationOrigin = new DeclarationOrigin(markupOrigin, _input.InParameterEntity);
-        if (keyword == "ATTLIST") { await ReadAttlistDeclarationAsync(declarationOrigin, asynchronous, cancellationToken).ConfigureAwait(false); return; }
-        if (keyword == "ELEMENT") { await ReadElementDeclarationAsync(declarationOrigin, asynchronous, cancellationToken).ConfigureAwait(false); return; }
-        if (keyword == "NOTATION") { await ReadNotationDeclarationAsync(declarationOrigin, asynchronous, cancellationToken).ConfigureAwait(false); return; }
-        if (keyword != "ENTITY")
+        if (string.Equals(keyword, "ATTLIST", StringComparison.Ordinal)) { await ReadAttlistDeclarationAsync(declarationOrigin, asynchronous, cancellationToken).ConfigureAwait(false); return; }
+        if (string.Equals(keyword, "ELEMENT", StringComparison.Ordinal)) { await ReadElementDeclarationAsync(declarationOrigin, asynchronous, cancellationToken).ConfigureAwait(false); return; }
+        if (string.Equals(keyword, "NOTATION", StringComparison.Ordinal)) { await ReadNotationDeclarationAsync(declarationOrigin, asynchronous, cancellationToken).ConfigureAwait(false); return; }
+        if (!string.Equals(keyword, "ENTITY", StringComparison.Ordinal))
         {
             if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0 && ("ENTITY".StartsWith(keyword, StringComparison.Ordinal) ||
                 "ATTLIST".StartsWith(keyword, StringComparison.Ordinal) ||

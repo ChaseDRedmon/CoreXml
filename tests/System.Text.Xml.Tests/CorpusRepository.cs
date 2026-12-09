@@ -18,7 +18,7 @@ internal static class CorpusRepository
         string? externalArchive = Environment.GetEnvironmentVariable("STX_XML5_CORPUS_ARCHIVE");
         if (externalRoot is not null)
         {
-            if (!Path.IsPathFullyQualified(externalRoot)) throw new ArgumentException("Corpus root must be absolute.");
+            if (!Path.IsPathFullyQualified(externalRoot)) throw new InvalidOperationException("Corpus root must be absolute.");
             return (externalRoot, externalArchive ?? Path.Combine(Directory.GetParent(externalRoot)!.FullName, "original.zip"));
         }
 
@@ -31,8 +31,7 @@ internal static class CorpusRepository
         if (source.Length != length) throw new InvalidDataException("Pinned W3C corpus archive length mismatch.");
         byte[] bytes = new byte[length];
         source.ReadExactly(bytes);
-        if (source.ReadByte() != -1 || Convert.ToHexStringLower(SHA256.HashData(bytes)) !=
-            "f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb")
+        if (source.ReadByte() != -1 || !string.Equals(Convert.ToHexStringLower(SHA256.HashData(bytes)), "f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb", StringComparison.Ordinal))
             throw new InvalidDataException("Pinned W3C corpus archive identity mismatch.");
         string directory = Directory.CreateTempSubdirectory("stx-corpus-").FullName;
         string archive = Path.Combine(directory, "original.zip");

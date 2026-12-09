@@ -24,7 +24,7 @@ public sealed class RuntimeTypeContextCharSpanTests
         var method = typeof(S).GetMethod(nameof(S.Deserialize), BindingFlags.Public | BindingFlags.Static, null,
             [typeof(ReadOnlySpan<char>), typeof(Type), typeof(XmlSerializerContext)], null)!;
         Assert.NotNull(method); Assert.False(method.IsGenericMethod); Assert.Equal(typeof(object), method.ReturnType);
-        var p = method.GetParameters(); Assert.Equal(new[] { "xml", "returnType", "context" }, p.Select(x => x.Name));
+        var p = method.GetParameters(); Assert.Equal(new[] { "xml", "returnType", "context" }, p.Select(x => x.Name), StringComparer.Ordinal);
         Assert.All(p, x => { Assert.False(x.IsOptional); Assert.False(x.HasDefaultValue); });
         Assert.Equal("Xml", p[0].GetCustomAttribute<StringSyntaxAttribute>()!.Syntax);
         var n = new NullabilityInfoContext();
@@ -103,8 +103,8 @@ public sealed class RuntimeTypeContextCharSpanTests
             Exception first = Xunit.Record.Exception(() => S.Deserialize("<r/>".AsSpan(), typeof(Model), failed))!;
             Exception again = Xunit.Record.Exception(() => failed.Options.GetTypeInfo(typeof(Model)))!;
             Assert.NotNull(first); Assert.Same(first, again); Assert.Equal(1, count);
-            if (kind == "miss") Assert.IsType<NotSupportedException>(first);
-            else if (kind == "wrong") Assert.Equal("Resolver returned metadata for a different type.", Assert.IsType<InvalidOperationException>(first).Message);
+            if (string.Equals(kind, "miss", StringComparison.Ordinal)) Assert.IsType<NotSupportedException>(first);
+            else if (string.Equals(kind, "wrong", StringComparison.Ordinal)) Assert.Equal("Resolver returned metadata for a different type.", Assert.IsType<InvalidOperationException>(first).Message);
             else Assert.Same(fault, first);
         }
     }
@@ -179,12 +179,12 @@ public sealed class RuntimeTypeContextCharSpanTests
     public void Builtin_shapes_use_existing_engine(string shape)
     {
         (object? Value, Type Type) selected = shape switch { "scalar" => (11, typeof(int)), "nullable" => (17, typeof(int?)), "nil" => (null, typeof(string)),
-            "array" => (new[] { 11, 17 }, typeof(int[])), "list" => (new List<int> { 11, 17 }, typeof(IList<int>)), _ => (new Dictionary<string, int> { ["key"] = 17 }, typeof(Dictionary<string, int>)) };
+            "array" => (new[] { 11, 17 }, typeof(int[])), "list" => (new List<int> { 11, 17 }, typeof(IList<int>)), _ => (new Dictionary<string, int>(StringComparer.Ordinal) { ["key"] = 17 }, typeof(Dictionary<string, int>)) };
         object? value = selected.Value; Type type = selected.Type;
         string xml = S.Serialize(value, type, new XmlSerializerOptions()); object? result = S.Deserialize(xml.AsSpan(), type, new Context());
         if (shape is "scalar" or "nullable") Assert.Equal(value, result);
-        else if (shape == "nil") Assert.Null(result);
-        else if (shape == "dictionary") Assert.Equal(17, Assert.IsType<Dictionary<string, int>>(result)["key"]);
+        else if (string.Equals(shape, "nil", StringComparison.Ordinal)) Assert.Null(result);
+        else if (string.Equals(shape, "dictionary", StringComparison.Ordinal)) Assert.Equal(17, Assert.IsType<Dictionary<string, int>>(result)["key"]);
         else Assert.Equal(new[] { 11, 17 }, Assert.IsAssignableFrom<IEnumerable<int>>(result));
     }
 

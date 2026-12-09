@@ -16,11 +16,11 @@ public sealed class GenericCharSpanTests
     [Fact]
     public void Signature_generic_constraints_nullability_defaults_and_warnings_are_exact()
     {
-        var method = Assert.Single(typeof(S).GetMethods(), m => m.Name == nameof(S.Deserialize) && m.IsGenericMethodDefinition &&
+        var method = Assert.Single(typeof(S).GetMethods(), m => string.Equals(m.Name, nameof(S.Deserialize), StringComparison.Ordinal) && m.IsGenericMethodDefinition &&
             m.GetParameters() is var p && p.Length == 2 && p[0].ParameterType == typeof(ReadOnlySpan<char>) && p[1].ParameterType == typeof(XmlSerializerOptions));
         var t = Assert.Single(method.GetGenericArguments()); Assert.Equal(GenericParameterAttributes.None, t.GenericParameterAttributes);
         Assert.Empty(t.GetGenericParameterConstraints()); Assert.Equal(t, method.ReturnType);
-        var p = method.GetParameters(); Assert.Equal(new[] { "xml", "options" }, p.Select(v => v.Name));
+        var p = method.GetParameters(); Assert.Equal(new[] { "xml", "options" }, p.Select(v => v.Name), StringComparer.Ordinal);
         Assert.False(p[0].IsOptional); Assert.False(p[0].HasDefaultValue); Assert.True(p[1].IsOptional); Assert.True(p[1].HasDefaultValue); Assert.Null(p[1].DefaultValue);
         Assert.Equal("Xml", p[0].GetCustomAttribute<StringSyntaxAttribute>()!.Syntax);
         var n = new NullabilityInfoContext(); Assert.Equal(NullabilityState.NotNull, n.Create(p[0]).ReadState);
@@ -49,7 +49,7 @@ public sealed class GenericCharSpanTests
         Assert.Null(S.Deserialize<int?>(nil.Replace("String", "Int32", StringComparison.Ordinal).AsSpan()));
         Assert.Equal(new[] { 11, 17 }, S.Deserialize<int[]>(S.Serialize(new[] { 11, 17 }).AsSpan()));
         Assert.Equal(new[] { 11, 17 }, S.Deserialize<IList<int>>(S.Serialize<IList<int>>(new List<int> { 11, 17 }).AsSpan()));
-        var dictionary = new Dictionary<string, int> { ["Ω<&"] = 17 };
+        var dictionary = new Dictionary<string, int>(StringComparer.Ordinal) { ["Ω<&"] = 17 };
         Assert.Equal(17, S.Deserialize<Dictionary<string, int>>(S.Serialize(dictionary).AsSpan())!["Ω<&"]);
     }
 
@@ -109,8 +109,8 @@ public sealed class GenericCharSpanTests
         var first = Xunit.Record.Exception(() => S.Deserialize<Model>("<r/>".AsSpan(), options));
         var second = Xunit.Record.Exception(() => S.Deserialize<Model>("<r/>".AsSpan(), options));
         Assert.NotNull(first); Assert.Same(first, second); Assert.Equal(1, calls); Assert.True(options.IsReadOnly);
-        if (kind == "miss") Assert.IsType<NotSupportedException>(first);
-        else if (kind == "wrong") Assert.Equal("Resolver returned metadata for a different type.", Assert.IsType<InvalidOperationException>(first).Message);
+        if (string.Equals(kind, "miss", StringComparison.Ordinal)) Assert.IsType<NotSupportedException>(first);
+        else if (string.Equals(kind, "wrong", StringComparison.Ordinal)) Assert.Equal("Resolver returned metadata for a different type.", Assert.IsType<InvalidOperationException>(first).Message);
         else Assert.Same(fault, first);
     }
 
@@ -223,7 +223,7 @@ public sealed class GenericCharSpanTests
         using var native = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { CheckCharacters = true, IgnoreWhitespace = false, DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
         Assert.Equal(XmlNodeType.Element, native.MoveToContent()); Assert.Equal("r", native.LocalName); Assert.True(native.IsEmptyElement);
         // "tail" faults during native advancement before completion; the other suffixes complete binding before final document validation fails.
-        if (suffix == "tail")
+        if (string.Equals(suffix, "tail", StringComparison.Ordinal))
         {
             Assert.Throws<XmlException>(() => native.ReadStartElement()); Assert.Equal(0, after); Assert.Equal(0, stringAfter);
         }

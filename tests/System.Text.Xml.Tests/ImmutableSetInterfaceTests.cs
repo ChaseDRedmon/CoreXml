@@ -1,3 +1,4 @@
+#pragma warning disable MA0002, MA0024 // Tests explicitly verify native BCL default comparer semantics.
 using System.Collections;
 using System.Collections.Immutable;
 using System.Reflection;
@@ -94,12 +95,12 @@ public sealed class ImmutableSetInterfaceTests
         {
             var converter = new TokenConverter(); var options = new XmlSerializerOptions(); options.Converters.Add(converter);
             var primary = new InvalidOperationException(failure); int hashes = 0, equals = 0;
-            converter.Hash = () => { Assert.Equal(3, converter.Reads); hashes++; if (failure == "hash") throw primary; };
-            converter.Equal = () => { Assert.Equal(3, converter.Reads); equals++; if (failure == "equality") throw primary; };
+            converter.Hash = () => { Assert.Equal(3, converter.Reads); hashes++; if (string.Equals(failure, "hash", StringComparison.Ordinal)) throw primary; };
+            converter.Equal = () => { Assert.Equal(3, converter.Reads); equals++; if (string.Equals(failure, "equality", StringComparison.Ordinal)) throw primary; };
             int assignments = 0;
             var info = new XmlTypeInfo<TokenEnvelope>("Tokens", static () => new(), [new XmlPropertyInfo("Values", typeof(IImmutableSet<Token>), o => ((TokenEnvelope)o).Values, (o, v) => { assignments++; ((TokenEnvelope)o).Values = (IImmutableSet<Token>)v!; })]);
             const string xml = "<Tokens><Values><Item>1:first</Item><Item>1:duplicate</Item><Item>2:second</Item></Values></Tokens>";
-            if (failure == "none")
+            if (string.Equals(failure, "none", StringComparison.Ordinal))
             {
                 var value = S.Deserialize(xml, options, info)!;
                 Assert.Equal(1, assignments); Assert.Equal(2, value.Values!.Count); Assert.True(hashes > 0); Assert.True(equals > 0);
@@ -254,7 +255,7 @@ public sealed class ImmutableSetInterfaceTests
         internal int Reads; internal Action? Hash, Equal; internal readonly List<Token> Tokens = []; internal readonly InvalidOperationException Failure = new("bad duplicate payload");
         public override Token Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         {
-            Reads++; var parts = reader.ReadElementContentAsString().Split(':'); if (parts[1] == "bad") throw Failure;
+            Reads++; var parts = reader.ReadElementContentAsString().Split(':'); if (string.Equals(parts[1], "bad", StringComparison.Ordinal)) throw Failure;
             var token = new Token(int.Parse(parts[0], System.Globalization.CultureInfo.InvariantCulture), parts[1]) { Hash = Hash, Equal = Equal }; Tokens.Add(token); return token;
         }
         public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Token value, XmlSerializerOptions options) => writer.WriteString(value.Text);

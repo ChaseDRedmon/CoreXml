@@ -16,6 +16,7 @@ internal static class TokenBenchmarks
     private const string TextValue = "ASCII Ω😀 &<\r\n";
     private const int Warmups = 1000, Rounds = 6;
     private static readonly UTF8Encoding Utf8 = new(false, true);
+    private static readonly System.Text.Json.JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
     private sealed record Fixture(string Name, int Items, byte[] Wire, Token[] Events);
     private sealed record Op(string Name, bool Write, Func<object> Invoke);
     private sealed record Trial(string Case, string Operation, int Round, int Position,
@@ -23,14 +24,14 @@ internal static class TokenBenchmarks
 
     public static void Run(string[] args)
     {
-        if (args.Length > 0 && args[0] == "--calibrated")
+        if (args.Length > 0 && string.Equals(args[0], "--calibrated", StringComparison.Ordinal))
         {
             RunCalibrated(args[1..]);
             return;
         }
-        bool tinyOnly = args.Length > 0 && args[0] == "--tiny";
+        bool tinyOnly = args.Length > 0 && string.Equals(args[0], "--tiny", StringComparison.Ordinal);
         if (tinyOnly) args = args[1..];
-        bool verify = args.Length == 1 && args[0] == "--verify-only";
+        bool verify = args.Length == 1 && string.Equals(args[0], "--verify-only", StringComparison.Ordinal);
         if (args.Length > 1) throw new ArgumentException("Use --tokens [--tiny] [1..10000 | --verify-only].");
         int iterations = verify || args.Length == 0 ? 100 : int.Parse(args[0], CultureInfo.InvariantCulture);
         if (iterations is < 1 or > 10000) throw new ArgumentOutOfRangeException(nameof(args));
@@ -82,20 +83,20 @@ internal static class TokenBenchmarks
                 EventSha256 = Hash(System.Text.Json.JsonSerializer.SerializeToUtf8Bytes(c.Fixture.Events)),
                 Operations = c.Operations.Select(op => new {
                     op.Name,
-                    MedianNs = verify ? (double?)null : Median(trials.Where(t => t.Case == c.Fixture.Name && t.Operation == op.Name)
+                    MedianNs = verify ? (double?)null : Median(trials.Where(t => string.Equals(t.Case, c.Fixture.Name, StringComparison.Ordinal) && string.Equals(t.Operation, op.Name, StringComparison.Ordinal))
                         .Select(t => t.Ticks * (1e9 / Stopwatch.Frequency) / t.Count)),
-                    MedianBytes = verify ? (double?)null : Median(trials.Where(t => t.Case == c.Fixture.Name && t.Operation == op.Name)
+                    MedianBytes = verify ? (double?)null : Median(trials.Where(t => string.Equals(t.Case, c.Fixture.Name, StringComparison.Ordinal) && string.Equals(t.Operation, op.Name, StringComparison.Ordinal))
                         .Select(t => t.AllocatedBytes / (double)t.Count))
                 })
             }),
             Trials = trials,
             Limits = "Warm bounded base-profile span/buffer probe only; native stream wrappers included. Construction, owned Token[]/byte[] and buffers included. No segmented/stream-adapter, namespace/lexical, cold-start, calibrated 250ms/15-batch/3-process protocol, experimental baseline, confidence interval or performance acceptance claim. Thread managed allocation only; no CPU isolation."
-        }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        }, s_indentedJson));
     }
 
     private static void RunCalibrated(string[] args)
     {
-        bool verify = args.Length == 3 && args[2] == "--verify-only";
+        bool verify = args.Length == 3 && string.Equals(args[2], "--verify-only", StringComparison.Ordinal);
         if (args.Length != 2 && !verify)
             throw new ArgumentException("Use --tokens --calibrated tiny|medium|large public-read|native-read|public-write|native-write [--verify-only].");
         int items = args[0] switch {
@@ -120,7 +121,7 @@ internal static class TokenBenchmarks
         }
         var fixture = Create(args[0], items);
         var operations = Operations(fixture);
-        var op = operations.Single(o => o.Name == name);
+        var op = operations.Single(o => string.Equals(o.Name, name, StringComparison.Ordinal));
         // Reuse all equivalent implementations and negative controls before any warmup.
         Validate(fixture, operations);
         RejectMismatch(() => CheckBytes([1], [2]));
@@ -195,7 +196,7 @@ internal static class TokenBenchmarks
                 Math.Sqrt(ns.Sum(n => (n - mean) * (n - mean)) / (ns.Length - 1)) / mean,
             Calibration = calibration, Trials = trials,
             Limits = "One warm fixture/operation/process; external runner owns fresh-process replication/order and hard timeout. Calibration observed >=250ms, not a guarantee for subsequent fixed-count batches. Deadline checks included in timings. No cold/segmented/adapter/namespace/lexical/historical-baseline execution, confidence interval or acceptance claim. Thread managed allocations only; GC deltas process-wide."
-        }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        }, s_indentedJson));
     }
 
     private static Op[] Operations(Fixture f) => [

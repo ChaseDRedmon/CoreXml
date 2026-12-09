@@ -49,13 +49,13 @@ internal static class ProductionTransportAudit
             }
             Assert.True(members.TryAdd(name, identity));
         }
-        Assert.InRange(members.Count, 1, 10000); Assert.Equal(members.Keys.Order(StringComparer.Ordinal), members.Keys); Expect(snapshot, "Files", members.Count); Expect(snapshot, "Bytes", members.Values.Sum(m => (long)m.Bytes)); Assert.InRange(snapshot.GetProperty("ArchiveMembers").GetInt32(), members.Count, 100000);
+        Assert.InRange(members.Count, 1, 10000); Assert.Equal(members.Keys.Order(StringComparer.Ordinal), members.Keys, StringComparer.Ordinal); Expect(snapshot, "Files", members.Count); Expect(snapshot, "Bytes", members.Values.Sum(m => (long)m.Bytes)); Assert.InRange(snapshot.GetProperty("ArchiveMembers").GetInt32(), members.Count, 100000);
         Assert.InRange(report.GetProperty("SnapshotBytes").GetInt64(), snapshot.GetProperty("Bytes").GetInt64(), 67108864);
         var consumed = archive is null ? new HashSet<string>(StringComparer.Ordinal) : catalog.GetProperty("Members").EnumerateArray().Select(m => Get(m, "Member")).ToHashSet(StringComparer.Ordinal); Assert.True(consumed.IsSubsetOf(members.Keys));
         var claimedHashes = members.Values.Select(m => m.Sha256).ToHashSet(StringComparer.Ordinal);
         string selection = Get(report, "BehaviorSelection"); var selected = report.GetProperty("SelectedCases").EnumerateArray().Select(c => c.GetString()!).ToArray(); Assert.All(selected, s => Assert.NotNull(s));
-        if (selection == "all-applicable") Assert.Empty(selected); else { Assert.Equal("selected-ids", selection); Assert.InRange(selected.Length, 1, 32); Assert.Equal(selected.Distinct().Order(StringComparer.Ordinal), selected); }
-        var rows = report.GetProperty("Rows").EnumerateArray().ToArray(); Assert.Equal(Profiles, rows.Select(x => Get(x.GetProperty("Profile"), "Id"))); if (originals is not null) Assert.Equal(2585, originals.Length);
+        if (string.Equals(selection, "all-applicable", StringComparison.Ordinal)) Assert.Empty(selected); else { Assert.Equal("selected-ids", selection); Assert.InRange(selected.Length, 1, 32); Assert.Equal(selected.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal), selected, StringComparer.Ordinal); }
+        var rows = report.GetProperty("Rows").EnumerateArray().ToArray(); Assert.Equal(Profiles, rows.Select(x => Get(x.GetProperty("Profile"), "Id")), StringComparer.Ordinal); if (originals is not null) Assert.Equal(2585, originals.Length);
         var executions = new HashSet<int>(); var cached = new Dictionary<int, JsonElement>(); var all = new List<JsonElement>(); var bound = new Dictionary<string, int>(StringComparer.Ordinal); var inputs = new HashSet<Binding>();
         for (int p = 0; p < rows.Length; p++)
         {
@@ -91,7 +91,7 @@ internal static class ProductionTransportAudit
         return new(Counts(all), bound, inputs, archive is not null);
     }
 
-    private static Dictionary<string, int> Counts(IEnumerable<JsonElement> rows) => rows.GroupBy(r => Get(r, "Status")).ToDictionary(g => g.Key, g => g.Count());
+    private static Dictionary<string, int> Counts(IEnumerable<JsonElement> rows) => rows.GroupBy(r => Get(r, "Status"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
 
     internal static string? CheckPolicy(JsonElement report, bool shortRead, bool candidate, bool live = true, bool structured = true, bool index = false)
     {
@@ -104,14 +104,14 @@ internal static class ProductionTransportAudit
             Expect(identity, "Engine", "production"); Expect(identity, "VerifiedSourceBinaryProvenance", false); Expect(identity.GetProperty("BuildAssertion"), "Status", "unverified-build-assertion");
             var actualRuntime = identity.GetProperty("Runtime"); Expect(actualRuntime, "Framework", runtime); Assert.All(actualRuntime.EnumerateObject(), p => Assert.False(string.IsNullOrEmpty(p.Value.GetString())));
             var components = identity.GetProperty("Components").EnumerateArray().Prepend(identity.GetProperty("Tool")).ToArray();
-            Assert.Equal(candidate ? new[] { "XmlConformance", "production-public-candidate-reader", "System.Xml-support-not-production-parser" } : new[] { "XmlConformance", "production-secure-wrapper", "System.Xml-parser" }, components.Select(c => Get(c, "Role")));
+            Assert.Equal(candidate ? new[] { "XmlConformance", "production-public-candidate-reader", "System.Xml-support-not-production-parser" } : new[] { "XmlConformance", "production-secure-wrapper", "System.Xml-parser" }, components.Select(c => Get(c, "Role")), StringComparer.Ordinal);
             foreach (var component in components) { Assert.Matches("^[0-9a-f]{64}$", Get(component, "Sha256")); Expect(component, "HashStatus", "observed-on-disk-file-not-verified-loaded-image"); Nonempty(component, "Name", "AssemblyVersion", "InformationalVersion", "FileVersion", "SourceRevisionBuildAssertion"); }
         }
         string? exceptionType = null; if (identity.TryGetProperty("OwnedExceptionType", out _)) { Expect(identity, "OwnedExceptionType", "System.Text.Xml.XmlProcessingException"); exceptionType = candidate ? "System.Text.Xml.XmlProcessingException" : "System.Xml.XmlException"; }
         Assert.Equal(candidate, report.TryGetProperty("ProductionPolicy", out _));
         if (candidate)
         {
-            var policy = JsonSerializer.SerializeToElement(new { Reader = "XmlSerializerOptions.CreateReader(Stream)", AllowDtd = true, Parser = "Core candidate behind public production facade; not System.Xml byte parser", Encoding = "strict-utf8-utf16-bom-and-declaration", Dtd = "bounded-internal-only", ExternalResolution = "denied", UnresolvedValues = "denied", EntityDepthLimit = 64, ContentModelDepthLimit = 64, BufferSize = 4096, CompleteProfile = false }).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+            var policy = JsonSerializer.SerializeToElement(new { Reader = "XmlSerializerOptions.CreateReader(Stream)", AllowDtd = true, Parser = "Core candidate behind public production facade; not System.Xml byte parser", Encoding = "strict-utf8-utf16-bom-and-declaration", Dtd = "bounded-internal-only", ExternalResolution = "denied", UnresolvedValues = "denied", EntityDepthLimit = 64, ContentModelDepthLimit = 64, BufferSize = 4096, CompleteProfile = false }).EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value, StringComparer.Ordinal);
             if (marked) policy.Add("ReaderBackend", "owned-core-reader"); else policy.Add("UseNativeReader", false);
             Expect(report, "ProductionPolicy", policy);
         }
@@ -138,7 +138,7 @@ internal static class ProductionTransportAudit
     internal static void CheckCaseStatus(JsonElement test, string profile)
     {
         string coverage = Get(test, "CoverageStatus");
-        Assert.Contains(coverage, new[] { "applicable", "policy-excluded", "not-applicable", "optional", "unresolved", "harness-error" });
+        Assert.Contains(coverage, new[] { "applicable", "policy-excluded", "not-applicable", "optional", "unresolved", "harness-error" }, StringComparer.Ordinal);
         foreach (string field in FieldsToCompare) { Assert.Equal(JsonValueKind.String, test.GetProperty(field).ValueKind); Assert.InRange(Get(test, field).Length, 0, 65536); }
         CheckStatus(test, profile);
     }
@@ -146,10 +146,10 @@ internal static class ProductionTransportAudit
     internal static void CheckStatus(JsonElement test, string profile)
     {
         string status = Get(test, "Status"); bool attempted = test.GetProperty("InputSha256").ValueKind != JsonValueKind.Null;
-        Assert.Contains(status, new[] { "applicable", "not-evaluated", "pass", "fail", "policy-excluded", "not-applicable", "optional", "unverified", "unresolved", "harness-error", "not-run" });
+        Assert.Contains(status, new[] { "applicable", "not-evaluated", "pass", "fail", "policy-excluded", "not-applicable", "optional", "unverified", "unresolved", "harness-error", "not-run" }, StringComparer.Ordinal);
         if (status is "pass" or "fail") Assert.True(attempted);
         bool inventory = status is "applicable" or "not-evaluated"; if (inventory) Assert.False(attempted);
-        if (attempted) { Assert.Contains(status, new[] { "pass", "fail", "policy-excluded", "unverified", "harness-error" }); Assert.Matches("^[0-9a-f]{64}$", Get(test, "InputSha256")); }
+        if (attempted) { Assert.Contains(status, new[] { "pass", "fail", "policy-excluded", "unverified", "harness-error" }, StringComparer.Ordinal); Assert.Matches("^[0-9a-f]{64}$", Get(test, "InputSha256")); }
         if (attempted || inventory)
         {
             Expect(test, "CoverageStatus", "applicable"); var attrs = test.GetProperty("Attributes"); string recommendation = attrs.TryGetProperty("RECOMMENDATION", out var value) ? value.GetString()! : "XML1.0";
@@ -161,19 +161,19 @@ internal static class ProductionTransportAudit
     internal static void ValidateEvaluation(JsonElement test, string? exceptionType)
     {
         var evidence = test.GetProperty("ProductionEvaluation");
-        if (test.GetProperty("InputSha256").ValueKind == JsonValueKind.Null || Get(test, "ExecutionStatus") == "indeterminate") { Assert.Equal(JsonValueKind.Null, evidence.ValueKind); return; }
-        Assert.Contains(Get(evidence, "Outcome"), new[] { "accepted-to-eof", "rejected", "policy-excluded" });
+        if (test.GetProperty("InputSha256").ValueKind == JsonValueKind.Null || string.Equals(Get(test, "ExecutionStatus"), "indeterminate", StringComparison.Ordinal)) { Assert.Equal(JsonValueKind.Null, evidence.ValueKind); return; }
+        Assert.Contains(Get(evidence, "Outcome"), new[] { "accepted-to-eof", "rejected", "policy-excluded" }, StringComparer.Ordinal);
         FourthMatrixAudit.ValidateOutcome(test, exceptionType);
-        if (Get(evidence, "Outcome") != "accepted-to-eof") { Assert.InRange(Get(evidence, "ExceptionType").Length, 1, 65536); if (evidence.GetProperty("SourceUri").ValueKind == JsonValueKind.String) Assert.InRange(Get(evidence, "SourceUri").Length, 0, 65536); }
+        if (!string.Equals(Get(evidence, "Outcome"), "accepted-to-eof", StringComparison.Ordinal)) { Assert.InRange(Get(evidence, "ExceptionType").Length, 1, 65536); if (evidence.GetProperty("SourceUri").ValueKind == JsonValueKind.String) Assert.InRange(Get(evidence, "SourceUri").Length, 0, 65536); }
     }
 
     internal static void ValidateSummary(JsonElement summary, IReadOnlyCollection<JsonElement> cases)
     {
-        int attempted = cases.Count(c => c.GetProperty("InputSha256").ValueKind != JsonValueKind.Null), mismatches = cases.Count(c => Get(c, "ExecutionStatus") == "mismatch"), errors = cases.Count(HarnessFailure);
+        int attempted = cases.Count(c => c.GetProperty("InputSha256").ValueKind != JsonValueKind.Null), mismatches = cases.Count(c => string.Equals(Get(c, "ExecutionStatus"), "mismatch", StringComparison.Ordinal)), errors = cases.Count(HarnessFailure);
         Expect(summary, "Total", cases.Count); Expect(summary, "Attempted", attempted); Expect(summary, "Mismatch", mismatches);
-        Expect(summary, "Unverified", cases.Count(c => Get(c, "Status") is "unverified" or "unresolved" || Get(c, "ExecutionStatus") == "indeterminate")); Expect(summary, "Excluded", cases.Count(c => Get(c, "Status") == "policy-excluded")); Expect(summary, "NotRun", cases.Count(c => Get(c, "ExecutionStatus") == "not-run")); Expect(summary, "HarnessErrors", errors); Expect(summary, "CountsOverlap", true); Expect(summary, "Completeness", "unverified"); Expect(summary, "CompleteProfile", false); Expect(summary, "ExitCodeIsAcceptance", false); Expect(summary, "CountUnit", "recommendation-row-observations-may-share-execution"); Expect(summary, "Acceptance", errors != 0 || mismatches != 0 ? "mismatch-or-harness-error" : attempted == 0 ? "not-run" : "bounded-observations-only");
+        Expect(summary, "Unverified", cases.Count(c => Get(c, "Status") is "unverified" or "unresolved" || string.Equals(Get(c, "ExecutionStatus"), "indeterminate", StringComparison.Ordinal))); Expect(summary, "Excluded", cases.Count(c => string.Equals(Get(c, "Status"), "policy-excluded", StringComparison.Ordinal))); Expect(summary, "NotRun", cases.Count(c => string.Equals(Get(c, "ExecutionStatus"), "not-run", StringComparison.Ordinal))); Expect(summary, "HarnessErrors", errors); Expect(summary, "CountsOverlap", true); Expect(summary, "Completeness", "unverified"); Expect(summary, "CompleteProfile", false); Expect(summary, "ExitCodeIsAcceptance", false); Expect(summary, "CountUnit", "recommendation-row-observations-may-share-execution"); Expect(summary, "Acceptance", errors != 0 || mismatches != 0 ? "mismatch-or-harness-error" : attempted == 0 ? "not-run" : "bounded-observations-only");
     }
-    private static bool HarnessFailure(JsonElement row) => Get(row, "Status") == "harness-error" || Get(row, "CoverageStatus") == "harness-error";
+    private static bool HarnessFailure(JsonElement row) => string.Equals(Get(row, "Status"), "harness-error", StringComparison.Ordinal) || string.Equals(Get(row, "CoverageStatus"), "harness-error", StringComparison.Ordinal);
 
     internal static JsonElement Compare(JsonElement ordinary, JsonElement capped, Bound first, Bound second, bool structured)
     {
@@ -184,7 +184,7 @@ internal static class ProductionTransportAudit
         foreach (string key in new[] { "EngineIdentity", "Runtime", "ManifestSha256", "AppliedOverlay", "Provenance", "Baseline", "BehaviorSelection", "SelectedCases", "SnapshotBytes", "Executions", "ReservedWork" }) Equal(ordinary.GetProperty(key), capped.GetProperty(key));
         Assert.Equal(ordinary.TryGetProperty("ProductionPolicy", out var policy), capped.TryGetProperty("ProductionPolicy", out var otherPolicy)); if (policy.ValueKind != JsonValueKind.Undefined) Equal(policy, otherPolicy);
         Equal(JsonSerializer.SerializeToElement(first.BoundProfiles), JsonSerializer.SerializeToElement(second.BoundProfiles)); Assert.True(first.Inputs.SetEquals(second.Inputs));
-        var differences = new List<object>(); var rawReasons = new List<object>(); int attempted = 0, equalMismatches = 0; var agreements = new Dictionary<string, int> { ["accepted-to-eof"] = 0, ["rejected"] = 0, ["policy-excluded"] = 0 };
+        var differences = new List<object>(); var rawReasons = new List<object>(); int attempted = 0, equalMismatches = 0; var agreements = new Dictionary<string, int>(StringComparer.Ordinal) { ["accepted-to-eof"] = 0, ["rejected"] = 0, ["policy-excluded"] = 0 };
         var rows = ordinary.GetProperty("Rows").EnumerateArray().ToArray(); var otherRows = capped.GetProperty("Rows").EnumerateArray().ToArray(); Assert.Equal(rows.Length, otherRows.Length);
         foreach (var (row, otherRow) in rows.Zip(otherRows))
         {
@@ -193,10 +193,10 @@ internal static class ProductionTransportAudit
             foreach (var (a, b) in cases.Zip(others))
             {
                 foreach (string field in IdentityFields) Equal(a.GetProperty(field), b.GetProperty(field)); int ordinal = a.GetProperty("Ordinal").GetInt32(); string testId = Get(a, "Id");
-                var changed = new Dictionary<string, object>(); foreach (string field in FieldsToCompare) if (!Equivalent(a.GetProperty(field), b.GetProperty(field))) changed.Add(field, new { Ordinary = a.GetProperty(field), ShortRead = b.GetProperty(field) });
+                var changed = new Dictionary<string, object>(StringComparer.Ordinal); foreach (string field in FieldsToCompare) if (!Equivalent(a.GetProperty(field), b.GetProperty(field))) changed.Add(field, new { Ordinary = a.GetProperty(field), ShortRead = b.GetProperty(field) });
                 if (structured)
                 {
-                    if (Get(a, "Reason") != Get(b, "Reason")) rawReasons.Add(new { Profile = id, Ordinal = ordinal, Id = testId, Ordinary = Get(a, "Reason"), ShortRead = Get(b, "Reason") });
+                    if (!string.Equals(Get(a, "Reason"), Get(b, "Reason"), StringComparison.Ordinal)) rawReasons.Add(new { Profile = id, Ordinal = ordinal, Id = testId, Ordinary = Get(a, "Reason"), ShortRead = Get(b, "Reason") });
                     var p = a.GetProperty("ProductionEvaluation"); var q = b.GetProperty("ProductionEvaluation"); if (!Equivalent(p, q)) changed.Add("ProductionEvaluation", new { Ordinary = p, ShortRead = q });
                     bool harness = HarnessFailure(a) || HarnessFailure(b);
                     if (a.GetProperty("InputSha256").ValueKind != JsonValueKind.Null)
@@ -207,19 +207,20 @@ internal static class ProductionTransportAudit
                         // is an actual parser observation, never manufactured.
                         bool bound = first.Inputs.Contains(new(id, ordinal, testId, Get(a, "InputSha256"))); bool located = Located(p, bound) && Located(q, bound);
                         if (!bound || !located || harness) changed["InsufficientEvidence"] = "Harness/indeterminate outcome, unbound input or rejection without known positive coordinates and an admissible actual SourceUri.";
-                        else if (Get(p, "Outcome") != "policy-excluded" && Get(q, "Outcome") != "policy-excluded") changed.Remove("Reason");
-                        if (changed.Count == 0) { agreements[Get(p, "Outcome")]++; if (Get(a, "Status") == "fail") equalMismatches++; }
+                        else if (!string.Equals(Get(p, "Outcome"), "policy-excluded", StringComparison.Ordinal) && !string.Equals(Get(q, "Outcome"), "policy-excluded", StringComparison.Ordinal)) changed.Remove("Reason");
+                        if (changed.Count == 0) { agreements[Get(p, "Outcome")]++; if (string.Equals(Get(a, "Status"), "fail", StringComparison.Ordinal)) equalMismatches++; }
                     }
                     else if (harness) changed["InsufficientEvidence"] = "Harness failure without an executed observation.";
                 }
                 if (changed.Count != 0) differences.Add(new { Profile = id, Ordinal = ordinal, Id = testId, Fields = changed });
             }
         }
-        var result = new Dictionary<string, object?> { ["SchemaVersion"] = structured ? 2 : 1, ["Claim"] = structured ? "Agreement is not pass, acceptance, conformance or milestone closure. The pinned archive authenticates inputs, not reported outcomes, source revision or loaded images." : "Agreement is not pass, acceptance, conformance or milestone closure. Input provenance is asserted; on-disk hashes do not authenticate source revision or loaded images.",
+        var result = new Dictionary<string, object?>(StringComparer.Ordinal)
+        { ["SchemaVersion"] = structured ? 2 : 1, ["Claim"] = structured ? "Agreement is not pass, acceptance, conformance or milestone closure. The pinned archive authenticates inputs, not reported outcomes, source revision or loaded images." : "Agreement is not pass, acceptance, conformance or milestone closure. Input provenance is asserted; on-disk hashes do not authenticate source revision or loaded images.",
             ["Agreement"] = differences.Count == 0, ["ObservationCount"] = 12 * 2585, ["DifferenceCount"] = differences.Count, ["OrdinaryCounts"] = first.Counts, ["ShortReadCounts"] = second.Counts, ["Differences"] = differences };
         if (first.ArchiveBound) result["ArchiveBinding"] = new { ArchiveSha256 = CanonicalCorpusAudit.ArchiveHash, BoundProfiles = first.BoundProfiles };
         if (structured) { result["Equivalence"] = "status-location"; result["ExecutedObservationCount"] = attempted; result["NotExecutedObservationCount"] = 12 * 2585 - attempted; result["OutcomeAgreementCounts"] = agreements; result["EqualExpectationMismatchCount"] = equalMismatches; result["RawReasonDifferenceCount"] = rawReasons.Count; result["RawReasonDifferences"] = rawReasons; }
         return JsonSerializer.SerializeToElement(result);
-        static bool Located(JsonElement value, bool bound) => value.ValueKind != JsonValueKind.Null && (Get(value, "Outcome") != "rejected" || (value.GetProperty("LineNumber").ValueKind == JsonValueKind.Number && value.GetProperty("LineNumber").GetInt32() > 0 && value.GetProperty("LinePosition").ValueKind == JsonValueKind.Number && value.GetProperty("LinePosition").GetInt32() > 0 && (value.GetProperty("SourceUri").ValueKind == JsonValueKind.String || value.GetProperty("SourceUri").ValueKind == JsonValueKind.Null && bound)));
+        static bool Located(JsonElement value, bool bound) => value.ValueKind != JsonValueKind.Null && (!string.Equals(Get(value, "Outcome"), "rejected", StringComparison.Ordinal) || (value.GetProperty("LineNumber").ValueKind == JsonValueKind.Number && value.GetProperty("LineNumber").GetInt32() > 0 && value.GetProperty("LinePosition").ValueKind == JsonValueKind.Number && value.GetProperty("LinePosition").GetInt32() > 0 && (value.GetProperty("SourceUri").ValueKind == JsonValueKind.String || value.GetProperty("SourceUri").ValueKind == JsonValueKind.Null && bound)));
     }
 }

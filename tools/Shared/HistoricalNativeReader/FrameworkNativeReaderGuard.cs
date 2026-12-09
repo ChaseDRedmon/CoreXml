@@ -130,7 +130,7 @@ internal sealed class FrameworkNativeReaderGuard(XmlReader inner, int maxDepth, 
                 if (inner.Depth >= maxDepth)
                     throw GuardError($"XML depth exceeds the limit of {maxDepth}.");
                 // Namespaces 1.0 §3: xmlns declares bindings; it cannot prefix an element.
-                if (inner.Prefix == "xmlns")
+                if (string.Equals(inner.Prefix, "xmlns", StringComparison.Ordinal))
                     throw GuardError("Element names must not have the reserved 'xmlns' prefix.", LineNumber, LinePosition);
                 // Value/GetAttribute can flatten incomplete values; inspect their events before exposing the element.
                 if (inner.MoveToFirstAttribute())
@@ -180,8 +180,8 @@ internal sealed class FrameworkNativeReaderGuard(XmlReader inner, int maxDepth, 
 
     private const string Xml = "http://www.w3.org/XML/1998/namespace";
     private const string Xmlns = "http://www.w3.org/2000/xmlns/";
-    private static bool InvalidBinding(string prefix, string uri) => prefix == "xmlns" || uri == Xmlns ||
-        (prefix == "xml" ? uri != Xml : uri == Xml) || (prefix.Length != 0 && uri.Length == 0);
+    private static bool InvalidBinding(string prefix, string uri) => string.Equals(prefix, "xmlns", StringComparison.Ordinal) || string.Equals(uri, Xmlns, StringComparison.Ordinal) ||
+        (string.Equals(prefix, "xml", StringComparison.Ordinal) ? !string.Equals(uri, Xml, StringComparison.Ordinal) : string.Equals(uri, Xml, StringComparison.Ordinal)) || (prefix.Length != 0 && uri.Length == 0);
 
     private void CheckExpandedAttributeNames()
     {
@@ -189,8 +189,8 @@ internal sealed class FrameworkNativeReaderGuard(XmlReader inner, int maxDepth, 
         {
             do
             {
-                bool prefixed = inner.Prefix == "xmlns";
-                if (!prefixed && !(inner.Prefix.Length == 0 && inner.LocalName == "xmlns")) continue;
+                bool prefixed = string.Equals(inner.Prefix, "xmlns", StringComparison.Ordinal);
+                if (!prefixed && !(inner.Prefix.Length == 0 && string.Equals(inner.LocalName, "xmlns", StringComparison.Ordinal))) continue;
                 string prefix = prefixed ? inner.LocalName : string.Empty;
                 string uri = inner.Value;
                 // Namespaces 1.0 §3 applies to the actual normalized value, even
@@ -250,7 +250,7 @@ internal sealed class FrameworkNativeReaderGuard(XmlReader inner, int maxDepth, 
         {
             do
             {
-                if (inner.Prefix == "xmlns" || (inner.Prefix.Length == 0 && inner.LocalName == "xmlns")) continue;
+                if (string.Equals(inner.Prefix, "xmlns", StringComparison.Ordinal) || (inner.Prefix.Length == 0 && string.Equals(inner.LocalName, "xmlns", StringComparison.Ordinal))) continue;
                 string ns = inner.Prefix.Length == 0 ? string.Empty
                     : _namespaceOverrides.TryGetValue(inner.Prefix, out var corrected) ? corrected : inner.NamespaceURI;
                 firstNamespaces ??= new(StringComparer.Ordinal);

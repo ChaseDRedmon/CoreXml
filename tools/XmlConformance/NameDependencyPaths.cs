@@ -145,7 +145,7 @@ internal static class NameDependencyPaths
     private static Observation Failure(Exception error, string stage, bool? eof, Root? root)
     {
         string? policy = Policy(error);
-        string classification = stage == "dispose-reader" || policy == "reentrant-operation" ? "harness-error"
+        string classification = string.Equals(stage, "dispose-reader", StringComparison.Ordinal) || string.Equals(policy, "reentrant-operation", StringComparison.Ordinal) ? "harness-error"
             : policy is not null ? "policy-excluded"
             : error is XmlProcessingException or XmlException ? "rejected" : "harness-error";
         var location = Selection.XmlLocation(error);

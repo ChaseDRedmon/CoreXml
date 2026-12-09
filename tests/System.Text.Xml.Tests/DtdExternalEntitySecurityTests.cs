@@ -159,7 +159,7 @@ public sealed class DtdExternalEntitySecurityTests
     public void Ignored_duplicates_still_parse_the_entire_external_declaration(string first, string duplicate)
     {
         using var input = new ParserInput(new StringReader(first + duplicate), bufferSize: 1);
-        Assert.Equal(duplicate == "<!ENTITY e SYSTEM 's#fragment'>" ? ParserErrorCode.SystemIdentifierFragment : ParserErrorCode.MalformedSubset,
+        Assert.Equal(string.Equals(duplicate, "<!ENTITY e SYSTEM 's#fragment'>", StringComparison.Ordinal) ? ParserErrorCode.SystemIdentifierFragment : ParserErrorCode.MalformedSubset,
             Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code);
     }
 

@@ -270,7 +270,7 @@ public ref struct FastXmlReader
         return text.ToString();
     }
 
-    private int FindNextMarkupInText(int from, int limit)
+    private readonly int FindNextMarkupInText(int from, int limit)
     {
         int i = from;
         while (i < limit)
@@ -290,14 +290,14 @@ public ref struct FastXmlReader
     }
 
     /// <summary>True when a '&lt;![CDATA[' section starts exactly at <paramref name="i"/>.</summary>
-    private bool IsCdataAt(int i) => IsCdataAt(i, _bytes.Length);
+    private readonly bool IsCdataAt(int i) => IsCdataAt(i, _bytes.Length);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool IsCdataAt(int i, int limit) =>
+    private readonly bool IsCdataAt(int i, int limit) =>
         i + 9 <= limit && _bytes.Slice(i, 9).SequenceEqual("<![CDATA["u8);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private bool IsCommentAt(int i, int limit) =>
+    private readonly bool IsCommentAt(int i, int limit) =>
         i + 4 <= limit && _bytes.Slice(i, 4).SequenceEqual("<!--"u8);
 
     private bool TrySkipComment()
@@ -371,7 +371,7 @@ public ref struct FastXmlReader
     }
 
     /// <summary>Finds the ']]&gt;' terminator at or after <paramref name="from"/>, returning its first byte's index or -1.</summary>
-    private int IndexOfCdataEnd(int from)
+    private readonly int IndexOfCdataEnd(int from)
     {
         int offset = _bytes.Slice(from).IndexOf("]]>"u8);
         return offset < 0 ? -1 : from + offset;
@@ -471,7 +471,7 @@ public ref struct FastXmlReader
         return true;
     }
 
-    private ReadOnlySpan<byte> CloseName(int nameStart, int nameEnd)
+    private readonly ReadOnlySpan<byte> CloseName(int nameStart, int nameEnd)
     {
         while (nameEnd > nameStart && IsWhitespace(_bytes[nameEnd - 1])) nameEnd--;
         return _bytes.Slice(nameStart, nameEnd - nameStart);
@@ -490,7 +490,7 @@ public ref struct FastXmlReader
         }
     }
 
-    private (int Start, int Length) PeekName() =>
+    private readonly (int Start, int Length) PeekName() =>
         _nameCount <= 16 ? _inlineNames[_nameCount - 1] : _overflowNames![_overflowNames.Count - 1];
 
     private void PopName()
@@ -500,7 +500,7 @@ public ref struct FastXmlReader
         _nameCount--;
     }
 
-    private bool NameMatchesTop(scoped ReadOnlySpan<byte> name)
+    private readonly bool NameMatchesTop(scoped ReadOnlySpan<byte> name)
     {
         if (name.Length == 0 || _nameCount == 0) return false;
         var top = PeekName();
@@ -653,7 +653,7 @@ public ref struct FastXmlReader
         return true;
     }
 
-    private bool IsValidElementTagName(scoped ReadOnlySpan<byte> name)
+    private readonly bool IsValidElementTagName(scoped ReadOnlySpan<byte> name)
     {
         if (name.IsEmpty) return false;
         int colon = name.IndexOf((byte)':');
@@ -775,7 +775,7 @@ public ref struct FastXmlReader
             bool shadowed = false;
             for (int j = idx + 1; j < _xsiEntries.Count; j++)
             {
-                if (_xsiEntries[j].Prefix == entry.Prefix) { shadowed = true; break; }
+                if (string.Equals(_xsiEntries[j].Prefix, entry.Prefix, StringComparison.Ordinal)) { shadowed = true; break; }
             }
             if (!shadowed && entry.IsXsi)
             {
@@ -817,7 +817,7 @@ public ref struct FastXmlReader
                         var valSpan = _bytes.Slice(v + 1, valEnd - v - 1);
                         if (!TryDecodeValue(valSpan, out var uri)) { i = next; continue; }
                         _hasNamespaceState = true;
-                        (_xsiEntries ??= new()).Add((_scopeDepth, prefix, uri == XsiNamespace));
+                        (_xsiEntries ??= new()).Add((_scopeDepth, prefix, string.Equals(uri, XsiNamespace, StringComparison.Ordinal)));
                     }
                 }
             }
@@ -894,7 +894,8 @@ public ref struct FastXmlReader
         {
             return TruncatedOpenTag();
         }
-        else if (_bytes[pos] == (byte)'>')
+
+        if (_bytes[pos] == (byte)'>')
         {
             gt = pos;
         }
@@ -1003,7 +1004,7 @@ public ref struct FastXmlReader
         return null;
     }
 
-    private int NextAttributeToken(int i, out ReadOnlySpan<byte> name, out int equals)
+    private readonly int NextAttributeToken(int i, out ReadOnlySpan<byte> name, out int equals)
     {
         int start = i;
         while (i < _attrEnd && _bytes[i] != (byte)'=' && !IsWhitespace(_bytes[i])) i++;
@@ -1028,7 +1029,7 @@ public ref struct FastXmlReader
         return v;
     }
 
-    private bool IsPrefixInScope(scoped ReadOnlySpan<byte> prefixBytes)
+    private readonly bool IsPrefixInScope(scoped ReadOnlySpan<byte> prefixBytes)
     {
         if (_prefixEntries is null) return false;
         for (int i = _prefixEntries.Count - 1; i >= 0; i--)
@@ -1318,13 +1319,13 @@ public ref struct FastXmlReader
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private int IndexOf(byte b, int from)
+    private readonly int IndexOf(byte b, int from)
     {
         int offset = _bytes.Slice(from).IndexOf(b);
         return offset < 0 ? -1 : from + offset;
     }
 
-    private int IndexOfOutsideQuotes(byte b, int from)
+    private readonly int IndexOfOutsideQuotes(byte b, int from)
     {
         int i = from;
         while (i < _bytes.Length)

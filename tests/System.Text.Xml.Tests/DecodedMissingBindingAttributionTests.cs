@@ -33,7 +33,7 @@ public sealed class DecodedMissingBindingAttributionTests
     [InlineData("<!DOCTYPE r [<!ENTITY % p ''>%p;<!ATTLIST r a CDATA '&missing;'>]><r/>")]
     [InlineData("<!DOCTYPE r [<!ENTITY e '&missing;'>]><r/>")]
     public void PE_history_and_bypassed_entity_values_do_not_become_negative_passes(string xml)
-        => Assert.NotEqual("pass", Evaluate(xml, "not-wf"));
+        => Assert.NotEqual("pass", Evaluate(xml, "not-wf"), StringComparer.Ordinal);
 
     [Fact]
     public void Direct_default_requires_prior_declaration_not_final_history()

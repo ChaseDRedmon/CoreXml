@@ -33,7 +33,7 @@ internal static class RuleIndexFileContractTests
         // The input hash is a valid hash from another genuine selected member.
         // Refusal must be due to exact member binding, not absent hash syntax.
         var altered = JsonNode.Parse(RuleIndexFileAudit.ReadInput(matrixPath))!; var rows = altered["Rows"]![4]!["Results"]!.AsArray();
-        var first = rows.Single(c => (string)c!["Id"]! == "id04")!; var second = rows.Single(c => (string)c!["Id"]! == "id05")!; Assert.NotEqual((string)first["InputSha256"]!, (string)second["InputSha256"]!);
+        var first = rows.Single(c => string.Equals((string)c!["Id"]!, "id04", StringComparison.Ordinal))!; var second = rows.Single(c => string.Equals((string)c!["Id"]!, "id05", StringComparison.Ordinal))!; Assert.NotEqual((string)first["InputSha256"]!, (string)second["InputSha256"]!, StringComparer.Ordinal);
         first["InputSha256"] = second["InputSha256"]!.DeepClone(); string changed = Path.Combine(directory, "wrong-member-report.json"); Save(changed, altered);
         var memberError = Assert.ThrowsAny<XunitException>(() => RuleIndexFileAudit.BuildFromFiles(changed, Registry, refused, archivePath)); Assert.Contains("input does not match exact archive/snapshot member: id04", memberError.Message, StringComparison.Ordinal); Assert.False(File.Exists(refused));
         string duplicate = Path.Combine(directory, "duplicate.json"); File.WriteAllText(duplicate, "{\"x\":1,\"x\":2}"); Assert.ThrowsAny<XunitException>(() => RuleIndexFileAudit.BuildFromFiles(duplicate, Registry, refused, archivePath)); Assert.False(File.Exists(refused));

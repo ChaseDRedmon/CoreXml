@@ -123,7 +123,7 @@ public sealed class PublicDiagnosticAuditContractTests
         foreach (bool right in new[] { false, true })
         {
             var pair = Reports(); (right ? pair.Capped : pair.Ordinary)["Results"]![0]!["PublicCandidate"] = OutcomeFixture(right, outcome);
-            CheckComparison(Compare(pair.Ordinary, pair.Capped), outcome == "harness-error" ? "indeterminate" : "unverified");
+            CheckComparison(Compare(pair.Ordinary, pair.Capped), string.Equals(outcome, "harness-error", StringComparison.Ordinal) ? "indeterminate" : "unverified");
         }
         var pair2 = Reports(); var candidate = pair2.Capped["Results"]![0]!["PublicCandidate"]!; var route = candidate["Transports"]![0]!;
         route["Observation"] = OutcomeFixture(false, "harness-error")["Observation"]!.DeepClone(); route["Observation"]!["Error"]!["Message"] = "different harness wording";
@@ -135,7 +135,7 @@ public sealed class PublicDiagnosticAuditContractTests
             var pair = Reports();
             foreach (bool right in new[] { false, true })
             {
-                var value = outcome == "rejected" ? CandidateFixture(right) : OutcomeFixture(right, outcome);
+                var value = string.Equals(outcome, "rejected", StringComparison.Ordinal) ? CandidateFixture(right) : OutcomeFixture(right, outcome);
                 (right ? pair.Capped : pair.Ordinary)["Results"]![0]!["PublicCandidate"] = value;
                 foreach (var observation in Observations(value))
                 {
@@ -143,13 +143,13 @@ public sealed class PublicDiagnosticAuditContractTests
                     var cause = observation["Error"]!["Cause"]!; cause["Line"] = coordinate; cause["Column"] = coordinate; cause["SourceUri"] = null;
                 }
             }
-            result = Compare(pair.Ordinary, pair.Capped); var row = CheckComparison(result, outcome == "harness-error" ? "indeterminate" : "unverified");
+            result = Compare(pair.Ordinary, pair.Capped); var row = CheckComparison(result, string.Equals(outcome, "harness-error", StringComparison.Ordinal) ? "indeterminate" : "unverified");
             Expect(row, "OrdinaryBaselineRawAgreement", true); Equal(Element(pair.Ordinary["Results"]![0]!["PublicCandidate"]!), row.GetProperty("Ordinary"));
             Equal(Element(pair.Capped["Results"]![0]!["PublicCandidate"]!), row.GetProperty("Capped"));
             var original = row.GetProperty("Ordinary").GetProperty("Observation"); Null(original, "Category", "DiagnosticBasis");
             Null(original.GetProperty("Error"), "SourceUri");
             Expect(original.GetProperty("Error"), "Cause", new { ExceptionType = "Synthetic.ParserFailure", HResult = -1, Message = "raw inner cause", Line = coordinate, Column = coordinate, SourceUri = (string?)null, Cause = (object?)null });
-            Expect(row.GetProperty("Ordinary"), "Gate", outcome == "rejected" ? "report-only-missing-rule-evidence" : outcome == "policy-excluded" ? "report-only-policy-excluded" : "report-only-noncorroborating-outcome");
+            Expect(row.GetProperty("Ordinary"), "Gate", string.Equals(outcome, "rejected", StringComparison.Ordinal) ? "report-only-missing-rule-evidence" : string.Equals(outcome, "policy-excluded", StringComparison.Ordinal) ? "report-only-policy-excluded" : "report-only-noncorroborating-outcome");
         }
     }
 
@@ -244,7 +244,7 @@ public sealed class PublicDiagnosticAuditContractTests
         const string header = "foreach (var rule in new (string Message, string Category)[] {";
         int start = producer.IndexOf(header, StringComparison.Ordinal); Assert.True(start >= 0);
         int end = producer.IndexOf("})", start, StringComparison.Ordinal); Assert.True(end > start);
-        var ordered = Regex.Matches(producer[start..end], "\\(\"([^\"]+)\", \"([^\"]+)\"\\)").Select(m => (m.Groups[1].Value, m.Groups[2].Value));
+        var ordered = Regex.Matches(producer[start..end], "\\(\"(?<msg>[^\"]+)\", \"(?<cat>[^\"]+)\"\\)", RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1)).Select(m => (m.Groups["msg"].Value, m.Groups["cat"].Value));
         Assert.Equal(Rules, ordered);
         // The C# oracle is compiled, not parsed by a Python source-text grammar.
         // Exact source and compiled-pin hashes reject empty/drifted definitions.
@@ -278,12 +278,12 @@ public sealed class PublicDiagnosticAuditContractTests
             foreach (string field in new[] { "Sha256", "InformationalVersion", "SourceRevisionBuildAssertion" })
             {
                 var altered = generations[1].DeepClone(); var identity = altered["HistoricalReaderProvenance"]!["Identity"]!;
-                string value = field == "Sha256" ? new string('c', 64) : "other-fixture-assertion";
+                string value = string.Equals(field, "Sha256", StringComparison.Ordinal) ? new string('c', 64) : "other-fixture-assertion";
                 identity["Tool"]![field] = value; identity["Components"]![0]![field] = value;
                 Assert.ThrowsAny<XunitException>(() => Check(generations[1], altered));
             }
             var wrong = generations[1].DeepClone(); wrong["HistoricalReaderProvenance"]!["Scope"] = "name-event metadata";
-            Assert.ThrowsAny<XunitException>(() => Validate(Element(wrong), new Dictionary<string, DiagnosticCase>(), null!, false));
+            Assert.ThrowsAny<XunitException>(() => Validate(Element(wrong), new Dictionary<string, DiagnosticCase>(StringComparer.Ordinal), null!, false));
             Assert.ThrowsAny<XunitException>(() => Check(wrong, wrong));
             Assert.Equal(3, definitionCalls);
         }
@@ -312,11 +312,11 @@ public sealed class PublicDiagnosticAuditContractTests
         foreach (var observation in Observations(value))
         {
             observation["Outcome"] = outcome; var error = observation["Error"]!;
-            if (outcome == "policy-excluded") { observation["PolicyReason"] = "dtd-prohibited-policy"; error["Message"] = "DTD processing is prohibited."; }
+            if (string.Equals(outcome, "policy-excluded", StringComparison.Ordinal)) { observation["PolicyReason"] = "dtd-prohibited-policy"; error["Message"] = "DTD processing is prohibited."; }
             else { error["ExceptionType"] = "System.IO.IOException"; error["Line"] = null; error["Column"] = null; error["SourceUri"] = null; }
         }
-        value["Gate"] = outcome == "policy-excluded" ? "report-only-policy-excluded" : "report-only-noncorroborating-outcome";
-        if (outcome == "policy-excluded") value["MissingEvidence"]!.AsArray().Add(MissingPolicy);
+        value["Gate"] = string.Equals(outcome, "policy-excluded", StringComparison.Ordinal) ? "report-only-policy-excluded" : "report-only-noncorroborating-outcome";
+        if (string.Equals(outcome, "policy-excluded", StringComparison.Ordinal)) value["MissingEvidence"]!.AsArray().Add(MissingPolicy);
         return value;
     }
     private static IEnumerable<JsonNode> Observations(JsonNode candidate)
@@ -347,7 +347,7 @@ public sealed class PublicDiagnosticAuditContractTests
         // Metadata-only synthetic manifest binding. Actual Verify always uses the
         // pinned original archive/manifest and all 16 trusted definitions.
         CheckArchiveLayout(archive, count, Hash(ManifestBytes));
-        var result = CompareAuthenticated(Element(ordinary), Element(capped), new Dictionary<string, DiagnosticCase> { [Pin.Id] = Pin }, archive, new string('d', 64), Hash(stream.ToArray()), Hash(ManifestBytes));
+        var result = CompareAuthenticated(Element(ordinary), Element(capped), new Dictionary<string, DiagnosticCase>(StringComparer.Ordinal) { [Pin.Id] = Pin }, archive, new string('d', 64), Hash(stream.ToArray()), Hash(ManifestBytes));
         Assert.Equal(oldOrdinary, ordinary.ToJsonString()); Assert.Equal(oldCapped, capped.ToJsonString()); return result;
     }
     private static JsonElement CheckComparison(JsonElement value, string status)

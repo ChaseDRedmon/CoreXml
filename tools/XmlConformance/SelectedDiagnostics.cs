@@ -14,6 +14,8 @@ namespace XmlConformance;
 // Original bytes only. No rewritten probes or inferred W3C diagnostic coordinates.
 internal static class SelectedDiagnostics
 {
+    private static readonly JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
+    private static readonly JsonSerializerOptions s_strictJson = new() { UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false };
     private sealed record PublishedElements(int Count, string? LastName, string? RootNamespaceA, string? RootNamespaceB);
 
     private sealed record Observation(string Engine, string Outcome, string? Category,
@@ -74,15 +76,15 @@ internal static class SelectedDiagnostics
             bool transportParity = false, publicCandidate = false, canonicalOverlay = false;
             for (int i = 3; i < args.Length; i += 2)
             {
-                if (args[i] == "--canonical-overlay" && !canonicalOverlay && overlayPath is null)
+                if (string.Equals(args[i], "--canonical-overlay", StringComparison.Ordinal) && !canonicalOverlay && overlayPath is null)
                 { canonicalOverlay = true; i--; continue; }
-                if (args[i] == "--public-candidate" && !publicCandidate)
+                if (string.Equals(args[i], "--public-candidate", StringComparison.Ordinal) && !publicCandidate)
                 { publicCandidate = true; i--; continue; }
-                if (args[i] == "--transport-parity" && !transportParity)
+                if (string.Equals(args[i], "--transport-parity", StringComparison.Ordinal) && !transportParity)
                 { transportParity = true; i--; continue; }
                 if (i + 1 == args.Length) throw new ArgumentException(Usage);
-                if (args[i] == "--overlay" && overlayPath is null && !canonicalOverlay) overlayPath = Path.GetFullPath(args[i + 1]);
-                else if (args[i] != "--case" || args[i + 1].Length is < 1 or > 128
+                if (string.Equals(args[i], "--overlay", StringComparison.Ordinal) && overlayPath is null && !canonicalOverlay) overlayPath = Path.GetFullPath(args[i + 1]);
+                else if (!string.Equals(args[i], "--case", StringComparison.Ordinal) || args[i + 1].Length is < 1 or > 128
                     || ids.Count == 32 || !ids.Add(args[i + 1])) throw new ArgumentException(Usage);
             }
             if (ids.Count == 0 || ids.Any(id => ExpectedCategory(id) is null)) throw new ArgumentException(Usage);
@@ -101,7 +103,7 @@ internal static class SelectedDiagnostics
                 while (reader.Read())
                 {
                     if (reader.NodeType != XmlNodeType.Element) continue;
-                    if (reader.Name == "TEST" && ++count > 10000) throw new InvalidDataException("Catalog case limit.");
+                    if (string.Equals(reader.Name, "TEST", StringComparison.Ordinal) && ++count > 10000) throw new InvalidDataException("Catalog case limit.");
                     if (!reader.MoveToFirstAttribute()) continue;
                     do { attributes += reader.Name.Length + reader.Value.Length;
                         if (attributes > MatrixSnapshot.AttributeLimit) throw new InvalidDataException("Catalog attribute limit.");
@@ -120,15 +122,13 @@ internal static class SelectedDiagnostics
             {
                 byte[] bytes = canonicalOverlay ? ReadCanonicalOverlay(snapshot) : snapshot.Read(new Uri(overlayPath!));
                 overlayHash = Hash(bytes);
-                overlay = JsonSerializer.Deserialize<CatalogOverlay>(bytes, new JsonSerializerOptions {
-                    UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow, AllowDuplicateProperties = false })
+                overlay = JsonSerializer.Deserialize<CatalogOverlay>(bytes, s_strictJson)
                     ?? throw new InvalidDataException("Missing overlay.");
                 if (!string.Equals(overlay.ManifestSha256, Hash(manifestBytes), StringComparison.OrdinalIgnoreCase)
                     || string.IsNullOrWhiteSpace(overlay.Reason)) throw new InvalidDataException("Overlay identity/reason mismatch.");
                 CheckDirectory(overlay.FromBaseUri); CheckDirectory(overlay.ToBaseUri);
-                var targets = document.Descendants("TESTCASES").Where(e =>
-                    (string?)e.Attribute(XNamespace.Xml + "base") == overlay.FromBaseUri).ToArray();
-                if (targets.Length != 1 || overlay.FromBaseUri == overlay.ToBaseUri)
+                var targets = document.Descendants("TESTCASES").Where(e => string.Equals((string?)e.Attribute(XNamespace.Xml + "base"), overlay.FromBaseUri, StringComparison.Ordinal)).ToArray();
+                if (targets.Length != 1 || string.Equals(overlay.FromBaseUri, overlay.ToBaseUri, StringComparison.Ordinal))
                     throw new InvalidDataException("Overlay must change one catalog base.");
                 Uri basis = Resolve(snapshot, manifest, targets[0].Ancestors().Reverse());
                 string destination = snapshot.Check(new Uri(basis, overlay.ToBaseUri));
@@ -139,52 +139,52 @@ internal static class SelectedDiagnostics
             var selected = new List<(DiagnosticCase Oracle, byte[] Bytes, string Path, Dictionary<string, string> Attributes)>();
             foreach (string id in ids.OrderBy(x => x, StringComparer.Ordinal))
             {
-                var pins = DiagnosticOracle.Cases.Where(c => c.Id == id).ToArray();
-                var tests = cases.Where(c => (string?)c.Attribute("ID") == id).ToArray();
+                var pins = DiagnosticOracle.Cases.Where(c => string.Equals(c.Id, id, StringComparison.Ordinal)).ToArray();
+                var tests = cases.Where(c => string.Equals((string?)c.Attribute("ID"), id, StringComparison.Ordinal)).ToArray();
                 if (pins.Length != 1 || tests.Length != 1) throw new InvalidDataException("Selection is not unique in oracle/catalog: " + id);
                 var pin = pins[0]; var test = tests[0];
                 // XDocument contains expanded/defaulted metadata. Hash expanded names, not prefixes.
                 string attributes = string.Concat(test.Attributes()
                     .OrderBy(a => a.Name.ToString(), StringComparer.Ordinal)
                     .Select(a => a.Name.ToString() + "=" + a.Value + "\n"));
-                if (pin.Category != ExpectedCategory(id)
-                    || !Hash(Encoding.UTF8.GetBytes(attributes)).Equals(pin.AttributesSha256, StringComparison.OrdinalIgnoreCase))
+                if (!string.Equals(pin.Category, ExpectedCategory(id)
+, StringComparison.Ordinal) || !Hash(Encoding.UTF8.GetBytes(attributes)).Equals(pin.AttributesSha256, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidDataException("Oracle category/attribute hash mismatch: " + id);
                 string Get(string name) => (string?)test.Attribute(name) ?? "";
-                if (Get("TYPE") != "not-wf" || Selection.SkipReason(Get("TYPE"), Get("RECOMMENDATION"),
+                if (!string.Equals(Get("TYPE"), "not-wf", StringComparison.Ordinal) || Selection.SkipReason(Get("TYPE"), Get("RECOMMENDATION"),
                     Get("VERSION"), Get("EDITION"), Get("NAMESPACE"), Get("ENTITIES")) is not null)
                     throw new InvalidDataException("Selected attributes outside original negative profile: " + id);
                 if (id is "hst-lhs-007" or "hst-lhs-008" && (overlay is null
-                    || overlay.FromBaseUri != "eduni/namespaces/misc/" || overlay.ToBaseUri != "eduni/misc/"))
+                    || !string.Equals(overlay.FromBaseUri, "eduni/namespaces/misc/", StringComparison.Ordinal) || !string.Equals(overlay.ToBaseUri, "eduni/misc/", StringComparison.Ordinal)))
                     throw new InvalidDataException(id + " requires an explicit correct catalog-base overlay.");
                 Uri basis = Resolve(snapshot, manifest, test.AncestorsAndSelf().Reverse());
                 var uri = new Uri(basis, Get("URI"));
                 string path = snapshot.Check(uri);
-                if (Path.GetRelativePath(root, path).Replace('\\', '/') != pin.RelativePath)
+                if (!string.Equals(Path.GetRelativePath(root, path).Replace('\\', '/'), pin.RelativePath, StringComparison.Ordinal))
                     throw new InvalidDataException("Oracle input path mismatch: " + id);
                 byte[] bytes = snapshot.Read(uri);
                 if (bytes.Length != pin.Length || !Hash(bytes).Equals(pin.Sha256, StringComparison.OrdinalIgnoreCase)
                     || pin.Offset < 0 || pin.SpanLength < 0 || pin.Offset > bytes.Length - pin.SpanLength)
                     throw new InvalidDataException("Oracle input hash/length/span mismatch: " + id);
-                if (id == "hst-lhs-007" && (!HasUtf8Bom(bytes)
+                if (string.Equals(id, "hst-lhs-007", StringComparison.Ordinal) && (!HasUtf8Bom(bytes)
                     || pin.Offset != 33 || pin.SpanLength != 10
                     || !bytes.AsSpan(pin.Offset, pin.SpanLength).SequenceEqual("iso-8859-1"u8)))
                     throw new InvalidDataException("007 BOM/declaration span mismatch.");
-                if (id == "hst-lhs-008" && (!HasUtf16BeBom(bytes)
+                if (string.Equals(id, "hst-lhs-008", StringComparison.Ordinal) && (!HasUtf16BeBom(bytes)
                     || pin.Offset != 62 || pin.SpanLength != 10
                     || !bytes.AsSpan(pin.Offset, pin.SpanLength).SequenceEqual(new byte[] { 0, 0x75, 0, 0x74, 0, 0x66, 0, 0x2d, 0, 0x38 })))
                     throw new InvalidDataException("008 BOM/declaration span mismatch.");
-                if (id == "rmt-e2e-61" && (!bytes.AsSpan().StartsWith("<?xml"u8)
+                if (string.Equals(id, "rmt-e2e-61", StringComparison.Ordinal) && (!bytes.AsSpan().StartsWith("<?xml"u8)
                     || pin.Offset != 30 || pin.SpanLength != 6
                     || !bytes.AsSpan(pin.Offset, pin.SpanLength).SequenceEqual("UTF-16"u8)))
                     throw new InvalidDataException("E61 ASCII prefix/declaration span mismatch.");
-                if (id == "rmt-e2e-27" && (pin.Offset != 43 || pin.SpanLength != 6
+                if (string.Equals(id, "rmt-e2e-27", StringComparison.Ordinal) && (pin.Offset != 43 || pin.SpanLength != 6
                     || !bytes.AsSpan(pin.Offset, pin.SpanLength).SequenceEqual(new byte[] { 0xed, 0xa0, 0x80, 0xed, 0xb0, 0x80 })))
                     throw new InvalidDataException("E27 raw surrogate-octet span mismatch.");
-                if (IsRawCharData(id) && (pin.Offset != (id == "not-wf-sa-025" ? 5 : id == "not-wf-sa-026" ? 6 : 9)
+                if (IsRawCharData(id) && (pin.Offset != (string.Equals(id, "not-wf-sa-025", StringComparison.Ordinal) ? 5 : string.Equals(id, "not-wf-sa-026", StringComparison.Ordinal) ? 6 : 9)
                     || pin.SpanLength != 3 || !bytes.AsSpan(pin.Offset, pin.SpanLength).SequenceEqual("]]>"u8)))
                     throw new InvalidDataException("Raw character-data close span mismatch: " + id);
-                selected.Add((pin, bytes, path, test.Attributes().ToDictionary(a => a.Name.ToString(), a => a.Value)));
+                selected.Add((pin, bytes, path, test.Attributes().ToDictionary(a => a.Name.ToString(), a => a.Value, StringComparer.Ordinal)));
             }
             var results = selected.Select(s => {
                 var baseline = new[] { Observe(s.Bytes, s.Oracle, false), Observe(s.Bytes, s.Oracle, true) };
@@ -218,21 +218,21 @@ internal static class SelectedDiagnostics
                 OwnedExceptionType = typeof(XmlProcessingException).FullName,
                 ExtractedCorpusVerified = false, Results = results,
                 Limitations = "Finite original-byte observations; normative spans are oracle byte offsets, not parser coordinates. No certification, rewrite probes, validity checking or backend adoption." },
-                new JsonSerializerOptions { WriteIndented = true });
+                s_indentedJson);
             buffer.Position = 0;
             using var output = new FileStream(args[2], FileMode.CreateNew, FileAccess.Write);
             buffer.CopyTo(output);
-            return results.All(r => r.Observations.All(o => o.Outcome == "normative-rejection-corroborated")
+            return results.All(r => r.Observations.All(o => string.Equals(o.Outcome, "normative-rejection-corroborated", StringComparison.Ordinal))
                 && (r.TransportParity is null || r.TransportParity.All(t => t.MatchesBaseline
-                    && t.Observation.Outcome == "normative-rejection-corroborated"))
-                && (r.DecodedControls is null || r.DecodedControls.All(c => c.Outcome == "accepted-decoded-control"
-                    && c.DeclaredEncoding == ControlEncoding(r.Oracle.Id) && c.RootName == "x" && c.Eof))
-                && (!IsRawCharData(r.Oracle.Id) || r.Utf8Span?.Outcome == "normative-rejection-corroborated")
+                    && string.Equals(t.Observation.Outcome, "normative-rejection-corroborated", StringComparison.Ordinal)))
+                && (r.DecodedControls is null || r.DecodedControls.All(c => string.Equals(c.Outcome, "accepted-decoded-control"
+, StringComparison.Ordinal) && string.Equals(c.DeclaredEncoding, ControlEncoding(r.Oracle.Id), StringComparison.Ordinal) && string.Equals(c.RootName, "x", StringComparison.Ordinal) && c.Eof))
+                && (!IsRawCharData(r.Oracle.Id) || string.Equals(r.Utf8Span?.Outcome, "normative-rejection-corroborated", StringComparison.Ordinal))
                 && (!(transportParity && IsRawCharData(r.Oracle.Id))
-                    || r.Utf8Sequence?.Outcome == "normative-rejection-corroborated"
-                        && r.Utf8FeedSplits is { } splits && splits.Length == r.Oracle.Length + 1
+                    || string.Equals(r.Utf8Sequence?.Outcome, "normative-rejection-corroborated"
+, StringComparison.Ordinal) && r.Utf8FeedSplits is { } splits && splits.Length == r.Oracle.Length + 1
                         && splits.Select((s, i) => s.Split == i
-                            && s.Outcome == "normative-rejection-corroborated").All(matches => matches))) ? 0 : 1;
+                            && string.Equals(s.Outcome, "normative-rejection-corroborated", StringComparison.Ordinal)).All(matches => matches))) ? 0 : 1;
         }
         catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or XmlException or JsonException or NotSupportedException or UriFormatException)
         { Console.Error.WriteLine("Selected diagnostics input/report error: " + e.Message); return 2; }
@@ -246,8 +246,8 @@ internal static class SelectedDiagnostics
             using var input = new ShortReadStream(bytes, cap);
             var actual = ObservePublic(input);
             return new PublicTransport(cap, input.BytesDelivered, input.ReadCalls, actual,
-                baseline.Outcome == actual.Outcome && baseline.PolicyReason == actual.PolicyReason
-                    && SamePublicError(baseline.Error, actual.Error, wording: false),
+string.Equals(baseline.Outcome, actual.Outcome, StringComparison.Ordinal) && string.Equals(baseline.PolicyReason, actual.PolicyReason
+, StringComparison.Ordinal) && SamePublicError(baseline.Error, actual.Error, wording: false),
                 SamePublicError(baseline.Error, actual.Error, wording: true));
         }).ToArray() : null;
         var missing = new List<string> { "Fresh independent review and coordinator-authorized runtime qualification." };
@@ -256,10 +256,10 @@ internal static class SelectedDiagnostics
         if (!transportParity) missing.Add("Capped public-candidate transports were not requested.");
         if (baseline.PolicyReason is not null)
             missing.Add("Policy exclusion, including unresolved DTD policy or unsupported encoding families (#249/#250), is not syntax credit.");
-        string gate = baseline.Outcome == "policy-excluded" ? "report-only-policy-excluded"
-            : baseline.Outcome != "rejected" ? "report-only-noncorroborating-outcome"
+        string gate = string.Equals(baseline.Outcome, "policy-excluded", StringComparison.Ordinal) ? "report-only-policy-excluded"
+            : !string.Equals(baseline.Outcome, "rejected", StringComparison.Ordinal) ? "report-only-noncorroborating-outcome"
             : baseline.Category is null ? "report-only-missing-rule-evidence"
-            : baseline.Category == oracle.Category ? "report-only-rule-corroborated" : "report-only-wrong-category";
+            : string.Equals(baseline.Category, oracle.Category, StringComparison.Ordinal) ? "report-only-rule-corroborated" : "report-only-wrong-category";
         if (transports?.Any(t => !t.MatchesOutcomeLocation) == true)
             gate = "report-only-transport-outcome-location-mismatch";
         return new(baseline, transports, gate, missing.ToArray());
@@ -328,10 +328,10 @@ internal static class SelectedDiagnostics
 
     private static bool SamePublicError(PublicError? baseline, PublicError? actual, bool wording) =>
         baseline is null || actual is null ? baseline is null && actual is null
-        : (wording ? baseline.Message == actual.Message
-            : baseline.ExceptionType == actual.ExceptionType && baseline.HResult == actual.HResult
+        : (wording ? string.Equals(baseline.Message, actual.Message
+, StringComparison.Ordinal) : string.Equals(baseline.ExceptionType, actual.ExceptionType, StringComparison.Ordinal) && baseline.HResult == actual.HResult
                 && baseline.Line == actual.Line && baseline.Column == actual.Column
-                && baseline.SourceUri == actual.SourceUri && baseline.ParserCode == actual.ParserCode)
+                && string.Equals(baseline.SourceUri, actual.SourceUri, StringComparison.Ordinal) && string.Equals(baseline.ParserCode, actual.ParserCode, StringComparison.Ordinal))
             && SamePublicError(baseline.Cause, actual.Cause, wording);
 
     private static bool HasUtf8Bom(byte[] bytes) => bytes.Length >= 3
@@ -340,7 +340,7 @@ internal static class SelectedDiagnostics
     private static bool HasUtf16BeBom(byte[] bytes) => bytes.Length >= 2
         && bytes[0] == 0xfe && bytes[1] == 0xff;
 
-    private static string ControlEncoding(string id) => id == "hst-lhs-008" ? "utf-8" : "iso-8859-1";
+    private static string ControlEncoding(string id) => string.Equals(id, "hst-lhs-008", StringComparison.Ordinal) ? "utf-8" : "iso-8859-1";
 
     private static DecodedControl ObserveDecodedControl(byte[] bytes, string id, bool experimental)
     {
@@ -349,7 +349,7 @@ internal static class SelectedDiagnostics
         bool eof = false;
         try
         {
-            bool wide = id == "hst-lhs-008";
+            bool wide = string.Equals(id, "hst-lhs-008", StringComparison.Ordinal);
             if (wide ? !HasUtf16BeBom(bytes) : !HasUtf8Bom(bytes))
                 throw new InvalidDataException("Decoded control requires exact fixture BOM.");
             Encoding encoding = wide ? new UnicodeEncoding(true, false, true) : new UTF8Encoding(false, true);
@@ -366,7 +366,7 @@ internal static class SelectedDiagnostics
             }
             eof = reader.EOF;
             return new(engine, declaration, root, eof,
-                declaration == ControlEncoding(id) && root == "x" && eof ? "accepted-decoded-control" : "decoded-control-mismatch");
+string.Equals(declaration, ControlEncoding(id), StringComparison.Ordinal) && string.Equals(root, "x", StringComparison.Ordinal) && eof ? "accepted-decoded-control" : "decoded-control-mismatch");
         }
         catch (Exception e) when (e is XmlProcessingException or XmlException or IOException or ArgumentException or NotSupportedException or InvalidOperationException)
         { return new(engine, declaration, root, eof, "decoded-control-error"); }
@@ -381,7 +381,7 @@ internal static class SelectedDiagnostics
     private static Observation Observe(Stream input, DiagnosticCase oracle, bool experimental)
     {
         string engine = experimental ? "decoded-experimental" : "production-secure";
-        PublishedElements? published = oracle.Id == "rmt-ns10-012" ? new(0, null, null, null) : null;
+        PublishedElements? published = string.Equals(oracle.Id, "rmt-ns10-012", StringComparison.Ordinal) ? new(0, null, null, null) : null;
         try
         {
             using CoreXmlReader reader = experimental
@@ -423,18 +423,18 @@ internal static class SelectedDiagnostics
                     else if (HasGuardMessage(e, "The xmlns prefix cannot name an element.")) category = "reserved-xmlns-element-prefix";
                     else if (HasGuardMessage(e, "Duplicate expanded attribute name.")) category = "duplicate-expanded-attribute";
                 }
-                if (oracle.Id == "not-wf-sa-074" && failure.Code == ParserErrorCode.EntityBoundaryMismatch
+                if (string.Equals(oracle.Id, "not-wf-sa-074", StringComparison.Ordinal) && failure.Code == ParserErrorCode.EntityBoundaryMismatch
                     && failure.EntityBoundaryReason == EntityBoundaryFailureReason.MatchingEndTagCrossesEntity
                     && failure.IsInGeneralEntityReplacement == true && failure.Location.EntityId > 0)
                     category = "parsed-entity-content";
-                if (experimental && oracle.Id == "rmt-e2e-27" && failure.Code == ParserErrorCode.InvalidEncoding
+                if (experimental && string.Equals(oracle.Id, "rmt-e2e-27", StringComparison.Ordinal) && failure.Code == ParserErrorCode.InvalidEncoding
                     && HasGuardMessage(e, "Invalid or truncated XML byte sequence.")
                     && e.InnerException?.GetType() == typeof(DecoderFallbackException))
                 {
                     category = "malformed-utf8";
                     diagnosticBasis = "experimental-owned-decoder: InvalidEncoding + Invalid or truncated XML byte sequence. + immediate System.Text.DecoderFallbackException";
                 }
-                if (oracle.Id == "rmt-e2e-61" && failure.Code == ParserErrorCode.InvalidEncoding
+                if (string.Equals(oracle.Id, "rmt-e2e-61", StringComparison.Ordinal) && failure.Code == ParserErrorCode.InvalidEncoding
                     && HasGuardMessage(e, "Generic UTF-16 requires a matching byte-order mark."))
                     category = "encoding-declaration-byte-mismatch";
                 if (failure.Code == ParserErrorCode.InvalidEncoding
@@ -463,44 +463,43 @@ internal static class SelectedDiagnostics
                 category = "colon-in-dtd-declaration-name";
             else if (HasGuardMessage(e, "Duplicate expanded XML attribute name."))
                 category = "duplicate-expanded-attribute";
-            else if ((oracle.Id != "hst-lhs-008"
-                    && HasGuardMessage(e, "The XML encoding declaration conflicts with the UTF-8 byte order mark."))
-                || (oracle.Id == "hst-lhs-008"
-                    && HasGuardMessage(e, "The XML encoding declaration conflicts with the byte order mark.")))
+            else if ((!string.Equals(oracle.Id, "hst-lhs-008"
+, StringComparison.Ordinal) && HasGuardMessage(e, "The XML encoding declaration conflicts with the UTF-8 byte order mark."))
+                || (string.Equals(oracle.Id, "hst-lhs-008"
+, StringComparison.Ordinal) && HasGuardMessage(e, "The XML encoding declaration conflicts with the byte order mark.")))
                 category = "encoding-bom-conflict";
             else if (Selection.PolicyReason(e) is { } policy)
-                outcome = policy == "resource-limit-policy" ? "quota-error" : "policy-error";
-            if (category is not null) outcome = category == oracle.Category
-                ? "normative-rejection-corroborated" : "rejection-wrong-category";
-            if (outcome == "normative-rejection-corroborated" && published is not null
+                outcome = string.Equals(policy, "resource-limit-policy", StringComparison.Ordinal) ? "quota-error" : "policy-error";
+            if (category is not null) outcome = string.Equals(category, oracle.Category
+, StringComparison.Ordinal) ? "normative-rejection-corroborated" : "rejection-wrong-category";
+            if (string.Equals(outcome, "normative-rejection-corroborated", StringComparison.Ordinal) && published is not null
                 && published is not { Count: 1, LastName: "foo", RootNamespaceA: "urn:xyzzy", RootNamespaceB: "urn:xyzzy" })
                 outcome = "rejection-publication-mismatch";
             return new(engine, outcome, category, e.GetType().FullName, failure?.Code.ToString(), e.HResult,
                 e.Message, location.Line, location.Position, failure?.Location.BaseUri ?? location.SourceUri, failure?.Location.EntityId, published,
-                oracle.Id == "not-wf-sa-074" ? failure?.IsInGeneralEntityReplacement : null,
-                !experimental && oracle.Id == "rmt-e2e-61" && e.GetType() == typeof(XmlException)
+string.Equals(oracle.Id, "not-wf-sa-074", StringComparison.Ordinal) ? failure?.IsInGeneralEntityReplacement : null,
+                !experimental && string.Equals(oracle.Id, "rmt-e2e-61", StringComparison.Ordinal) && e.GetType() == typeof(XmlException)
                     && location.Line == 0 && location.Position == 0
-                    && e.Message == "There is no Unicode byte order mark. Cannot switch to Unicode."
-                    ? "Xml_MissingByteOrderMark" : null,
+                    && string.Equals(e.Message, "There is no Unicode byte order mark. Cannot switch to Unicode."
+, StringComparison.Ordinal) ? "Xml_MissingByteOrderMark" : null,
                 diagnosticBasis,
-                oracle.Id == "rmt-e2e-27" ? e.InnerException?.GetType().FullName : null);
+string.Equals(oracle.Id, "rmt-e2e-27", StringComparison.Ordinal) ? e.InnerException?.GetType().FullName : null);
         }
         catch (Exception e) when (e is IOException or ArgumentException or NotSupportedException or InvalidOperationException)
         { return new(engine, e is NotSupportedException ? "policy-error" : "harness-error", null,
             e.GetType().FullName, null, e.HResult, e.Message, null, null, null, null, published); }
     }
 
-    private static bool Matches(Observation baseline, Observation actual) =>
-        baseline.Outcome == actual.Outcome && baseline.Category == actual.Category
-        && baseline.Code == actual.Code && baseline.ExceptionType == actual.ExceptionType
-        && baseline.Line == actual.Line && baseline.Column == actual.Column
+    private static bool Matches(Observation baseline, Observation actual) => string.Equals(baseline.Outcome, actual.Outcome, StringComparison.Ordinal) && string.Equals(baseline.Category, actual.Category
+, StringComparison.Ordinal) && string.Equals(baseline.Code, actual.Code, StringComparison.Ordinal) && string.Equals(baseline.ExceptionType, actual.ExceptionType
+, StringComparison.Ordinal) && baseline.Line == actual.Line && baseline.Column == actual.Column
         && (baseline.IsInGeneralEntityReplacement is null && actual.IsInGeneralEntityReplacement is null
-            || baseline.SourceUri == actual.SourceUri && baseline.EntityId == actual.EntityId
+            || string.Equals(baseline.SourceUri, actual.SourceUri, StringComparison.Ordinal) && baseline.EntityId == actual.EntityId
                 && baseline.IsInGeneralEntityReplacement == actual.IsInGeneralEntityReplacement)
         && baseline.PublishedElements == actual.PublishedElements
-        && baseline.NativeResourceTextMatch == actual.NativeResourceTextMatch
-        && baseline.DiagnosticBasis == actual.DiagnosticBasis
-        && baseline.ImmediateInnerExceptionType == actual.ImmediateInnerExceptionType;
+        && string.Equals(baseline.NativeResourceTextMatch, actual.NativeResourceTextMatch
+, StringComparison.Ordinal) && string.Equals(baseline.DiagnosticBasis, actual.DiagnosticBasis
+, StringComparison.Ordinal) && string.Equals(baseline.ImmediateInnerExceptionType, actual.ImmediateInnerExceptionType, StringComparison.Ordinal);
 
     private static bool HasGuardMessage(Exception error, string phrase) =>
         Selection.MatchesXmlDiagnostic(error, phrase);
@@ -557,7 +556,7 @@ internal static class SelectedDiagnostics
     }
 
     private static bool IsRawCloseException(Exception error) =>
-        error.GetType() == typeof(FormatException) && error.Message == "Raw ]]> is forbidden.";
+        error.GetType() == typeof(FormatException) && string.Equals(error.Message, "Raw ]]> is forbidden.", StringComparison.Ordinal);
 
     private sealed class ByteSegment : ReadOnlySequenceSegment<byte>
     {
@@ -655,7 +654,7 @@ internal static class SelectedDiagnostics
         byte[] bytes = new byte[359];
         input.ReadExactly(bytes);
         if (input.ReadByte() != -1
-            || Hash(bytes) != "c541968b9b80dbc2619cfc2daf6bb550b0d0fecfe7e11d9db136fe25f97df53f")
+            || !string.Equals(Hash(bytes), "c541968b9b80dbc2619cfc2daf6bb550b0d0fecfe7e11d9db136fe25f97df53f", StringComparison.Ordinal))
             throw new InvalidDataException("Canonical overlay resource identity mismatch.");
         return bytes;
     }

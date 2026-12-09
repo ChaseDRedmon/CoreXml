@@ -21,7 +21,7 @@ public sealed class TrimWarningTests
         var asyncMethods = methods.Where(m => m.GetParameters()[^1].ParameterType == typeof(CancellationToken)).ToArray();
         Assert.Equal(4, asyncMethods.Length);
         Assert.Equal(new[] { "DeserializeAsync", "DeserializeAsyncEnumerable", "SerializeAsync", "SerializeAsync" },
-            asyncMethods.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal));
+            asyncMethods.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal), StringComparer.Ordinal);
         var synchronous = methods.Except(asyncMethods).ToArray();
         Assert.Equal(54, synchronous.Length);
         Assert.Equal(18, synchronous.Count(m => m.GetParameters()[^1].ParameterType == typeof(XmlSerializerOptions)));
@@ -42,7 +42,7 @@ public sealed class TrimWarningTests
         Assert.Equal(6, constructors.Length);
         Assert.All(constructors, constructor =>
         {
-            var parameter = Assert.Single(constructor.GetParameters(), p => p.Name == "propertyType");
+            var parameter = Assert.Single(constructor.GetParameters(), p => string.Equals(p.Name, "propertyType", StringComparison.Ordinal));
             Assert.Equal(expected, parameter.GetCustomAttribute<DynamicallyAccessedMembersAttribute>()?.MemberTypes);
         });
         var property = typeof(XmlPropertyInfo).GetProperty(nameof(XmlPropertyInfo.PropertyType))!;
@@ -59,7 +59,7 @@ public sealed class TrimWarningTests
         var value = new TrimWarningEnvelope
         {
             Items = [new() { Value = 11 }, new() { Value = 12 }],
-            Map = new Dictionary<string, TrimWarningLeaf> { ["key"] = new() { Value = 13 } },
+            Map = new Dictionary<string, TrimWarningLeaf>(StringComparer.Ordinal) { ["key"] = new() { Value = 13 } },
             Array = [new() { Value = 14 }]
         };
         var context = new TrimWarningContext();
@@ -112,7 +112,7 @@ public sealed class TrimWarningTests
         var nullError = Assert.Throws<ArgumentNullException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(null!));
         Assert.Equal("type", nullError.ParamName);
 
-        var method = Assert.Single(type.GetMethods(BindingFlags.Public | BindingFlags.Instance), m => m.Name == nameof(IXmlTypeInfoResolver.GetTypeInfo));
+        var method = Assert.Single(type.GetMethods(BindingFlags.Public | BindingFlags.Instance), m => string.Equals(m.Name, nameof(IXmlTypeInfoResolver.GetTypeInfo), StringComparison.Ordinal));
         Assert.Null(method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>());
         Assert.Null(method.GetCustomAttribute<RequiresDynamicCodeAttribute>());
         foreach (var dispatch in new[] { typeof(IXmlTypeInfoResolver), typeof(XmlSerializerContext), typeof(TrimWarningContext) })

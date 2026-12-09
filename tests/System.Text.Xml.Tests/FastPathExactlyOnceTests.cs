@@ -103,7 +103,7 @@ public static class OrderTracker
     public static int Count(string op)
     {
         int n = 0;
-        foreach (var o in Ops) if (o == op) n++;
+        foreach (var o in Ops) if (string.Equals(o, op, StringComparison.Ordinal)) n++;
         return n;
     }
 }

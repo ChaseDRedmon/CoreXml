@@ -18,6 +18,7 @@ internal static class NamespaceCopy
     private const string Xmlns = "http://www.w3.org/2000/xmlns/";
     private const string Xml = "http://www.w3.org/XML/1998/namespace";
     private const string Relative = "eduni/namespaces/1.0/";
+    private static readonly JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
     private sealed record Pin(string Id, int Length, string Sha256, string? DocumentType = null)
     {
         internal string CatalogId => (DocumentType is null ? "rmt-ns10-" : "ht-ns10-") + Id;
@@ -54,11 +55,11 @@ internal static class NamespaceCopy
 
     internal static int Run(string[] args)
     {
-        bool publicReader = args.Length > 3 && args[3] == "--public-reader";
+        bool publicReader = args.Length > 3 && string.Equals(args[3], "--public-reader", StringComparison.Ordinal);
         int optionStart = publicReader ? 4 : 3;
         if (args.Length < 3 || args.Length > optionStart + 2
-            || (args.Length > optionStart && args[optionStart] != "--stream-output")
-            || (args.Length > optionStart + 1 && args[optionStart + 1] != "--sync-token-reread"))
+            || (args.Length > optionStart && !string.Equals(args[optionStart], "--stream-output", StringComparison.Ordinal))
+            || (args.Length > optionStart + 1 && !string.Equals(args[optionStart + 1], "--sync-token-reread", StringComparison.Ordinal)))
         {
             Console.Error.WriteLine("Usage: XmlConformance --namespace-copy <absolute-corpus-xmlconf-root> <new-report.json> [--public-reader] [--stream-output [--sync-token-reread]]");
             return 2;
@@ -74,7 +75,7 @@ internal static class NamespaceCopy
             byte[] Read(string file, int length, string hash)
             {
                 byte[] bytes = snapshot.Read(new Uri(Path.Combine(root, Relative, file)));
-                Require(bytes.Length == length && Hash(bytes) == hash, "Length/SHA-256 mismatch: " + file);
+                Require(bytes.Length == length && string.Equals(Hash(bytes), hash, StringComparison.Ordinal), "Length/SHA-256 mismatch: " + file);
                 return bytes;
             }
             Read("rmt-ns10.xml", 7383, "c853f87e10180879e95bd1f924e91c9abd3d277acb654259d4479094dcb4d54e");
@@ -105,7 +106,7 @@ internal static class NamespaceCopy
                 report.CatalogSha256, report.Projection, report.Limitations, report.Results
             };
             using var bounded = new MatrixSnapshot.BoundedReport();
-            JsonSerializer.Serialize(bounded, selectedReport, new JsonSerializerOptions { WriteIndented = true });
+            JsonSerializer.Serialize(bounded, selectedReport, s_indentedJson);
             using var output = new FileStream(args[2], FileMode.CreateNew, FileAccess.Write, FileShare.None);
             bounded.Position = 0;
             bounded.CopyTo(output);
@@ -134,11 +135,11 @@ internal static class NamespaceCopy
         {
             // CreateReader uses the production rejecting resolver and unchanged bounded defaults.
             var options = ReaderOptions(pin.DocumentType is not null);
-            using Stream input = route == "nonseekable-short-read" ? new ShortReadStream(bytes, 3) : new MemoryStream(bytes, false);
+            using Stream input = string.Equals(route, "nonseekable-short-read", StringComparison.Ordinal) ? new ShortReadStream(bytes, 3) : new MemoryStream(bytes, false);
             using var text = new StringReader(new UTF8Encoding(false, true).GetString(bytes));
             using var reader = publicReader
-                ? route == "text-reader-strict-utf8" ? options.CreateReader(text) : options.CreateReader(input)
-                : route == "text-reader-strict-utf8" ? HistoricalNativeReaderFactory.CreateReader(text, options) : HistoricalNativeReaderFactory.CreateReader(input, options);
+                ? string.Equals(route, "text-reader-strict-utf8", StringComparison.Ordinal) ? options.CreateReader(text) : options.CreateReader(input)
+                : string.Equals(route, "text-reader-strict-utf8", StringComparison.Ordinal) ? HistoricalNativeReaderFactory.CreateReader(text, options) : HistoricalNativeReaderFactory.CreateReader(input, options);
             var sink = new Sink();
             var writer = new Utf8XmlWriter(sink, 8, 128, 8, 4096, namespaceMode: true);
             Capture(reader, source, writer, pin.DocumentType);
@@ -232,7 +233,7 @@ internal static class NamespaceCopy
             "element" => Utf8XmlReader.TokenKind.StartElement,
             "end" => Utf8XmlReader.TokenKind.EndElement,
             "text" => Utf8XmlReader.TokenKind.Text,
-            "attribute" when item.Namespace == Xmlns => Utf8XmlReader.TokenKind.NamespaceDeclaration,
+            "attribute" when string.Equals(item.Namespace, Xmlns, StringComparison.Ordinal) => Utf8XmlReader.TokenKind.NamespaceDeclaration,
             "attribute" => Utf8XmlReader.TokenKind.Attribute,
             _ => throw new InvalidDataException("Unexpected expected event: " + item.Kind)
         }, item.Name, item.Value) { NamespaceUri = item.Namespace }).ToArray();
@@ -264,7 +265,7 @@ internal static class NamespaceCopy
             {
                 case CoreXmlNodeType.DocumentType:
                     Require(documentType is not null && !sawDocumentType && !sawRoot && r.Depth == 0
-                        && r.Name == documentType, "Unexpected DocumentType.");
+                        && string.Equals(r.Name, documentType, StringComparison.Ordinal), "Unexpected DocumentType.");
                     Require(r.GetAttribute("PUBLIC") is null && r.GetAttribute("SYSTEM") is null,
                         "External DocumentType identifiers are prohibited.");
                     sawDocumentType = true;
@@ -310,7 +311,7 @@ internal static class NamespaceCopy
     private static Event[] Expected(string id)
     {
         var events = new List<Event>();
-        bool prefixed = id == "024";
+        bool prefixed = string.Equals(id, "024", StringComparison.Ordinal);
         string name = prefixed ? "a:foo" : "foo";
         string prefix = prefixed ? "a" : "";
         string rootNs = id is "020" or "027" ? "" : Ns;
@@ -323,34 +324,34 @@ internal static class NamespaceCopy
         void Declaration(int depth, string value, string d, string? binding)
             => Add("attribute", id is "020" or "024" ? "xmlns:a" : "xmlns",
                 id is "020" or "024" ? "a" : "xmlns", id is "020" or "024" ? "xmlns" : "", Xmlns, value, depth, d, binding);
-        if (id == "047")
+        if (string.Equals(id, "047", StringComparison.Ordinal))
         {
             Add("element", "xml:foo", "foo", "xml", Xml, "", 0, "", null);
             Add("end", "xml:foo", "foo", "xml", Xml, "", 0, "", null);
             return events.ToArray();
         }
-        if (id == "048")
+        if (string.Equals(id, "048", StringComparison.Ordinal))
         {
             Add("element", "x", "x", "", "", "", 0, "", null);
             Add("attribute", "xml:foo", "foo", "xml", Xml, "", 1, "", null);
             Add("end", "x", "x", "", "", "", 0, "", null);
             return events.ToArray();
         }
-        if (id == "028")
+        if (string.Equals(id, "028", StringComparison.Ordinal))
         {
             Add("element", "foo", "foo", "", "", "", 0, "", null);
             Add("attribute", "xmlns:xml", "xml", "xmlns", Xmlns, Xml, 1, "", null);
             Add("end", "foo", "foo", "", "", "", 0, "", null);
             return events.ToArray();
         }
-        if (id == "034")
+        if (string.Equals(id, "034", StringComparison.Ordinal))
         {
             Add("element", "foo", "foo", "", "", "", 0, "", null);
             Add("attribute", "xmlns:xml2", "xml2", "xmlns", Xmlns, Ns, 1, "", null);
             Add("end", "foo", "foo", "", "", "", 0, "", null);
             return events.ToArray();
         }
-        if (id == "040")
+        if (string.Equals(id, "040", StringComparison.Ordinal))
         {
             const string uri = "http://example.org/~wilbur";
             Add("element", "foo", "foo", "", uri, "", 0, uri, uri);
@@ -366,18 +367,18 @@ internal static class NamespaceCopy
             return events.ToArray();
         }
         Element("element", 0, rootNs, defaultNs, a);
-        if (id == "027")
+        if (string.Equals(id, "027", StringComparison.Ordinal))
         {
             Add("attribute", "xml:lang", "lang", "xml", Xml, "en", 1, "", null);
             Element("end", 0, rootNs, defaultNs, a);
             return events.ToArray();
         }
         Declaration(1, Ns, defaultNs, a);
-        if (id == "020") Add("attribute", "a:attr", "attr", "a", Ns, "1", 1, defaultNs, a);
+        if (string.Equals(id, "020", StringComparison.Ordinal)) Add("attribute", "a:attr", "attr", "a", Ns, "1", 1, defaultNs, a);
         else
         {
             Add("text", "", "", "", "", "\n ", 1, defaultNs, a);
-            string childNs = id == "021" ? "" : Other;
+            string childNs = string.Equals(id, "021", StringComparison.Ordinal) ? "" : Other;
             string childDefault = prefixed ? "" : childNs;
             string? childA = prefixed ? Other : null;
             Element("element", 1, childNs, childDefault, childA);

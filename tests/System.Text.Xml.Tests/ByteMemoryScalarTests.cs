@@ -140,7 +140,7 @@ public sealed class ByteMemoryScalarTests
         var list = Serializer.Deserialize<List<ReadOnlyBytes>>("<List><Item>YmFy</Item></List>", options)!;
         Assert.Equal(Encoding.ASCII.GetBytes("bar"), list[0].ToArray());
         const string dictionary = "<Dictionary><Entry key=\"k\"><Value>Zm9v</Value></Entry></Dictionary>";
-        Assert.Equal(dictionary, Serializer.Serialize(new Dictionary<string, ReadOnlyBytes> { ["k"] = Encoding.ASCII.GetBytes("foo") }, options));
+        Assert.Equal(dictionary, Serializer.Serialize(new Dictionary<string, ReadOnlyBytes>(StringComparer.Ordinal) { ["k"] = Encoding.ASCII.GetBytes("foo") }, options));
         Assert.Equal(Encoding.ASCII.GetBytes("foo"), Serializer.Deserialize<Dictionary<string, ReadOnlyBytes>>(dictionary, options)!["k"].ToArray());
     }
 

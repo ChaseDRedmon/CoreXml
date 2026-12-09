@@ -24,7 +24,7 @@ public sealed class SetCollectionTests
         Assert.Same(EqualityComparer<int>.Default, set.Comparer);
         var root = XElement.Parse(Serializer.Serialize(set, type));
         Assert.Equal(XName.Get(rootName), root.Name);
-        Assert.Equal(set.Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture)), root.Elements().Select(e => e.Value));
+        Assert.Equal(set.Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture)), root.Elements().Select(e => e.Value), StringComparer.Ordinal);
         Assert.All(root.Elements(), e => Assert.Equal(XName.Get("Item"), e.Name));
     }
 
@@ -152,7 +152,7 @@ public sealed class SetCollectionTests
             Assert.Equal(new[] { 1, 2, 3 }, value.ToArray());
             string wire = Serializer.Serialize(value, type);
             Assert.Equal(new[] { 1, 2, 3 }.Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                XElement.Parse(wire).Elements("Item").Select(e => e.Value));
+                XElement.Parse(wire).Elements("Item").Select(e => e.Value), StringComparer.Ordinal);
             Assert.Equal(System.Text.Json.JsonSerializer.Deserialize<Queue<int>>("[1,2,3]")!.ToArray(), value.ToArray());
         }
         else if (type == typeof(SortedSet<int>))

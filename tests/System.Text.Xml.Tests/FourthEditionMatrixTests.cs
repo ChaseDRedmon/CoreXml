@@ -42,7 +42,7 @@ public sealed class FourthEditionMatrixTests
             new XAttribute("TYPE", "valid"), new XAttribute("RECOMMENDATION", "XML1.0"),
             new XAttribute("EDITION", "1 2 3 4"));
         string original = test.ToString(SaveOptions.DisableFormatting);
-        var fourth = EditionProfiles.All.Single(p => p.Id == "XML10-ed4");
+        var fourth = EditionProfiles.All.Single(p => string.Equals(p.Id, "XML10-ed4", StringComparison.Ordinal));
         Assert.Equal("unresolved", EditionProfiles.Classify(fourth, test).Status);
         Assert.Throws<InvalidDataException>(() => HistoricalEditionAdjudication.Verify([test]));
         Assert.Equal(original, test.ToString(SaveOptions.DisableFormatting));
@@ -52,7 +52,7 @@ public sealed class FourthEditionMatrixTests
         test.SetAttributeValue("VERSION", "1.0");
         Assert.Equal("applicable", EditionProfiles.Classify(fourth, test).Status);
         Assert.Equal("not-applicable", EditionProfiles.Classify(
-            EditionProfiles.All.Single(p => p.Id == "XML10-ed5"), test).Status);
+            EditionProfiles.All.Single(p => string.Equals(p.Id, "XML10-ed5", StringComparison.Ordinal)), test).Status);
         Assert.Null(Selection.FourthSkipReason("valid", "XML1.1", "1.0", "1 2 3 4", "yes", "none", false));
         Assert.Equal("unsupported XML/namespace version",
             Selection.SkipReason("valid", "XML1.1", "1.0", "1 2 3 4", "yes", "none"));
@@ -65,7 +65,7 @@ public sealed class FourthEditionMatrixTests
         string policy = JsonSerializer.Serialize(EditionMatrix.CandidateProductionPolicy());
         Assert.Equal(new[] { "XML10-ed1", "XML10-ed2", "XML10-ed3", "XML10-ed4", "XML10-ed5",
             "XML11-ed1", "XML11-ed2", "NS10-ed1", "NS10-ed2", "NS10-ed3", "NS11-ed1", "NS11-ed2" },
-            EditionProfiles.All.Select(p => p.Id));
+            EditionProfiles.All.Select(p => p.Id), StringComparer.Ordinal);
         foreach (var profile in EditionProfiles.All)
         {
             var projected = profile.ForFourthExecution();
@@ -82,8 +82,8 @@ public sealed class FourthEditionMatrixTests
             Assert.Equal("unverified", projected.CompleteConformance);
             Assert.Equal("unverified", projected.HistoricalBinarySupport);
         }
-        Assert.Equal("historical-no-selectable-mode", EditionProfiles.All.Single(p => p.Id == "XML10-ed4").Availability);
-        Assert.Equal("XML10-ed5/NS10-ed3", EditionProfiles.All.Single(p => p.Id == "NS10-ed3").ProcessingCombination);
+        Assert.Equal("historical-no-selectable-mode", EditionProfiles.All.Single(p => string.Equals(p.Id, "XML10-ed4", StringComparison.Ordinal)).Availability);
+        Assert.Equal("XML10-ed5/NS10-ed3", EditionProfiles.All.Single(p => string.Equals(p.Id, "NS10-ed3", StringComparison.Ordinal)).ProcessingCombination);
         Assert.Equal(before, JsonSerializer.Serialize(EditionProfiles.All));
         using var fourth = JsonDocument.Parse(JsonSerializer.Serialize(EditionMatrix.CandidateProductionPolicy(true)));
         Assert.Equal("Fourth", fourth.RootElement.GetProperty("XmlEdition").GetString());
@@ -166,7 +166,7 @@ public sealed class FourthEditionMatrixTests
         var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, XmlResolver = new LocalCatalogResolver(root) };
         using var reader = XmlReader.Create(manifest, settings);
         var catalog = Catalog.Validate(XDocument.Load(reader));
-        var originals = ids.ToDictionary(id => id, id => catalog.Single(t => (string?)t.Attribute("ID") == id));
+        var originals = ids.ToDictionary(id => id, id => catalog.Single(t => string.Equals((string?)t.Attribute("ID"), id, StringComparison.Ordinal)), StringComparer.Ordinal);
         try
         {
             Assert.Equal(0, RunCli(["--edition-matrix", manifest, report, "--engine", "production",
@@ -179,7 +179,7 @@ public sealed class FourthEditionMatrixTests
             Assert.True(result.GetProperty("ProductionStructuredOutcomes").GetBoolean());
             Assert.Equal("selected-ids", result.GetProperty("BehaviorSelection").GetString());
             Assert.Equal(ids.OrderBy(id => id, StringComparer.Ordinal),
-                result.GetProperty("SelectedCases").EnumerateArray().Select(v => v.GetString()!));
+                result.GetProperty("SelectedCases").EnumerateArray().Select(v => v.GetString()!), StringComparer.Ordinal);
             Assert.Equal(6, result.GetProperty("Executions").GetInt32());
             Assert.Equal(JsonValueKind.Null, result.GetProperty("HistoricalEditionAdjudication").ValueKind);
             var axes = result.GetProperty("ProcessingAxes");
@@ -195,7 +195,7 @@ public sealed class FourthEditionMatrixTests
             Assert.False(policy.TryGetProperty("UseNativeReader", out _));
             Assert.False(policy.GetProperty("CompleteProfile").GetBoolean());
             Assert.Contains(result.GetProperty("EngineIdentity").GetProperty("Components").EnumerateArray(),
-                component => component.GetProperty("Role").GetString() == "production-public-candidate-reader");
+                component => string.Equals(component.GetProperty("Role").GetString(), "production-public-candidate-reader", StringComparison.Ordinal));
             var provenance = result.GetProperty("Provenance");
             Assert.Equal(archive, provenance.GetProperty("Archive").GetString());
             Assert.Equal("f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb",
@@ -205,7 +205,7 @@ public sealed class FourthEditionMatrixTests
             Assert.False(provenance.GetProperty("ExtractedCorpusVerified").GetBoolean());
             Assert.NotEqual(JsonValueKind.Null, result.GetProperty("AppliedOverlay").ValueKind);
             var rows = result.GetProperty("Rows").EnumerateArray().ToArray();
-            Assert.Equal(EditionProfiles.All.Select(p => p.Id), rows.Select(r => r.GetProperty("Profile").GetProperty("Id").GetString()!));
+            Assert.Equal(EditionProfiles.All.Select(p => p.Id), rows.Select(r => r.GetProperty("Profile").GetProperty("Id").GetString()!), StringComparer.Ordinal);
             foreach (var row in rows)
             {
                 string profile = row.GetProperty("Profile").GetProperty("Id").GetString()!;
@@ -214,13 +214,13 @@ public sealed class FourthEditionMatrixTests
                     row.GetProperty("Profile").GetProperty("ProcessingCombination").GetString());
                 foreach (string id in ids)
                 {
-                    var observed = row.GetProperty("Results").EnumerateArray().Single(r => r.GetProperty("Id").GetString() == id);
+                    var observed = row.GetProperty("Results").EnumerateArray().Single(r => string.Equals(r.GetProperty("Id").GetString(), id, StringComparison.Ordinal));
                     var attributes = observed.GetProperty("Attributes");
-                    Assert.Equal(originals[id].Attributes().OrderBy(a => a.Name.ToString()).Select(a => (a.Name.ToString(), a.Value)),
-                        attributes.EnumerateObject().OrderBy(a => a.Name).Select(a => (a.Name, a.Value.GetString()!)));
-                    bool executed = profile == "XML10-ed4" && (id is "rmt-014" or "rmt-016" or "rmt-019" or "rmt-e3e-13" or "valid-sa-001")
-                        || profile == "NS10-ed3" && id == "rmt-ns10-012";
-                    if (profile == "XML10-ed4" && id == "x-rmt-008b")
+                    Assert.Equal(originals[id].Attributes().OrderBy(a => a.Name.ToString(), StringComparer.Ordinal).Select(a => (a.Name.ToString(), a.Value)),
+                        attributes.EnumerateObject().OrderBy(a => a.Name, StringComparer.Ordinal).Select(a => (a.Name, a.Value.GetString()!)));
+                    bool executed = string.Equals(profile, "XML10-ed4", StringComparison.Ordinal) && (id is "rmt-014" or "rmt-016" or "rmt-019" or "rmt-e3e-13" or "valid-sa-001")
+                        || string.Equals(profile, "NS10-ed3", StringComparison.Ordinal) && string.Equals(id, "rmt-ns10-012", StringComparison.Ordinal);
+                    if (string.Equals(profile, "XML10-ed4", StringComparison.Ordinal) && string.Equals(id, "x-rmt-008b", StringComparison.Ordinal))
                         Assert.Equal("not-applicable", observed.GetProperty("CoverageStatus").GetString());
                     if (!target || !executed)
                     {
@@ -234,15 +234,15 @@ public sealed class FourthEditionMatrixTests
                     string input = LocalCatalogResolver.CheckedPath(root, new Uri(basis, (string)originals[id].Attribute("URI")!));
                     Assert.Equal(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(input))).ToLowerInvariant(),
                         observed.GetProperty("InputSha256").GetString());
-                    bool e13 = id == "rmt-e3e-13";
+                    bool e13 = string.Equals(id, "rmt-e3e-13", StringComparison.Ordinal);
                     // This Fourth-applicable original requires an unsupported encoding. Its
                     // policy refusal is an attempted observation, not a syntax rejection/pass.
-                    bool encodingExcluded = id == "rmt-014";
+                    bool encodingExcluded = string.Equals(id, "rmt-014", StringComparison.Ordinal);
                     bool excluded = e13 || encodingExcluded;
                     Assert.Equal(excluded ? "policy-excluded" : "pass", observed.GetProperty("Status").GetString());
                     Assert.Equal(excluded ? "policy-excluded" : "pass", observed.GetProperty("ExecutionStatus").GetString());
                     var outcome = observed.GetProperty("ProductionEvaluation");
-                    if (id == "valid-sa-001")
+                    if (string.Equals(id, "valid-sa-001", StringComparison.Ordinal))
                     {
                         Assert.Equal("accepted-to-eof", outcome.GetProperty("Outcome").GetString());
                         Assert.Equal(JsonValueKind.Null, outcome.GetProperty("ExceptionType").ValueKind);

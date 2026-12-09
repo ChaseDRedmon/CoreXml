@@ -180,8 +180,8 @@ public sealed class GeneratedMetadataPropertyTests
     {
         foreach (bool reverse in new[] { false, true })
         {
-            string a = "[XmlSerializable(typeof(Model)" + (first == "omitted" ? "" : ",TypeInfoPropertyName=" + first) + ")]";
-            string b = "[XmlSerializable(typeof(Model)" + (second == "omitted" ? "" : ",TypeInfoPropertyName=" + second) + ")]";
+            string a = "[XmlSerializable(typeof(Model)" + (string.Equals(first, "omitted", StringComparison.Ordinal) ? "" : ",TypeInfoPropertyName=" + first) + ")]";
+            string b = "[XmlSerializable(typeof(Model)" + (string.Equals(second, "omitted", StringComparison.Ordinal) ? "" : ",TypeInfoPropertyName=" + second) + ")]";
             string source = "public class Model {}\n" + (reverse ? b + a : a + b) + "public partial class Context : XmlSerializerContext {}";
             if (conflict) Invalid(source);
             else
@@ -223,7 +223,7 @@ public sealed class GeneratedMetadataPropertyTests
     public void Invalid_context_does_not_suppress_a_valid_sibling_context()
     {
         var (_, run) = Generate("public class Model {}\n[XmlSerializable(typeof(Model),TypeInfoPropertyName=\"bad-name\")] public partial class Bad : XmlSerializerContext {}\n[XmlSerializable(typeof(Model))] public partial class Good : XmlSerializerContext {}");
-        Assert.Contains(run.Diagnostics, d => d.Id == "STXG003");
+        Assert.Contains(run.Diagnostics, d => string.Equals(d.Id, "STXG003", StringComparison.Ordinal));
         Assert.Equal("0047006F006F0064.XmlSerializer.g.cs", Assert.Single(Assert.Single(run.Results).GeneratedSources).HintName);
     }
 
@@ -259,7 +259,7 @@ public sealed class GeneratedMetadataPropertyTests
     private static void Invalid(string source)
     {
         var (_, run) = Generate(source);
-        Assert.Contains(run.Diagnostics, d => d.Id == "STXG003" && d.Severity == DiagnosticSeverity.Error && d.Location.IsInSource);
+        Assert.Contains(run.Diagnostics, d => string.Equals(d.Id, "STXG003", StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error && d.Location.IsInSource);
         Assert.Empty(Assert.Single(run.Results).GeneratedSources);
     }
     private static string Literal(string value) => Microsoft.CodeAnalysis.CSharp.SymbolDisplay.FormatLiteral(value, quote: true);

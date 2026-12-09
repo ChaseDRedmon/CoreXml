@@ -61,7 +61,7 @@ internal sealed class CollectionShape
                 definition == typeof(ImmutableList<>) ? typeof(ImmutableList) : typeof(ImmutableHashSet);
             var itemType = type.GetGenericArguments()[0];
             var factory = factoryType.GetMethods(BindingFlags.Public | BindingFlags.Static)
-                .Single(m => m.DeclaringType == factoryType && m.Name == nameof(ImmutableList.CreateRange) &&
+                .Single(m => m.DeclaringType == factoryType && string.Equals(m.Name, nameof(ImmutableList.CreateRange), StringComparison.Ordinal) &&
                     m.IsGenericMethodDefinition && m.GetGenericArguments() is [var parameter] &&
                     m.GetParameters() is [var items] && items.ParameterType == typeof(IEnumerable<>).MakeGenericType(parameter) &&
                     m.ReturnType == definition.MakeGenericType(parameter));
@@ -82,7 +82,7 @@ internal sealed class CollectionShape
             var args = type.GetGenericArguments();
             if (args[0] != typeof(string)) throw new NotSupportedException("XML dictionary keys must be strings.");
             var factory = factoryType.GetMethods(BindingFlags.Public | BindingFlags.Static)
-                .Single(m => m.DeclaringType == factoryType && m.Name == nameof(ImmutableDictionary.CreateRange) &&
+                .Single(m => m.DeclaringType == factoryType && string.Equals(m.Name, nameof(ImmutableDictionary.CreateRange), StringComparison.Ordinal) &&
                     m.IsGenericMethodDefinition && m.GetGenericArguments() is [var key, var value] &&
                     m.GetParameters() is [var items] && items.ParameterType == typeof(IEnumerable<>).MakeGenericType(typeof(KeyValuePair<,>).MakeGenericType(key, value)) &&
                     m.ReturnType == definition.MakeGenericType(key, value));
@@ -196,7 +196,9 @@ internal sealed class CollectionShape
                 {
                     var pair = current.Invoke(cursor)!;
                     var key = (string?)getKey.Invoke(pair);
+#pragma warning disable MA0015 // Dictionary key contract pins ParamName == "key".
                     ArgumentNullException.ThrowIfNull(key);
+#pragma warning restore MA0015
                     yield return new DictionaryEntry(key, getValue.Invoke(pair));
                 }
             }

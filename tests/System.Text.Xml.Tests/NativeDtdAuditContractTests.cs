@@ -79,7 +79,7 @@ public sealed class NativeDtdAuditContractTests(ITestOutputHelper output)
         // Historical first22/30 pins: preserve the independent original tuple
         // fingerprint as well as the current 32/40 authentication fingerprint.
         var historical = pins.Take(22).SelectMany(p => new[] { p.Input }.Concat(p.Dependencies).Select(f => new object[] { p.Id, f.Path, f.Length, f.Sha256 })).ToArray();
-        Assert.Equal(30, historical.Length); Assert.Equal(22, historical.Select(p => (string)p[0]).Distinct().Count());
+        Assert.Equal(30, historical.Length); Assert.Equal(22, historical.Select(p => (string)p[0]).Distinct(StringComparer.Ordinal).Count());
         byte[] wire = JsonSerializer.SerializeToUtf8Bytes(historical);
         Assert.Equal(3963, wire.Length); Assert.Equal("5cbadbcaef857adc66039bbb0d23d94a8eaf3895c3259daced44bcd2d3599cc2", Hash(wire));
         var strictPaired = JsonNode.Parse(paired.GetRawText())!;
@@ -98,7 +98,7 @@ public sealed class NativeDtdAuditContractTests(ITestOutputHelper output)
                 var row = result["Results"]![i]!; row["Status"] = "fail"; row["ValidityErrors"] = 0; row["Diagnostics"] = new JsonArray();
             }
             Verify(result, true); Reject(() => Verify(result, false));
-            Assert.Equal(ids.Select(i => pins[i].Id), CheckOriginals(Element(result), pins, authentication, true));
+            Assert.Equal(ids.Select(i => pins[i].Id), CheckOriginals(Element(result), pins, authentication, true), StringComparer.Ordinal);
         }
         var missing = strict.DeepClone(); var diagnostics = missing["Results"]![31]!["Diagnostics"]!.AsArray();
         diagnostics[0] = Node(new { Severity = "Error", Message = "The default value of 'bar' attribute is invalid according to its datatype.", Line = 0, Position = 0 });
@@ -135,7 +135,7 @@ public sealed class NativeDtdAuditContractTests(ITestOutputHelper output)
     public void Separate_local_DTD_rule_metadata_retains_historical_cohort_boundaries()
     {
         string source = File.ReadAllText(Path.Combine(CorpusRepository.Root, "tools/XmlConformance/DtdValidationComparison.cs"));
-        var shapes = new Dictionary<string, string>
+        var shapes = new Dictionary<string, string>(StringComparer.Ordinal)
         {
             ["RequiredAttributeCheck"] = "ElementName AttributeName Line Position Present IsDefault",
             ["RequiredAttributeObservation"] = "Status Stage Eof ReadState HasExternalSubset DeclarationsComplete UnresolvedReferenceObserved EvidenceIncomplete Checks FirstLocalViolation ExpectedLocalObservation RuleAgreement Detail",
@@ -147,8 +147,8 @@ public sealed class NativeDtdAuditContractTests(ITestOutputHelper output)
         };
         foreach (var (name, fields) in shapes)
         {
-            var match = Regex.Match(source, "private sealed record " + name + @"\((.*?)\);", RegexOptions.Singleline);
-            Assert.True(match.Success, name); Assert.Equal(fields.Split(' '), match.Groups[1].Value.Split(',').Select(p => p.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[^1]));
+            var match = Regex.Match(source, "private sealed record " + name + @"\((.*?)\);", RegexOptions.Singleline, TimeSpan.FromSeconds(1));
+            Assert.True(match.Success, name); Assert.Equal(fields.Split(' '), match.Groups[1].Value.Split(',').Select(p => p.Trim().Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries)[^1]), StringComparer.Ordinal);
         }
         foreach (string marker in new[] { "Mode = \"finite-pinned-required-attribute-rule\"", "Mode = \"finite-pinned-children-content-rule\"", "Cases = 2", "Cases = 4", "FileMode.CreateNew" }) Assert.Contains(marker, source, StringComparison.Ordinal);
         var local = DtdValidationOracle.RequiredAttributeCases; Assert.Equal(2, local.Count);
@@ -159,7 +159,7 @@ public sealed class NativeDtdAuditContractTests(ITestOutputHelper output)
         };
         Assert.Equal(expected, local.Select(p => (p.Original.Id, p.Original.Input.Sha256, p.Original.Input.Length, p.ExpectedLocalObservation)));
         Assert.Equal(32, DtdValidationOracle.Cases.Count);
-        foreach (var pin in local) Assert.DoesNotContain(DtdValidationOracle.Cases, p => p.Id == pin.Original.Id);
+        foreach (var pin in local) Assert.DoesNotContain(DtdValidationOracle.Cases, p => string.Equals(p.Id, pin.Original.Id, StringComparison.Ordinal));
     }
 
     internal static JsonNode Node<T>(T value) => JsonSerializer.SerializeToNode(value)!;

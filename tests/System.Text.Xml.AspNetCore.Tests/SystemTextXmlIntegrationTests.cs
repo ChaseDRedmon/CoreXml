@@ -37,7 +37,7 @@ public class SystemTextXmlIntegrationTests : IDisposable
         #pragma warning restore ASPDEPR004, ASPDEPR008
     }
 
-    public void Dispose() => _server.Dispose();
+    public void Dispose() { _server.Dispose(); GC.SuppressFinalize(this); }
 
     private sealed class TestStartup
     {

@@ -188,14 +188,14 @@ public sealed class ContextOptionsTests
     public void Own_options_names_across_partials_are_diagnosed_without_hiding_context_ownership(string members)
     {
         var (_, run) = Generate("public class Model {}\n[XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}\npublic partial class Context { " + members + " }");
-        Assert.Contains(run.Diagnostics, d => d.Id == "STXG003" && d.Location.IsInSource); Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+        Assert.Contains(run.Diagnostics, d => string.Equals(d.Id, "STXG003", StringComparison.Ordinal) && d.Location.IsInSource); Assert.Empty(Assert.Single(run.Results).GeneratedSources);
     }
 
     [Fact]
     public void Invalid_options_hiding_context_does_not_suppress_a_valid_sibling()
     {
         var (_, run) = Generate("public class Model {}\n[XmlSerializable(typeof(Model))] public partial class Bad : XmlSerializerContext {public new int Options; }\n[XmlSerializable(typeof(Model))] public partial class Good : XmlSerializerContext {}");
-        Assert.Contains(run.Diagnostics, d => d.Id == "STXG003"); Assert.Equal("0047006F006F0064.XmlSerializer.g.cs", Assert.Single(Assert.Single(run.Results).GeneratedSources).HintName);
+        Assert.Contains(run.Diagnostics, d => string.Equals(d.Id, "STXG003", StringComparison.Ordinal)); Assert.Equal("0047006F006F0064.XmlSerializer.g.cs", Assert.Single(Assert.Single(run.Results).GeneratedSources).HintName);
     }
 
     [Fact]

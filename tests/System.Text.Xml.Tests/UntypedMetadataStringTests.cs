@@ -17,14 +17,14 @@ public sealed class UntypedMetadataStringTests
     public void Non_generic_string_overloads_require_actual_options_and_nullable_value_result()
     {
         foreach (string name in new[] { nameof(S.Serialize), nameof(S.Deserialize) }) {
-            Type first = name == nameof(S.Serialize) ? typeof(object) : typeof(string);
+            Type first = string.Equals(name, nameof(S.Serialize), StringComparison.Ordinal) ? typeof(object) : typeof(string);
             var method = Assert.Single(typeof(S).GetMethods(BindingFlags.Public | BindingFlags.Static), m =>
-                !m.IsGenericMethod && m.Name == name && m.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { first, typeof(XmlSerializerOptions), typeof(XmlTypeInfo) }));
+                !m.IsGenericMethod && string.Equals(m.Name, name, StringComparison.Ordinal) && m.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { first, typeof(XmlSerializerOptions), typeof(XmlTypeInfo) }));
             var nullable = new NullabilityInfoContext();
-            Assert.Equal(name == nameof(S.Serialize) ? typeof(string) : typeof(object), method.ReturnType);
-            Assert.Equal(name == nameof(S.Serialize) ? NullabilityState.NotNull : NullabilityState.Nullable, nullable.Create(method.ReturnParameter).ReadState);
-            Assert.Equal(name == nameof(S.Serialize) ? NullabilityState.Nullable : NullabilityState.NotNull, nullable.Create(method.GetParameters()[0]).ReadState);
-            Assert.Equal(new[] { name == nameof(S.Serialize) ? "value" : "xml", "options", "typeInfo" }, method.GetParameters().Select(p => p.Name));
+            Assert.Equal(string.Equals(name, nameof(S.Serialize), StringComparison.Ordinal) ? typeof(string) : typeof(object), method.ReturnType);
+            Assert.Equal(string.Equals(name, nameof(S.Serialize), StringComparison.Ordinal) ? NullabilityState.NotNull : NullabilityState.Nullable, nullable.Create(method.ReturnParameter).ReadState);
+            Assert.Equal(string.Equals(name, nameof(S.Serialize), StringComparison.Ordinal) ? NullabilityState.Nullable : NullabilityState.NotNull, nullable.Create(method.GetParameters()[0]).ReadState);
+            Assert.Equal(new[] { string.Equals(name, nameof(S.Serialize), StringComparison.Ordinal) ? "value" : "xml", "options", "typeInfo" }, method.GetParameters().Select(p => p.Name), StringComparer.Ordinal);
             Assert.All(method.GetParameters(), p => Assert.False(p.IsOptional));
             Assert.All(method.GetParameters().Skip(1), p => Assert.Equal(NullabilityState.NotNull, nullable.Create(p).ReadState));
             Assert.NotNull(method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>()); Assert.NotNull(method.GetCustomAttribute<RequiresDynamicCodeAttribute>());
@@ -74,7 +74,7 @@ public sealed class UntypedMetadataStringTests
     {
         var foreign = new XmlTypeInfo(typeof(Foreign), "unused", () => new Foreign(), [new XmlPropertyInfo("Back", typeof(Model), o => ((Foreign)o).Back, (o,v) => ((Foreign)o).Back = (Model?)v)]);
         var resolver = new Resolver(t => t == typeof(Foreign) ? foreign : null); var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
-        var info = ModelInfo("manual", "urn:meta"); object value = new Model { Name = "root", Next = new Model { Name = "nested" }, Other = new Foreign { Back = new Model { Name = "back" } }, Items = [new Model { Name = "list" }], Map = new() { ["k"] = new Model { Name = "dict" } } };
+        var info = ModelInfo("manual", "urn:meta"); object value = new Model { Name = "root", Next = new Model { Name = "nested" }, Other = new Foreign { Back = new Model { Name = "back" } }, Items = [new Model { Name = "list" }], Map = new(StringComparer.Ordinal) { ["k"] = new Model { Name = "dict" } } };
         string xml = S.Serialize(value, options, info); var tree = System.Xml.Linq.XElement.Parse(xml);
         Assert.Equal(("urn:meta", "manual"), (tree.Name.NamespaceName, tree.Name.LocalName));
         Assert.Equal("nested", tree.Element("Next")!.Element("Name")!.Value); Assert.Equal("back", tree.Element("Other")!.Element("Back")!.Element("Name")!.Value);
@@ -148,7 +148,7 @@ public sealed class UntypedMetadataStringTests
     public void Native_reader_policy_rejection_has_valid_relaxed_counterparts_without_external_permission(string xml, bool dtd, int depth, int document, int entities, string message)
     {
         var options = new XmlSerializerOptions { AllowDtd = dtd, MaxDepth = depth, MaxCharactersInDocument = document, MaxCharactersFromEntities = entities };
-        var info = message == "depth" ? new XmlTypeInfo(typeof(Model), "r", () => new Model(), []) : new XmlTypeInfo(typeof(string), "r", null, []);
+        var info = string.Equals(message, "depth", StringComparison.Ordinal) ? new XmlTypeInfo(typeof(Model), "r", () => new Model(), []) : new XmlTypeInfo(typeof(string), "r", null, []);
         var error = Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml, options, info));
         // Legacy row labels retain their original binding and relaxed-value selection.
         ParserErrorCode reason = message switch {
@@ -162,8 +162,8 @@ public sealed class UntypedMetadataStringTests
         AssertOwnedFailure(error, reason);
         if (message.Length == 0) return;
         object? result = S.Deserialize(xml, new XmlSerializerOptions { AllowDtd = true }, info);
-        if (message == "depth") Assert.IsType<Model>(result);
-        else Assert.Equal(message == "MaxCharactersInDocument" ? "123456789" : message == "MaxCharactersFromEntities" ? "123456" : "ok", result);
+        if (string.Equals(message, "depth", StringComparison.Ordinal)) Assert.IsType<Model>(result);
+        else Assert.Equal(string.Equals(message, "MaxCharactersInDocument", StringComparison.Ordinal) ? "123456789" : string.Equals(message, "MaxCharactersFromEntities", StringComparison.Ordinal) ? "123456" : "ok", result);
     }
 
     [Fact]

@@ -87,7 +87,7 @@ internal sealed class DtdAttributeValidator
                         Report("Notation Attributes", "A NOTATION alternative has no notation declaration.", declaration.Location);
                 }
             }
-            if (declaration.Name == "xml:space")
+            if (string.Equals(declaration.Name, "xml:space", StringComparison.Ordinal))
             {
                 bool valid = declaration.Type == DtdAttributeType.Enumeration && declaration.AllowedValues.Count != 0;
                 foreach (string name in declaration.AllowedValues)
@@ -105,7 +105,7 @@ internal sealed class DtdAttributeValidator
             if (!declaration.IsFirstBinding) continue;
             if (!model.Attributes.TryGetValue((declaration.ElementName, declaration.Name), out var binding) ||
                 binding.Type != declaration.Type || binding.DefaultKind != declaration.DefaultKind ||
-                binding.DefaultValue != declaration.DefaultValue)
+!string.Equals(binding.DefaultValue, declaration.DefaultValue, StringComparison.Ordinal))
             {
                 IsComplete = false;
                 return;
@@ -207,13 +207,13 @@ internal sealed class DtdAttributeValidator
                 if (binding is null || missing) continue;
                 string normalized = value.ToString();
                 if (isDefault && (binding.DefaultKind == DtdDefaultKind.Implied ||
-                    binding.DefaultKind == DtdDefaultKind.Default && normalized != binding.DefaultValue))
+                    binding.DefaultKind == DtdDefaultKind.Default && !string.Equals(normalized, binding.DefaultValue, StringComparison.Ordinal)))
                     IsComplete = false;
                 if (binding.DefaultKind == DtdDefaultKind.Required && isDefault)
                     Report("Required Attribute", "A required attribute was not explicitly specified.", location);
                 if (binding.DefaultKind == DtdDefaultKind.Fixed)
                 {
-                    if (!HasMissingReference(binding.ValueParts) && normalized != binding.DefaultValue)
+                    if (!HasMissingReference(binding.ValueParts) && !string.Equals(normalized, binding.DefaultValue, StringComparison.Ordinal))
                         Report("Fixed Attribute Default", "The attribute value differs from its fixed default.", location);
                 }
                 if (_standalone && binding.Origin.IsExternalMarkupDeclaration)

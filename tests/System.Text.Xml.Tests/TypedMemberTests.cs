@@ -25,12 +25,12 @@ public sealed class TypedMemberTests
     [Fact]
     public void Factory_is_additive_typed_constrained_annotated_and_immutable_without_creation_probes()
     {
-        var api = Assert.Single(typeof(XmlPropertyInfo).GetMethods(), m => m.Name == "Create" && m.GetParameters().Length == 8);
+        var api = Assert.Single(typeof(XmlPropertyInfo).GetMethods(), m => string.Equals(m.Name, "Create", StringComparison.Ordinal) && m.GetParameters().Length == 8);
         Assert.True(api.IsStatic && api.IsGenericMethodDefinition); Assert.Equal(typeof(XmlPropertyInfo), api.ReturnType);
         var t = Assert.Single(api.GetGenericArguments()); Assert.True(t.GenericParameterAttributes.HasFlag(GenericParameterAttributes.NotNullableValueTypeConstraint));
         Assert.Equal(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor, t.GetCustomAttribute<DynamicallyAccessedMembersAttribute>()!.MemberTypes);
         var args = api.GetParameters(); Assert.Equal(8, args.Length); Assert.All(args.Take(3), parameter => Assert.False(parameter.IsOptional)); Assert.All(args.Skip(3), parameter => Assert.True(parameter.IsOptional));
-        Assert.Equal(new[] { "name", "get", "set", "kind", "namespaceUri", "isRequired", "order", "shouldSerialize" }, args.Select(parameter => parameter.Name));
+        Assert.Equal(new[] { "name", "get", "set", "kind", "namespaceUri", "isRequired", "order", "shouldSerialize" }, args.Select(parameter => parameter.Name), StringComparer.Ordinal);
         Assert.Equal(new[] { 7, 8, 9, 11, 12, 13 }, typeof(XmlPropertyInfo).GetConstructors().Select(c => c.GetParameters().Length).Order());
         Assert.True(typeof(XmlPropertyInfo).IsSealed); Assert.All(typeof(XmlPropertyInfo).GetProperties(), property => Assert.False(property.CanWrite));
         PlanEffects.Reset(); var p = XmlPropertyInfo.Create<PlanOdd>("wire", _ => throw PlanEffects.Fault, (_, _) => throw PlanEffects.Fault,
@@ -169,7 +169,7 @@ public sealed class TypedMemberTests
     {
         var member = XmlPropertyInfo.Create<PlanPlain>("v", o => ((PlanValue<PlanPlain>)o).Value, null); var info = Info<PlanPlain>(member); var options = Options(); options.Converters.Add(new PlanConverter<PlanPlain>(v => v.N, n => new PlanPlain { N = n })); var values = new ConcurrentBag<string>();
         Parallel.For(0, 16, n => values.Add(S.Serialize(new PlanValue<PlanPlain> { Value = new() { N = n } }, options, info)));
-        Assert.Equal(16, values.Count); Assert.Single(values, v => v == "<n />"); Assert.True(options.IsReadOnly); Assert.Null(member.Set); Assert.Null(member.ShouldSerialize);
+        Assert.Equal(16, values.Count); Assert.Single(values, v => string.Equals(v, "<n />", StringComparison.Ordinal)); Assert.True(options.IsReadOnly); Assert.Null(member.Set); Assert.Null(member.ShouldSerialize);
         Assert.Equal("<n><v>0</v></n>", S.Serialize(new PlanValue<PlanPlain>(), Options<PlanPlain>(XmlIgnoreCondition.Never, v => v.N, n => new() { N = n }), info));
     }
 

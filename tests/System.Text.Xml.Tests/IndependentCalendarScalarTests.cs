@@ -56,12 +56,12 @@ public sealed class IndependentCalendarScalarTests
         DateTime first = wall(before), last = wall(after);
         TimeSpan offset = TimeSpan.FromMinutes(offsetMinutes);
         DateTime Project(DateTime value) => suffix.Length == 0 ? value
-            : suffix == "Z" ? DateTime.SpecifyKind(value, DateTimeKind.Utc)
+            : string.Equals(suffix, "Z", StringComparison.Ordinal) ? DateTime.SpecifyKind(value, DateTimeKind.Utc)
             : new DateTime(value.Ticks - offset.Ticks, DateTimeKind.Utc).ToLocalTime();
         Assert.Contains(dt.Ticks, new[] { Project(first).Ticks, Project(last).Ticks });
         Assert.Contains(runtime.Ticks, new[] { Project(first).Ticks, Project(last).Ticks });
         DateTimeKind kind = suffix.Length == 0 ? DateTimeKind.Unspecified
-            : suffix == "Z" ? DateTimeKind.Utc : DateTimeKind.Local;
+            : string.Equals(suffix, "Z", StringComparison.Ordinal) ? DateTimeKind.Utc : DateTimeKind.Local;
         Assert.Equal(kind, dt.Kind);
         Assert.Equal(kind, runtime.Kind);
         Assert.Contains(dto.Ticks, new[] { first.Ticks, last.Ticks });

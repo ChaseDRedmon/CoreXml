@@ -27,7 +27,7 @@ public sealed class P3PublicEventReaderTests
             var nodes = new List<(CoreXmlNodeType Type, string Name, string Value)>();
             while (reader.Read())
             {
-                if (reader.NodeType == CoreXmlNodeType.Element && reader.Name == "r")
+                if (reader.NodeType == CoreXmlNodeType.Element && string.Equals(reader.Name, "r", StringComparison.Ordinal))
                 {
                     Assert.Equal("one two", reader.GetAttribute("mode"));
                     Assert.True(reader.MoveToAttribute("mode")); Assert.True(reader.IsDefault);

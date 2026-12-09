@@ -62,11 +62,11 @@ public sealed class P3PublicNativeClosureTests
         Assert.Null(await S.DeserializeAsync<string>(input));
         Assert.True(input.CanRead);
         string list = "<List><Item" + Nil + ">" + body + "</Item><Item>next</Item></List>";
-        Assert.Equal(new string?[] { null, "next" }, S.Deserialize<List<string?>>(list));
+        Assert.Equal(new string?[] { null, "next" }, S.Deserialize<List<string?>>(list), StringComparer.Ordinal);
         using var listInput = new MemoryStream(Encoding.UTF8.GetBytes(list));
         var items = new List<string?>();
         await foreach (var item in S.DeserializeAsyncEnumerable<string>(listInput)) items.Add(item);
-        Assert.Equal(new string?[] { null, "next" }, items);
+        Assert.Equal(new string?[] { null, "next" }, items, StringComparer.Ordinal);
         Assert.True(listInput.CanRead);
 
         string text = new('x', 2300);
@@ -164,13 +164,13 @@ public sealed class P3PublicNativeClosureTests
             Assert.Equal(1, input.Active);
             Assert.False(pending.IsCompleted);
             Assert.True(input.LastToken.CanBeCanceled);
-            if (outcome != "fault")
+            if (!string.Equals(outcome, "fault", StringComparison.Ordinal))
             {
                 cancellation.Cancel();
                 Assert.True(input.LastToken.IsCancellationRequested);
                 Assert.False(pending.IsCompleted);
             }
-            if (outcome != "cancel") input.Fault = new IOException("ordinary nil chunk transport");
+            if (!string.Equals(outcome, "cancel", StringComparison.Ordinal)) input.Fault = new IOException("ordinary nil chunk transport");
         }
         finally
         {
@@ -180,7 +180,7 @@ public sealed class P3PublicNativeClosureTests
             try { await pending.WaitAsync(TimeSpan.FromSeconds(10)); }
             catch when (pending.IsCompleted) { }
         }
-        if (outcome == "cancel")
+        if (string.Equals(outcome, "cancel", StringComparison.Ordinal))
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending);
         else
             Assert.Same(input.Fault, await Assert.ThrowsAsync<IOException>(() => pending));
@@ -260,7 +260,7 @@ public sealed class P3PublicNativeClosureTests
             foreach (var scope in Enum.GetValues<XmlNamespaceScope>())
                 Assert.Equal(direct.GetNamespacesInScope(scope).OrderBy(x => x.Key, StringComparer.Ordinal),
                     resolver.GetNamespacesInScope(scope).OrderBy(x => x.Key, StringComparer.Ordinal));
-            string expected = reader.LocalName == "c" ? "urn:child" : "urn:outer";
+            string expected = string.Equals(reader.LocalName, "c", StringComparison.Ordinal) ? "urn:child" : "urn:outer";
             Assert.Equal(expected, resolver.LookupNamespace("p"));
             Assert.Equal("p", resolver.LookupPrefix(expected));
             Assert.Equal("urn:root", resolver.LookupNamespace(""));
@@ -293,7 +293,7 @@ public sealed class P3PublicNativeClosureTests
                 if (Position >= boundary)
                 {
                     Entered.TrySetResult();
-                    await Release.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    await Release.Task.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
                     if (Fault is not null) throw Fault;
                 }
                 int count = Position < boundary ? Math.Min(buffer.Length, boundary - (int)Position) : buffer.Length;
@@ -396,8 +396,8 @@ public sealed class P3PublicNativeClosureTests
                 new XmlPropertyInfo("value", typeof(int), _ => 12, null));
             var options = new XmlSerializerOptions { WriteIndented = true, NewLine = newline, IndentCharacter = indent, IndentSize = width };
             string expected = "<root xml:space=\"" + space + "\">"
-                + (space == "default" ? newline + new string(indent, width) : "") + "<value>12</value>"
-                + (space == "default" ? newline : "") + "</root>";
+                + (string.Equals(space, "default", StringComparison.Ordinal) ? newline + new string(indent, width) : "") + "<value>12</value>"
+                + (string.Equals(space, "default", StringComparison.Ordinal) ? newline : "") + "</root>";
             Assert.Equal(expected, S.Serialize(new AsyncStreamContractTests.Flat(), options, info));
             using var output = new MemoryStream();
             await S.SerializeAsync(output, new AsyncStreamContractTests.Flat(), options, info);
@@ -405,7 +405,7 @@ public sealed class P3PublicNativeClosureTests
             Assert.True(output.CanWrite);
             using var reader = options.CreateReader(new StringReader(expected));
             Assert.True(reader.Read());
-            Assert.Equal(space == "default" ? CoreXmlSpace.Default : CoreXmlSpace.Preserve, reader.XmlSpace);
+            Assert.Equal(string.Equals(space, "default", StringComparison.Ordinal) ? CoreXmlSpace.Default : CoreXmlSpace.Preserve, reader.XmlSpace);
         }
     }
 

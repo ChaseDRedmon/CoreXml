@@ -1,3 +1,4 @@
+#pragma warning disable MA0002, MA0024 // Tests explicitly verify native BCL default comparer semantics.
 using System.Collections;
 using System.Collections.Immutable;
 using System.Globalization;
@@ -205,7 +206,7 @@ public sealed class ImmutableDictionaryCollectionTests
 
     private static void Numbers(ImmutableDictionary<string, int> value)
     {
-        Assert.IsType<ImmutableDictionary<string, int>>(value); Assert.Equal(new[] { "a", "b" }, value.Keys.Order(StringComparer.Ordinal)); Assert.Equal(1, value["a"]); Assert.Equal(2, value["b"]);
+        Assert.IsType<ImmutableDictionary<string, int>>(value); Assert.Equal(new[] { "a", "b" }, value.Keys.Order(StringComparer.Ordinal), StringComparer.Ordinal); Assert.Equal(1, value["a"]); Assert.Equal(2, value["b"]);
     }
     private static void Fixture(ImmutableDictionaryFixture value)
     {
@@ -229,8 +230,8 @@ public sealed class ImmutableDictionaryCollectionTests
             Assert.All(other, e => { Assert.Equal(XName.Get("Entry"), e.Name); Assert.NotNull(e.Attribute("key")); });
             // Only actual unqualified Entry siblings are sorted; the literal oracle is matched by key.
             other = other.OrderBy(e => (string)e.Attribute("key")!, StringComparer.Ordinal).ToArray();
-            foreach (var entry in other) Element(Assert.Single(children, e => (string?)e.Attribute("key") == (string?)entry.Attribute("key")), entry);
-            Assert.Equal(children.Select(e => (string)e.Attribute("key")!).Order(StringComparer.Ordinal), other.Select(e => (string)e.Attribute("key")!));
+            foreach (var entry in other) Element(Assert.Single(children, e => string.Equals((string?)e.Attribute("key"), (string?)entry.Attribute("key"), StringComparison.Ordinal)), entry);
+            Assert.Equal(children.Select(e => (string)e.Attribute("key")!).Order(StringComparer.Ordinal), other.Select(e => (string)e.Attribute("key")!), StringComparer.Ordinal);
             return;
         }
         for (int i = 0; i < children.Length; i++) Element(children[i], other[i]);

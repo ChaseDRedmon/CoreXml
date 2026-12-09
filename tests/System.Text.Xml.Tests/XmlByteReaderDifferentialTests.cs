@@ -71,7 +71,7 @@ public sealed class XmlByteReaderDifferentialTests
             string repro = $"edition={edition}, xml={xml}";
             Assert.True(candErr is null, repro + ", candidate threw: " + candErr);
             Assert.True(byteErr is null, repro + ", byte reader threw: " + byteErr);
-            Assert.True(candEvents!.SequenceEqual(byteEvents!), repro + "\nexpected=" + string.Join("\n", candEvents!) +
+            Assert.True(candEvents!.SequenceEqual(byteEvents!, StringComparer.Ordinal), repro + "\nexpected=" + string.Join("\n", candEvents!) +
                 "\nactual=" + string.Join("\n", byteEvents!));
             Assert.Equal(candidate.EOF, byteReader.EOF);
             Assert.Equal(candidate.ReadState, byteReader.ReadState);
@@ -96,7 +96,7 @@ public sealed class XmlByteReaderDifferentialTests
             // Fifth Edition: XmlByteReader succeeds and matches CandidateXmlReader.
             using var candFifth = new CandidateXmlReader(new MemoryStream(bytes), fourthEdition: false);
             using var byteFifth = new XmlByteReader(bytes, xmlEdition: Xml10Edition.Fifth);
-            Assert.True(ReadEvents(candFifth).SequenceEqual(ReadEvents(byteFifth)), $"Fifth failed on {xml}");
+            Assert.True(ReadEvents(candFifth).SequenceEqual(ReadEvents(byteFifth), StringComparer.Ordinal), $"Fifth failed on {xml}");
 
             // Fourth Edition: XmlByteReader falls back, CandidateXmlReader rejects.
             using var candFourth = new CandidateXmlReader(new MemoryStream(bytes), fourthEdition: true);
@@ -150,7 +150,7 @@ public sealed class XmlByteReaderDifferentialTests
             string repro = $"edition={edition}, xml={xml}";
             var expected = ReadAttributeSignature(candidate);
             var actual = ReadAttributeSignature(byteReader);
-            Assert.True(expected.SequenceEqual(actual), repro + "\nexpected=\n" + string.Join("\n", expected) + "\nactual=\n" + string.Join("\n", actual));
+            Assert.True(expected.SequenceEqual(actual, StringComparer.Ordinal), repro + "\nexpected=\n" + string.Join("\n", expected) + "\nactual=\n" + string.Join("\n", actual));
         }
     }
 
@@ -305,22 +305,22 @@ public sealed class XmlByteReaderDifferentialTests
             trace.Clear();
             var r1 = S.Deserialize<TrackedPayload>(payload.AsSpan(), options)!;
             Assert.Equal(42, r1.Value);
-            Assert.Equal(new[] { "ctor", "deserializing", "set", "deserialized" }, trace);
+            Assert.Equal(new[] { "ctor", "deserializing", "set", "deserialized" }, trace, StringComparer.Ordinal);
 
             trace.Clear();
             var r2 = (TrackedPayload)S.Deserialize(payload.AsSpan(), typeof(TrackedPayload), options)!;
             Assert.Equal(42, r2.Value);
-            Assert.Equal(new[] { "ctor", "deserializing", "set", "deserialized" }, trace);
+            Assert.Equal(new[] { "ctor", "deserializing", "set", "deserialized" }, trace, StringComparer.Ordinal);
 
             trace.Clear();
             var r3 = S.Deserialize(payload.AsSpan(), options, info)!;
             Assert.Equal(42, r3.Value);
-            Assert.Equal(new[] { "ctor", "deserializing", "set", "deserialized" }, trace);
+            Assert.Equal(new[] { "ctor", "deserializing", "set", "deserialized" }, trace, StringComparer.Ordinal);
 
             trace.Clear();
             var r4 = (TrackedPayload)S.Deserialize(payload.AsSpan(), options, (XmlTypeInfo)info)!;
             Assert.Equal(42, r4.Value);
-            Assert.Equal(new[] { "ctor", "deserializing", "set", "deserialized" }, trace);
+            Assert.Equal(new[] { "ctor", "deserializing", "set", "deserialized" }, trace, StringComparer.Ordinal);
         }
 
         // Pre-root DTD denial runs zero model callbacks.
@@ -332,11 +332,11 @@ public sealed class XmlByteReaderDifferentialTests
         // Post-root/late errors: ByteReaderEligible runs 0 callbacks; CandidateXmlReader fallback runs at most once.
         trace.Clear();
         Assert.Throws<XmlProcessingException>(() => S.Deserialize<TrackedPayload>(postRootInvalidBytes.AsSpan(), options));
-        Assert.Equal(new[] { "ctor", "deserializing", "set" }, trace);
+        Assert.Equal(new[] { "ctor", "deserializing", "set" }, trace, StringComparer.Ordinal);
 
         trace.Clear();
         Assert.Throws<XmlProcessingException>(() => S.Deserialize<TrackedPayload>(preRootInvalidBytes.AsSpan(), options));
-        Assert.Equal(new[] { "ctor", "deserializing" }, trace);
+        Assert.Equal(new[] { "ctor", "deserializing" }, trace, StringComparer.Ordinal);
 
         // Converter Read runs exactly once even when fallback happens (e.g. xml:space='preserve').
         var conv = new CountingConverter();
@@ -410,7 +410,7 @@ public sealed class XmlByteReaderDifferentialTests
                     fellBackOrRejected++;
                     return;
                 }
-                Assert.True(candEvents!.SequenceEqual(byteEvents!),
+                Assert.True(candEvents!.SequenceEqual(byteEvents!, StringComparer.Ordinal),
                     $"{label} ({edition})\nexpected={string.Join("\n", candEvents!)}\nactual={string.Join("\n", byteEvents!)}");
                 compared++;
             }
@@ -508,7 +508,7 @@ public sealed class XmlByteReaderDifferentialTests
             }
             else
             {
-                Assert.True(candEvents!.SequenceEqual(byteEvents!),
+                Assert.True(candEvents!.SequenceEqual(byteEvents!, StringComparer.Ordinal),
                     $"{id} ({edition})\nexpected={string.Join("\n", candEvents!)}\nactual={string.Join("\n", byteEvents!)}");
                 compared++;
             }
@@ -831,7 +831,7 @@ public sealed class XmlByteReaderDifferentialTests
                 using var br = new XmlByteReader(bytes, xmlEdition: edition);
                 try
                 {
-                    Assert.True(expectedEvents.SequenceEqual(ReadEvents(br)), $"{edition} mismatch on {xml}");
+                    Assert.True(expectedEvents.SequenceEqual(ReadEvents(br), StringComparer.Ordinal), $"{edition} mismatch on {xml}");
                 }
                 catch (XmlByteReaderFallbackException) when (xml.Contains("version='1.1'", StringComparison.Ordinal))
                 {
@@ -871,7 +871,7 @@ public sealed class XmlByteReaderDifferentialTests
             Assert.Equal(cand.HasLineInfo(), br.HasLineInfo());
             Assert.Equal(cand.LineNumber, br.LineNumber);
             Assert.Equal(cand.LinePosition, br.LinePosition);
-            if (cand.NodeType == CoreXmlNodeType.Element && cand.LocalName == "c")
+            if (cand.NodeType == CoreXmlNodeType.Element && string.Equals(cand.LocalName, "c", StringComparison.Ordinal))
             {
                 Assert.Equal(cand.ReadInnerXml(), br.ReadInnerXml());
             }
@@ -1035,9 +1035,9 @@ public sealed class XmlByteReaderDifferentialTests
         // and consecutive elements verify reusable buffer clearing.
         var ok = new StringBuilder("<r>");
         ok.Append("<a");
-        for (int i = 0; i < 12; i++) ok.Append($" k{i}=\"v{i}\"");
+        for (int i = 0; i < 12; i++) ok.Append(System.Globalization.CultureInfo.InvariantCulture, $" k{i}=\"v{i}\"");
         ok.Append("/><b");
-        for (int i = 0; i < 10; i++) ok.Append($" m{i}=\"w{i}\"");
+        for (int i = 0; i < 10; i++) ok.Append(System.Globalization.CultureInfo.InvariantCulture, $" m{i}=\"w{i}\"");
         ok.Append("/></r>");
 
         byte[] okBytes = Utf8.GetBytes(ok.ToString());
@@ -1049,7 +1049,7 @@ public sealed class XmlByteReaderDifferentialTests
 
         // Lexical duplicate after >8 attributes
         var dupLex = new StringBuilder("<r");
-        for (int i = 0; i < 10; i++) dupLex.Append($" k{i}=\"v{i}\"");
+        for (int i = 0; i < 10; i++) dupLex.Append(System.Globalization.CultureInfo.InvariantCulture, $" k{i}=\"v{i}\"");
         dupLex.Append(" k2=\"dup\"/>");
         using (var r = new XmlByteReader(Utf8.GetBytes(dupLex.ToString())))
         {
@@ -1059,7 +1059,7 @@ public sealed class XmlByteReaderDifferentialTests
 
         // Expanded namespace duplicate after >8 attributes
         var dupExp = new StringBuilder("<r xmlns:p=\"urn:same\" xmlns:q=\"urn:same\"");
-        for (int i = 0; i < 8; i++) dupExp.Append($" k{i}=\"v{i}\"");
+        for (int i = 0; i < 8; i++) dupExp.Append(System.Globalization.CultureInfo.InvariantCulture, $" k{i}=\"v{i}\"");
         dupExp.Append(" p:x=\"1\" q:x=\"2\"/>");
         using (var r = new XmlByteReader(Utf8.GetBytes(dupExp.ToString())))
         {
@@ -1069,7 +1069,7 @@ public sealed class XmlByteReaderDifferentialTests
 
         // Exact 8 -> 9 upgrade boundary: duplicate on the exact 9th attribute (rawAttrs.Count == 8)
         var dupAt9 = new StringBuilder("<r");
-        for (int i = 0; i < 8; i++) dupAt9.Append($" k{i}=\"v{i}\"");
+        for (int i = 0; i < 8; i++) dupAt9.Append(System.Globalization.CultureInfo.InvariantCulture, $" k{i}=\"v{i}\"");
         dupAt9.Append(" k3=\"dup\"/>");
         using (var r = new XmlByteReader(Utf8.GetBytes(dupAt9.ToString())))
         {
@@ -1079,7 +1079,7 @@ public sealed class XmlByteReaderDifferentialTests
 
         // Exact 8-attribute pairwise boundary (duplicate on 8th attribute)
         var dupAt8 = new StringBuilder("<r");
-        for (int i = 0; i < 7; i++) dupAt8.Append($" k{i}=\"v{i}\"");
+        for (int i = 0; i < 7; i++) dupAt8.Append(System.Globalization.CultureInfo.InvariantCulture, $" k{i}=\"v{i}\"");
         dupAt8.Append(" k0=\"dup\"/>");
         using (var r = new XmlByteReader(Utf8.GetBytes(dupAt8.ToString())))
         {

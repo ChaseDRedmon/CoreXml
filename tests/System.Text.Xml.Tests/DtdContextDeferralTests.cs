@@ -19,38 +19,38 @@ public sealed class DtdContextDeferralTests
     public void Entity_supplied_markup_uses_the_real_scanner_not_raw_binding(string kind)
     {
         string replacement = kind switch { "cdata" => "<![CDATA[&missing;]]>", "comment" => "<!--&missing;-->", "pi" => "<?pi &missing;?>", "charref" => "&#38;missing;", "relay" => "&relay;", _ => "&missing;" };
-        string subset = "<!ENTITY e '" + replacement + "'>" + (kind == "relay" ? "<!ENTITY relay '&missing;'>" : "");
+        string subset = "<!ENTITY e '" + replacement + "'>" + (string.Equals(kind, "relay", StringComparison.Ordinal) ? "<!ENTITY relay '&missing;'>" : "");
         foreach (string? standalone in new string?[] { null, "no", "yes" })
         {
             string xml = Document(subset, "<r>&e;</r>", standalone);
             bool inert = kind is "cdata" or "comment" or "pi";
             string? native = null;
-            if (inert && standalone != "yes")
+            if (inert && !string.Equals(standalone, "yes", StringComparison.Ordinal))
             {
                 using var oracle = XmlReader.Create(new StringReader(xml), new XmlReaderSettings
                 { DtdProcessing = DtdProcessing.Parse, XmlResolver = null, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 1024 });
                 native = XDocument.Load(oracle).Root!.Value;
-                Assert.Equal(kind == "cdata" ? "&missing;" : "", native);
+                Assert.Equal(string.Equals(kind, "cdata", StringComparison.Ordinal) ? "&missing;" : "", native);
             }
             Exercise(xml, reader =>
             {
-                if (standalone == "yes" && kind != "charref")
+                if (string.Equals(standalone, "yes", StringComparison.Ordinal) && !string.Equals(kind, "charref", StringComparison.Ordinal))
                 {
                     RawMissing(Assert.Throws<ParserFailure>(() => Drain(reader)), xml, "missing"); Assert.Null(reader.Dtd);
                 }
                 else if (!inert)
                 {
                     var error = Assert.Throws<ParserFailure>(() => Drain(reader));
-                    Reference(error, "missing", "Content", kind == "relay" ? 2 : 1);
-                    Assert.Equal(At(xml, kind == "charref" ? "&#38;" : "&missing;", kind == "relay" ? 2 : 1), error.Location);
+                    Reference(error, "missing", "Content", string.Equals(kind, "relay", StringComparison.Ordinal) ? 2 : 1);
+                    Assert.Equal(At(xml, string.Equals(kind, "charref", StringComparison.Ordinal) ? "&#38;" : "&missing;", string.Equals(kind, "relay", StringComparison.Ordinal) ? 2 : 1), error.Location);
                     Assert.NotNull(reader.Dtd);
                 }
                 else
                 {
                     var document = XDocument.Load(new CoreXmlFrameworkReader(reader)); Drain(reader); Assert.Equal(native, document.Root!.Value);
                     var node = Assert.Single(document.Root.Nodes());
-                    if (kind == "cdata") Assert.Equal("&missing;", Assert.IsType<XCData>(node).Value);
-                    else if (kind == "comment") Assert.Equal("&missing;", Assert.IsType<XComment>(node).Value);
+                    if (string.Equals(kind, "cdata", StringComparison.Ordinal)) Assert.Equal("&missing;", Assert.IsType<XCData>(node).Value);
+                    else if (string.Equals(kind, "comment", StringComparison.Ordinal)) Assert.Equal("&missing;", Assert.IsType<XComment>(node).Value);
                     else Assert.Equal("&missing;", Assert.IsType<XProcessingInstruction>(node).Data);
                 }
             });
@@ -79,12 +79,12 @@ public sealed class DtdContextDeferralTests
             {
                 var events = new List<CoreXmlNodeType>();
                 // Preserve historical case identities; empty effective bindings no longer exclude standalone=yes.
-                if (standalone == "yes" && kind == "late")
+                if (string.Equals(standalone, "yes", StringComparison.Ordinal) && string.Equals(kind, "late", StringComparison.Ordinal))
                 {
                     RawMissing(Assert.Throws<ParserFailure>(() => { while (reader.Read()) events.Add(reader.NodeType); }), xml, "missing");
                     Assert.Null(reader.Dtd); Assert.DoesNotContain(CoreXmlNodeType.DocumentType, events); Assert.DoesNotContain(CoreXmlNodeType.Element, events);
                 }
-                else if (standalone == "yes" && admitted && kind is not ("empty" or "late" or "duplicate"))
+                else if (string.Equals(standalone, "yes", StringComparison.Ordinal) && admitted && kind is not ("empty" or "late" or "duplicate"))
                 {
                     var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) events.Add(reader.NodeType); });
                     Assert.Equal(ParserErrorCode.UnsupportedDtdProfile, error.Code); Assert.Null(error.UnresolvedReference);
@@ -97,8 +97,8 @@ public sealed class DtdContextDeferralTests
                     var document = XDocument.Load(new CoreXmlFrameworkReader(reader)); Drain(reader);
                     Assert.Equal(admitted, reader.Dtd!.HasParameterEntityReferences);
                     if (kind is "empty" or "late" or "duplicate") Assert.Equal(0, reader.Input.Budget.EntityCharacters);
-                    if (kind == "default") Assert.Equal("from-pe", document.Root!.Attribute("a")!.Value);
-                    if (kind == "late") Assert.Equal("&missing;", reader.Dtd.Entities[("unused", false)].Text);
+                    if (string.Equals(kind, "default", StringComparison.Ordinal)) Assert.Equal("from-pe", document.Root!.Attribute("a")!.Value);
+                    if (string.Equals(kind, "late", StringComparison.Ordinal)) Assert.Equal("&missing;", reader.Dtd.Entities[("unused", false)].Text);
                 }
             });
         }
@@ -115,11 +115,11 @@ public sealed class DtdContextDeferralTests
             "cdata" => "<!ENTITY e '<![CDATA[&missing;]]>'>", "external" => "<!ENTITY e SYSTEM 'urn:blocked'>",
             "escaped-less" => "<!ENTITY e '&lt;'>", "direct-less" => "", _ => "<!ENTITY e '&missing;'>"
         };
-        string literal = shape == "direct-less" ? "&#60;" : "&e;";
+        string literal = string.Equals(shape, "direct-less", StringComparison.Ordinal) ? "&#60;" : "&e;";
         foreach (string context in new[] { "AttributeValue", "AttributeDefault" })
         foreach (string? standalone in new string?[] { null, "no", "yes" })
         {
-            bool defaults = context == "AttributeDefault";
+            bool defaults = string.Equals(context, "AttributeDefault", StringComparison.Ordinal);
             string xml = Document(definitions + (defaults ? "<!ATTLIST r a CDATA '" + literal + "'>" : ""), defaults ? "<r/>" : "<r a='" + literal + "'/>", standalone);
             Exercise(xml, reader =>
             {
@@ -130,15 +130,15 @@ public sealed class DtdContextDeferralTests
                 else
                 {
                     var error = Assert.Throws<ParserFailure>(() => Drain(reader));
-                    bool rawFailure = standalone == "yes" && !defaults && (shape is "raw" or "relay" or "cdata");
+                    bool rawFailure = string.Equals(standalone, "yes", StringComparison.Ordinal) && !defaults && (shape is "raw" or "relay" or "cdata");
                     Assert.Equal(defaults || rawFailure, reader.Dtd is null);
                     if (rawFailure) RawMissing(error, xml, "missing");
-                    else if (shape == "external") { Assert.Equal(ParserErrorCode.ExternalParsedEntityInAttributeValue, error.Code); Assert.Null(error.UnresolvedReference); }
-                    else if (shape == "cdata") { Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Contains("'<' is not permitted", error.Message); Assert.Null(error.UnresolvedReference); }
+                    else if (string.Equals(shape, "external", StringComparison.Ordinal)) { Assert.Equal(ParserErrorCode.ExternalParsedEntityInAttributeValue, error.Code); Assert.Null(error.UnresolvedReference); }
+                    else if (string.Equals(shape, "cdata", StringComparison.Ordinal)) { Assert.Equal(ParserErrorCode.MalformedSubset, error.Code); Assert.Contains("'<' is not permitted", error.Message); Assert.Null(error.UnresolvedReference); }
                     else
                     {
-                        int id = shape == "relay" ? 2 : 1; Reference(error, "missing", context, id);
-                        Assert.Equal(At(xml, shape == "charref" ? "&#38;" : "&missing;", id), error.Location);
+                        int id = string.Equals(shape, "relay", StringComparison.Ordinal) ? 2 : 1; Reference(error, "missing", context, id);
+                        Assert.Equal(At(xml, string.Equals(shape, "charref", StringComparison.Ordinal) ? "&#38;" : "&missing;", id), error.Location);
                     }
                 }
             });
@@ -154,14 +154,14 @@ public sealed class DtdContextDeferralTests
         foreach (bool matching in new[] { false, true })
         {
             string definitions = "<!ENTITY " + (matching ? name : alias) + " 'known'><!ENTITY owner '&" + name + ";'>";
-            bool defaults = context == "AttributeDefault";
-            string xml = Document(definitions + (defaults ? "<!ATTLIST r a CDATA '&owner;'>" : ""), context == "Content" ? "<r>&owner;</r>" : defaults ? "<r/>" : "<r a='&owner;'/>", "yes");
+            bool defaults = string.Equals(context, "AttributeDefault", StringComparison.Ordinal);
+            string xml = Document(definitions + (defaults ? "<!ATTLIST r a CDATA '&owner;'>" : ""), string.Equals(context, "Content", StringComparison.Ordinal) ? "<r>&owner;</r>" : defaults ? "<r/>" : "<r a='&owner;'/>", "yes");
             Exercise(xml, reader =>
             {
                 if (matching)
                 {
                     var document = XDocument.Load(new CoreXmlFrameworkReader(reader)); Drain(reader);
-                    Assert.Equal("known", context == "Content" ? document.Root!.Value : document.Root!.Attribute("a")!.Value);
+                    Assert.Equal("known", string.Equals(context, "Content", StringComparison.Ordinal) ? document.Root!.Value : document.Root!.Attribute("a")!.Value);
                 }
                 else
                 {
@@ -186,7 +186,7 @@ public sealed class DtdContextDeferralTests
         Exercise(Document(early, "<r/>", "yes"), reader =>
         {
             var document = XDocument.Load(new CoreXmlFrameworkReader(reader)); Drain(reader);
-            Assert.Equal(type == "NMTOKENS" ? "a b" : "  a   b  ", document.Root!.Attribute("a")!.Value);
+            Assert.Equal(string.Equals(type, "NMTOKENS", StringComparison.Ordinal) ? "a b" : "  a   b  ", document.Root!.Attribute("a")!.Value);
         });
     }
 
@@ -202,15 +202,15 @@ public sealed class DtdContextDeferralTests
             "external" => "<!ENTITY % x SYSTEM 'urn:blocked'>%x;", _ => ""
         };
         string xml = Document(Pe("") + extra, "<r/>", "yes");
-        if (kind == "closing") xml = xml.Replace("]>", "]x>", StringComparison.Ordinal);
-        if (kind == "truncated") xml = xml[..(xml.IndexOf("]>", StringComparison.Ordinal) + 1)];
+        if (string.Equals(kind, "closing", StringComparison.Ordinal)) xml = xml.Replace("]>", "]x>", StringComparison.Ordinal);
+        if (string.Equals(kind, "truncated", StringComparison.Ordinal)) xml = xml[..(xml.IndexOf("]>", StringComparison.Ordinal) + 1)];
         Exercise(xml, reader =>
         {
             var error = Assert.Throws<ParserFailure>(() => Drain(reader));
             Assert.Equal(kind switch { "external" => ParserErrorCode.ExternalResource, "closing" => ParserErrorCode.MalformedDocument, "truncated" => ParserErrorCode.TruncatedToken, "unparsed" => ParserErrorCode.UnparsedEntityInEntityValue, _ => ParserErrorCode.MalformedSubset }, error.Code);
             Assert.Null(reader.Dtd);
-            if (kind == "default") { Reference(error, "missing", "AttributeDefault", 0, true); }
-            else { Assert.Null(error.UnresolvedReference); if (kind == "unparsed") Assert.Contains("unparsed entity 'u'", error.Message); }
+            if (string.Equals(kind, "default", StringComparison.Ordinal)) { Reference(error, "missing", "AttributeDefault", 0, true); }
+            else { Assert.Null(error.UnresolvedReference); if (string.Equals(kind, "unparsed", StringComparison.Ordinal)) Assert.Contains("unparsed entity 'u'", error.Message); }
         });
     }
 

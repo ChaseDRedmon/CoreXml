@@ -36,7 +36,7 @@ internal static class MatrixEngineIdentity
             "experimental" => new[] { Describe("public-experimental-UTF8-token", typeof(Utf8XmlReader).Assembly) },
             "decoded" or "decoded-xml11" => new[]
             {
-                Describe(engine == "decoded-xml11" ? "decoded-xml11-historical-profile" : "decoded-historical-profile", typeof(CandidateXmlReader).Assembly),
+                Describe(string.Equals(engine, "decoded-xml11", StringComparison.Ordinal) ? "decoded-xml11-historical-profile" : "decoded-historical-profile", typeof(CandidateXmlReader).Assembly),
                 Describe("decoded-owned-reader-base", typeof(CoreXmlReader).Assembly),
                 Describe("System.Xml-support-not-production-parser", typeof(XmlReader).Assembly)
             },
@@ -64,7 +64,7 @@ internal static class MatrixEngineIdentity
     private static string Metadata(Assembly assembly, string key)
     {
         string? value = assembly.GetCustomAttributes<AssemblyMetadataAttribute>()
-            .FirstOrDefault(a => a.Key == key)?.Value;
+            .FirstOrDefault(a => string.Equals(a.Key, key, StringComparison.Ordinal))?.Value;
         return string.IsNullOrWhiteSpace(value) ? "unavailable" : value;
     }
 

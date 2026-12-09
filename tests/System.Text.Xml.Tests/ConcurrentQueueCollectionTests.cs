@@ -138,7 +138,7 @@ public sealed class ConcurrentQueueCollectionTests
             Assert.Equal(new[] { 3, 2, 1 }, value.ToArray());
             string wire = Serializer.Serialize(value, type);
             Assert.Equal(new[] { 3, 2, 1 }.Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                XElement.Parse(wire).Elements("Item").Select(e => e.Value));
+                XElement.Parse(wire).Elements("Item").Select(e => e.Value), StringComparer.Ordinal);
             Assert.Equal(System.Text.Json.JsonSerializer.Deserialize<System.Collections.Concurrent.ConcurrentStack<int>>("[1,2,3]")!.ToArray(), value.ToArray());
         }
         else Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<anything/>", type));
@@ -160,17 +160,17 @@ public sealed class ConcurrentQueueCollectionTests
             });
             var options = new XmlSerializerOptions(); options.Converters.Add(converter);
             var xml = XElement.Parse(Serializer.Serialize(queue, options));
-            Assert.Equal(Enumerable.Range(1, length), xml.Elements("Item").Select(e => int.Parse(e.Value)));
+            Assert.Equal(Enumerable.Range(1, length), xml.Elements("Item").Select(e => int.Parse(e.Value, System.Globalization.CultureInfo.InvariantCulture)));
             Assert.Equal(length, converter.Calls);
             Assert.Equal(clear ? new[] { 999 } : Enumerable.Range(2, length - 1).Append(999).ToArray(), queue.ToArray());
         }
         var first = new SnapshotItem { N = 1 }; var second = new SnapshotItem { N = 2 };
         var items = new ConcurrentQueue<SnapshotItem>([first, second]);
         var referenceOptions = new XmlSerializerOptions(); referenceOptions.Converters.Add(new ReferenceViewConverter(() => second.N = 99));
-        Assert.Equal(new[] { "1", "99" }, XElement.Parse(Serializer.Serialize(items, referenceOptions)).Elements("Item").Select(e => e.Element("N")!.Value));
+        Assert.Equal(new[] { "1", "99" }, XElement.Parse(Serializer.Serialize(items, referenceOptions)).Elements("Item").Select(e => e.Element("N")!.Value), StringComparer.Ordinal);
         Assert.Same(second, items.ToArray()[1]); Assert.Equal(99, second.N);
         var host = new GetterHost();
-        Assert.Equal(new[] { "1", "2", "3" }, XElement.Parse(Serializer.Serialize(host)).Element("Values")!.Elements("Item").Select(e => e.Value));
+        Assert.Equal(new[] { "1", "2", "3" }, XElement.Parse(Serializer.Serialize(host)).Element("Values")!.Elements("Item").Select(e => e.Value), StringComparer.Ordinal);
         Assert.Equal(1, host.GetterCalls);
         var replacement = new ReplacingEnumeratorQueue(); replacement.Enqueue(1);
         Assert.Throws<NotSupportedException>(() => Serializer.Serialize<ConcurrentQueue<int>>(replacement));

@@ -21,11 +21,11 @@ public sealed class MetadataTryQueryTests
         public XmlTypeInfo? GetTypeInfo(Type type) { Interlocked.Increment(ref Calls); return resolve(type); }
     }
     private static Exception Error(Action action) { var error = Xunit.Record.Exception(action); Assert.NotNull(error); return error; }
-    private static IEnumerable<string> Order(string first) => new[] { first }.Concat(new[] { "try", "get", "serializer" }.Where(e => e != first));
+    private static IEnumerable<string> Order(string first) => new[] { first }.Concat(new[] { "try", "get", "serializer" }.Where(e => !string.Equals(e, first, StringComparison.Ordinal)));
     private static void Invoke(string entry, XmlSerializerOptions options)
     {
-        if (entry == "try") options.TryGetTypeInfo(typeof(Model), out _);
-        else if (entry == "get") options.GetTypeInfo(typeof(Model));
+        if (string.Equals(entry, "try", StringComparison.Ordinal)) options.TryGetTypeInfo(typeof(Model), out _);
+        else if (string.Equals(entry, "get", StringComparison.Ordinal)) options.GetTypeInfo(typeof(Model));
         else Serializer.Serialize(new Model { Value = 17 }, options);
     }
 
@@ -92,7 +92,7 @@ public sealed class MetadataTryQueryTests
             Exception? missing = null;
             foreach (var entry in Order(first))
             {
-                if (entry == "try")
+                if (string.Equals(entry, "try", StringComparison.Ordinal))
                 {
                     XmlTypeInfo? value = info;
                     Assert.Equal(!miss, options.TryGetTypeInfo(typeof(Model), out value));
@@ -103,7 +103,7 @@ public sealed class MetadataTryQueryTests
                     var error = Error(() => Invoke(entry, options)); missing ??= error; Assert.Same(missing, error);
                     Assert.IsType<NotSupportedException>(error); Assert.Equal($"No XML contract was supplied for '{typeof(Model)}'.", error.Message);
                 }
-                else if (entry == "get") Assert.Same(info, options.GetTypeInfo(typeof(Model)));
+                else if (string.Equals(entry, "get", StringComparison.Ordinal)) Assert.Same(info, options.GetTypeInfo(typeof(Model)));
                 else Assert.Equal("<query><Value>11</Value></query>", Serializer.Serialize(new Model { Value = 11 }, options));
             }
             Assert.True(options.IsReadOnly); Assert.Equal(1, probe.Calls);
@@ -119,11 +119,11 @@ public sealed class MetadataTryQueryTests
     {
         foreach (var kind in new[] { "user", "io", "wrong", "modifier", "null-modifier" })
         {
-            Exception sentinel = kind == "io" ? new IOException("resolver io") : new NotSupportedException("user resolver");
+            Exception sentinel = string.Equals(kind, "io", StringComparison.Ordinal) ? new IOException("resolver io") : new NotSupportedException("user resolver");
             var probe = new Probe(_ => kind switch { "wrong" => Info(type: typeof(Other)), "modifier" or "null-modifier" => Info(), _ => throw sentinel });
             IXmlTypeInfoResolver resolver = probe; int modifiers = 0;
-            if (kind == "modifier") resolver = resolver.WithAddedModifier(_ => { modifiers++; throw sentinel; });
-            if (kind == "null-modifier") resolver = resolver.WithAddedModifier(_ => { modifiers++; return null!; });
+            if (string.Equals(kind, "modifier", StringComparison.Ordinal)) resolver = resolver.WithAddedModifier(_ => { modifiers++; throw sentinel; });
+            if (string.Equals(kind, "null-modifier", StringComparison.Ordinal)) resolver = resolver.WithAddedModifier(_ => { modifiers++; return null!; });
             var options = new XmlSerializerOptions { TypeInfoResolver = resolver }; Exception? firstError = null;
             foreach (var entry in Order(first))
             {
@@ -169,11 +169,11 @@ public sealed class MetadataTryQueryTests
         var probe = new Probe(_ => repaired ? changed : state switch { "success" => original, "miss" => null, "fault" => throw failure, _ => Info(type: typeof(Other)) });
         var source = new XmlSerializerOptions { TypeInfoResolver = probe }; Exception? sourceError = null;
         if (state is "fault" or "wrong") sourceError = Error(() => source.TryGetTypeInfo(typeof(Model), out _));
-        else { Assert.Equal(state == "success", source.TryGetTypeInfo(typeof(Model), out var old)); if (state == "success") Assert.Same(original, old); else Assert.Null(old); }
+        else { Assert.Equal(string.Equals(state, "success", StringComparison.Ordinal), source.TryGetTypeInfo(typeof(Model), out var old)); if (string.Equals(state, "success", StringComparison.Ordinal)) Assert.Same(original, old); else Assert.Null(old); }
         repaired = true; var copy = new XmlSerializerOptions(source); Assert.False(copy.IsReadOnly); Assert.Same(probe, copy.TypeInfoResolver); Assert.Equal(1, probe.Calls);
         Assert.True(copy.TryGetTypeInfo(typeof(Model), out var fresh)); Assert.Same(changed, fresh); Assert.Equal(2, probe.Calls);
         if (state is "fault" or "wrong") Assert.Same(sourceError, Error(() => source.TryGetTypeInfo(typeof(Model), out _)));
-        else { Assert.Equal(state == "success", source.TryGetTypeInfo(typeof(Model), out var old)); if (state == "success") Assert.Same(original, old); else Assert.Null(old); }
+        else { Assert.Equal(string.Equals(state, "success", StringComparison.Ordinal), source.TryGetTypeInfo(typeof(Model), out var old)); if (string.Equals(state, "success", StringComparison.Ordinal)) Assert.Same(original, old); else Assert.Null(old); }
         Assert.Equal(2, probe.Calls);
     }
 
@@ -186,8 +186,8 @@ public sealed class MetadataTryQueryTests
             var probe = new Probe(_ => { Assert.True(options!.IsReadOnly); Assert.Throws<InvalidOperationException>(() => options.MaxDepth = 3);
                 return state switch { "success" => Info(), "miss" => null, _ => throw error }; });
             options = new XmlSerializerOptions { TypeInfoResolver = probe };
-            if (state == "fault") Assert.Same(error, Error(() => options.TryGetTypeInfo(typeof(Model), out _)));
-            else Assert.Equal(state == "success", options.TryGetTypeInfo(typeof(Model), out _));
+            if (string.Equals(state, "fault", StringComparison.Ordinal)) Assert.Same(error, Error(() => options.TryGetTypeInfo(typeof(Model), out _)));
+            else Assert.Equal(string.Equals(state, "success", StringComparison.Ordinal), options.TryGetTypeInfo(typeof(Model), out _));
             Assert.True(options.IsReadOnly); Assert.Equal(1, probe.Calls);
         }
     }
@@ -209,7 +209,7 @@ public sealed class MetadataTryQueryTests
         var ordinary = new XmlSerializerOptions { TypeInfoResolver = probe };
         Assert.Equal("<effects><Value>11</Value></effects>", Serializer.Serialize(new Model { Value = 11 }, ordinary));
         Assert.Equal(17, Serializer.Deserialize<Model>("<effects><Value>17</Value></effects>", ordinary)!.Value);
-        Assert.Equal((1, 1, 1, 1), (factories, gets, sets, predicates)); Assert.Equal(new[] { "W:11", "w:11", "R:-1", "r:17" }, trace);
+        Assert.Equal((1, 1, 1, 1), (factories, gets, sets, predicates)); Assert.Equal(new[] { "W:11", "w:11", "R:-1", "r:17" }, trace, StringComparer.Ordinal);
     }
     private sealed class EffectConverter(Action invoke) : XmlConverter<Model>
     {
@@ -262,13 +262,13 @@ public sealed class MetadataTryQueryTests
         foreach (bool stream in new[] { false, true })
         {
             var options = new XmlSerializerOptions { AllowDtd = policy is "internal" or "entity" or "external", TypeInfoResolver = new Probe(_ => null) };
-            if (policy == "depth") options.MaxDepth = 1;
-            if (policy == "document") options.MaxCharactersInDocument = 16;
-            if (policy == "entity") options.MaxCharactersFromEntities = 1;
+            if (string.Equals(policy, "depth", StringComparison.Ordinal)) options.MaxDepth = 1;
+            if (string.Equals(policy, "document", StringComparison.Ordinal)) options.MaxCharactersInDocument = 16;
+            if (string.Equals(policy, "entity", StringComparison.Ordinal)) options.MaxCharactersFromEntities = 1;
             Assert.False(options.TryGetTypeInfo(typeof(Model), out var absent)); Assert.Null(absent);
             string xml = policy switch { "depth" => "<r><c/></r>", "document" => "<r>012345678901234567890123456789</r>",
                 "external" => "<!DOCTYPE r SYSTEM 'urn:blocked'><r/>", "entity" => "<!DOCTYPE r [<!ENTITY x 'long'>]><r>&x;</r>", _ => "<!DOCTYPE r [<!ENTITY x 'ok'>]><r>&x;</r>" };
-            if (policy == "internal") Assert.Equal("ok", Read(options, xml, stream));
+            if (string.Equals(policy, "internal", StringComparison.Ordinal)) Assert.Equal("ok", Read(options, xml, stream));
             else
             {
                 string reason = policy switch { "depth" => "XML element nesting limit exceeded.", "document" => "XML document character limit exceeded.", "entity" => "XML expanded entity character limit exceeded.",
@@ -304,24 +304,24 @@ public sealed class MetadataTryQueryTests
     {
         foreach (var state in new[] { "success", "miss", "io", "user" })
         {
-            var info = Info(); Exception error = state == "io" ? new IOException("shared io") : new NotSupportedException("shared user");
+            var info = Info(); Exception error = string.Equals(state, "io", StringComparison.Ordinal) ? new IOException("shared io") : new NotSupportedException("shared user");
             var probe = new Probe(_ => state switch { "success" => info, "miss" => null, _ => throw error });
             var options = new XmlSerializerOptions { TypeInfoResolver = probe }; options.MakeReadOnly(); var missing = new System.Collections.Concurrent.ConcurrentBag<Exception>();
             Parallel.For(0, 64, i =>
             {
                 var entry = i % 3 == 0 ? "try" : i % 3 == 1 ? "get" : "serializer";
                 if (state is "io" or "user") Assert.Same(error, Error(() => Invoke(entry, options)));
-                else if (state == "miss")
+                else if (string.Equals(state, "miss", StringComparison.Ordinal))
                 {
-                    if (entry == "try") { Assert.False(options.TryGetTypeInfo(typeof(Model), out var absent)); Assert.Null(absent); }
+                    if (string.Equals(entry, "try", StringComparison.Ordinal)) { Assert.False(options.TryGetTypeInfo(typeof(Model), out var absent)); Assert.Null(absent); }
                     else missing.Add(Error(() => Invoke(entry, options)));
                 }
-                else if (entry == "try") { Assert.True(options.TryGetTypeInfo(typeof(Model), out var found)); Assert.Same(info, found); }
-                else if (entry == "get") Assert.Same(info, options.GetTypeInfo(typeof(Model)));
+                else if (string.Equals(entry, "try", StringComparison.Ordinal)) { Assert.True(options.TryGetTypeInfo(typeof(Model), out var found)); Assert.Same(info, found); }
+                else if (string.Equals(entry, "get", StringComparison.Ordinal)) Assert.Same(info, options.GetTypeInfo(typeof(Model)));
                 else Assert.Equal("<query><Value>17</Value></query>", Serializer.Serialize(new Model { Value = 17 }, options));
             });
             Assert.Equal(1, probe.Calls);
-            if (state == "miss") { Assert.NotEmpty(missing); var first = missing.First(); Assert.IsType<NotSupportedException>(first); Assert.All(missing, e => Assert.Same(first, e)); }
+            if (string.Equals(state, "miss", StringComparison.Ordinal)) { Assert.NotEmpty(missing); var first = missing.First(); Assert.IsType<NotSupportedException>(first); Assert.All(missing, e => Assert.Same(first, e)); }
         }
     }
 }

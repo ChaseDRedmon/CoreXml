@@ -26,7 +26,7 @@ public sealed class P4GeneratedReadOrderingTests
         Assert.NotNull(value);
         Assert.NotNull(value.Child);
         Assert.Equal((1, 2, 3, 4, 5), (value.Child.A, value.Child.B, value.Last, value.First, value.Omitted));
-        Assert.Equal(new[] { "root", "child", "B", "A", "Child", "Last", "First" }, Events);
+        Assert.Equal(new[] { "root", "child", "B", "A", "Child", "Last", "First" }, Events, StringComparer.Ordinal);
     }
 
     [Theory]
@@ -46,7 +46,7 @@ public sealed class P4GeneratedReadOrderingTests
         Assert.NotNull(value);
         Assert.NotNull(value.Child);
         Assert.Equal((1, 2, 3, 4, 5), (value.Child.A, value.Child.B, value.Last, value.First, value.Omitted));
-        Assert.Equal(new[] { "root", "child", "B", "A", "Child", "Last", "First" }, Events);
+        Assert.Equal(new[] { "root", "child", "B", "A", "Child", "Last", "First" }, Events, StringComparer.Ordinal);
         Assert.True(stream.ReadCalls > 1);
         Assert.True(stream.CanRead);
     }

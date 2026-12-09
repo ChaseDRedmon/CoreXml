@@ -58,7 +58,9 @@ public class WireOuter
     public enum Inner { A, B }
 
     [Flags]
+#pragma warning disable CA1716 // Intentionally tests an enum literally named IF.
     public enum IF { None = 0, X = 1 }
+#pragma warning restore CA1716
 }
 
 public class ColorHolder { public WireColor E { get; set; } }

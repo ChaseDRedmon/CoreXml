@@ -22,8 +22,8 @@ public sealed class ConverterDefaultTests
     [Fact]
     public void Default_dispatch_is_internal_sealed_and_does_not_add_public_converter_API()
     {
-        Assert.Equal(new[] { "get_Type" }, typeof(XmlConverter).GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.Instance).Select(m => m.Name).Order());
-        Assert.Equal(new[] { "Read", "Write", "get_Type" }.Order(), typeof(XmlConverter<>).GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.Instance).Select(m => m.Name).Order());
+        Assert.Equal(new[] { "get_Type" }, typeof(XmlConverter).GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.Instance).Select(m => m.Name).Order(StringComparer.Ordinal), StringComparer.Ordinal);
+        Assert.Equal(new[] { "Read", "Write", "get_Type" }.Order(StringComparer.Ordinal), typeof(XmlConverter<>).GetMethods(BindingFlags.DeclaredOnly | BindingFlags.Public | BindingFlags.Instance).Select(m => m.Name).Order(StringComparer.Ordinal));
         var method = typeof(XmlConverter<>).GetMethod("IsDefaultValue", BindingFlags.DeclaredOnly | BindingFlags.NonPublic | BindingFlags.Instance)!;
         Assert.True(method.IsAssembly && method.IsVirtual && method.IsFinal); Assert.Equal(typeof(bool), method.ReturnType);
         Assert.True(typeof(XmlConverter<>).GetProperty("Type")!.GetMethod!.IsFinal);
@@ -148,7 +148,7 @@ public sealed class ConverterDefaultTests
     {
         var info = Info<FPlain>(Member<FPlain>()); var o = Options<FPlain>(XmlIgnoreCondition.WhenWritingDefault, v => v.N, n => new() { N = n }); var rows = new ConcurrentBag<string>();
         Parallel.For(0, 16, n => rows.Add(S.Serialize(new FBox<FPlain> { Value = new() { N = n } }, o, info)));
-        Assert.Equal(16, rows.Count); Assert.Single(rows, s => s == "<n />"); Assert.True(o.IsReadOnly); Assert.Null(info.Properties[0].ShouldSerialize);
+        Assert.Equal(16, rows.Count); Assert.Single(rows, s => string.Equals(s, "<n />", StringComparison.Ordinal)); Assert.True(o.IsReadOnly); Assert.Null(info.Properties[0].ShouldSerialize);
         Assert.Throws<NotSupportedException>(() => S.Serialize(new FBox<FPlain>(), Options(), info));
     }
     private sealed class FFailingStream : MemoryStream { public readonly IOException Failure = new("owned sink"); public bool Disposed; public override void Write(byte[] b, int o, int n) => throw Failure; public override void Write(ReadOnlySpan<byte> b) => throw Failure; protected override void Dispose(bool d) { Disposed = true; base.Dispose(d); } }
@@ -172,5 +172,5 @@ public sealed class FConverter<T>(Func<T, int> format, Func<int, T> parse) : Xml
     public override T Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { FEffects.Reads++; return parse(r.ReadElementContentAsInt()); }
     public override void Write(global::System.Text.Xml.CoreXmlWriter w, T v, XmlSerializerOptions o) { Interlocked.Increment(ref Writes); Interlocked.Increment(ref FEffects.Writes); if (Failure is not null) throw Failure; w.WriteString(Label ?? format(v).ToString(System.Globalization.CultureInfo.InvariantCulture)); }
 }
-public sealed class FNullableConverter : XmlConverter<FTricky?> { public override FTricky? Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) => new() { N = r.ReadElementContentAsInt() }; public override void Write(global::System.Text.Xml.CoreXmlWriter w, FTricky? v, XmlSerializerOptions o) => w.WriteString(v!.Value.N.ToString()); }
+public sealed class FNullableConverter : XmlConverter<FTricky?> { public override FTricky? Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) => new() { N = r.ReadElementContentAsInt() }; public override void Write(global::System.Text.Xml.CoreXmlWriter w, FTricky? v, XmlSerializerOptions o) => w.WriteString(v!.Value.N.ToString(System.Globalization.CultureInfo.InvariantCulture)); }
 public sealed class FObjectConverter : XmlConverter<object> { public override object? Read(global::System.Text.Xml.CoreXmlReader r, XmlSerializerOptions o) { r.Skip(); return null; } public override void Write(global::System.Text.Xml.CoreXmlWriter w, object v, XmlSerializerOptions o) => w.WriteString("object"); }

@@ -213,7 +213,7 @@ public sealed class DtdEntityValueReferenceTests
     public void Publication_does_not_replace_later_expansion_guards(string subset, string code)
     {
         using var reader = new CandidateXmlReader(new StringReader("<!DOCTYPE r [" + subset + "]><r>&a;</r>"), true, bufferSize: 1, historicalExperimentalSemantics: true);
-        if (subset == "<!ENTITY a '&missing;'>")
+        if (string.Equals(subset, "<!ENTITY a '&missing;'>", StringComparison.Ordinal))
         {
             Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
             Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);

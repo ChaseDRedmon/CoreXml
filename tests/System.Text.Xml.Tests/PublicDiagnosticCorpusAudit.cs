@@ -105,13 +105,13 @@ internal static class PublicDiagnosticCorpusAudit
         {
             var left = pair.First; var right = pair.Second;
             static JsonElement Strip(JsonElement row) => JsonSerializer.SerializeToElement(row.EnumerateObject()
-                .Where(p => p.Name is not ("PublicCandidate" or "TransportParity" or "Utf8FeedSplits" or "Utf8Sequence")).ToDictionary(p => p.Name, p => p.Value));
+                .Where(p => p.Name is not ("PublicCandidate" or "TransportParity" or "Utf8FeedSplits" or "Utf8Sequence")).ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal));
             // Historical data are opaque, shape-validated in each report, not scored.
             Equal(Strip(left), Strip(right));
             var a = left.GetProperty("PublicCandidate"); var b = right.GetProperty("PublicCandidate");
             var baseline = a.GetProperty("Observation"); var actual = b.GetProperty("Observation");
             bool indeterminate = new[] { baseline, actual }.Concat(b.GetProperty("Transports").EnumerateArray().Select(t => t.GetProperty("Observation")))
-                .Any(o => Get(o, "Outcome") == "harness-error");
+                .Any(o => string.Equals(Get(o, "Outcome"), "harness-error", StringComparison.Ordinal));
             return new { Id = Get(left.GetProperty("Oracle"), "Id"), InputSha256 = Get(left, "InputSha256"), Ordinary = a, Capped = b,
                 OrdinaryBaselineRawAgreement = Equivalent(baseline, actual), ObservationStatus = indeterminate ? "indeterminate" : "unverified" };
         }).ToArray();
@@ -136,7 +136,7 @@ internal static class PublicDiagnosticCorpusAudit
             Assert.Matches("^[0-9a-f]{64}$", Get(report, "OverlaySha256"));
         }
         string[] ids = rows.Select(row => Get(row.GetProperty("Oracle"), "Id")).ToArray();
-        Assert.Equal(ids.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal), ids); Assert.All(ids, id => Assert.True(pins.ContainsKey(id), id));
+        Assert.Equal(ids.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal), ids, StringComparer.Ordinal); Assert.All(ids, id => Assert.True(pins.ContainsKey(id), id));
         if (ids.Any(id => id is "hst-lhs-007" or "hst-lhs-008")) Assert.NotEqual(JsonValueKind.Null, overlay.ValueKind);
         foreach (var row in rows)
         {
@@ -161,8 +161,8 @@ internal static class PublicDiagnosticCorpusAudit
         if (!capped) missing.Add("Capped public-candidate transports were not requested.");
         if (policy is not null) missing.Add("Policy exclusion, including unresolved DTD policy or unsupported encoding families (#249/#250), is not syntax credit.");
         Expect(value, "MissingEvidence", missing);
-        string gate = outcome == "policy-excluded" ? "report-only-policy-excluded" : outcome != "rejected" ? "report-only-noncorroborating-outcome"
-            : category is null ? "report-only-missing-rule-evidence" : category == pin.Category ? "report-only-rule-corroborated" : "report-only-wrong-category";
+        string gate = string.Equals(outcome, "policy-excluded", StringComparison.Ordinal) ? "report-only-policy-excluded" : !string.Equals(outcome, "rejected", StringComparison.Ordinal) ? "report-only-noncorroborating-outcome"
+            : category is null ? "report-only-missing-rule-evidence" : string.Equals(category, pin.Category, StringComparison.Ordinal) ? "report-only-rule-corroborated" : "report-only-wrong-category";
         if (!capped) Null(value, "Transports");
         else
         {
@@ -174,8 +174,8 @@ internal static class PublicDiagnosticCorpusAudit
                 int delivered = route.GetProperty("BytesDelivered").GetInt32(); long calls = route.GetProperty("ReadCalls").GetInt64();
                 Assert.InRange(delivered, 0, pin.Length); Assert.True(calls >= 0 && calls >= (delivered + cap - 1) / cap);
                 var actual = route.GetProperty("Observation"); Observation(actual, owned);
-                if (Get(actual, "Outcome") == "accepted-to-eof") Assert.Equal(pin.Length, delivered);
-                bool located = outcome == Get(actual, "Outcome") && policy == Get(actual, "PolicyReason") && SameError(baseline.GetProperty("Error"), actual.GetProperty("Error"), false, owned);
+                if (string.Equals(Get(actual, "Outcome"), "accepted-to-eof", StringComparison.Ordinal)) Assert.Equal(pin.Length, delivered);
+                bool located = string.Equals(outcome, Get(actual, "Outcome"), StringComparison.Ordinal) && string.Equals(policy, Get(actual, "PolicyReason"), StringComparison.Ordinal) && SameError(baseline.GetProperty("Error"), actual.GetProperty("Error"), false, owned);
                 bool wording = SameError(baseline.GetProperty("Error"), actual.GetProperty("Error"), true, owned);
                 Expect(route, "MatchesOutcomeLocation", located); Expect(route, "MatchesWording", wording);
                 if (!located) gate = "report-only-transport-outcome-location-mismatch";
@@ -187,21 +187,21 @@ internal static class PublicDiagnosticCorpusAudit
     internal static void Observation(JsonElement value, bool owned)
     {
         Fields(value, "Engine", "Outcome", "PolicyReason", "Category", "DiagnosticBasis", "Error"); Expect(value, "Engine", Engine);
-        string outcome = Get(value, "Outcome"); Assert.Contains(outcome, new[] { "accepted-to-eof", "rejected", "policy-excluded", "harness-error" });
+        string outcome = Get(value, "Outcome"); Assert.Contains(outcome, new[] { "accepted-to-eof", "rejected", "policy-excluded", "harness-error" }, StringComparer.Ordinal);
         foreach (string field in new[] { "PolicyReason", "Category", "DiagnosticBasis" }) if (value.GetProperty(field).ValueKind != JsonValueKind.Null) Assert.NotEmpty(Get(value, field));
         string? claimedPolicy = Get(value, "PolicyReason"), claimedCategory = Get(value, "Category"), claimedBasis = Get(value, "DiagnosticBasis");
-        Assert.Equal(claimedCategory is null, claimedBasis is null); Assert.Equal(outcome == "policy-excluded", claimedPolicy is not null);
+        Assert.Equal(claimedCategory is null, claimedBasis is null); Assert.Equal(string.Equals(outcome, "policy-excluded", StringComparison.Ordinal), claimedPolicy is not null);
         var raw = value.GetProperty("Error");
-        if (outcome == "accepted-to-eof") Null(value, "Error", "Category", "DiagnosticBasis");
+        if (string.Equals(outcome, "accepted-to-eof", StringComparison.Ordinal)) Null(value, "Error", "Category", "DiagnosticBasis");
         if (outcome is "rejected" or "harness-error") Assert.NotEqual(JsonValueKind.Null, raw.ValueKind);
         Error(raw, 0, owned);
         string? category = null, basis = null, policy = null;
         if (raw.ValueKind == JsonValueKind.Null)
         {
-            Assert.Contains(outcome, new[] { "accepted-to-eof", "policy-excluded" });
-            if (outcome == "policy-excluded") policy = "unresolved-entity-policy";
+            Assert.Contains(outcome, new[] { "accepted-to-eof", "policy-excluded" }, StringComparer.Ordinal);
+            if (string.Equals(outcome, "policy-excluded", StringComparison.Ordinal)) policy = "unresolved-entity-policy";
         }
-        else if (Get(raw, "ExceptionType") == (owned ? "System.Text.Xml.XmlProcessingException" : "System.Xml.XmlException"))
+        else if (string.Equals(Get(raw, "ExceptionType"), owned ? "System.Text.Xml.XmlProcessingException" : "System.Xml.XmlException", StringComparison.Ordinal))
         {
             Assert.NotEqual(JsonValueKind.Null, raw.GetProperty("Line").ValueKind);
             var cause = raw.GetProperty("Cause");
@@ -217,8 +217,8 @@ internal static class PublicDiagnosticCorpusAudit
         else
         {
             string type = Get(raw, "ExceptionType");
-            Assert.Contains(type, new[] { "System.IO.IOException", "System.ArgumentException", "System.ArgumentNullException", "System.ArgumentOutOfRangeException", "System.NotSupportedException", "System.InvalidOperationException", "System.ObjectDisposedException" });
-            Null(raw, "Line", "SourceUri"); if (type == "System.NotSupportedException") policy = "unsupported-operation-policy";
+            Assert.Contains(type, new[] { "System.IO.IOException", "System.ArgumentException", "System.ArgumentNullException", "System.ArgumentOutOfRangeException", "System.NotSupportedException", "System.InvalidOperationException", "System.ObjectDisposedException" }, StringComparer.Ordinal);
+            Null(raw, "Line", "SourceUri"); if (string.Equals(type, "System.NotSupportedException", StringComparison.Ordinal)) policy = "unsupported-operation-policy";
             Assert.Equal(policy is null ? "harness-error" : "policy-excluded", outcome);
         }
         Assert.Equal(policy, claimedPolicy); Assert.Equal(category, claimedCategory); Assert.Equal(basis, claimedBasis);
@@ -237,7 +237,7 @@ internal static class PublicDiagnosticCorpusAudit
         NullableString(value, "SourceUri");
         if (owned)
         {
-            bool privateCause = Get(value, "ExceptionType") == "System.Text.Xml.Internal.Reader.ParserFailure";
+            bool privateCause = string.Equals(Get(value, "ExceptionType"), "System.Text.Xml.Internal.Reader.ParserFailure", StringComparison.Ordinal);
             if (privateCause) { Assert.NotEmpty(Get(value, "ParserCode")); Assert.True(depth > 0); Assert.NotEqual(JsonValueKind.Null, value.GetProperty("Line").ValueKind); }
             else Null(value, "ParserCode");
         }
@@ -247,8 +247,8 @@ internal static class PublicDiagnosticCorpusAudit
     internal static bool ExactDiagnostic(JsonElement value, string message)
     {
         string observed = Get(value, "Message"); var line = value.GetProperty("Line");
-        return observed == message || (line.ValueKind != JsonValueKind.Null && line.GetInt32() > 0 &&
-            observed == FormattableString.Invariant($"{message} Line {line.GetInt32()}, position {value.GetProperty("Column").GetInt32()}."));
+        return string.Equals(observed, message, StringComparison.Ordinal) || (line.ValueKind != JsonValueKind.Null && line.GetInt32() > 0 &&
+string.Equals(observed, FormattableString.Invariant($"{message} Line {line.GetInt32()}, position {value.GetProperty("Column").GetInt32()}."), StringComparison.Ordinal));
     }
 
     internal static string? PublicPolicy(JsonElement value)
@@ -300,7 +300,7 @@ internal static class PublicDiagnosticCorpusAudit
 
     private static byte[] Member(ZipArchive source, string member)
     {
-        var entry = Assert.Single(source.Entries, e => e.FullName == member); Assert.InRange(entry.Length, 0, 67108864);
+        var entry = Assert.Single(source.Entries, e => string.Equals(e.FullName, member, StringComparison.Ordinal)); Assert.InRange(entry.Length, 0, 67108864);
         using var stream = entry.Open(); byte[] bytes = new byte[checked((int)entry.Length)]; stream.ReadExactly(bytes); Assert.Equal(-1, stream.ReadByte()); return bytes;
     }
     private static void SameOptional(JsonElement left, JsonElement right, string field)

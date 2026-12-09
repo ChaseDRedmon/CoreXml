@@ -34,7 +34,7 @@ internal sealed class MatrixSnapshot(string root) : XmlResolver
         {
             // Include ancestors of the corpus root, which the shared resolver does not inspect.
             for (string? parent = Path.GetFullPath(root); parent is not null; parent = Path.GetDirectoryName(parent))
-                if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0)
+                if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != FileAttributes.None)
                     throw new IOException("Linked corpus ancestors are not allowed.");
             return LocalCatalogResolver.CheckedPath(root, uri);
         }

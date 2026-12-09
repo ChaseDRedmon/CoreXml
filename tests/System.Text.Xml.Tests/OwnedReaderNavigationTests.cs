@@ -359,23 +359,23 @@ public sealed class OwnedReaderNavigationTests
                 var current = reader;
                 current.Skip(); Assert.Equal(CoreXmlReadState.Initial, current.ReadState);
                 Assert.True(current.Read());
-                if (position != "root") Assert.True(current.Read());
-                if (position == "empty") { current.Skip(); Cursor(current, CoreXmlNodeType.Element, "e", "", 1); }
-                if (position == "attribute") Assert.True(current.MoveToAttribute("a"));
+                if (!string.Equals(position, "root", StringComparison.Ordinal)) Assert.True(current.Read());
+                if (string.Equals(position, "empty", StringComparison.Ordinal)) { current.Skip(); Cursor(current, CoreXmlNodeType.Element, "e", "", 1); }
+                if (string.Equals(position, "attribute", StringComparison.Ordinal)) Assert.True(current.MoveToAttribute("a"));
                 current.Skip();
-                if (position == "root") { Assert.True(current.EOF); Assert.Equal(CoreXmlReadState.EndOfFile, current.ReadState); }
-                else Cursor(current, CoreXmlNodeType.Element, position == "empty" ? "last" : "e", "", 1);
+                if (string.Equals(position, "root", StringComparison.Ordinal)) { Assert.True(current.EOF); Assert.Equal(CoreXmlReadState.EndOfFile, current.ReadState); }
+                else Cursor(current, CoreXmlNodeType.Element, string.Equals(position, "empty", StringComparison.Ordinal) ? "last" : "e", "", 1);
             }
             {
                 var current = native;
                 current.Skip(); Assert.Equal(ReadState.Initial, current.ReadState);
                 Assert.True(current.Read());
-                if (position != "root") Assert.True(current.Read());
-                if (position == "empty") { current.Skip(); Cursor(current, XmlNodeType.Element, "e", "", 1); }
-                if (position == "attribute") Assert.True(current.MoveToAttribute("a"));
+                if (!string.Equals(position, "root", StringComparison.Ordinal)) Assert.True(current.Read());
+                if (string.Equals(position, "empty", StringComparison.Ordinal)) { current.Skip(); Cursor(current, XmlNodeType.Element, "e", "", 1); }
+                if (string.Equals(position, "attribute", StringComparison.Ordinal)) Assert.True(current.MoveToAttribute("a"));
                 current.Skip();
-                if (position == "root") { Assert.True(current.EOF); Assert.Equal(ReadState.EndOfFile, current.ReadState); }
-                else Cursor(current, XmlNodeType.Element, position == "empty" ? "last" : "e", "", 1);
+                if (string.Equals(position, "root", StringComparison.Ordinal)) { Assert.True(current.EOF); Assert.Equal(ReadState.EndOfFile, current.ReadState); }
+                else Cursor(current, XmlNodeType.Element, string.Equals(position, "empty", StringComparison.Ordinal) ? "last" : "e", "", 1);
             }
             Assert.Equal(State(native), State(reader));
             reader.Close(); reader.Skip(); Assert.Equal(CoreXmlReadState.Closed, reader.ReadState);

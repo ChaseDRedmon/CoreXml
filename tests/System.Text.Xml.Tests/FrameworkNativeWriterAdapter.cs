@@ -54,6 +54,7 @@ internal sealed class FrameworkNativeWriterAdapter(XmlWriter writer, Xml10Editio
     protected override void Dispose(bool disposing)
     {
         if (disposing) writer.Dispose();
+        base.Dispose(disposing);
     }
 
     public override void WriteValue(object value) => writer.WriteValue(value);

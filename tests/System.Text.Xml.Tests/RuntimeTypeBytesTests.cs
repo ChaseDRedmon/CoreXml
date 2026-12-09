@@ -23,7 +23,7 @@ public sealed class RuntimeTypeBytesTests
         Assert.Equal(typeof(byte[]), method.ReturnType);
         Assert.False(method.IsGenericMethod);
         var args = method.GetParameters();
-        Assert.Equal(new[] { "value", "inputType", "options" }, args.Select(p => p.Name));
+        Assert.Equal(new[] { "value", "inputType", "options" }, args.Select(p => p.Name), StringComparer.Ordinal);
         Assert.False(args[0].IsOptional); Assert.False(args[1].IsOptional);
         Assert.True(args[2].IsOptional); Assert.Null(args[2].DefaultValue);
         var nullability = new NullabilityInfoContext();
@@ -73,7 +73,7 @@ public sealed class RuntimeTypeBytesTests
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(t => { resolverCalls++; Assert.Equal(typeof(Base), t); return selected; }) };
         var bytes = S.SerializeToUtf8Bytes(new Base { Value = 17 }, typeof(Base), options);
         Assert.Equal("<selected><b>17</b></selected>", new UTF8Encoding(false, true).GetString(bytes));
-        Assert.Equal(new[] { "before", "get", "predicate", "after" }, trace);
+        Assert.Equal(new[] { "before", "get", "predicate", "after" }, trace, StringComparer.Ordinal);
         Assert.Equal(0, factories);
         Assert.Same(selected, options.GetTypeInfo(typeof(Base))); Assert.Equal(1, resolverCalls);
         trace.Clear();
@@ -120,7 +120,7 @@ public sealed class RuntimeTypeBytesTests
         var value = new Record { Id = 11, Label = "Ω😀<&", Numbers = [17] };
         var compact = Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(value, typeof(Record)));
         var indented = Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(value, typeof(Record), new XmlSerializerOptions { WriteIndented = true }));
-        Assert.NotEqual(compact, indented);
+        Assert.NotEqual(compact, indented, StringComparer.Ordinal);
         Assert.Contains(Environment.NewLine + "  <", indented);
         Assert.Throws<XmlProcessingException>(() => S.SerializeToUtf8Bytes(value, typeof(Record), options));
         Assert.Throws<ArgumentException>(() => S.SerializeToUtf8Bytes("\ud800", typeof(string)));
@@ -134,7 +134,7 @@ public sealed class RuntimeTypeBytesTests
         (object? value, Type type) profile = kind switch {
             "scalar" => (11, typeof(int)), "nullable" => (17, typeof(int?)), "nil" => (null, typeof(string)),
             "array" => (new[] { 11, 17 }, typeof(int[])), "list" => (new List<int> { 11, 17 }, typeof(IList<int>)),
-            _ => (new Dictionary<string, int> { ["Ω<&"] = 17 }, typeof(Dictionary<string, int>))
+            _ => (new Dictionary<string, int>(StringComparer.Ordinal) { ["Ω<&"] = 17 }, typeof(Dictionary<string, int>))
         };
         var (value, type) = profile;
         var options = new XmlSerializerOptions();
@@ -142,9 +142,9 @@ public sealed class RuntimeTypeBytesTests
         Assert.Equal(Encoding.UTF8.GetBytes(S.Serialize(value, type, options)), bytes);
         using var input = new MemoryStream(bytes);
         if (kind is "scalar" or "nullable") Assert.Equal(value, S.Deserialize<int?>(input));
-        else if (kind == "nil") Assert.Null(S.Deserialize<string>(input));
-        else if (kind == "dictionary") Assert.Equal(17, S.Deserialize<Dictionary<string, int>>(input)!["Ω<&"]);
-        else if (kind == "array") Assert.Equal(new[] { 11, 17 }, S.Deserialize<int[]>(input));
+        else if (string.Equals(kind, "nil", StringComparison.Ordinal)) Assert.Null(S.Deserialize<string>(input));
+        else if (string.Equals(kind, "dictionary", StringComparison.Ordinal)) Assert.Equal(17, S.Deserialize<Dictionary<string, int>>(input)!["Ω<&"]);
+        else if (string.Equals(kind, "array", StringComparison.Ordinal)) Assert.Equal(new[] { 11, 17 }, S.Deserialize<int[]>(input));
         else Assert.Equal(new[] { 11, 17 }, S.Deserialize<IList<int>>(input));
         Assert.True(input.CanRead);
     }

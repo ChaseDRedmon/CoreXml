@@ -119,30 +119,30 @@ internal static class CanonicalCorpusAudit
     internal static InventoryRow[] Select(JsonElement reference, Original[] originals)
     {
         var matrices = reference.GetProperty("Rows").EnumerateArray().ToArray();
-        Assert.Equal(Profiles, matrices.Select(m => Get(m.GetProperty("Profile"), "Id")));
+        Assert.Equal(Profiles, matrices.Select(m => Get(m.GetProperty("Profile"), "Id")), StringComparer.Ordinal);
         Assert.All(matrices, m => Assert.Equal(2585, m.GetProperty("Results").GetArrayLength()));
         var coverage = matrices.Select(m => new { Profile = Get(m.GetProperty("Profile"), "Id"), Results = m.GetProperty("Results").EnumerateArray().Select(r => new { Id = Get(r, "Id"), CoverageStatus = Get(r, "CoverageStatus"), CoverageReason = Get(r, "CoverageReason") }) });
         Assert.Equal("f34a38d3ce7f272549c063059f17174be9bd420a67306b52a8e7e33558c2c9f6", CanonicalHash(JsonSerializer.SerializeToElement(coverage)));
-        var matrix = Assert.Single(matrices, m => Get(m.GetProperty("Profile"), "Id") == "XML10-ed5");
+        var matrix = Assert.Single(matrices, m => string.Equals(Get(m.GetProperty("Profile"), "Id"), "XML10-ed5", StringComparison.Ordinal));
         Expect(matrix.GetProperty("Profile"), "ProcessingCombination", "XML10-ed5/NS10-ed3");
-        var cases = matrix.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(originals.Select(o => o.Id), cases.Select(r => Get(r, "Id")));
+        var cases = matrix.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(originals.Select(o => o.Id), cases.Select(r => Get(r, "Id")), StringComparer.Ordinal);
         Assert.Equal("daa7603b8532a14b96b5ff9d5f94322772688767e43ec76bcb3477e392529fc1", CanonicalHash(JsonSerializer.SerializeToElement(cases.Select(r => new { Id = Get(r, "Id"), CoverageStatus = Get(r, "CoverageStatus"), CoverageReason = Get(r, "CoverageReason") }))));
         var inventory = originals.Zip(cases).Select(pair =>
         {
             var (original, item) = pair; Expect(item, "Attributes", original.Attributes);
-            bool valid = original.Attributes.GetValueOrDefault("TYPE") == "valid", hasOutput = !string.IsNullOrEmpty(original.Attributes.GetValueOrDefault("OUTPUT"));
-            string status = Get(item, "CoverageStatus"); Assert.Contains(status, new[] { "applicable", "not-applicable", "optional", "policy-excluded", "unresolved" });
+            bool valid = string.Equals(original.Attributes.GetValueOrDefault("TYPE"), "valid", StringComparison.Ordinal), hasOutput = !string.IsNullOrEmpty(original.Attributes.GetValueOrDefault("OUTPUT"));
+            string status = Get(item, "CoverageStatus"); Assert.Contains(status, new[] { "applicable", "not-applicable", "optional", "policy-excluded", "unresolved" }, StringComparer.Ordinal);
             var reasons = new List<string>(); if (!valid) reasons.Add("noneligible-type"); if (!hasOutput) reasons.Add("missing-output");
             if (!string.IsNullOrEmpty(original.Attributes.GetValueOrDefault("OUTPUT3"))) reasons.Add("output3-not-evaluated");
-            if (status != "applicable") reasons.Add(status + ": " + Get(item, "CoverageReason"));
-            return new InventoryRow(original.Id, original.Attributes, original.InputMember, original.ExpectedMember, valid && hasOutput && status == "applicable", reasons.ToArray());
+            if (!string.Equals(status, "applicable", StringComparison.Ordinal)) reasons.Add(status + ": " + Get(item, "CoverageReason"));
+            return new InventoryRow(original.Id, original.Attributes, original.InputMember, original.ExpectedMember, valid && hasOutput && string.Equals(status, "applicable", StringComparison.Ordinal), reasons.ToArray());
         }).ToArray();
         ValidateSelection(inventory, inventory.Where(r => r.Eligible).Select(r => r.Id).ToArray()); return inventory;
     }
 
     internal static void ValidateSelection(IEnumerable<InventoryRow> inventory, string[] selected)
     {
-        Assert.Equal(366, inventory.Count(r => r.Attributes.GetValueOrDefault("TYPE") == "valid" && !string.IsNullOrEmpty(r.Attributes.GetValueOrDefault("OUTPUT"))));
+        Assert.Equal(366, inventory.Count(r => string.Equals(r.Attributes.GetValueOrDefault("TYPE"), "valid", StringComparison.Ordinal) && !string.IsNullOrEmpty(r.Attributes.GetValueOrDefault("OUTPUT"))));
         Assert.Equal(227, selected.Length); Assert.Equal(SelectionHash, Hash(Encoding.UTF8.GetBytes(string.Join('\n', selected) + "\n")));
     }
 
@@ -151,8 +151,8 @@ internal static class CanonicalCorpusAudit
         Expect(report, "Profile", Profile); Expect(report, "Manifest", manifest); Equal(overlay, report.GetProperty("AppliedOverlay"));
         Expect(report, "ManifestIdentity", new { Length = 3505, Sha256 = ManifestHash });
         Expect(report, "FileLimit", 4194304); Expect(report, "TotalLimit", ReportLimit);
-        var rows = report.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(batch.Select(r => r.Id), rows.Select(r => Get(r, "Id")));
-        Assert.Equal(rows.All(r => Get(r, "Status") == "pass") ? 0 : 1, exit);
+        var rows = report.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(batch.Select(r => r.Id), rows.Select(r => Get(r, "Id")), StringComparer.Ordinal);
+        Assert.Equal(rows.All(r => string.Equals(Get(r, "Status"), "pass", StringComparison.Ordinal)) ? 0 : 1, exit);
         string root = Path.GetDirectoryName(manifest)!;
         for (int i = 0; i < rows.Length; i++)
         {
@@ -173,9 +173,9 @@ internal static class CanonicalCorpusAudit
     {
         var expected = row.GetProperty("Expected"); var actual = row.GetProperty("Actual"); var difference = row.GetProperty("FirstDifferingByte");
         string status = Get(row, "Status");
-        Assert.Contains(status, new[] { "pass", "mismatch", "unsupported", "resource-limit", "parse-error", "invalid-input", "invalid-selection" });
-        if (status == "pass") { Assert.NotEqual(JsonValueKind.Null, actual.ValueKind); Equal(expected, actual); Assert.Equal(JsonValueKind.Null, difference.ValueKind); }
-        else if (status == "mismatch")
+        Assert.Contains(status, new[] { "pass", "mismatch", "unsupported", "resource-limit", "parse-error", "invalid-input", "invalid-selection" }, StringComparer.Ordinal);
+        if (string.Equals(status, "pass", StringComparison.Ordinal)) { Assert.NotEqual(JsonValueKind.Null, actual.ValueKind); Equal(expected, actual); Assert.Equal(JsonValueKind.Null, difference.ValueKind); }
+        else if (string.Equals(status, "mismatch", StringComparison.Ordinal))
         {
             Fields(actual, "Length", "Sha256"); Assert.False(Equivalent(actual, expected)); int actualLength = actual.GetProperty("Length").GetInt32(); Assert.True(actualLength >= 0);
             Assert.Matches("^[0-9a-f]{64}$", Get(actual, "Sha256")); int expectedLength = expected.GetProperty("Length").GetInt32(), offset = difference.GetInt32();
@@ -186,7 +186,7 @@ internal static class CanonicalCorpusAudit
 
     internal static void WriteSummary(string path, InventoryRow[] inventory)
     {
-        var counts = inventory.GroupBy(r => r.Status).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
+        var counts = inventory.GroupBy(r => r.Status, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
         int Sum(params string[] keys) => keys.Sum(k => counts.GetValueOrDefault(k));
         using var file = new FileStream(path, FileMode.CreateNew);
         JsonSerializer.Serialize(file, new { ArchiveSha256 = ArchiveHash, Targets = inventory.Count(r => r.Eligible), Counts = counts,

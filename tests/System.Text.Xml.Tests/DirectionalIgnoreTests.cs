@@ -81,7 +81,7 @@ public sealed class DirectionalIgnoreTests
             get: _ => { trace.Add("get"); return "captured"; }, predicate: (_, v) => { Assert.Equal("captured", v); trace.Add("predicate"); return true; })], "",
             _ => trace.Add("before"), _ => trace.Add("after"), null, null);
         Assert.Equal("<r />", S.Serialize(new DirectionalBox(), new XmlSerializerOptions(), lifecycle));
-        Assert.Equal(new[] { "before", "get", "predicate", "after" }, trace);
+        Assert.Equal(new[] { "before", "get", "predicate", "after" }, trace, StringComparer.Ordinal);
         var reading = new ObservedConverter(typeof(string)); var readOptions = new XmlSerializerOptions(); readOptions.Converters.Add(reading);
         Assert.Equal("ignored converter read", Assert.Throws<Exception>(() => S.Deserialize("<r><v>x</v></r>", readOptions,
             Info(Member(typeof(string), XmlIgnoreCondition.WhenWriting)))).Message);
@@ -151,7 +151,7 @@ public sealed class DirectionalIgnoreTests
                 : "<r v='not-an-int'><k>8</k></r>";
             var read = S.Deserialize(input, new XmlSerializerOptions { RespectNullableAnnotations = true, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, info)!;
             Assert.Equal(37, read.Value); Assert.Equal(8, read.Keep); Assert.Equal(0, gets); Assert.Equal(0, sets);
-            Assert.Equal(new[] { "create", "before", "set", "after" }, trace);
+            Assert.Equal(new[] { "create", "before", "set", "after" }, trace, StringComparer.Ordinal);
         }
         int childSets = 0;
         var converter = new ObservedConverter(typeof(DirectionalChild)); var resolver = new CountingResolver();
@@ -225,7 +225,7 @@ public sealed class DirectionalIgnoreTests
         var options = new XmlSerializerOptions { RespectRequiredConstructorParameters = true };
         var result = S.Deserialize("<r><skip>not-an-int</skip><keep>8</keep><id>9</id></r>", options, info)!;
         Assert.Equal(9, result.Id); Assert.Equal(37, result.Skip); Assert.Equal(8, result.Keep); Assert.Equal(0, sets); Assert.Equal(1, calls);
-        Assert.Equal(new[] { "creator", "before", "set", "after" }, trace);
+        Assert.Equal(new[] { "creator", "before", "set", "after" }, trace, StringComparer.Ordinal);
         Assert.Throws<XmlProcessingException>(() => S.Deserialize("<r><skip/></r>", options, info)); Assert.Equal(1, calls);
     }
 

@@ -3,6 +3,8 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 // See src/System.Text.Xml/DOTNET-LICENSE.txt.
 
+using System.Globalization;
+
 namespace System.Text.Xml;
 
 public abstract partial class CoreXmlReader
@@ -288,7 +290,7 @@ public abstract partial class CoreXmlReader
         if (NodeType != CoreXmlNodeType.Element)
             throw new XmlProcessingException($"'{NodeType}' is an invalid XmlNodeType.",
                 null, LineNumber, LinePosition, BaseURI);
-        if (LocalName != localName || NamespaceURI != namespaceURI)
+        if (!string.Equals(LocalName, localName, StringComparison.Ordinal) || !string.Equals(NamespaceURI, namespaceURI, StringComparison.Ordinal))
             throw new XmlProcessingException($"Element '{localName}' with namespace name '{namespaceURI}' was not found.",
                 null, LineNumber, LinePosition, BaseURI);
     }
@@ -303,7 +305,7 @@ public abstract partial class CoreXmlReader
     {
         string message = $"The {methodName} method is not supported on node type {NodeType}.";
         if (!elementContent) message += " If you want to read typed content of an element, use the ReadElementContentAs method.";
-        return new InvalidOperationException(message + FormattableString.Invariant($" Line {LineNumber}, position {LinePosition}."));
+        return new InvalidOperationException(message + string.Create(CultureInfo.InvariantCulture, $" Line {LineNumber}, position {LinePosition}."));
     }
     public virtual object ReadElementContentAs(Type returnType, ICoreXmlNamespaceResolver namespaceResolver)
     {

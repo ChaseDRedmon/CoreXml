@@ -46,8 +46,8 @@ public sealed class OwnedGenericQNameReaderTests
             EqualOwnedNames(expected, Read(actual, target, route, Resolver(actual)));
             EqualNames(expected, Read(native, target, route, Resolver(native)));
             EqualCursor(xml, native, actual);
-            Assert.Equal(route == "attribute" ? CoreXmlNodeType.Attribute : route == "content" ? CoreXmlNodeType.EndElement : CoreXmlNodeType.Element, actual.NodeType);
-            Assert.Equal(route == "attribute" ? "a" : route == "content" ? "value" : "after", actual.LocalName);
+            Assert.Equal(string.Equals(route, "attribute", StringComparison.Ordinal) ? CoreXmlNodeType.Attribute : string.Equals(route, "content", StringComparison.Ordinal) ? CoreXmlNodeType.EndElement : CoreXmlNodeType.Element, actual.NodeType);
+            Assert.Equal(string.Equals(route, "attribute", StringComparison.Ordinal) ? "a" : string.Equals(route, "content", StringComparison.Ordinal) ? "value" : "after", actual.LocalName);
             Assert.Equal(route is "content" or "attribute" ? "urn:child" : "urn:parent", actual.LookupNamespace("p"));
         }
     }
@@ -63,12 +63,12 @@ public sealed class OwnedGenericQNameReaderTests
             using var actual = Open(xml, bytes, edition);
             using var native = XmlReader.Create(new StringReader(xml));
             actual.Read(); native.Read(); actual.MoveToAttribute("a"); native.MoveToAttribute("a");
-            var resolver = new Context(prefix => prefix == "p" ? "urn:explicit" : "");
-            var nativeResolver = new NativeContext(prefix => prefix == "p" ? "urn:explicit" : "");
+            var resolver = new Context(prefix => string.Equals(prefix, "p", StringComparison.Ordinal) ? "urn:explicit" : "");
+            var nativeResolver = new NativeContext(prefix => string.Equals(prefix, "p", StringComparison.Ordinal) ? "urn:explicit" : "");
             XmlQualifiedName[] expected = [new("first", "urn:explicit"), new("plain", ""), new("last", "urn:explicit")];
             EqualOwnedNames(expected, actual.ReadContentAs(typeof(XmlExpandedName[]), resolver));
             EqualNames(expected, native.ReadContentAs(typeof(XmlQualifiedName[]), nativeResolver));
-            Assert.Equal(new[] { "p", "", "p" }, resolver.Calls);
+            Assert.Equal(new[] { "p", "", "p" }, resolver.Calls, StringComparer.Ordinal);
             Assert.Equal(nativeResolver.Calls, resolver.Calls);
             EqualCursor(xml, native, actual);
             Assert.Equal(" p:first\tplain\r\np:last ", actual.Value);
@@ -88,8 +88,8 @@ public sealed class OwnedGenericQNameReaderTests
             Position(reader, route);
             object expected = list ? new[] { new XmlQualifiedName("\u037F", "urn:values") } : new XmlQualifiedName("\u037F", "urn:values");
             EqualOwnedNames(expected, Read(reader, list ? typeof(XmlQualifiedName[]) : typeof(XmlQualifiedName), route));
-            Assert.Equal(route == "content" ? "value" : "after", reader.LocalName);
-            Assert.Equal(route == "content" ? CoreXmlNodeType.EndElement : CoreXmlNodeType.Element, reader.NodeType);
+            Assert.Equal(string.Equals(route, "content", StringComparison.Ordinal) ? "value" : "after", reader.LocalName);
+            Assert.Equal(string.Equals(route, "content", StringComparison.Ordinal) ? CoreXmlNodeType.EndElement : CoreXmlNodeType.Element, reader.NodeType);
             Assert.Equal(CoreXmlReadState.Interactive, reader.ReadState);
         }
     }
@@ -170,13 +170,13 @@ public sealed class OwnedGenericQNameReaderTests
             using var native = XmlReader.Create(new StringReader(xml));
             Position(actual, route); Position(native, route);
             Type target = list ? typeof(XmlQualifiedName[]) : typeof(XmlQualifiedName);
-            var context = new Context(prefix => prefix == "p" ? "urn:explicit" : null);
+            var context = new Context(prefix => string.Equals(prefix, "p", StringComparison.Ordinal) ? "urn:explicit" : null);
             var error = Assert.Throws<XmlProcessingException>(() => Read(actual, target, route, context));
-            var expected = Assert.Throws<XmlException>(() => Read(native, target, route, new NativeContext(prefix => prefix == "p" ? "urn:explicit" : null)));
+            var expected = Assert.Throws<XmlException>(() => Read(native, target, route, new NativeContext(prefix => string.Equals(prefix, "p", StringComparison.Ordinal) ? "urn:explicit" : null)));
             Assert.IsType<InvalidCastException>(error.InnerException);
             Assert.IsType<InvalidCastException>(expected.InnerException);
             Assert.Equal("The QName has no namespace binding in the supplied context.", error.InnerException!.Message);
-            Assert.Equal(list ? new[] { "p", "q" } : new[] { "q" }, context.Calls);
+            Assert.Equal(list ? new[] { "p", "q" } : new[] { "q" }, context.Calls, StringComparer.Ordinal);
             var (line, position) = OwnedLocation(xml, native);
             Assert.Equal(line, error.LineNumber); Assert.Equal(position, error.LinePosition); Assert.Null(error.SourceUri);
             Assert.Equal($"Content cannot be converted to the type {OwnedTarget(target)}. Line {line}, position {position}.", error.Message);
@@ -207,7 +207,7 @@ public sealed class OwnedGenericQNameReaderTests
             var expected = Assert.Throws<XmlException>(() => Read(native, target, "element", new NativeContext(_ => "urn:explicit")));
             Assert.IsType<FormatException>(error.InnerException); Assert.IsType<FormatException>(expected.InnerException);
             Assert.Equal("The content is not a valid XML qualified name.", error.InnerException!.Message);
-            Assert.Equal(list ? new[] { "p" } : Array.Empty<string>(), context.Calls);
+            Assert.Equal(list ? new[] { "p" } : Array.Empty<string>(), context.Calls, StringComparer.Ordinal);
             var (line, position) = OwnedLocation(xml, native);
             Assert.Equal(line, error.LineNumber); Assert.Equal(position, error.LinePosition); Assert.Null(error.SourceUri);
             Assert.Equal($"Content cannot be converted to the type {OwnedTarget(target)}. Line {line}, position {position}.", error.Message);
@@ -232,7 +232,7 @@ public sealed class OwnedGenericQNameReaderTests
                 throw primary;
             });
             Assert.Same(primary, Xunit.Record.Exception(() => Read(reader, typeof(XmlQualifiedName[]), "named", context)));
-            Assert.Equal(new[] { "p" }, context.Calls); Assert.Equal(CoreXmlReadState.Interactive, reader.ReadState);
+            Assert.Equal(new[] { "p" }, context.Calls, StringComparer.Ordinal); Assert.Equal(CoreXmlReadState.Interactive, reader.ReadState);
             reader.ReadEndElement(); Assert.Equal("after", reader.Name); Assert.Equal("urn:parent", reader.LookupNamespace("p"));
         }
     }
@@ -261,7 +261,7 @@ public sealed class OwnedGenericQNameReaderTests
         Assert.Equal($"Reentrant QName namespace-resolver operation. Line {error.LineNumber}, position {error.LinePosition}.", error.Message);
         Assert.Null(error.SourceUri);
         Assert.Equal(1, error.LineNumber); Assert.Equal(xml.IndexOf("a=", StringComparison.Ordinal) + 1, error.LinePosition);
-        Assert.Equal(new[] { "p" }, context.Calls); Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
+        Assert.Equal(new[] { "p" }, context.Calls, StringComparer.Ordinal); Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         Assert.False(reader.Read()); Assert.Same(error, Xunit.Record.Exception(() => reader.ReadContentAs(typeof(XmlExpandedName), null)));
     }
 
@@ -391,7 +391,7 @@ public sealed class OwnedGenericQNameReaderTests
             if (empty) Assert.Empty(Assert.IsType<XPathNavigator[]>(value));
             else if (value is Array array)
             {
-                Assert.Equal(new[] { "one", "two" }, array.Cast<XPathItem>().Select(x => x.Value));
+                Assert.Equal(new[] { "one", "two" }, array.Cast<XPathItem>().Select(x => x.Value), StringComparer.Ordinal);
                 Assert.Equal(((Array)expected).Cast<XPathItem>().Select(x => (x.GetType(), x.Value, x.ValueType)), array.Cast<XPathItem>().Select(x => (x.GetType(), x.Value, x.ValueType)));
             }
             else
@@ -402,13 +402,13 @@ public sealed class OwnedGenericQNameReaderTests
             }
             Assert.Equal((native.NodeType, native.Name, native.NamespaceURI, native.Value, native.Depth, native.ReadState, native.EOF),
                 (nativeControl.NodeType, nativeControl.Name, nativeControl.NamespaceURI, nativeControl.Value, nativeControl.Depth, nativeControl.ReadState, nativeControl.EOF));
-            Assert.Equal(route == "content" ? "value" : "after", native.LocalName);
-            Assert.Equal(route == "content" ? XmlNodeType.EndElement : XmlNodeType.Element, native.NodeType);
+            Assert.Equal(string.Equals(route, "content", StringComparison.Ordinal) ? "value" : "after", native.LocalName);
+            Assert.Equal(string.Equals(route, "content", StringComparison.Ordinal) ? XmlNodeType.EndElement : XmlNodeType.Element, native.NodeType);
             Assert.Equal(ReadState.Interactive, native.ReadState);
             var nativeLocation = Assert.IsAssignableFrom<IXmlLineInfo>(native);
             var controlLocation = Assert.IsAssignableFrom<IXmlLineInfo>(nativeControl);
             Assert.Equal((nativeLocation.LineNumber, nativeLocation.LinePosition), (controlLocation.LineNumber, controlLocation.LinePosition));
-            if (empty && route != "content")
+            if (empty && !string.Equals(route, "content", StringComparison.Ordinal))
             {
                 var error = Assert.Throws<InvalidCastException>(() => Read(actual, target, route));
                 AssertUnsupportedCause(target, error);
@@ -420,7 +420,7 @@ public sealed class OwnedGenericQNameReaderTests
                 AssertUnsupported(target, actual, error);
                 Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType); Assert.Equal("value", actual.LocalName);
                 Assert.Equal(CoreXmlReadState.Interactive, actual.ReadState);
-                if (route == "content") EqualCursor(xml, native, actual);
+                if (string.Equals(route, "content", StringComparison.Ordinal)) EqualCursor(xml, native, actual);
                 else
                 {
                     Assert.Equal(1, actual.LineNumber);
@@ -512,8 +512,8 @@ public sealed class OwnedGenericQNameReaderTests
     private static void Position(CoreXmlReader reader, string route)
     {
         Assert.True(reader.ReadToFollowing("value", "urn:values"));
-        if (route == "content") Assert.True(reader.Read());
-        if (route == "attribute") Assert.True(reader.MoveToAttribute("a"));
+        if (string.Equals(route, "content", StringComparison.Ordinal)) Assert.True(reader.Read());
+        if (string.Equals(route, "attribute", StringComparison.Ordinal)) Assert.True(reader.MoveToAttribute("a"));
     }
     private static object Read(CoreXmlReader reader, Type target, string route, ICoreXmlNamespaceResolver? context = null) => route switch
     {
@@ -524,8 +524,8 @@ public sealed class OwnedGenericQNameReaderTests
     private static void Position(XmlReader reader, string route)
     {
         Assert.True(reader.ReadToFollowing("value", "urn:values"));
-        if (route == "content") Assert.True(reader.Read());
-        if (route == "attribute") Assert.True(reader.MoveToAttribute("a"));
+        if (string.Equals(route, "content", StringComparison.Ordinal)) Assert.True(reader.Read());
+        if (string.Equals(route, "attribute", StringComparison.Ordinal)) Assert.True(reader.MoveToAttribute("a"));
     }
     private static object Read(XmlReader reader, Type target, string route, IXmlNamespaceResolver? context = null) => route switch
     {

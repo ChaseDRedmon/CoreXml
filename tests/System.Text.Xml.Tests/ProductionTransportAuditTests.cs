@@ -44,7 +44,7 @@ public sealed class ProductionTransportAuditTests(ITestOutputHelper output)
         foreach (bool structured in new[] { false, true })
         {
             var comparison = ProductionTransportAudit.Compare(ordinary, capped, first, second, structured);
-            var result = comparison.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value); result.Add("InputReportSha256", inputs);
+            var result = comparison.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value, StringComparer.Ordinal); result.Add("InputReportSha256", inputs);
             byte[] bytes = JsonSerializer.SerializeToUtf8Bytes(result); Assert.InRange(bytes.Length, 1, 32 * 1024 * 1024);
             using (var file = new FileStream(Path.Combine(directory, structured ? "status-location.json" : "strict.json"), FileMode.CreateNew)) file.Write(bytes);
             if (candidate)
@@ -57,7 +57,7 @@ public sealed class ProductionTransportAuditTests(ITestOutputHelper output)
                     Assert.True(comparison.GetProperty("EqualExpectationMismatchCount").GetInt32() > 0);
                     var paired = ordinary.GetProperty("Rows").EnumerateArray().Zip(capped.GetProperty("Rows").EnumerateArray()).SelectMany(p =>
                         p.First.GetProperty("Results").EnumerateArray().Zip(p.Second.GetProperty("Results").EnumerateArray()).Select(r => (Profile: Get(p.First.GetProperty("Profile"), "Id"), r.First, r.Second))).ToArray();
-                    int reasons = paired.Count(p => Get(p.First, "Reason") != Get(p.Second, "Reason")); Expect(comparison, "RawReasonDifferenceCount", reasons);
+                    int reasons = paired.Count(p => !string.Equals(Get(p.First, "Reason"), Get(p.Second, "Reason"), StringComparison.Ordinal)); Expect(comparison, "RawReasonDifferenceCount", reasons);
                     // Positive rejection locations are necessary even for equal
                     // actual native failures. Compare their identities directly.
                     var insufficient = paired.Where(p => p.First.GetProperty("InputSha256").ValueKind != JsonValueKind.Null && (MissingLocation(p.First) || MissingLocation(p.Second)))
@@ -71,12 +71,12 @@ public sealed class ProductionTransportAuditTests(ITestOutputHelper output)
             // Both report carriers are authenticated, not just equal claims.
             // Substitute a different valid input hash solely in report metadata.
             var altered = JsonNode.Parse(ordinary.GetRawText())!; var attempted = altered["Rows"]![4]!["Results"]!.AsArray().Where(c => c!["InputSha256"] is not null).ToArray();
-            string sha = (string)attempted[0]!["InputSha256"]!; attempted[0]!["InputSha256"] = attempted.First(c => (string)c!["InputSha256"]! != sha)!["InputSha256"]!.DeepClone();
+            string sha = (string)attempted[0]!["InputSha256"]!; attempted[0]!["InputSha256"] = attempted.First(c => !string.Equals((string)c!["InputSha256"]!, sha, StringComparison.Ordinal))!["InputSha256"]!.DeepClone();
             Assert.ThrowsAny<XunitException>(() => ProductionTransportAudit.Validate(JsonSerializer.SerializeToElement(altered), false, true, originals, catalog, overlay, archive));
             // A raw reason change on a fully bound accepted observation is a
             // strict difference, but status/location may waive only that reason.
             var changed = JsonNode.Parse(capped.GetRawText())!;
-            var accepted = changed["Rows"]![4]!["Results"]!.AsArray().First(c => c?["ProductionEvaluation"]?["Outcome"]?.GetValue<string>() == "accepted-to-eof")!;
+            var accepted = changed["Rows"]![4]!["Results"]!.AsArray().First(c => string.Equals(c?["ProductionEvaluation"]?["Outcome"]?.GetValue<string>(), "accepted-to-eof", StringComparison.Ordinal))!;
             accepted["Reason"] = "different metadata observation";
             var changedReport = JsonSerializer.SerializeToElement(changed);
             Expect(ProductionTransportAudit.Compare(ordinary, changedReport, first, second, false), "DifferenceCount", 1);
@@ -90,7 +90,7 @@ public sealed class ProductionTransportAuditTests(ITestOutputHelper output)
         static bool MissingLocation(JsonElement row)
         {
             var evidence = row.GetProperty("ProductionEvaluation");
-            return evidence.ValueKind == JsonValueKind.Null || Get(evidence, "Outcome") == "rejected" && new[] { "LineNumber", "LinePosition" }.Any(k => evidence.GetProperty(k).ValueKind != JsonValueKind.Number || evidence.GetProperty(k).GetInt32() <= 0);
+            return evidence.ValueKind == JsonValueKind.Null || string.Equals(Get(evidence, "Outcome"), "rejected", StringComparison.Ordinal) && new[] { "LineNumber", "LinePosition" }.Any(k => evidence.GetProperty(k).ValueKind != JsonValueKind.Number || evidence.GetProperty(k).GetInt32() <= 0);
         }
     }
 }

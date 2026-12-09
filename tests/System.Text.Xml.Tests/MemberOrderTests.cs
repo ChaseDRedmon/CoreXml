@@ -28,10 +28,10 @@ public sealed class MemberOrderTests
     [InlineData("type")] [InlineData("getter")] [InlineData("namespace")] [InlineData("kind")] [InlineData("name")] [InlineData("xmlns")] [InlineData("nil")]
     public void New_constructor_delegates_to_exact_legacy_boundary_checks(string failure)
     {
-        Type type = failure == "type" ? null! : typeof(int); Func<object, object?> get = failure == "getter" ? null! : _ => 1;
-        string ns = failure == "namespace" ? null! : failure == "nil" ? "http://www.w3.org/2001/XMLSchema-instance" : "";
-        string name = failure == "name" ? "bad name" : failure == "xmlns" ? "xmlns" : failure == "nil" ? "nil" : "v";
-        var kind = failure == "kind" ? (XmlMemberKind)99 : failure is "xmlns" or "nil" ? XmlMemberKind.Attribute : XmlMemberKind.Element;
+        Type type = string.Equals(failure, "type", StringComparison.Ordinal) ? null! : typeof(int); Func<object, object?> get = string.Equals(failure, "getter", StringComparison.Ordinal) ? null! : _ => 1;
+        string ns = string.Equals(failure, "namespace", StringComparison.Ordinal) ? null! : string.Equals(failure, "nil", StringComparison.Ordinal) ? "http://www.w3.org/2001/XMLSchema-instance" : "";
+        string name = string.Equals(failure, "name", StringComparison.Ordinal) ? "bad name" : string.Equals(failure, "xmlns", StringComparison.Ordinal) ? "xmlns" : string.Equals(failure, "nil", StringComparison.Ordinal) ? "nil" : "v";
+        var kind = string.Equals(failure, "kind", StringComparison.Ordinal) ? (XmlMemberKind)99 : failure is "xmlns" or "nil" ? XmlMemberKind.Attribute : XmlMemberKind.Element;
         var old = Xunit.Record.Exception(() => new XmlPropertyInfo(name, type, get, null, kind, ns, false));
         var current = Xunit.Record.Exception(() => new XmlPropertyInfo(name, type, get, null, kind, ns, false, int.MinValue));
         Assert.NotNull(old); Assert.NotNull(current); Assert.Equal(old.GetType(), current.GetType()); Assert.Equal(old.Message, current.Message);
@@ -48,7 +48,7 @@ public sealed class MemberOrderTests
     public void All_twelve_metadata_routes_use_one_sorted_definition_with_correct_read_indices(string route, bool typed)
     {
         int factories = 0; var value = new Model(); var info = new XmlTypeInfo<Model>("member", () => { factories++; return new Model(); }, Members());
-        Assert.Equal(new[] { "first", "low", "zero", "other", "tail", "high" }, info.Properties.Select(p => p.Name));
+        Assert.Equal(new[] { "first", "low", "zero", "other", "tail", "high" }, info.Properties.Select(p => p.Name), StringComparer.Ordinal);
         Assert.Equal(new[] { int.MinValue, int.MinValue, 0, 0, int.MaxValue, int.MaxValue }, info.Properties.Select(p => p.Order));
         Assert.Empty(value.Trace); Assert.Equal(0, factories); var options = new XmlSerializerOptions { TypeInfoResolver = XmlTypeInfoResolver.Combine() }; XmlTypeInfo untyped = info;
         string wire = ""; Model? copy = null; const string input = "<member high='2' low='4'><tail>1</tail><other>6</other><zero>5</zero><first>3</first></member>";
@@ -67,7 +67,7 @@ public sealed class MemberOrderTests
         }
         if (route.StartsWith("write", StringComparison.Ordinal)) {
             Assert.Equal("<member low=\"4\" high=\"2\"><first>3</first><zero>5</zero><other>6</other><tail>1</tail></member>", wire);
-            Assert.Equal(new[] { "low", "high", "first", "zero", "other", "tail" }, value.Trace); Assert.Equal(0, factories);
+            Assert.Equal(new[] { "low", "high", "first", "zero", "other", "tail" }, value.Trace, StringComparer.Ordinal); Assert.Equal(0, factories);
         }
         else {
             Assert.NotNull(copy); Assert.Empty(copy.Trace); Assert.Equal(6, copy.Seen.Count); Assert.Equal(1, copy.Seen["tail"]); Assert.Equal(2, copy.Seen["high"]); Assert.Equal(3, copy.Seen["first"]); Assert.Equal(4, copy.Seen["low"]); Assert.Equal(5, copy.Seen["zero"]); Assert.Equal(6, copy.Seen["other"]); Assert.Equal(1, factories);
@@ -92,7 +92,7 @@ public sealed class MemberOrderTests
         int starts = 0, disposals = 0, yields = 0; var failure = new IOException("enumeration failure");
         IEnumerable<XmlPropertyInfo> Source() { starts++; try { yields++; yield return Members()[0]; if (fail) throw failure; yields++; yield return Members()[2]; } finally { disposals++; } }
         if (fail) Assert.Same(failure, Assert.Throws<IOException>(() => new XmlTypeInfo<Model>("m", null, Source())));
-        else Assert.Equal(new[] { "first", "tail" }, new XmlTypeInfo<Model>("m", null, Source()).Properties.Select(p => p.Name));
+        else Assert.Equal(new[] { "first", "tail" }, new XmlTypeInfo<Model>("m", null, Source()).Properties.Select(p => p.Name), StringComparer.Ordinal);
         Assert.Equal(1, starts); Assert.Equal(1, disposals); Assert.Equal(fail ? 1 : 2, yields);
     }
 
@@ -113,7 +113,7 @@ public sealed class MemberOrderTests
         var element = new XmlPropertyInfo("v", typeof(int), _ => 1, null, XmlMemberKind.Element, "", false, int.MinValue);
         var text = new XmlPropertyInfo("t", typeof(string), _ => "body", null, XmlMemberKind.Text, "", false, int.MaxValue);
         XmlPropertyInfo[] members = kind switch { "null" => [text, null!, element], "duplicate" => [element, element], "text" => [text, new XmlPropertyInfo("other", typeof(string), _ => "body", null, XmlMemberKind.Text, "", false, int.MinValue)], _ => [text, element] };
-        if (kind == "mixed") Assert.Throws<NotSupportedException>(() => new XmlTypeInfo<Model>("m", null, members));
+        if (string.Equals(kind, "mixed", StringComparison.Ordinal)) Assert.Throws<NotSupportedException>(() => new XmlTypeInfo<Model>("m", null, members));
         else { var error = Assert.Throws<ArgumentException>(() => new XmlTypeInfo<Model>("m", null, members)); Assert.Equal("properties", error.ParamName); }
     }
 
@@ -124,7 +124,7 @@ public sealed class MemberOrderTests
             new XmlPropertyInfo("late", typeof(int), o => ((TextModel)o).Late, (o,v) => ((TextModel)o).Late = (int)v!, XmlMemberKind.Attribute, "", false, int.MaxValue),
             new XmlPropertyInfo("body", typeof(string), o => ((TextModel)o).Text, (o,v) => ((TextModel)o).Text = (string)v!, XmlMemberKind.Text, "", false, int.MinValue),
             new XmlPropertyInfo("early", typeof(int), o => ((TextModel)o).Early, (o,v) => ((TextModel)o).Early = (int)v!, XmlMemberKind.Attribute, "", false, -3)]);
-        Assert.Equal(new[] { "body", "early", "late" }, info.Properties.Select(p => p.Name));
+        Assert.Equal(new[] { "body", "early", "late" }, info.Properties.Select(p => p.Name), StringComparer.Ordinal);
         var options = new XmlSerializerOptions(); var copy = S.Deserialize("<text late='8' early='6'>hello</text>", options, info)!;
         Assert.Equal("hello", copy.Text); Assert.Equal(8, copy.Late); Assert.Equal(6, copy.Early);
         Assert.Equal("<text early=\"6\" late=\"8\">hello</text>", S.Serialize(copy, options, info));
@@ -138,20 +138,20 @@ public sealed class MemberOrderTests
             new XmlPropertyInfo("v", typeof(int), _ => 2, (o,v) => ((Model)o).Seen["b"] = (int)v!, XmlMemberKind.Element, "urn:b", false, 2),
             new XmlPropertyInfo("v", typeof(int), _ => 1, (o,v) => ((Model)o).Seen["c"] = (int)v!, XmlMemberKind.Element, "urn:a", false, -2)]);
         var options = new XmlSerializerOptions(); var xml = S.Serialize(new Model(), options, info); var tree = XElement.Parse(xml);
-        Assert.Equal(new[] { "{urn:a}v", "{urn:b}v" }, tree.Elements().Select(e => e.Name.ToString()));
+        Assert.Equal(new[] { "{urn:a}v", "{urn:b}v" }, tree.Elements().Select(e => e.Name.ToString()), StringComparer.Ordinal);
         var copy = S.Deserialize(xml, options, info)!; Assert.Equal(3, copy.Seen["a"]); Assert.Equal(2, copy.Seen["b"]); Assert.Equal(1, copy.Seen["c"]);
     }
 
     [Fact]
     public void Immutable_replacement_profiles_keep_shared_source_and_owner_caches_isolated()
     {
-        var source = new XmlTypeInfo<Model>("m", () => new Model(), Members()); var reversed = new XmlTypeInfo<Model>("m", () => new Model(), source.Properties.Select(p => new XmlPropertyInfo(p.Name, p.PropertyType, p.Get, p.Set, p.Kind, p.NamespaceUri, p.IsRequired, p.Name == "tail" ? int.MinValue : int.MaxValue)));
+        var source = new XmlTypeInfo<Model>("m", () => new Model(), Members()); var reversed = new XmlTypeInfo<Model>("m", () => new Model(), source.Properties.Select(p => new XmlPropertyInfo(p.Name, p.PropertyType, p.Get, p.Set, p.Kind, p.NamespaceUri, p.IsRequired, string.Equals(p.Name, "tail", StringComparison.Ordinal) ? int.MinValue : int.MaxValue)));
         int left = 0, right = 0; var resolver = new FixedResolver(source);
         var a = new XmlSerializerOptions { TypeInfoResolver = resolver.WithAddedModifier(info => { Interlocked.Increment(ref left); return info; }) };
         var b = new XmlSerializerOptions { TypeInfoResolver = resolver.WithAddedModifier(_ => { Interlocked.Increment(ref right); return reversed; }) };
         a.MakeReadOnly(); b.MakeReadOnly();
         Parallel.For(0, 32, n => { var tree = XElement.Parse(S.Serialize(new Model(), n % 2 == 0 ? a : b)); Assert.Equal(n % 2 == 0 ? "first" : "tail", tree.Elements().First().Name.LocalName); });
-        Assert.Equal(1, left); Assert.Equal(1, right); Assert.Equal("first", source.Properties.First().Name); Assert.Equal("tail", reversed.Properties.First().Name);
+        Assert.Equal(1, left); Assert.Equal(1, right); Assert.Equal("first", source.Properties[0].Name); Assert.Equal("tail", reversed.Properties[0].Name);
     }
 
     private static XmlPropertyInfo[] Members() => [

@@ -15,24 +15,23 @@ internal static class RuleIndexMetadataAudit
     private static readonly string[] HistoricalNames = ["Letter", "BaseChar", "Ideographic", "CombiningChar", "Digit", "Extender"];
     internal static string[]? References(string raw)
     {
-        const string group = @"\[([^\[\]]*)\]";
+        const string group = @"\[(?<ref>[^\[\]]*)\]";
         // Python's Unicode whitespace includes these four separators as well.
         const string space = @"[\s\x1c-\x1f]";
-        var groups = Regex.Matches(raw, group);
-        string remainder = Regex.Replace(raw, group, "");
-        if (remainder.Contains('[') || remainder.Contains(']') || groups.Any(g => !Regex.IsMatch(g.Groups[1].Value, $@"\A[1-9][0-9]*[a-z]?(?:{space}*,{space}*[1-9][0-9]*[a-z]?)*\z"))) return null;
-        return groups.SelectMany(g => g.Groups[1].Value.Split(',')).Select(k => Regex.Replace(k, $@"\A{space}+|{space}+\z", "")).Distinct(StringComparer.Ordinal).ToArray();
+        var groups = Regex.Matches(raw, group, RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1));
+        string remainder = Regex.Replace(raw, group, "", RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1));
+        if (remainder.Contains('[') || remainder.Contains(']') || groups.Any(g => !Regex.IsMatch(g.Groups["ref"].Value, $@"\A[1-9][0-9]*[a-z]?(?:{space}*,{space}*[1-9][0-9]*[a-z]?)*\z", RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1)))) return null;
+        return groups.SelectMany(g => g.Groups["ref"].Value.Split(',')).Select(k => Regex.Replace(k, $@"\A{space}+|{space}+\z", "", RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1))).Distinct(StringComparer.Ordinal).ToArray();
     }
 
     internal static JsonElement Citation(IReadOnlyDictionary<string, string> attributes, string target)
     {
         string raw = attributes.GetValueOrDefault("SECTIONS", ""), recommendation = attributes.GetValueOrDefault("RECOMMENDATION", "");
         string[]? keys = References(raw);
-        string family = target == "NS10-ed3" ? "NS1.0" : "XML1.0";
-        string qualification = keys is null ? "ambiguous" : keys.Length == 0 ? raw.Length == 0 ? "unmapped" : "section-only" :
-            recommendation != family || attributes.GetValueOrDefault("VERSION", "1.0") != "1.0" ? "historical-or-other-recommendation" : "historical-or-edition-unspecified";
-        var result = new Dictionary<string, object?> { ["RawSections"] = raw, ["ProductionKeys"] = keys, ["ExactRuleKeys"] = Array.Empty<string>(), ["Qualification"] = qualification };
-        if (target == "XML10-ed5" && keys is { Length: > 0 })
+        string family = string.Equals(target, "NS10-ed3", StringComparison.Ordinal) ? "NS1.0" : "XML1.0";
+        string qualification = keys is null ? "ambiguous" : keys.Length == 0 ? raw.Length == 0 ? "unmapped" : "section-only" : !string.Equals(recommendation, family, StringComparison.Ordinal) || !string.Equals(attributes.GetValueOrDefault("VERSION", "1.0"), "1.0", StringComparison.Ordinal) ? "historical-or-other-recommendation" : "historical-or-edition-unspecified";
+        var result = new Dictionary<string, object?>(StringComparer.Ordinal) { ["RawSections"] = raw, ["ProductionKeys"] = keys, ["ExactRuleKeys"] = Array.Empty<string>(), ["Qualification"] = qualification };
+        if (string.Equals(target, "XML10-ed5", StringComparison.Ordinal) && keys is { Length: > 0 })
         {
             var names = new Dictionary<string, string>(StringComparer.Ordinal);
             for (int i = 0; i < HistoricalNames.Length; i++)
@@ -48,16 +47,16 @@ internal static class RuleIndexMetadataAudit
     internal static void CheckRegistry(JsonElement registry)
     {
         var profiles = registry.GetProperty("Profiles").EnumerateArray().ToArray();
-        Assert.Equal(new[] { "XML10-ed5", "NS10-ed3", "XML10-ed4" }, profiles.Select(p => Get(p, "Id")));
+        Assert.Equal(new[] { "XML10-ed5", "NS10-ed3", "XML10-ed4" }, profiles.Select(p => Get(p, "Id")), StringComparer.Ordinal);
         foreach (var (profile, expectedCounts, hash) in new[]
         {
-            (profiles[0], new Dictionary<string, int> { ["production"] = 79, ["WFC"] = 12, ["VC"] = 26 }, "2f155711b3a5bd3a06bbc5350740ec852f8bd71c5ae8bbc7ddd99c1735da0a77"),
-            (profiles[1], new Dictionary<string, int> { ["production"] = 19, ["NSC"] = 4 }, "7e7c50feaa7343d437c14e747dd599ede09c78165aec7b1acd38286fddfa1b5d"),
-            (profiles[2], new Dictionary<string, int> { ["production"] = 84, ["WFC"] = 12, ["VC"] = 26 }, "1c417145ea53b1e9016c35a601309d7757083c3df29cfd2436fe110cdeb32ace")
+            (profiles[0], new Dictionary<string, int>(StringComparer.Ordinal) { ["production"] = 79, ["WFC"] = 12, ["VC"] = 26 }, "2f155711b3a5bd3a06bbc5350740ec852f8bd71c5ae8bbc7ddd99c1735da0a77"),
+            (profiles[1], new Dictionary<string, int>(StringComparer.Ordinal) { ["production"] = 19, ["NSC"] = 4 }, "7e7c50feaa7343d437c14e747dd599ede09c78165aec7b1acd38286fddfa1b5d"),
+            (profiles[2], new Dictionary<string, int>(StringComparer.Ordinal) { ["production"] = 84, ["WFC"] = 12, ["VC"] = 26 }, "1c417145ea53b1e9016c35a601309d7757083c3df29cfd2436fe110cdeb32ace")
         })
         {
             var rules = profile.GetProperty("Rules").EnumerateArray().ToArray();
-            Expect(JsonSerializer.SerializeToElement(new { Counts = rules.GroupBy(r => Get(r, "Kind")).ToDictionary(g => g.Key, g => g.Count()) }), "Counts", expectedCounts);
+            Expect(JsonSerializer.SerializeToElement(new { Counts = rules.GroupBy(r => Get(r, "Kind"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal) }), "Counts", expectedCounts);
             Assert.Equal(rules.Length, rules.Select(r => (Get(r, "Kind"), Get(r, "Key"))).Distinct().Count());
             Assert.Equal(rules.Length, rules.Select(r => Get(r, "Anchor")).Distinct(StringComparer.Ordinal).Count());
             Assert.Equal(hash, CanonicalHash(profile));
@@ -71,9 +70,9 @@ internal static class RuleIndexMetadataAudit
         static bool Linked(JsonElement c) => c.GetProperty("CuratedFixtureEvidence").GetArrayLength() != 0;
         return JsonSerializer.SerializeToElement(new
         {
-            StatusCounts = cases.GroupBy(Status).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => new { Status = g.Key, WithCuratedFixtureEvidence = g.Count(Linked), WithoutCuratedFixtureEvidence = g.Count(c => !Linked(c)) }),
-            FailIds = cases.Where(c => Status(c) == "fail").Select(c => Get(c, "Id")),
-            HarnessErrorIds = cases.Where(c => Status(c) == "harness-error").Select(c => Get(c, "Id")),
+            StatusCounts = cases.GroupBy(Status, StringComparer.Ordinal).OrderBy(g => g.Key, StringComparer.Ordinal).Select(g => new { Status = g.Key, WithCuratedFixtureEvidence = g.Count(Linked), WithoutCuratedFixtureEvidence = g.Count(c => !Linked(c)) }),
+            FailIds = cases.Where(c => string.Equals(Status(c), "fail", StringComparison.Ordinal)).Select(c => Get(c, "Id")),
+            HarnessErrorIds = cases.Where(c => string.Equals(Status(c), "harness-error", StringComparison.Ordinal)).Select(c => Get(c, "Id")),
             RulesWithoutCuratedFixtureIds = profile.GetProperty("Rules").EnumerateArray().Where(r => r.GetProperty("CuratedFixtureIds").GetArrayLength() == 0).OrderBy(r => Get(r, "Kind"), StringComparer.Ordinal).ThenBy(r => Get(r, "Key"), StringComparer.Ordinal).Select(r => new { Kind = Get(r, "Kind"), Key = Get(r, "Key") })
         });
     }
@@ -118,7 +117,7 @@ internal static class RuleIndexMetadataAudit
         foreach (var profile in profiles)
         {
             string target = Get(profile, "Id");
-            var row = Assert.Single(matrix.GetProperty("Rows").EnumerateArray(), r => Get(r.GetProperty("Profile"), "Id") == target);
+            var row = Assert.Single(matrix.GetProperty("Rows").EnumerateArray(), r => string.Equals(Get(r.GetProperty("Profile"), "Id"), target, StringComparison.Ordinal));
             Expect(row.GetProperty("Profile"), "ProcessingCombination", "XML10-ed5/NS10-ed3"); Equal(profile.GetProperty("RecommendationUri"), row.GetProperty("Profile").GetProperty("RecommendationUri"));
             var observations = row.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(originals.Length, observations.Length);
             var registryRules = profile.GetProperty("Rules").EnumerateArray().Select(r => new RuleIndexCoverageAudit.Rule(Get(r, "Kind"), Get(r, "Key"))).ToHashSet();
@@ -128,25 +127,26 @@ internal static class RuleIndexMetadataAudit
                 ProductionTransportAudit.CheckStatus(c, target);
                 if (c.GetProperty("InputSha256").GetString() is { } sha) Assert.Contains(sha, snapshotHashes);
                 var evidence = RuleIndexCuratedAudit.Project(pins, c, target, registryRules);
-                return new { Id = original.Id, Attributes = c.GetProperty("Attributes"), Citation = Citation(original.Attributes, target), Observation = new[] { "Status", "ExecutionStatus", "InputSha256", "CoverageStatus", "CoverageReason", "Reason" }.ToDictionary(k => k, k => c.GetProperty(k)), CuratedFixtureEvidence = evidence, Evaluation = candidate ? c.GetProperty("ProductionEvaluation") : (JsonElement?)null };
+                return new { Id = original.Id, Attributes = c.GetProperty("Attributes"), Citation = Citation(original.Attributes, target), Observation = new[] { "Status", "ExecutionStatus", "InputSha256", "CoverageStatus", "CoverageReason", "Reason" }.ToDictionary(k => k, k => c.GetProperty(k), StringComparer.Ordinal), CuratedFixtureEvidence = evidence, Evaluation = candidate ? c.GetProperty("ProductionEvaluation") : (JsonElement?)null };
             }).ToArray();
             var rules = profile.GetProperty("Rules").EnumerateArray().Select(r =>
             {
                 string kind = Get(r, "Kind"), key = Get(r, "Key");
-                return new { Kind = kind, Key = key, CuratedFixtureIds = cases.Where(c => c.CuratedFixtureEvidence.Any(e => Get(e, "Kind") == kind && Get(e, "Key") == key)).Select(c => c.Id).ToArray(), ExplicitCitationIds = cases.Where(c => kind == "production" && c.Citation.GetProperty("ExactRuleKeys").EnumerateArray().Any(k => k.GetString() == key)).Select(c => c.Id).ToArray() };
+                return new { Kind = kind, Key = key, CuratedFixtureIds = cases.Where(c => c.CuratedFixtureEvidence.Any(e => string.Equals(Get(e, "Kind"), kind, StringComparison.Ordinal) && string.Equals(Get(e, "Key"), key, StringComparison.Ordinal))).Select(c => c.Id).ToArray(), ExplicitCitationIds = cases.Where(c => string.Equals(kind, "production", StringComparison.Ordinal) && c.Citation.GetProperty("ExactRuleKeys").EnumerateArray().Any(k => string.Equals(k.GetString(), key, StringComparison.Ordinal))).Select(c => c.Id).ToArray() };
             }).ToArray();
             var fullRules = profile.GetProperty("Rules").EnumerateArray().Zip(rules, (r, link) =>
             {
-                var fields = r.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value); fields.Add("ExplicitCitationIds", link.ExplicitCitationIds); fields.Add("CuratedFixtureIds", link.CuratedFixtureIds); return fields;
+                var fields = r.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value, StringComparer.Ordinal); fields.Add("ExplicitCitationIds", link.ExplicitCitationIds); fields.Add("CuratedFixtureIds", link.CuratedFixtureIds); return fields;
             }).ToArray();
             var fullCases = cases.Select(c =>
             {
-                var fields = new Dictionary<string, object?> { ["Id"] = c.Id, ["Attributes"] = c.Attributes, ["Citation"] = c.Citation, ["Observation"] = c.Observation, ["CuratedFixtureEvidence"] = c.CuratedFixtureEvidence };
+                var fields = new Dictionary<string, object?>(StringComparer.Ordinal) { ["Id"] = c.Id, ["Attributes"] = c.Attributes, ["Citation"] = c.Citation, ["Observation"] = c.Observation, ["CuratedFixtureEvidence"] = c.CuratedFixtureEvidence };
                 if (candidate) fields.Add("ProductionEvaluation", c.Evaluation!.Value); return fields;
             }).ToArray();
             projections.Add(JsonSerializer.SerializeToElement(new { Id = target, RecommendationUri = profile.GetProperty("RecommendationUri"), SourceSha256 = profile.GetProperty("SourceSha256"), Rules = fullRules, Cases = fullCases }));
         }
-        var report = new Dictionary<string, object?> { ["SchemaVersion"] = 1,
+        var report = new Dictionary<string, object?>(StringComparer.Ordinal)
+        { ["SchemaVersion"] = 1,
             ["Claim"] = "Corpus citations and supplied matrix observations only; no conformance claim. Production citations do not establish WFC/VC/NSC evidence. Provenance flags are input assertions, not independent source/binary authentication. Shared execution is not independent rule testing.",
             ["EngineIdentity"] = matrix.GetProperty("EngineIdentity"), ["ProcessingAxes"] = matrix.GetProperty("ProcessingAxes") };
         if (matrix.TryGetProperty("RoutingContract", out var routing)) { report.Add("RoutingContract", routing); report.Add("EngineLabelSemantics", matrix.GetProperty("EngineLabelSemantics")); }
@@ -165,11 +165,11 @@ internal static class RuleIndexMetadataAudit
 
     internal static void WriteIndex(string path, JsonElement index, string matrixHash, string registryHash, bool summary, JsonElement? binding = null, int limit = 32 * 1024 * 1024)
     {
-        var result = index.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value);
+        var result = index.EnumerateObject().ToDictionary(p => p.Name, p => (object?)p.Value, StringComparer.Ordinal);
         result.Add("Inputs", new { MatrixSha256 = matrixHash, RegistrySha256 = registryHash });
         if (summary) result["Profiles"] = index.GetProperty("Profiles").EnumerateArray().Select(p =>
         {
-            var fields = p.EnumerateObject().ToDictionary(e => e.Name, e => e.Value); fields.Add("EvidenceSummary", EvidenceSummary(p)); return fields;
+            var fields = p.EnumerateObject().ToDictionary(e => e.Name, e => e.Value, StringComparer.Ordinal); fields.Add("EvidenceSummary", EvidenceSummary(p)); return fields;
         }).ToArray();
         if (binding is { } bound) result["ArchiveBinding"] = bound;
         byte[] encoded = JsonSerializer.SerializeToUtf8Bytes(result); Assert.InRange(encoded.Length, 1, limit);
@@ -200,8 +200,8 @@ internal static class RuleIndexMetadataAudit
         // Exact provenance gate before reading the snapshot or source oracle.
         // The unauthenticated smoke lacks SelectedSnapshot entirely.
         static bool IsTrue(JsonElement value, string key) => value.TryGetProperty(key, out var flag) && flag.ValueKind == JsonValueKind.True;
-        Assert.True(Get(matrix, "ManifestSha256") == "a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52" &&
-            provenance.TryGetProperty("ArchiveSha256", out var archiveHash) && archiveHash.ValueKind == JsonValueKind.String && archiveHash.GetString() == CanonicalCorpusAudit.ArchiveHash &&
+        Assert.True(string.Equals(Get(matrix, "ManifestSha256"), "a10d3fc409fc0de5ea1758d2e4fe6efcbc51df6d1942c80f299dbbe085b2fd52", StringComparison.Ordinal) &&
+            provenance.TryGetProperty("ArchiveSha256", out var archiveHash) && archiveHash.ValueKind == JsonValueKind.String && string.Equals(archiveHash.GetString(), CanonicalCorpusAudit.ArchiveHash, StringComparison.Ordinal) &&
             IsTrue(provenance, "MatchesPinnedArchive") && IsTrue(provenance, "SelectedSnapshotVerified") && IsTrue(baseline, "IdentityVerified") &&
             provenance.TryGetProperty("SelectedSnapshot", out var assertedSnapshot) && IsTrue(assertedSnapshot, "Verified"), "unverified matrix provenance assertions");
         var snapshot = provenance.GetProperty("SelectedSnapshot");
@@ -210,7 +210,7 @@ internal static class RuleIndexMetadataAudit
         if (ReaderRoutingAudit.Matrix(matrix, "historical", live: false) is null)
         {
             if (identity.TryGetProperty("OwnedExceptionType", out _))
-            { Expect(identity, "OwnedExceptionType", "System.Text.Xml.XmlProcessingException"); Assert.Equal(new[] { "XmlConformance", "production-secure-wrapper", "System.Xml-parser" }, components.Prepend(identity.GetProperty("Tool")).Select(c => Get(c, "Role"))); }
+            { Expect(identity, "OwnedExceptionType", "System.Text.Xml.XmlProcessingException"); Assert.Equal(new[] { "XmlConformance", "production-secure-wrapper", "System.Xml-parser" }, components.Prepend(identity.GetProperty("Tool")).Select(c => Get(c, "Role")), StringComparer.Ordinal); }
         }
         foreach (var component in components.Prepend(identity.GetProperty("Tool")))
         { Assert.Matches("^[0-9a-f]{64}$", Get(component, "Sha256")); Expect(component, "HashStatus", "observed-on-disk-file-not-verified-loaded-image"); }

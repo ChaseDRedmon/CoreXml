@@ -76,13 +76,13 @@ public sealed class OwnedProcessingExceptionTests
         Assert.Same(typeof(XmlSerializerOptions).Assembly, type.Assembly);
         var properties = type.GetProperties(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly);
         Assert.Equal(new[] { "LineNumber", "LinePosition", "SourceUri" },
-            properties.Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal));
+            properties.Select(p => p.Name).OrderBy(n => n, StringComparer.Ordinal), StringComparer.Ordinal);
         foreach (var property in properties)
         {
             Assert.True(property.GetMethod!.IsPublic);
             Assert.Null(property.GetSetMethod(nonPublic: true));
             Assert.Empty(property.GetIndexParameters());
-            Assert.Equal(property.Name == "SourceUri" ? typeof(string) : typeof(int), property.PropertyType);
+            Assert.Equal(string.Equals(property.Name, "SourceUri", StringComparison.Ordinal) ? typeof(string) : typeof(int), property.PropertyType);
         }
         var constructor = Assert.Single(type.GetConstructors());
         Assert.Equal(new[] { typeof(string), typeof(Exception), typeof(int), typeof(int), typeof(string) },

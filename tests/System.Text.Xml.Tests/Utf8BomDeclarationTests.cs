@@ -30,7 +30,7 @@ public sealed class Utf8BomDeclarationTests
             // Retire native binder/async diagnostic comparisons: all four routes now use the owned parser.
             var error = await Assert.ThrowsAsync<XmlProcessingException>(() => Read(route, stream));
             OwnedReaderFailureAssertions.AssertParserFailure(error, ParserErrorCode.InvalidEncoding,
-                encoding == "utf-16" ? "Generic UTF-16 requires a matching byte-order mark."
+string.Equals(encoding, "utf-16", StringComparison.Ordinal) ? "Generic UTF-16 requires a matching byte-order mark."
                     : "XML encoding declaration contradicts the byte-order mark or signature.");
             Assert.False(stream.Closed);
             if (route >= 2) Assert.True(stream.AsyncReads > 0);
@@ -132,11 +132,11 @@ public sealed class Utf8BomDeclarationTests
         for (int route = 0; route < 4; route++)
         foreach (var encoding in new Encoding[] { Encoding.Latin1, Encoding.Unicode, Encoding.BigEndianUnicode })
         {
-            string name = encoding == Encoding.Latin1 ? "iso-8859-1" : "utf-16";
+            string name = encoding.Equals(Encoding.Latin1) ? "iso-8859-1" : "utf-16";
             byte[] bytes = encoding.GetPreamble().Concat(encoding.GetBytes(Declaration(name) + Body(route, "é"))).ToArray();
             AssertHistoricalValue(route, bytes, "é");
             using var stream = new Input(bytes, 1, route >= 2);
-            if (encoding == Encoding.Latin1) await AssertUnsupported(route, stream);
+            if (encoding.Equals(Encoding.Latin1)) await AssertUnsupported(route, stream);
             else Assert.Equal("é", await Read(route, stream));
             Assert.False(stream.Closed);
         }
@@ -302,7 +302,7 @@ public sealed class Utf8BomDeclarationTests
             case 1: return XmlSerializer.Deserialize<string>(stream, options);
             case 2: return await XmlSerializer.DeserializeAsync<string>(stream, options, token);
             default:
-                await using (var iterator = XmlSerializer.DeserializeAsyncEnumerable<string>(stream, options, token).GetAsyncEnumerator())
+                await using (var iterator = XmlSerializer.DeserializeAsyncEnumerable<string>(stream, options, token).GetAsyncEnumerator(CancellationToken.None))
                 {
                     Assert.True(await iterator.MoveNextAsync());
                     string? value = iterator.Current;

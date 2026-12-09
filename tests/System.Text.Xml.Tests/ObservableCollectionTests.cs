@@ -158,8 +158,8 @@ public sealed class ObservableCollectionTests
     private static void Expanded(XElement expected, XElement actual)
     {
         Assert.Equal(expected.Name, actual.Name);
-        Assert.Equal(expected.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString()),
-            actual.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString()));
+        Assert.Equal(expected.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal),
+            actual.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal));
         Assert.Equal(expected.Elements().Count(), actual.Elements().Count());
         if (!expected.HasElements) Assert.Equal(expected.Value, actual.Value);
         foreach (var pair in expected.Elements().Zip(actual.Elements())) Expanded(pair.First, pair.Second);

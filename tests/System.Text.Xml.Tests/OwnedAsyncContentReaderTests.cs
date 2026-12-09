@@ -158,8 +158,8 @@ public sealed class OwnedAsyncContentReaderTests
     {
         string xml = explicitClose ? "<r>\n<value></value><after/></r>" : "<r>\n<value/><after/></r>";
         foreach (string method in new[] { "element-string", "element-object", "element-generic" })
-        foreach (Type? type in method == "element-generic"
-            ? new Type?[] { typeof(string), typeof(object), typeof(Uri), typeof(int[]), typeof(int), typeof(Guid), null }
+        foreach (Type? type in string.Equals(method, "element-generic"
+, StringComparison.Ordinal) ? new Type?[] { typeof(string), typeof(object), typeof(Uri), typeof(int[]), typeof(int), typeof(Guid), null }
             : new Type?[] { typeof(string) })
             await ForReaders(xml, async (actual, native) =>
             {
@@ -230,7 +230,7 @@ public sealed class OwnedAsyncContentReaderTests
             await Position(actual, IsElement(method) ? "content-string" : "element-string");
             await Position(native, IsElement(method) ? "content-string" : "element-string");
             InvalidOperationException expected, error;
-            if (method == "content-string")
+            if (string.Equals(method, "content-string", StringComparison.Ordinal))
             {
                 Task<string>? nt = null, at = null;
                 expected = Assert.IsType<InvalidOperationException>(Xunit.Record.Exception(() => { nt = native.ReadContentAsStringAsync(); }));
@@ -299,7 +299,7 @@ public sealed class OwnedAsyncContentReaderTests
             await ForReaders(xml, async (actual, native) =>
             {
                 await Position(actual, method); await Position(native, method);
-                object literal = leading == " \n" ? " \n42" : "42";
+                object literal = string.Equals(leading, " \n", StringComparison.Ordinal) ? " \n42" : "42";
                 EqualValue(literal, await Read(native, method, typeof(string)));
                 EqualValue(literal, await Read(actual, method, typeof(string)));
                 EqualCursor(xml, native, actual); Assert.Equal(CoreXmlNodeType.EndElement, actual.NodeType);
@@ -319,7 +319,7 @@ public sealed class OwnedAsyncContentReaderTests
                 await Position(actual, "element-string"); await Position(native, "element-string");
                 if (attribute) { Assert.True(actual.MoveToAttribute("a")); Assert.True(native.MoveToAttribute("a")); }
                 else { Assert.True(await actual.ReadAsync()); Assert.True(await native.ReadAsync()); }
-                if (method == "content-generic")
+                if (string.Equals(method, "content-generic", StringComparison.Ordinal))
                 {
                     var expected = await Assert.ThrowsAsync<XmlException>(() => Read(native, method, typeof(int)));
                     var error = await Assert.ThrowsAsync<XmlProcessingException>(() => Read(actual, method, typeof(int)));
@@ -384,22 +384,22 @@ public sealed class OwnedAsyncContentReaderTests
         const string xml = "<r>\n<branch a='x'><leaf/>tail</branch><empty/><after/></r>";
         await ForReaders(xml, async (actual, native) =>
         {
-            await Seek(actual, start == "empty" ? "empty" : "branch");
-            if (start == "attribute") Assert.True(actual.MoveToAttribute("a"));
+            await Seek(actual, string.Equals(start, "empty", StringComparison.Ordinal) ? "empty" : "branch");
+            if (string.Equals(start, "attribute", StringComparison.Ordinal)) Assert.True(actual.MoveToAttribute("a"));
             if (start is "text" or "end")
             {
                 Assert.True(await actual.ReadAsync()); Assert.Equal("leaf", actual.LocalName);
                 Assert.True(await actual.ReadAsync()); Assert.Equal("tail", actual.Value);
-                if (start == "end") Assert.True(await actual.ReadAsync());
+                if (string.Equals(start, "end", StringComparison.Ordinal)) Assert.True(await actual.ReadAsync());
             }
             await actual.SkipAsync();
-            await Seek(native, start == "empty" ? "empty" : "branch");
-            if (start == "attribute") Assert.True(native.MoveToAttribute("a"));
+            await Seek(native, string.Equals(start, "empty", StringComparison.Ordinal) ? "empty" : "branch");
+            if (string.Equals(start, "attribute", StringComparison.Ordinal)) Assert.True(native.MoveToAttribute("a"));
             if (start is "text" or "end")
             {
                 Assert.True(await native.ReadAsync()); Assert.Equal("leaf", native.LocalName);
                 Assert.True(await native.ReadAsync()); Assert.Equal("tail", native.Value);
-                if (start == "end") Assert.True(await native.ReadAsync());
+                if (string.Equals(start, "end", StringComparison.Ordinal)) Assert.True(await native.ReadAsync());
             }
             await native.SkipAsync();
             EqualCursor(xml, native, actual);
@@ -447,7 +447,7 @@ public sealed class OwnedAsyncContentReaderTests
                 var literals = type.IsArray ? new[] { "one", "two" } : new[] { "one two" };
                 var expectedItems = expected is Array na ? na.Cast<XPathItem>().ToArray() : new[] { Assert.IsAssignableFrom<XPathItem>(expected) };
                 var items = value is Array aa ? aa.Cast<XPathItem>().ToArray() : new[] { Assert.IsAssignableFrom<XPathItem>(value) };
-                Assert.Equal(literals, expectedItems.Select(x => x.Value)); Assert.Equal(literals, items.Select(x => x.Value));
+                Assert.Equal(literals, expectedItems.Select(x => x.Value), StringComparer.Ordinal); Assert.Equal(literals, items.Select(x => x.Value), StringComparer.Ordinal);
                 foreach (var item in expectedItems.Concat(items))
                 {
                     Assert.IsType<XmlAtomicValue>(item); Assert.Equal(typeof(string), item.ValueType); Assert.False(item.IsNode);
@@ -638,14 +638,14 @@ public sealed class OwnedAsyncContentReaderTests
     private static async Task Seek(CoreXmlReader reader, string name)
     {
         while (await reader.ReadAsync())
-            if (reader.NodeType == CoreXmlNodeType.Element && reader.LocalName == name) return;
+            if (reader.NodeType == CoreXmlNodeType.Element && string.Equals(reader.LocalName, name, StringComparison.Ordinal)) return;
         Assert.Fail("Missing ordinary fixture element " + name);
     }
 
     private static async Task Seek(XmlReader reader, string name)
     {
         while (await reader.ReadAsync())
-            if (reader.NodeType == XmlNodeType.Element && reader.LocalName == name) return;
+            if (reader.NodeType == XmlNodeType.Element && string.Equals(reader.LocalName, name, StringComparison.Ordinal)) return;
         Assert.Fail("Missing ordinary fixture element " + name);
     }
 

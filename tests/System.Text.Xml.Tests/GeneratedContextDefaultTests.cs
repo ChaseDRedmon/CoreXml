@@ -187,7 +187,7 @@ public sealed class GeneratedContextDefaultTests
     public void Invalid_default_context_does_not_suppress_valid_sibling(string declaration, string code)
     {
         var (_, run) = Generate("public class Model {}\n[XmlSerializable(typeof(Model))] " + declaration + "\n[XmlSerializable(typeof(Model))] public partial class Good : XmlSerializerContext {}");
-        Assert.Contains(run.Diagnostics, d => d.Id == code && d.Location.IsInSource);
+        Assert.Contains(run.Diagnostics, d => string.Equals(d.Id, code, StringComparison.Ordinal) && d.Location.IsInSource);
         Assert.Equal("0047006F006F0064.XmlSerializer.g.cs", Assert.Single(Assert.Single(run.Results).GeneratedSources).HintName);
     }
 
@@ -197,9 +197,9 @@ public sealed class GeneratedContextDefaultTests
         var (output, run) = Generate("public class Model {}\n[XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {}"); Valid(output, run);
         var tree = CSharpSyntaxTree.ParseText(Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText);
         var fields = tree.GetRoot().DescendantNodes().OfType<FieldDeclarationSyntax>().ToArray();
-        var singleton = Assert.Single(fields, f => f.Declaration.Variables.Single().Identifier.ValueText == "__xmlInfoDefault");
+        var singleton = Assert.Single(fields, f => string.Equals(f.Declaration.Variables.Single().Identifier.ValueText, "__xmlInfoDefault", StringComparison.Ordinal));
         Assert.Null(Assert.Single(singleton.Declaration.Variables).Initializer); Assert.DoesNotContain(singleton.Modifiers, m => m.IsKind(SyntaxKind.ReadOnlyKeyword));
-        var metadata = Assert.Single(fields, f => f.Declaration.Variables.Single().Identifier.ValueText == "__xmlInfo0");
+        var metadata = Assert.Single(fields, f => string.Equals(f.Declaration.Variables.Single().Identifier.ValueText, "__xmlInfo0", StringComparison.Ordinal));
         Assert.NotNull(Assert.Single(metadata.Declaration.Variables).Initializer); Assert.Contains(metadata.Modifiers, m => m.IsKind(SyntaxKind.ReadOnlyKeyword));
         var type = output.GetTypeByMetadataName("Context")!; var property = Assert.Single(type.GetMembers("Default").OfType<IPropertySymbol>());
         Assert.True(property.IsStatic); Assert.Equal(Accessibility.Public, property.DeclaredAccessibility); Assert.Null(property.SetMethod);
@@ -236,8 +236,8 @@ public sealed class GeneratedContextDefaultTests
     private static void Invalid(string source, string code)
     {
         var (_, run) = Generate(source);
-        Assert.Contains(run.Diagnostics, d => d.Id == code && d.Severity == DiagnosticSeverity.Error && d.Location.IsInSource);
-        Assert.DoesNotContain(run.Diagnostics, d => d.Id == "CS8785"); Assert.Empty(Assert.Single(run.Results).GeneratedSources);
+        Assert.Contains(run.Diagnostics, d => string.Equals(d.Id, code, StringComparison.Ordinal) && d.Severity == DiagnosticSeverity.Error && d.Location.IsInSource);
+        Assert.DoesNotContain(run.Diagnostics, d => string.Equals(d.Id, "CS8785", StringComparison.Ordinal)); Assert.Empty(Assert.Single(run.Results).GeneratedSources);
     }
 }
 

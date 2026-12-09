@@ -72,7 +72,7 @@ public sealed class LegalXmlCharacterCoverageTests
             string xml = $"{declaration}<r a=\"{attribute}\" b=\"{references}\" q='\"'><l>{literal}</l><n>{references}</n>" +
                 (blocks == 0 ? "<e>\r\n\r&#xD;</e>" : "") + "</r>";
             Assert.True(xml.Length <= options.MaxCharactersInDocument);
-            if (transport == "decoded")
+            if (string.Equals(transport, "decoded", StringComparison.Ordinal))
             {
                 using var input = new StringReader(xml);
                 using (CoreXmlReader reader = events ? options.CreateEventReader(input) : options.CreateReader(input))

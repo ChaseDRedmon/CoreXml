@@ -43,7 +43,7 @@ public sealed class ReadOnlyDictionaryInterfaceTests
     [Fact]
     public void Readonly_dictionary_backed_by_nongeneric_idictionary_is_writable()
     {
-        IReadOnlyDictionary<string, int> value = new ReadOnlyDictionary<string, int>(new Dictionary<string, int> { ["k"] = 17 });
+        IReadOnlyDictionary<string, int> value = new ReadOnlyDictionary<string, int>(new Dictionary<string, int>(StringComparer.Ordinal) { ["k"] = 17 });
         Assert.Contains("key=\"k\"", S.Serialize(value));
     }
 
@@ -162,7 +162,7 @@ public sealed class ReadOnlyDictionaryInterfaceTests
     [Fact]
     public void Key_policy_transforms_attribute_values_only_and_reads_stay_literal()
     {
-        IReadOnlyDictionary<string, int> map = new Dictionary<string, int> { ["a&b"] = 17 };
+        IReadOnlyDictionary<string, int> map = new Dictionary<string, int>(StringComparer.Ordinal) { ["a&b"] = 17 };
         var policy = new CountingPolicy(); var options = new XmlSerializerOptions { DictionaryKeyPolicy = policy };
         string xml = S.Serialize(map, options); Assert.Contains("key=\"mapped-a&amp;b\"", xml); Assert.Equal(1, policy.Calls);
         Assert.Equal(17, S.Deserialize<IReadOnlyDictionary<string, int>>(xml, options)!["mapped-a&b"]); Assert.Equal(1, policy.Calls);
@@ -198,8 +198,8 @@ public sealed class ReadOnlyDictionaryInterfaceTests
 
 public sealed class CaseInsensitiveDictionary : Dictionary<string, int> { public CaseInsensitiveDictionary() : base(StringComparer.OrdinalIgnoreCase) { } }
 public sealed class ReadOnlyDictionaryHolder
-{ public IReadOnlyDictionary<string, int> Values { get; set; } = new Dictionary<string, int> { ["default"] = 9 }; }
+{ public IReadOnlyDictionary<string, int> Values { get; set; } = new Dictionary<string, int>(StringComparer.Ordinal) { ["default"] = 9 }; }
 public sealed class ReadOnlyDictionaryValue { public int Number { get; set; } }
-public sealed class GeneratedReadOnlyDictionaryModel { public IReadOnlyDictionary<string, ReadOnlyDictionaryValue> Values { get; set; } = new Dictionary<string, ReadOnlyDictionaryValue>(); }
+public sealed class GeneratedReadOnlyDictionaryModel { public IReadOnlyDictionary<string, ReadOnlyDictionaryValue> Values { get; set; } = new Dictionary<string, ReadOnlyDictionaryValue>(StringComparer.Ordinal); }
 [XmlSerializable(typeof(GeneratedReadOnlyDictionaryModel))]
 public partial class GeneratedReadOnlyDictionaryContext : XmlSerializerContext;

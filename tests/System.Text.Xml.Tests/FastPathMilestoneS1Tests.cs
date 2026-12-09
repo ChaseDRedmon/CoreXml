@@ -364,8 +364,8 @@ public sealed class FastPathMilestoneS1Tests
     public void GeneratedSource_HasZeroXmlConvertAndXmlExceptionReferences()
     {
         string corePath = typeof(XmlSerializerOptions).Assembly.Location;
-        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct()
-            .Where(p => p != corePath).Select(p => MetadataReference.CreateFromFile(p))
+        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
+            .Where(p => !string.Equals(p, corePath, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p))
             .Append(MetadataReference.CreateFromFile(corePath)).ToArray();
 
         const string src = """
@@ -477,8 +477,8 @@ public sealed class FastPathMilestoneS1Tests
     public void IncrementalGenerator_CachesContextOutputAcrossUnrelatedEdits()
     {
         string corePath = typeof(XmlSerializerOptions).Assembly.Location;
-        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct()
-            .Where(p => p != corePath).Select(p => MetadataReference.CreateFromFile(p))
+        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
+            .Where(p => !string.Equals(p, corePath, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p))
             .Append(MetadataReference.CreateFromFile(corePath)).ToArray();
 
         const string modelCs = """
@@ -652,8 +652,8 @@ public sealed class FastPathMilestoneS1Tests
     public void Gate2_CSharp10Fallback_EmitsCompilableNonU8FastPath()
     {
         string corePath = typeof(XmlSerializerOptions).Assembly.Location;
-        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct()
-            .Where(p => p != corePath).Select(p => MetadataReference.CreateFromFile(p))
+        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
+            .Where(p => !string.Equals(p, corePath, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p))
             .Append(MetadataReference.CreateFromFile(corePath)).ToArray();
 
         const string src = """
@@ -713,7 +713,7 @@ public sealed class FastPathMilestoneS1Tests
         var sb = new StringBuilder("<Root><Skip>");
         for (int d = 0; d < 22; d++) sb.Append("<N").Append(d).Append(" a=\">\">");
         sb.Append("<!-- <fake></Skip> --><![CDATA[</Root><fake>]]><?pi a>b ?>");
-        for (int d = 21; d >= 0; d--) sb.Append("</N").Append(d).Append(">");
+        for (int d = 21; d >= 0; d--) sb.Append("</N").Append(d).Append('>');
         sb.Append("</Skip><After>done</After></Root>");
 
         var r = new FastXmlReader(Utf8(sb.ToString()));
@@ -921,8 +921,8 @@ public sealed class FastPathMilestoneS1Tests
     public void Gate2_IncrementalGenerator_OptionsOnlyDiagnosticStabilityAcrossUnrelatedEdits()
     {
         string corePath = typeof(XmlSerializerOptions).Assembly.Location;
-        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct()
-            .Where(p => p != corePath).Select(p => MetadataReference.CreateFromFile(p))
+        var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
+            .Where(p => !string.Equals(p, corePath, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p))
             .Append(MetadataReference.CreateFromFile(corePath)).ToArray();
 
         const string optsOnlyCs = """
@@ -950,7 +950,7 @@ public sealed class FastPathMilestoneS1Tests
         var res2 = Assert.Single(driver.GetRunResult().Results);
         var d2 = Assert.Single(res2.Diagnostics);
         Assert.Equal(d1.Id, d2.Id);
-        Assert.Equal(d1.GetMessage(), d2.GetMessage());
+        Assert.Equal(d1.GetMessage(System.Globalization.CultureInfo.InvariantCulture), d2.GetMessage(System.Globalization.CultureInfo.InvariantCulture));
         Assert.Equal(d1.Location.GetLineSpan().Span, d2.Location.GetLineSpan().Span);
     }
 

@@ -65,9 +65,9 @@ public sealed class OwnedDirectTypedReaderTests
                 object actualValue = Read(actual, type, route);
                 EqualValue(expected, nativeValue); EqualValue(expected, actualValue);
                 EqualCursor(xml, native, actual);
-                Assert.Equal(route == "content" ? CoreXmlNodeType.EndElement : CoreXmlNodeType.Element, actual.NodeType);
-                Assert.Equal(route == "content" ? "value" : "after", actual.LocalName);
-                if (route == "content") { actual.ReadEndElement(); native.ReadEndElement(); }
+                Assert.Equal(string.Equals(route, "content", StringComparison.Ordinal) ? CoreXmlNodeType.EndElement : CoreXmlNodeType.Element, actual.NodeType);
+                Assert.Equal(string.Equals(route, "content", StringComparison.Ordinal) ? "value" : "after", actual.LocalName);
+                if (string.Equals(route, "content", StringComparison.Ordinal)) { actual.ReadEndElement(); native.ReadEndElement(); }
                 EqualCursor(xml, native, actual);
                 Assert.True(stream.CanRead);
             }
@@ -145,7 +145,7 @@ public sealed class OwnedDirectTypedReaderTests
     {
         foreach (var edition in Editions)
         foreach (bool bytes in new[] { false, true })
-        foreach (string type in ConvertedTypes.Where(t => t != "DateTimeOffset"))
+        foreach (string type in ConvertedTypes.Where(t => !string.Equals(t, "DateTimeOffset", StringComparison.Ordinal)))
         foreach (string route in new[] { "element", "named" })
         {
             string xml = explicitClose ? "<r><value xmlns='urn:values'></value><after/></r>" : "<r><value xmlns='urn:values'/><after/></r>";
@@ -249,19 +249,19 @@ public sealed class OwnedDirectTypedReaderTests
             using var actual = Open(text, stream, bytes, edition);
             using var native = XmlReader.Create(new StringReader(xml));
             Position(actual, "element"); Position(native, "element");
-            if (route != "content") { Assert.True(actual.Read()); Assert.True(native.Read()); }
+            if (!string.Equals(route, "content", StringComparison.Ordinal)) { Assert.True(actual.Read()); Assert.True(native.Read()); }
             Exception? expected = Xunit.Record.Exception(() => Read(native, type, route));
             Exception? error = Xunit.Record.Exception(() => Read(actual, type, route));
-            if (route == "named")
+            if (string.Equals(route, "named", StringComparison.Ordinal))
             {
                 Assert.IsType<XmlException>(expected);
                 Assert.IsType<XmlProcessingException>(error);
             }
             else { Assert.IsType<InvalidOperationException>(expected); Assert.IsType<InvalidOperationException>(error); }
-            string method = route == "content" ? $"ReadContentAs{type}" : $"ReadElementContentAs{type}";
-            string prefix = route == "named" ? "'Text' is an invalid XmlNodeType."
-                : $"The {method} method is not supported on node type {(route == "content" ? "Element" : "Text")}."
-                    + (route == "content" ? " If you want to read typed content of an element, use the ReadElementContentAs method." : "");
+            string method = string.Equals(route, "content", StringComparison.Ordinal) ? $"ReadContentAs{type}" : $"ReadElementContentAs{type}";
+            string prefix = string.Equals(route, "named", StringComparison.Ordinal) ? "'Text' is an invalid XmlNodeType."
+                : $"The {method} method is not supported on node type {(string.Equals(route, "content", StringComparison.Ordinal) ? "Element" : "Text")}."
+                    + (string.Equals(route, "content", StringComparison.Ordinal) ? " If you want to read typed content of an element, use the ReadElementContentAs method." : "");
             EqualDiagnostic(xml, native, expected!, error!, prefix);
             EqualCursor(xml, native, actual);
         }
@@ -272,7 +272,7 @@ public sealed class OwnedDirectTypedReaderTests
     {
         foreach (var edition in Editions)
         foreach (bool bytes in new[] { false, true })
-        foreach (string type in Types.Where(t => t != "DateTimeOffset"))
+        foreach (string type in Types.Where(t => !string.Equals(t, "DateTimeOffset", StringComparison.Ordinal)))
         foreach (var (name, ns, expectedType) in new (string?, string?, Type)[]
         {
             (null, "urn:values", typeof(ArgumentNullException)),
@@ -310,7 +310,7 @@ public sealed class OwnedDirectTypedReaderTests
     {
         foreach (var edition in Editions)
         foreach (bool bytes in new[] { false, true })
-        foreach (string type in Types.Where(t => t != "DateTimeOffset" && t != "Boolean" && t != "DateTime"))
+        foreach (string type in Types.Where(t => !string.Equals(t, "DateTimeOffset", StringComparison.Ordinal) && !string.Equals(t, "Boolean", StringComparison.Ordinal) && !string.Equals(t, "DateTime", StringComparison.Ordinal)))
         foreach (string route in new[] { "element", "named" })
         {
             string xml = $"<r><value xmlns='urn:values'>{content}</value><after/></r>";
@@ -367,12 +367,12 @@ public sealed class OwnedDirectTypedReaderTests
         return bytes ? options.CreateReader(stream) : options.CreateReader(text);
     }
 
-    private static IEnumerable<string> Routes(string type) => type == "DateTimeOffset" ? ["content"] : ["content", "element", "named"];
+    private static IEnumerable<string> Routes(string type) => string.Equals(type, "DateTimeOffset", StringComparison.Ordinal) ? ["content"] : ["content", "element", "named"];
 
     private static void Position(XmlReader reader, string route)
     {
         Assert.True(reader.ReadToFollowing("value", "urn:values"));
-        if (route == "content") Assert.True(reader.Read());
+        if (string.Equals(route, "content", StringComparison.Ordinal)) Assert.True(reader.Read());
     }
 
     private static object Read(XmlReader r, string type, string route, string name = "value", string ns = "urn:values") => (type, route) switch
@@ -411,7 +411,7 @@ public sealed class OwnedDirectTypedReaderTests
     private static void Position(CoreXmlReader reader, string route)
     {
         Assert.True(reader.ReadToFollowing("value", "urn:values"));
-        if (route == "content") Assert.True(reader.Read());
+        if (string.Equals(route, "content", StringComparison.Ordinal)) Assert.True(reader.Read());
     }
 
     private static object Read(CoreXmlReader r, string type, string route, string name = "value", string ns = "urn:values") => (type, route) switch

@@ -25,9 +25,9 @@ public sealed class XmlPropertyInfo
         // Invalid/null/empty names retain the existing exception type and validation order.
         if (kind != XmlMemberKind.Text && !XmlNameCharacters.IsNCName(name.AsSpan()))
             XmlNameValidation.VerifyFourthEditionNCName(name);
-        if (namespaceUri == "http://www.w3.org/2000/xmlns/" || (kind == XmlMemberKind.Attribute && name == "xmlns"))
+        if (string.Equals(namespaceUri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) || (kind == XmlMemberKind.Attribute && string.Equals(name, "xmlns", StringComparison.Ordinal)))
             throw new ArgumentException("Namespace declarations are not object members.", nameof(name));
-        if (kind == XmlMemberKind.Attribute && name == "nil" && namespaceUri == "http://www.w3.org/2001/XMLSchema-instance")
+        if (kind == XmlMemberKind.Attribute && string.Equals(name, "nil", StringComparison.Ordinal) && string.Equals(namespaceUri, "http://www.w3.org/2001/XMLSchema-instance", StringComparison.Ordinal))
             throw new ArgumentException("The xsi:nil attribute is reserved for null values.", nameof(name));
         Name = name;
         PropertyType = propertyType;
@@ -143,7 +143,7 @@ public sealed class XmlPropertyInfo
             throw new NotSupportedException("Collection item mapping requires an element member.");
         if (elementName is not null && !XmlNameCharacters.IsNCName(elementName.AsSpan()))
             XmlNameValidation.VerifyFourthEditionNCName(elementName);
-        if (namespaceUri == "http://www.w3.org/2000/xmlns/")
+        if (string.Equals(namespaceUri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal))
             throw new ArgumentException("The xmlns namespace is reserved.", nameof(namespaceUri));
         return new(this, elementName, namespaceUri);
     }
@@ -238,7 +238,7 @@ public class XmlTypeInfo
 
     private static readonly IEqualityComparer<(string Name, string NamespaceUri, XmlMemberKind Kind)> CaseInsensitiveMemberComparer =
         EqualityComparer<(string Name, string NamespaceUri, XmlMemberKind Kind)>.Create(
-            static (x, y) => StringComparer.OrdinalIgnoreCase.Equals(x.Name, y.Name) && x.NamespaceUri == y.NamespaceUri && x.Kind == y.Kind,
+            static (x, y) => StringComparer.OrdinalIgnoreCase.Equals(x.Name, y.Name) && string.Equals(x.NamespaceUri, y.NamespaceUri, StringComparison.Ordinal) && x.Kind == y.Kind,
             static key => HashCode.Combine(key.Name is null ? 0 : StringComparer.OrdinalIgnoreCase.GetHashCode(key.Name), key.NamespaceUri, key.Kind));
 
     internal readonly Dictionary<(string, string, XmlMemberKind), int> Lookup = new();
@@ -267,7 +267,7 @@ public class XmlTypeInfo
         foreach (var entry in derivedTypes)
         {
             XmlNameValidation.VerifyFourthEditionNCName(entry.Key);
-            ArgumentNullException.ThrowIfNull(entry.Value);
+            ArgumentNullException.ThrowIfNull(entry.Value, nameof(derivedTypes));
             ValidatePolymorphicContract(entry.Value, true);
             if (!entry.Value.Type.IsSubclassOf(definition.Type) || !tokens.TryAdd(entry.Key, entry.Value) || !types.Add(entry.Value.Type))
                 throw new ArgumentException("Derived contracts require unique tokens and strictly derived types.", nameof(derivedTypes));
@@ -299,8 +299,12 @@ public class XmlTypeInfo
             typeof(System.Collections.IEnumerable).IsAssignableFrom(info.Type) || info.CreateObjectWithArgs is not null ||
             (derived && info.Type.IsAbstract) || (!info.Type.IsAbstract && info.CreateObject is null))
             throw new NotSupportedException("Root polymorphism requires unwrapped ordinary parameterless class contracts.");
-        if (info.Properties.Any(p => p.Kind == XmlMemberKind.Attribute && p.Name == "type" && p.NamespaceUri == DiscriminatorNamespace))
+        if (info.Properties.Any(p => p.Kind == XmlMemberKind.Attribute && string.Equals(p.Name, "type", StringComparison.Ordinal) && string.Equals(p.NamespaceUri, DiscriminatorNamespace, StringComparison.Ordinal)))
+        {
+#pragma warning disable MA0015 // Internal contract validation; preserve ParamName == null.
             throw new ArgumentException("The root discriminator conflicts with a mapped attribute.");
+#pragma warning restore MA0015
+        }
     }
 
     internal readonly int TextIndex = -1;
@@ -323,7 +327,7 @@ public class XmlTypeInfo
         ArgumentNullException.ThrowIfNull(namespaceUri);
         // All overloads share Fifth Edition admission; invalid names keep existing diagnostics.
         if (!XmlNameCharacters.IsNCName(rootName.AsSpan())) XmlNameValidation.VerifyFourthEditionNCName(rootName);
-        if (namespaceUri == "http://www.w3.org/2000/xmlns/")
+        if (string.Equals(namespaceUri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal))
             throw new ArgumentException("The xmlns namespace is reserved.", nameof(namespaceUri));
         Type = type;
         RootName = new XmlExpandedName(rootName, namespaceUri);
@@ -477,7 +481,7 @@ public class XmlTypeInfo
         var parameters = ConstructorSequence(constructorParameters, nameof(constructorParameters));
         var defaults = ConstructorSequence(constructorParameterDefaults, nameof(constructorParameterDefaults));
         if (parameters.Length > Properties.Count || defaults.Length != parameters.Length)
-            throw new ArgumentException("Every constructor parameter needs one distinct member and typed default.");
+            throw new ArgumentException("Every constructor parameter needs one distinct member and typed default.", nameof(constructorParameters));
         var members = Properties.Select((property, index) => (property, index)).ToDictionary(p => p.property, p => p.index);
         var indices = new int[parameters.Length];
         var seen = new HashSet<int>();

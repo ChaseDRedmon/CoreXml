@@ -132,7 +132,7 @@ public sealed class HalfScalarTests
         var list = new List<Half?> { (Half)1.5, null };
         Assert.Equal(list, Serializer.Deserialize<List<Half?>>(Serializer.Serialize(list)));
         const string dictionary = "<Dictionary><Entry key=\"k\"><Value>-INF</Value></Entry></Dictionary>";
-        Assert.Equal(dictionary, Serializer.Serialize(new Dictionary<string, Half> { ["k"] = Half.NegativeInfinity }));
+        Assert.Equal(dictionary, Serializer.Serialize(new Dictionary<string, Half>(StringComparer.Ordinal) { ["k"] = Half.NegativeInfinity }));
         Assert.Equal(Half.NegativeInfinity, Serializer.Deserialize<Dictionary<string, Half>>(dictionary)!["k"]);
         Assert.Null(Serializer.Deserialize<Half?>("<Half" + nil + "/>"));
         Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<Half>("<Half" + nil + "/>"));

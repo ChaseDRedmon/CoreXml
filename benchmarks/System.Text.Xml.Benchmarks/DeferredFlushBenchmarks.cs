@@ -116,7 +116,7 @@ public class SuspendedAsyncFlatFlushWriteBench : IDisposable
     }
 
     [GlobalCleanup]
-    public void Dispose() => _output?.Dispose();
+    public void Dispose() { _output?.Dispose(); GC.SuppressFinalize(this); }
 
     [Benchmark(Baseline = true)]
     public Task<long> ReflectionWrite()

@@ -9,3 +9,76 @@ indent_size = 4
 
 [*.{json,csproj,slnx,yml}]
 indent_size = 2
+
+[*.cs]
+# Approved structural/style exclusions (preserve source-fence file layouts, audited XML 1.0 state machines, and concise call sites)
+dotnet_diagnostic.MA0003.severity = none
+dotnet_diagnostic.MA0048.severity = none
+dotnet_diagnostic.MA0051.severity = none
+
+[src/**/*.cs]
+# Promote high-value Meziantou.Analyzer informational suggestions to warnings in production libraries
+dotnet_diagnostic.MA0001.severity = warning
+dotnet_diagnostic.MA0020.severity = warning
+dotnet_diagnostic.MA0028.severity = warning
+dotnet_diagnostic.MA0029.severity = warning
+dotnet_diagnostic.MA0031.severity = warning
+dotnet_diagnostic.MA0071.severity = warning
+dotnet_diagnostic.MA0075.severity = warning
+dotnet_diagnostic.MA0076.severity = warning
+dotnet_diagnostic.MA0089.severity = warning
+dotnet_diagnostic.MA0102.severity = warning
+dotnet_diagnostic.MA0111.severity = warning
+dotnet_diagnostic.MA0128.severity = warning
+dotnet_diagnostic.MA0179.severity = warning
+dotnet_diagnostic.MA0192.severity = warning
+
+[{tests,benchmarks,tools,samples}/**/*.cs]
+# Test/harness-only relaxations (SynchronizationContext, intentional test exception/fixture types, static test data)
+dotnet_diagnostic.MA0004.severity = none
+dotnet_diagnostic.MA0014.severity = none
+dotnet_diagnostic.MA0016.severity = none
+dotnet_diagnostic.MA0069.severity = none
+dotnet_diagnostic.CA1707.severity = none
+dotnet_diagnostic.CA1861.severity = none
+dotnet_diagnostic.CA2007.severity = none
+
+[tests/**/*.cs]
+# Test fixtures intentionally exercise non-generic overloads, public fields, global-namespace models,
+# partial IEquatable/IComparable/Flags edge cases, deliberate callback exceptions, and native System.Xml oracles
+dotnet_diagnostic.CA1010.severity = none
+dotnet_diagnostic.CA1036.severity = none
+dotnet_diagnostic.CA1050.severity = none
+dotnet_diagnostic.CA1051.severity = none
+dotnet_diagnostic.CA1067.severity = none
+dotnet_diagnostic.CA1069.severity = none
+dotnet_diagnostic.CA1708.severity = none
+dotnet_diagnostic.CA1710.severity = none
+dotnet_diagnostic.CA1711.severity = none
+dotnet_diagnostic.CA1715.severity = none
+dotnet_diagnostic.CA1720.severity = none
+dotnet_diagnostic.CA1725.severity = none
+dotnet_diagnostic.CA1806.severity = none
+dotnet_diagnostic.CA1822.severity = none
+dotnet_diagnostic.CA1859.severity = none
+dotnet_diagnostic.CA2012.severity = none
+dotnet_diagnostic.CA2201.severity = none
+dotnet_diagnostic.CA2211.severity = none
+dotnet_diagnostic.CA2231.severity = none
+dotnet_diagnostic.CA2263.severity = none
+dotnet_diagnostic.CA5369.severity = none
+dotnet_diagnostic.CA5372.severity = none
+dotnet_diagnostic.MA0047.severity = none
+dotnet_diagnostic.MA0062.severity = none
+dotnet_diagnostic.MA0095.severity = none
+dotnet_diagnostic.MA0096.severity = none
+dotnet_diagnostic.MA0097.severity = none
+
+[{benchmarks,tools,samples}/**/*.cs]
+# CLI argument-parsing harnesses throw ArgumentException without method parameter names
+dotnet_diagnostic.MA0015.severity = none
+
+[benchmarks/**/*.cs]
+# WriteCostGenerator and top-level Program.cs require global-namespace benchmark models
+dotnet_diagnostic.CA1050.severity = none
+dotnet_diagnostic.MA0047.severity = none

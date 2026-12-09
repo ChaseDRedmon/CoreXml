@@ -46,13 +46,13 @@ internal static class NestedRetentionProbe
         CountAlive(targets, alive);
         if (after.Index <= baseline.Index || after.Gen2Collections <= baseline.Gen2Collections)
             throw new InvalidOperationException("Missing second full collection observation.");
-        if (Convert.ToHexString(SHA256.HashData(fixture.Wire)) != WireHash)
+        if (!string.Equals(Convert.ToHexString(SHA256.HashData(fixture.Wire)), WireHash, StringComparison.Ordinal))
             throw new InvalidOperationException("Nested input changed.");
         // Keep the fixture, selected cached backend, and tracking storage alive over both observations.
         GC.KeepAlive(fixture); GC.KeepAlive(operation); GC.KeepAlive(warmTargets); GC.KeepAlive(targets);
         var assemblies = AppDomain.CurrentDomain.GetAssemblies().Where(a => !a.IsDynamic &&
-            a.GetName().Name is string name && (name == "System.Text.Xml" || name == "System.Text.Xml.Benchmarks" ||
-                name == "System.Private.Xml" || name.StartsWith("System.Xml.", StringComparison.Ordinal)))
+            a.GetName().Name is string name && (string.Equals(name, "System.Text.Xml", StringComparison.Ordinal) || string.Equals(name, "System.Text.Xml.Benchmarks", StringComparison.Ordinal) ||
+string.Equals(name, "System.Private.Xml", StringComparison.Ordinal) || name.StartsWith("System.Xml.", StringComparison.Ordinal)))
             .Select(a => new { Name = a.GetName().Name, Path = a.Location, Mvid = a.ManifestModule.ModuleVersionId,
                 Sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(a.Location))) }).ToArray();
         Console.WriteLine(JsonSerializer.Serialize(new
@@ -71,7 +71,7 @@ internal static class NestedRetentionProbe
     {
         var fixture = new NestedBench { Items = Items };
         fixture.PrepareFixture(route[..route.IndexOf('-')]);
-        if (fixture.Wire.Length != 2632314 || Convert.ToHexString(SHA256.HashData(fixture.Wire)) != WireHash)
+        if (fixture.Wire.Length != 2632314 || !string.Equals(Convert.ToHexString(SHA256.HashData(fixture.Wire)), WireHash, StringComparison.Ordinal))
             throw new InvalidOperationException("Wrong nested fixture.");
         Func<object> operation = route switch
         {
@@ -127,6 +127,7 @@ internal static class NestedRetentionProbe
             if (targets[i].TryGetTarget(out _)) counts[i % counts.Length]++;
     }
 
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
     private readonly record struct HeapObservation(long Index, int Gen2Collections, long EstimatedManagedBytes,
         long HeapSizeBytes, long FragmentedBytes, long TotalCommittedBytes);
 

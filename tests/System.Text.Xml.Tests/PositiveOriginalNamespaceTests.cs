@@ -82,7 +82,7 @@ public sealed class PositiveOriginalNamespaceTests
                     actual.Add(Snapshot(reader));
                     AssertBindings(reader);
                     if (reader.NodeType == CoreXmlNodeType.Element)
-                        AssertAttributes(reader, reader.Name == "foo" ? declarations : attributes);
+                        AssertAttributes(reader, string.Equals(reader.Name, "foo", StringComparison.Ordinal) ? declarations : attributes);
                     if (reader.NodeType == CoreXmlNodeType.EndElement && reader.Depth == 0)
                         insideRoot = false;
                 }

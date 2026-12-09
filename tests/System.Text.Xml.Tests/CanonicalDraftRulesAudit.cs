@@ -34,7 +34,7 @@ internal static class CanonicalDraftRulesAudit
         }
         var cases = pins.Select(pin =>
         {
-            var original = Assert.Single(originals, o => o.Id == pin.Item1);
+            var original = Assert.Single(originals, o => string.Equals(o.Id, pin.Item1, StringComparison.Ordinal));
             Assert.NotNull(original.InputMember); Assert.NotNull(original.ExpectedMember);
             byte[] input = ReadMember(original.InputMember), golden = ReadMember(original.ExpectedMember);
             Assert.Equal(pin.Item2, input.Length); Assert.Equal(pin.Item3, Hash(input)); Assert.Equal(pin.Item4, golden.Length); Assert.Equal(pin.Item5, Hash(golden));
@@ -56,7 +56,7 @@ internal static class CanonicalDraftRulesAudit
 
     internal static byte[] RuleExpected(string id, string inputUri)
     {
-        if (id == P29)
+        if (string.Equals(id, P29, StringComparison.Ordinal))
             return Encoding.UTF8.GetBytes("<!DOCTYPE animal [\n<!NOTATION animal_class SYSTEM 'ibm29v01.txt'>\n]>\n" +
                 "<?sound \"This is a PI\" ?><animal>&#10;   <cat>This is a small cat</cat>&#10;   " +
                 "<tiger color=\"white\">This is a white tiger in Mirage!!</tiger>&#10;   " +
@@ -71,12 +71,12 @@ internal static class CanonicalDraftRulesAudit
             if (parts.Any(p => p.Length == 0 || p is "." or ".." || p.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not ('-' or '.' or '_' or '~'))))
                 throw new InvalidOperationException("unsupported sa02 input URI spelling");
             string[] from = parts[..^1], to = target[1..].Split('/'); int shared = 0;
-            while (shared < Math.Min(from.Length, to.Length) && from[shared] == to[shared]) shared++;
+            while (shared < Math.Min(from.Length, to.Length) && string.Equals(from[shared], to[shared], StringComparison.Ordinal)) shared++;
             string relative = string.Join('/', Enumerable.Repeat("..", from.Length - shared).Concat(to.Skip(shared)));
             if (relative.Length == 0) relative = ".";
             string value = relative.Length <= target.Length ? relative : target;
             // URI spelling arithmetic only. No filesystem or notation access.
-            if (new Uri(new Uri(inputUri), value).AbsoluteUri != "file://" + target) throw new InvalidOperationException("URI arithmetic disagreement");
+            if (!string.Equals(new Uri(new Uri(inputUri), value).AbsoluteUri, "file://" + target, StringComparison.Ordinal)) throw new InvalidOperationException("URI arithmetic disagreement");
             return value;
         }
         string tty = Shortest("/dev/tty"), none = Shortest("/dev/null");
@@ -95,7 +95,7 @@ internal static class CanonicalDraftRulesAudit
         string root = Path.GetDirectoryName(manifest)!;
         var results = report.GetProperty("Results").EnumerateArray().ToArray(); Assert.InRange(results.Length, 0, 2);
         Assert.Equal(results.Length, results.Select(r => Get(r, "Id")).Distinct(StringComparer.Ordinal).Count());
-        Assert.All(results, r => { Assert.Contains(Get(r, "Id"), new[] { P29, Sa02 }); Expect(r, "Attribute", "OUTPUT"); });
+        Assert.All(results, r => { Assert.Contains(Get(r, "Id"), new[] { P29, Sa02 }, StringComparer.Ordinal); Expect(r, "Attribute", "OUTPUT"); });
         var captures = new Dictionary<string, JsonElement>(StringComparer.Ordinal);
         if (captureBytes is not null)
         {
@@ -110,10 +110,11 @@ internal static class CanonicalDraftRulesAudit
         {
             var original = item.Original; string inputPath = Path.Combine(root, original.InputMember!["xmlconf/".Length..]), expectedPath = Path.Combine(root, original.ExpectedMember!["xmlconf/".Length..]);
             string inputUri = new Uri(inputPath).AbsoluteUri;
-            var row = new Dictionary<string, object?> { ["Id"] = original.Id, ["InputMember"] = original.InputMember, ["ExpectedMember"] = original.ExpectedMember,
+            var row = new Dictionary<string, object?>(StringComparer.Ordinal)
+            { ["Id"] = original.Id, ["InputMember"] = original.InputMember, ["ExpectedMember"] = original.ExpectedMember,
                 ["Input"] = Identity(item.Input), ["OriginalOutput"] = Identity(item.Golden), ["InputUri"] = inputUri, ["HistoricalStatus"] = "missing-evidence", ["RuleStatus"] = "missing-evidence",
                 ["Detail"] = "No comparison row or actual rendered bytes; historical hashes are not payloads." };
-            var matches = results.Where(r => Get(r, "Id") == original.Id).ToArray();
+            var matches = results.Where(r => string.Equals(Get(r, "Id"), original.Id, StringComparison.Ordinal)).ToArray();
             if (matches.Length != 0)
             {
                 var result = Assert.Single(matches); Equal(Identity(item.Input), result.GetProperty("Input")); Equal(Identity(item.Golden), result.GetProperty("Expected"));
@@ -123,7 +124,7 @@ internal static class CanonicalDraftRulesAudit
                 bool hasPayload = captures.TryGetValue(original.Id, out var payload) && payload.ValueKind != JsonValueKind.Null;
                 if (status is not ("pass" or "mismatch"))
                 {
-                    Assert.False(hasPayload); row["RuleStatus"] = status == "unsupported" ? "unsupported" : "not-evaluated";
+                    Assert.False(hasPayload); row["RuleStatus"] = string.Equals(status, "unsupported", StringComparison.Ordinal) ? "unsupported" : "not-evaluated";
                     row["Detail"] = "Actual renderer did not return bytes: " + status;
                 }
                 else if (hasPayload)
@@ -147,7 +148,7 @@ internal static class CanonicalDraftRulesAudit
         var observation = JsonSerializer.SerializeToElement(new { Scope, ArchiveSha256 = CanonicalCorpusAudit.ArchiveHash, RuleSource = context.RuleSource,
             Rules = new[] { "CanonXML2 ::= DTD2? CanonXML; subset PI retained after synthesized DTD2 (P29).", "All declared notations sorted, single-quoted identifiers; shortest relative URI (sa02).", "CanonXML UTF-8, lexicographic attributes, explicit end tags, Datachar escaping; XML entity/default/attribute normalization." },
             ComparisonReport = Identity(reportBytes), ActualBytesReport = captureBytes is null ? (JsonElement?)null : Identity(captureBytes), Results = rows });
-        return (observation, rows.All(r => (string?)r["RuleStatus"] == "match") ? 0 : 1);
+        return (observation, rows.All(r => string.Equals((string?)r["RuleStatus"], "match", StringComparison.Ordinal)) ? 0 : 1);
     }
 
     internal static void Run(Context context, string manifest, string overlay, string directory)
@@ -156,7 +157,7 @@ internal static class CanonicalDraftRulesAudit
         Assert.Equal(1, CanonicalComparison.Run(["--canonical-dtd", manifest, comparison, "--overlay", overlay, "--actual-bytes", capture, "--case", P29, "OUTPUT", "--case", Sa02, "OUTPUT"]));
         byte[] reportBytes = ReadBounded(comparison, ReportLimit), captureBytes = ReadBounded(capture, ReportLimit);
         var (observation, exit) = Observe(context, reportBytes, captureBytes); Assert.Equal(0, exit);
-        var rows = observation.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(new[] { P29, Sa02 }, rows.Select(r => Get(r, "Id")));
+        var rows = observation.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(new[] { P29, Sa02 }, rows.Select(r => Get(r, "Id")), StringComparer.Ordinal);
         foreach (var row in rows) { Expect(row, "HistoricalStatus", "mismatch"); Expect(row, "RuleStatus", "match"); Null(row, "RuleFirstDifferingByte"); }
         Expect(rows[0], "HistoricalFirstDifferingByte", 1); Expect(rows[1], "HistoricalFirstDifferingByte", 46);
         Expect(rows[0].GetProperty("Actual"), "Sha256", "70bb1d8fccce8f9a32a0697775d3763f80a28a045081af2d0f44717a9b31c57b");

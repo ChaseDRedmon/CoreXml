@@ -54,8 +54,8 @@ public sealed class CorpusEditionAuditTests(ITestOutputHelper output)
         string engine = execute ? "production" : "none-inventory-only";
         Assert.Equal(engine, Get(report, "Engine"));
         var rows = report.GetProperty("Rows").EnumerateArray().ToArray();
-        Assert.Equal(Profiles, rows.Select(r => Get(r.GetProperty("Profile"), "Id")));
-        Assert.Equal(Recommendations.Select(uri => "https://www.w3.org/TR/" + uri), rows.Select(r => Get(r.GetProperty("Profile"), "RecommendationUri")));
+        Assert.Equal(Profiles, rows.Select(r => Get(r.GetProperty("Profile"), "Id")), StringComparer.Ordinal);
+        Assert.Equal(Recommendations.Select(uri => "https://www.w3.org/TR/" + uri), rows.Select(r => Get(r.GetProperty("Profile"), "RecommendationUri")), StringComparer.Ordinal);
         int executions = 0;
         foreach (var row in rows)
         {
@@ -71,18 +71,18 @@ public sealed class CorpusEditionAuditTests(ITestOutputHelper output)
             Assert.Equal(2585, row.GetProperty("Total").GetInt32());
             Assert.Equal(Enumerable.Range(1, 2585), results.Select(r => r.GetProperty("Ordinal").GetInt32()));
             Assert.Equal("378392b2f3210b545c266c0f45321b945713aaaa721fd8d4f94573b805979da8", MetadataHash(results));
-            Assert.All(Selected, selected => Assert.Contains(results, r => Get(r, "Id") == selected));
+            Assert.All(Selected, selected => Assert.Contains(results, r => string.Equals(Get(r, "Id"), selected, StringComparison.Ordinal)));
             foreach (var test in results)
             {
                 string testId = Get(test, "Id");
                 string status = Get(test, "Status"), coverage = Get(test, "CoverageStatus");
-                Assert.DoesNotContain(status, new[] { "harness-error", "fail", "unverified" });
-                Assert.Contains(coverage, new[] { "applicable", "not-applicable", "policy-excluded", "optional", "unresolved" });
+                Assert.DoesNotContain(status, new[] { "harness-error", "fail", "unverified" }, StringComparer.Ordinal);
+                Assert.Contains(coverage, new[] { "applicable", "not-applicable", "policy-excluded", "optional", "unresolved" }, StringComparer.Ordinal);
                 Assert.NotEmpty(Get(test, "Reason"));
                 Assert.NotEmpty(Get(test, "CoverageReason"));
                 int selection = Array.IndexOf(Selected, testId);
                 if (selection >= 0) Assert.Equal(Coverage(id, selection), coverage);
-                bool shouldExecute = execute && ((id == "XML10-ed5" && selection is 0 or 1) || (id == "NS10-ed3" && selection is >= 2 and <= 4));
+                bool shouldExecute = execute && ((string.Equals(id, "XML10-ed5", StringComparison.Ordinal) && selection is 0 or 1) || (string.Equals(id, "NS10-ed3", StringComparison.Ordinal) && selection is >= 2 and <= 4));
                 if (shouldExecute)
                 {
                     Assert.Equal("pass", status);
@@ -94,7 +94,7 @@ public sealed class CorpusEditionAuditTests(ITestOutputHelper output)
                 {
                     Assert.Equal(JsonValueKind.Null, test.GetProperty("InputSha256").ValueKind);
                     Assert.Equal("not-run", Get(test, "ExecutionStatus"));
-                    if (selection >= 0) Assert.Equal(execute && coverage == "applicable" ? "not-evaluated" : coverage, status);
+                    if (selection >= 0) Assert.Equal(execute && string.Equals(coverage, "applicable", StringComparison.Ordinal) ? "not-evaluated" : coverage, status);
                 }
             }
         }
@@ -157,13 +157,13 @@ public sealed class CorpusEditionAuditTests(ITestOutputHelper output)
         CheckComponent(identity.GetProperty("Tool"), "XmlConformance", "XmlConformance", tool, live);
         var components = identity.GetProperty("Components").EnumerateArray().ToArray();
         Assert.Equal(route switch { "historical" or "decoded" or "decoded-v1" or "decoded-xml11" or "decoded-xml11-v1" => 3, "inventory" => 0, "owned" or "event" or "decoded-public" => 2, "experimental" => 1, _ => throw new ArgumentOutOfRangeException(nameof(route)) }, components.Length);
-        if (route == "historical")
+        if (string.Equals(route, "historical", StringComparison.Ordinal))
         {
             CheckComponent(components[0], "nonshipping-historical-native-reader-guard", "XmlConformance", tool, live);
             CheckComponent(components[1], "System.Xml-parser", "System.Private.Xml", typeof(System.Xml.XmlReader).Assembly, live);
             CheckComponent(components[2], "historical-owned-reader-base", "System.Text.Xml", typeof(CoreXmlReader).Assembly, live);
-            var toolFields = identity.GetProperty("Tool").EnumerateObject().Where(p => p.Name != "Role").OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => (p.Name, p.Value.GetString()));
-            Assert.Equal(toolFields, components[0].EnumerateObject().Where(p => p.Name != "Role").OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => (p.Name, p.Value.GetString())));
+            var toolFields = identity.GetProperty("Tool").EnumerateObject().Where(p => !string.Equals(p.Name, "Role", StringComparison.Ordinal)).OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => (p.Name, p.Value.GetString()));
+            Assert.Equal(toolFields, components[0].EnumerateObject().Where(p => !string.Equals(p.Name, "Role", StringComparison.Ordinal)).OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => (p.Name, p.Value.GetString())));
         }
         else if (route is "decoded" or "decoded-v1" or "decoded-xml11" or "decoded-xml11-v1")
         {
@@ -174,8 +174,8 @@ public sealed class CorpusEditionAuditTests(ITestOutputHelper output)
             CheckComponent(components[2], "System.Xml-support-not-production-parser", "System.Private.Xml", typeof(System.Xml.XmlReader).Assembly, live);
             if (consolidated)
             {
-                var first = components[0].EnumerateObject().Where(p => p.Name != "Role").OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => (p.Name, p.Value.GetString()));
-                Assert.Equal(first, components[1].EnumerateObject().Where(p => p.Name != "Role").OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => (p.Name, p.Value.GetString())));
+                var first = components[0].EnumerateObject().Where(p => !string.Equals(p.Name, "Role", StringComparison.Ordinal)).OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => (p.Name, p.Value.GetString()));
+                Assert.Equal(first, components[1].EnumerateObject().Where(p => !string.Equals(p.Name, "Role", StringComparison.Ordinal)).OrderBy(p => p.Name, StringComparer.Ordinal).Select(p => (p.Name, p.Value.GetString())));
             }
         }
         else if (route is "owned" or "event" or "decoded-public")
@@ -183,7 +183,7 @@ public sealed class CorpusEditionAuditTests(ITestOutputHelper output)
             CheckComponent(components[0], route switch { "event" => "production-public-event-reader", "decoded-public" => "production-public-decoded-reader", _ => "production-public-candidate-reader" }, "System.Text.Xml", typeof(CoreXmlReader).Assembly, live);
             CheckComponent(components[1], "System.Xml-support-not-production-parser", "System.Private.Xml", typeof(System.Xml.XmlReader).Assembly, live);
         }
-        else if (route == "experimental") CheckComponent(components[0], "public-experimental-UTF8-token", "System.Text.Xml", typeof(Utf8XmlReader).Assembly, live);
+        else if (string.Equals(route, "experimental", StringComparison.Ordinal)) CheckComponent(components[0], "public-experimental-UTF8-token", "System.Text.Xml", typeof(Utf8XmlReader).Assembly, live);
     }
 
     private static void CheckComponent(JsonElement component, string role, string name, Assembly assembly, bool live)

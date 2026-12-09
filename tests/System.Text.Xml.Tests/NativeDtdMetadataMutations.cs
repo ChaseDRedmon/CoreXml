@@ -48,7 +48,7 @@ internal static class NativeDtdMetadataMutations
             {
                 var source = Witness(strict, i, route);
                 void Field(string key, JsonNode? value) => Bad(r => Witness(r, ordinal, route)[key] = value?.DeepClone());
-                Field("Id", "substituted"); Field("Expected", "not-wf"); Field("Expected", Text(source, "Expected") == "valid" ? "invalid" : "valid");
+                Field("Id", "substituted"); Field("Expected", "not-wf"); Field("Expected", string.Equals(Text(source, "Expected"), "valid", StringComparison.Ordinal) ? "invalid" : "valid");
                 Field("Status", "fail"); Field("Stage", "read-to-eof"); Field("Classification", "harness"); Field("Classification", "policy-resource"); Field("Eof", false);
                 Field("Controls", new JsonObject()); Field("NonvalidatingOriginal", new JsonObject());
                 if (i != 18 || route is not null) Field("CompoundControls", new JsonObject());
@@ -88,8 +88,8 @@ internal static class NativeDtdMetadataMutations
                     Bad(r => { var values = Witness(r, ordinal, route)["Requests"]!.AsArray(); values.Add(values[index]!.DeepClone()); });
                     if (i == 16)
                     {
-                        string otherHash = route == "Repaired" ? pins[i].Dependencies[0].Sha256 : Text(original["Controls"]!, "RepairedSha256");
-                        string otherStatus = route == "Repaired" ? "served-authenticated-bytes" : "served-derived-repair-bytes";
+                        string otherHash = string.Equals(route, "Repaired", StringComparison.Ordinal) ? pins[i].Dependencies[0].Sha256 : Text(original["Controls"]!, "RepairedSha256");
+                        string otherStatus = string.Equals(route, "Repaired", StringComparison.Ordinal) ? "served-authenticated-bytes" : "served-derived-repair-bytes";
                         Bad(r => Witness(r, ordinal, route)["Requests"]![index]!["Sha256"] = otherHash);
                         Bad(r => Witness(r, ordinal, route)["Requests"]![index]!["Status"] = otherStatus);
                         Bad(r => Witness(r, ordinal, route)["Requests"]![index]!["Uri"] = $"https://dtd-fixture-16.invalid/{pins[16].Input.Path}");
@@ -105,7 +105,7 @@ internal static class NativeDtdMetadataMutations
                 else Field("DefaultAttribute", Node(new { Name = "a1", Value = "v1", IsDefault = true }));
                 var form = source["ThirdForm"]!;
                 Field("ThirdForm", new JsonObject());
-                if (Text(form, "Classification") == "excluded")
+                if (string.Equals(Text(form, "Classification"), "excluded", StringComparison.Ordinal))
                 {
                     Field("ThirdForm", actualForm); Bad(r => Witness(r, ordinal, route)["ThirdForm"]!["Classification"] = "actual-third-form-utf8");
                 }
@@ -133,7 +133,7 @@ internal static class NativeDtdMetadataMutations
                 string hash = Text(control, "RepairedSha256");
                 // Source-hash substitution and coherent alternate metadata for
                 // the old single-repair counterexamples (no new XML variants).
-                foreach (string alternate in new[] { new string('0', 64), pins[i].Input.Sha256, Hash("ordinary alternate repair bytes"u8.ToArray()), Text(baseline[3]!["Controls"]!, "RepairedSha256"), Text(baseline[4]!["Controls"]!, "RepairedSha256") }.Distinct().Where(h => h != hash))
+                foreach (string alternate in new[] { new string('0', 64), pins[i].Input.Sha256, Hash("ordinary alternate repair bytes"u8.ToArray()), Text(baseline[3]!["Controls"]!, "RepairedSha256"), Text(baseline[4]!["Controls"]!, "RepairedSha256") }.Distinct(StringComparer.Ordinal).Where(h => !string.Equals(h, hash, StringComparison.Ordinal)))
                     Bad(r => { var c = Row(r, ordinal)["Controls"]!; c["RepairedSha256"] = alternate;
                         if (ordinal == 16) { c["Repaired"]!["Requests"]![0]!["Sha256"] = alternate; c["Repaired"]!["Requests"]![0]!["Bytes"] = 241; } });
                 Bad(r => Row(r, ordinal)["Controls"]!["Syntax"] = control["Repaired"]!.DeepClone());
@@ -165,7 +165,7 @@ internal static class NativeDtdMetadataMutations
         // Compound/omission envelope shape and cross-cause identity.
         foreach (string route in new[] { "Syntax", "DefaultOnly", "RootOnly", "Both", "Omitted" })
         {
-            JsonNode Proof(JsonNode report) => route == "Omitted" ? Row(report, 19)["OmittedControl"]! : Row(report, 18)["CompoundControls"]![route]!;
+            JsonNode Proof(JsonNode report) => string.Equals(route, "Omitted", StringComparison.Ordinal) ? Row(report, 19)["OmittedControl"]! : Row(report, 18)["CompoundControls"]![route]!;
             Bad(r => Proof(r)["Sha256"] = new string('0', 64)); Bad(r => Proof(r)["Bytes"] = false); Bad(r => Proof(r)["Observation"] = new JsonObject());
         }
         Bad(r => Row(r, 18).AsObject().Remove("CompoundControls"));

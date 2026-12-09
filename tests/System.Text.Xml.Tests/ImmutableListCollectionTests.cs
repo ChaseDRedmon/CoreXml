@@ -128,7 +128,7 @@ public sealed class ImmutableListCollectionTests
             else
                 Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize(bad, options, info));
             Assert.Empty(assigned);
-            Assert.Equal(bad.Contains("bad", StringComparison.Ordinal) || bad.EndsWith("4", StringComparison.Ordinal) ? 2 : 1, converter.Reads);
+            Assert.Equal(bad.Contains("bad", StringComparison.Ordinal) || bad.EndsWith('4') ? 2 : 1, converter.Reads);
         }
         // A completed child can be assigned before a later parent/document failure. No rollback promise.
         foreach (string suffix in new[] { "<Later>", "</Root><extra/>", "</Root><" })
@@ -191,7 +191,7 @@ public sealed class ImmutableListCollectionTests
     private static void Element(XElement expected, XElement actual)
     {
         Assert.Equal(expected.Name, actual.Name);
-        Assert.Equal(expected.Attributes().Where(a => !a.IsNamespaceDeclaration).OrderBy(a => a.Name.ToString()).Select(a => (a.Name, a.Value)), actual.Attributes().Where(a => !a.IsNamespaceDeclaration).OrderBy(a => a.Name.ToString()).Select(a => (a.Name, a.Value)));
+        Assert.Equal(expected.Attributes().Where(a => !a.IsNamespaceDeclaration).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal).Select(a => (a.Name, a.Value)), actual.Attributes().Where(a => !a.IsNamespaceDeclaration).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal).Select(a => (a.Name, a.Value)));
         var children = expected.Elements().ToArray(); var other = actual.Elements().ToArray(); Assert.Equal(children.Length, other.Length);
         if (children.Length == 0) Assert.Equal(expected.Value, actual.Value);
         for (int i = 0; i < children.Length; i++) Element(children[i], other[i]);

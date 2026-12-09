@@ -40,7 +40,7 @@ public sealed class WarningConsumerBindingTests
             .Count(m => m.MethodKind == MethodKind.Constructor && SymbolEqualityComparer.Default.Equals(m.ContainingType, reflection)));
         Assert.Equal(3, root.DescendantNodes().OfType<MemberAccessExpressionSyntax>()
             .Select(n => model.GetSymbolInfo(n).Symbol).OfType<IPropertySymbol>()
-            .Count(p => p.Name == "Instance" && SymbolEqualityComparer.Default.Equals(p.ContainingType, reflection)));
+            .Count(p => string.Equals(p.Name, "Instance", StringComparison.Ordinal) && SymbolEqualityComparer.Default.Equals(p.ContainingType, reflection)));
 
         var expected = JsonNode.Parse(ReadResource("WarningConsumers.expected.json"))!;
         var policy = JsonNode.Parse(ReadResource("WarningConsumers.route-policy.json"))!;
@@ -80,9 +80,9 @@ public sealed class WarningConsumerBindingTests
         Reject("policy", n => n["reflectionAcquisitions"]![1]!["policy"] = new JsonArray("RequiresUnreferencedCode"));
 
         // Swap two real same-name overload calls without changing the old 42-identity multiset.
-        var first = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "Route00")
+        var first = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => string.Equals(m.Identifier.ValueText, "Route00", StringComparison.Ordinal))
             .DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
-        var second = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => m.Identifier.ValueText == "Route01")
+        var second = root.DescendantNodes().OfType<MethodDeclarationSyntax>().Single(m => string.Equals(m.Identifier.ValueText, "Route01", StringComparison.Ordinal))
             .DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var swapped = tree.WithRootAndOptions(root.ReplaceNodes(new[] { first, second },
             (node, _) => node == first ? second.WithTriviaFrom(first) : first.WithTriviaFrom(second)), tree.Options);
@@ -94,8 +94,8 @@ public sealed class WarningConsumerBindingTests
 
         // Source-side mutations must fail the same route-local chain invariant, not merely JSON equality.
         var prepare = sourceTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(m => MethodKey(m) == "Serialize(object?,Type,XmlSerializerOptions?)")
-            .DescendantNodes().OfType<ExpressionStatementSyntax>().Single(s => Tokens(s) == "options=Prepare(options);");
+            .Single(m => string.Equals(MethodKey(m), "Serialize(object?,Type,XmlSerializerOptions?)", StringComparison.Ordinal))
+            .DescendantNodes().OfType<ExpressionStatementSyntax>().Single(s => string.Equals(Tokens(s), "options=Prepare(options);", StringComparison.Ordinal));
         var withoutPrepare = sourceTree.WithRootAndOptions(sourceTree.GetRoot().RemoveNode(prepare,
             SyntaxRemoveOptions.KeepNoTrivia)!, sourceTree.Options);
         var prepareError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
@@ -110,7 +110,7 @@ public sealed class WarningConsumerBindingTests
             serializer, reflection, new RouteSource(compilation, new[] { wrongEngine }.Concat(partialTrees).ToArray()), resolverRoot));
         Assert.StartsWith("chain:", engineError.Message);
         var forward = sourceTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(m => MethodKey(m) == "Serialize<T>(T,XmlSerializerOptions?)").ExpressionBody!.Expression;
+            .Single(m => string.Equals(MethodKey(m), "Serialize<T>(T,XmlSerializerOptions?)", StringComparison.Ordinal)).ExpressionBody!.Expression;
         var wrongForward = sourceTree.WithRootAndOptions(sourceTree.GetRoot().ReplaceNode(forward,
             SyntaxFactory.ParseExpression("Serialize(value, options, (XmlTypeInfo<T>)null!)").WithTriviaFrom(forward)), sourceTree.Options);
         var forwardError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
@@ -159,9 +159,9 @@ public sealed class WarningConsumerBindingTests
         var readTree = partialTrees[0];
         var readRoot = readTree.GetRoot();
         var readClass = readRoot.DescendantNodes().OfType<ClassDeclarationSyntax>()
-            .Single(c => c.Identifier.ValueText == "XmlSerializer");
+            .Single(c => string.Equals(c.Identifier.ValueText, "XmlSerializer", StringComparison.Ordinal));
         var readNode = readClass.Members.OfType<MethodDeclarationSyntax>()
-            .Single(m => m.Identifier.ValueText == "ReadAsyncNode").ExpressionBody!.Expression;
+            .Single(m => string.Equals(m.Identifier.ValueText, "ReadAsyncNode", StringComparison.Ordinal)).ExpressionBody!.Expression;
         var fakeClass = SyntaxFactory.ParseMemberDeclaration(
             "private sealed class FakeAsyncReader { public ValueTask<bool> ReadAsync(CancellationToken token) => default; }")!;
         var fakeRoot = readRoot.ReplaceNode(readClass, readClass.ReplaceNode(readNode,
@@ -171,7 +171,7 @@ public sealed class WarningConsumerBindingTests
         var fakeSource = new RouteSource(compilation, new[] { sourceTree }
             .Concat(partialTrees.Select((t, i) => i == 0 ? fakeTree : t)).ToArray());
         var fakeCall = fakeTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(m => m.Identifier.ValueText == "ReadAsyncNode")
+            .Single(m => string.Equals(m.Identifier.ValueText, "ReadAsyncNode", StringComparison.Ordinal))
             .DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
         var fakeSymbol = Assert.IsAssignableFrom<IMethodSymbol>(fakeSource.GetModel(fakeCall).GetSymbolInfo(fakeCall).Symbol);
         Assert.Equal("System.Text.Xml.XmlSerializer.FakeAsyncReader", fakeSymbol.ContainingType.ToDisplayString());
@@ -187,11 +187,11 @@ public sealed class WarningConsumerBindingTests
         var writeTree = partialTrees[2];
         var writeRoot = writeTree.GetRoot();
         var writeClass = writeRoot.DescendantNodes().OfType<ClassDeclarationSyntax>()
-            .Single(c => c.Identifier.ValueText == "XmlSerializer");
+            .Single(c => string.Equals(c.Identifier.ValueText, "XmlSerializer", StringComparison.Ordinal));
         var stageFactory = writeClass.Members.OfType<MethodDeclarationSyntax>()
-            .Single(m => m.Identifier.ValueText == "WriteFlatRootAsync")
+            .Single(m => string.Equals(m.Identifier.ValueText, "WriteFlatRootAsync", StringComparison.Ordinal))
             .DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Single(c => c.Expression.ToString() == "FifthEditionXmlWriter.CreateAsyncStage");
+            .Single(c => string.Equals(c.Expression.ToString(), "FifthEditionXmlWriter.CreateAsyncStage", StringComparison.Ordinal));
         var fakeFactory = SyntaxFactory.ParseMemberDeclaration(
             "private static class FakeAsyncStageFactory { internal static FifthEditionXmlWriter CreateAsyncStage(" +
             "System.Buffers.IBufferWriter<byte> sink, XmlSerializerOptions options) => default!; }")!;
@@ -201,7 +201,7 @@ public sealed class WarningConsumerBindingTests
         var fakeStageSource = new RouteSource(compilation, new[] { sourceTree }
             .Concat(partialTrees.Select((t, i) => i == 2 ? fakeStageTree : t)).ToArray());
         var fakeStageCall = fakeStageTree.GetRoot().DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Single(c => c.Expression.ToString() == "FakeAsyncStageFactory.CreateAsyncStage");
+            .Single(c => string.Equals(c.Expression.ToString(), "FakeAsyncStageFactory.CreateAsyncStage", StringComparison.Ordinal));
         var fakeStageSymbol = Assert.IsAssignableFrom<IMethodSymbol>(
             fakeStageSource.GetModel(fakeStageCall).GetSymbolInfo(fakeStageCall).Symbol);
         Assert.Equal("System.Text.Xml.XmlSerializer.FakeAsyncStageFactory", fakeStageSymbol.ContainingType.ToDisplayString());
@@ -226,7 +226,7 @@ public sealed class WarningConsumerBindingTests
             Assert.Equal(1, sourceTree.GetText().ToString().Split(before, StringSplitOptions.None).Length - 1);
             var changed = CSharpSyntaxTree.ParseText(sourceTree.GetText().ToString().Replace(before, after),
                 (CSharpParseOptions)sourceTree.Options, sourceTree.FilePath);
-            Assert.NotEqual(sourceTree.GetText().ToString(), changed.GetText().ToString());
+            Assert.NotEqual(sourceTree.GetText().ToString(), changed.GetText().ToString(), StringComparer.Ordinal);
             var error = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
                 serializer, reflection, new RouteSource(compilation, new[] { changed }.Concat(partialTrees).ToArray()), resolverRoot));
             Assert.StartsWith("chain:", error.Message);
@@ -238,7 +238,7 @@ public sealed class WarningConsumerBindingTests
         {
             var writerRoot = sourceTree.GetRoot();
             var helper = writerRoot.DescendantNodes().OfType<MethodDeclarationSyntax>()
-                .Single(m => MethodKey(m) == $"CreateOwnedWriter({sink},XmlSerializerOptions)");
+                .Single(m => string.Equals(MethodKey(m), $"CreateOwnedWriter({sink},XmlSerializerOptions)", StringComparison.Ordinal));
             var factoryCall = (InvocationExpressionSyntax)helper.ExpressionBody!.Expression;
             var wrongSink = sourceTree.WithRootAndOptions(writerRoot.ReplaceNode(factoryCall,
                 SyntaxFactory.ParseExpression($"options.CreateCandidateWriter({wrongOutput})").WithTriviaFrom(factoryCall)),
@@ -256,7 +256,7 @@ public sealed class WarningConsumerBindingTests
             var fakeWriterTree = sourceTree.WithRootAndOptions(fakeWriterRoot, sourceTree.Options);
             var fakeWriterSource = new RouteSource(compilation, new[] { fakeWriterTree }.Concat(partialTrees).ToArray());
             var fakeWriterCall = fakeWriterTree.GetRoot().DescendantNodes().OfType<MethodDeclarationSyntax>()
-                .Single(m => MethodKey(m) == $"CreateOwnedWriter({sink},XmlSerializerOptions)")
+                .Single(m => string.Equals(MethodKey(m), $"CreateOwnedWriter({sink},XmlSerializerOptions)", StringComparison.Ordinal))
                 .DescendantNodes().OfType<InvocationExpressionSyntax>().Single();
             var fakeWriterSymbol = Assert.IsAssignableFrom<IMethodSymbol>(
                 fakeWriterSource.GetModel(fakeWriterCall).GetSymbolInfo(fakeWriterCall).Symbol);
@@ -310,7 +310,7 @@ public sealed class WarningConsumerBindingTests
     private static void CheckCoverage(JsonArray rows, JsonNode[] expected)
     {
         var names = rows.Select(r => (string)r!["consumerCase"]!).OrderBy(n => n, StringComparer.Ordinal);
-        Require(names.SequenceEqual(expected.Select(e => (string)e["case"]!).OrderBy(n => n, StringComparer.Ordinal)),
+        Require(names.SequenceEqual(expected.Select(e => (string)e["case"]!).OrderBy(n => n, StringComparer.Ordinal), StringComparer.Ordinal),
             "coverage", "missing, duplicate or unknown case");
     }
 
@@ -341,7 +341,7 @@ public sealed class WarningConsumerBindingTests
         var declaredIds = serializer.GetMembers().OfType<IMethodSymbol>()
             .Where(m => m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.MethodKind == MethodKind.Ordinary)
             .Select(m => m.GetDocumentationCommentId()).OrderBy(id => id, StringComparer.Ordinal);
-        Require(sourceIds.SequenceEqual(declaredIds), "signature", "complete partial declaration census");
+        Require(sourceIds.SequenceEqual(declaredIds, StringComparer.Ordinal), "signature", "complete partial declaration census");
         var routes = policy["serializerRoutes"]!.AsArray();
         var acquisitions = policy["reflectionAcquisitions"]!.AsArray();
         CheckCoverage(routes, serializerRecords);
@@ -349,14 +349,14 @@ public sealed class WarningConsumerBindingTests
         foreach (var rowNode in routes)
         {
             var row = rowNode!;
-            var record = serializerRecords.Single(e => (string)e["case"]! == (string)row["consumerCase"]!);
-            Require((string)row["signature"]! == (string)record["signature"]!, "signature", (string)row["consumerCase"]!);
+            var record = serializerRecords.Single(e => string.Equals((string)e["case"]!, (string)row["consumerCase"]!, StringComparison.Ordinal));
+            Require(string.Equals((string)row["signature"]!, (string)record["signature"]!, StringComparison.Ordinal), "signature", (string)row["consumerCase"]!);
             var parsed = SyntaxFactory.ParseMemberDeclaration((string)row["signature"]! + ";") as MethodDeclarationSyntax;
             Require(parsed is not null && !parsed.ContainsDiagnostics, "signature", "invalid declaration");
-            var matches = source.Methods.Where(m => Header(m) == Header(parsed!)).ToArray();
+            var matches = source.Methods.Where(m => string.Equals(Header(m), Header(parsed!), StringComparison.Ordinal)).ToArray();
             Require(matches.Length == 1, "signature", "signature does not select one source declaration");
             var declaration = matches[0];
-            Require((string)row["entry"]! == declaration.SyntaxTree.FilePath + ":" + SpacedKey(declaration),
+            Require(string.Equals((string)row["entry"]!, declaration.SyntaxTree.FilePath + ":" + SpacedKey(declaration), StringComparison.Ordinal),
                 "entry", (string)row["consumerCase"]!);
             var consumer = ConsumerAtLine(root, record);
             var calls = consumer.DescendantNodes().OfType<InvocationExpressionSyntax>()
@@ -365,28 +365,28 @@ public sealed class WarningConsumerBindingTests
                 .Where(m => SymbolEqualityComparer.Default.Equals(m.ContainingType, serializer)).ToArray();
             var sourceSymbol = source.GetModel(declaration).GetDeclaredSymbol(declaration);
             if (record["docId"] is not null)
-                Require((string)record["sourceFile"]! == declaration.SyntaxTree.FilePath &&
-                    (string)record["docId"]! == (string)row["docId"]! &&
-                    (string)record["docId"]! == sourceSymbol?.OriginalDefinition.GetDocumentationCommentId(),
+                Require(string.Equals((string)record["sourceFile"]!, declaration.SyntaxTree.FilePath, StringComparison.Ordinal) &&
+string.Equals((string)record["docId"]!, (string)row["docId"]!, StringComparison.Ordinal) &&
+string.Equals((string)record["docId"]!, sourceSymbol?.OriginalDefinition.GetDocumentationCommentId(), StringComparison.Ordinal),
                     "identity", "independently specified async DocID");
             Require(calls.Length == 1 && sourceSymbol is not null &&
-                calls[0].OriginalDefinition.GetDocumentationCommentId() == sourceSymbol.OriginalDefinition.GetDocumentationCommentId(),
+string.Equals(calls[0].OriginalDefinition.GetDocumentationCommentId(), sourceSymbol.OriginalDefinition.GetDocumentationCommentId(), StringComparison.Ordinal),
                 "identity", (string)row["consumerCase"]!);
             CheckPolicy(row, calls[0]);
             Require(JsonNode.DeepEquals(row["chain"], source.Chain(declaration)), "chain", (string)row["consumerCase"]!);
         }
         var getTypeInfo = resolverRoot.DescendantNodes().OfType<MethodDeclarationSyntax>()
-            .Single(m => MethodKey(m) == "GetTypeInfo(Type)");
+            .Single(m => string.Equals(MethodKey(m), "GetTypeInfo(Type)", StringComparison.Ordinal));
         var coreCall = getTypeInfo.ExpressionBody?.Expression as InvocationExpressionSyntax;
-        Require(coreCall is not null && Tokens(coreCall) == "GetTypeInfoCore(type)" &&
-            resolverRoot.DescendantNodes().OfType<MethodDeclarationSyntax>().Any(m => MethodKey(m) == "GetTypeInfoCore(Type)"),
+        Require(coreCall is not null && string.Equals(Tokens(coreCall), "GetTypeInfoCore(type)", StringComparison.Ordinal) &&
+            resolverRoot.DescendantNodes().OfType<MethodDeclarationSyntax>().Any(m => string.Equals(MethodKey(m), "GetTypeInfoCore(Type)", StringComparison.Ordinal)),
             "chain", "reflection GetTypeInfo does not forward to its local core");
         var resolverInterface = model.Compilation.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.IXmlTypeInfoResolver");
         var composer = model.Compilation.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfoResolver");
         foreach (var rowNode in acquisitions)
         {
             var row = rowNode!;
-            var record = reflectionRecords.Single(e => (string)e["case"]! == (string)row["consumerCase"]!);
+            var record = reflectionRecords.Single(e => string.Equals((string)e["case"]!, (string)row["consumerCase"]!, StringComparison.Ordinal));
             var consumer = ConsumerAtLine(root, record);
             var acquisitionsAtLine = consumer.DescendantNodes()
                 .Where(n => n.GetLocation().GetLineSpan().StartLinePosition.Line == (int)record["line"]! - 1).Select(n => n switch
@@ -401,17 +401,16 @@ public sealed class WarningConsumerBindingTests
             var getterOrConstructor = acquisition is IPropertySymbol property ? property.GetMethod! : acquisition;
             CheckPolicy(row, getterOrConstructor);
             var singleton = acquisition is IPropertySymbol;
-            Require((string)row["entry"]! == "src/System.Text.Xml/Serialization/Metadata/ReflectionXmlTypeInfoResolver.cs:" +
-                (singleton ? "Instance" : "ReflectionXmlTypeInfoResolver()") + " + GetTypeInfo(Type)", "entry", "reflection acquisition");
+            Require(string.Equals((string)row["entry"]!, "src/System.Text.Xml/Serialization/Metadata/ReflectionXmlTypeInfoResolver.cs:" +
+                (singleton ? "Instance" : "ReflectionXmlTypeInfoResolver()") + " + GetTypeInfo(Type)", StringComparison.Ordinal), "entry", "reflection acquisition");
             Require(singleton
-                ? resolverRoot.DescendantNodes().OfType<PropertyDeclarationSyntax>().Any(p => p.Identifier.ValueText == "Instance" &&
+                ? resolverRoot.DescendantNodes().OfType<PropertyDeclarationSyntax>().Any(p => string.Equals(p.Identifier.ValueText, "Instance", StringComparison.Ordinal) &&
                     p.AccessorList!.Accessors.Any(a => a.IsKind(SyntaxKind.GetAccessorDeclaration)))
-                : resolverRoot.DescendantNodes().OfType<ConstructorDeclarationSyntax>().Any(c =>
-                    c.Identifier.ValueText == reflection.Name && c.ParameterList.Parameters.Count == 0),
+                : resolverRoot.DescendantNodes().OfType<ConstructorDeclarationSyntax>().Any(c => string.Equals(c.Identifier.ValueText, reflection.Name, StringComparison.Ordinal) && c.ParameterList.Parameters.Count == 0),
                 "entry", "reflection declaration");
             var invocation = consumer.Body!.Statements.OfType<ExpressionStatementSyntax>().Single().Expression;
             var pattern = SyntaxFactory.ParseExpression(((string)row["pattern"]!).Replace("...", "_"));
-            Require(!pattern.ContainsDiagnostics && Tokens(new PatternShape().Visit(invocation)!) == Tokens(pattern),
+            Require(!pattern.ContainsDiagnostics && string.Equals(Tokens(new PatternShape().Visit(invocation)!), Tokens(pattern), StringComparison.Ordinal),
                 "pattern", (string)row["consumerCase"]!);
             var composition = new List<string>();
             foreach (var call in consumer.DescendantNodes().OfType<InvocationExpressionSyntax>())
@@ -422,13 +421,13 @@ public sealed class WarningConsumerBindingTests
                 Require(SymbolEqualityComparer.Default.Equals(owner, reflection) ||
                     SymbolEqualityComparer.Default.Equals(owner, resolverInterface) ||
                     SymbolEqualityComparer.Default.Equals(owner, composer), "pattern", "lookalike dispatch");
-                if (symbol.Name == "Combine") composition.Insert(0, "XmlTypeInfoResolver.Combine(...)");
-                if (symbol.Name == "WithAddedModifier") composition.Add("WithAddedModifier(...)");
+                if (string.Equals(symbol.Name, "Combine", StringComparison.Ordinal)) composition.Insert(0, "XmlTypeInfoResolver.Combine(...)");
+                if (string.Equals(symbol.Name, "WithAddedModifier", StringComparison.Ordinal)) composition.Add("WithAddedModifier(...)");
             }
             if (composition.Count == 0 && singleton) composition.Add("Instance");
             composition.Add("GetTypeInfo(type)");
             composition.Add(coreCall!.ToString());
-            Require(row["chain"]!.AsArray().Select(n => (string)n!).SequenceEqual(composition), "chain", "reflection chain");
+            Require(row["chain"]!.AsArray().Select(n => (string)n!).SequenceEqual(composition, StringComparer.Ordinal), "chain", "reflection chain");
         }
     }
 
@@ -460,7 +459,7 @@ public sealed class WarningConsumerBindingTests
                 .WithMetadataImportOptions(MetadataImportOptions.All))
                 .AddSyntaxTrees(trees.Append(globals));
             AllMethods = trees.SelectMany(t => t.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
-                .Where(c => c.Identifier.ValueText == "XmlSerializer" && c.Parent is BaseNamespaceDeclarationSyntax)
+                .Where(c => string.Equals(c.Identifier.ValueText, "XmlSerializer", StringComparison.Ordinal) && c.Parent is BaseNamespaceDeclarationSyntax)
                 .SelectMany(c => c.Members.OfType<MethodDeclarationSyntax>())).ToArray();
             Methods = AllMethods.Where(m => m.Modifiers.Any(SyntaxKind.PublicKeyword) &&
                 m.Modifiers.Any(SyntaxKind.StaticKeyword)).ToArray();
@@ -475,10 +474,10 @@ public sealed class WarningConsumerBindingTests
             var model = GetModel(method);
             var body = local is null ? (SyntaxNode?)method.Body ?? method.ExpressionBody! : local.Body!;
             var helper = (IMethodSymbol)model.GetDeclaredSymbol(method)!;
-            ISymbol Parameter(string name) => helper.Parameters.Single(p => p.Name == name);
+            ISymbol Parameter(string name) => helper.Parameters.Single(p => string.Equals(p.Name, name, StringComparison.Ordinal));
             ISymbol Variable(string name, SyntaxNode scope) => model.GetDeclaredSymbol(scope.DescendantNodes().Single(n => n switch {
-                VariableDeclaratorSyntax v => v.Identifier.ValueText == name,
-                SingleVariableDesignationSyntax v => v.Identifier.ValueText == name,
+                VariableDeclaratorSyntax v => string.Equals(v.Identifier.ValueText, name, StringComparison.Ordinal),
+                SingleVariableDesignationSyntax v => string.Equals(v.Identifier.ValueText, name, StringComparison.Ordinal),
                 _ => false
             }))!;
             bool Binds(ExpressionSyntax expression, ISymbol symbol) =>
@@ -501,33 +500,33 @@ public sealed class WarningConsumerBindingTests
                     "CreateCandidateWriter" or "FindConverter" or "GetTypeInfoCore" or "GetCollection" =>
                         "System.Text.Xml.XmlSerializerOptions",
                     "Content" or "MoveCore" or "Cleanup" => "System.Text.Xml.XmlSerializer.ScalarAsyncEnumerator<T>",
-                    "ReadAsync" when method.Identifier.ValueText == "ReadAsyncNode" => "System.Text.Xml.DepthLimitedXmlReader",
+                    "ReadAsync" when string.Equals(method.Identifier.ValueText, "ReadAsyncNode", StringComparison.Ordinal) => "System.Text.Xml.DepthLimitedXmlReader",
                     "CreateAsyncStage" => "System.Text.Xml.Internal.Writer.FifthEditionXmlWriter",
                     "WriteAsync" => "System.IO.Stream",
                     "CompleteAsync" or "FlushAsync" when call.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax n } &&
-                        n.Identifier.ValueText == "candidate" => "System.Text.Xml.Utf8XmlStreamWriter",
+string.Equals(n.Identifier.ValueText, "candidate", StringComparison.Ordinal) => "System.Text.Xml.Utf8XmlStreamWriter",
                     "FlushAsync" => "System.IO.Stream",
                     "Slice" when call.Expression is MemberAccessExpressionSyntax { Expression: MemberAccessExpressionSyntax m } &&
-                        m.Name.Identifier.ValueText == "WrittenMemory" => "System.ReadOnlyMemory<byte>",
+string.Equals(m.Name.Identifier.ValueText, "WrittenMemory", StringComparison.Ordinal) => "System.ReadOnlyMemory<byte>",
                     "Reset" when call.Expression is MemberAccessExpressionSyntax { Expression: PostfixUnaryExpressionSyntax p } &&
-                        p.Operand.ToString() == "stage" => "System.Text.Xml.Utf8XmlStreamWriter.Stage",
+string.Equals(p.Operand.ToString(), "stage", StringComparison.Ordinal) => "System.Text.Xml.Utf8XmlStreamWriter.Stage",
                     _ => null
                 };
                 if (owner is null) continue;
                 Require(model.GetSymbolInfo(call).Symbol is IMethodSymbol symbol &&
-                    symbol.ContainingType.ToDisplayString() == owner, "chain", "unbound or lookalike call: " + call);
+string.Equals(symbol.ContainingType.ToDisplayString(), owner, StringComparison.Ordinal), "chain", "unbound or lookalike call: " + call);
                 var boundCall = (IMethodSymbol)model.GetSymbolInfo(call).Symbol!;
                 if (name is "CreateCandidateReader" or "CreatePublicByteReader")
                     Require(!boundCall.IsStatic && boundCall.Arity == 0 &&
                         boundCall.Parameters.All(p => p.RefKind == RefKind.None) &&
-                        (name != "CreatePublicByteReader" || boundCall.Parameters is [_, { IsOptional: true,
+                        (!string.Equals(name, "CreatePublicByteReader", StringComparison.Ordinal) || boundCall.Parameters is [_, { IsOptional: true,
                             ExplicitDefaultValue: false }]) &&
                         boundCall.Parameters.Select(p => p.Type.ToDisplayString()).SequenceEqual(
-                            name == "CreatePublicByteReader" ? new[] { "System.IO.Stream", "bool" } : new[] { "System.IO.Stream" }) &&
-                        boundCall.ReturnType.ToDisplayString() == (name == "CreatePublicByteReader"
-                            ? "System.Text.Xml.DepthLimitedXmlReader" : "System.Text.Xml.CoreXmlReader"),
+string.Equals(name, "CreatePublicByteReader", StringComparison.Ordinal) ? new[] { "System.IO.Stream", "bool" } : new[] { "System.IO.Stream" }, StringComparer.Ordinal) &&
+string.Equals(boundCall.ReturnType.ToDisplayString(), string.Equals(name, "CreatePublicByteReader"
+, StringComparison.Ordinal) ? "System.Text.Xml.DepthLimitedXmlReader" : "System.Text.Xml.CoreXmlReader", StringComparison.Ordinal),
                         "chain", "wrong owned reader factory signature: " + call);
-                if (name == "CreateCandidateWriter")
+                if (string.Equals(name, "CreateCandidateWriter", StringComparison.Ordinal))
                 {
                     Require(SymbolEqualityComparer.Default.Equals(boundCall.ContainingType,
                             Compilation.GetTypeByMetadataName("System.Text.Xml.XmlSerializerOptions")) &&
@@ -536,7 +535,7 @@ public sealed class WarningConsumerBindingTests
                         boundCall.Parameters is [{ RefKind: RefKind.None, IsOptional: false }] &&
                         SymbolEqualityComparer.Default.Equals(boundCall.Parameters[0].Type, helper.Parameters[0].Type) &&
                         boundCall.Parameters[0].Type.ToDisplayString() is "System.IO.Stream" or "System.IO.TextWriter" or "System.Buffers.IBufferWriter<byte>" &&
-                        boundCall.ReturnType.ToDisplayString() == "System.Text.Xml.CoreXmlWriter",
+string.Equals(boundCall.ReturnType.ToDisplayString(), "System.Text.Xml.CoreXmlWriter", StringComparison.Ordinal),
                         "chain", "wrong owned writer factory signature: " + call);
                     Require(call.Expression is MemberAccessExpressionSyntax member &&
                         SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(member.Expression).Symbol, helper.Parameters[1]) &&
@@ -544,83 +543,83 @@ public sealed class WarningConsumerBindingTests
                         SymbolEqualityComparer.Default.Equals(model.GetSymbolInfo(argument.Expression).Symbol, helper.Parameters[0]),
                         "chain", "wrong owned writer options or output parameter: " + call);
                 }
-                if (name == "CreateAsyncStage")
+                if (string.Equals(name, "CreateAsyncStage", StringComparison.Ordinal))
                 {
                     Require(SymbolEqualityComparer.Default.Equals(boundCall.ContainingType,
                             Compilation.GetTypeByMetadataName("System.Text.Xml.Internal.Writer.FifthEditionXmlWriter")) &&
                         boundCall.IsStatic && boundCall.Arity == 0 && boundCall.DeclaredAccessibility == Accessibility.Internal &&
                         boundCall.Parameters.All(p => p.RefKind == RefKind.None && !p.IsOptional) &&
                         boundCall.Parameters.Select(p => p.Type.ToDisplayString()).SequenceEqual(new[] {
-                            "System.Buffers.IBufferWriter<byte>", "System.Text.Xml.XmlSerializerOptions" }) &&
+                            "System.Buffers.IBufferWriter<byte>", "System.Text.Xml.XmlSerializerOptions" }, StringComparer.Ordinal) &&
                         SymbolEqualityComparer.Default.Equals(boundCall.ReturnType, boundCall.ContainingType),
                         "chain", "wrong owned async stage factory signature: " + call);
                     Require(call.ArgumentList.Arguments is [var sink, var options] &&
                         Binds(sink.Expression, Variable("stage", method)) && Binds(options.Expression, Parameter("options")),
                         "chain", "wrong async stage sink or options: " + call);
                 }
-                if (owner == "System.IO.Stream")
+                if (string.Equals(owner, "System.IO.Stream", StringComparison.Ordinal))
                 {
                     Require(SymbolEqualityComparer.Default.Equals(boundCall.ContainingType,
                             Compilation.GetTypeByMetadataName("System.IO.Stream")) &&
                         !boundCall.IsStatic && boundCall.Arity == 0 &&
                         boundCall.Parameters.All(p => p.RefKind == RefKind.None) &&
-                        boundCall.Parameters.Select(p => p.Type.ToDisplayString()).SequenceEqual(name == "WriteAsync"
-                            ? new[] { "System.ReadOnlyMemory<byte>", "System.Threading.CancellationToken" }
-                            : new[] { "System.Threading.CancellationToken" }) &&
-                        boundCall.ReturnType.ToDisplayString() == (name == "WriteAsync"
-                            ? "System.Threading.Tasks.ValueTask" : "System.Threading.Tasks.Task"),
+                        boundCall.Parameters.Select(p => p.Type.ToDisplayString()).SequenceEqual(string.Equals(name, "WriteAsync"
+, StringComparison.Ordinal) ? new[] { "System.ReadOnlyMemory<byte>", "System.Threading.CancellationToken" }
+                            : new[] { "System.Threading.CancellationToken" }, StringComparer.Ordinal) &&
+string.Equals(boundCall.ReturnType.ToDisplayString(), string.Equals(name, "WriteAsync"
+, StringComparison.Ordinal) ? "System.Threading.Tasks.ValueTask" : "System.Threading.Tasks.Task", StringComparison.Ordinal),
                         "chain", "wrong physical async transport signature: " + call);
                     var member = (MemberAccessExpressionSyntax)call.Expression;
                     Require(Binds(member.Expression, Parameter("destination")) &&
                         Binds(call.ArgumentList.Arguments.Last().Expression, Parameter("token")),
                         "chain", "wrong physical destination or token: " + call);
-                    if (name == "WriteAsync")
+                    if (string.Equals(name, "WriteAsync", StringComparison.Ordinal))
                         Require(call.ArgumentList.Arguments[0].Expression is InvocationExpressionSyntax slice &&
                             slice.Expression is MemberAccessExpressionSyntax { Expression: MemberAccessExpressionSyntax memory } &&
-                            memory.Name.Identifier.ValueText == "WrittenMemory" &&
+string.Equals(memory.Name.Identifier.ValueText, "WrittenMemory", StringComparison.Ordinal) &&
                             model.GetSymbolInfo(memory).Symbol is IPropertySymbol property &&
                             SymbolEqualityComparer.Default.Equals(property.ContainingType,
                                 Compilation.GetTypeByMetadataName("System.Text.Xml.Utf8XmlStreamWriter+Stage")) &&
-                            property.Type.ToDisplayString() == "System.ReadOnlyMemory<byte>" &&
+string.Equals(property.Type.ToDisplayString(), "System.ReadOnlyMemory<byte>", StringComparison.Ordinal) &&
                             Binds(memory.Expression, Variable("stage", method)),
                             "chain", "wrong physical staged memory: " + call);
                 }
-                if ((name is "CompleteAsync" or "FlushAsync") && owner == "System.Text.Xml.Utf8XmlStreamWriter")
+                if ((name is "CompleteAsync" or "FlushAsync") && string.Equals(owner, "System.Text.Xml.Utf8XmlStreamWriter", StringComparison.Ordinal))
                 {
                     Require(!boundCall.IsStatic && boundCall.Arity == 0 &&
                         boundCall.Parameters is [{ RefKind: RefKind.None }] &&
-                        boundCall.Parameters[0].Type.ToDisplayString() == "System.Threading.CancellationToken" &&
-                        boundCall.ReturnType.ToDisplayString() == "System.Threading.Tasks.ValueTask" &&
+string.Equals(boundCall.Parameters[0].Type.ToDisplayString(), "System.Threading.CancellationToken", StringComparison.Ordinal) &&
+string.Equals(boundCall.ReturnType.ToDisplayString(), "System.Threading.Tasks.ValueTask", StringComparison.Ordinal) &&
                         call.Expression is MemberAccessExpressionSyntax member &&
                         Binds(member.Expression, Variable("candidate", method)) &&
                         call.ArgumentList.Arguments is [var token] && Binds(token.Expression, Parameter("token")),
                         "chain", "wrong compact async completion or token: " + call);
                 }
-                if (name == "Reset" && owner == "System.Text.Xml.Utf8XmlStreamWriter.Stage")
+                if (string.Equals(name, "Reset", StringComparison.Ordinal) && string.Equals(owner, "System.Text.Xml.Utf8XmlStreamWriter.Stage", StringComparison.Ordinal))
                 {
                     Require(!boundCall.IsStatic && boundCall.Arity == 0 && boundCall.Parameters.Length == 0 &&
                         boundCall.ReturnsVoid && call.Expression is MemberAccessExpressionSyntax member &&
                         member.Expression is PostfixUnaryExpressionSyntax receiver &&
                         Binds(receiver.Operand, Variable("stage", method)), "chain", "wrong stage reset: " + call);
                 }
-                if (name == "Slice" && owner is not null)
+                if (string.Equals(name, "Slice", StringComparison.Ordinal) && owner is not null)
                 {
                     var stageBody = method.DescendantNodes().OfType<LocalFunctionStatementSyntax>()
-                        .Single(f => f.Identifier.ValueText == "StageAsync");
+                        .Single(f => string.Equals(f.Identifier.ValueText, "StageAsync", StringComparison.Ordinal));
                     Require(!boundCall.IsStatic && boundCall.Arity == 0 &&
                         boundCall.Parameters is [{ Type.SpecialType: SpecialType.System_Int32 },
                             { Type.SpecialType: SpecialType.System_Int32 }] &&
-                        boundCall.ReturnType.ToDisplayString() == "System.ReadOnlyMemory<byte>" &&
+string.Equals(boundCall.ReturnType.ToDisplayString(), "System.ReadOnlyMemory<byte>", StringComparison.Ordinal) &&
                         call.ArgumentList.Arguments is [var offset, var count] &&
                         Binds(offset.Expression, Variable("offset", stageBody)) &&
                         Binds(count.Expression, Variable("count", stageBody)),
                         "chain", "wrong staged memory slice: " + call);
                 }
-                if (name == "ReadAsync" && method.Identifier.ValueText == "ReadAsyncNode")
+                if (string.Equals(name, "ReadAsync", StringComparison.Ordinal) && string.Equals(method.Identifier.ValueText, "ReadAsyncNode", StringComparison.Ordinal))
                     Require(!boundCall.IsStatic && boundCall.Arity == 0 && boundCall.Parameters.Length == 1 &&
                         boundCall.Parameters[0].RefKind == RefKind.None &&
-                        boundCall.Parameters[0].Type.ToDisplayString() == "System.Threading.CancellationToken" &&
-                        boundCall.ReturnType.ToDisplayString() == "System.Threading.Tasks.ValueTask<bool>",
+string.Equals(boundCall.Parameters[0].Type.ToDisplayString(), "System.Threading.CancellationToken", StringComparison.Ordinal) &&
+string.Equals(boundCall.ReturnType.ToDisplayString(), "System.Threading.Tasks.ValueTask<bool>", StringComparison.Ordinal),
                         "chain", "wrong owned async read signature: " + call);
                 if (name is "ReadAsyncNode" or "ReadAsyncScalar" or "IsAsyncNilValueWhitespace" or "Cleanup" or
                     "VerifyAsyncMetadataBounds" or "StageAsync")
@@ -635,7 +634,7 @@ public sealed class WarningConsumerBindingTests
                 };
                 if (owner is not null)
                     Require(model.GetSymbolInfo(property).Symbol is IPropertySymbol symbol &&
-                        symbol.ContainingType.ToDisplayString() == owner, "chain", "unbound selection property: " + property);
+string.Equals(symbol.ContainingType.ToDisplayString(), owner, StringComparison.Ordinal), "chain", "unbound selection property: " + property);
             }
             foreach (var creation in body.DescendantNodesAndSelf().OfType<ObjectCreationExpressionSyntax>()
                 .Where(c => c.Type.ToString().StartsWith("ScalarAsync", StringComparison.Ordinal) ||
@@ -647,35 +646,35 @@ public sealed class WarningConsumerBindingTests
                     _ => null
                 };
                 Require(model.GetSymbolInfo(creation).Symbol is IMethodSymbol { MethodKind: MethodKind.Constructor } ctor &&
-                    (owner is null ? ctor.ContainingType.ContainingType?.ToDisplayString() == "System.Text.Xml.XmlSerializer"
-                        : ctor.ContainingType.ToDisplayString() == owner), "chain", "unbound writer or async construction");
+                    (owner is null ? string.Equals(ctor.ContainingType.ContainingType?.ToDisplayString(), "System.Text.Xml.XmlSerializer"
+, StringComparison.Ordinal) : string.Equals(ctor.ContainingType.ToDisplayString(), owner, StringComparison.Ordinal)), "chain", "unbound writer or async construction");
                 var constructor = (IMethodSymbol)model.GetSymbolInfo(creation).Symbol!;
-                if (owner == "System.Text.Xml.Utf8XmlStreamWriter.Stage")
+                if (string.Equals(owner, "System.Text.Xml.Utf8XmlStreamWriter.Stage", StringComparison.Ordinal))
                     Require(SymbolEqualityComparer.Default.Equals(constructor.ContainingType,
                             Compilation.GetTypeByMetadataName("System.Text.Xml.Utf8XmlStreamWriter+Stage")) &&
                         constructor.DeclaredAccessibility == Accessibility.Public && constructor.Arity == 0 &&
                         constructor.Parameters is [{ RefKind: RefKind.None, IsOptional: false,
                             Type.SpecialType: SpecialType.System_Int32 }] &&
-                        Tokens(creation.ArgumentList!) == "(FifthEditionXmlWriter.AsyncPendingTagBudget+4096)" &&
+string.Equals(Tokens(creation.ArgumentList!), "(FifthEditionXmlWriter.AsyncPendingTagBudget+4096)", StringComparison.Ordinal) &&
                         creation.ArgumentList!.Arguments[0].Expression is BinaryExpressionSyntax budget &&
                         model.GetSymbolInfo(budget.Left).Symbol is IFieldSymbol { IsConst: true } field &&
                         SymbolEqualityComparer.Default.Equals(field.ContainingType,
                             Compilation.GetTypeByMetadataName("System.Text.Xml.Internal.Writer.FifthEditionXmlWriter")),
                         "chain", "wrong async stage constructor or budget");
-                if (owner == "System.Text.Xml.Utf8XmlStreamWriter")
+                if (string.Equals(owner, "System.Text.Xml.Utf8XmlStreamWriter", StringComparison.Ordinal))
                     Require(SymbolEqualityComparer.Default.Equals(constructor.ContainingType,
                             Compilation.GetTypeByMetadataName("System.Text.Xml.Utf8XmlStreamWriter")) &&
                         constructor.DeclaredAccessibility == Accessibility.Internal &&
                         constructor.Parameters.Select(p => p.Type.ToDisplayString()).SequenceEqual(new[] {
-                            "System.IO.Stream", "int", "int", "int", "long", "int", "bool", "bool", "bool", "bool" }) &&
+                            "System.IO.Stream", "int", "int", "int", "long", "int", "bool", "bool", "bool", "bool" }, StringComparer.Ordinal) &&
                         constructor.Parameters.All(p => p.RefKind == RefKind.None) &&
                         Binds(creation.ArgumentList!.Arguments[0].Expression, Parameter("destination")) &&
                         new[] { 1, 7, 9 }.All(i => creation.ArgumentList.Arguments[i].Expression is MemberAccessExpressionSyntax option &&
                             Binds(option.Expression, Parameter("options"))) &&
                         Binds(creation.ArgumentList.Arguments[3].Expression, Variable("maxAttributes", method)) &&
-                        Tokens(creation.ArgumentList) == "(destination,options.MaxDepth,AsyncFlatMaxNameLength," +
+string.Equals(Tokens(creation.ArgumentList), "(destination,options.MaxDepth,AsyncFlatMaxNameLength," +
                             "maxAttributes:maxAttributes,maxDocumentBytes:long.MaxValue,stagingBudget:AsyncFlatStagingBudget," +
-                            "namespaceMode:true,lexicalMode:options.WriteIndented,spaceBeforeEmptyClose:true,fourthEdition:options.FourthEdition)",
+                            "namespaceMode:true,lexicalMode:options.WriteIndented,spaceBeforeEmptyClose:true,fourthEdition:options.FourthEdition)", StringComparison.Ordinal),
                         "chain", "wrong compact async writer constructor or arguments");
             }
             string? forward = null;
@@ -693,11 +692,11 @@ public sealed class WarningConsumerBindingTests
         }
 
         private MethodDeclarationSyntax Local(string name) =>
-            AllMethods.Single(m => m.Identifier.ValueText == name);
+            AllMethods.Single(m => string.Equals(m.Identifier.ValueText, name, StringComparison.Ordinal));
 
         private void AddWriterDefinitions(JsonArray chain, MethodDeclarationSyntax terminal)
         {
-            if (terminal.ParameterList.Parameters[0].Type!.ToString() != "CoreXmlWriter")
+            if (!string.Equals(terminal.ParameterList.Parameters[0].Type!.ToString(), "CoreXmlWriter", StringComparison.Ordinal))
             {
                 var call = terminal.DescendantNodes().OfType<InvocationExpressionSyntax>().Single(c =>
                     c.Expression is IdentifierNameSyntax { Identifier.ValueText: "CreateOwnedWriter" });
@@ -714,12 +713,12 @@ public sealed class WarningConsumerBindingTests
         {
             var result = new JsonArray();
             Add(entry, MethodKey(entry));
-            if (entry.Identifier.ValueText == "DeserializeAsync")
+            if (string.Equals(entry.Identifier.ValueText, "DeserializeAsync", StringComparison.Ordinal))
             {
                 Add(Local("DeserializeAsyncCore"), MethodKey(Local("DeserializeAsyncCore")));
                 Add(Local("DeserializeCandidateAsync"), MethodKey(Local("DeserializeCandidateAsync")));
             }
-            else if (entry.Identifier.ValueText == "DeserializeAsyncEnumerable")
+            else if (string.Equals(entry.Identifier.ValueText, "DeserializeAsyncEnumerable", StringComparison.Ordinal))
             {
                 Add(Local("DeserializeAsyncEnumerableCore"), MethodKey(Local("DeserializeAsyncEnumerableCore")));
                 Add(Local("DeserializeCandidateAsyncEnumerable"), MethodKey(Local("DeserializeCandidateAsyncEnumerable")));
@@ -729,8 +728,8 @@ public sealed class WarningConsumerBindingTests
                     ("ScalarAsyncEnumerator", "Cleanup") })
                 {
                     var method = entry.SyntaxTree.GetRoot().DescendantNodes().OfType<ClassDeclarationSyntax>()
-                        .Single(c => c.Identifier.ValueText == owner).Members.OfType<MethodDeclarationSyntax>()
-                        .Single(m => m.Identifier.ValueText == name);
+                        .Single(c => string.Equals(c.Identifier.ValueText, owner, StringComparison.Ordinal)).Members.OfType<MethodDeclarationSyntax>()
+                        .Single(m => string.Equals(m.Identifier.ValueText, name, StringComparison.Ordinal));
                     Add(method, owner + "." + name);
                 }
             }
@@ -740,7 +739,7 @@ public sealed class WarningConsumerBindingTests
                     Add(Local(name), MethodKey(Local(name)));
                 var writer = Local("WriteFlatRootAsync");
                 var stage = writer.DescendantNodes().OfType<LocalFunctionStatementSyntax>()
-                    .Single(f => f.Identifier.ValueText == "StageAsync");
+                    .Single(f => string.Equals(f.Identifier.ValueText, "StageAsync", StringComparison.Ordinal));
                 result.Add(Definition(writer, "WriteFlatRootAsync.StageAsync(Action)", stage));
             }
             if (entry.Identifier.ValueText is "DeserializeAsync" or "DeserializeAsyncEnumerable")
@@ -765,7 +764,7 @@ public sealed class WarningConsumerBindingTests
             {
                 Require(seen.Add(MethodKey(current)), "chain", "forwarding cycle");
                 var Model = GetModel(current);
-                if (current.Identifier.ValueText == "SerializeToUtf8BytesCore")
+                if (string.Equals(current.Identifier.ValueText, "SerializeToUtf8BytesCore", StringComparison.Ordinal))
                 {
                     chain.Add(Definition(current, MethodKey(current)));
                     AddWriterDefinitions(chain, current);
@@ -778,20 +777,20 @@ public sealed class WarningConsumerBindingTests
                     .Where(c => c.Expression is SimpleNameSyntax))
                 {
                     var symbol = Model.GetSymbolInfo(call).Symbol as IMethodSymbol;
-                    Require(symbol is not null && symbol.ContainingType.ToDisplayString() == "System.Text.Xml.XmlSerializer",
+                    Require(symbol is not null && string.Equals(symbol.ContainingType.ToDisplayString(), "System.Text.Xml.XmlSerializer", StringComparison.Ordinal),
                         "chain", "unbound local call: " + call);
                     anchors.Add(call);
-                    if (symbol!.DeclaredAccessibility != Accessibility.Public && symbol.Name != "SerializeToUtf8BytesCore") continue;
+                    if (symbol!.DeclaredAccessibility != Accessibility.Public && !string.Equals(symbol.Name, "SerializeToUtf8BytesCore", StringComparison.Ordinal)) continue;
                     var targets = AllMethods.Where(m => SymbolEqualityComparer.Default.Equals(
                         GetModel(m).GetDeclaredSymbol(m)!.OriginalDefinition, symbol.OriginalDefinition)).ToArray();
                     Require(targets.Length == 1 && next is null, "chain", "ambiguous forwarding target");
                     next = targets[0];
                 }
                 foreach (var property in body.DescendantNodesAndSelf().OfType<MemberAccessExpressionSyntax>()
-                    .Where(p => p.Expression is IdentifierNameSyntax { Identifier.ValueText: "context" } && p.Name.Identifier.ValueText == "Options"))
+                    .Where(p => p.Expression is IdentifierNameSyntax { Identifier.ValueText: "context" } && string.Equals(p.Name.Identifier.ValueText, "Options", StringComparison.Ordinal)))
                 {
                     Require(Model.GetSymbolInfo(property).Symbol is IPropertySymbol p &&
-                        p.ContainingType.ToDisplayString() == "System.Text.Xml.Serialization.XmlSerializerContext",
+string.Equals(p.ContainingType.ToDisplayString(), "System.Text.Xml.Serialization.XmlSerializerContext", StringComparison.Ordinal),
                         "chain", "unbound context options");
                     anchors.Add(property);
                 }
@@ -799,19 +798,19 @@ public sealed class WarningConsumerBindingTests
                     .Where(c => c.Type.ToString() is "MemoryStream" or "OwnedByteInput"))
                 {
                     var constructor = Model.GetSymbolInfo(creation).Symbol as IMethodSymbol;
-                    if (creation.Type.ToString() == "OwnedByteInput")
+                    if (string.Equals(creation.Type.ToString(), "OwnedByteInput", StringComparison.Ordinal))
                     {
                         Require(constructor is { MethodKind: MethodKind.Constructor, DeclaredAccessibility: Accessibility.Internal } &&
                             SymbolEqualityComparer.Default.Equals(constructor.ContainingType,
                                 Compilation.GetTypeByMetadataName("System.Text.Xml.Internal.Reader.OwnedByteInput")) &&
                             constructor.Parameters is [{ RefKind: RefKind.None, IsOptional: false } parameter] &&
-                            parameter.Type.ToDisplayString() == "System.ReadOnlySpan<byte>" &&
+string.Equals(parameter.Type.ToDisplayString(), "System.ReadOnlySpan<byte>", StringComparison.Ordinal) &&
                             creation.ArgumentList?.Arguments is [var argument] &&
                             SymbolEqualityComparer.Default.Equals(Model.GetSymbolInfo(argument.Expression).Symbol,
-                                Model.GetDeclaredSymbol(current)!.Parameters.Single(p => p.Name == "utf8Xml")),
+                                Model.GetDeclaredSymbol(current)!.Parameters.Single(p => string.Equals(p.Name, "utf8Xml", StringComparison.Ordinal))),
                             "chain", "unbound owned byte acquisition");
                     }
-                    else Require(constructor?.ContainingType.ToDisplayString() == "System.IO.MemoryStream", "chain", "unbound stream acquisition");
+                    else Require(string.Equals(constructor?.ContainingType.ToDisplayString(), "System.IO.MemoryStream", StringComparison.Ordinal), "chain", "unbound stream acquisition");
                     anchors.Add(creation);
                 }
                 chain.Add(new JsonObject

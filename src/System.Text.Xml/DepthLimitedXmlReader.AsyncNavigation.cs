@@ -1,6 +1,8 @@
 // Compatibility collection/navigation adapted from .NET runtime v10.0.8 XmlReaderAsync.cs (MIT).
 // See src/System.Text.Xml/DOTNET-LICENSE.txt.
 
+using System.Globalization;
+
 namespace System.Text.Xml;
 
 internal sealed partial class DepthLimitedXmlReader
@@ -151,7 +153,7 @@ internal sealed partial class DepthLimitedXmlReader
     {
         string message = $"The {methodName} method is not supported on node type {inner.NodeType}.";
         if (!elementContent) message += " If you want to read typed content of an element, use the ReadElementContentAs method.";
-        return new InvalidOperationException(message + FormattableString.Invariant($" Line {LineNumber}, position {LinePosition}."));
+        return new InvalidOperationException(message + string.Create(CultureInfo.InvariantCulture, $" Line {LineNumber}, position {LinePosition}."));
     }
 
     private async ValueTask<string> CollectCompoundContentAsync(string methodName)

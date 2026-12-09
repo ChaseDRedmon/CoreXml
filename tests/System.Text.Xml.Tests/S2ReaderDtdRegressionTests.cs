@@ -16,7 +16,7 @@ public sealed class S2ReaderDtdRegressionTests
     {
         var attlist = new StringBuilder();
         for (int i = 0; i < 100; i++)
-            attlist.Append($" a{i} CDATA 'value{i:D2}'");
+            attlist.Append(System.Globalization.CultureInfo.InvariantCulture, $" a{i} CDATA 'value{i:D2}'");
         string elements = string.Concat(Enumerable.Repeat("<e/>", 200));
         string xml = $"<!DOCTYPE r [<!ATTLIST e{attlist}>]><r>{elements}</r>";
 
@@ -489,7 +489,7 @@ public sealed class S2ReaderDtdRegressionTests
     {
         var attlist = new StringBuilder();
         for (int i = 0; i < 10_000; i++)
-            attlist.Append($" a{i} CDATA 'x'");
+            attlist.Append(System.Globalization.CultureInfo.InvariantCulture, $" a{i} CDATA 'x'");
         string elements = string.Concat(Enumerable.Repeat("<e/>", 500));
         string xml = $"<!DOCTYPE r [<!ATTLIST e{attlist}>]><r>{elements}</r>";
 

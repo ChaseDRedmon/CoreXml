@@ -45,8 +45,8 @@ public sealed class NameEventAuditContractTests(ITestOutputHelper output)
                 var identity = r["HistoricalReaderProvenance"]!["Identity"]!;
                 // Exact nonhistorical component roles/engine cannot be substituted
                 // for the historical guard, native parser and Core components.
-                identity["Engine"] = route == "decoded" ? "decoded" : "production";
-                identity["Components"] = Node(new[] { new { Role = route == "event" ? "production-public-event-reader" : route == "decoded" ? "decoded-experimental" : "production-public-candidate-reader", Name = "System.Text.Xml" }, new { Role = "System.Xml-support-not-production-parser", Name = "System.Private.Xml" } });
+                identity["Engine"] = string.Equals(route, "decoded", StringComparison.Ordinal) ? "decoded" : "production";
+                identity["Components"] = Node(new[] { new { Role = string.Equals(route, "event", StringComparison.Ordinal) ? "production-public-event-reader" : string.Equals(route, "decoded", StringComparison.Ordinal) ? "decoded-experimental" : "production-public-candidate-reader", Name = "System.Text.Xml" }, new { Role = "System.Xml-support-not-production-parser", Name = "System.Private.Xml" } });
             });
             Refuse(r => r["HistoricalReaderProvenance"]!["Identity"]!["Components"]![0]!["Sha256"] = new string('a', 64));
         }
@@ -115,8 +115,8 @@ public sealed class NameEventAuditContractTests(ITestOutputHelper output)
     // run every old metadata mutation family without repeating parser work.
     internal static void CheckCurrentReport(JsonElement report, JsonElement[] oracle)
     {
-        string schema = Get(report, "Schema"); var rows = report.GetProperty("Results").EnumerateArray().ToArray(); bool current = schema == PublicSchema;
-        string[] fields = current ? ["DependencyPaths", "MetadataPaths", "RootMetadata", "ScalarRoundtrip", "MemberRoundtrip", "ProductionOutputReread", "ProductionOutputTextReader", "NativeOutputReread", "NativeNameControls"] : Assert.Single(LegacyProfiles, p => p.Schema == schema).Fields;
+        string schema = Get(report, "Schema"); var rows = report.GetProperty("Results").EnumerateArray().ToArray(); bool current = string.Equals(schema, PublicSchema, StringComparison.Ordinal);
+        string[] fields = current ? ["DependencyPaths", "MetadataPaths", "RootMetadata", "ScalarRoundtrip", "MemberRoundtrip", "ProductionOutputReread", "ProductionOutputTextReader", "NativeOutputReread", "NativeNameControls"] : Assert.Single(LegacyProfiles, p => string.Equals(p.Schema, schema, StringComparison.Ordinal)).Fields;
         void Refuse(Action<JsonNode> mutate, int i = 0)
         { var changed = Parse(rows[i]); mutate(changed); Reject(() => VerifyRow(Element(changed), oracle[i], schema)); }
         foreach (string field in fields) Refuse(r => r.AsObject().Remove(field));
@@ -124,7 +124,7 @@ public sealed class NameEventAuditContractTests(ITestOutputHelper output)
         foreach (int mode in new[] { 0, 1, 2 })
         {
             var row = Parse(rows[0]); var expected = Parse(oracle[0]); var events = expected["Events"]!.AsArray();
-            var roots = events.Where(e => (string?)e!["Kind"] == "element" && (int)e["Depth"]! == 0).ToArray(); Assert.Single(roots);
+            var roots = events.Where(e => string.Equals((string?)e!["Kind"], "element", StringComparison.Ordinal) && (int)e["Depth"]! == 0).ToArray(); Assert.Single(roots);
             if (mode == 0) events.Clear(); else if (mode == 1) roots[0]!["Depth"] = 1; else events.Add(roots[0]!.DeepClone());
             row["SourceEvents"] = events.DeepClone(); row["OutputEvents"] = events.DeepClone(); Reject(() => VerifyRow(Element(row), Element(expected), schema));
         }
@@ -141,7 +141,7 @@ public sealed class NameEventAuditContractTests(ITestOutputHelper output)
         if (current)
         {
             foreach (string field in new[] { "ScalarRoundtrip", "MemberRoundtrip" })
-            foreach (object value in new object[] { "", "d3Jvbmc=", 1 }) Refuse(r => (field == "ScalarRoundtrip" ? r[field] : r[field]![0]!["Roundtrip"])!["WireBase64"] = Node(value));
+            foreach (object value in new object[] { "", "d3Jvbmc=", 1 }) Refuse(r => (string.Equals(field, "ScalarRoundtrip", StringComparison.Ordinal) ? r[field] : r[field]![0]!["Roundtrip"])!["WireBase64"] = Node(value));
             Refuse(r => r["DependencyPaths"]!["NativeControls"]!["NativeControls"] = new JsonObject());
             Refuse(r => r["DependencyPaths"]!["ProductionReader"]!["Classification"] = "rejected");
             Refuse(r => r["NativeNameControls"]![0]!["Writer"]!["LocalName"] = "other");
@@ -157,28 +157,28 @@ public sealed class NameEventAuditContractTests(ITestOutputHelper output)
                 Refuse(r => r["StreamWriterRoundtrip"]![key] = Node(value));
             Refuse(r => r["Utf8WriterRoundtrip"]!["CandidateReachedEof"] = false);
         }
-        if (schema == "name-event-roundtrip-v1") CheckWireControls(rows, oracle);
-        if (schema == "name-event-roundtrip-production-output-v1") CheckPartialNative(rows, oracle);
+        if (string.Equals(schema, "name-event-roundtrip-v1", StringComparison.Ordinal)) CheckWireControls(rows, oracle);
+        if (string.Equals(schema, "name-event-roundtrip-production-output-v1", StringComparison.Ordinal)) CheckPartialNative(rows, oracle);
     }
 
     private static void CheckDependencies(JsonElement[] rows, JsonElement[] oracle, string schema, Action<Action<JsonNode>, int> refuse)
     {
-        var root = Assert.Single(oracle[0].GetProperty("Events").EnumerateArray(), e => Get(e, "Kind") == "element" && e.GetProperty("Depth").GetInt32() == 0);
+        var root = Assert.Single(oracle[0].GetProperty("Events").EnumerateArray(), e => string.Equals(Get(e, "Kind"), "element", StringComparison.Ordinal) && e.GetProperty("Depth").GetInt32() == 0);
         var paths = Parse(rows[0].GetProperty("DependencyPaths"));
-        if (schema == "name-event-roundtrip-v3")
+        if (string.Equals(schema, "name-event-roundtrip-v3", StringComparison.Ordinal))
         {
             foreach (string? routing in new string?[] { null, LegacyRouting, CurrentRouting })
             {
-                string raw = routing == CurrentRouting ? "System.Text.Xml.Internal.Reader.ParserFailure" : "System.Text.Xml.Experimental.Reader.ParserFailure";
+                string raw = string.Equals(routing, CurrentRouting, StringComparison.Ordinal) ? "System.Text.Xml.Internal.Reader.ParserFailure" : "System.Text.Xml.Experimental.Reader.ParserFailure";
                 var changed = paths.DeepClone(); ChangeRoute(changed["DomViaCandidateReader"]!, raw, "load-root-subtree-dom-pipeline");
                 Dependencies(Element(changed), root, schema, routing: routing);
-                changed["DomViaCandidateReader"]!["Exception"]!["Type"] = routing == CurrentRouting ? "System.Text.Xml.Experimental.Reader.ParserFailure" : "System.Text.Xml.Internal.Reader.ParserFailure";
+                changed["DomViaCandidateReader"]!["Exception"]!["Type"] = string.Equals(routing, CurrentRouting, StringComparison.Ordinal) ? "System.Text.Xml.Experimental.Reader.ParserFailure" : "System.Text.Xml.Internal.Reader.ParserFailure";
                 Reject(() => Dependencies(Element(changed), root, schema, routing: routing));
             }
-            int accepted = Array.FindIndex(rows, r => Get(r.GetProperty("DependencyPaths").GetProperty("LinqViaCandidateReader"), "Classification") == "accepted"); Assert.True(accepted >= 0);
+            int accepted = Array.FindIndex(rows, r => string.Equals(Get(r.GetProperty("DependencyPaths").GetProperty("LinqViaCandidateReader"), "Classification"), "accepted", StringComparison.Ordinal)); Assert.True(accepted >= 0);
             refuse(r => r["DependencyPaths"]!["LinqViaCandidateReader"]!["Root"]!["Name"] = "other", accepted);
         }
-        if (schema == "name-event-roundtrip-v4")
+        if (string.Equals(schema, "name-event-roundtrip-v4", StringComparison.Ordinal))
         {
             // The candidate DOM route has an actual accepted root; the native
             // direct routes are actual rejects. Test accepted-root and EOF
@@ -195,7 +195,7 @@ public sealed class NameEventAuditContractTests(ITestOutputHelper output)
             { var changed = pair.DeepClone(); changed["ProductionTextReader"]![key] = Node(value); Reject(() => Dependencies(Element(changed), root, schema)); }
             var disagreement = pair.DeepClone(); disagreement["ProductionTextReader"] = paths["ProductionTextReader"]!.DeepClone(); Reject(() => Dependencies(Element(disagreement), root, schema));
         }
-        if (schema == PublicSchema)
+        if (string.Equals(schema, PublicSchema, StringComparison.Ordinal))
         {
             foreach (string type in new[] { "System.Text.Xml.XmlProcessingException", "System.Xml.XmlException" })
             {
@@ -237,7 +237,7 @@ public sealed class NameEventAuditContractTests(ITestOutputHelper output)
     {
         // All five original finite cohorts, exact approved output bytes. Test
         // altered output claims only; there is no synthetic input XML or parser call.
-        foreach (var cohort in oracle.Select((r, i) => (Row: r, Index: i)).GroupBy(p => Get(p.Row, "Cohort")))
+        foreach (var cohort in oracle.Select((r, i) => (Row: r, Index: i)).GroupBy(p => Get(p.Row, "Cohort"), StringComparer.Ordinal))
         {
             int i = cohort.First().Index; byte[] wire = Decode(rows[i].GetProperty("OutputBase64"), 4 * 1024 * 1024);
             Assert.Equal(Get(oracle[i], "WireSha256"), Hash(wire));

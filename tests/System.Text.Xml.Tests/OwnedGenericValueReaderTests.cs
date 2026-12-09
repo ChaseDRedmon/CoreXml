@@ -118,8 +118,8 @@ public sealed class OwnedGenericValueReaderTests
                 EqualValue(expectedValue, Read(native, type, route));
                 EqualValue(expectedValue, Read(actual, type, route));
                 EqualCursor(xml, native, actual);
-                Assert.Equal(route == "content" ? "value" : "after", actual.LocalName);
-                if (route == "content") { actual.ReadEndElement(); native.ReadEndElement(); }
+                Assert.Equal(string.Equals(route, "content", StringComparison.Ordinal) ? "value" : "after", actual.LocalName);
+                if (string.Equals(route, "content", StringComparison.Ordinal)) { actual.ReadEndElement(); native.ReadEndElement(); }
                 EqualCursor(xml, native, actual);
                 Assert.True(stream.CanRead);
             }
@@ -430,7 +430,7 @@ public sealed class OwnedGenericValueReaderTests
                 Position(actual, "element"); Position(native, "element");
                 using var subtree = actual.ReadSubtree(); using var nativeSubtree = native.ReadSubtree();
                 Assert.True(subtree.Read()); Assert.True(nativeSubtree.Read());
-                if (route == "content") { Assert.True(subtree.Read()); Assert.True(nativeSubtree.Read()); }
+                if (string.Equals(route, "content", StringComparison.Ordinal)) { Assert.True(subtree.Read()); Assert.True(nativeSubtree.Read()); }
                 var expected = Assert.Throws<XmlException>(() => Read(nativeSubtree, type, route));
                 var error = Assert.Throws<XmlProcessingException>(() => Read(subtree, type, route));
                 Assert.Equal(type == typeof(int) ? typeof(FormatException) : typeof(InvalidCastException), error.InnerException!.GetType());
@@ -506,7 +506,7 @@ public sealed class OwnedGenericValueReaderTests
     private static void Position(XmlReader reader, string route)
     {
         Assert.True(reader.ReadToFollowing("value", "urn:values"));
-        if (route == "content") Assert.True(reader.Read());
+        if (string.Equals(route, "content", StringComparison.Ordinal)) Assert.True(reader.Read());
     }
 
     private static object Read(XmlReader reader, Type type, string route) => route switch
@@ -520,7 +520,7 @@ public sealed class OwnedGenericValueReaderTests
     private static void Position(CoreXmlReader reader, string route)
     {
         Assert.True(reader.ReadToFollowing("value", "urn:values"));
-        if (route == "content") Assert.True(reader.Read());
+        if (string.Equals(route, "content", StringComparison.Ordinal)) Assert.True(reader.Read());
     }
 
     private static object Read(CoreXmlReader reader, Type type, string route) => route switch
@@ -543,7 +543,7 @@ public sealed class OwnedGenericValueReaderTests
         }
         if (expected is List<string> list)
         {
-            Assert.Equal<string>(list, Assert.IsType<List<string>>(actual));
+            Assert.Equal<string>(list, Assert.IsType<List<string>>(actual), StringComparer.Ordinal);
             return;
         }
         Assert.Equal(expected, actual);

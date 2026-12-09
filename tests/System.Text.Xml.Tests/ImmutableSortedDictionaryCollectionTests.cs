@@ -1,3 +1,4 @@
+#pragma warning disable MA0002, MA0024 // Tests explicitly verify native BCL default comparer semantics.
 using System.Collections;
 using System.Collections.Immutable;
 using System.Globalization;
@@ -25,8 +26,8 @@ public sealed class ImmutableSortedDictionaryCollectionTests
     private static void Wire(string xml)
     {
         var entries = XElement.Parse(xml).Elements("Entry").ToArray(); Assert.Equal(2, entries.Length);
-        Assert.Equal(1, (int)Assert.Single(entries, e => (string?)e.Attribute("key") == "a").Element("Value")!);
-        Assert.Equal(2, (int)Assert.Single(entries, e => (string?)e.Attribute("key") == "b").Element("Value")!);
+        Assert.Equal(1, (int)Assert.Single(entries, e => string.Equals((string?)e.Attribute("key"), "a", StringComparison.Ordinal)).Element("Value")!);
+        Assert.Equal(2, (int)Assert.Single(entries, e => string.Equals((string?)e.Attribute("key"), "b", StringComparison.Ordinal)).Element("Value")!);
     }
 
     [Fact]

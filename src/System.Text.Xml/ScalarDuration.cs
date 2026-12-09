@@ -128,7 +128,9 @@ internal static class ScalarDuration
         }
         catch (OverflowException)
         {
+#pragma warning disable MA0054 // Contract exposes a raw OverflowException without an inner exception (OwnedGenericValueReaderTests).
             throw new OverflowException("Value 'Duration' was either too large or too small for TimeSpan.");
+#pragma warning restore MA0054
         }
     }
 

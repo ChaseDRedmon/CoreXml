@@ -50,7 +50,7 @@ public sealed class Utf8TokenInteropTests
             "generated-metadata" => new TokenInteropMetadataContext(options).GetTypeInfo(typeof(TokenInteropMessage)),
             _ => null
         };
-        if (route != "reflection") Assert.NotNull(info);
+        if (!string.Equals(route, "reflection", StringComparison.Ordinal)) Assert.NotNull(info);
 
         var sink = new ArrayBufferWriter<byte>();
         var writer = Writer(sink);
@@ -162,7 +162,7 @@ public sealed class Utf8TokenInteropTests
                     {
                         do
                         {
-                            if (reader.NamespaceURI != "http://www.w3.org/2000/xmlns/")
+                            if (!string.Equals(reader.NamespaceURI, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal))
                                 attributes.Add($"A|{reader.NamespaceURI}|{reader.LocalName}|{reader.Value}");
                         } while (reader.MoveToNextAttribute());
                         reader.MoveToElement();

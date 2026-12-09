@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Text;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -8,6 +9,7 @@ namespace System.Text.Xml.Benchmarks.WriteCostGenerator;
 
 // Experiment only: deliberately not a general serializer or an extension of the shipped generator.
 [Generator(LanguageNames.CSharp)]
+[SuppressMessage("Design", "MA0049:Type name should not match containing namespace", Justification = "Referenced by full name in WriteCostVerificationRegressionTests.")]
 public sealed class WriteCostGenerator : ISourceGenerator
 {
     public const string HintName = "GeneratedWriteCostHandler.g.cs";
@@ -63,7 +65,7 @@ public sealed class WriteCostGenerator : ISourceGenerator
             }
             properties.Add(property);
         }
-        if (!properties.Select(p => p.Name).SequenceEqual(new[] { "Id", "Name", "Enabled" }))
+        if (!properties.Select(p => p.Name).SequenceEqual(new[] { "Id", "Name", "Enabled" }, StringComparer.Ordinal))
         {
             Reject("property declaration order must be Id, Name, Enabled");
             return;

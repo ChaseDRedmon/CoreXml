@@ -15,7 +15,7 @@ namespace SystemTextXml.Tests;
 public class GeneratorCollectionPreservationIdentityTests
 {
     private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator).Where(p => p != typeof(XmlSerializerContext).Assembly.Location).Distinct(StringComparer.Ordinal)
+        .Split(Path.PathSeparator).Where(p => !string.Equals(p, typeof(XmlSerializerContext).Assembly.Location, StringComparison.Ordinal)).Distinct(StringComparer.Ordinal)
         .Select(p => MetadataReference.CreateFromFile(p, MetadataReferenceProperties.Assembly.WithAliases(["global", "framework"])))
         .Append(MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location,
             MetadataReferenceProperties.Assembly.WithAliases(["global", "core"]))).ToArray();
@@ -63,14 +63,14 @@ public class GeneratorCollectionPreservationIdentityTests
             var run = driver.GetRunResult(); var generated = Assert.Single(run.Results); Assert.Null(generated.Exception);
             bool denied = shadow && !otherArity && !previous;
             string[] expected = denied ? ["STXG002"] : [];
-            Assert.Equal(expected, run.Diagnostics.Select(d => d.Id).Order());
-            Assert.Equal(expected, diagnostics.Select(d => d.Id).Order());
+            Assert.Equal(expected, run.Diagnostics.Select(d => d.Id).Order(StringComparer.Ordinal), StringComparer.Ordinal);
+            Assert.Equal(expected, diagnostics.Select(d => d.Id).Order(StringComparer.Ordinal), StringComparer.Ordinal);
             Assert.All(run.Diagnostics, d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
             Assert.Equal(denied ? 0 : 1, generated.GeneratedSources.Length);
-            Assert.Equal(input.SyntaxTrees, output.SyntaxTrees.Take(input.SyntaxTrees.Count()));
+            Assert.Equal(input.SyntaxTrees, output.SyntaxTrees.Take(input.SyntaxTrees.Length));
             var expectedTypes = Targets(output, Property(output)).ToArray();
             var fakeDefinition = shadow && !otherArity ? output.Assembly.GetTypeByMetadataName(Namespace + family + (dictionary ? "`2" : "`1")) : null;
-            var emittedTypes = expectedTypes.Select(t => fakeDefinition is not null && t.Name == family ? fakeDefinition.Construct(t.TypeArguments.ToArray()) : t).ToArray();
+            var emittedTypes = expectedTypes.Select(t => fakeDefinition is not null && string.Equals(t.Name, family, StringComparison.Ordinal) ? fakeDefinition.Construct(t.TypeArguments.ToArray()) : t).ToArray();
             if (!denied)
             {
                 var tree = Assert.Single(generated.GeneratedSources).SyntaxTree;
@@ -85,13 +85,13 @@ public class GeneratorCollectionPreservationIdentityTests
                 foreach (var type in dependencies.Concat(creations.Select(c => c.Type)))
                 {
                     var target = Assert.IsAssignableFrom<INamedTypeSymbol>(semantic.GetTypeInfo(type).Type);
-                    var wanted = Assert.Single(emittedTypes, t => t.ToDisplayString() == target.ToDisplayString());
+                    var wanted = Assert.Single(emittedTypes, t => string.Equals(t.ToDisplayString(), target.ToDisplayString(), StringComparison.Ordinal));
                     Assert.True(SymbolEqualityComparer.Default.Equals(wanted, target), label + ": generated target identity mismatch");
                 }
                 if (fakeDefinition is not null)
                 {
                     Assert.Contains(emittedTypes, t => SymbolEqualityComparer.Default.Equals(t.OriginalDefinition, fakeDefinition));
-                    Assert.All(emittedTypes.Where(t => t.Name == family), t => Assert.False(SymbolEqualityComparer.Default.Equals(t.OriginalDefinition,
+                    Assert.All(emittedTypes.Where(t => string.Equals(t.Name, family, StringComparison.Ordinal)), t => Assert.False(SymbolEqualityComparer.Default.Equals(t.OriginalDefinition,
                         Framework(output).GetTypeByMetadataName(Namespace + family + (dictionary ? "`2" : "`1")))));
                 }
                 string source = Assert.Single(generated.GeneratedSources).SourceText.ToString();
@@ -108,9 +108,9 @@ public class GeneratorCollectionPreservationIdentityTests
         }
     }
 
-    private static string[] Errors(IEnumerable<Diagnostic> diagnostics) => diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).Order().ToArray();
+    private static string[] Errors(IEnumerable<Diagnostic> diagnostics) => diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).Order(StringComparer.Ordinal).ToArray();
     private static INamedTypeSymbol Property(Compilation compilation) => (INamedTypeSymbol)Assert.Single(compilation.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>()).Type;
-    private static IAssemblySymbol Framework(Compilation compilation) => (IAssemblySymbol)compilation.GetAssemblyOrModuleSymbol(Assert.Single(References.OfType<PortableExecutableReference>(), r => r.FilePath == typeof(List<>).Assembly.Location))!;
+    private static IAssemblySymbol Framework(Compilation compilation) => (IAssemblySymbol)compilation.GetAssemblyOrModuleSymbol(Assert.Single(References.OfType<PortableExecutableReference>(), r => string.Equals(r.FilePath, typeof(List<>).Assembly.Location, StringComparison.Ordinal)))!;
     private static IEnumerable<INamedTypeSymbol> Targets(Compilation compilation, INamedTypeSymbol type)
     {
         bool dictionary = type.TypeArguments.Length == 2;
@@ -122,7 +122,7 @@ public class GeneratorCollectionPreservationIdentityTests
     }
     private static CSharpCompilation Input(SyntaxTree[] trees) => CSharpCompilation.Create("PreservationProbe", trees, References,
         new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable,
-            specificDiagnosticOptions: new Dictionary<string, ReportDiagnostic> { ["CS0436"] = ReportDiagnostic.Suppress }));
+            specificDiagnosticOptions: new Dictionary<string, ReportDiagnostic>(StringComparer.Ordinal) { ["CS0436"] = ReportDiagnostic.Suppress }));
     private static void RuntimeShape(CSharpCompilation input, bool dictionary)
     {
         using var pe = new MemoryStream(); var emit = input.Emit(pe);

@@ -139,7 +139,7 @@ public sealed class Utf8NamespaceUriIdentityTests
                 bool empty = native.IsEmptyElement;
                 actual.Add("E|" + native.Name + "|" + native.NamespaceURI);
                 while (native.MoveToNextAttribute())
-                    if (native.NamespaceURI != Xmlns) actual.Add("A|" + native.Name + "|" + native.NamespaceURI + "|" + native.Value);
+                    if (!string.Equals(native.NamespaceURI, Xmlns, StringComparison.Ordinal)) actual.Add("A|" + native.Name + "|" + native.NamespaceURI + "|" + native.Value);
                 native.MoveToElement();
                 if (empty) actual.Add(end);
             }

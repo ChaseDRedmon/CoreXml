@@ -114,7 +114,7 @@ public class DeferredAsyncScalarReadBench : IDisposable
         for (int i = 0; i < 2; i++)
         {
             _input.Position = 1;
-            if (await Read().ConfigureAwait(false) != "Ω & Co" || !_input.Settled || !_input.EofSeen ||
+            if (!string.Equals(await Read().ConfigureAwait(false), "Ω & Co", StringComparison.Ordinal) || !_input.Settled || !_input.EofSeen ||
                 !_input.CanRead || !_input.CanSeek || _input.CanWrite || _input.Length != expected.Length ||
                 _input.Position != _input.Length || !wire.AsSpan().SequenceEqual(expected))
                 throw new InvalidOperationException("Deferred scalar read fixture/settlement mismatch.");
@@ -123,7 +123,7 @@ public class DeferredAsyncScalarReadBench : IDisposable
     }
 
     [GlobalCleanup]
-    public void Dispose() => _input?.Dispose();
+    public void Dispose() { _input?.Dispose(); GC.SuppressFinalize(this); }
 
     [Benchmark]
     public async Task<string?> Read()

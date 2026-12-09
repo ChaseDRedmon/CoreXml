@@ -6,19 +6,19 @@ using XmlConformance;
 using XmlTools.Shared.HistoricalNativeReader;
 
 if (args.Length > 0 && args[0] is "--canonical" or "--canonical-dtd") return CanonicalComparison.Run(args);
-if (args.Length > 0 && args[0] == "--name-event-roundtrip") return NameEventRoundtrip.Run(args);
-if (args.Length > 0 && args[0] == "--namespace-copy") return NamespaceCopy.Run(args);
-if (args.Length > 0 && args[0] == "--edition-matrix") return EditionMatrix.Run(args);
-if (args.Length > 0 && args[0] == "--schema-matrix") return SchemaValidationMatrix.Run(args);
-if (args.Length > 0 && args[0] == "--diagnostics") return SelectedDiagnostics.Run(args);
+if (args.Length > 0 && string.Equals(args[0], "--name-event-roundtrip", StringComparison.Ordinal)) return NameEventRoundtrip.Run(args);
+if (args.Length > 0 && string.Equals(args[0], "--namespace-copy", StringComparison.Ordinal)) return NamespaceCopy.Run(args);
+if (args.Length > 0 && string.Equals(args[0], "--edition-matrix", StringComparison.Ordinal)) return EditionMatrix.Run(args);
+if (args.Length > 0 && string.Equals(args[0], "--schema-matrix", StringComparison.Ordinal)) return SchemaValidationMatrix.Run(args);
+if (args.Length > 0 && string.Equals(args[0], "--diagnostics", StringComparison.Ordinal)) return SelectedDiagnostics.Run(args);
 if (args.Length > 0 && args[0] is "--validate-dtd" or "--probe-children-content-rule" or "--validate-production-dtd") return DtdValidationComparison.Run(args);
 
 // The ordinary corpus runner uses the same public default route as the matrix.
 // Retain the historical whole-native control explicitly; never infer it from AllowDtd.
-int nativeFlags = args.Count(a => a == "--production-native-reader");
+int nativeFlags = args.Count(a => string.Equals(a, "--production-native-reader", StringComparison.Ordinal));
 bool productionNativeReader = nativeFlags == 1;
-if (productionNativeReader) args = args.Where(a => a != "--production-native-reader").ToArray();
-if (nativeFlags > 1 || (args.Length != 2 && (args.Length != 4 || args[2] != "--overlay")))
+if (productionNativeReader) args = args.Where(a => !string.Equals(a, "--production-native-reader", StringComparison.Ordinal)).ToArray();
+if (nativeFlags > 1 || (args.Length != 2 && (args.Length != 4 || !string.Equals(args[2], "--overlay", StringComparison.Ordinal))))
 {
     Console.Error.WriteLine("Usage: XmlConformance <path/to/xmlconf.xml> <report.json> [--overlay <paths.json>] [--production-native-reader]");
     return 2;
@@ -40,7 +40,7 @@ var options = new XmlSerializerOptions { AllowDtd = true, MaxDepth = 1024 };
 var results = new List<CaseResult>();
 foreach (var test in cases)
 {
-    var attributes = test.Attributes().ToDictionary(a => a.Name.ToString(), a => a.Value);
+    var attributes = test.Attributes().ToDictionary(a => a.Name.ToString(), a => a.Value, StringComparer.Ordinal);
     string Get(string name) => (string?)test.Attribute(name) ?? "";
     string id = Get("ID");
     string kind = Get("TYPE");
@@ -72,7 +72,7 @@ foreach (var test in cases)
         results.Add(new(id, "harness-error", e.Message, attributes));
     }
 }
-var counts = results.GroupBy(r => r.Status).ToDictionary(g => g.Key, g => g.Count());
+var counts = results.GroupBy(r => r.Status, StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal);
 var report = new
 {
     Runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription,
@@ -179,14 +179,14 @@ namespace XmlConformance
             var editions = Tokens(edition);
             if (recommendation.StartsWith("NS1.1", StringComparison.Ordinal)
                 || (versions.Length != 0 && !versions.Contains("1.0"))
-                || (versions.Length == 0 && recommendation == "XML1.1"))
+                || (versions.Length == 0 && string.Equals(recommendation, "XML1.1", StringComparison.Ordinal)))
                 return "unsupported XML/namespace version";
             if (editions.Length != 0 && !editions.Contains("4")) return "different specification edition";
             if (editions.Length != 0 && versions.Length != 1 && !authenticatedHistorical)
                 return "unresolved XML edition attribution";
-            if (namespaces == "no") return "namespace-disabled profile";
-            if (entities.Length != 0 && entities != "none") return "external entities required by manifest";
-            if (kind == "error") return "optional-error case";
+            if (string.Equals(namespaces, "no", StringComparison.Ordinal)) return "namespace-disabled profile";
+            if (entities.Length != 0 && !string.Equals(entities, "none", StringComparison.Ordinal)) return "external entities required by manifest";
+            if (string.Equals(kind, "error", StringComparison.Ordinal)) return "optional-error case";
             if (kind is not ("valid" or "invalid" or "not-wf")) return "unknown expected category";
             return null;
         }
@@ -196,9 +196,9 @@ namespace XmlConformance
             if (recommendation.Contains("1.1", StringComparison.Ordinal) || (version.Length != 0 && !version.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains("1.0"))) return "unsupported XML/namespace version";
             // EDITION denotes the XML edition even for namespace recommendations (testcases.dtd).
             if (edition.Length != 0 && !edition.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries).Contains("5")) return "different specification edition";
-            if (namespaces == "no") return "namespace-disabled profile";
-            if (entities.Length != 0 && entities != "none") return "external entities required by manifest";
-            if (kind == "error") return "optional-error case";
+            if (string.Equals(namespaces, "no", StringComparison.Ordinal)) return "namespace-disabled profile";
+            if (entities.Length != 0 && !string.Equals(entities, "none", StringComparison.Ordinal)) return "external entities required by manifest";
+            if (string.Equals(kind, "error", StringComparison.Ordinal)) return "optional-error case";
             if (kind is not ("valid" or "invalid" or "not-wf")) return "unknown expected category";
             return null;
         }

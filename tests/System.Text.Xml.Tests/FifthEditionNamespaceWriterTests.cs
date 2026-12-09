@@ -60,14 +60,14 @@ public sealed class FifthEditionNamespaceWriterTests
         Assert.Null(w.LookupPrefix("urn:missing"));
         w.WriteStartElement("p", "r", "urn:outer");
         w.WriteAttributeString("q", "a", "urn:outer", "one");
-        Assert.Contains(w.LookupPrefix("urn:outer"), new[] { "p", "q" });
+        Assert.Contains(w.LookupPrefix("urn:outer"), new[] { "p", "q" }, StringComparer.Ordinal);
         w.WriteStartElement("p", "c", "urn:inner");
         Assert.Equal("p", w.LookupPrefix("urn:inner"));
         Assert.Equal("q", w.LookupPrefix("urn:outer"));
         w.WriteAttributeString("q", "a", "urn:outer", "two");
         w.WriteEndElement();
         Assert.Null(w.LookupPrefix("urn:inner"));
-        Assert.Contains(w.LookupPrefix("urn:outer"), new[] { "p", "q" });
+        Assert.Contains(w.LookupPrefix("urn:outer"), new[] { "p", "q" }, StringComparer.Ordinal);
         w.WriteStartElement("p", "s", "urn:outer"); w.WriteEndElement();
         w.WriteEndElement(); w.Flush();
         AssertWire(sink, "<p:r xmlns:p=\"urn:outer\" xmlns:q=\"urn:outer\" q:a=\"one\"><p:c xmlns:p=\"urn:inner\" q:a=\"two\"/><p:s/></p:r>",
@@ -252,10 +252,10 @@ public sealed class FifthEditionNamespaceWriterTests
             if (reader.NodeType != CoreXmlNodeType.Element) continue;
             trace.Add($"E|{reader.LocalName}|{reader.NamespaceURI}|");
             while (reader.MoveToNextAttribute())
-                if (reader.NamespaceURI != Xmlns) trace.Add($"A|{reader.LocalName}|{reader.NamespaceURI}|{reader.Value}");
+                if (!string.Equals(reader.NamespaceURI, Xmlns, StringComparison.Ordinal)) trace.Add($"A|{reader.LocalName}|{reader.NamespaceURI}|{reader.Value}");
             reader.MoveToElement();
         }
-        Assert.Equal(expected, trace);
+        Assert.Equal(expected, trace, StringComparer.Ordinal);
         for (int split = 0; split <= bytes.Length; split++)
         {
             var r = new R(namespaceAware: true);
@@ -263,7 +263,7 @@ public sealed class FifthEditionNamespaceWriterTests
             tokens.AddRange(r.Feed(bytes.AsSpan(split), true, out int second));
             Assert.Equal(split, first); Assert.Equal(bytes.Length - split, second);
             Assert.Equal(expected, tokens.Where(t => t.Kind is R.TokenKind.StartElement or R.TokenKind.Attribute or R.TokenKind.Text)
-                .Select(t => $"{(t.Kind == R.TokenKind.StartElement ? "E" : t.Kind == R.TokenKind.Attribute ? "A" : "T")}|{t.Name[(t.Name.IndexOf(':') + 1)..]}|{t.NamespaceUri}|{t.Value}"));
+                .Select(t => $"{(t.Kind == R.TokenKind.StartElement ? "E" : t.Kind == R.TokenKind.Attribute ? "A" : "T")}|{t.Name[(t.Name.IndexOf(':') + 1)..]}|{t.NamespaceUri}|{t.Value}"), StringComparer.Ordinal);
         }
     }
 }

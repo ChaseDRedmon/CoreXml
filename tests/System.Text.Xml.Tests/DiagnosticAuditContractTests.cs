@@ -58,7 +58,7 @@ public sealed class DiagnosticAuditContractTests
     {
         var (ordinary, capped) = Pair(Pins.Take(9)); Check(ordinary, capped);
         const int bom = 7, wide = 8;
-        MutateObservations(ordinary, capped, bom, o => { if (Text(o, "Engine") == "decoded-experimental") o["Message"] = "Invalid or truncated XML byte sequence."; });
+        MutateObservations(ordinary, capped, bom, o => { if (string.Equals(Text(o, "Engine"), "decoded-experimental", StringComparison.Ordinal)) o["Message"] = "Invalid or truncated XML byte sequence."; });
         foreach ((string field, JsonNode? value) in new (string, JsonNode?)[]
         {
             ("DeclaredEncoding", "utf-8"), ("RootName", "wrong"), ("Eof", false), ("Eof", 1), ("Outcome", "accepted"), ("Engine", "fake")
@@ -74,18 +74,18 @@ public sealed class DiagnosticAuditContractTests
         {
             var original = row["DecodedControls"]!.AsArray(); row["DecodedControls"] = new JsonArray(Enumerable.Range(0, count).Select(i => original[i % 2]!.DeepClone()).ToArray());
         });
-        MutateObservations(ordinary, capped, wide, o => { if (Text(o, "Engine") == "production-secure") o["Message"] = NarrowGuard; });
-        MutateObservations(ordinary, capped, bom, o => { if (Text(o, "Engine") == "production-secure") o["Message"] = WideGuard; });
+        MutateObservations(ordinary, capped, wide, o => { if (string.Equals(Text(o, "Engine"), "production-secure", StringComparison.Ordinal)) o["Message"] = NarrowGuard; });
+        MutateObservations(ordinary, capped, bom, o => { if (string.Equals(Text(o, "Engine"), "production-secure", StringComparison.Ordinal)) o["Message"] = WideGuard; });
         foreach ((string field, string value) in new[]
         {
             ("Code", "MalformedDocument"), ("Code", "UnsupportedEncoding"), ("Message", "Invalid or truncated XML byte sequence."),
             ("Category", "invalid-version-number"), ("Outcome", "accepted-decoded-control")
-        }) MutateObservations(ordinary, capped, wide, o => { if (Text(o, "Engine") == "decoded-experimental") o[field] = value; });
+        }) MutateObservations(ordinary, capped, wide, o => { if (string.Equals(Text(o, "Engine"), "decoded-experimental", StringComparison.Ordinal)) o[field] = value; });
         foreach ((string field, int value) in new[] { ("Offset", 30), ("Offset", 31), ("SpanLength", 5) }) MutateRows(ordinary, capped, wide, row => row["Oracle"]![field] = value);
         foreach (string field in new[] { "Observations", "DecodedControls" })
         {
             var a = ordinary.DeepClone(); var b = capped.DeepClone(); Swap(a, field); Swap(b, field);
-            if (field == "Observations") Swap(b, "TransportParity"); Reject(a, b);
+            if (string.Equals(field, "Observations", StringComparison.Ordinal)) Swap(b, "TransportParity"); Reject(a, b);
         }
         foreach ((string field, JsonNode value) in new (string, JsonNode)[] { ("DeclaredEncoding", "iso-8859-1"), ("RootName", "wrong"), ("Eof", false), ("Outcome", "accepted") })
             MutateRows(ordinary, capped, wide, row => { foreach (var control in row["DecodedControls"]!.AsArray()) control![field] = value.DeepClone(); });
@@ -128,16 +128,16 @@ public sealed class DiagnosticAuditContractTests
         foreach (string engine in Engines)
         {
             var observed = Observation(first, engine); CheckObservation(Element(observed), first, false, false);
-            observed["ExceptionType"] = engine == "production-secure" ? "System.Xml.XmlException" : "System.Text.Xml.Experimental.Reader.ParserFailure";
+            observed["ExceptionType"] = string.Equals(engine, "production-secure", StringComparison.Ordinal) ? "System.Xml.XmlException" : "System.Text.Xml.Experimental.Reader.ParserFailure";
             CheckObservation(Element(observed), first, true, false);
             foreach (string wrong in new[] { "System.Text.Xml.XmlProcessingException", "OtherException" })
             {
                 var altered = observed.DeepClone(); altered["ExceptionType"] = wrong;
                 Assert.ThrowsAny<XunitException>(() => CheckObservation(Element(altered), first, true, false));
             }
-            observed["ExceptionType"] = engine == "production-secure" ? "System.Xml.XmlException" : "System.Text.Xml.Internal.Reader.ParserFailure";
+            observed["ExceptionType"] = string.Equals(engine, "production-secure", StringComparison.Ordinal) ? "System.Xml.XmlException" : "System.Text.Xml.Internal.Reader.ParserFailure";
             CheckObservation(Element(observed), first, true, true);
-            if (engine == "decoded-experimental") foreach (string wrong in new[] { "System.Text.Xml.Experimental.Reader.ParserFailure", "System.Text.Xml.XmlProcessingException", "OtherException" })
+            if (string.Equals(engine, "decoded-experimental", StringComparison.Ordinal)) foreach (string wrong in new[] { "System.Text.Xml.Experimental.Reader.ParserFailure", "System.Text.Xml.XmlProcessingException", "OtherException" })
             {
                 var altered = observed.DeepClone(); altered["ExceptionType"] = wrong;
                 Assert.ThrowsAny<XunitException>(() => CheckObservation(Element(altered), first, true, true));
@@ -160,7 +160,7 @@ public sealed class DiagnosticAuditContractTests
         foreach (string field in new[] { "Sha256", "InformationalVersion", "SourceRevisionBuildAssertion" })
         {
             var altered = marked.DeepClone(); var identity = altered["HistoricalReaderProvenance"]!["Identity"]!;
-            string value = field == "Sha256" ? new string('c', 64) : "other-fixture-assertion";
+            string value = string.Equals(field, "Sha256", StringComparison.Ordinal) ? new string('c', 64) : "other-fixture-assertion";
             identity["Tool"]![field] = value; identity["Components"]![0]![field] = value;
             Reject(marked, altered);
         }
@@ -194,7 +194,7 @@ public sealed class DiagnosticAuditContractTests
                 ["InputSha256"] = pin.Sha256, ["Attributes"] = attributes,
                 ["Observations"] = new JsonArray(Engines.Select(engine => Observation(pin, engine)).ToArray()) };
             if (pin.Id is "hst-lhs-007" or "hst-lhs-008") row["DecodedControls"] = Node(Engines.Select(engine => new { Engine = engine,
-                DeclaredEncoding = pin.Id == "hst-lhs-008" ? "utf-8" : "iso-8859-1", RootName = "x", Eof = true, Outcome = "accepted-decoded-control" }));
+                DeclaredEncoding = string.Equals(pin.Id, "hst-lhs-008", StringComparison.Ordinal) ? "utf-8" : "iso-8859-1", RootName = "x", Eof = true, Outcome = "accepted-decoded-control" }));
             rows.Add(row);
         }
         var ordinary = new JsonObject { ["Results"] = rows }; var capped = ordinary.DeepClone();
@@ -206,7 +206,7 @@ public sealed class DiagnosticAuditContractTests
     private static JsonNode Attributes(string id)
     {
         if (id is "hst-lhs-007" or "hst-lhs-008") return Node(new { ID = id, SECTIONS = "4.3.3", URI = id[^3..] + ".xml", TYPE = "not-wf", ENTITIES = "none", NAMESPACE = "yes", RECOMMENDATION = "XML1.0" });
-        if (id is "rmt-ns10-012" or "rmt-ns10-043" or "rmt-ns10-044") return Node(new { ENTITIES = "none", ID = id, NAMESPACE = "yes", RECOMMENDATION = "NS1.0", SECTIONS = id == "rmt-ns10-012" ? "1" : "NE08", TYPE = "not-wf", URI = id[^3..] + ".xml" });
+        if (id is "rmt-ns10-012" or "rmt-ns10-043" or "rmt-ns10-044") return Node(new { ENTITIES = "none", ID = id, NAMESPACE = "yes", RECOMMENDATION = "NS1.0", SECTIONS = string.Equals(id, "rmt-ns10-012", StringComparison.Ordinal) ? "1" : "NE08", TYPE = "not-wf", URI = id[^3..] + ".xml" });
         return new JsonObject();
     }
 
@@ -214,28 +214,28 @@ public sealed class DiagnosticAuditContractTests
     private const string WideGuard = "The XML encoding declaration conflicts with the byte order mark.";
     private static JsonNode Observation(DiagnosticCase pin, string engine)
     {
-        bool decoded = engine == "decoded-experimental";
+        bool decoded = string.Equals(engine, "decoded-experimental", StringComparison.Ordinal);
         string type = "synthetic", code = "MalformedSubset", message = "DTD entity and notation declaration names must not contain a colon.";
         if (pin.Id is "rmt-ns10-043" or "rmt-ns10-044" && decoded) code = "ColonInDtdDeclarationName";
-        if (pin.Id == "rmt-ns10-012") { code = "MalformedDocument"; message = decoded ? "Duplicate expanded attribute name." : "Duplicate expanded XML attribute name."; }
-        if (pin.Id is "hst-lhs-007" or "hst-lhs-008") { code = "InvalidEncoding"; message = decoded ? "XML encoding declaration contradicts the byte-order mark or signature." : pin.Id == "hst-lhs-008" ? WideGuard : NarrowGuard; }
-        bool extra = Pins.Skip(9).Any(p => p.Id == pin.Id);
+        if (string.Equals(pin.Id, "rmt-ns10-012", StringComparison.Ordinal)) { code = "MalformedDocument"; message = decoded ? "Duplicate expanded attribute name." : "Duplicate expanded XML attribute name."; }
+        if (pin.Id is "hst-lhs-007" or "hst-lhs-008") { code = "InvalidEncoding"; message = decoded ? "XML encoding declaration contradicts the byte-order mark or signature." : string.Equals(pin.Id, "hst-lhs-008", StringComparison.Ordinal) ? WideGuard : NarrowGuard; }
+        bool extra = Pins.Skip(9).Any(p => string.Equals(p.Id, pin.Id, StringComparison.Ordinal));
         if (extra && decoded)
         {
             type = "System.Text.Xml.Experimental.Reader.ParserFailure";
             code = pin.Id.StartsWith("not-wf-sa-", StringComparison.Ordinal) ? "MalformedDocument" : "InvalidEncoding";
-            message = pin.Id.StartsWith("not-wf-sa-", StringComparison.Ordinal) ? "']]>' is forbidden in character data." : pin.Id == "rmt-e2e-27" ? "Invalid or truncated XML byte sequence." : "Generic UTF-16 requires a matching byte-order mark.";
+            message = pin.Id.StartsWith("not-wf-sa-", StringComparison.Ordinal) ? "']]>' is forbidden in character data." : string.Equals(pin.Id, "rmt-e2e-27", StringComparison.Ordinal) ? "Invalid or truncated XML byte sequence." : "Generic UTF-16 requires a matching byte-order mark.";
         }
         if (extra && !decoded) { type = "System.Xml.XmlException"; message = "There is no Unicode byte order mark. Cannot switch to Unicode."; }
         var value = Node(new { Engine = engine, Outcome = extra && !decoded ? "rejection-unclassified" : "normative-rejection-corroborated", Category = extra && !decoded ? null : pin.Category,
             ExceptionType = type, Code = extra && !decoded ? null : code, HResult = (int?)null, Message = message, Line = extra && !decoded ? 0 : 3, Column = extra && !decoded ? 0 : 2, SourceUri = (string?)null, EntityId = (string?)null });
-        if (pin.Id == "rmt-ns10-012") value["PublishedElements"] = Publication();
-        if (pin.Id == "rmt-e2e-27" && decoded)
+        if (string.Equals(pin.Id, "rmt-ns10-012", StringComparison.Ordinal)) value["PublishedElements"] = Publication();
+        if (string.Equals(pin.Id, "rmt-e2e-27", StringComparison.Ordinal) && decoded)
         {
             value["DiagnosticBasis"] = "experimental-owned-decoder: InvalidEncoding + Invalid or truncated XML byte sequence. + immediate System.Text.DecoderFallbackException";
             value["ImmediateInnerExceptionType"] = "System.Text.DecoderFallbackException";
         }
-        if (pin.Id == "rmt-e2e-61" && !decoded) value["NativeResourceTextMatch"] = "Xml_MissingByteOrderMark";
+        if (string.Equals(pin.Id, "rmt-e2e-61", StringComparison.Ordinal) && !decoded) value["NativeResourceTextMatch"] = "Xml_MissingByteOrderMark";
         return value;
     }
 

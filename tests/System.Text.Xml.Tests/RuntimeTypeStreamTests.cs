@@ -21,7 +21,7 @@ public sealed class RuntimeTypeStreamTests
             binder: null, [typeof(Stream), typeof(object), typeof(Type), typeof(XmlSerializerOptions)], modifiers: null)!;
         Assert.NotNull(method); Assert.False(method.IsGenericMethod); Assert.Equal(typeof(void), method.ReturnType);
         var args = method.GetParameters();
-        Assert.Equal(new[] { "utf8Xml", "value", "inputType", "options" }, args.Select(p => p.Name));
+        Assert.Equal(new[] { "utf8Xml", "value", "inputType", "options" }, args.Select(p => p.Name), StringComparer.Ordinal);
         Assert.All(args.Take(3), p => Assert.False(p.IsOptional)); Assert.True(args[3].IsOptional); Assert.Null(args[3].DefaultValue);
         var nullable = new NullabilityInfoContext();
         Assert.Equal(new[] { NullabilityState.NotNull, NullabilityState.Nullable, NullabilityState.NotNull, NullabilityState.Nullable },
@@ -88,7 +88,7 @@ public sealed class RuntimeTypeStreamTests
         (object? value, Type type) profile = kind switch {
             "scalar" => (11, typeof(int)), "nullable" => (17, typeof(int?)), "nil" => (null, typeof(string)),
             "array" => (new[] { 11, 17 }, typeof(int[])), "list" => (new List<int> { 11, 17 }, typeof(IList<int>)),
-            _ => (new Dictionary<string, int> { ["Ω<&"] = 17 }, typeof(Dictionary<string, int>))
+            _ => (new Dictionary<string, int>(StringComparer.Ordinal) { ["Ω<&"] = 17 }, typeof(Dictionary<string, int>))
         };
         var (value, type) = profile;
         using var output = new Output();
@@ -123,7 +123,7 @@ public sealed class RuntimeTypeStreamTests
         using var output = new Output();
         S.Serialize(output, new Base { Value = 17 }, typeof(Base), options);
         Assert.Equal("<selected><b>17</b></selected>", Encoding.UTF8.GetString(output.Bytes));
-        Assert.Equal(new[] { "before", "get", "predicate", "after" }, trace);
+        Assert.Equal(new[] { "before", "get", "predicate", "after" }, trace, StringComparer.Ordinal);
         Assert.Equal(1, gets); Assert.Equal(1, predicates); Assert.Equal(0, factories);
         Assert.Same(info, options.GetTypeInfo(typeof(Base))); Assert.Equal(1, resolutions);
         trace.Clear();
@@ -204,7 +204,7 @@ public sealed class RuntimeTypeStreamTests
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info) };
         using var output = new Output { FailFlush = true };
         Assert.Throws<IOException>(() => S.Serialize(output, new Base(), typeof(Base), options));
-        Assert.Equal(new[] { "before", "after" }, trace);
+        Assert.Equal(new[] { "before", "after" }, trace, StringComparer.Ordinal);
         Assert.True(output.Writes > 0); Assert.True(output.Flushes > 0); Assert.False(output.Closed);
     }
 

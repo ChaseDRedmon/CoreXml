@@ -22,7 +22,7 @@ public sealed class CanonicalSubsetPiTests
         var names = new List<string>();
         while (reader.Read())
             if (reader.NodeType == System.Text.Xml.CoreXmlNodeType.ProcessingInstruction) names.Add(reader.Name);
-        Assert.Equal(new[] { "before", "inside", "after" }, names);
+        Assert.Equal(new[] { "before", "inside", "after" }, names, StringComparer.Ordinal);
     }
 
     public static TheoryData<string, string> SecondFormCases => new()

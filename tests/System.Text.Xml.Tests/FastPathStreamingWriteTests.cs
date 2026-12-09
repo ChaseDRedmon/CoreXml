@@ -229,6 +229,7 @@ public sealed class FastPathStreamingWriteTests
         }
     }
 
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "Test-only in-memory MemoryStream buffer.")]
     private sealed class ChunkedBufferWriter(int maxChunk) : IBufferWriter<byte>
     {
         private readonly MemoryStream _ms = new();

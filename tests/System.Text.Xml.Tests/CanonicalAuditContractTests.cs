@@ -106,7 +106,7 @@ public sealed class CanonicalAuditContractTests
         Assert.Equal("f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb", ArchiveHash);
         Assert.Equal("3ab9ed015507911a0f8af59635dbfcfa3a154ed30ba562227f5f7829d295d310", SelectionHash);
         Assert.Equal("0054ebf2fd13167a980611c8646d4b26a88a611d5b1d4ca0c9247d0f37953beb", BaselineHash);
-        var inventory = Enumerable.Range(0, 366).Select(i => new InventoryRow(i.ToString(CultureInfo.InvariantCulture), new Dictionary<string, string> { ["TYPE"] = "valid", ["OUTPUT"] = "x" }, null, null, true, [])).ToArray();
+        var inventory = Enumerable.Range(0, 366).Select(i => new InventoryRow(i.ToString(CultureInfo.InvariantCulture), new Dictionary<string, string>(StringComparer.Ordinal) { ["TYPE"] = "valid", ["OUTPUT"] = "x" }, null, null, true, [])).ToArray();
         foreach (int count in new[] { 0, 227, 226, 366 })
             Assert.ThrowsAny<XunitException>(() => ValidateSelection(inventory, inventory.Take(count).Select(r => r.Id).ToArray()));
     }

@@ -84,7 +84,7 @@ public sealed class CorpusCanonicalTests(ITestOutputHelper output)
         long consumed = new FileInfo(referencePath).Length;
         using var reference = ProductionDtdCorpusAudit.ReadReport(referencePath, CanonicalCorpusAudit.ReportLimit);
         var inventory = CanonicalCorpusAudit.CheckReferenceAndSelect(reference.RootElement, manifest, correction, snapshot, originals, baseline is not null);
-        var selected = inventory.Where(r => r.Eligible).ToArray(); Assert.Equal(Cases, selected.Select(r => r.Id));
+        var selected = inventory.Where(r => r.Eligible).ToArray(); Assert.Equal(Cases, selected.Select(r => r.Id), StringComparer.Ordinal);
         // Persist every excluded disposition before rendering any selected bytes.
         using (var file = new FileStream(Path.Combine(directory, "inventory.json"), FileMode.CreateNew)) JsonSerializer.Serialize(file, inventory);
         RuleIndexArchiveAudit.CheckActual(reference.RootElement, originals, archive, correction, directory, inventory: true);
@@ -116,7 +116,7 @@ public sealed class CorpusCanonicalTests(ITestOutputHelper output)
                 Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => CanonicalCorpusAudit.CheckBatch(JsonSerializer.SerializeToElement(altered), manifest, correction, batch, archive, exit));
             }
             var rows = document.RootElement.GetProperty("Results").EnumerateArray().ToArray();
-            Assert.Equal(batch.Select(r => r.Id), rows.Select(r => r.GetProperty("Id").GetString()));
+            Assert.Equal(batch.Select(r => r.Id), rows.Select(r => r.GetProperty("Id").GetString()), StringComparer.Ordinal);
             foreach (var row in rows)
             {
                 string id = row.GetProperty("Id").GetString()!;
@@ -124,7 +124,7 @@ public sealed class CorpusCanonicalTests(ITestOutputHelper output)
                 Assert.Equal("OUTPUT", row.GetProperty("Attribute").GetString());
                 Assert.True(status is "pass" or "mismatch", $"Unexpected {id}: {status}");
                 outcomes.Add(id, (status, row.GetProperty("Detail").GetString()!));
-                if (status == "pass") passes++;
+                if (string.Equals(status, "pass", StringComparison.Ordinal)) passes++;
                 else mismatches.Add(id);
                 signature.Append(id).Append('\t').Append("OUTPUT").Append('\t').Append(status);
                 foreach (string field in new[] { "Input", "Expected", "Actual" })
@@ -136,11 +136,11 @@ public sealed class CorpusCanonicalTests(ITestOutputHelper output)
                 var difference = row.GetProperty("FirstDifferingByte");
                 signature.Append('\t').Append(difference.ValueKind == JsonValueKind.Null ? "" : difference.GetInt32().ToString(CultureInfo.InvariantCulture)).Append('\n');
             }
-            Assert.Equal(rows.All(r => r.GetProperty("Status").GetString() == "pass") ? 0 : 1, exit);
+            Assert.Equal(rows.All(r => string.Equals(r.GetProperty("Status").GetString(), "pass", StringComparison.Ordinal)) ? 0 : 1, exit);
         }
         // These historical golden mismatches are known limitations, not conformance passes.
         Assert.Equal(225, passes);
-        Assert.Equal(new[] { "sa02", "ibm-valid-P29-ibm29v01.xml" }, mismatches);
+        Assert.Equal(new[] { "sa02", "ibm-valid-P29-ibm29v01.xml" }, mismatches, StringComparer.Ordinal);
         Assert.Equal("bb56ebda85a7bfc6340774119de62a034dcffb4db6960087d0d6c8ea0aad2647",
             Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(signature.ToString()))));
         var summary = inventory.Select(row => outcomes.TryGetValue(row.Id, out var outcome) ? row with { Status = outcome.Status, Detail = outcome.Detail } : row).ToArray();

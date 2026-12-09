@@ -23,7 +23,7 @@ public sealed class RuntimeTypeSpanTests
         var method = typeof(S).GetMethod(nameof(S.Deserialize), BindingFlags.Public | BindingFlags.Static, null,
             [typeof(ReadOnlySpan<byte>), typeof(Type), typeof(XmlSerializerOptions)], null)!;
         Assert.NotNull(method); Assert.False(method.IsGenericMethod); Assert.Equal(typeof(object), method.ReturnType);
-        Assert.Equal(new[] { "utf8Xml", "returnType", "options" }, method.GetParameters().Select(p => p.Name));
+        Assert.Equal(new[] { "utf8Xml", "returnType", "options" }, method.GetParameters().Select(p => p.Name), StringComparer.Ordinal);
         var p = method.GetParameters();
         Assert.False(p[0].IsOptional); Assert.False(p[1].IsOptional); Assert.True(p[2].IsOptional); Assert.Null(p[2].DefaultValue);
         var n = new NullabilityInfoContext();
@@ -138,7 +138,7 @@ public sealed class RuntimeTypeSpanTests
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(t => { calls++; Assert.Equal(typeof(Model), t); return info; }) };
         Assert.Equal(17, Assert.IsType<Model>(S.Deserialize("<r><v>17</v></r>"u8, typeof(Model), options)).Value);
         Assert.Same(info, options.GetTypeInfo(typeof(Model))); Assert.Same(factory, info.CreateObject); Assert.Equal(1, calls);
-        Assert.Equal(1, factories); Assert.Equal(1, sets); Assert.Equal(new[] { "factory", "before:0", "set", "after:17" }, trace);
+        Assert.Equal(1, factories); Assert.Equal(1, sets); Assert.Equal(new[] { "factory", "before:0", "set", "after:17" }, trace, StringComparer.Ordinal);
         Assert.Equal(17, Assert.IsType<Model>(S.Deserialize("<r><v>17</v></r>"u8, typeof(Model), options)).Value);
         Assert.Equal(1, calls); Assert.Equal(2, factories); Assert.Equal(2, sets);
         int faults = 0; var exception = new InvalidOperationException("selected fault");
@@ -152,11 +152,11 @@ public sealed class RuntimeTypeSpanTests
     // Former native-selected coverage now uses the owned shipping reader.
     public void Native_encoding_detection(string profile)
     {
-        Encoding encoding = profile switch { "utf16le" => Encoding.Unicode, "utf16be" => Encoding.BigEndianUnicode, "latin1" => Encoding.Latin1, _ => new UTF8Encoding(profile == "utf8bom") };
-        string xml = (profile == "latin1" ? "<?xml version='1.0' encoding='iso-8859-1'?>" : "") + "<String>" + (profile is "utf16le" or "utf16be" ? "Ω😀" : "é") + "</String>";
+        Encoding encoding = profile switch { "utf16le" => Encoding.Unicode, "utf16be" => Encoding.BigEndianUnicode, "latin1" => Encoding.Latin1, _ => new UTF8Encoding(string.Equals(profile, "utf8bom", StringComparison.Ordinal)) };
+        string xml = (string.Equals(profile, "latin1", StringComparison.Ordinal) ? "<?xml version='1.0' encoding='iso-8859-1'?>" : "") + "<String>" + (profile is "utf16le" or "utf16be" ? "Ω😀" : "é") + "</String>";
         byte[] bytes = encoding.GetPreamble().Concat(encoding.GetBytes(xml)).ToArray();
         // Retain the Latin1 row/value through the genuine historical reader, not a shipping fallback.
-        if (profile == "latin1")
+        if (string.Equals(profile, "latin1", StringComparison.Ordinal))
         {
             using var historicalInput = new MemoryStream(bytes, writable: false);
             using (var historical = HistoricalNativeReaderFactory.CreateReader(historicalInput, new XmlSerializerOptions()))
@@ -234,13 +234,13 @@ public sealed class RuntimeTypeSpanTests
         (object? Value, Type Type) profile = kind switch {
             "scalar" => (11, typeof(int)), "nullable" => (17, typeof(int?)), "nil" => (null, typeof(string)),
             "array" => (new[] { 11, 17 }, typeof(int[])), "list" => (new List<int> { 11, 17 }, typeof(IList<int>)),
-            _ => (new Dictionary<string, int> { ["Ω<&"] = 17 }, typeof(Dictionary<string, int>))
+            _ => (new Dictionary<string, int>(StringComparer.Ordinal) { ["Ω<&"] = 17 }, typeof(Dictionary<string, int>))
         };
         var bytes = S.SerializeToUtf8Bytes(profile.Value, profile.Type, new XmlSerializerOptions());
         var copy = S.Deserialize(bytes, profile.Type, new XmlSerializerOptions());
         if (kind is "scalar" or "nullable") Assert.Equal(profile.Value, copy);
-        else if (kind == "nil") Assert.Null(copy);
-        else if (kind == "dictionary") Assert.Equal(17, Assert.IsType<Dictionary<string, int>>(copy)["Ω<&"]);
+        else if (string.Equals(kind, "nil", StringComparison.Ordinal)) Assert.Null(copy);
+        else if (string.Equals(kind, "dictionary", StringComparison.Ordinal)) Assert.Equal(17, Assert.IsType<Dictionary<string, int>>(copy)["Ω<&"]);
         else Assert.Equal(new[] { 11, 17 }, Assert.IsAssignableFrom<IEnumerable<int>>(copy));
     }
 
@@ -311,7 +311,7 @@ public sealed class RuntimeTypeSpanTests
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info) };
         var bytes = Encoding.UTF8.GetBytes("<r><v>17</v></r>" + new string(' ', 200_000) + "<broken");
         Assert.Throws<XmlProcessingException>(() => S.Deserialize(bytes, typeof(Model), options));
-        Assert.Equal(new[] { "factory", "before", "set", "after" }, trace);
+        Assert.Equal(new[] { "factory", "before", "set", "after" }, trace, StringComparer.Ordinal);
     }
 
     private static Type FunctionPointer()

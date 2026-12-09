@@ -24,16 +24,16 @@ public sealed class Utf8StreamReaderBoundaryTests
         var reader = new Utf8XmlStreamReader(stream, 16);
         try
         {
-            var first = await Pull(reader, stream, caller.Token, 0, 4);
+            var first = await Pull(reader, stream, 0, 4, caller.Token);
             var expected = new[] { new Utf8XmlReader.Token(Utf8XmlReader.TokenKind.StartElement, "root", "") };
             Assert.Equal(expected, first);
             Assert.Equal(4, stream.ReadCalls); // Stop at the first nonempty batch, not the document end.
             Assert.Equal(new[] { new Utf8XmlReader.Token(Utf8XmlReader.TokenKind.Text, "", "x") },
-                await Pull(reader, stream, caller.Token, 4, 2));
+                await Pull(reader, stream, 4, 2, caller.Token));
             Assert.Equal(6, stream.ReadCalls); // Text is published while the end tag is incomplete.
             Assert.Equal(new[] { new Utf8XmlReader.Token(Utf8XmlReader.TokenKind.EndElement, "root", "") },
-                await Pull(reader, stream, caller.Token, 6, 3));
-            Assert.Null(await Pull(reader, stream, caller.Token, 9, 1));
+                await Pull(reader, stream, 6, 3, caller.Token));
+            Assert.Null(await Pull(reader, stream, 9, 1, caller.Token));
             Assert.Null(await reader.ReadAsync(caller.Token).AsTask().WaitAsync(Watchdog));
             Assert.Equal(10, stream.ReadCalls);
             reader.Dispose();
@@ -70,15 +70,15 @@ public sealed class Utf8StreamReaderBoundaryTests
         var reader = new Utf8XmlStreamReader(stream, 16);
         try
         {
-            var batch = await Pull(reader, stream, caller.Token, 0, 1);
+            var batch = await Pull(reader, stream, 0, 1, caller.Token);
             var expected = new[] { new Utf8XmlReader.Token(Utf8XmlReader.TokenKind.StartElement, "r", "") };
             Assert.Equal(expected, batch);
             // Exact type excludes policy/limit failures, decoder exceptions and transport failures.
-            int detectionReads = scenario == "scalar" ? 2 : tail.Length;
-            await Assert.ThrowsAsync<FormatException>(() => Pull(reader, stream, caller.Token, 1, detectionReads));
+            int detectionReads = string.Equals(scenario, "scalar", StringComparison.Ordinal) ? 2 : tail.Length;
+            await Assert.ThrowsAsync<FormatException>(() => Pull(reader, stream, 1, detectionReads, caller.Token));
             int calls = stream.ReadCalls;
             Assert.Equal(1 + detectionReads, calls);
-            if (scenario == "scalar")
+            if (string.Equals(scenario, "scalar", StringComparison.Ordinal))
             {
                 Assert.Equal(new byte[] { 0x80 }, tail[2]); // Original final continuation remains unread.
                 Assert.False(stream.Entered[3].Task.IsCompleted);
@@ -98,27 +98,27 @@ public sealed class Utf8StreamReaderBoundaryTests
     }
 
     private static async Task<Utf8XmlReader.Token[]?> Pull(Utf8XmlStreamReader reader,
-        GatedStream stream, CancellationToken token, int start, int count)
+        GatedStream stream, int start, int count, CancellationToken token)
     {
         Task<Utf8XmlReader.Token[]?> pending = reader.ReadAsync(token).AsTask();
         try
         {
             for (int i = start; i < start + count; i++)
             {
-                await stream.Entered[i].Task.WaitAsync(Watchdog);
+                await stream.Entered[i].Task.WaitAsync(Watchdog, CancellationToken.None);
                 Assert.Equal(token, stream.Tokens[i]); // Includes the zero-byte EOF read.
                 Assert.False(pending.IsCompleted);
                 Assert.False(stream.Release[i].Task.IsCompleted);
                 stream.Release[i].SetResult(true);
             }
-            return await pending.WaitAsync(Watchdog);
+            return await pending.WaitAsync(Watchdog, CancellationToken.None);
         }
         finally
         {
             // Release all finite scripted reads before observing settlement, even on assertion failure.
             if (!pending.IsCompleted)
                 foreach (var gate in stream.Release) gate.TrySetResult(true);
-            try { await pending.WaitAsync(Watchdog); }
+            try { await pending.WaitAsync(Watchdog, CancellationToken.None); }
             catch { } // Preserve the original assertion/parser failure.
         }
     }

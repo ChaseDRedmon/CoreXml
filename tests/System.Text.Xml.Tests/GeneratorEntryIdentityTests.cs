@@ -12,7 +12,7 @@ public class GeneratorEntryIdentityTests
     private static readonly MetadataReference Core = MetadataReference.CreateFromFile(typeof(XmlSerializerContext).Assembly.Location,
         MetadataReferenceProperties.Assembly.WithAliases(["global", "core"]));
     private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-        .Split(Path.PathSeparator).Where(p => p != typeof(XmlSerializerContext).Assembly.Location)
+        .Split(Path.PathSeparator).Where(p => !string.Equals(p, typeof(XmlSerializerContext).Assembly.Location, StringComparison.Ordinal))
         .Select(p => MetadataReference.CreateFromFile(p)).Append(Core).ToArray();
     private const string Anchor = "System.Text.Xml.XmlSerializer";
     private const string Prefix = "System.Text.Xml.Serialization.";
@@ -81,12 +81,12 @@ public class GeneratorEntryIdentityTests
                     : input.Assembly.GetTypeByMetadataName(Prefix + contract)!;
                 Assert.Equal(genuine.ToDisplayString(), foreign.ToDisplayString());
                 Assert.False(SymbolEqualityComparer.Default.Equals(genuine, foreign));
-                string[] expected = kind == "base" ? legacy ? [] : ["STXG001"]
-                    : !legacy ? [] : kind == "registration" ? ["STXG001"] : ["STXG004", "STXG005"];
-                int generated = kind == "base" ? legacy ? 1 : 0 : kind == "mixed-settings" && !legacy ? 1 : 0;
+                string[] expected = string.Equals(kind, "base", StringComparison.Ordinal) ? legacy ? [] : ["STXG001"]
+                    : !legacy ? [] : string.Equals(kind, "registration", global::System.StringComparison.Ordinal) ? ["STXG001"] : ["STXG004", "STXG005"];
+                int generated = string.Equals(kind, "base", StringComparison.Ordinal) ? legacy ? 1 : 0 : string.Equals(kind, "mixed-settings", StringComparison.Ordinal) && !legacy ? 1 : 0;
                 Run((metadata ? "metadata-" : "source-") + kind, input, expected, generated,
-                    expectedInputErrors: kind == "mixed-settings" ? ["CS0534"] : [],
-                    expectedOutputErrors: kind == "mixed-settings" && legacy ? ["CS0534"] : [], expectedWarnings: metadata ? 0 : 1);
+                    expectedInputErrors: string.Equals(kind, "mixed-settings", StringComparison.Ordinal) ? ["CS0534"] : [],
+                    expectedOutputErrors: string.Equals(kind, "mixed-settings", StringComparison.Ordinal) && legacy ? ["CS0534"] : [], expectedWarnings: metadata ? 0 : 1);
             }
         }
         string positiveSource = Run("genuine-alias-partial", Input(Positive), [], 1, expectedInputErrors: ["CS0534"]);
@@ -153,22 +153,22 @@ public class GeneratorEntryIdentityTests
         {
             expectedInputErrors ??= []; expectedOutputErrors ??= [];
             using var inputPe = new MemoryStream(); var before = input.Emit(inputPe);
-            Assert.Equal(expectedInputErrors.Order(), before.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).Order());
+            Assert.Equal(expectedInputErrors.Order(StringComparer.Ordinal), before.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).Order(StringComparer.Ordinal));
             Assert.Equal(expectedInputErrors.Length == 0, before.Success);
             Assert.Equal(expectedWarnings, before.Diagnostics.Count(d => d.Severity == DiagnosticSeverity.Warning));
             Assert.All(before.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning), d => Assert.Equal("CS0436", d.Id));
             GeneratorDriver driver = CSharpGeneratorDriver.Create([generator.AsSourceGenerator()]);
             driver = driver.RunGeneratorsAndUpdateCompilation(input, out var output, out var diagnostics);
             var run = driver.GetRunResult(); var item = Assert.Single(run.Results); Assert.Null(item.Exception);
-            Assert.Equal(expected.Order(), run.Diagnostics.Select(d => d.Id).Order());
-            Assert.Equal(expected.Order(), diagnostics.Select(d => d.Id).Order());
+            Assert.Equal(expected.Order(StringComparer.Ordinal), run.Diagnostics.Select(d => d.Id).Order(StringComparer.Ordinal));
+            Assert.Equal(expected.Order(StringComparer.Ordinal), diagnostics.Select(d => d.Id).Order(StringComparer.Ordinal));
             Assert.All(run.Diagnostics, d => Assert.Equal(DiagnosticSeverity.Error, d.Severity));
             Assert.Equal(generated, item.GeneratedSources.Length);
             var warnings = output.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Warning).ToArray();
             Assert.Equal(expectedWarnings, warnings.Length); Assert.All(warnings, d => Assert.Equal("CS0436", d.Id));
             using var pe = new MemoryStream(); var emitted = output.Emit(pe);
-            var errors = emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).Order().ToArray();
-            Assert.Equal(expectedOutputErrors.Order(), errors);
+            var errors = emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Error).Select(d => d.Id).Order(StringComparer.Ordinal).ToArray();
+            Assert.Equal(expectedOutputErrors.Order(StringComparer.Ordinal), errors, StringComparer.Ordinal);
             Assert.Equal(expectedOutputErrors.Length == 0, emitted.Success); Assert.Equal(emitted.Success, pe.Length != 0);
             Assert.Equal(expectedWarnings, emitted.Diagnostics.Count(d => d.Severity == DiagnosticSeverity.Warning));
             Assert.All(emitted.Diagnostics.Where(d => d.Severity == DiagnosticSeverity.Warning), d => Assert.Equal("CS0436", d.Id));

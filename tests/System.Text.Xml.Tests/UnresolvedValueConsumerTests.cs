@@ -80,7 +80,7 @@ public sealed class UnresolvedValueConsumerTests
         foreach (int size in new[] { 1, 7, 64 })
         foreach (bool bytes in new[] { false, true })
             AssertGuardFailure<ConsumerText>("<!DOCTYPE ConsumerText [<!ENTITY % p ''>%p;]><ConsumerText>left&missing;right</ConsumerText>", new() { AllowDtd = true }, contentInfo, size, bytes);
-        Assert.Equal(new[] { "factory", "before", "factory", "before", "factory", "before", "factory", "before", "factory", "before", "factory", "before" }, effects);
+        Assert.Equal(new[] { "factory", "before", "factory", "before", "factory", "before", "factory", "before", "factory", "before", "factory", "before" }, effects, StringComparer.Ordinal);
 
         foreach (string name in new[] { "xmlns", "xml:lang", "xml:space" })
         {
@@ -233,7 +233,7 @@ public sealed class UnresolvedValueConsumerTests
     {
         ConsumerText model => model.Text ?? "",
         ConsumerAttribute model => (model.A ?? "") + "|" + (model.B ?? ""),
-        int number => number.ToString(),
+        int number => number.ToString(System.Globalization.CultureInfo.InvariantCulture),
         Dictionary<string, int> dictionary => string.Join(",", dictionary.Select(pair => pair.Key + "=" + pair.Value)),
         _ => value?.ToString() ?? ""
     };
@@ -244,8 +244,8 @@ public sealed class UnresolvedValueConsumerTests
         public override int Read(CoreXmlReader reader, XmlSerializerOptions options)
         {
             Calls++;
-            if (mode == "consume") { try { while (reader.Read()) { } } catch (XmlProcessingException) { } }
-            if (mode == "dispose") reader.Dispose(); else reader.Close();
+            if (string.Equals(mode, "consume", StringComparison.Ordinal)) { try { while (reader.Read()) { } } catch (XmlProcessingException) { } }
+            if (string.Equals(mode, "dispose", StringComparison.Ordinal)) reader.Dispose(); else reader.Close();
             return 7;
         }
         public override void Write(global::System.Text.Xml.CoreXmlWriter writer, int value, XmlSerializerOptions options) => writer.WriteValue(value);

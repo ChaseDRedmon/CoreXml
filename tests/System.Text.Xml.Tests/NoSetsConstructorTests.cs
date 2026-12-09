@@ -18,7 +18,7 @@ public sealed class NoSetsConstructorTests
     private static void Value(NoSetsPacket? p)
     {
         Assert.NotNull(p); Assert.Equal(3, p.Id); Assert.False(p.Alpha); Assert.Equal(0, p.Beta); Assert.Equal("A&B", p.@event); Assert.Equal("one", p.One); Assert.Equal("two", p.Two);
-        Assert.Equal(new[] { "ctor", "alpha", "beta", "event", "before", "one", "two", "after" }, p.Trace);
+        Assert.Equal(new[] { "ctor", "alpha", "beta", "event", "before", "one", "two", "after" }, p.Trace, StringComparer.Ordinal);
     }
     [Fact]
     public void Source_required_init_uses_existing_logical_slots_and_all_public_transports_with_ordinary_read_order()
@@ -27,10 +27,10 @@ public sealed class NoSetsConstructorTests
         foreach (var c in Contexts())
         {
             int before = NoSetsPacket.Created; var info = c.GetTypeInfo(typeof(NoSetsPacket))!; Assert.Equal(before, NoSetsPacket.Created); Assert.Null(info.CreateObject); Assert.NotNull(info.CreateObjectWithArgs);
-            Assert.Equal(new[] { "id", "Alpha", "Beta", "wire" }, info.ConstructorParameters.Select(p => p.Name)); Assert.Equal(new object?[] { 7, false, 0, null }, info.ConstructorParameterDefaults); Assert.All(info.ConstructorParameters, p => Assert.Null(p.Set)); Assert.Equal(2, info.Properties.Count(p => p.IsRequired)); Assert.Single(Assert.Single(typeof(NoSetsPacket).GetConstructors()).GetParameters());
+            Assert.Equal(new[] { "id", "Alpha", "Beta", "wire" }, info.ConstructorParameters.Select(p => p.Name), StringComparer.Ordinal); Assert.Equal(new object?[] { 7, false, 0, null }, info.ConstructorParameterDefaults); Assert.All(info.ConstructorParameters, p => Assert.Null(p.Set)); Assert.Equal(2, info.Properties.Count(p => p.IsRequired)); Assert.Single(Assert.Single(typeof(NoSetsPacket).GetConstructors()).GetParameters());
             Value(S.Deserialize<NoSetsPacket>(Wire, c)); Value(Assert.IsType<NoSetsPacket>(S.Deserialize(Wire, typeof(NoSetsPacket), c))); Value(S.Deserialize<NoSetsPacket>(Wire.AsSpan(), c)); Value(Assert.IsType<NoSetsPacket>(S.Deserialize(Wire.AsSpan(), typeof(NoSetsPacket), c)));
             byte[] bytes = Encoding.UTF8.GetBytes(Wire); Value(S.Deserialize<NoSetsPacket>(bytes.AsSpan(), c)); Value(Assert.IsType<NoSetsPacket>(S.Deserialize(bytes.AsSpan(), typeof(NoSetsPacket), c))); using var stream = new MemoryStream(bytes); Value(S.Deserialize<NoSetsPacket>(stream, c)); Assert.True(stream.CanRead); Value(Assert.IsType<NoSetsPacket>(S.Deserialize(Wire, new XmlSerializerOptions(), info)));
-            Assert.Equal(before + 8, NoSetsPacket.Created); var p = S.Deserialize<NoSetsPacket>(Minimal, c)!; Assert.Equal(7, p.Id); Assert.Equal(0, p.Beta); Assert.Equal("", p.@event); Assert.Equal("before", p.One); Assert.Equal("seed-two", p.Two); Assert.Equal(new[] { "ctor", "alpha", "beta", "event", "before", "after" }, p.Trace);
+            Assert.Equal(before + 8, NoSetsPacket.Created); var p = S.Deserialize<NoSetsPacket>(Minimal, c)!; Assert.Equal(7, p.Id); Assert.Equal(0, p.Beta); Assert.Equal("", p.@event); Assert.Equal("before", p.One); Assert.Equal("seed-two", p.Two); Assert.Equal(new[] { "ctor", "alpha", "beta", "event", "before", "after" }, p.Trace, StringComparer.Ordinal);
         }
         Assert.Throws<NotSupportedException>(() => S.Deserialize<NoSetsPacket>(Minimal));
     }
@@ -57,7 +57,7 @@ public sealed class NoSetsConstructorTests
         {
             var p = S.Deserialize<NoSetsPacket>(Minimal.Replace("<n:wire xmlns:n='urn:n'/>", "<n:wire xmlns:n='urn:n' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>"), c)!; Assert.Null(p.@event);
             var info = c.GetTypeInfo(typeof(NoSetsPacket))!; string xml = S.Serialize(p, new XmlSerializerOptions { IgnoreNullValues = true }, info); var element = XDocument.Parse(xml).Root!.Element(XName.Get("wire", "urn:n"))!; Assert.Equal("true", element.Attribute(XName.Get("nil", "http://www.w3.org/2001/XMLSchema-instance"))!.Value);
-            var members = info.Properties.Select(m => new XmlPropertyInfo(m.Name, m.PropertyType, m.Get, m.Set, m.Kind, m.NamespaceUri, m.IsRequired, m.Order, m.Name == "wire" ? (_, _) => false : null)).ToArray(); var map = info.ConstructorParameters.Select(m => members.Single(n => n.Name == m.Name)).ToArray(); var predicate = new XmlTypeInfo(info.Type, info.RootName.Name, null, members, info.RootName.Namespace, null, null, null, null, null, info.CreateObjectWithArgs!, map, info.ConstructorParameterDefaults); Assert.Throws<XmlProcessingException>(() => S.Serialize(p, new XmlSerializerOptions(), predicate));
+            var members = info.Properties.Select(m => new XmlPropertyInfo(m.Name, m.PropertyType, m.Get, m.Set, m.Kind, m.NamespaceUri, m.IsRequired, m.Order, string.Equals(m.Name, "wire", StringComparison.Ordinal) ? (_, _) => false : null)).ToArray(); var map = info.ConstructorParameters.Select(m => members.Single(n => string.Equals(n.Name, m.Name, StringComparison.Ordinal))).ToArray(); var predicate = new XmlTypeInfo(info.Type, info.RootName.Name, null, members, info.RootName.Namespace, null, null, null, null, null, info.CreateObjectWithArgs!, map, info.ConstructorParameterDefaults); Assert.Throws<XmlProcessingException>(() => S.Serialize(p, new XmlSerializerOptions(), predicate));
             Assert.Equal("", S.Deserialize<NoSetsAttribute>("<NoSetsAttribute value=''/>", c)!.Value); Assert.Throws<XmlProcessingException>(() => S.Deserialize<NoSetsAttribute>("<NoSetsAttribute/>", c));
             var attrInfo = c.GetTypeInfo(typeof(NoSetsAttribute))!; var attribute = (NoSetsAttribute)attrInfo.CreateObjectWithArgs!([0, null]); Assert.Throws<XmlProcessingException>(() => S.Serialize(attribute, new XmlSerializerOptions { IgnoreNullValues = true }, attrInfo));
             Assert.Equal("", S.Deserialize<NoSetsText>("<NoSetsText/>", c)!.Value); Assert.Null(S.Deserialize<NoSetsNullableText>("<NoSetsNullableText/>", c)!.Value); Assert.Equal(0, S.Deserialize<NoSetsNullableText>("<NoSetsNullableText>0</NoSetsNullableText>", c)!.Value);
@@ -73,8 +73,8 @@ public sealed class NoSetsConstructorTests
             foreach (var c in Contexts()) foreach (string phase in new[] { "ctor", "alpha", "beta", "event", "before", "one", "two", "after" })
             {
                 NoSetsPacket.Phase = phase; int before = NoSetsPacket.Created; Assert.Same(NoSetsPacket.Failure, Assert.Throws<ApplicationException>(() => S.Deserialize<NoSetsPacket>(Wire, c))); Assert.Equal(before + 1, NoSetsPacket.Created); var last = NoSetsPacket.Last!; Assert.Equal(phase, last.Trace.Last()); Assert.False(last.Disposed);
-                if (phase == "two") { Assert.Equal("one", last.One); Assert.Equal("seed-two", last.Two); }
-                if (phase is "alpha" or "beta" or "event") Assert.DoesNotContain("before", last.Trace);
+                if (string.Equals(phase, "two", StringComparison.Ordinal)) { Assert.Equal("one", last.One); Assert.Equal("seed-two", last.Two); }
+                if (phase is "alpha" or "beta" or "event") Assert.DoesNotContain("before", last.Trace, StringComparer.Ordinal);
             }
         }
         finally { NoSetsPacket.Phase = null; }
@@ -117,7 +117,7 @@ public sealed class NoSetsPacket : IXmlOnDeserializing, IXmlOnDeserialized, IDis
     [XmlElement("wire", Namespace = "urn:n"), XmlPropertyOrder(-1)] public required string? @event { get => text; init { Hit("event"); text = value; } }
     public string? One { get => one; set { Hit("one"); one = value; } } public string? Two { get => two; set { Hit("two"); two = value; } }
     [XmlIgnore] public List<string> Trace { get; } = new(); [XmlIgnore] public bool Disposed { get; private set; }
-    private void Hit(string phase) { Trace.Add(phase); if (Phase == phase) throw Failure; } public void OnDeserializing() { Hit("before"); one = "before"; } public void OnDeserialized() => Hit("after"); public void Dispose() => Disposed = true;
+    private void Hit(string phase) { Trace.Add(phase); if (string.Equals(Phase, phase, StringComparison.Ordinal)) throw Failure; } public void OnDeserializing() { Hit("before"); one = "before"; } public void OnDeserialized() => Hit("after"); public void Dispose() => Disposed = true;
 }
 public sealed class NoSetsAttribute(int id) { [XmlAttribute("id")] public int Id { get; } = id; [XmlAttribute("value")] public required string? Value { get; init; } }
 public sealed class NoSetsText(int id) { [XmlAttribute("id")] public int Id { get; } = id; [XmlText] public required string Value { get; init; } }

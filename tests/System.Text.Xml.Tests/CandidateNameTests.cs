@@ -160,7 +160,7 @@ public sealed class CandidateNameTests
         Assert.Equal("urn:n", reader.LookupNamespace(prefix));
         Assert.Equal("first", reader.GetAttribute(composed));
         Assert.Equal("second", reader.GetAttribute(decomposed));
-        Assert.NotEqual(composed, decomposed);
+        Assert.NotEqual(composed, decomposed, StringComparer.Ordinal);
         Assert.False(reader.Read());
     }
 

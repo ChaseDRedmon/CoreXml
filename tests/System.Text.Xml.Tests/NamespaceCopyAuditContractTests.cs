@@ -28,7 +28,7 @@ public sealed class NamespaceCopyAuditContractTests(ITestOutputHelper output)
         foreach (var pin in Pins)
         {
             string source = Encoding.Latin1.GetString(ReadBounded(Path.Combine(CorpusRepository.CorpusRoot, Relative + pin.Number + ".xml"), pin.Length));
-            var start = Regex.Match(source, @"<(?:foo|a:foo|xml:foo|x)(?=[\s/>])"); Assert.True(start.Success, pin.Id);
+            var start = Regex.Match(source, @"<(?:foo|a:foo|xml:foo|x)(?=[\s/>])", RegexOptions.None, TimeSpan.FromSeconds(1)); Assert.True(start.Success, pin.Id);
             string root = source[start.Index..].TrimEnd('\r', '\n'); wires.Add(root);
             byte[] wire = Encoding.Latin1.GetBytes(root); var events = ReadWire(wire); VerifyEvents(events, pin);
             rows.Add(Node(new { pin.Id, InputSha256 = pin.InputHash, Routes = Routes.Select(route => new { Route = route, OutputBase64 = Convert.ToBase64String(wire), Matched = true, SourceEvents = events, OutputEvents = events }) }));
@@ -51,7 +51,7 @@ public sealed class NamespaceCopyAuditContractTests(ITestOutputHelper output)
         for (int i = 0; i < 3; i++)
         foreach (var change in changes)
         {
-            int route = i; string changed = change(wires[0]); Assert.NotEqual(wires[0], changed);
+            int route = i; string changed = change(wires[0]); Assert.NotEqual(wires[0], changed, StringComparer.Ordinal);
             Bad(r => Route(r, 0, route)["OutputBase64"] = Convert.ToBase64String(Encoding.Latin1.GetBytes(changed)));
         }
         foreach (int ordinal in new[] { 1, 2, 3 })
@@ -60,7 +60,7 @@ public sealed class NamespaceCopyAuditContractTests(ITestOutputHelper output)
             foreach (string changed in new[] { raw.Replace("\n ", "\n", StringComparison.Ordinal), raw.Insert(end + 2, "wrong"),
                 raw.Replace("xmlns=\"\"", "xmlns=\"urn:wrong\"", StringComparison.Ordinal).Replace("other-namespace", "wrong", StringComparison.Ordinal) })
             {
-                if (changed == raw) continue;
+                if (string.Equals(changed, raw, StringComparison.Ordinal)) continue;
                 Bad(r => Route(r, ordinal, 0)["OutputBase64"] = Convert.ToBase64String(Encoding.Latin1.GetBytes(changed)));
             }
         }
@@ -114,9 +114,9 @@ public sealed class NamespaceCopyAuditContractTests(ITestOutputHelper output)
             var shapes = new List<JsonObject> { report, row, Route(report).AsObject() };
             if (stream)
             {
-                var output = Route(report)["StreamOutput"]!;
-                shapes.Add(output.AsObject()); shapes.Add(output["TokenReread"]!.AsObject());
-                if (sync) shapes.Add(output["SyncTokenReread"]!.AsObject());
+                var streamOutput = Route(report)["StreamOutput"]!;
+                shapes.Add(streamOutput.AsObject()); shapes.Add(streamOutput["TokenReread"]!.AsObject());
+                if (sync) shapes.Add(streamOutput["SyncTokenReread"]!.AsObject());
             }
             foreach (var target in shapes)
             {
@@ -215,8 +215,8 @@ public sealed class NamespaceCopyAuditContractTests(ITestOutputHelper output)
 
     private static JsonNode Stream(string wire, JsonNode events, int length, bool sync)
     {
-        var tokens = events.AsArray().Select(e => new { Kind = Text(e!, "Kind") switch { "element" => "StartElement", "end" => "EndElement", "text" => "Text", "attribute" when Text(e!, "Namespace") == "http://www.w3.org/2000/xmlns/" => "NamespaceDeclaration", _ => "Attribute" },
-            Name = Text(e!, "Name"), Value = Text(e!, "Value"), NamespaceUri = Text(e!, "Namespace"), HasExpandedName = Text(e!, "Kind") == "text" ? (bool?)null : true });
+        var tokens = events.AsArray().Select(e => new { Kind = Text(e!, "Kind") switch { "element" => "StartElement", "end" => "EndElement", "text" => "Text", "attribute" when string.Equals(Text(e!, "Namespace"), "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) => "NamespaceDeclaration", _ => "Attribute" },
+            Name = Text(e!, "Name"), Value = Text(e!, "Value"), NamespaceUri = Text(e!, "Namespace"), HasExpandedName = string.Equals(Text(e!, "Kind"), "text", StringComparison.Ordinal) ? (bool?)null : true });
         var token = Node(new { Matched = true, Detail = "control", EOF = true, Tokens = tokens, BytesProcessed = length, CompletedReadBytes = length, HasUtf8Preamble = false });
         var stream = Node(new { OutputBase64 = wire, Matched = true, Detail = "control", OutputEvents = events, BytesWritten = length, CompletedWriteBytes = length, DestinationLength = length, TokenReread = token });
         if (sync) stream["SyncTokenReread"] = token.DeepClone(); return stream;

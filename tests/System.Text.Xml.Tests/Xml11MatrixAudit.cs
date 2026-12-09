@@ -35,17 +35,17 @@ internal static class Xml11MatrixAudit
     {
         var (originals, catalog) = CanonicalCorpusAudit.BindCatalog(Path.Combine(root, "xmlconf.xml"), archive);
         foreach (var (member, length, sha) in new[] { ("xmlconf/eduni/xml-1.1/xml11.xml", 13748, "b37e310e974b07b0084215932dfe591b969035da84787af122a9877a85923d96"), ("xmlconf/eduni/namespaces/1.1/rmt-ns11.xml", 1405, "db8718f72429caf857485107ef08d7d7176ae776e7c9852b1c7ded52d7512827") })
-        { var source = Read(archive, member); Assert.Equal(length, source.Bytes.Length); Assert.Equal(sha, source.Sha256); Assert.Contains(catalog.GetProperty("Members").EnumerateArray(), m => Get(m, "Member") == member); }
+        { var source = Read(archive, member); Assert.Equal(length, source.Bytes.Length); Assert.Equal(sha, source.Sha256); Assert.Contains(catalog.GetProperty("Members").EnumerateArray(), m => string.Equals(Get(m, "Member"), member, StringComparison.Ordinal)); }
         byte[] raw = ReadBounded(Path.Combine(CorpusRepository.Root, "tools/XmlConformance/rules/xml11-original-pins.json"), FileLimit); Assert.Equal(PinsHash, Hash(raw));
         using var doc = JsonDocument.Parse(raw); Expect(doc.RootElement, "Schema", "stx-xml11-original-pins-v1");
-        var pins = doc.RootElement.GetProperty("Cases").EnumerateArray().Select(p => p.Clone()).ToArray(); Assert.Equal(32, pins.Length); Assert.Equal(32, pins.Select(p => Get(p, "Id")).Distinct().Count());
-        Assert.Equal(16, pins.Count(p => Get(p, "Group") == "always"));
+        var pins = doc.RootElement.GetProperty("Cases").EnumerateArray().Select(p => p.Clone()).ToArray(); Assert.Equal(32, pins.Length); Assert.Equal(32, pins.Select(p => Get(p, "Id")).Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(16, pins.Count(p => string.Equals(Get(p, "Group"), "always", StringComparison.Ordinal)));
         foreach (var pin in pins)
         {
-            string id = Get(pin, "Id"), member = Get(pin, "Member"); var original = Assert.Single(originals, o => o.Id == id); Expect(pin, "Attributes", original.Attributes); Assert.Equal(original.InputMember, member);
+            string id = Get(pin, "Id"), member = Get(pin, "Member"); var original = Assert.Single(originals, o => string.Equals(o.Id, id, StringComparison.Ordinal)); Expect(pin, "Attributes", original.Attributes); Assert.Equal(original.InputMember, member);
             var source = Read(archive, member); Expect(pin, "Length", source.Bytes.Length); Expect(pin, "Sha256", source.Sha256); Expect(pin, "PhysicalXml11", Declaration(source.Bytes));
-            if (Get(pin, "Group") == "tokenized") CheckTokenized(id, source.Bytes);
-            if (id == "ibm-1-1-valid-P02-ibm02v03.xml") { string text = Encoding.UTF8.GetString(source.Bytes); Assert.DoesNotContain("&data;", text, StringComparison.Ordinal); Assert.Contains("<root/>", text, StringComparison.Ordinal); }
+            if (string.Equals(Get(pin, "Group"), "tokenized", StringComparison.Ordinal)) CheckTokenized(id, source.Bytes);
+            if (string.Equals(id, "ibm-1-1-valid-P02-ibm02v03.xml", StringComparison.Ordinal)) { string text = Encoding.UTF8.GetString(source.Bytes); Assert.DoesNotContain("&data;", text, StringComparison.Ordinal); Assert.Contains("<root/>", text, StringComparison.Ordinal); }
         }
         var golden = Read(archive, "xmlconf/eduni/xml-1.1/out/054.xml"); Assert.Equal(37, golden.Bytes.Length); Assert.Equal("5d710d2abb208abdbdbfc46a7f38c8f6792701fc208cbefcdd9a81b29d4ce0fd", golden.Sha256);
         Assert.Equal("<?xml version=\"1.1\"?><foo>&#12;</foo>"u8.ToArray(), golden.Bytes);
@@ -60,7 +60,7 @@ internal static class Xml11MatrixAudit
     internal static bool Declaration(byte[] data)
     {
         string text = data.AsSpan().StartsWith(new byte[] { 0xff, 0xfe }) ? Encoding.Unicode.GetString(data, 2, data.Length - 2) : data.AsSpan().StartsWith(new byte[] { 0xfe, 0xff }) ? Encoding.BigEndianUnicode.GetString(data, 2, data.Length - 2) : Encoding.UTF8.GetString(data, data.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf }) ? 3 : 0, data.Length - (data.AsSpan().StartsWith(new byte[] { 0xef, 0xbb, 0xbf }) ? 3 : 0));
-        return Regex.IsMatch(text, "\\A<\\?xml\\s+version\\s*=\\s*(['\"])1\\.1\\1(?:\\s+[^?]*)?\\?>", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        return Regex.IsMatch(text, "\\A<\\?xml\\s+version\\s*=\\s*(?<q>['\"])1\\.1\\k<q>(?:\\s+[^?]*)?\\?>", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1));
     }
 
     // Finite source-only text/attribute checks over the two exact pinned IBM
@@ -80,10 +80,10 @@ internal static class Xml11MatrixAudit
         else
         {
             Assert.Contains("P047", id, StringComparison.Ordinal); Assert.StartsWith("<NMtokenName", root, StringComparison.Ordinal); Assert.EndsWith("/>", root, StringComparison.Ordinal);
-            string body = root["<NMtokenName".Length..^2]; const string pattern = @"\s+(thistoken\d+)=""([^""]*)""";
-            var attributes = Regex.Matches(body, pattern, RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)); Assert.Empty(Regex.Replace(body, pattern, "", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1)).Trim());
+            string body = root["<NMtokenName".Length..^2]; const string pattern = @"\s+(?<n>thistoken\d+)=""(?<v>[^""]*)""";
+            var attributes = Regex.Matches(body, pattern, RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1)); Assert.Empty(Regex.Replace(body, pattern, "", RegexOptions.CultureInvariant | RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1)).Trim());
             string[] values = [":", "\u00c0", "\u00c1", "\u02fe", "\u00c0", "\u00c1", "\u02fe", "\u02ff", "\u0370", "\u0371", "\u037c", "\u037d", "\u037f", "\u0380", "\u1ffe", "\u1fff", "\u200c", "\u200d", "\u2070", "\u2071", "\u218e", "\u218f", "\u2c00", "\u2c01", "\u2fee", "\u2fef", "\u3001", "\u3002", "\ud7fe", "\ud7ff", "\uf900", "\uf901", "_", ".", "0", "\u00b7", "\u00c0", "\u037c"];
-            Assert.Equal(values.Length, attributes.Count); for (int i = 0; i < values.Length; i++) { Assert.Equal("thistoken" + i.ToString(CultureInfo.InvariantCulture), attributes[i].Groups[1].Value); Assert.Equal(values[i], attributes[i].Groups[2].Value); }
+            Assert.Equal(values.Length, attributes.Count); for (int i = 0; i < values.Length; i++) { Assert.Equal("thistoken" + i.ToString(CultureInfo.InvariantCulture), attributes[i].Groups["n"].Value); Assert.Equal(values[i], attributes[i].Groups["v"].Value); }
         }
     }
 
@@ -100,7 +100,7 @@ internal static class Xml11MatrixAudit
         }
         Expect(snapshot, "Files", sources.Count); Expect(snapshot, "Bytes", sources.Values.Sum(s => (long)s.Bytes.Length)); Assert.Equal(227, sources.Count); Assert.Equal(717604, sources.Values.Sum(s => s.Bytes.Length));
         var consumed = context.Catalog.GetProperty("Members").EnumerateArray().Select(m => Get(m, "Member")).ToHashSet(StringComparer.Ordinal);
-        Assert.True(consumed.IsSubsetOf(sources.Keys)); var matrix = report.GetProperty("Rows").EnumerateArray().ToArray(); Assert.Equal(Profiles, matrix.Select(r => Get(r.GetProperty("Profile"), "Id"))); Expect(report.GetProperty("Baseline"), "ActualCases", 2585);
+        Assert.True(consumed.IsSubsetOf(sources.Keys)); var matrix = report.GetProperty("Rows").EnumerateArray().ToArray(); Assert.Equal(Profiles, matrix.Select(r => Get(r.GetProperty("Profile"), "Id")), StringComparer.Ordinal); Expect(report.GetProperty("Baseline"), "ActualCases", 2585);
         var executed = new HashSet<int>(); var signature = new StringBuilder(); var summaries = new List<object>();
         foreach (var row in matrix)
         {
@@ -109,7 +109,7 @@ internal static class Xml11MatrixAudit
             else if (id is "XML11-ed1" or "NS11-ed1") { Expect(profile, "Status", "unsupported"); Expect(profile, "Availability", "unsupported-deferred"); Expect(profile, "ExecutionPolicy", "inventory-only"); Null(profile, "ProcessingCombination"); }
             var cases = row.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(2585, cases.Length); Expect(row, "Total", cases.Length);
             var byId = cases.ToDictionary(c => Get(c, "Id"), StringComparer.Ordinal);
-            var counts = cases.GroupBy(c => Get(c, "Status")).ToDictionary(g => g.Key, g => g.Count()); Equal(JsonSerializer.SerializeToElement(counts), row.GetProperty("Counts")); Assert.DoesNotContain("fail", counts.Keys); Assert.DoesNotContain("harness-error", counts.Keys);
+            var counts = cases.GroupBy(c => Get(c, "Status"), StringComparer.Ordinal).ToDictionary(g => g.Key, g => g.Count(), StringComparer.Ordinal); Equal(JsonSerializer.SerializeToElement(counts), row.GetProperty("Counts")); Assert.DoesNotContain("fail", counts.Keys, StringComparer.Ordinal); Assert.DoesNotContain("harness-error", counts.Keys, StringComparer.Ordinal);
             for (int i = 0; i < cases.Length; i++)
             {
                 var test = cases[i]; var original = context.Originals[i]; Expect(test, "Ordinal", i + 1); Expect(test, "Id", original.Id); Expect(test, "Attributes", original.Attributes);
@@ -143,17 +143,17 @@ internal static class Xml11MatrixAudit
             Expect(test, "Status", enabled ? "pass" : "policy-excluded"); Expect(test, "InputSha256", sha); if (requireCoverage) Expect(test, "CoverageStatus", "applicable");
             Assert.NotNull(source); Execution(test, profile, source);
         }
-        if (group == "always")
+        if (string.Equals(group, "always", StringComparison.Ordinal))
         {
             bool ns = testId.Contains("ns11", StringComparison.Ordinal); bool matching = profile.StartsWith(ns ? "NS11" : "XML11", StringComparison.Ordinal);
             if (matching && profile.EndsWith("ed2", StringComparison.Ordinal)) Attempt(true); else Inventory(test, matching);
         }
-        else if (profile == "XML11-ed2")
+        else if (string.Equals(profile, "XML11-ed2", StringComparison.Ordinal))
         {
-            bool enabled = group switch { "tokenized" or "simple" => attributes, "models" => models, "subset-misc" => gate == "misc" || entities && (gate == "entities" || models), "text" => entities && (gate == "attributes" ? attributes : gate == "models" ? models : true), "physical" => false, _ => throw new InvalidOperationException(group) };
-            Attempt(enabled, group != "physical");
+            bool enabled = group switch { "tokenized" or "simple" => attributes, "models" => models, "subset-misc" => string.Equals(gate, "misc", StringComparison.Ordinal) || entities && (string.Equals(gate, "entities", StringComparison.Ordinal) || models), "text" => entities && (string.Equals(gate, "attributes", StringComparison.Ordinal) ? attributes : string.Equals(gate, "models", StringComparison.Ordinal) ? models : true), "physical" => false, _ => throw new InvalidOperationException(group) };
+            Attempt(enabled, !string.Equals(group, "physical", StringComparison.Ordinal));
         }
-        else if (group is "tokenized" or "simple" or "models" || testId == "rmt-054") Inventory(test, profile == "XML11-ed1");
+        else if (group is "tokenized" or "simple" or "models" || string.Equals(testId, "rmt-054", StringComparison.Ordinal)) Inventory(test, string.Equals(profile, "XML11-ed1", StringComparison.Ordinal));
     }
 
     private static void Inventory(JsonElement test, bool matching) { Expect(test, "Status", matching ? "not-evaluated" : "not-applicable"); Expect(test, "CoverageStatus", matching ? "applicable" : "not-applicable"); Null(test, "InputSha256"); }
@@ -164,7 +164,7 @@ internal static class Xml11MatrixAudit
     {
         Expect(report, "Mode", "edition-matrix"); Expect(report, "Engine", "decoded-xml11"); Expect(report, "BehaviorSelection", "all-applicable"); Assert.Empty(report.GetProperty("SelectedCases").EnumerateArray()); Expect(report, "ManifestSha256", ManifestHash); Null(report, "HistoricalEditionAdjudication");
         string? generation = ReaderRoutingAudit.Matrix(report, "decoded-xml11", live); bool marked = generation is not null;
-        bool consolidated = generation == "consolidated-core-reader-source-v2";
+        bool consolidated = string.Equals(generation, "consolidated-core-reader-source-v2", StringComparison.Ordinal);
         var policy = report.GetProperty("DecodedPolicy"); bool owned = policy.TryGetProperty("ReaderContract", out _);
         if (owned) Expect(policy, "ReaderContract", "System.Text.Xml.CoreXmlReader");
         var identity = report.GetProperty("EngineIdentity");
@@ -173,8 +173,8 @@ internal static class Xml11MatrixAudit
         {
             Expect(identity, "Engine", "decoded-xml11"); Expect(identity, "VerifiedSourceBinaryProvenance", false); Expect(identity.GetProperty("BuildAssertion"), "Status", "unverified-build-assertion");
             var components = identity.GetProperty("Components").EnumerateArray().ToArray();
-            Assert.Equal(owned ? new[] { "decoded-xml11-experimental", "decoded-owned-reader-base", "System.Xml-support-not-production-parser" } : new[] { "decoded-xml11-experimental", "System.Xml-support-not-production-parser" }, components.Select(c => Get(c, "Role")));
-            Assert.NotEqual("System.Text.Xml", Get(components[0], "Name")); if (owned) Expect(components[1], "Name", "System.Text.Xml");
+            Assert.Equal(owned ? new[] { "decoded-xml11-experimental", "decoded-owned-reader-base", "System.Xml-support-not-production-parser" } : new[] { "decoded-xml11-experimental", "System.Xml-support-not-production-parser" }, components.Select(c => Get(c, "Role")), StringComparer.Ordinal);
+            Assert.NotEqual("System.Text.Xml", Get(components[0], "Name"), StringComparer.Ordinal); if (owned) Expect(components[1], "Name", "System.Text.Xml");
             foreach (var component in components.Prepend(identity.GetProperty("Tool"))) { Assert.Matches("^[0-9a-f]{64}$", Get(component, "Sha256") ?? ""); Expect(component, "HashStatus", "observed-on-disk-file-not-verified-loaded-image"); }
         }
         return consolidated;
@@ -194,11 +194,11 @@ internal static class Xml11MatrixAudit
 
     internal static void Execution(JsonElement row, string profile, Source source)
     {
-        string status = Get(row, "Status"); var attrs = row.GetProperty("Attributes"); Assert.Contains(profile, new[] { "XML11-ed2", "NS11-ed2" }); string recommendation = Get(attrs, "RECOMMENDATION");
-        Assert.Contains(recommendation, new[] { "XML1.1", "NS1.1", "XML1.0-errata2e" }); Expect(attrs, "VERSION", "1.1"); Assert.Equal(recommendation == "NS1.1" ? "NS11-ed2" : "XML11-ed2", profile);
-        if (attrs.TryGetProperty("EDITION", out var edition)) { string[] values = edition.GetString()!.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries); Assert.NotEmpty(values); Assert.All(values, v => Assert.Contains(v, new[] { "1", "2", "3", "4", "5" })); if (recommendation != "NS1.1") Assert.Contains("2", values); }
-        if (attrs.TryGetProperty("ENTITIES", out _)) Expect(attrs, "ENTITIES", "none"); if (attrs.TryGetProperty("NAMESPACE", out _)) Expect(attrs, "NAMESPACE", "yes"); Assert.NotEqual("error", Get(attrs, "TYPE")); Expect(row, "InputSha256", source.Sha256);
-        if (status != "pass") return;
+        string status = Get(row, "Status"); var attrs = row.GetProperty("Attributes"); Assert.Contains(profile, new[] { "XML11-ed2", "NS11-ed2" }, StringComparer.Ordinal); string recommendation = Get(attrs, "RECOMMENDATION");
+        Assert.Contains(recommendation, new[] { "XML1.1", "NS1.1", "XML1.0-errata2e" }, StringComparer.Ordinal); Expect(attrs, "VERSION", "1.1"); Assert.Equal(string.Equals(recommendation, "NS1.1", StringComparison.Ordinal) ? "NS11-ed2" : "XML11-ed2", profile);
+        if (attrs.TryGetProperty("EDITION", out var edition)) { string[] values = edition.GetString()!.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries); Assert.NotEmpty(values); Assert.All(values, v => Assert.Contains(v, new[] { "1", "2", "3", "4", "5" }, StringComparer.Ordinal)); if (!string.Equals(recommendation, "NS1.1", StringComparison.Ordinal)) Assert.Contains("2", values, StringComparer.Ordinal); }
+        if (attrs.TryGetProperty("ENTITIES", out _)) Expect(attrs, "ENTITIES", "none"); if (attrs.TryGetProperty("NAMESPACE", out _)) Expect(attrs, "NAMESPACE", "yes"); Assert.NotEqual("error", Get(attrs, "TYPE"), StringComparer.Ordinal); Expect(row, "InputSha256", source.Sha256);
+        if (!string.Equals(status, "pass", StringComparison.Ordinal)) return;
         Assert.True(Declaration(source.Bytes)); string reason = Get(row, "Reason"); Assert.StartsWith("CandidateXmlReader; original bytes; encoding=", reason, StringComparison.Ordinal);
         if (Get(attrs, "TYPE") is "valid" or "invalid") Assert.EndsWith("Document consumed to EOF; syntax-only acceptance.", reason, StringComparison.Ordinal);
         else Assert.Contains(new[] { "; MalformedDocument:", "; MalformedSubset:", "; TruncatedToken:", "; RecursiveEntity:", "; InvalidEncoding:", "; Namespace-aware PI target NCName constraint ([4], §7): ColonInProcessingInstructionTarget:", "; Namespace-aware entity or notation declaration NCName constraint: ColonInDtdDeclarationName:", "; Namespace-aware NDATA notation Name NCName constraint ([76], Namespaces §7): ColonInNDataNotationName:", "; Namespace-aware NOTATION attribute list member NCName constraint ([58], Namespaces §7): ColonInNotationAttributeMember:", "; Namespace-aware EntityRef Name NCName constraint ([68], Namespaces §7): ColonInGeneralEntityReference:", "; Parsed Entity WFC (§4.1, #textent): UnparsedEntityReference:", "; No External Entity References WFC (§3.1, NoExternalRefs): ExternalParsedEntityInAttributeValue:", "; EntityBoundaryMismatch:", "; Entity Declared WFC (§4.1): MalformedSubset:" }, marker => reason.Contains(marker, StringComparison.Ordinal));
