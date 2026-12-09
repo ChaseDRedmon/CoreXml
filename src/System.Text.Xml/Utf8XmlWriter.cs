@@ -18,6 +18,31 @@ namespace System.Text.Xml;
 public sealed class Utf8XmlWriter
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
+    private static readonly SearchValues<byte> s_validXmlAscii = CreateValidXmlAscii();
+    private static readonly SearchValues<byte> s_plainAttributeAscii = CreatePlainAttributeAscii();
+    private static readonly SearchValues<byte> s_textEscapeBytes = SearchValues.Create("&<>\r"u8);
+    private static readonly SearchValues<byte> s_attributeEscapeBytes = SearchValues.Create("&<>\r\"\n\t"u8);
+
+    private static SearchValues<byte> CreateValidXmlAscii()
+    {
+        Span<byte> valid = stackalloc byte[3 + 0x80 - 0x20];
+        valid[0] = (byte)'\t';
+        valid[1] = (byte)'\n';
+        valid[2] = (byte)'\r';
+        int n = 3;
+        for (int b = 0x20; b <= 0x7F; b++) valid[n++] = (byte)b;
+        return SearchValues.Create(valid);
+    }
+
+    private static SearchValues<byte> CreatePlainAttributeAscii()
+    {
+        Span<byte> plain = stackalloc byte[0x80 - 0x20 - 4];
+        int n = 0;
+        for (int b = 0x20; b <= 0x7F; b++)
+            if (b is not ('"' or '&' or '<' or '>'))
+                plain[n++] = (byte)b;
+        return SearchValues.Create(plain);
+    }
     private readonly IBufferWriter<byte> _sink;
     private readonly bool _lexicalMode;
     private readonly bool _fourthEdition;
@@ -145,7 +170,7 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
-    /// <summary>Writes a strict UTF-8 attribute value; decoding creates one immutable string.</summary>
+    /// <summary>Writes a strict UTF-8 attribute value.</summary>
     public void AttributeUtf8(string name, ReadOnlySpan<byte> value)
     {
         EnsureActive();
@@ -156,7 +181,36 @@ public sealed class Utf8XmlWriter
             if (value.Length > _maxDocumentBytes - _bytesWritten - _pendingTagBytes ||
                 (_namespaceScope is not null && value.Length > _maxPendingTagBytes - _pendingTagBytes))
                 throw new InvalidOperationException("Attribute value byte quota exceeded.");
-            Attribute(name, Utf8.GetString(value));
+            ValidateName(name);
+            if (_namespaceScope is null && name == "xmlns")
+                throw new ArgumentException("Namespace declarations are not supported.", nameof(name));
+            if (_namespaceScope is not null)
+            {
+                long escapedBytes = ValidateAndMeasureUtf8Attribute(value);
+                if (_attributes.Count == _maxAttributes)
+                    throw new InvalidOperationException("Attribute quota exceeded.");
+                if (!_attributes.Add(name))
+                    throw new ArgumentException("Duplicate attribute name.", nameof(name));
+                ReservePendingBytes(4L + Utf8.GetByteCount(name)); // space, equals and quotes
+                ReservePendingBytes(escapedBytes);
+                string decoded = value.IsEmpty ? string.Empty : Utf8.GetString(value);
+                int index = _pendingAttributes.Count;
+                _pendingAttributes.Add(new(name, decoded));
+                _explicitAttributeOrder?.Add(index);
+            }
+            else
+            {
+                ValidateUtf8Xml(value);
+                if (_attributes.Count == _maxAttributes)
+                    throw new InvalidOperationException("Attribute quota exceeded.");
+                if (!_attributes.Add(name))
+                    throw new ArgumentException("Duplicate attribute name.", nameof(name));
+                Write(" ");
+                Write(name);
+                Write("=\"");
+                WriteEscapedUtf8(value, attribute: true);
+                Write("\"");
+            }
         }
         catch { _faulted = true; throw; }
     }
@@ -244,6 +298,20 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
+    internal void Text(ReadOnlySpan<char> text)
+    {
+        EnsureActive();
+        try
+        {
+            if (_elements.Count == 0)
+                throw new InvalidOperationException("Text requires an element.");
+            ValidateCharacters(text);
+            CloseStart();
+            WriteEscaped(text, attribute: false);
+        }
+        catch { _faulted = true; throw; }
+    }
+
     /// <summary>Writes strict UTF-8 as escaped XML element text, without requiring lexical mode.</summary>
     /// <remarks>
     /// Input must remain stable throughout the call, including sink callbacks, and disjoint from
@@ -257,35 +325,148 @@ public sealed class Utf8XmlWriter
         {
             if (_elements.Count == 0)
                 throw new InvalidOperationException("TextUtf8 requires an element.");
-            ReadOnlySpan<byte> preflight = value;
-            while (!preflight.IsEmpty) ReadUtf8XmlScalar(ref preflight);
+            long pendingBytes = _startOpen ? (_namespaceScope is not null ? _pendingTagBytes - 1 : 1) : 0;
+            if (value.Length > _maxDocumentBytes - _bytesWritten - pendingBytes)
+                throw new InvalidOperationException("Document byte quota exceeded.");
+            ValidateUtf8Xml(value);
             CloseStart();
-            Span<char> scratch = stackalloc char[1024];
-            while (!value.IsEmpty)
-            {
-                int length = 0;
-                // Leave room for a complete surrogate pair; never split a scalar on refill.
-                while (!value.IsEmpty && length <= scratch.Length - 2)
-                {
-                    Rune scalar = ReadUtf8XmlScalar(ref value);
-                    length += scalar.EncodeToUtf16(scratch[length..]);
-                }
-                // Re-decode and validate after callbacks, then escape only locally stable chars.
-                // No caller bytes are read by the sink-facing encoding path.
-                WriteEscaped(scratch[..length], attribute: false);
-            }
+            WriteEscapedUtf8(value, attribute: false);
         }
         catch { _faulted = true; throw; }
     }
 
-    private static Rune ReadUtf8XmlScalar(ref ReadOnlySpan<byte> value)
+    private static void ValidateUtf8Xml(ReadOnlySpan<byte> value)
     {
-        if (Rune.DecodeFromUtf8(value, out Rune scalar, out int consumed) != OperationStatus.Done)
-            throw new ArgumentException("Invalid or incomplete UTF-8 was supplied.", nameof(value));
-        if (!IsXmlCharacter(scalar.Value))
-            throw new ArgumentException("An invalid XML character was supplied.", nameof(value));
-        value = value[consumed..];
-        return scalar;
+        while (!value.IsEmpty)
+        {
+            int idx = value.IndexOfAnyExcept(s_validXmlAscii);
+            if (idx < 0) return;
+            value = value[idx..];
+            if (value[0] < 0x80)
+                throw new ArgumentException("An invalid XML character was supplied.", nameof(value));
+            while (!value.IsEmpty && value[0] >= 0x80)
+            {
+                if (Rune.DecodeFromUtf8(value, out Rune scalar, out int consumed) != OperationStatus.Done)
+                    throw new ArgumentException("Invalid or incomplete UTF-8 was supplied.", nameof(value));
+                if (scalar.Value is 0xFFFE or 0xFFFF)
+                    throw new ArgumentException("An invalid XML character was supplied.", nameof(value));
+                value = value[consumed..];
+            }
+        }
+    }
+
+    private static long ValidateAndMeasureUtf8Attribute(ReadOnlySpan<byte> value)
+    {
+        long escapedBytes = 0;
+        while (!value.IsEmpty)
+        {
+            int idx = value.IndexOfAnyExcept(s_plainAttributeAscii);
+            if (idx < 0) return escapedBytes + value.Length;
+            escapedBytes += idx;
+            value = value[idx..];
+            byte b = value[0];
+            if (b < 0x80)
+            {
+                escapedBytes += b switch
+                {
+                    (byte)'&' => 5,
+                    (byte)'<' or (byte)'>' => 4,
+                    (byte)'"' => 6,
+                    (byte)'\r' or (byte)'\n' or (byte)'\t' => 5,
+                    _ => throw new ArgumentException("An invalid XML character was supplied.", nameof(value))
+                };
+                value = value[1..];
+            }
+            else
+            {
+                while (!value.IsEmpty && value[0] >= 0x80)
+                {
+                    if (Rune.DecodeFromUtf8(value, out Rune scalar, out int consumed) != OperationStatus.Done)
+                        throw new ArgumentException("Invalid or incomplete UTF-8 was supplied.", nameof(value));
+                    if (scalar.Value is 0xFFFE or 0xFFFF)
+                        throw new ArgumentException("An invalid XML character was supplied.", nameof(value));
+                    escapedBytes += consumed;
+                    value = value[consumed..];
+                }
+            }
+        }
+        return escapedBytes;
+    }
+
+    private void WriteEscapedUtf8(ReadOnlySpan<byte> value, bool attribute)
+    {
+        if (value.IsEmpty) return;
+        SearchValues<byte> escapes = attribute ? s_attributeEscapeBytes : s_textEscapeBytes;
+        Span<byte> scratch = stackalloc byte[1024];
+        int buffered = 0;
+        while (!value.IsEmpty)
+        {
+            int plain = value.IndexOfAny(escapes);
+            int plainLen = plain < 0 ? value.Length : plain;
+            while (plainLen > 0)
+            {
+                int space = scratch.Length - buffered;
+                int copy = Math.Min(plainLen, space);
+                if (copy < plainLen)
+                {
+                    while (copy > 0 && (value[copy] & 0xC0) == 0x80) copy--;
+                    if (copy == 0)
+                    {
+                        FlushEscapedUtf8Chunk(scratch[..buffered]);
+                        buffered = 0;
+                        continue;
+                    }
+                }
+                value[..copy].CopyTo(scratch[buffered..]);
+                buffered += copy;
+                value = value[copy..];
+                plainLen -= copy;
+                if (buffered == scratch.Length)
+                {
+                    FlushEscapedUtf8Chunk(scratch[..buffered]);
+                    buffered = 0;
+                }
+            }
+            if (plain < 0) break;
+            ReadOnlySpan<byte> entity = value[0] switch
+            {
+                (byte)'&' => "&amp;"u8,
+                (byte)'<' => "&lt;"u8,
+                (byte)'>' => "&gt;"u8,
+                (byte)'\r' => "&#xD;"u8,
+                (byte)'"' => "&quot;"u8,
+                (byte)'\n' => "&#xA;"u8,
+                _ => "&#x9;"u8
+            };
+            if (buffered > scratch.Length - entity.Length)
+            {
+                FlushEscapedUtf8Chunk(scratch[..buffered]);
+                buffered = 0;
+            }
+            entity.CopyTo(scratch[buffered..]);
+            buffered += entity.Length;
+            value = value[1..];
+        }
+        if (buffered > 0) FlushEscapedUtf8Chunk(scratch[..buffered]);
+    }
+
+    private void FlushEscapedUtf8Chunk(ReadOnlySpan<byte> chunk)
+    {
+        if (chunk.Length > _maxDocumentBytes - _bytesWritten)
+            throw new InvalidOperationException("Document byte quota exceeded.");
+        _inSinkCallback = true;
+        try
+        {
+            Span<byte> destination = _sink.GetSpan(chunk.Length);
+            if (destination.Length < chunk.Length)
+                throw new InvalidOperationException("The sink returned an undersized buffer.");
+            chunk.CopyTo(destination);
+            _sink.Advance(chunk.Length);
+            _bytesWritten += chunk.Length;
+            _bracketSuffix = chunk[^1] != (byte)']' ? 0 : chunk.Length == 1
+                ? Math.Min(2, _bracketSuffix + 1) : chunk[^2] == (byte)']' ? 2 : 1;
+        }
+        finally { _inSinkCallback = false; }
     }
 
     /// <summary>Writes bytes as uppercase ASCII hexadecimal element text, without requiring lexical mode.</summary>
@@ -493,12 +674,14 @@ public sealed class Utf8XmlWriter
         Write(value);
     }
 
-    public void Comment(string value)
+    public void Comment(string value) => Comment(value, allowCarriageReturn: false);
+
+    internal void Comment(string value, bool allowCarriageReturn)
     {
         EnsureActive();
         try
         {
-            ValidateLiteral(value);
+            ValidateLiteral(value, allowCarriageReturn);
             if (value.Contains("--", StringComparison.Ordinal) || value.EndsWith("-", StringComparison.Ordinal))
                 throw new ArgumentException("Comments cannot contain -- or end in a hyphen.", nameof(value));
             CloseStart();
@@ -509,17 +692,20 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
-    public void ProcessingInstruction(string target, string value)
+    public void ProcessingInstruction(string target, string value) =>
+        ProcessingInstruction(target, value, allowCarriageReturn: false, allowLeadingWhitespace: false);
+
+    internal void ProcessingInstruction(string target, string value, bool allowCarriageReturn, bool allowLeadingWhitespace)
     {
         EnsureActive();
         try
         {
-            ValidateLiteral(value);
+            ValidateLiteral(value, allowCarriageReturn);
             ValidateName(target, allowQName: false);
             if (string.Equals(target, "xml", StringComparison.OrdinalIgnoreCase))
                 throw new ArgumentException("The PI target xml is reserved.", nameof(target));
             if (value.Contains("?>", StringComparison.Ordinal) ||
-                (value.Length != 0 && value[0] is ' ' or '\t' or '\n' or '\r'))
+                (!allowLeadingWhitespace && value.Length != 0 && value[0] is ' ' or '\t' or '\n' or '\r'))
                 throw new ArgumentException("PI data cannot contain ?> or start with XML whitespace.", nameof(value));
             CloseStart();
             Write("<?");
@@ -534,17 +720,21 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
-    public void CData(string value) => WriteCData(value, split: false);
+    public void CData(string value) => WriteCData(value, split: false, allowCarriageReturn: false);
 
     /// <summary>Writes element content as adjacent CDATA sections, splitting literal terminators; requires lexical mode.</summary>
-    public void CDataSections(string value) => WriteCData(value, split: true);
+    public void CDataSections(string value) => WriteCData(value, split: true, allowCarriageReturn: false);
 
-    private void WriteCData(string value, bool split)
+    internal void CData(string value, bool allowCarriageReturn) => WriteCData(value, split: false, allowCarriageReturn);
+
+    internal void CDataSections(string value, bool allowCarriageReturn) => WriteCData(value, split: true, allowCarriageReturn);
+
+    private void WriteCData(string value, bool split, bool allowCarriageReturn)
     {
         EnsureActive();
         try
         {
-            ValidateLiteral(value);
+            ValidateLiteral(value, allowCarriageReturn);
             if (_elements.Count == 0)
                 throw new InvalidOperationException("CDATA requires an element.");
             if (!split && value.Contains("]]>", StringComparison.Ordinal))
@@ -628,12 +818,12 @@ public sealed class Utf8XmlWriter
             throw new InvalidOperationException("Lexical mode is not enabled.");
     }
 
-    private void ValidateLiteral(string value)
+    private void ValidateLiteral(string value, bool allowCarriageReturn)
     {
         EnsureLexicalMode();
         ArgumentNullException.ThrowIfNull(value);
         ValidateCharacters(value);
-        if (value.Contains('\r'))
+        if (!allowCarriageReturn && value.Contains('\r'))
             throw new ArgumentException("Literal lexical data cannot contain CR.", nameof(value));
     }
 

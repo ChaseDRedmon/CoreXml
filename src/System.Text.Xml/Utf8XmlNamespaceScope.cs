@@ -10,7 +10,7 @@ internal sealed class Utf8XmlNamespaceScope
     private readonly bool fourthEdition;
     internal Utf8XmlNamespaceScope(bool fourthEdition = false) => this.fourthEdition = fourthEdition;
     private const string Xml = "http://www.w3.org/XML/1998/namespace";
-    private const string Xmlns = "http://www.w3.org/2000/xmlns/";
+    internal const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
     // A plain class deliberately retains reference equality/hash identity.
     private sealed class Binding(string uri)
     {
@@ -18,11 +18,15 @@ internal sealed class Utf8XmlNamespaceScope
         public int References;
     }
     private readonly record struct Change(string Prefix, Binding Binding, Binding? Previous);
-    private readonly record struct Frame(List<Change>? Undo, string ElementNamespace);
+    private readonly record struct Frame(int UndoStart, int UndoCount, string ElementNamespace);
     private static readonly Binding Empty = new("");
     private static readonly Binding XmlBinding = new(Xml);
     private Dictionary<string, Binding>? activeUris;
     private Dictionary<string, Binding>? activePrefixes;
+    private HashSet<string>? lexicalScratch;
+    private List<(Binding Binding, string Key, int Colon)>? prefixedScratch;
+    private HashSet<(Binding, string)>? expandedScratch;
+    private readonly List<Change> undoStack = new();
     private readonly Stack<Frame> frames = new();
     public string ElementNamespace => frames.Peek().ElementNamespace;
 
@@ -41,7 +45,7 @@ internal sealed class Utf8XmlNamespaceScope
     }
     public static bool IsDeclaration(string qname) => qname == "xmlns" || qname.StartsWith("xmlns:", StringComparison.Ordinal);
 
-    internal static bool InvalidBinding(string prefix, string uri) => prefix == "xmlns" || uri == Xmlns ||
+    internal static bool InvalidBinding(string prefix, string uri) => prefix == "xmlns" || uri == XmlnsNamespace ||
         (prefix == "xml" ? uri != Xml : uri == Xml) || (prefix.Length != 0 && uri.Length == 0);
 
     public void Push(string elementName, IReadOnlyList<KeyValuePair<string, string>> attributes)
@@ -51,19 +55,36 @@ internal sealed class Utf8XmlNamespaceScope
         if (prefix.SequenceEqual("xmlns")) throw new FormatException("Reserved element prefix.");
         if (attributes.Count == 0)
         {
-            frames.Push(new Frame(null, Resolve(prefix).Uri));
+            frames.Push(new Frame(undoStack.Count, 0, Resolve(prefix).Uri));
             return;
         }
-        List<Change>? undo = null;
+        int undoStart = undoStack.Count;
+        int undoCount = 0;
+        HashSet<string>? lexical = null;
+        List<(Binding Binding, string Key, int Colon)>? prefixed = null;
+        HashSet<(Binding, string)>? expanded = null;
         try
         {
-            var lexical = attributes.Count > 1 ? new HashSet<string>(StringComparer.Ordinal) : null;
+            if (attributes.Count > 8)
+            {
+                lexical = lexicalScratch ??= new HashSet<string>(StringComparer.Ordinal);
+                lexical.Clear();
+            }
             int prefixedAttributes = 0;
             for (int i = 0; i < attributes.Count; i++)
             {
                 var attribute = attributes[i];
                 int colon = ValidateQName(attribute.Key.AsSpan());
-                if (lexical != null && !lexical.Add(attribute.Key)) throw new FormatException("Duplicate attribute.");
+                if (lexical is not null)
+                {
+                    if (!lexical.Add(attribute.Key)) throw new FormatException("Duplicate attribute.");
+                }
+                else
+                {
+                    for (int j = 0; j < i; j++)
+                        if (string.Equals(attributes[j].Key, attribute.Key, StringComparison.Ordinal))
+                            throw new FormatException("Duplicate attribute.");
+                }
                 if (!IsDeclaration(attribute.Key))
                 {
                     if (colon >= 0) prefixedAttributes++;
@@ -74,60 +95,123 @@ internal sealed class Utf8XmlNamespaceScope
                 if (InvalidBinding(declared, uri))
                     throw new FormatException("Invalid namespace declaration.");
                 activePrefixes ??= new Dictionary<string, Binding>(StringComparer.Ordinal);
-                undo ??= new List<Change>();
                 activePrefixes.TryGetValue(declared, out Binding? previous);
                 Binding binding = Acquire(uri);
-                try { undo.Add(new Change(declared, binding, previous)); }
+                try
+                {
+                    undoStack.Add(new Change(declared, binding, previous));
+                    undoCount++;
+                }
                 catch { Release(binding); throw; }
                 activePrefixes[declared] = binding;
             }
             string elementUri = Resolve(prefix).Uri;
-            if (prefixedAttributes != 0)
+            if (prefixedAttributes == 1)
             {
-                var expanded = prefixedAttributes > 1 ? new HashSet<(Binding, string)>() : null;
                 for (int i = 0; i < attributes.Count; i++)
                 {
                     var attribute = attributes[i];
                     int colon = attribute.Key.IndexOf(':');
-                    if (IsDeclaration(attribute.Key) || colon < 0) continue;
+                    if (colon >= 0 && !IsDeclaration(attribute.Key))
+                    {
+                        Resolve(attribute.Key.AsSpan(0, colon));
+                        break;
+                    }
+                }
+            }
+            else if (prefixedAttributes > 1)
+            {
+                if (prefixedAttributes <= 8)
+                {
+                    prefixed = prefixedScratch ??= new List<(Binding, string, int)>(8);
+                    prefixed.Clear();
+                }
+                else
+                {
+                    expanded = expandedScratch ??= new HashSet<(Binding, string)>();
+                    expanded.Clear();
+                }
+                for (int i = 0; i < attributes.Count; i++)
+                {
+                    var attribute = attributes[i];
+                    int colon = attribute.Key.IndexOf(':');
+                    if (colon < 0 || IsDeclaration(attribute.Key)) continue;
                     // Production callers own the staged lists; these same strings passed validation above.
                     Binding binding = Resolve(attribute.Key.AsSpan(0, colon));
-                    // Unprefixed duplicates are lexical; ordinary prefixes cannot bind Empty.
-                    if (expanded != null && !expanded.Add((binding, attribute.Key[(colon + 1)..])))
+                    if (prefixed is not null)
+                    {
+                        ReadOnlySpan<char> local = attribute.Key.AsSpan(colon + 1);
+                        for (int j = 0; j < prefixed.Count; j++)
+                        {
+                            var prior = prefixed[j];
+                            if (ReferenceEquals(prior.Binding, binding) &&
+                                prior.Key.AsSpan(prior.Colon + 1).SequenceEqual(local))
+                                throw new FormatException("Duplicate expanded attribute.");
+                        }
+                        prefixed.Add((binding, attribute.Key, colon));
+                    }
+                    else if (!expanded!.Add((binding, attribute.Key[(colon + 1)..])))
+                    {
+                        // Unprefixed duplicates are lexical; ordinary prefixes cannot bind Empty.
                         throw new FormatException("Duplicate expanded attribute.");
+                    }
                 }
             }
             // Publish only after validation; any earlier failure releases every acquisition.
-            frames.Push(new Frame(undo, elementUri));
+            frames.Push(new Frame(undoStart, undoCount, elementUri));
         }
         catch
         {
-            Restore(undo);
+            Restore(undoStart, undoCount);
             throw;
+        }
+        finally
+        {
+            if (lexical is not null)
+            {
+                if (lexical.Count > 64) lexicalScratch = null;
+                lexical.Clear();
+            }
+            prefixed?.Clear();
+            if (expanded is not null)
+            {
+                if (expanded.Count > 64) expandedScratch = null;
+                expanded.Clear();
+            }
         }
     }
 
     public string AttributeNamespace(string qname)
     {
         int colon = ValidateQName(qname.AsSpan());
-        if (IsDeclaration(qname)) return Xmlns;
+        if (IsDeclaration(qname)) return XmlnsNamespace;
         return colon < 0 ? "" : Resolve(qname.AsSpan(0, colon)).Uri;
     }
-    public void Pop()
+
+    internal string AttributeNamespaceValidated(string qname)
     {
-        Restore(frames.Pop().Undo);
+        if (IsDeclaration(qname)) return XmlnsNamespace;
+        int colon = qname.IndexOf(':');
+        return colon < 0 ? "" : Resolve(qname.AsSpan(0, colon)).Uri;
     }
 
-    private void Restore(List<Change>? undo)
+    public void Pop()
     {
-        if (undo == null) return;
-        for (int i = undo.Count - 1; i >= 0; i--)
+        Frame frame = frames.Pop();
+        Restore(frame.UndoStart, frame.UndoCount);
+    }
+
+    private void Restore(int undoStart, int undoCount)
+    {
+        if (undoCount == 0) return;
+        for (int i = undoStart + undoCount - 1; i >= undoStart; i--)
         {
-            Change change = undo[i];
+            Change change = undoStack[i];
             if (change.Previous == null) activePrefixes!.Remove(change.Prefix);
             else activePrefixes![change.Prefix] = change.Previous;
             Release(change.Binding);
         }
+        undoStack.RemoveRange(undoStart, undoCount);
     }
 
     private Binding Acquire(string uri)
