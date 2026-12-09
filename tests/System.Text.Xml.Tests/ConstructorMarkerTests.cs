@@ -36,7 +36,7 @@ public sealed class ConstructorMarkerTests
     public void Public_zero_marker_keeps_legacy_assignment_and_lifecycle_timing()
     {
         var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(MarkedZero))!; Assert.NotNull(info.CreateObject); Assert.Null(info.CreateObjectWithArgs);
-        var value = S.Deserialize<MarkedZero>("<MarkedZero><Value>9</Value></MarkedZero>")!; Assert.Equal(9, value.Value); Assert.Equal(new[] { "ctor", "before", "set", "after" }, value.Trace);
+        var value = S.Deserialize<MarkedZero>("<MarkedZero><Value>9</Value></MarkedZero>")!; Assert.Equal(9, value.Value); Assert.Equal(new[] { "ctor", "before", "set", "after" }, value.Trace, StringComparer.Ordinal);
         Assert.Equal(7, S.Deserialize<MarkedRecord>("<MarkedRecord/>")!.Value); Assert.Equal("fallback", S.Deserialize<MarkedRecord>("<MarkedRecord/>")!.Label);
     }
     [Fact]

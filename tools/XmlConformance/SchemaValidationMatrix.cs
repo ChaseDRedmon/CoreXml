@@ -27,18 +27,18 @@ internal static class SchemaValidationMatrix
     {
         try
         {
-            if (args.Length < 10 || args[3] != "--version" || args[5] != "--edition"
-                || (args.Length - 7) % 3 != 0 || (args.Length - 7) / 3 > 16)
+            if (args.Length < 10 || !string.Equals(args[3], "--version", StringComparison.Ordinal) || !string.Equals(args[5], "--edition"
+, StringComparison.Ordinal) || (args.Length - 7) % 3 != 0 || (args.Length - 7) / 3 > 16)
                 throw new ArgumentException("Usage: --schema-matrix <suite-root> <new-report.json> --version <1.0|1.1> --edition <edition> (--schema|--instance) <group> <test> [...]; at most 16 selections.");
             string version = args[4], edition = args[6];
-            if (!((version == "1.0" && edition is "1" or "2") || (version == "1.1" && edition == "1")))
+            if (!((string.Equals(version, "1.0", StringComparison.Ordinal) && edition is "1" or "2") || (string.Equals(version, "1.1", StringComparison.Ordinal) && string.Equals(edition, "1", StringComparison.Ordinal))))
                 throw new ArgumentException("Invalid XSD version/edition: use 1.0 with edition 1 or 2, or 1.1 with edition 1.");
             var approved = new Dictionary<string, string>(StringComparer.Ordinal);
             using (var pinsStream = typeof(SchemaValidationMatrix).Assembly.GetManifestResourceStream("XmlConformance.schema-suite-provenance.json")
                 ?? throw new Policy("Missing embedded schema provenance."))
             using (var pins = JsonDocument.Parse(pinsStream))
             {
-                if (pins.RootElement.GetProperty("upstream").GetProperty("commit").GetString() != Pin)
+                if (!string.Equals(pins.RootElement.GetProperty("upstream").GetProperty("commit").GetString(), Pin, StringComparison.Ordinal))
                     throw new Policy("Schema provenance commit mismatch.");
                 string prefix = "https://raw.githubusercontent.com/w3c/xsdtests/" + Pin + "/";
                 string[] paths = [MsMetadata,
@@ -51,7 +51,7 @@ internal static class SchemaValidationMatrix
                 foreach (string path in paths)
                 {
                     var entries = pins.RootElement.GetProperty("artifacts").EnumerateArray()
-                        .Where(e => e.GetProperty("url").GetString() == prefix + path).ToArray();
+                        .Where(e => string.Equals(e.GetProperty("url").GetString(), prefix + path, StringComparison.Ordinal)).ToArray();
                     if (entries.Length != 1) throw new Policy("Missing or duplicate provenance identity: " + path);
                     string digest = entries[0].GetProperty("sha256").GetString() ?? "";
                     if (digest.Length != 64 || !digest.All(Uri.IsHexDigit)) throw new Policy("Invalid provenance digest: " + path);
@@ -76,12 +76,12 @@ internal static class SchemaValidationMatrix
                 string mode = args[i], group = args[i + 1], name = args[i + 2];
                 if (mode is not ("--schema" or "--instance") || group.Length > 128 || name.Length > 128
                     || !selected.Add(mode + ":" + group + ":" + name)) throw new ArgumentException("Invalid or duplicate selection.");
-                string kind = mode == "--schema" ? "schemaTest" : "instanceTest";
+                string kind = string.Equals(mode, "--schema", StringComparison.Ordinal) ? "schemaTest" : "instanceTest";
                 string phase = "selection";
                 string? expected = null;
                 try
                 {
-                    if (version != "1.0" || edition != "2")
+                    if (!string.Equals(version, "1.0", StringComparison.Ordinal) || !string.Equals(edition, "2", StringComparison.Ordinal))
                     { results.Add(new(group, kind, name, "unsupported", phase, null, "Only XSD 1.0 Second Edition executes.")); continue; }
                     if (!ReviewedGroups.TryGetValue(group, out string? metadataPath))
                         throw new Policy("Test group is not a reviewed finite fixture.");
@@ -93,10 +93,10 @@ internal static class SchemaValidationMatrix
                         if (metadata.Root?.Name != Ts + "testSet") throw new Policy("Expected explicit testSet metadata.");
                         metadataCache.Add(metadataPath, metadata);
                     }
-                    var groups = metadata.Root!.Elements(Ts + "testGroup").Where(e => (string?)e.Attribute("name") == group).ToArray();
+                    var groups = metadata.Root!.Elements(Ts + "testGroup").Where(e => string.Equals((string?)e.Attribute("name"), group, StringComparison.Ordinal)).ToArray();
                     if (groups.Length != 1) throw new ArgumentException("Group must resolve uniquely.");
-                    var tests = groups[0].Elements(Ts + (mode == "--schema" ? "schemaTest" : "instanceTest"))
-                        .Where(e => (string?)e.Attribute("name") == name).ToArray();
+                    var tests = groups[0].Elements(Ts + (string.Equals(mode, "--schema", StringComparison.Ordinal) ? "schemaTest" : "instanceTest"))
+                        .Where(e => string.Equals((string?)e.Attribute("name"), name, StringComparison.Ordinal)).ToArray();
                     if (tests.Length != 1) throw new ArgumentException("Test must resolve uniquely.");
                     // No suite-wide inference from an absent expected version/edition: only unqualified
                     // expectations or exact qualified matches, with exactly one applicable record.
@@ -131,12 +131,12 @@ internal static class SchemaValidationMatrix
                         catch (XmlSchemaException) { invalid = true; }
                     }
                     try { set.Compile(); } catch (XmlSchemaException) { invalid = true; }
-                    if (mode == "--schema")
+                    if (string.Equals(mode, "--schema", StringComparison.Ordinal))
                     {
-                        results.Add(new(group, kind, name, invalid == (expected == "invalid") ? "pass" : "fail", phase, expected, invalid ? "schema-invalid" : "schema-valid"));
+                        results.Add(new(group, kind, name, invalid == (string.Equals(expected, "invalid", StringComparison.Ordinal)) ? "pass" : "fail", phase, expected, invalid ? "schema-invalid" : "schema-valid"));
                         continue;
                     }
-                    if (invalid || schemaExpected != "valid")
+                    if (invalid || !string.Equals(schemaExpected, "valid", StringComparison.Ordinal))
                     { results.Add(new(group, kind, name, "unsupported", phase, expected, "Instance not evaluated: schema is invalid or expected-invalid.")); continue; }
                     phase = "instance";
                     var documents = tests[0].Elements(Ts + "instanceDocument").ToArray();
@@ -155,7 +155,7 @@ internal static class SchemaValidationMatrix
                         instanceInvalid = true;
                     };
                     using (var reader = XmlReader.Create(new MemoryStream(instance, false), validation)) while (reader.Read()) { }
-                    results.Add(new(group, kind, name, instanceInvalid == (expected == "invalid") ? "pass" : "fail", phase, expected, instanceInvalid ? "instance-invalid" : "instance-valid"));
+                    results.Add(new(group, kind, name, instanceInvalid == (string.Equals(expected, "invalid", StringComparison.Ordinal)) ? "pass" : "fail", phase, expected, instanceInvalid ? "instance-invalid" : "instance-valid"));
 
                     byte[] Document(XElement element)
                     {
@@ -172,7 +172,7 @@ internal static class SchemaValidationMatrix
             using var report = new MatrixSnapshot.BoundedReport();
             JsonSerializer.Serialize(report, new { Pin, ReviewedGroups, Version = version, Edition = edition, Profile = "trusted-reviewed-finite-XSD10; identity constraints; no DTD/inline/schemaLocation/dependencies", Results = results });
             using (var output = new FileStream(args[2], FileMode.CreateNew, FileAccess.Write)) { report.Position = 0; report.CopyTo(output); }
-            return results.All(r => r.Status == "pass") ? 0 : 1;
+            return results.All(r => string.Equals(r.Status, "pass", StringComparison.Ordinal)) ? 0 : 1;
         }
         catch (Exception e) when (e is Policy or IOException or UnauthorizedAccessException or ArgumentException or XmlException or JsonException or KeyNotFoundException or InvalidOperationException)
         { Console.Error.WriteLine(e.Message); return 2; }
@@ -187,8 +187,8 @@ internal static class SchemaValidationMatrix
     private static string Expect(XElement test, string version, string edition)
     {
         var matches = test.Elements(Ts + "expected").Where(e =>
-            (e.Attribute("version") is null || (string?)e.Attribute("version") == version)
-            && (e.Attribute("edition") is null || (string?)e.Attribute("edition") == edition)).ToArray();
+            (e.Attribute("version") is null || string.Equals((string?)e.Attribute("version"), version, StringComparison.Ordinal))
+            && (e.Attribute("edition") is null || string.Equals((string?)e.Attribute("edition"), edition, StringComparison.Ordinal))).ToArray();
         if (matches.Length != 1 || (string?)matches[0].Attribute("validity") is not ("valid" or "invalid"))
             throw new Policy("Missing, ambiguous or unsupported expected outcome for selected version/edition.");
         return (string)matches[0].Attribute("validity")!;

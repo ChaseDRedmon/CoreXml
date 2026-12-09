@@ -12,7 +12,7 @@ public sealed class StandaloneWhitespaceControlTests
     [CorpusFact, Trait("Category", "Corpus")]
     public void Each_direct_whitespace_group_independently_triggers_validation()
     {
-        var pin = DtdValidationOracle.Cases.Single(p => p.Id == "ibm-invalid-P32-ibm32i04.xml");
+        var pin = DtdValidationOracle.Cases.Single(p => string.Equals(p.Id, "ibm-invalid-P32-ibm32i04.xml", StringComparison.Ordinal));
         var dep = Assert.Single(pin.Dependencies);
         byte[] Read(DtdFilePin file)
         {
@@ -29,7 +29,7 @@ public sealed class StandaloneWhitespaceControlTests
         // Keep one direct group at a time; whitespace inside <a> never changes.
         foreach (string tail in new[] { "</a> <b/><c/></animal>", "</a><b/>\r\n<c/></animal>", "</a><b/><c/>\r\n\r\n</animal>" })
         {
-            var resolver = new DtdValidationComparison.FixtureResolver(new(pin, new() { [dep.Path] = dtd }), 15);
+            var resolver = new DtdValidationComparison.FixtureResolver(new(pin, new(StringComparer.Ordinal) { [dep.Path] = dtd }), 15);
             var settings = new XmlReaderSettings { DtdProcessing = DtdProcessing.Parse, ValidationType = ValidationType.DTD,
                 XmlResolver = resolver, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 4096,
                 ValidationFlags = XmlSchemaValidationFlags.ProcessIdentityConstraints | XmlSchemaValidationFlags.ReportValidationWarnings };

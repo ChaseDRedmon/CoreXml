@@ -152,13 +152,13 @@ public sealed class FormattingOptionsTests
     {
         var helper = typeof(S).GetMethod("WriteLayout", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static)!;
         foreach (int width in new[] { 0, 1, 2, 127 }) foreach (int depth in new[] { 0, 1, 1023 })
-        foreach (char character in new[] { ' ', '\t' }) foreach (string newline in new[] { "\n", "\r\n" })
+        foreach (char indentChar in new[] { ' ', '\t' }) foreach (string newline in new[] { "\n", "\r\n" })
         {
             int length = checked(newline.Length + width * depth); Assert.InRange(length, 1, 129923);
-            var text = new StringBuilder(); var options = new XmlSerializerOptions { IndentCharacter = character, IndentSize = width, NewLine = newline, MaxDepth = 1024 };
+            var text = new StringBuilder(); var options = new XmlSerializerOptions { IndentCharacter = indentChar, IndentSize = width, NewLine = newline, MaxDepth = 1024 };
             using (var writer = XmlWriter.Create(text, new XmlWriterSettings { ConformanceLevel = ConformanceLevel.Fragment, OmitXmlDeclaration = true, Indent = false, NewLineHandling = NewLineHandling.Entitize }))
                 helper.Invoke(null, [new FrameworkNativeWriterAdapter(writer, options.XmlEdition), depth, options]);
-            Assert.Equal(newline + new string(character, checked(width * depth)), text.ToString());
+            Assert.Equal(newline + new string(indentChar, checked(width * depth)), text.ToString());
             Assert.Equal(length, text.Length);
         }
         Assert.Equal(129923, checked(2 + 127 * 1023));
@@ -208,7 +208,7 @@ public sealed class FormattingOptionsTests
             var manualOptions = new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented };
             SafeIndentedWritingTests.AssertRoutes(value, manualOptions, manual, new DefinitionContext(manualOptions, manual), KnownWire(indented));
             var root = XElement.Parse(actual, LoadOptions.PreserveWhitespace);
-            Assert.Equal(new[] { "A", "List", "Map", "Empty", "Null" }, root.Elements().Select(e => e.Name.LocalName));
+            Assert.Equal(new[] { "A", "List", "Map", "Empty", "Null" }, root.Elements().Select(e => e.Name.LocalName), StringComparer.Ordinal);
             Assert.Equal("7", root.Element("Map")!.Element("Entry")!.Element("Value")!.Value);
             Assert.Equal("k", root.Element("Map")!.Element("Entry")!.Attribute("key")!.Value);
             Assert.Equal("true", root.Element("Null")!.Attribute(XName.Get("nil", "http://www.w3.org/2001/XMLSchema-instance"))!.Value);
@@ -217,7 +217,7 @@ public sealed class FormattingOptionsTests
                 new XmlPropertyInfo("skip", typeof(int), _ => 0, null, XmlMemberKind.Element, "", false, 0, (_, _) => false)]);
             Assert.Equal("<r />", S.Serialize(new SafeLayoutEmpty(), new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented }, omitted));
             Assert.Equal("<r />", S.Serialize(new List<int>(), new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented }, new XmlTypeInfo<List<int>>("r", null, [])));
-            Assert.Equal("<r />", S.Serialize(new Dictionary<string, int>(), new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented }, new XmlTypeInfo<Dictionary<string, int>>("r", null, [])));
+            Assert.Equal("<r />", S.Serialize(new Dictionary<string, int>(StringComparer.Ordinal), new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented }, new XmlTypeInfo<Dictionary<string, int>>("r", null, [])));
             var suppressedText = new XmlTypeInfo<SafeLayoutText>("r", null, [new XmlPropertyInfo("text", typeof(string), _ => "", null, XmlMemberKind.Text, "", false, 0, (_, _) => false)]);
             Assert.Equal("<r />", S.Serialize(new SafeLayoutText(), new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented }, suppressedText));
         }
@@ -251,7 +251,7 @@ public sealed class FormattingOptionsTests
         }
         CheckOpaque(7, new FragmentConverter<int>(0));
         CheckOpaque(new List<int> { 1 }, new FragmentConverter<List<int>>(0));
-        CheckOpaque(new Dictionary<string, int> { ["k"] = 1 }, new FragmentConverter<Dictionary<string, int>>(0));
+        CheckOpaque(new Dictionary<string, int>(StringComparer.Ordinal) { ["k"] = 1 }, new FragmentConverter<Dictionary<string, int>>(0));
         var textOptions = new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = true }; textOptions.Converters.Add(new FragmentConverter<SafeLayoutText>(0));
         Assert.Equal("<r><e />tail</r>", S.Serialize(new SafeLayoutText(), textOptions, new XmlTypeInfo<SafeLayoutText>("r", null, [new XmlPropertyInfo("text", typeof(string), _ => throw new Exception("text getter"), null, XmlMemberKind.Text)])));
     }
@@ -270,7 +270,7 @@ public sealed class FormattingOptionsTests
         var root = new XmlTypeInfo<SafeLayoutEmpty>("r", null, [Space(_ => "preserve"),
             new XmlPropertyInfo("d", typeof(SafeLayoutChild), _ => new SafeLayoutChild(), null),
             new XmlPropertyInfo("l", typeof(List<int>), _ => new List<int> { 1, 2 }, null),
-            new XmlPropertyInfo("m", typeof(Dictionary<string, int>), _ => new Dictionary<string, int> { ["k"] = 7 }, null),
+            new XmlPropertyInfo("m", typeof(Dictionary<string, int>), _ => new Dictionary<string, int>(StringComparer.Ordinal) { ["k"] = 7 }, null),
             new XmlPropertyInfo("o", typeof(SafeLayoutPayload), _ => new SafeLayoutPayload(), null),
             new XmlPropertyInfo("z", typeof(int), _ => 2, null)]);
         string expected = "<r xml:space=\"preserve\"><d xml:space=\"default\">" + N + Pad(2) + "<A>1</A>" + N + Pad(1) + "</d><l><Item>1</Item><Item>2</Item></l><m><Entry key=\"k\"><Value>7</Value></Entry></m><o><d xml:space=\"default\"><e /><f /></d></o><z>2</z></r>";
@@ -292,7 +292,7 @@ public sealed class FormattingOptionsTests
         var child = new XmlTypeInfo<SafeLayoutChild>("unused", null, [Space(o => ((SafeLayoutChild)o).Space), new XmlPropertyInfo("A", typeof(int), _ => 1, null)]);
         var info = new XmlTypeInfo<SafeLayoutEmpty>("r", null, [Space(_ => "preserve"),
             new XmlPropertyInfo("plain", typeof(SafeLayoutChild), _ => new SafeLayoutChild(), null),
-            new XmlPropertyInfo("map", typeof(Dictionary<string, SafeLayoutChild>), _ => new Dictionary<string, SafeLayoutChild> { ["k"] = new() { Space = "default" } }, null)]);
+            new XmlPropertyInfo("map", typeof(Dictionary<string, SafeLayoutChild>), _ => new Dictionary<string, SafeLayoutChild>(StringComparer.Ordinal) { ["k"] = new() { Space = "default" } }, null)]);
         var options = new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = true, TypeInfoResolver = new Definitions(child) };
         string wire = S.Serialize(new SafeLayoutEmpty(), options, info);
         Assert.Equal("<r xml:space=\"preserve\"><plain><A>1</A></plain><map><Entry key=\"k\"><Value xml:space=\"default\">" + N + Pad(4) + "<A>1</A>" + N + Pad(3) + "</Value></Entry></map></r>", wire);
@@ -316,14 +316,14 @@ public sealed class FormattingOptionsTests
             var routeOptions = new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented };
             SafeIndentedWritingTests.AssertRoutes(new SafeLayoutText(), routeOptions, text, new DefinitionContext(routeOptions, text), expected);
             Assert.Equal("<r>" + textWire + "</r>", S.Serialize(value, options, new XmlTypeInfo<string>("r", null, [])));
-            string map = S.Serialize(new Dictionary<string, string> { [value] = value }, options, new XmlTypeInfo<Dictionary<string, string>>("r", null, []));
+            string map = S.Serialize(new Dictionary<string, string>(StringComparer.Ordinal) { [value] = value }, options, new XmlTypeInfo<Dictionary<string, string>>("r", null, []));
             Assert.Equal(indented ? "<r>" + N + Pad(1) + "<Entry key=\"" + attributeWire + "\">" + N + Pad(2) + "<Value>" + textWire + "</Value>" + N + Pad(1) + "</Entry>" + N + "</r>" : "<r><Entry key=\"" + attributeWire + "\"><Value>" + textWire + "</Value></Entry></r>", map);
             var entry = XElement.Parse(map, LoadOptions.PreserveWhitespace).Element("Entry")!; Assert.Equal(value, entry.Attribute("key")!.Value); Assert.Equal(value, entry.Element("Value")!.Value);
             foreach (string bad in new[] { "\u0001", "\ud800", "\udfff" })
             {
                 Assert.Throws<ArgumentException>(() => S.Serialize(bad, options));
                 Assert.Throws<ArgumentException>(() => S.Serialize(new SafeLayoutEmpty(), options, new XmlTypeInfo<SafeLayoutEmpty>("r", null, [new XmlPropertyInfo("a", typeof(string), _ => bad, null, XmlMemberKind.Attribute)])));
-                Assert.Throws<ArgumentException>(() => S.Serialize(new Dictionary<string, int> { [bad] = 1 }, options));
+                Assert.Throws<ArgumentException>(() => S.Serialize(new Dictionary<string, int>(StringComparer.Ordinal) { [bad] = 1 }, options));
             }
         }
         Assert.Throws<NotSupportedException>(() => S.Serialize(new RuntimeTests.MixedContent(), new XmlSerializerOptions { WriteIndented = true, IndentCharacter = character, IndentSize = size, NewLine = N }));
@@ -369,7 +369,7 @@ public sealed class FormattingOptionsTests
                 XmlPropertyInfo.Create<EqualProbe>("zero", _ => { trace.Add("get:zero"); return new EqualProbe(trace); }, null, XmlMemberKind.Element, "", false, 0, (_, _) => { trace.Add("predicate:zero"); return true; }, XmlIgnoreCondition.WhenWritingDefault)
             ], "", _ => trace.Add("before"), _ => trace.Add("after"), null, null);
             string wire = S.Serialize(new SafeLayoutEmpty(), new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented, TypeInfoResolver = resolver }, info);
-            Assert.Equal(new[] { "before", "get:a", "predicate:a", "get:c", "predicate:c", "get:x", "get:items", "enumerator", "move:0", "current", "move:1", "dispose", "get:zero", "predicate:zero", "equals:default-left", "after" }, trace);
+            Assert.Equal(new[] { "before", "get:a", "predicate:a", "get:c", "predicate:c", "get:x", "get:items", "enumerator", "move:0", "current", "move:1", "dispose", "get:zero", "predicate:zero", "equals:default-left", "after" }, trace, StringComparer.Ordinal);
             Assert.Equal(new[] { typeof(SafeLayoutChild) }, resolver.Trace);
             Assert.Equal(indented ? "<r a=\"1\">" + N + Pad(1) + "<c>" + N + Pad(2) + "<x>4</x>" + N + Pad(1) + "</c>" + N + Pad(1) + "<items>" + N + Pad(2) + "<Item>5</Item>" + N + Pad(1) + "</items>" + N + "</r>" : "<r a=\"1\"><c><x>4</x></c><items><Item>5</Item></items></r>", wire);
         }
@@ -386,7 +386,7 @@ public sealed class FormattingOptionsTests
             var info = new XmlTypeInfo<SafeLayoutEmpty>("r", null, [Member("A", typeof(int), 1), Member("C", typeof(SafeLayoutPayload), new SafeLayoutPayload())],
                 "", _ => trace.Add("before"), _ => trace.Add("after"), null, null);
             Assert.Equal(indented ? "<r>" + N + Pad(1) + "<A>1</A>" + N + Pad(1) + "<C><e />tail</C>" + N + "</r>" : "<r><A>1</A><C><e />tail</C></r>", S.Serialize(new SafeLayoutEmpty(), options, info));
-            Assert.Equal(new[] { "type", "type", "before", "get:A", "predicate:A", "type", "get:C", "predicate:C", "type", "converter", "after" }, trace);
+            Assert.Equal(new[] { "type", "type", "before", "get:A", "predicate:A", "type", "get:C", "predicate:C", "type", "converter", "after" }, trace, StringComparer.Ordinal);
             Assert.Equal(4, converter.Queries); Assert.Equal(1, converter.Writes);
         }
     }
@@ -398,13 +398,13 @@ public sealed class FormattingOptionsTests
             foreach (string scenario in new[] { "required", "nrt", "predicate", "getter", "depth" })
             {
                 var trace = new List<string>(); var primary = new ApplicationException(scenario);
-                var property = new XmlPropertyInfo("bad", typeof(string), _ => { trace.Add("get"); if (scenario == "getter") throw primary; return null; }, null,
-                    XmlMemberKind.Element, "", scenario == "required", 0, (_, _) => { trace.Add("predicate"); if (scenario == "predicate") throw primary; return scenario != "required"; }, false, false);
+                var property = new XmlPropertyInfo("bad", typeof(string), _ => { trace.Add("get"); if (string.Equals(scenario, "getter", StringComparison.Ordinal)) throw primary; return null; }, null,
+                    XmlMemberKind.Element, "", string.Equals(scenario, "required", StringComparison.Ordinal), 0, (_, _) => { trace.Add("predicate"); if (string.Equals(scenario, "predicate", StringComparison.Ordinal)) throw primary; return !string.Equals(scenario, "required", StringComparison.Ordinal); }, false, false);
                 var info = new XmlTypeInfo<SafeLayoutEmpty>("r", null, [property], "", _ => trace.Add("before"), _ => trace.Add("after"), null, null);
                 using var sink = new ObservedStream();
-                var failure = global::Xunit.Record.Exception(() => S.Serialize(sink, new SafeLayoutEmpty(), new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented, RespectNullableAnnotations = scenario != "depth", MaxDepth = scenario == "depth" ? 1 : 64 }, info));
+                var failure = global::Xunit.Record.Exception(() => S.Serialize(sink, new SafeLayoutEmpty(), new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented, RespectNullableAnnotations = !string.Equals(scenario, "depth", StringComparison.Ordinal), MaxDepth = string.Equals(scenario, "depth", StringComparison.Ordinal) ? 1 : 64 }, info));
                 if (scenario is "getter" or "predicate") Assert.Same(primary, failure); else Assert.IsType<XmlProcessingException>(failure);
-                Assert.Equal(scenario == "getter" ? new[] { "before", "get" } : new[] { "before", "get", "predicate" }, trace);
+                Assert.Equal(string.Equals(scenario, "getter", StringComparison.Ordinal) ? new[] { "before", "get" } : new[] { "before", "get", "predicate" }, trace, StringComparer.Ordinal);
                 Assert.DoesNotContain(N + Pad(1), Encoding.UTF8.GetString(sink.ToArray())); Assert.Equal(0, sink.Closes);
             }
             var nullInfo = new XmlTypeInfo<SafeLayoutEmpty>("r", null, [new XmlPropertyInfo("n", typeof(string), _ => null, null)]);
@@ -415,20 +415,20 @@ public sealed class FormattingOptionsTests
             foreach (int depth in new[] { 1, 2 })
             {
                 using var sink = new ObservedStream();
-                Assert.Throws<XmlProcessingException>(() => S.Serialize(sink, new Dictionary<string, int> { ["k"] = 7 }, new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented, MaxDepth = depth }, new XmlTypeInfo<Dictionary<string, int>>("r", null, [])));
+                Assert.Throws<XmlProcessingException>(() => S.Serialize(sink, new Dictionary<string, int>(StringComparer.Ordinal) { ["k"] = 7 }, new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented, MaxDepth = depth }, new XmlTypeInfo<Dictionary<string, int>>("r", null, [])));
                 string prefix = Encoding.UTF8.GetString(sink.ToArray());
                 Assert.Equal(depth == 1 ? "<r />" : "<r>" + (indented ? N + Pad(1) : "") + "<Entry key=\"k\" /></r>", prefix);
             }
             Assert.Throws<XmlProcessingException>(() => S.Serialize(new List<int> { 1 }, new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented, MaxDepth = 1 }));
             var policy = new TracePolicy();
-            Assert.Throws<XmlProcessingException>(() => S.Serialize(new Dictionary<string, int> { ["a"] = 1, ["b"] = 2 }, new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented, DictionaryKeyPolicy = policy }));
-            Assert.Equal(new[] { "a", "b" }, policy.Keys);
+            Assert.Throws<XmlProcessingException>(() => S.Serialize(new Dictionary<string, int>(StringComparer.Ordinal) { ["a"] = 1, ["b"] = 2 }, new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented, DictionaryKeyPolicy = policy }));
+            Assert.Equal(new[] { "a", "b" }, policy.Keys, StringComparer.Ordinal);
             using var collisionSink = new ObservedStream();
             var collisionPolicy = new TracePolicy();
-            Assert.Throws<XmlProcessingException>(() => S.Serialize(collisionSink, new Dictionary<string, int> { ["a"] = 1, ["b"] = 2 },
+            Assert.Throws<XmlProcessingException>(() => S.Serialize(collisionSink, new Dictionary<string, int>(StringComparer.Ordinal) { ["a"] = 1, ["b"] = 2 },
                 new XmlSerializerOptions { WriteIndented = indented, IndentCharacter = character, IndentSize = size, NewLine = N, DictionaryKeyPolicy = collisionPolicy },
                 new XmlTypeInfo<Dictionary<string, int>>("r", null, [])));
-            Assert.Equal(new[] { "a", "b" }, collisionPolicy.Keys);
+            Assert.Equal(new[] { "a", "b" }, collisionPolicy.Keys, StringComparer.Ordinal);
             Assert.Equal("<r>" + (indented ? N + Pad(1) : "") + "<Entry key=\"same\">" + (indented ? N + Pad(2) : "") + "<Value>1</Value>" + (indented ? N + Pad(1) : "") + "</Entry></r>", Encoding.UTF8.GetString(collisionSink.ToArray()));
         }
     }
@@ -441,30 +441,30 @@ public sealed class FormattingOptionsTests
             using var sink = new ObservedStream(secondary, failFlush: true, trace: trace);
             var options = new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented };
             Exception? observed;
-            if (scenario == "enumerator")
+            if (string.Equals(scenario, "enumerator", StringComparison.Ordinal))
                 observed = global::Xunit.Record.Exception(() => S.Serialize(sink, new OnePass(trace, primary), options, new XmlTypeInfo<OnePass>("r", null, [])));
-            else if (scenario == "policy")
+            else if (string.Equals(scenario, "policy", StringComparison.Ordinal))
             {
                 options.DictionaryKeyPolicy = new ThrowingPolicy(trace, primary);
-                observed = global::Xunit.Record.Exception(() => S.Serialize(sink, new Dictionary<string, int> { ["k"] = 7 }, options, new XmlTypeInfo<Dictionary<string, int>>("r", null, [])));
+                observed = global::Xunit.Record.Exception(() => S.Serialize(sink, new Dictionary<string, int>(StringComparer.Ordinal) { ["k"] = 7 }, options, new XmlTypeInfo<Dictionary<string, int>>("r", null, [])));
             }
             else
             {
                 var info = new XmlTypeInfo<SafeLayoutEmpty>("r", null, [new XmlPropertyInfo("v", typeof(int), _ => { trace.Add("get"); return 1; }, null)], "",
-                    _ => { trace.Add("before"); if (scenario == "before") throw primary; }, _ => { trace.Add("after"); throw primary; }, null, null);
+                    _ => { trace.Add("before"); if (string.Equals(scenario, "before", StringComparison.Ordinal)) throw primary; }, _ => { trace.Add("after"); throw primary; }, null, null);
                 observed = global::Xunit.Record.Exception(() => S.Serialize(sink, new SafeLayoutEmpty(), options, info));
             }
             Assert.Same(primary, observed);
             Assert.Equal(1, sink.Flushes); Assert.Equal(0, sink.Closes); Assert.Equal(0, sink.Seeks);
             // Utf8XmlWriter commits each delimiter/name/value run separately (1024-char chunks).
             var expectedTrace = new List<string>();
-            if (scenario == "after") expectedTrace.AddRange(["before", "get"]);
-            else if (scenario == "enumerator") expectedTrace.AddRange(["enumerator", "move:0", "current"]);
-            else expectedTrace.Add(scenario == "before" ? "before" : "key:k");
+            if (string.Equals(scenario, "after", StringComparison.Ordinal)) expectedTrace.AddRange(["before", "get"]);
+            else if (string.Equals(scenario, "enumerator", StringComparison.Ordinal)) expectedTrace.AddRange(["enumerator", "move:0", "current"]);
+            else expectedTrace.Add(string.Equals(scenario, "before", StringComparison.Ordinal) ? "before" : "key:k");
             if (scenario is "after" or "enumerator")
             {
                 expectedTrace.AddRange(Enumerable.Repeat("write", 10 + (indented ? 1 : 0)));
-                if (scenario == "after") expectedTrace.Add("after");
+                if (string.Equals(scenario, "after", StringComparison.Ordinal)) expectedTrace.Add("after");
                 else expectedTrace.AddRange(["move:1", "dispose"]);
             }
             expectedTrace.AddRange(["write", "write", "write", "flush"]);
@@ -489,25 +489,25 @@ public sealed class FormattingOptionsTests
             using var sink = new ObservedStream(trace: trace);
             var options = new XmlSerializerOptions { WriteIndented = indented, NewLine = "\n", IndentSize = 2 };
             Exception? observed;
-            if (scenario == "enumerator")
+            if (string.Equals(scenario, "enumerator", StringComparison.Ordinal))
                 observed = global::Xunit.Record.Exception(() => S.Serialize(sink, new OnePass(trace, primary), options, new XmlTypeInfo<OnePass>("r", null, [])));
-            else if (scenario == "policy")
+            else if (string.Equals(scenario, "policy", StringComparison.Ordinal))
             {
                 options.DictionaryKeyPolicy = new ThrowingPolicy(trace, primary);
-                observed = global::Xunit.Record.Exception(() => S.Serialize(sink, new Dictionary<string, int> { ["k"] = 7 }, options, new XmlTypeInfo<Dictionary<string, int>>("r", null, [])));
+                observed = global::Xunit.Record.Exception(() => S.Serialize(sink, new Dictionary<string, int>(StringComparer.Ordinal) { ["k"] = 7 }, options, new XmlTypeInfo<Dictionary<string, int>>("r", null, [])));
             }
             else
             {
                 var info = new XmlTypeInfo<SafeLayoutEmpty>("r", null, [new XmlPropertyInfo("v", typeof(int), _ => { trace.Add("get"); return 1; }, null)], "",
-                    _ => { trace.Add("before"); if (scenario == "before") throw primary; }, _ => { trace.Add("after"); throw primary; }, null, null);
+                    _ => { trace.Add("before"); if (string.Equals(scenario, "before", StringComparison.Ordinal)) throw primary; }, _ => { trace.Add("after"); throw primary; }, null, null);
                 observed = global::Xunit.Record.Exception(() => S.Serialize(sink, new SafeLayoutEmpty(), options, info));
             }
             Assert.Same(primary, observed);
             string[] effects = scenario switch {
                 "after" => ["before", "get", "after"],
                 "enumerator" => ["enumerator", "move:0", "current", "move:1", "dispose"],
-                _ => [scenario == "before" ? "before" : "key:k"] };
-            Assert.Equal(effects, trace.Where(e => e is not ("write" or "flush")));
+                _ => [string.Equals(scenario, "before", StringComparison.Ordinal) ? "before" : "key:k"] };
+            Assert.Equal(effects, trace.Where(e => e is not ("write" or "flush")), StringComparer.Ordinal);
             string expected = scenario switch {
                 "after" => indented ? "<r>\n  <v>1</v></r>" : "<r><v>1</v></r>",
                 "enumerator" => indented ? "<r>\n  <Item>5</Item></r>" : "<r><Item>5</Item></r>",
@@ -524,14 +524,14 @@ public sealed class FormattingOptionsTests
             foreach (string failureMode in new[] { "none", "primary", "write", "late-write", "flush", "primary-and-flush", "primary-prefix-and-flush" })
             {
                 var primary = new ApplicationException("primary"); var io = new IOException("sink"); var trace = new List<string>();
-                var payload = new FragmentConverter<SafeLayoutPayload>(0, failureMode.StartsWith("primary", StringComparison.Ordinal) ? primary : null, failureMode == "late-write" || failureMode.Contains("prefix", StringComparison.Ordinal) ? 40000 : 0, trace);
+                var payload = new FragmentConverter<SafeLayoutPayload>(0, failureMode.StartsWith("primary", StringComparison.Ordinal) ? primary : null, string.Equals(failureMode, "late-write", StringComparison.Ordinal) || failureMode.Contains("prefix", StringComparison.Ordinal) ? 40000 : 0, trace);
                 var options = new XmlSerializerOptions { IndentCharacter = character, IndentSize = size, NewLine = N, WriteIndented = indented }; options.Converters.Add(payload);
                 var info = new XmlTypeInfo<SafeLayoutEnvelope>("r", null, [new XmlPropertyInfo("C", typeof(SafeLayoutPayload), _ => new SafeLayoutPayload(), null)], "", _ => trace.Add("before"), _ => trace.Add("after"), null, null);
                 var context = new DefinitionContext(options, info);
-                using var sink = new ObservedStream(io, failureMode is "write" ? 0 : failureMode == "late-write" ? 1 : -1, failureMode.Contains("flush", StringComparison.Ordinal), trace);
+                using var sink = new ObservedStream(io, failureMode is "write" ? 0 : string.Equals(failureMode, "late-write", StringComparison.Ordinal) ? 1 : -1, failureMode.Contains("flush", StringComparison.Ordinal), trace);
                 var failure = global::Xunit.Record.Exception(() => Write(family, sink, new SafeLayoutEnvelope(), options, info, context));
                 if (failureMode.StartsWith("primary", StringComparison.Ordinal)) Assert.Same(primary, failure);
-                else if (failureMode != "none") Assert.Same(io, failure);
+                else if (!string.Equals(failureMode, "none", StringComparison.Ordinal)) Assert.Same(io, failure);
                 else Assert.Null(failure);
                 bool terminalWrite = failureMode is "write" or "late-write";
                 Assert.Equal(terminalWrite ? 0 : 1, payload.Writes);
@@ -540,9 +540,9 @@ public sealed class FormattingOptionsTests
                 Assert.Equal(0, sink.Closes); Assert.Equal(0, sink.Seeks); Assert.True(sink.CanWrite);
                 if (terminalWrite)
                 {
-                    Assert.Equal(failureMode == "write" ? new[] { "before", "write" } : new[] { "before", "write", "write" }, trace);
-                    Assert.Equal(failureMode == "write" ? "" : "<", Encoding.UTF8.GetString(sink.ToArray()));
-                    Assert.Equal(failureMode == "write" ? 1 : 2, sink.Writes);
+                    Assert.Equal(string.Equals(failureMode, "write", StringComparison.Ordinal) ? new[] { "before", "write" } : new[] { "before", "write", "write" }, trace, StringComparer.Ordinal);
+                    Assert.Equal(string.Equals(failureMode, "write", StringComparison.Ordinal) ? "" : "<", Encoding.UTF8.GetString(sink.ToArray()));
+                    Assert.Equal(string.Equals(failureMode, "write", StringComparison.Ordinal) ? 1 : 2, sink.Writes);
                     Assert.Equal(0, sink.Flushes);
                 }
                 else

@@ -37,7 +37,7 @@ public sealed class Xml11MatrixAuditTests(ITestOutputHelper output)
                 Assert.ThrowsAny<XunitException>(() => Xml11MatrixAudit.CheckPolicy(JsonSerializer.SerializeToElement(changed), false, false, false));
                 changed = JsonNode.Parse(report.GetRawText())!;
                 var attempted = changed["Rows"]![6]!["Results"]!.AsArray().Where(c => c!["InputSha256"] is not null).ToArray();
-                string firstHash = (string)attempted[0]!["InputSha256"]!; attempted[0]!["InputSha256"] = attempted.First(c => (string)c!["InputSha256"]! != firstHash)!["InputSha256"]!.DeepClone();
+                string firstHash = (string)attempted[0]!["InputSha256"]!; attempted[0]!["InputSha256"] = attempted.First(c => !string.Equals((string)c!["InputSha256"]!, firstHash, StringComparison.Ordinal))!["InputSha256"]!.DeepClone();
                 Assert.ThrowsAny<XunitException>(() => Xml11MatrixAudit.Verify(JsonSerializer.SerializeToElement(changed), context, mask));
             }
         }

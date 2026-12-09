@@ -30,11 +30,11 @@ public class SystemTextXmlAdversarialTests
 {
     private static readonly MethodInfo s_deserializeAsyncMethod = typeof(XmlSerializer)
         .GetMethods(BindingFlags.Public | BindingFlags.Static)
-        .Single(m => m.Name == nameof(XmlSerializer.DeserializeAsync) && m.GetParameters().Length == 3);
+        .Single(m => string.Equals(m.Name, nameof(XmlSerializer.DeserializeAsync), StringComparison.Ordinal) && m.GetParameters().Length == 3);
 
     private static readonly MethodInfo s_serializeAsyncMethod = typeof(XmlSerializer)
         .GetMethods(BindingFlags.Public | BindingFlags.Static)
-        .Single(m => m.Name == nameof(XmlSerializer.SerializeAsync) && m.GetParameters().Length == 4);
+        .Single(m => string.Equals(m.Name, nameof(XmlSerializer.SerializeAsync), StringComparison.Ordinal) && m.GetParameters().Length == 4);
 
     public static IEnumerable<object[]> AllScalarParityTypes()
     {
@@ -558,8 +558,8 @@ public class SystemTextXmlAdversarialTests
         Assert.Equal("got:mt-ok", await inResp.Content.ReadAsStringAsync());
 
         // Output negotiates application/xml, text/xml, and explicit [Produces] +xml media types
-        string endpoint = mediaType == "application/problem+xml" ? "adv/produces-problem-xml"
-            : mediaType == "application/vnd.foo+xml" ? "adv/produces-vnd-xml"
+        string endpoint = string.Equals(mediaType, "application/problem+xml", StringComparison.Ordinal) ? "adv/produces-problem-xml"
+            : string.Equals(mediaType, "application/vnd.foo+xml", StringComparison.Ordinal) ? "adv/produces-vnd-xml"
             : "adv/flat-out";
         using var outReq = new HttpRequestMessage(HttpMethod.Get, endpoint);
         outReq.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue(mediaType));
@@ -992,7 +992,7 @@ public class AdversarialController : ControllerBase
     public IActionResult EchoGuid([FromBody] Guid value) => Content($"got:{value}", "text/plain");
 
     [HttpPost("echo-bytes")]
-    public IActionResult EchoBytes([FromBody] byte[] value) => Content(value.Length.ToString(), "text/plain");
+    public IActionResult EchoBytes([FromBody] byte[] value) => Content(value.Length.ToString(System.Globalization.CultureInfo.InvariantCulture), "text/plain");
 
     [HttpGet("flat-out")]
     public IActionResult FlatOut() => Ok(new EchoModel { Name = "hello", Enabled = true, Count = 42 });

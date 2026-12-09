@@ -38,7 +38,7 @@ public sealed class NormalizedNamespaceCollisionTests
             {
                 while (reader.Read())
                     if (reader.NodeType == CoreXmlNodeType.Element)
-                        Assert.DoesNotContain(reader.LocalName, new[] { body.Contains("<bad") ? "bad" : "r" });
+                        Assert.DoesNotContain(reader.LocalName, new[] { body.Contains("<bad") ? "bad" : "r" }, StringComparer.Ordinal);
             });
             AssertGuardFailure(failure);
             Assert.Equal(CoreXmlReadState.Error, reader.ReadState);

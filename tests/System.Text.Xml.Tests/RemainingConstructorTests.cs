@@ -27,7 +27,7 @@ public sealed class RemainingConstructorTests
     private static void Value(RemainingRoot? v)
     {
         Assert.NotNull(v); Assert.Equal(3, v.Id); Assert.Equal(2, v.Amount); Assert.False(v.Flag); Assert.Equal("A&B", v.Name);
-        Assert.Equal(new[] { "ctor", "before", "a", "flag", "name", "after" }, v.Trace);
+        Assert.Equal(new[] { "ctor", "before", "a", "flag", "name", "after" }, v.Trace, StringComparer.Ordinal);
     }
     [Fact]
     public void Explicit_subset_metadata_replays_only_present_unbound_members_in_encounter_not_output_order()
@@ -37,7 +37,7 @@ public sealed class RemainingConstructorTests
         Value(S.Deserialize<RemainingRoot>(Wire.AsSpan(), new(), info)); var bytes = Encoding.UTF8.GetBytes(Wire); Value(S.Deserialize<RemainingRoot>(bytes.AsSpan(), new(), info));
         using var input = new MemoryStream(bytes); Value(S.Deserialize<RemainingRoot>(input, new(), info)); Assert.True(input.CanRead);
         var root = XElement.Parse(S.Serialize(S.Deserialize<RemainingRoot>(Wire, new(), info)!, new(), info));
-        Assert.Equal("remaining", root.Name.LocalName); Assert.Equal(new[] { "id", "a" }, root.Attributes().Select(a => a.Name.LocalName));
+        Assert.Equal("remaining", root.Name.LocalName); Assert.Equal(new[] { "id", "a" }, root.Attributes().Select(a => a.Name.LocalName), StringComparer.Ordinal);
         Assert.Equal(new[] { XName.Get("label", "urn:v"), XName.Get("enabled") }, root.Elements().Select(e => e.Name)); Assert.Equal("A&B", root.Elements().First().Value);
     }
     [Fact]
@@ -45,11 +45,11 @@ public sealed class RemainingConstructorTests
     {
         var info = new XmlSerializerOptions().GetTypeInfo(typeof(RemainingRoot)); Assert.Single(info.ConstructorParameters); Assert.Null(info.ConstructorParameters[0].Set);
         Assert.All(info.Properties.Where(p => !info.ConstructorParameters.Contains(p)), p => Assert.NotNull(p.Set)); Value(S.Deserialize<RemainingRoot>(Wire));
-        var absent = S.Deserialize<RemainingRoot>("<remaining/>")!; Assert.Equal(7, absent.Id); Assert.Equal(99, absent.Amount); Assert.True(absent.Flag); Assert.Equal("before", absent.Name); Assert.Equal(new[] { "ctor", "before", "after" }, absent.Trace);
+        var absent = S.Deserialize<RemainingRoot>("<remaining/>")!; Assert.Equal(7, absent.Id); Assert.Equal(99, absent.Amount); Assert.True(absent.Flag); Assert.Equal("before", absent.Name); Assert.Equal(new[] { "ctor", "before", "after" }, absent.Trace, StringComparer.Ordinal);
         var present = S.Deserialize<RemainingRoot>("<remaining a='0'><label xmlns='urn:v'/><enabled>false</enabled></remaining>")!; Assert.Equal(0, present.Amount); Assert.Equal("", present.Name); Assert.False(present.Flag);
         Assert.Null(S.Deserialize<RemainingRoot>("<remaining><label xmlns='urn:v' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></remaining>")!.Name);
         Assert.Throws<XmlProcessingException>(() => S.Deserialize<RemainingRoot>("<remaining><enabled xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></remaining>"));
-        var text = S.Deserialize<RemainingText>("<RemainingText/>")!; Assert.Equal(7, text.Id); Assert.Equal("", text.Text); Assert.Equal(new[] { "ctor", "before", "text", "after" }, text.Trace);
+        var text = S.Deserialize<RemainingText>("<RemainingText/>")!; Assert.Equal(7, text.Id); Assert.Equal("", text.Text); Assert.Equal(new[] { "ctor", "before", "text", "after" }, text.Trace, StringComparer.Ordinal);
     }
     [Fact]
     public void Subset_definitions_validate_without_probes_and_total_slots_not_just_arguments_are_bounded()
@@ -79,10 +79,10 @@ public sealed class RemainingConstructorTests
     public void Setter_and_callback_faults_are_terminal_without_rollback_disposal_or_exception_policy_retargeting()
     {
         RemainingRoot? created = null; var info = Info(a => created = new((int)a[0]!)); const string bad = "<remaining a='2'><label xmlns='urn:v'>fail</label><enabled>false</enabled></remaining>";
-        Assert.Same(RemainingRoot.Failure, Assert.Throws<ApplicationException>(() => S.Deserialize<RemainingRoot>(bad, new(), info))); Assert.NotNull(created); Assert.Equal(2, created.Amount); Assert.True(created.Flag); Assert.False(created.Disposed); Assert.Equal(new[] { "ctor", "before", "a", "name" }, created.Trace);
+        Assert.Same(RemainingRoot.Failure, Assert.Throws<ApplicationException>(() => S.Deserialize<RemainingRoot>(bad, new(), info))); Assert.NotNull(created); Assert.Equal(2, created.Amount); Assert.True(created.Flag); Assert.False(created.Disposed); Assert.Equal(new[] { "ctor", "before", "a", "name" }, created.Trace, StringComparer.Ordinal);
         var wrapped = Assert.Throws<TargetInvocationException>(() => S.Deserialize<RemainingRoot>(bad)); Assert.Same(RemainingRoot.Failure, wrapped.InnerException);
         var owned = new ApplicationException("before"); info = Info(a => created = new((int)a[0]!), before: _ => throw owned);
-        Assert.Same(owned, Assert.Throws<ApplicationException>(() => S.Deserialize<RemainingRoot>(Wire, new(), info))); Assert.Equal(99, created!.Amount); Assert.Equal(new[] { "ctor" }, created.Trace); Assert.False(created.Disposed);
+        Assert.Same(owned, Assert.Throws<ApplicationException>(() => S.Deserialize<RemainingRoot>(Wire, new(), info))); Assert.Equal(99, created!.Amount); Assert.Equal(new[] { "ctor" }, created.Trace, StringComparer.Ordinal); Assert.False(created.Disposed);
         info = Info(a => created = new((int)a[0]!)); Assert.Throws<XmlProcessingException>(() => S.Deserialize<RemainingRoot>(Wire + "<!--tail--><remaining/>", new(), info)); Value(created); Assert.False(created!.Disposed);
     }
     [Fact]
@@ -115,7 +115,7 @@ public sealed class RemainingRoot : IXmlOnDeserializing, IXmlOnDeserialized, IDi
     [XmlConstructor] public RemainingRoot(int id = 7) { this.id = id; Trace.Add("ctor"); }
     [XmlAttribute("id")] public int Id { get => id; set => throw new Exception("bound setter"); }
     [XmlAttribute("a"), XmlPropertyOrder(20)] public int Amount { get => amount; set { Trace.Add("a"); amount = value; } }
-    [XmlElement("label", Namespace = "urn:v"), XmlPropertyOrder(-10)] public string? Name { get => name; set { Trace.Add("name"); if (value == "fail") throw Failure; name = value; } }
+    [XmlElement("label", Namespace = "urn:v"), XmlPropertyOrder(-10)] public string? Name { get => name; set { Trace.Add("name"); if (string.Equals(value, "fail", StringComparison.Ordinal)) throw Failure; name = value; } }
     [XmlElement("enabled"), XmlPropertyOrder(5)] public bool Flag { get => flag; set { Trace.Add("flag"); flag = value; } }
     [XmlIgnore] public List<string> Trace { get; } = [];
     [XmlIgnore] public bool Disposed { get; private set; }

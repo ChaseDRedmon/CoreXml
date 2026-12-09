@@ -187,10 +187,10 @@ public sealed class FifthEditionGeneratedPrefixTests
             if (reader.NodeType != CoreXmlNodeType.Element) continue;
             trace.Add($"E|{reader.LocalName}|{reader.NamespaceURI}|");
             while (reader.MoveToNextAttribute())
-                if (reader.NamespaceURI != Xmlns) trace.Add($"A|{reader.LocalName}|{reader.NamespaceURI}|{reader.Value}");
+                if (!string.Equals(reader.NamespaceURI, Xmlns, StringComparison.Ordinal)) trace.Add($"A|{reader.LocalName}|{reader.NamespaceURI}|{reader.Value}");
             reader.MoveToElement();
         }
-        Assert.Equal(expected, trace);
+        Assert.Equal(expected, trace, StringComparer.Ordinal);
         for (int split = 0; split <= bytes.Length; split++)
         {
             var r = new R(namespaceAware: true);
@@ -198,7 +198,7 @@ public sealed class FifthEditionGeneratedPrefixTests
             tokens.AddRange(r.Feed(bytes.AsSpan(split), true, out int second));
             Assert.Equal(split, first); Assert.Equal(bytes.Length - split, second);
             Assert.Equal(expected, tokens.Where(t => t.Kind is R.TokenKind.StartElement or R.TokenKind.Attribute)
-                .Select(t => $"{(t.Kind == R.TokenKind.StartElement ? "E" : "A")}|{t.Name[(t.Name.IndexOf(':') + 1)..]}|{t.NamespaceUri}|{t.Value}"));
+                .Select(t => $"{(t.Kind == R.TokenKind.StartElement ? "E" : "A")}|{t.Name[(t.Name.IndexOf(':') + 1)..]}|{t.NamespaceUri}|{t.Value}"), StringComparer.Ordinal);
         }
     }
 }

@@ -91,8 +91,8 @@ public sealed class OptionalByteEncodingQualificationTests
                 if (reader.NodeType == CoreXmlNodeType.Element) currentElement = reader.Name;
                 else if (reader.NodeType == CoreXmlNodeType.Text)
                 {
-                    if (currentElement == "Title") title = reader.Value;
-                    else if (currentElement == "Author") author = reader.Value;
+                    if (string.Equals(currentElement, "Title", StringComparison.Ordinal)) title = reader.Value;
+                    else if (string.Equals(currentElement, "Author", StringComparison.Ordinal)) author = reader.Value;
                 }
             }
             Assert.Equal(expectedText, title);

@@ -281,7 +281,7 @@ public sealed class CandidateXml11TextEntityTests
         foreach (bool bytes in new[] { false, true })
         foreach (int buffer in new[] { 1, 7 })
         {
-            string subset = (name == "first" ? "" : "<!ENTITY e 'abc'>") +
+            string subset = (string.Equals(name, "first", StringComparison.Ordinal) ? "" : "<!ENTITY e 'abc'>") +
                 "<!ENTITY " + name + " '" + new string('x', length) + "'>";
             using var reader = Open(Document(subset, "<r/>"), bytes, buffer);
             if (length == 1024)
@@ -315,7 +315,7 @@ public sealed class CandidateXml11TextEntityTests
             if (reader.NodeType == CoreXmlNodeType.Element)
             {
                 root = true;
-                if (attribute is not null) Assert.Equal(attribute, reader.GetAttribute(reader.Name == "foo" ? "bar" : "a"));
+                if (attribute is not null) Assert.Equal(attribute, reader.GetAttribute(string.Equals(reader.Name, "foo", StringComparison.Ordinal) ? "bar" : "a"));
                 inside = !reader.IsEmptyElement;
             }
             else if (reader.NodeType == CoreXmlNodeType.EndElement) inside = false;

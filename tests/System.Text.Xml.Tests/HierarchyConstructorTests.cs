@@ -18,7 +18,7 @@ public sealed class HierarchyConstructorTests
     private static void Value(HierarchyPacket? p)
     {
         Assert.NotNull(p); Assert.Equal(3, p.Id); Assert.False(p.Alpha); Assert.Equal(0, p.Beta); Assert.Equal("A&B", p.@event); Assert.Equal("one", p.One); Assert.Equal("two", p.Two);
-        Assert.Equal(new[] { "base", "middle", "ctor", "alpha", "beta", "event", "before", "one", "two", "after" }, p.Trace);
+        Assert.Equal(new[] { "base", "middle", "ctor", "alpha", "beta", "event", "before", "one", "two", "after" }, p.Trace, StringComparer.Ordinal);
     }
     [Fact]
     public void Inherited_required_inits_keep_global_Ordinal_slots_and_all_public_transports()
@@ -27,10 +27,10 @@ public sealed class HierarchyConstructorTests
         foreach (var c in Contexts())
         {
             int before = HierarchyPacket.Created; var info = c.GetTypeInfo(typeof(HierarchyPacket))!; Assert.Equal(before, HierarchyPacket.Created); Assert.Null(info.CreateObject); Assert.NotNull(info.CreateObjectWithArgs);
-            Assert.Equal(new[] { "id", "Alpha", "Beta", "wire" }, info.ConstructorParameters.Select(p => p.Name)); Assert.Equal(new object?[] { 7, false, 0, null }, info.ConstructorParameterDefaults); Assert.All(info.ConstructorParameters, p => Assert.Null(p.Set)); Assert.Equal(2, info.Properties.Count(p => p.IsRequired)); Assert.Single(Assert.Single(typeof(HierarchyPacket).GetConstructors()).GetParameters());
+            Assert.Equal(new[] { "id", "Alpha", "Beta", "wire" }, info.ConstructorParameters.Select(p => p.Name), StringComparer.Ordinal); Assert.Equal(new object?[] { 7, false, 0, null }, info.ConstructorParameterDefaults); Assert.All(info.ConstructorParameters, p => Assert.Null(p.Set)); Assert.Equal(2, info.Properties.Count(p => p.IsRequired)); Assert.Single(Assert.Single(typeof(HierarchyPacket).GetConstructors()).GetParameters());
             Value(S.Deserialize<HierarchyPacket>(Wire, c)); Value(Assert.IsType<HierarchyPacket>(S.Deserialize(Wire, typeof(HierarchyPacket), c))); Value(S.Deserialize<HierarchyPacket>(Wire.AsSpan(), c)); Value(Assert.IsType<HierarchyPacket>(S.Deserialize(Wire.AsSpan(), typeof(HierarchyPacket), c)));
             byte[] bytes = Encoding.UTF8.GetBytes(Wire); Value(S.Deserialize<HierarchyPacket>(bytes.AsSpan(), c)); Value(Assert.IsType<HierarchyPacket>(S.Deserialize(bytes.AsSpan(), typeof(HierarchyPacket), c))); using var stream = new MemoryStream(bytes); Value(S.Deserialize<HierarchyPacket>(stream, c)); Assert.True(stream.CanRead); Value(Assert.IsType<HierarchyPacket>(S.Deserialize(Wire, new XmlSerializerOptions(), info)));
-            Assert.Equal(before + 8, HierarchyPacket.Created); var p = S.Deserialize<HierarchyPacket>(Minimal, c)!; Assert.Equal(7, p.Id); Assert.Equal(0, p.Beta); Assert.Equal("", p.@event); Assert.Equal("before", p.One); Assert.Equal("seed-two", p.Two); Assert.Equal(new[] { "base", "middle", "ctor", "alpha", "beta", "event", "before", "after" }, p.Trace);
+            Assert.Equal(before + 8, HierarchyPacket.Created); var p = S.Deserialize<HierarchyPacket>(Minimal, c)!; Assert.Equal(7, p.Id); Assert.Equal(0, p.Beta); Assert.Equal("", p.@event); Assert.Equal("before", p.One); Assert.Equal("seed-two", p.Two); Assert.Equal(new[] { "base", "middle", "ctor", "alpha", "beta", "event", "before", "after" }, p.Trace, StringComparer.Ordinal);
         }
         Assert.Throws<NotSupportedException>(() => S.Deserialize<HierarchyPacket>(Minimal));
     }
@@ -57,7 +57,7 @@ public sealed class HierarchyConstructorTests
         {
             var p = S.Deserialize<HierarchyPacket>(Minimal.Replace("<n:wire xmlns:n='urn:n'/>", "<n:wire xmlns:n='urn:n' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>"), c)!; Assert.Null(p.@event);
             var info = c.GetTypeInfo(typeof(HierarchyPacket))!; string xml = S.Serialize(p, new XmlSerializerOptions { IgnoreNullValues = true }, info); var element = XDocument.Parse(xml).Root!.Element(XName.Get("wire", "urn:n"))!; Assert.Equal("true", element.Attribute(XName.Get("nil", "http://www.w3.org/2001/XMLSchema-instance"))!.Value);
-            var members = info.Properties.Select(m => new XmlPropertyInfo(m.Name, m.PropertyType, m.Get, m.Set, m.Kind, m.NamespaceUri, m.IsRequired, m.Order, m.Name == "wire" ? (_, _) => false : null)).ToArray(); var map = info.ConstructorParameters.Select(m => members.Single(n => n.Name == m.Name)).ToArray(); var predicate = new XmlTypeInfo(info.Type, info.RootName.Name, null, members, info.RootName.Namespace, null, null, null, null, null, info.CreateObjectWithArgs!, map, info.ConstructorParameterDefaults); Assert.Throws<XmlProcessingException>(() => S.Serialize(p, new XmlSerializerOptions(), predicate));
+            var members = info.Properties.Select(m => new XmlPropertyInfo(m.Name, m.PropertyType, m.Get, m.Set, m.Kind, m.NamespaceUri, m.IsRequired, m.Order, string.Equals(m.Name, "wire", StringComparison.Ordinal) ? (_, _) => false : null)).ToArray(); var map = info.ConstructorParameters.Select(m => members.Single(n => string.Equals(n.Name, m.Name, StringComparison.Ordinal))).ToArray(); var predicate = new XmlTypeInfo(info.Type, info.RootName.Name, null, members, info.RootName.Namespace, null, null, null, null, null, info.CreateObjectWithArgs!, map, info.ConstructorParameterDefaults); Assert.Throws<XmlProcessingException>(() => S.Serialize(p, new XmlSerializerOptions(), predicate));
             Assert.Throws<XmlProcessingException>(() => S.Deserialize<HierarchyPacket>(Minimal.Replace("<Alpha>false</Alpha>", "<Alpha xmlns:i=\'http://www.w3.org/2001/XMLSchema-instance\' i:nil=\'true\'/>"), c));
             Assert.Equal("", S.Deserialize<HierarchyAttribute>("<HierarchyAttribute value=''/>", c)!.Value); Assert.Throws<XmlProcessingException>(() => S.Deserialize<HierarchyAttribute>("<HierarchyAttribute/>", c));
             var attrInfo = c.GetTypeInfo(typeof(HierarchyAttribute))!; var attribute = (HierarchyAttribute)attrInfo.CreateObjectWithArgs!([0, null]); Assert.Throws<XmlProcessingException>(() => S.Serialize(attribute, new XmlSerializerOptions { IgnoreNullValues = true }, attrInfo));
@@ -74,8 +74,8 @@ public sealed class HierarchyConstructorTests
             foreach (var c in Contexts()) foreach (string phase in new[] { "base", "middle", "ctor", "alpha", "beta", "event", "before", "one", "two", "after" })
             {
                 HierarchyPacket.Phase = phase; int before = HierarchyPacket.Created; Assert.Same(HierarchyPacket.Failure, Assert.Throws<ApplicationException>(() => S.Deserialize<HierarchyPacket>(Wire, c))); Assert.Equal(before + 1, HierarchyPacket.Created); var last = HierarchyPacket.Last!; Assert.Equal(phase, last.Trace.Last()); Assert.False(last.Disposed);
-                if (phase == "two") { Assert.Equal("one", last.One); Assert.Equal("seed-two", last.Two); }
-                if (phase is "alpha" or "beta" or "event") Assert.DoesNotContain("before", last.Trace);
+                if (string.Equals(phase, "two", StringComparison.Ordinal)) { Assert.Equal("one", last.One); Assert.Equal("seed-two", last.Two); }
+                if (phase is "alpha" or "beta" or "event") Assert.DoesNotContain("before", last.Trace, StringComparer.Ordinal);
             }
         }
         finally { HierarchyPacket.Phase = null; }
@@ -126,7 +126,7 @@ public abstract class HierarchyBase
     public required bool Alpha { get => alpha; init { Hit("alpha"); alpha = value; } }
     public string? One { get => one; set { Hit("one"); one = value; } }
     [XmlIgnore] public List<string> Trace { get; } = new(); [XmlIgnore] public bool Disposed { get; protected set; }
-    protected void Hit(string phase) { Trace.Add(phase); if (HierarchyPacket.Phase == phase) throw HierarchyPacket.Failure; }
+    protected void Hit(string phase) { Trace.Add(phase); if (string.Equals(HierarchyPacket.Phase, phase, StringComparison.Ordinal)) throw HierarchyPacket.Failure; }
 }
 public class HierarchyMiddle : HierarchyBase
 {

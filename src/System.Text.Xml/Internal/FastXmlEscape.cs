@@ -156,7 +156,7 @@ public ref struct FastUtf8Buffer
     public int Length
     {
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
-        get => _pos;
+        readonly get => _pos;
         [MethodImpl(MethodImplOptions.AggressiveInlining)]
         set => _pos = value;
     }
@@ -189,7 +189,7 @@ public ref struct FastUtf8Buffer
     public void WriteNewLine(string newLine)
     {
         if (newLine.Length == 1 && newLine[0] == '\n') WriteByte((byte)'\n');
-        else if (newLine == "\r\n") Write("\r\n"u8);
+        else if (string.Equals(newLine, "\r\n", StringComparison.Ordinal)) Write("\r\n"u8);
         else
         {
             int byteCount = Encoding.UTF8.GetByteCount(newLine);
@@ -200,11 +200,11 @@ public ref struct FastUtf8Buffer
 
     public void WriteNewLineAndIndent(string newLine, char indentChar, int count)
     {
-        int nlBytes = (newLine.Length == 1 && newLine[0] == '\n') ? 1 : (newLine == "\r\n" ? 2 : Encoding.UTF8.GetByteCount(newLine));
+        int nlBytes = (newLine.Length == 1 && newLine[0] == '\n') ? 1 : (string.Equals(newLine, "\r\n", StringComparison.Ordinal) ? 2 : Encoding.UTF8.GetByteCount(newLine));
         int total = nlBytes + count;
         Span<byte> dst = GetSpan(total);
         if (nlBytes == 1 && newLine[0] == '\n') dst[0] = (byte)'\n';
-        else if (nlBytes == 2 && newLine == "\r\n") { dst[0] = (byte)'\r'; dst[1] = (byte)'\n'; }
+        else if (nlBytes == 2 && string.Equals(newLine, "\r\n", StringComparison.Ordinal)) { dst[0] = (byte)'\r'; dst[1] = (byte)'\n'; }
         else Encoding.UTF8.GetBytes(newLine, dst);
         dst.Slice(nlBytes, count).Fill((byte)indentChar);
         _pos += total;

@@ -77,7 +77,7 @@ public sealed class GeneratedOptionsConstructorTests
     [InlineData("ref")] [InlineData("in")] [InlineData("out")]
     public void By_reference_constructor_does_not_suppress_the_distinct_value_constructor(string modifier)
     {
-        string assign = modifier == "out" ? "options=new XmlSerializerOptions();" : "";
+        string assign = string.Equals(modifier, "out", StringComparison.Ordinal) ? "options=new XmlSerializerOptions();" : "";
         Assert.Equal("ok", Execute("public class Model {} [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {public string Mode=\"generated\"; public Context(){} public Context(" + modifier + " XmlSerializerOptions? options){" + assign + "Mode=\"user\";}}" +
             "public static class Consumer {public static string Run(){XmlSerializerOptions? options=null; var user=new Context(" + modifier + " options); var generated=new Context((XmlSerializerOptions?)null); if(user.Mode!=\"user\" || generated.Mode!=\"generated\" || !generated.Options.IsReadOnly) throw new Exception(\"route\"); return \"ok\";}}"));
     }
@@ -107,12 +107,12 @@ public sealed class GeneratedOptionsConstructorTests
     [InlineData("property")] [InlineData("field")]
     public void Required_members_are_not_promised_initialized_by_the_generated_options_constructor(string kind)
     {
-        string member = kind == "property" ? "public required string State{get;set;}" : "public required string State;";
+        string member = string.Equals(kind, "property", StringComparison.Ordinal) ? "public required string State{get;set;}" : "public required string State;";
         string context = "public class Model {} [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {" + member + " [System.Diagnostics.CodeAnalysis.SetsRequiredMembers] private Context(){State=\"zero\";}}";
         var (output, run) = Generate(context + "public static class Consumer {public static Context Create()=>new Context(new XmlSerializerOptions());}");
-        Assert.Empty(run.Diagnostics); Assert.Contains(output.GetDiagnostics(), d => d.Id == "CS9035");
+        Assert.Empty(run.Diagnostics); Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS9035", StringComparison.Ordinal));
         var constructor = Assert.Single(output.GetTypeByMetadataName("Context")!.InstanceConstructors, c => c.Parameters.Length == 1);
-        Assert.DoesNotContain(constructor.GetAttributes(), a => a.AttributeClass?.Name == "SetsRequiredMembersAttribute");
+        Assert.DoesNotContain(constructor.GetAttributes(), a => string.Equals(a.AttributeClass?.Name, "SetsRequiredMembersAttribute", StringComparison.Ordinal));
         Assert.Equal("ok", Execute(context + "public static class Consumer {public static string Run(){var value=new Context(new XmlSerializerOptions()){State=\"provided\"}; return value.State==\"provided\" && Context.Default.State==\"zero\" ? \"ok\" : \"wrong\";}}"));
     }
 
@@ -120,7 +120,7 @@ public sealed class GeneratedOptionsConstructorTests
     public void Nullable_initialization_diagnostics_are_not_hidden_when_the_zero_body_is_bypassed()
     {
         var (output, run) = Generate("public class Model {} [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {public string State{get;set;} public Context(){State=\"zero\";}}");
-        Assert.Empty(run.Diagnostics); Assert.Contains(output.GetDiagnostics(), d => d.Id == "CS8618");
+        Assert.Empty(run.Diagnostics); Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS8618", StringComparison.Ordinal));
     }
 
     [Theory]
@@ -130,10 +130,10 @@ public sealed class GeneratedOptionsConstructorTests
     [InlineData("null-initializer")]
     public void Ambiguous_untyped_arguments_and_constructor_initializers_remain_visible_compiler_errors(string call)
     {
-        string initializer = call == "null-initializer" ? "public Context(int ignored):this(null){}" : "";
-        string consumer = call == "null-initializer" ? "" : "public static class Consumer {public static Context Create()=>" + call + ";}";
+        string initializer = string.Equals(call, "null-initializer", StringComparison.Ordinal) ? "public Context(int ignored):this(null){}" : "";
+        string consumer = string.Equals(call, "null-initializer", StringComparison.Ordinal) ? "" : "public static class Consumer {public static Context Create()=>" + call + ";}";
         var (output, run) = Generate("public class Model {} [XmlSerializable(typeof(Model))] public partial class Context : XmlSerializerContext {public Context(){} public Context(string? text){}" + initializer + "}" + consumer);
-        Assert.Empty(run.Diagnostics); Assert.Contains(output.GetDiagnostics(), d => d.Id == "CS0121");
+        Assert.Empty(run.Diagnostics); Assert.Contains(output.GetDiagnostics(), d => string.Equals(d.Id, "CS0121", StringComparison.Ordinal));
     }
 
     [Fact]

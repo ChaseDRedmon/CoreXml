@@ -45,7 +45,7 @@ internal static class NamespaceCopyCorpusAudit
         Assert.Equal(zip.Entries.Count, zip.Entries.Select(e => e.FullName).Distinct(StringComparer.Ordinal).Count());
         void Original(string file, int length, string sha)
         {
-            string relative = Relative + file; var entry = Assert.Single(zip.Entries, e => e.FullName == "xmlconf/" + relative);
+            string relative = Relative + file; var entry = Assert.Single(zip.Entries, e => string.Equals(e.FullName, "xmlconf/" + relative, StringComparison.Ordinal));
             Assert.Equal(length, entry.Length); using var stream = entry.Open(); var original = new byte[length]; stream.ReadExactly(original); Assert.Equal(-1, stream.ReadByte());
             Assert.Equal(sha, Hash(original)); Assert.Equal(original, ReadBounded(Path.Combine(corpus, relative), length));
         }
@@ -80,12 +80,12 @@ internal static class NamespaceCopyCorpusAudit
         Expect(report, "Mode", "namespace-copy"); Expect(report, "Schema", publicReader ? "namespace-copy-public-v1" : "namespace-copy-v1"); Expect(report, "CatalogSha256", CatalogHash);
         if (publicReader) CheckPublicShape(report, streamOutput, syncTokenReread);
         else Assert.False(report.TryGetProperty("Profile", out _));
-        var rows = report.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(pins.Select(p => p.Id), rows.Select(r => Get(r, "Id")));
+        var rows = report.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(pins.Select(p => p.Id), rows.Select(r => Get(r, "Id")), StringComparer.Ordinal);
         for (int i = 0; i < pins.Count; i++)
         {
             var row = rows[i]; var pin = pins[i];
             Expect(row, "InputSha256", pin.InputHash);
-            var routes = row.GetProperty("Routes").EnumerateArray().ToArray(); Assert.Equal(Routes, routes.Select(r => Get(r, "Route")));
+            var routes = row.GetProperty("Routes").EnumerateArray().ToArray(); Assert.Equal(Routes, routes.Select(r => Get(r, "Route")), StringComparer.Ordinal);
             foreach (var route in routes)
             {
                 VerifyEvents(route.GetProperty("SourceEvents"), pin);
@@ -171,7 +171,7 @@ internal static class NamespaceCopyCorpusAudit
                     events.Add(Named("end", "", defaultBinding, a)); break;
                 case NodeType.Text or NodeType.CDATA or NodeType.Whitespace or NodeType.SignificantWhitespace:
                     Assert.True(reader.Depth > 0, "Outside-root text/whitespace.");
-                    if (events.Count != 0 && events[^1].Kind == "text") events[^1] = events[^1] with { Value = events[^1].Value + reader.Value };
+                    if (events.Count != 0 && string.Equals(events[^1].Kind, "text", StringComparison.Ordinal)) events[^1] = events[^1] with { Value = events[^1].Value + reader.Value };
                     else events.Add(new("text", "", "", "", "", reader.Value, reader.Depth, defaultBinding, a, Xml, Xmlns));
                     break;
                 default: Assert.Fail($"Unexpected root-only output node: {reader.NodeType}."); break;
@@ -194,8 +194,8 @@ internal static class NamespaceCopyCorpusAudit
         Expect(report, "BytesProcessed", length); Expect(report, "CompletedReadBytes", length);
         var tokens = expectedEvents.EnumerateArray().Select(e => new
         {
-            Kind = Get(e, "Kind") switch { "element" => "StartElement", "end" => "EndElement", "attribute" => Get(e, "Namespace") == Xmlns ? "NamespaceDeclaration" : "Attribute", "text" => "Text", _ => throw new InvalidOperationException("Unknown event kind.") },
-            Name = Get(e, "Name"), Value = Get(e, "Value"), NamespaceUri = Get(e, "Namespace"), HasExpandedName = Get(e, "Kind") == "text" ? (bool?)null : true
+            Kind = Get(e, "Kind") switch { "element" => "StartElement", "end" => "EndElement", "attribute" => string.Equals(Get(e, "Namespace"), Xmlns, StringComparison.Ordinal) ? "NamespaceDeclaration" : "Attribute", "text" => "Text", _ => throw new InvalidOperationException("Unknown event kind.") },
+            Name = Get(e, "Name"), Value = Get(e, "Value"), NamespaceUri = Get(e, "Namespace"), HasExpandedName = string.Equals(Get(e, "Kind"), "text", StringComparison.Ordinal) ? (bool?)null : true
         });
         Expect(report, "Tokens", tokens);
     }

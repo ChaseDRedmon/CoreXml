@@ -77,9 +77,9 @@ public sealed class CandidateXml11ContentModelTests
                     Assert.Equal(model, reader.Dtd.Elements["r"].ContentModel);
                 }
                 if (reader.NodeType == CoreXmlNodeType.Text) text.Append(reader.Value);
-                if (reader.NodeType == CoreXmlNodeType.Element && reader.Name == "r")
+                if (reader.NodeType == CoreXmlNodeType.Element && string.Equals(reader.Name, "r", StringComparison.Ordinal))
                     Assert.Equal(attributes ? "default" : null, reader.GetAttribute("a"));
-                child |= reader.NodeType == CoreXmlNodeType.Element && reader.Name == "unexpected";
+                child |= reader.NodeType == CoreXmlNodeType.Element && string.Equals(reader.Name, "unexpected", StringComparison.Ordinal);
             }
             Assert.Equal("retained", text.ToString());
             Assert.True(child);

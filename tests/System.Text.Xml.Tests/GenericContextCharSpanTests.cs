@@ -21,12 +21,12 @@ public sealed class GenericContextCharSpanTests
     [Fact]
     public void Signature_is_unconstrained_nullable_annotated_and_exactly_warned()
     {
-        var method = Assert.Single(typeof(S).GetMethods(BindingFlags.Public | BindingFlags.Static), m => m.Name == nameof(S.Deserialize) && m.IsGenericMethodDefinition &&
+        var method = Assert.Single(typeof(S).GetMethods(BindingFlags.Public | BindingFlags.Static), m => string.Equals(m.Name, nameof(S.Deserialize), StringComparison.Ordinal) && m.IsGenericMethodDefinition &&
             m.GetParameters() is var p && p.Length == 2 && p[0].ParameterType == typeof(ReadOnlySpan<char>) && p[1].ParameterType == typeof(XmlSerializerContext));
         var type = Assert.Single(method.GetGenericArguments());
         Assert.Equal(GenericParameterAttributes.None, type.GenericParameterAttributes); Assert.Empty(type.GetGenericParameterConstraints());
         Assert.Equal(type, method.ReturnType);
-        var p = method.GetParameters(); Assert.Equal(new[] { "xml", "context" }, p.Select(x => x.Name));
+        var p = method.GetParameters(); Assert.Equal(new[] { "xml", "context" }, p.Select(x => x.Name), StringComparer.Ordinal);
         Assert.All(p, x => { Assert.False(x.IsOptional); Assert.False(x.HasDefaultValue); });
         Assert.Equal("Xml", p[0].GetCustomAttribute<StringSyntaxAttribute>()!.Syntax);
         var n = new NullabilityInfoContext(); Assert.All(p, x => Assert.Equal(NullabilityState.NotNull, n.Create(x).ReadState));
@@ -137,7 +137,7 @@ public sealed class GenericContextCharSpanTests
             }
             """;
         var refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Select(path => MetadataReference.CreateFromFile(path))
-            .Append(MetadataReference.CreateFromFile(typeof(S).Assembly.Location)).DistinctBy(reference => reference.Display).ToArray();
+            .Append(MetadataReference.CreateFromFile(typeof(S).Assembly.Location)).DistinctBy(reference => reference.Display, StringComparer.Ordinal).ToArray();
         var tree = CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp14));
         var compilation = CSharpCompilation.Create("GenericContextCharSpanBinding", [tree], refs,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));

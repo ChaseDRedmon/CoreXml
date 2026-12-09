@@ -105,7 +105,7 @@ namespace System.Text.Xml.CoreWCF
                 for (int i = 0; i < headers.Count; i++)
                 {
                     MessageHeaderInfo info = headers[i];
-                    if (info.Name == headerDescription.Name && info.Namespace == headerDescription.Namespace)
+                    if (string.Equals(info.Name, headerDescription.Name, StringComparison.Ordinal) && string.Equals(info.Namespace, headerDescription.Namespace, StringComparison.Ordinal))
                     {
                         matchedIndex = i;
                         break;

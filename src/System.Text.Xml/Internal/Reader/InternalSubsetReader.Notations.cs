@@ -21,13 +21,13 @@ internal sealed partial class InternalSubsetReader
         string? systemId = null;
         string keyword = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
         if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated notation external identifier keyword.");
-        if (keyword == "SYSTEM")
+        if (string.Equals(keyword, "SYSTEM", StringComparison.Ordinal))
         {
             await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             systemId = await ReadExternalIdLiteralAsync(false, retain, asynchronous, cancellationToken).ConfigureAwait(false);
         }
-        else if (keyword == "PUBLIC")
+        else if (string.Equals(keyword, "PUBLIC", StringComparison.Ordinal))
         {
             await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);

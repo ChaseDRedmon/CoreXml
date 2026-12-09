@@ -135,7 +135,7 @@ public sealed class QueueCollectionTests
             Assert.Equal(new[] { 1, 2, 3 }, value.ToArray());
             string wire = Serializer.Serialize(value, type);
             Assert.Equal(new[] { 1, 2, 3 }.Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                XElement.Parse(wire).Elements("Item").Select(e => e.Value));
+                XElement.Parse(wire).Elements("Item").Select(e => e.Value), StringComparer.Ordinal);
             Assert.Equal(System.Text.Json.JsonSerializer.Deserialize<System.Collections.Concurrent.ConcurrentQueue<int>>("[1,2,3]")!.ToArray(), value.ToArray());
         }
         else Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<anything/>", type));

@@ -21,7 +21,7 @@ public sealed class RuntimeTypeContextStreamTests
             null, [typeof(Stream), typeof(object), typeof(Type), typeof(XmlSerializerContext)], null)!;
         Assert.NotNull(method); Assert.False(method.IsGenericMethod); Assert.Equal(typeof(void), method.ReturnType);
         var args = method.GetParameters();
-        Assert.Equal(new[] { "utf8Xml", "value", "inputType", "context" }, args.Select(p => p.Name));
+        Assert.Equal(new[] { "utf8Xml", "value", "inputType", "context" }, args.Select(p => p.Name), StringComparer.Ordinal);
         Assert.All(args, p => { Assert.False(p.IsOptional); Assert.False(p.HasDefaultValue); });
         var n = new NullabilityInfoContext();
         Assert.Equal(NullabilityState.NotNull, n.Create(args[0]).ReadState);
@@ -118,13 +118,13 @@ public sealed class RuntimeTypeContextStreamTests
         using var stream = new SpyStream();
         S.Serialize(stream, new Base { Value = 17 }, typeof(Base), context);
         Assert.Equal("<selected><v>17</v></selected>", Encoding.UTF8.GetString(stream.Bytes));
-        Assert.Equal(new[] { "before", "get", "predicate", "after" }, trace);
+        Assert.Equal(new[] { "before", "get", "predicate", "after" }, trace, StringComparer.Ordinal);
         Assert.Equal(1, gets); Assert.Equal(1, predicates); Assert.Equal(0, factories);
         Assert.Same(info, context.Options.GetTypeInfo(typeof(Base))); Assert.Equal(1, context.Queries);
         Assert.Same(factory, info.CreateObject);
         trace.Clear(); using var repeated = new SpyStream();
         S.Serialize(repeated, new Base { Value = 17 }, typeof(Base), context);
-        Assert.Equal(stream.Bytes, repeated.Bytes); Assert.Equal(new[] { "before", "get", "predicate", "after" }, trace);
+        Assert.Equal(stream.Bytes, repeated.Bytes); Assert.Equal(new[] { "before", "get", "predicate", "after" }, trace, StringComparer.Ordinal);
         Assert.Equal(2, gets); Assert.Equal(2, predicates); Assert.Equal(0, factories); Assert.Equal(1, context.Queries);
         Assert.True(context.Options.IsReadOnly); Assert.False(stream.Closed);
     }
@@ -162,7 +162,7 @@ public sealed class RuntimeTypeContextStreamTests
         {
             "scalar" => (11, typeof(int)), "nullable" => (17, typeof(int?)), "nil" => (null, typeof(string)),
             "array" => (new[] { 11, 17 }, typeof(int[])), "list" => (new List<int> { 11, 17 }, typeof(IList<int>)),
-            _ => (new Dictionary<string, int> { ["Ω<&"] = 17 }, typeof(Dictionary<string, int>))
+            _ => (new Dictionary<string, int>(StringComparer.Ordinal) { ["Ω<&"] = 17 }, typeof(Dictionary<string, int>))
         };
         var (value, type) = profile;
         var context = new SelectiveContext(_ => throw new Exception("primitive metadata should not be queried"));
@@ -208,7 +208,7 @@ public sealed class RuntimeTypeContextStreamTests
         var context = new SelectiveContext(_ => info);
         using var stream = new SpyStream { FailFlush = true };
         var fault = Assert.Throws<IOException>(() => S.Serialize(stream, new Base(), typeof(Base), context));
-        Assert.Equal("flush sentinel", fault.Message); Assert.Equal(new[] { "before", "after" }, trace);
+        Assert.Equal("flush sentinel", fault.Message); Assert.Equal(new[] { "before", "after" }, trace, StringComparer.Ordinal);
         Assert.True(stream.Writes > 0); Assert.True(stream.Flushes > 0); Assert.False(stream.Closed);
     }
 

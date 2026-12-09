@@ -24,7 +24,7 @@ public sealed class RuntimeTypeCharSpanTests
         var method = typeof(S).GetMethod(nameof(S.Deserialize), BindingFlags.Public | BindingFlags.Static, null,
             [typeof(ReadOnlySpan<char>), typeof(Type), typeof(XmlSerializerOptions)], null)!;
         Assert.NotNull(method); Assert.False(method.IsGenericMethod); Assert.Equal(typeof(object), method.ReturnType);
-        var p = method.GetParameters(); Assert.Equal(new[] { "xml", "returnType", "options" }, p.Select(x => x.Name));
+        var p = method.GetParameters(); Assert.Equal(new[] { "xml", "returnType", "options" }, p.Select(x => x.Name), StringComparer.Ordinal);
         Assert.False(p[0].IsOptional); Assert.False(p[1].IsOptional); Assert.True(p[2].IsOptional); Assert.Null(p[2].DefaultValue);
         var n = new NullabilityInfoContext();
         Assert.Equal(NullabilityState.NotNull, n.Create(p[0]).ReadState); Assert.Equal(NullabilityState.NotNull, n.Create(p[1]).ReadState);
@@ -125,13 +125,13 @@ public sealed class RuntimeTypeCharSpanTests
         {
             "scalar" => (11, typeof(int)), "nullable" => (17, typeof(int?)), "nil" => (null, typeof(string)),
             "array" => (new[] { 11, 17 }, typeof(int[])), "list" => (new List<int> { 11, 17 }, typeof(IList<int>)),
-            _ => (new Dictionary<string, int> { ["Ω<&"] = 17 }, typeof(Dictionary<string, int>))
+            _ => (new Dictionary<string, int>(StringComparer.Ordinal) { ["Ω<&"] = 17 }, typeof(Dictionary<string, int>))
         };
         string xml = S.Serialize(item.Value, item.Type, new XmlSerializerOptions());
         object? result = S.Deserialize(xml.AsSpan(), item.Type, new XmlSerializerOptions());
         if (kind is "scalar" or "nullable") Assert.Equal(item.Value, result);
-        else if (kind == "nil") Assert.Null(result);
-        else if (kind == "dictionary") Assert.Equal(17, Assert.IsType<Dictionary<string, int>>(result)["Ω<&"]);
+        else if (string.Equals(kind, "nil", StringComparison.Ordinal)) Assert.Null(result);
+        else if (string.Equals(kind, "dictionary", StringComparison.Ordinal)) Assert.Equal(17, Assert.IsType<Dictionary<string, int>>(result)["Ω<&"]);
         else Assert.Equal(new[] { 11, 17 }, Assert.IsAssignableFrom<IEnumerable<int>>(result));
     }
 
@@ -186,8 +186,8 @@ public sealed class RuntimeTypeCharSpanTests
         Exception first = Xunit.Record.Exception(() => S.Deserialize("<r/>".AsSpan(), typeof(Model), options))!;
         Exception second = Xunit.Record.Exception(() => S.Deserialize("<r/>".AsSpan(), typeof(Model), options))!;
         Assert.NotNull(first); Assert.Same(first, second); Assert.Equal(1, calls); Assert.True(options.IsReadOnly);
-        if (kind == "miss") Assert.IsType<NotSupportedException>(first);
-        else if (kind == "wrong") Assert.Equal("Resolver returned metadata for a different type.", Assert.IsType<InvalidOperationException>(first).Message);
+        if (string.Equals(kind, "miss", StringComparison.Ordinal)) Assert.IsType<NotSupportedException>(first);
+        else if (string.Equals(kind, "wrong", StringComparison.Ordinal)) Assert.Equal("Resolver returned metadata for a different type.", Assert.IsType<InvalidOperationException>(first).Message);
         else Assert.Same(fault, first);
     }
 

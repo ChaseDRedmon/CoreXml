@@ -1,3 +1,4 @@
+#pragma warning disable MA0002, MA0024 // Tests explicitly verify native BCL default comparer semantics.
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
@@ -148,7 +149,7 @@ public sealed class ImmutableSortedSetCollectionTests
         public override Ranked Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         {
             Reads++; var parts = reader.ReadElementContentAsString().Split(':'); int rank = int.Parse(parts[0], CultureInfo.InvariantCulture);
-            if (parts.Length != 2 || parts[1] == "bad") throw BadPayload;
+            if (parts.Length != 2 || string.Equals(parts[1], "bad", StringComparison.Ordinal)) throw BadPayload;
             return new Ranked { Rank = rank, Label = parts[1], OnCompare = () => { OnCompare?.Invoke(); if (ThrowComparison) throw ComparisonFailure; } };
         }
         public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Ranked value, XmlSerializerOptions options) => throw new NotSupportedException();

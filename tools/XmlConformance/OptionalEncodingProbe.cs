@@ -31,13 +31,14 @@ internal static class OptionalEncodingProbe
         var inputs = new List<(string Id, byte[] Bytes, string Member)>();
         foreach (string id in selected.OrderBy(id => id, StringComparer.Ordinal))
         {
-            var test = cases.Single(t => (string?)t.Attribute("ID") == id);
-            var expected = new Dictionary<string, string> {
+            var test = cases.Single(t => string.Equals((string?)t.Attribute("ID"), id, StringComparison.Ordinal));
+            var expected = new Dictionary<string, string>(StringComparer.Ordinal)
+            {
                 ["ID"] = id, ["TYPE"] = "error", ["URI"] = id + ".xml",
                 ["ENTITIES"] = "parameter", ["SECTIONS"] = "4.3.3 [4,84]",
                 ["RECOMMENDATION"] = "XML1.0", ["NAMESPACE"] = "yes"
             };
-            if (test.Attributes().Count() != expected.Count || expected.Any(a => (string?)test.Attribute(a.Key) != a.Value))
+            if (test.Attributes().Count() != expected.Count || expected.Any(a => !string.Equals((string?)test.Attribute(a.Key), a.Value, StringComparison.Ordinal)))
                 throw new InvalidDataException("Optional encoding catalog attributes differ: " + id);
             Uri basis = new(manifest);
             foreach (var ancestor in test.AncestorsAndSelf().Reverse())
@@ -46,11 +47,11 @@ internal static class OptionalEncodingProbe
             Uri uri = new(basis, id + ".xml");
             string relative = Path.GetRelativePath(root, snapshot.Check(uri)).Replace(Path.DirectorySeparatorChar, '/');
             string member = "xmlconf/" + relative;
-            if (member != "xmlconf/japanese/" + id + ".xml")
+            if (!string.Equals(member, "xmlconf/japanese/" + id + ".xml", StringComparison.Ordinal))
                 throw new InvalidDataException("Optional encoding member path differs: " + id);
             byte[] bytes = snapshot.Read(uri);
             string hash = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-            if (hash != Originals[id].Hash)
+            if (!string.Equals(hash, Originals[id].Hash, StringComparison.Ordinal))
                 throw new InvalidDataException("Optional encoding original hash differs: " + id);
             inputs.Add((id, bytes, member));
         }

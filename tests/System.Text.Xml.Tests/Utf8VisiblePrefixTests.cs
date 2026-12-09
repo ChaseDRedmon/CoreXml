@@ -64,8 +64,8 @@ public sealed class Utf8VisiblePrefixTests
             tokens.AddRange(reader.Feed(bytes.AsSpan(i, 1), i == bytes.Length - 1, out int consumed));
             Assert.Equal(1, consumed);
         }
-        Assert.Equal(expected, Events(tokens));
-        Assert.Equal(expected, Events(new R(new(MaxDepth: 256), true).Feed(bytes, true, out _)));
+        Assert.Equal(expected, Events(tokens), StringComparer.Ordinal);
+        Assert.Equal(expected, Events(new R(new(MaxDepth: 256), true).Feed(bytes, true, out _)), StringComparer.Ordinal);
     }
 
     [Theory]
@@ -73,7 +73,7 @@ public sealed class Utf8VisiblePrefixTests
     [InlineData("nonempty")]
     public void Prefix_declared_only_in_popped_child_is_unbound_in_immediate_sibling(string form)
     {
-        string child = form == "empty" ? "<p:child xmlns:p='urn:local'/>" : "<p:child xmlns:p='urn:local'></p:child>";
+        string child = string.Equals(form, "empty", StringComparison.Ordinal) ? "<p:child xmlns:p='urn:local'/>" : "<p:child xmlns:p='urn:local'></p:child>";
         var reader = new R(namespaceAware: true);
         reader.Feed(Encoding.UTF8.GetBytes("<root>" + child), false, out _);
         Assert.Throws<FormatException>(() => reader.Feed("<p:sibling/>"u8, false, out _));
@@ -82,7 +82,7 @@ public sealed class Utf8VisiblePrefixTests
         var sink = new ArrayBufferWriter<byte>();
         var w = Writer(sink);
         w.StartElement("root"); w.StartElement("p:child"); w.Attribute("xmlns:p", "urn:local");
-        if (form == "nonempty") w.Text("");
+        if (string.Equals(form, "nonempty", StringComparison.Ordinal)) w.Text("");
         w.EndElement();
         byte[] committed = sink.WrittenSpan.ToArray();
         w.StartElement("p:sibling");
@@ -104,10 +104,10 @@ public sealed class Utf8VisiblePrefixTests
             A("xmlns:n", "urn:new"), A("xmlns:m", "urn:new"), A("xmlns", ""),
             A("xmlns:p", "urn:inner"), A("xmlns:q", "urn:inner"), A("xmlns:a", "urn:outer")
         };
-        if (failure == "lexical") attributes.AddRange(new[] { A("x", "1"), A("x", "2") });
-        if (failure == "expanded") attributes.AddRange(new[] { A("p:x", "1"), A("q:x", "2") });
-        if (failure == "declaration") attributes.Add(A("xmlns:n", "urn:other"));
-        if (failure == "unbound") attributes.Add(A("missing:x", "1"));
+        if (string.Equals(failure, "lexical", StringComparison.Ordinal)) attributes.AddRange(new[] { A("x", "1"), A("x", "2") });
+        if (string.Equals(failure, "expanded", StringComparison.Ordinal)) attributes.AddRange(new[] { A("p:x", "1"), A("q:x", "2") });
+        if (string.Equals(failure, "declaration", StringComparison.Ordinal)) attributes.Add(A("xmlns:n", "urn:other"));
+        if (string.Equals(failure, "unbound", StringComparison.Ordinal)) attributes.Add(A("missing:x", "1"));
         Assert.Throws<FormatException>(() => scope.Push("child", attributes));
         Assert.Equal("urn:default", scope.ElementNamespace);
         Assert.Equal("urn:outer", scope.AttributeNamespace("p:x"));

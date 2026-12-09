@@ -59,11 +59,11 @@ public sealed class LifecycleTests
         Assert.Empty(value.Trace); Assert.Null(created); var options = new XmlSerializerOptions { TypeInfoResolver = XmlTypeInfoResolver.Combine() };
         if (!read) {
             Assert.Equal("<m a=\"7\"><v>9</v></m>", Write(route, typed, value, options, info));
-            Assert.Equal(new[] { "before-write", "get-a", "predicate-a", "get-v", "predicate-v", "after-write" }, value.Trace); Assert.Equal(99, value.V); Assert.Null(created);
+            Assert.Equal(new[] { "before-write", "get-a", "predicate-a", "get-v", "predicate-v", "after-write" }, value.Trace, StringComparer.Ordinal); Assert.Equal(99, value.V); Assert.Null(created);
         }
         else {
             var copy = Read(route, typed, "<m a='12'><v>11</v></m>", options, info)!; Assert.Same(created, copy); Assert.Equal(12, copy.A); Assert.Equal(12, copy.V);
-            Assert.Equal(new[] { "factory", "before-read", "set-a", "set-v", "after-read" }, copy.Trace); Assert.Empty(value.Trace);
+            Assert.Equal(new[] { "factory", "before-read", "set-a", "set-v", "after-read" }, copy.Trace, StringComparer.Ordinal); Assert.Empty(value.Trace);
         }
     }
 
@@ -89,7 +89,7 @@ public sealed class LifecycleTests
             value.Trace.Clear();
             Assert.Equal("<m a=\"1\" b=\"2\"><first>4</first><last>3</last></m>", Write(route, true, value, options, info));
             Assert.Equal(new[] { "before", "get-a", "predicate-a", "get-b", "predicate-b", "get-first", "predicate-first",
-                "get-skip", "predicate-skip", "get-last", "predicate-last", "after" }, value.Trace);
+                "get-skip", "predicate-skip", "get-last", "predicate-last", "after" }, value.Trace, StringComparer.Ordinal);
         }
     }
 
@@ -112,8 +112,8 @@ public sealed class LifecycleTests
         int before = 0, after = 0; var failure = new IOException("member");
         var member = new XmlPropertyInfo("v", typeof(int), _ => throw failure, (_, _) => throw failure, XmlMemberKind.Element, "", true);
         var info = new XmlTypeInfo<Model>("m", () => new Model(), [member], "", _ => before++, _ => after++, o => { before++; ((Model)o).V = 900; }, _ => after++);
-        if (kind == "getter") Assert.Same(failure, Assert.Throws<IOException>(() => S.Serialize(new Model(), new XmlSerializerOptions(), info)));
-        else if (kind == "setter") Assert.Same(failure, Assert.Throws<IOException>(() => S.Deserialize("<m><v>9</v></m>", new XmlSerializerOptions(), info)));
+        if (string.Equals(kind, "getter", StringComparison.Ordinal)) Assert.Same(failure, Assert.Throws<IOException>(() => S.Serialize(new Model(), new XmlSerializerOptions(), info)));
+        else if (string.Equals(kind, "setter", StringComparison.Ordinal)) Assert.Same(failure, Assert.Throws<IOException>(() => S.Deserialize("<m><v>9</v></m>", new XmlSerializerOptions(), info)));
         else Assert.Throws<XmlProcessingException>(() => S.Deserialize("<m/>", new XmlSerializerOptions(), info));
         Assert.Equal(1, before); Assert.Equal(0, after);
     }
@@ -155,9 +155,9 @@ public sealed class LifecycleTests
             new XmlPropertyInfo("Foreign", typeof(Holder), o => ((Node)o).Foreign, (o,v) => ((Node)o).Foreign = (Holder?)v)], "",
             o => trace.Add("bw:" + ((Node)o).V), o => trace.Add("aw:" + ((Node)o).V), _ => trace.Add("br"), o => trace.Add("ar:" + ((Node)o).V));
         var holder = new XmlTypeInfo<Holder>("h", () => new Holder(), [new XmlPropertyInfo("Inner", typeof(Node), o => ((Holder)o).Inner, (o,v) => ((Holder)o).Inner = (Node?)v)]); var resolver = new FixedResolver(holder); var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
-        var root = new Node { V = 1, Next = new Node { V = 2 }, Items = [new Node { V = 3 }], Map = new() { ["k"] = new Node { V = 4 } }, Foreign = new Holder { Inner = new Node { V = 5 } } };
-        string xml = S.Serialize(root, options, info); Assert.Equal(new[] { "bw:1", "bw:2", "aw:2", "bw:3", "aw:3", "bw:4", "aw:4", "bw:5", "aw:5", "aw:1" }, trace); trace.Clear();
-        var copy = S.Deserialize(xml, options, info)!; Assert.Equal(2, copy.Next!.V); Assert.Equal(3, copy.Items.Single().V); Assert.Equal(4, copy.Map["k"].V); Assert.Equal(5, copy.Foreign!.Inner!.V); Assert.Equal(5, factories); Assert.Equal(5, trace.Count(s => s == "br")); Assert.Equal(new[] { "ar:2", "ar:3", "ar:4", "ar:5", "ar:1" }, trace.Where(s => s.StartsWith("ar:", StringComparison.Ordinal)));
+        var root = new Node { V = 1, Next = new Node { V = 2 }, Items = [new Node { V = 3 }], Map = new(StringComparer.Ordinal) { ["k"] = new Node { V = 4 } }, Foreign = new Holder { Inner = new Node { V = 5 } } };
+        string xml = S.Serialize(root, options, info); Assert.Equal(new[] { "bw:1", "bw:2", "aw:2", "bw:3", "aw:3", "bw:4", "aw:4", "bw:5", "aw:5", "aw:1" }, trace, StringComparer.Ordinal); trace.Clear();
+        var copy = S.Deserialize(xml, options, info)!; Assert.Equal(2, copy.Next!.V); Assert.Equal(3, copy.Items.Single().V); Assert.Equal(4, copy.Map["k"].V); Assert.Equal(5, copy.Foreign!.Inner!.V); Assert.Equal(5, factories); Assert.Equal(5, trace.Count(s => string.Equals(s, "br", StringComparison.Ordinal))); Assert.Equal(new[] { "ar:2", "ar:3", "ar:4", "ar:5", "ar:1" }, trace.Where(s => s.StartsWith("ar:", StringComparison.Ordinal)), StringComparer.Ordinal);
         Assert.Equal(1, resolver.Calls); Assert.Throws<NotSupportedException>(() => S.Serialize(root, options)); Assert.Equal(2, resolver.Calls); Assert.Throws<NotSupportedException>(() => S.Serialize(root, options)); Assert.Equal(2, resolver.Calls);
     }
 

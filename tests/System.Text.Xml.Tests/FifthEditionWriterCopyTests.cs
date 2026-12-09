@@ -95,7 +95,7 @@ public sealed class FifthEditionWriterCopyTests
         const string right = "<q:r xmlns:q=\"u\" q:a=\"v\"/>";
         Assert.Equal(Trace(left, false), Trace(right, false));
         Assert.False(Trace(left, true).SequenceEqual(Trace(right, true)));
-        Assert.NotEqual(left, right);
+        Assert.NotEqual(left, right, StringComparer.Ordinal);
     }
 
     [Theory]
@@ -216,7 +216,7 @@ public sealed class FifthEditionWriterCopyTests
             result.Add($"E|{(spelling ? r.Name : r.LocalName)}|{r.NamespaceURI}");
             var attributes = new List<string>();
             while (r.MoveToNextAttribute())
-                if (spelling || r.NamespaceURI != Xmlns)
+                if (spelling || !string.Equals(r.NamespaceURI, Xmlns, StringComparison.Ordinal))
                     attributes.Add($"A|{(spelling ? r.Name : r.LocalName)}|{r.NamespaceURI}|{r.Value}");
             result.AddRange(attributes.OrderBy(x => x, StringComparer.Ordinal));
             r.MoveToElement();

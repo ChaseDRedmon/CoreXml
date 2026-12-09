@@ -58,7 +58,7 @@ public sealed class RuleIndexOriginalCorpusTests(ITestOutputHelper output)
             // contains eight of those identities. Original metadata is retained.
             if (member.StartsWith(originalMisc, StringComparison.Ordinal))
             {
-                Assert.Contains(r.Id, new[] { "hst-bh-001", "hst-bh-002", "hst-bh-003", "hst-bh-004", "hst-bh-005", "hst-bh-006", "hst-lhs-007", "hst-lhs-008", "hst-lhs-009" });
+                Assert.Contains(r.Id, new[] { "hst-bh-001", "hst-bh-002", "hst-bh-003", "hst-bh-004", "hst-bh-005", "hst-bh-006", "hst-lhs-007", "hst-lhs-008", "hst-lhs-009" }, StringComparer.Ordinal);
                 member = "xmlconf/eduni/misc/" + member[originalMisc.Length..];
             }
             var attributes = new Dictionary<string, string>(StringComparer.Ordinal) { ["ENTITIES"] = "none", ["RECOMMENDATION"] = "XML1.0", ["NAMESPACE"] = "yes" };
@@ -87,7 +87,7 @@ public sealed class RuleIndexOriginalCorpusTests(ITestOutputHelper output)
             bool ibm = id.StartsWith("ibm-", StringComparison.Ordinal);
             // These literal raw TEST attributes are independent of DTD default
             // expansion (id09 omits its defaults in the actual catalog entry).
-            var expected = new Dictionary<string, string> { ["ID"] = id, ["TYPE"] = "invalid" };
+            var expected = new Dictionary<string, string>(StringComparer.Ordinal) { ["ID"] = id, ["TYPE"] = "invalid" };
             expected["URI"] = ibm ? "invalid/P60/ibm60i02.xml" : $"invalid/{id}.xml";
             expected["SECTIONS"] = ibm ? "3.3.2" : "3.3.1";
             if (ibm) { expected["ENTITIES"] = "none"; expected["OUTPUT"] = "invalid/P60/out/ibm60i02.xml"; }
@@ -123,9 +123,9 @@ public sealed class RuleIndexOriginalCorpusTests(ITestOutputHelper output)
         {
             string source = new UTF8Encoding(false, true).GetString(ReadMember(archive, catalog));
             // Exact retained Python raw-entry grammar, not a new XML parser.
-            foreach (Match tag in Regex.Matches(source, @"<TEST\b([^>]+)>"))
+            foreach (Match tag in Regex.Matches(source, @"<TEST\b(?<attrs>[^>]+)>", RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1)))
             {
-                var attributes = Regex.Matches(tag.Groups[1].Value, "([A-Z]+)\\s*=\\s*([\"'])(.*?)\\2").ToDictionary(m => m.Groups[1].Value, m => m.Groups[3].Value, StringComparer.Ordinal);
+                var attributes = Regex.Matches(tag.Groups["attrs"].Value, "(?<name>[A-Z]+)\\s*=\\s*(?<q>[\"'])(?<val>.*?)\\k<q>", RegexOptions.ExplicitCapture, TimeSpan.FromSeconds(1)).ToDictionary(m => m.Groups["name"].Value, m => m.Groups["val"].Value, StringComparer.Ordinal);
                 if (!attributes.TryGetValue("ID", out string? id)) continue;
                 if (!result.TryGetValue(id, out var entries)) result.Add(id, entries = []);
                 entries.Add(new RawEntry(catalog, attributes));

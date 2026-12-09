@@ -44,7 +44,7 @@ internal sealed partial class InternalSubsetReader
         await ExpectAsync('#', asynchronous, cancellationToken).ConfigureAwait(false);
         string keyword = await ReadNameTokenAsync(false, NameTokenContext.Ordinary, asynchronous, cancellationToken).ConfigureAwait(false);
         if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated mixed-content keyword.");
-        if (keyword != "PCDATA") _input.Throw(ParserErrorCode.MalformedSubset, "Mixed content must begin with #PCDATA.");
+        if (!string.Equals(keyword, "PCDATA", StringComparison.Ordinal)) _input.Throw(ParserErrorCode.MalformedSubset, "Mixed content must begin with #PCDATA.");
         model?.Append("#PCDATA");
         bool hasNames = false;
         HashSet<string>? names = particles is not null ? new(StringComparer.Ordinal) : null;

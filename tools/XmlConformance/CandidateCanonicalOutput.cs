@@ -16,7 +16,7 @@ internal static class CandidateCanonicalOutput
     public static byte[] Render(ReadOnlyMemory<byte> input, int maxOutputBytes, bool dtdAware = false,
         string? documentFileName = null, Uri? documentUri = null)
     {
-        if (maxOutputBytes <= 0) throw new ArgumentOutOfRangeException(nameof(maxOutputBytes));
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxOutputBytes);
         if (input.Length > MaxInputBytes) throw new CanonicalResourceLimitException("Canonical input byte limit.");
 
         var reader = new Utf8XmlReader(
@@ -176,11 +176,11 @@ internal static class CandidateCanonicalOutput
                         }
                         // Preserve the existing finite remote authority-root profile.
                         if (!relative && (!Uri.TryCreate(systemId, UriKind.Absolute, out var uri)
-                            || (uri.Scheme != "http" && uri.Scheme != "https")
-                            || uri.UserInfo.Length != 0 || uri.AbsolutePath != "/"
-                            || uri.Query.Length != 0 || uri.Fragment.Length != 0
-                            || systemId != uri.AbsoluteUri
-                            || systemId.Any(c => c > 127 || c == '\'' || c == '%')))
+                            || (!string.Equals(uri.Scheme, "http", StringComparison.Ordinal) && !string.Equals(uri.Scheme, "https", StringComparison.Ordinal))
+                            || uri.UserInfo.Length != 0 || !string.Equals(uri.AbsolutePath, "/"
+, StringComparison.Ordinal) || uri.Query.Length != 0 || uri.Fragment.Length != 0
+                            || !string.Equals(systemId, uri.AbsoluteUri
+, StringComparison.Ordinal) || systemId.Any(c => c > 127 || c == '\'' || c == '%')))
                             throw new NotSupportedException("Canonical notation system identifier is outside the finite ASCII authority-root, direct document-relative or local file shortest-path profile.");
                         Write(notation.PublicId is null ? " SYSTEM '" : " '");
                         Write(systemId);
@@ -289,7 +289,7 @@ internal static class CandidateCanonicalOutput
                     else CaptureInstruction(reader.Name, reader.Value);
                     break;
                 case CoreXmlNodeType.XmlDeclaration:
-                    if (reader.GetAttribute("version") != "1.0")
+                    if (!string.Equals(reader.GetAttribute("version"), "1.0", StringComparison.Ordinal))
                         throw new NotSupportedException("Decoded canonical output requires XML version 1.0.");
                     break;
                 case CoreXmlNodeType.Comment:
@@ -319,8 +319,8 @@ internal static class CandidateCanonicalOutput
 
         string targetPath = value[5..];
         string documentPath = basis[7..];
-        if (targetPath == documentPath
-            || targetPath.StartsWith(documentPath + "/", StringComparison.Ordinal)) return false;
+        if (string.Equals(targetPath, documentPath
+, StringComparison.Ordinal) || targetPath.StartsWith(documentPath + "/", StringComparison.Ordinal)) return false;
         string[] directories = documentPath[1..].Split('/');
         string[] target = targetPath[1..].Split('/');
         int directoryCount = directories.Length - 1;

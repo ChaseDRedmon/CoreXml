@@ -25,7 +25,7 @@ internal sealed class MatrixArchiveVerification : IDisposable
             if (input.ReadByte() != -1) throw new InvalidDataException("Archive changed while snapshotting.");
         }
         Sha256 = Convert.ToHexString(SHA256.HashData(bytes)).ToLowerInvariant();
-        if (Sha256 != pinnedHash)
+        if (!string.Equals(Sha256, pinnedHash, StringComparison.Ordinal))
             throw new InvalidDataException("Supplied archive does not match the pinned SHA-256.");
         // The ZIP parser sees exactly the bytes hashed above, never a reopened file.
         source = new MemoryStream(bytes, writable: false);

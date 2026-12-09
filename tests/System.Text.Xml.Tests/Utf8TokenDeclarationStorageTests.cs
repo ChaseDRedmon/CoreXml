@@ -14,7 +14,7 @@ public sealed class Utf8TokenDeclarationStorageTests
     [InlineData("long", true)]
     public void Declaration_value_is_owned_normalized_and_survives_later_feeds(string version, bool allow)
     {
-        if (version == "long") version = "1." + new string('7', 65536);
+        if (string.Equals(version, "long", StringComparison.Ordinal)) version = "1." + new string('7', 65536);
         string body = $"version \t= '{version}'\r\nencoding=\"uTf-8\" standalone = 'yes' \r";
         string normalized = body.Replace("\r\n", "\n").Replace('\r', '\n');
         byte[] input = Encoding.UTF8.GetBytes("<?xml \t" + body + "?>");
@@ -62,8 +62,8 @@ public sealed class Utf8TokenDeclarationStorageTests
     public void Declaration_adjudication_waits_for_close_and_syntax_precedes_policy(
         string version, string encoding, string trailing, bool bom, bool allow, string? failure)
     {
-        if (encoding == "X-long") encoding = "X-" + new string('a', 65536);
-        if (encoding == "X-invalid") encoding = "X-" + new string('a', 65536) + "/";
+        if (string.Equals(encoding, "X-long", StringComparison.Ordinal)) encoding = "X-" + new string('a', 65536);
+        if (string.Equals(encoding, "X-invalid", StringComparison.Ordinal)) encoding = "X-" + new string('a', 65536) + "/";
         byte[] prefix = Encoding.UTF8.GetBytes((bom ? "\uFEFF" : "") +
             $"<?xml version='{version}' encoding='{encoding}'{trailing}?");
         var reader = new R(null, false, true, allow);
@@ -80,10 +80,10 @@ public sealed class Utf8TokenDeclarationStorageTests
         else
         {
             Assert.NotNull(error);
-            Assert.Equal(failure == "policy" ? typeof(R.PolicyException) : typeof(FormatException), error.GetType());
+            Assert.Equal(string.Equals(failure, "policy", StringComparison.Ordinal) ? typeof(R.PolicyException) : typeof(FormatException), error.GetType());
             if (error is R.PolicyException policy) Assert.Equal(R.FailureKind.Unsupported, policy.Kind);
-            if (failure == "bom") Assert.Contains("contradicts the initial UTF-8 BOM", error.Message);
-            if (failure == "syntax") Assert.DoesNotContain("contradicts the initial UTF-8 BOM", error.Message);
+            if (string.Equals(failure, "bom", StringComparison.Ordinal)) Assert.Contains("contradicts the initial UTF-8 BOM", error.Message);
+            if (string.Equals(failure, "syntax", StringComparison.Ordinal)) Assert.DoesNotContain("contradicts the initial UTF-8 BOM", error.Message);
             Assert.Throws<InvalidOperationException>(() => reader.Feed("<r/>"u8, true, out _));
         }
     }

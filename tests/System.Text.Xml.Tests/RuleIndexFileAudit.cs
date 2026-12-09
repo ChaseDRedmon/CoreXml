@@ -21,7 +21,7 @@ internal static class RuleIndexFileAudit
     {
         Assert.True(Path.IsPathFullyQualified(path), "Expected an explicit absolute local input path.");
         var file = new FileInfo(path);
-        Assert.True(file.Exists && file.LinkTarget is null && (file.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == 0, "Expected a local file, not a link or directory.");
+        Assert.True(file.Exists && file.LinkTarget is null && (file.Attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint)) == FileAttributes.None, "Expected a local file, not a link or directory.");
         // Empty JSON cannot be valid. On the supported host this also rejects
         // empty special files such as a FIFO before a potentially blocking open.
         Assert.InRange(file.Length, 1, limit);

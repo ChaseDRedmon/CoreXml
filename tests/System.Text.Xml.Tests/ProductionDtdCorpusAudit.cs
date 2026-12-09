@@ -46,7 +46,7 @@ internal static class ProductionDtdCorpusAudit
             Assert.NotEmpty(name);
             Assert.DoesNotContain('\\', name); Assert.DoesNotContain(':', name);
             var parts = name.Split('/');
-            Assert.All(parts, part => { Assert.DoesNotContain(part, new[] { "", ".", ".." }); Assert.All(part, c => Assert.True(c >= 32)); });
+            Assert.All(parts, part => { Assert.DoesNotContain(part, new[] { "", ".", ".." }, StringComparer.Ordinal); Assert.All(part, c => Assert.True(c >= 32)); });
             int kind = entry.ExternalAttributes >> 16 & 0xf000;
             Assert.Contains(kind, new[] { 0, directoryEntry ? 0x4000 : 0x8000 });
             if (directoryEntry) { Assert.Equal(0, entry.Length); Assert.DoesNotContain(name, names); }
@@ -85,14 +85,14 @@ internal static class ProductionDtdCorpusAudit
 
     private static JsonElement ArchivedMetadata(JsonElement report, string? generation, bool eventReader)
     {
-        var copy = report.EnumerateObject().ToDictionary(p => p.Name, p => p.Value);
+        var copy = report.EnumerateObject().ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
         if (generation is null)
         {
             copy.Remove("RoutingContract");
             if (eventReader) copy.Remove("EngineLabelSemantics");
             else
             {
-                var policy = copy["Policy"].EnumerateObject().ToDictionary(p => p.Name, p => p.Value);
+                var policy = copy["Policy"].EnumerateObject().ToDictionary(p => p.Name, p => p.Value, StringComparer.Ordinal);
                 policy.Remove("ReaderBackend"); policy.Add("UseNativeReader", JsonSerializer.SerializeToElement(false));
                 copy["Policy"] = JsonSerializer.SerializeToElement(policy);
             }
@@ -145,7 +145,8 @@ internal static class ProductionDtdCorpusAudit
         var identity = report.GetProperty("EngineIdentity");
         CheckProductionIdentity(identity, Get(report, "Runtime"), eventReader: false, generation, live);
         bool owned = identity.TryGetProperty("OwnedExceptionType", out _);
-        var policy = new Dictionary<string, object> { ["AllowDtd"] = true, ["ExternalResolution"] = "denied", ["SuppliedDependencies"] = 0,
+        var policy = new Dictionary<string, object>(StringComparer.Ordinal)
+        { ["AllowDtd"] = true, ["ExternalResolution"] = "denied", ["SuppliedDependencies"] = 0,
             ["SuppliedResolver"] = false, ["OrdinaryTransport"] = "original-byte-readonly-MemoryStream", ["CappedTransport"] = "original-byte-nonseekable-ShortReadStream", ["MaximumBytesPerRead"] = 3 };
         if (generation is null) policy["UseNativeReader"] = false;
         else policy["ReaderBackend"] = "owned-core-reader";
@@ -189,7 +190,7 @@ internal static class ProductionDtdCorpusAudit
     internal static JsonElement Observation(JsonElement value)
     {
         Fields(value, "Status", "Validation", "Exception");
-        if (Get(value, "Status") == "threw")
+        if (string.Equals(Get(value, "Status"), "threw", StringComparison.Ordinal))
         {
             Null(value, "Validation");
             return JsonSerializer.SerializeToElement(new { Status = "threw", Validation = (object?)null, Exception = ExceptionWithoutRaw(value.GetProperty("Exception"), 0) });
@@ -197,7 +198,7 @@ internal static class ProductionDtdCorpusAudit
         Expect(value, "Status", "returned"); Null(value, "Exception");
         var verdict = value.GetProperty("Validation");
         Fields(verdict, "Validity", "ReachedEndOfFile", "IsComplete", "DocumentTypeName", "Standalone", "Rule", "Message", "BaseUri", "LineNumber", "LinePosition");
-        Assert.Contains(Get(verdict, "Validity"), new[] { "Valid", "Invalid", "Incomplete" });
+        Assert.Contains(Get(verdict, "Validity"), new[] { "Valid", "Invalid", "Incomplete" }, StringComparer.Ordinal);
         _ = verdict.GetProperty("ReachedEndOfFile").GetBoolean(); _ = verdict.GetProperty("IsComplete").GetBoolean();
         Assert.Contains(verdict.GetProperty("Standalone").ValueKind, new[] { JsonValueKind.Null, JsonValueKind.True, JsonValueKind.False });
         NullableStrings(verdict, "DocumentTypeName", "Rule", "Message", "BaseUri"); NullableInts(verdict, "LineNumber", "LinePosition");
@@ -211,35 +212,34 @@ internal static class ProductionDtdCorpusAudit
         Nonempty(error, "Type", "Raw"); Assert.Equal(JsonValueKind.String, error.GetProperty("Message").ValueKind);
         _ = error.GetProperty("HResult").GetInt32();
         NullableStrings(error, "SourceUri", "ParserCode"); NullableInts(error, "LineNumber", "LinePosition");
-        var result = error.EnumerateObject().Where(p => p.Name is not ("Raw" or "Inner")).ToDictionary(p => p.Name, p => (object?)p.Value);
+        var result = error.EnumerateObject().Where(p => p.Name is not ("Raw" or "Inner")).ToDictionary(p => p.Name, p => (object?)p.Value, StringComparer.Ordinal);
         var inner = error.GetProperty("Inner"); result.Add("Inner", inner.ValueKind == JsonValueKind.Null ? null : ExceptionWithoutRaw(inner, depth + 1));
         return result;
     }
 
     internal static bool Denial(JsonElement value, bool owned)
     {
-        if (Get(value, "Status") != "threw") return false;
+        if (!string.Equals(Get(value, "Status"), "threw", StringComparison.Ordinal)) return false;
         var error = value.GetProperty("Exception"); var inner = error.GetProperty("Inner");
-        return Get(error, "Type") == (owned ? "System.Text.Xml.XmlProcessingException" : "System.Xml.XmlException")
-            && inner.ValueKind != JsonValueKind.Null && Get(inner, "Type") == "System.Text.Xml.Internal.Reader.ParserFailure"
-            && Get(inner, "ParserCode") == "ExternalResource"
-            && (!owned || (error.GetProperty("ParserCode").ValueKind == JsonValueKind.Null
+        return string.Equals(Get(error, "Type"), owned ? "System.Text.Xml.XmlProcessingException" : "System.Xml.XmlException", StringComparison.Ordinal) && inner.ValueKind != JsonValueKind.Null && string.Equals(Get(inner, "Type"), "System.Text.Xml.Internal.Reader.ParserFailure"
+, StringComparison.Ordinal) && string.Equals(Get(inner, "ParserCode"), "ExternalResource"
+, StringComparison.Ordinal) && (!owned || (error.GetProperty("ParserCode").ValueKind == JsonValueKind.Null
                 && new[] { "LineNumber", "LinePosition" }.All(field => Positive(error, field) && Equivalent(error.GetProperty(field), inner.GetProperty(field)))));
     }
 
     internal static bool Qualified(JsonElement value, bool e13)
     {
-        if (Get(value, "Status") != "returned") return false;
+        if (!string.Equals(Get(value, "Status"), "returned", StringComparison.Ordinal)) return false;
         var verdict = value.GetProperty("Validation");
         if (!verdict.GetProperty("ReachedEndOfFile").GetBoolean() || string.IsNullOrWhiteSpace(Get(verdict, "DocumentTypeName"))) return false;
         bool located = Get(verdict, "BaseUri") == "" && Positive(verdict, "LineNumber") && Positive(verdict, "LinePosition")
             && !string.IsNullOrWhiteSpace(Get(verdict, "Rule")) && !string.IsNullOrWhiteSpace(Get(verdict, "Message"));
         string validity = Get(verdict, "Validity");
         bool complete = verdict.GetProperty("IsComplete").GetBoolean();
-        if (e13) return validity == "Invalid" && !complete && Get(verdict, "Rule") == "EntityDeclared" && located && verdict.GetProperty("Standalone").ValueKind == JsonValueKind.Null;
+        if (e13) return string.Equals(validity, "Invalid", StringComparison.Ordinal) && !complete && string.Equals(Get(verdict, "Rule"), "EntityDeclared", StringComparison.Ordinal) && located && verdict.GetProperty("Standalone").ValueKind == JsonValueKind.Null;
         if (!complete) return false;
-        return validity == "Valid" ? new[] { "Rule", "Message", "BaseUri", "LineNumber", "LinePosition" }.All(field => verdict.GetProperty(field).ValueKind == JsonValueKind.Null)
-            : validity == "Invalid" && located;
+        return string.Equals(validity, "Valid", StringComparison.Ordinal) ? new[] { "Rule", "Message", "BaseUri", "LineNumber", "LinePosition" }.All(field => verdict.GetProperty(field).ValueKind == JsonValueKind.Null)
+            : string.Equals(validity, "Invalid", StringComparison.Ordinal) && located;
     }
 
     private static bool Positive(JsonElement value, string field) => value.GetProperty(field).ValueKind == JsonValueKind.Number && value.GetProperty(field).TryGetInt32(out int number) && number > 0;
@@ -255,7 +255,7 @@ internal static class ProductionDtdCorpusAudit
             return null;
         }
         string generation = contract.GetString()!;
-        Assert.Contains(generation, new[] { "historical-native-reader-source-v1", "consolidated-core-reader-source-v2" });
+        Assert.Contains(generation, new[] { "historical-native-reader-source-v1", "consolidated-core-reader-source-v2" }, StringComparer.Ordinal);
         if (eventReader) Expect(report, "EngineLabelSemantics", "Engine is a logical selection key. production with --production-native-reader is the nonshipping historical native control, not the shipping owned factory; EngineIdentity.Components records the actual route. Other engines retain their existing meaning.");
         else Assert.False(report.TryGetProperty("EngineLabelSemantics", out _));
         return generation;
@@ -278,7 +278,7 @@ internal static class ProductionDtdCorpusAudit
         Expect(identity.GetProperty("BuildAssertion"), "Status", "unverified-build-assertion");
         var actualRuntime = identity.GetProperty("Runtime"); Expect(actualRuntime, "Framework", runtime); Nonempty(actualRuntime, "Version"); Nonempty(identity, "Limitations");
         var components = new[] { identity.GetProperty("Tool") }.Concat(identity.GetProperty("Components").EnumerateArray()).ToArray();
-        Assert.Equal(new[] { "XmlConformance", role, "System.Xml-support-not-production-parser" }, components.Select(c => Get(c, "Role")));
+        Assert.Equal(new[] { "XmlConformance", role, "System.Xml-support-not-production-parser" }, components.Select(c => Get(c, "Role")), StringComparer.Ordinal);
         foreach (var component in components)
         {
             Nonempty(component, "Name", "AssemblyVersion", "InformationalVersion", "FileVersion", "SourceRevisionBuildAssertion");
@@ -326,7 +326,7 @@ internal static class ProductionDtdCorpusAudit
         Expect(axes, "EntityCharacterLimit", 1048576); Expect(axes, "EntityDepthLimit", 64); Expect(axes, "ContentModelDepthLimit", 64); Expect(axes, "CompleteProfile", false);
         CheckSnapshot(report.GetProperty("Provenance"), zip, input);
         var rows = report.GetProperty("Rows").EnumerateArray().ToArray();
-        Assert.Equal(Profiles, rows.Select(r => Get(r.GetProperty("Profile"), "Id")));
+        Assert.Equal(Profiles, rows.Select(r => Get(r.GetProperty("Profile"), "Id")), StringComparer.Ordinal);
         var observed = new List<JsonElement>();
         foreach (var row in rows)
         {
@@ -338,11 +338,11 @@ internal static class ProductionDtdCorpusAudit
             Assert.Equal(Enumerable.Range(1, 2585), cases.Select(c => c.GetProperty("Ordinal").GetInt32()));
             foreach (var test in cases)
             {
-                bool e13 = Get(test, "Id") == "rmt-e3e-13";
-                if (!e13 || profile != "XML10-ed5")
+                bool e13 = string.Equals(Get(test, "Id"), "rmt-e3e-13", StringComparison.Ordinal);
+                if (!e13 || !string.Equals(profile, "XML10-ed5", StringComparison.Ordinal))
                 {
                     Expect(test, "ExecutionStatus", "not-run"); Null(test, "InputSha256", "EventEvaluation", "ProductionEvaluation");
-                    Assert.DoesNotContain(Get(test, "Status"), new[] { "pass", "fail", "harness-error" }); Assert.NotEqual("harness-error", Get(test, "CoverageStatus"));
+                    Assert.DoesNotContain(Get(test, "Status"), new[] { "pass", "fail", "harness-error" }, StringComparer.Ordinal); Assert.NotEqual("harness-error", Get(test, "CoverageStatus"), StringComparer.Ordinal);
                     if (e13) { bool ns = profile.StartsWith("NS", StringComparison.Ordinal); Expect(test, "CoverageStatus", ns ? "not-applicable" : "applicable"); Expect(test, "Status", ns ? "not-applicable" : "not-evaluated"); }
                     continue;
                 }
@@ -370,14 +370,14 @@ internal static class ProductionDtdCorpusAudit
         Expect(snapshot, "Verified", true); Expect(snapshot, "ArchiveMemberPrefix", "xmlconf/"); Expect(snapshot, "OverlayControlExcluded", true);
         Expect(snapshot, "ArchiveMembers", 3697); Expect(snapshot, "ArchiveLimit", 67108864); Expect(snapshot, "MemberLimit", 100000); Expect(snapshot, "ExpandedLimit", 268435456);
         var members = snapshot.GetProperty("Members").EnumerateArray().ToArray(); Assert.InRange(members.Length, 1, 10000);
-        var names = members.Select(m => Get(m, "Member")).ToArray(); Assert.Equal(names.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal), names);
+        var names = members.Select(m => Get(m, "Member")).ToArray(); Assert.Equal(names.Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal), names, StringComparer.Ordinal);
         Expect(snapshot, "Files", members.Length); Expect(snapshot, "Bytes", members.Sum(m => m.GetProperty("Bytes").GetInt64()));
         foreach (var member in members)
         {
             Fields(member, "Member", "Bytes", "Sha256"); VerifyMember(zip, Get(member, "Member"), member.GetProperty("Bytes").GetInt32(), Get(member, "Sha256"));
         }
-        Assert.Contains(members, m => Get(m, "Member") == "xmlconf/xmlconf.xml" && Get(m, "Sha256") == ManifestHash);
-        Assert.Contains(members, m => Get(m, "Member") == input.Path && Get(m, "Sha256") == input.Sha256 && m.GetProperty("Bytes").GetInt32() == input.Length);
+        Assert.Contains(members, m => string.Equals(Get(m, "Member"), "xmlconf/xmlconf.xml", StringComparison.Ordinal) && string.Equals(Get(m, "Sha256"), ManifestHash, StringComparison.Ordinal));
+        Assert.Contains(members, m => string.Equals(Get(m, "Member"), input.Path, StringComparison.Ordinal) && string.Equals(Get(m, "Sha256"), input.Sha256, StringComparison.Ordinal) && m.GetProperty("Bytes").GetInt32() == input.Length);
     }
 
     internal static void VerifyMember(ZipArchive zip, string name, int length, string hash)
@@ -443,7 +443,7 @@ internal static class ProductionDtdCorpusAudit
         // The former Python audit distinguishes integer and floating JSON values.
         static bool ExactNumbers(JsonElement left, JsonElement right) => left.ValueKind switch
         {
-            JsonValueKind.Number => left.GetRawText() == right.GetRawText(),
+            JsonValueKind.Number => string.Equals(left.GetRawText(), right.GetRawText(), StringComparison.Ordinal),
             JsonValueKind.Object => left.EnumerateObject().All(p => ExactNumbers(p.Value, right.GetProperty(p.Name))),
             JsonValueKind.Array => left.EnumerateArray().Zip(right.EnumerateArray()).All(p => ExactNumbers(p.First, p.Second)),
             _ => true

@@ -40,7 +40,7 @@ public abstract class AsyncWriteBench<T> : IDisposable where T : class
     }
 
     [GlobalCleanup]
-    public void Dispose() => _output?.Dispose();
+    public void Dispose() { _output?.Dispose(); GC.SuppressFinalize(this); }
 
     private void ResetOutput()
     {
@@ -113,7 +113,7 @@ public class AsyncScalarReadBench : IDisposable
     }
 
     [GlobalCleanup]
-    public void Dispose() => _input?.Dispose();
+    public void Dispose() { _input?.Dispose(); GC.SuppressFinalize(this); }
 
     [Benchmark]
     public async Task<string?> ReadAsync()

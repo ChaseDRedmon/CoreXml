@@ -179,7 +179,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             public SimpleComplex GetSimple(SimpleComplex c) => c;
             public AllPrimitives GetAllPrimitives(AllPrimitives p) => p;
             public NestedComplex GetNested(NestedComplex c) => c;
-            public string GetCombined(SimpleComplex c, int n) => c.A.ToString() + c.B + n;
+            public string GetCombined(SimpleComplex c, int n) => c.A.ToString(System.Globalization.CultureInfo.InvariantCulture) + c.B + n;
             public string Ping() => "pong";
             public char GetChar(char c) => c;
             public ushort GetUShort(ushort v) => v;

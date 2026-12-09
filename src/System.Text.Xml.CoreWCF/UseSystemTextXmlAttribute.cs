@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
 using CoreWCF;
@@ -34,7 +35,7 @@ namespace System.Text.Xml.CoreWCF
         // to a host, and a disposed host must not keep them (and everything they reference)
         // alive through this static registry. The observation contract is unchanged while a
         // host is running, because its dispatch operations are reachable from it.
-        private static readonly object _appliedLock = new object();
+        private static readonly System.Threading.Lock _appliedLock = new();
         private static readonly List<WeakReference<DispatchOperation>> _appliedOperations = new List<WeakReference<DispatchOperation>>();
 
         private static void PruneCollectedLocked()
@@ -78,7 +79,7 @@ namespace System.Text.Xml.CoreWCF
 
         public void Validate(OperationDescription operationDescription)
         {
-            if (operationDescription == null) throw new ArgumentNullException(nameof(operationDescription));
+            ArgumentNullException.ThrowIfNull(operationDescription);
             ValidateOperation(operationDescription);
         }
 
@@ -87,10 +88,11 @@ namespace System.Text.Xml.CoreWCF
             // No binding parameters are required.
         }
 
+        [SuppressMessage("Naming", "CA1725:Parameter names should match base declaration", Justification = "Preserve existing public API parameter names.")]
         public void ApplyDispatchBehavior(OperationDescription description, DispatchOperation dispatch)
         {
-            if (description == null) throw new ArgumentNullException(nameof(description));
-            if (dispatch == null) throw new ArgumentNullException(nameof(dispatch));
+            ArgumentNullException.ThrowIfNull(description);
+            ArgumentNullException.ThrowIfNull(dispatch);
 
             ValidateOperation(description);
             var (isRpc, isEncoded) = GetFormat(description);
@@ -106,10 +108,11 @@ namespace System.Text.Xml.CoreWCF
             }
         }
 
+        [SuppressMessage("Naming", "CA1725:Parameter names should match base declaration", Justification = "Preserve existing public API parameter names.")]
         public void ApplyClientBehavior(OperationDescription description, ClientOperation proxy)
         {
-            if (description == null) throw new ArgumentNullException(nameof(description));
-            if (proxy == null) throw new ArgumentNullException(nameof(proxy));
+            ArgumentNullException.ThrowIfNull(description);
+            ArgumentNullException.ThrowIfNull(proxy);
 
             ValidateOperation(description);
             var (isRpc, isEncoded) = GetFormat(description);

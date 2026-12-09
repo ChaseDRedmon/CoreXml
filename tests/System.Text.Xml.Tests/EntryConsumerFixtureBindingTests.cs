@@ -37,13 +37,13 @@ public class EntryConsumerFixtureBindingTests
         {
             string name = item.GetProperty("name").GetString()!;
             var defines = item.GetProperty("defines").EnumerateArray().Select(value => value.GetString()!).ToList();
-            bool genuine = item.GetProperty("core").GetString() == "real";
+            bool genuine = string.Equals(item.GetProperty("core").GetString(), "real", StringComparison.Ordinal);
             if (genuine) defines.Add("HAS_CORE");
             var trees = syntax.Select(source => CSharpSyntaxTree.ParseText(source.text,
                 new CSharpParseOptions(LanguageVersion.CSharp14, preprocessorSymbols: defines), source.name)).ToArray();
             var refs = References.AsEnumerable();
             PortableExecutableReference? foreignReference = null;
-            if (item.GetProperty("refs").EnumerateArray().Any(value => value.GetString() == "foreign"))
+            if (item.GetProperty("refs").EnumerateArray().Any(value => string.Equals(value.GetString(), "foreign", StringComparison.Ordinal)))
             {
                 var foreignTree = CSharpSyntaxTree.ParseText(syntax[1].text,
                     new CSharpParseOptions(LanguageVersion.CSharp14, preprocessorSymbols: ["HAS_CORE", "FOREIGN_CONTRACTS"]), syntax[1].name);
@@ -109,7 +109,7 @@ public class EntryConsumerFixtureBindingTests
     }
 
     private static INamedTypeSymbol AttributeClass(INamedTypeSymbol type, string name) =>
-        Assert.Single(type.GetAttributes().Where(attribute => attribute.AttributeClass?.Name == name)).AttributeClass!;
+        Assert.Single(type.GetAttributes().Where(attribute => string.Equals(attribute.AttributeClass?.Name, name, StringComparison.Ordinal))).AttributeClass!;
 
     private static string Resource(string name)
     {

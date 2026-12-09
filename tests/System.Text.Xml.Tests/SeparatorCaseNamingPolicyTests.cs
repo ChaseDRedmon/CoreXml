@@ -18,7 +18,7 @@ public sealed class SeparatorCaseNamingPolicyTests
     {
         var properties = typeof(XmlNamingPolicy).GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
         Assert.Equal(new[] { "CamelCase", "KebabCaseLower", "KebabCaseUpper", "SnakeCaseLower", "SnakeCaseUpper" },
-            properties.Select(p => p.Name).Order().ToArray());
+            properties.Select(p => p.Name).Order(StringComparer.Ordinal).ToArray());
         foreach (var policy in Policies)
         {
             var property = typeof(XmlNamingPolicy).GetProperty(policy == XmlNamingPolicy.KebabCaseLower ? "KebabCaseLower" :
@@ -112,7 +112,7 @@ public sealed class SeparatorCaseNamingPolicyTests
     {
         foreach (var policy in Policies)
         {
-            var value = new Record { Count = 7, Map = new Dictionary<string, Child> { ["URLValue&\""] = new() { Name = "child" } } };
+            var value = new Record { Count = 7, Map = new Dictionary<string, Child>(StringComparer.Ordinal) { ["URLValue&\""] = new() { Name = "child" } } };
             string xml = Serializer.Serialize(value, new XmlSerializerOptions { DictionaryKeyPolicy = policy });
             string expected = policy.ConvertName("URLValue&\"");
             Assert.Contains("key=\"" + System.Security.SecurityElement.Escape(expected) + "\"", xml);
@@ -129,16 +129,16 @@ public sealed class SeparatorCaseNamingPolicyTests
     {
         foreach (var policy in Policies)
         {
-            var map = new Dictionary<string, int> { ["A B"] = 1, ["A  B"] = 2 };
+            var map = new Dictionary<string, int>(StringComparer.Ordinal) { ["A B"] = 1, ["A  B"] = 2 };
             Assert.Throws<XmlProcessingException>(() => Serializer.Serialize(map, new XmlSerializerOptions { DictionaryKeyPolicy = policy }));
-            Assert.Equal(new[] { "A B", "A  B" }, map.Keys);
+            Assert.Equal(new[] { "A B", "A  B" }, map.Keys, StringComparer.Ordinal);
             Assert.Equal("", policy.ConvertName("   "));
-            Assert.Contains("key=\"\"", Serializer.Serialize(new Dictionary<string, int> { ["   "] = 1 },
+            Assert.Contains("key=\"\"", Serializer.Serialize(new Dictionary<string, int>(StringComparer.Ordinal) { ["   "] = 1 },
                 new XmlSerializerOptions { DictionaryKeyPolicy = policy }));
             foreach (string invalid in new[] { "bad\u0001name", "\ud800name" })
             {
                 Assert.Contains(invalid[0] == '\ud800' ? '\ud800' : '\u0001', policy.ConvertName(invalid));
-                Assert.Throws<ArgumentException>(() => Serializer.Serialize(new Dictionary<string, int> { [invalid] = 1 },
+                Assert.Throws<ArgumentException>(() => Serializer.Serialize(new Dictionary<string, int>(StringComparer.Ordinal) { [invalid] = 1 },
                     new XmlSerializerOptions { DictionaryKeyPolicy = policy }));
             }
         }
@@ -150,15 +150,15 @@ public sealed class SeparatorCaseNamingPolicyTests
         foreach (var policy in Policies)
         {
             var context = new TestContext(new XmlSerializerOptions { DictionaryKeyPolicy = policy });
-            var value = new Record { Count = 3, Map = new Dictionary<string, Child> { ["URLValue"] = new() { Name = "child" } } };
+            var value = new Record { Count = 3, Map = new Dictionary<string, Child>(StringComparer.Ordinal) { ["URLValue"] = new() { Name = "child" } } };
             var actual = new XmlSerializerOptions { TypeInfoResolver = context, DictionaryKeyPolicy = policy };
             string reflected = Serializer.Serialize(value, new XmlSerializerOptions { DictionaryKeyPolicy = policy });
             Assert.Equal(reflected, Serializer.Serialize(value, actual, context.Record));
             Assert.Equal(reflected, Serializer.Serialize((object)value, actual, (XmlTypeInfo)context.Record));
             Assert.Equal(reflected, Serializer.Serialize(value, context));
             Assert.Contains("<record", reflected); Assert.DoesNotContain("<Record", reflected);
-            var map = new Dictionary<string, int> { ["URLValue"] = 1 };
-            var info = new XmlTypeInfo<Dictionary<string, int>>("map", () => new(), []);
+            var map = new Dictionary<string, int>(StringComparer.Ordinal) { ["URLValue"] = 1 };
+            var info = new XmlTypeInfo<Dictionary<string, int>>("map", () => new(StringComparer.Ordinal), []);
             string expected = "<map><Entry key=\"" + policy.ConvertName("URLValue") + "\"><Value>1</Value></Entry></map>";
             Assert.Equal(expected, Serializer.Serialize(map, actual, info));
             Assert.Equal(expected, Serializer.Serialize((object)map, actual, (XmlTypeInfo)info));

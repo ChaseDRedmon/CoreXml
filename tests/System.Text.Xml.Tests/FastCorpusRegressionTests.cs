@@ -78,7 +78,7 @@ public sealed class FastCorpusRegressionTests(ITestOutputHelper output)
         var rows = result.GetProperty("Rows").EnumerateArray().ToArray();
         string[] profiles = ["XML10-ed1", "XML10-ed2", "XML10-ed3", "XML10-ed4", "XML10-ed5", "XML11-ed1", "XML11-ed2",
             "NS10-ed1", "NS10-ed2", "NS10-ed3", "NS11-ed1", "NS11-ed2"];
-        Assert.Equal(profiles, rows.Select(row => row.GetProperty("Profile").GetProperty("Id").GetString()));
+        Assert.Equal(profiles, rows.Select(row => row.GetProperty("Profile").GetProperty("Id").GetString()), StringComparer.Ordinal);
         int passed = 0, excluded = 0;
         for (int i = 0; i < rows.Length; i++)
         {
@@ -92,8 +92,8 @@ public sealed class FastCorpusRegressionTests(ITestOutputHelper output)
                 var evaluation = test.GetProperty("ProductionEvaluation");
                 if (hash is not null)
                 {
-                    if (status == "pass") passed++;
-                    else if (status == "policy-excluded") excluded++;
+                    if (string.Equals(status, "pass", StringComparison.Ordinal)) passed++;
+                    else if (string.Equals(status, "policy-excluded", StringComparison.Ordinal)) excluded++;
                 }
                 signature.Append(test.GetProperty("Ordinal").GetInt32().ToString(CultureInfo.InvariantCulture)).Append('\t')
                     .Append(test.GetProperty("Id").GetString()).Append('\t')
@@ -102,7 +102,7 @@ public sealed class FastCorpusRegressionTests(ITestOutputHelper output)
                     .Append(evaluation.ValueKind == JsonValueKind.Null ? null : evaluation.GetProperty("Outcome").GetString()).Append('\n');
             }
             string actual = Convert.ToHexStringLower(SHA256.HashData(Encoding.UTF8.GetBytes(signature.ToString())));
-            Assert.True(signatures[i] == actual, $"{profiles[i]} case identity/coverage/outcome changed; expected {signatures[i]}, observed {actual}. See {report}.");
+            Assert.True(string.Equals(signatures[i], actual, StringComparison.Ordinal), $"{profiles[i]} case identity/coverage/outcome changed; expected {signatures[i]}, observed {actual}. See {report}.");
         }
         Assert.Equal(passes, passed);
         Assert.Equal(exclusions, excluded);

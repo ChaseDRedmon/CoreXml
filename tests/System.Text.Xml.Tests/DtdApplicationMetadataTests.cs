@@ -146,7 +146,7 @@ public sealed class DtdApplicationMetadataTests
             return "urn:example:values";
         }
         public string? LookupPrefix(string namespaceName) => null;
-        public IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope) => new Dictionary<string, string>();
+        public IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope) => new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
     private static void AssertMetadata(XmlDtdMetadata metadata)

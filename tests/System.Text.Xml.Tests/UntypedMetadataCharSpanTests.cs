@@ -18,9 +18,9 @@ public sealed class UntypedMetadataCharSpanTests
     [Fact]
     public void Signature_is_exact_non_generic_nrt_and_warning_contract()
     {
-        var m = Assert.Single(typeof(S).GetMethods(BindingFlags.Public | BindingFlags.Static), m => m.Name == nameof(S.Deserialize) && !m.IsGenericMethod &&
+        var m = Assert.Single(typeof(S).GetMethods(BindingFlags.Public | BindingFlags.Static), m => string.Equals(m.Name, nameof(S.Deserialize), StringComparison.Ordinal) && !m.IsGenericMethod &&
             m.GetParameters().Select(p => p.ParameterType).SequenceEqual(new[] { typeof(ReadOnlySpan<char>), typeof(XmlSerializerOptions), typeof(XmlTypeInfo) }));
-        var p = m.GetParameters(); Assert.Equal(new[] { "xml", "options", "typeInfo" }, p.Select(x => x.Name)); Assert.Equal(typeof(object), m.ReturnType);
+        var p = m.GetParameters(); Assert.Equal(new[] { "xml", "options", "typeInfo" }, p.Select(x => x.Name), StringComparer.Ordinal); Assert.Equal(typeof(object), m.ReturnType);
         Assert.All(p, x => { Assert.False(x.IsOptional); Assert.False(x.HasDefaultValue); });
         var n = new NullabilityInfoContext(); Assert.All(p, x => Assert.Equal(NullabilityState.NotNull, n.Create(x).ReadState));
         Assert.Equal(NullabilityState.Nullable, n.Create(m.ReturnParameter).ReadState);
@@ -79,8 +79,8 @@ public sealed class UntypedMetadataCharSpanTests
             var fault = new FormatException("resolver sentinel"); int calls = 0;
             var o = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => { calls++; return kind switch { "miss" => null, "wrong" => Info(typeof(string)), _ => throw fault }; }) };
             var first = Xunit.Record.Exception(() => o.GetTypeInfo(typeof(Model))); Assert.NotNull(first);
-            if (kind == "miss") Assert.IsType<NotSupportedException>(first);
-            else if (kind == "wrong") Assert.Equal("Resolver returned metadata for a different type.", Assert.IsType<InvalidOperationException>(first).Message);
+            if (string.Equals(kind, "miss", StringComparison.Ordinal)) Assert.IsType<NotSupportedException>(first);
+            else if (string.Equals(kind, "wrong", StringComparison.Ordinal)) Assert.Equal("Resolver returned metadata for a different type.", Assert.IsType<InvalidOperationException>(first).Message);
             else Assert.Same(fault, first);
             Assert.IsType<Model>(S.Deserialize("<r/>".AsSpan(), o, Info(typeof(Model))));
             Assert.IsType<Model>(S.Deserialize("<r/>".AsSpan(), o, Info(typeof(Model))));
@@ -119,9 +119,9 @@ public sealed class UntypedMetadataCharSpanTests
         foreach (string xml in new[] { "<r/>", "<r><v>11</v><v>17</v></r>", "<r><v>11</v><unknown/></r>" }) {
             int factories = 0, before = 0, after = 0; var model = new Model();
             var binding = new XmlTypeInfo(typeof(Model), "r", () => { factories++; return model; }, [Property(required: true)], "", null, null, _ => before++, _ => after++);
-            string message = xml == "<r/>" ? "Required member 'v' is missing." : xml.Contains("unknown", StringComparison.Ordinal) ? "Unmapped XML member '{}unknown'." : "Duplicate member 'v'.";
+            string message = string.Equals(xml, "<r/>", StringComparison.Ordinal) ? "Required member 'v' is missing." : xml.Contains("unknown", StringComparison.Ordinal) ? "Unmapped XML member '{}unknown'." : "Duplicate member 'v'.";
             Assert.Contains(message, Assert.Throws<XmlProcessingException>(() => S.Deserialize(xml.AsSpan(), new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow }, binding)).Message);
-            Assert.Equal((1, 1, 0), (factories, before, after)); Assert.Equal(xml == "<r/>" ? 0 : 11, model.Value);
+            Assert.Equal((1, 1, 0), (factories, before, after)); Assert.Equal(string.Equals(xml, "<r/>", StringComparison.Ordinal) ? 0 : 11, model.Value);
         }
         int completed = 0; var empty = new XmlTypeInfo(typeof(Model), "r", () => new Model(), [], "", null, null, null, _ => completed++);
         Assert.IsType<Model>(S.Deserialize("<r/>".AsSpan(), new XmlSerializerOptions(), empty)); Assert.Equal(1, completed);
@@ -197,7 +197,7 @@ public sealed class UntypedMetadataCharSpanTests
     public void Final_eof_failure_has_independent_string_and_native_reader_controls()
     {
         foreach (string suffix in new[] { "<r/>", "tail", "<" }) {
-            string xml = "<r/>" + new string(' ', 200_000) + suffix; int expectedAfter = suffix == "tail" ? 0 : 1;
+            string xml = "<r/>" + new string(' ', 200_000) + suffix; int expectedAfter = string.Equals(suffix, "tail", StringComparison.Ordinal) ? 0 : 1;
             foreach (bool span in new[] { true, false }) {
                 int factories = 0, before = 0, after = 0;
                 var info = new XmlTypeInfo(typeof(Model), "r", () => { factories++; return new Model(); }, [], "", null, null, _ => before++, _ => after++);
@@ -207,7 +207,7 @@ public sealed class UntypedMetadataCharSpanTests
             }
             using var reader = XmlReader.Create(new StringReader(xml), new XmlReaderSettings { CheckCharacters = true, IgnoreWhitespace = false, DtdProcessing = DtdProcessing.Prohibit, XmlResolver = null });
             Assert.Equal(XmlNodeType.Element, reader.MoveToContent());
-            if (suffix == "tail") Assert.Throws<XmlException>(() => reader.ReadStartElement());
+            if (string.Equals(suffix, "tail", StringComparison.Ordinal)) Assert.Throws<XmlException>(() => reader.ReadStartElement());
             else { reader.ReadStartElement(); Assert.Equal(XmlNodeType.Whitespace, reader.NodeType); Assert.Throws<XmlException>(() => reader.MoveToContent()); }
         }
     }

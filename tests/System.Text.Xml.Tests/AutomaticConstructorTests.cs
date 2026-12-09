@@ -13,7 +13,7 @@ namespace SystemTextXml.Tests;
 public sealed class AutomaticConstructorTests
 {
     private const string Wire = "<s:sample xmlns:s='urn:root' count='7'><v:wire-label xmlns:v='urn:values'>A&amp;B</v:wire-label></s:sample>";
-    private static void Value(AutoScalarRoot? v) { Assert.NotNull(v); Assert.Equal(7, v.Count); Assert.Equal("A&B", v.Label); Assert.Equal(new[] { "ctor", "before", "after" }, v.Trace); Assert.Same(v, v.Receiver); }
+    private static void Value(AutoScalarRoot? v) { Assert.NotNull(v); Assert.Equal(7, v.Count); Assert.Equal("A&B", v.Label); Assert.Equal(new[] { "ctor", "before", "after" }, v.Trace, StringComparer.Ordinal); Assert.Same(v, v.Receiver); }
     private static void Inspect(string wire)
     {
         var r = XElement.Parse(wire); Assert.Equal(XName.Get("sample", "urn:root"), r.Name); Assert.Equal("7", (string?)r.Attribute("count"));
@@ -24,7 +24,7 @@ public sealed class AutomaticConstructorTests
     {
         int before = AutoScalarRoot.Created; var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(AutoScalarRoot))!;
         Assert.Equal(before, AutoScalarRoot.Created); Assert.Null(info.CreateObject); Assert.NotNull(info.CreateObjectWithArgs);
-        Assert.Equal(new[] { "wire-label", "count" }, info.ConstructorParameters.Select(p => p.Name)); Assert.Equal(new object?[] { null, 0 }, info.ConstructorParameterDefaults);
+        Assert.Equal(new[] { "wire-label", "count" }, info.ConstructorParameters.Select(p => p.Name), StringComparer.Ordinal); Assert.Equal(new object?[] { null, 0 }, info.ConstructorParameterDefaults);
         Assert.All(info.Properties, p => Assert.Null(p.Set)); Assert.Same(info.Properties[0], info.ConstructorParameters[0]);
         Value(S.Deserialize<AutoScalarRoot>(Wire)); Assert.Equal(before + 1, AutoScalarRoot.Created);
     }

@@ -45,7 +45,7 @@ public abstract class CoreXmlWriter : IDisposable
     public abstract string? LookupPrefix(string ns);
 
     public virtual void Close() { }
-    public void Dispose() => Dispose(true);
+    public void Dispose() { Dispose(true); GC.SuppressFinalize(this); }
     protected virtual void Dispose(bool disposing)
     {
         if (disposing && WriteState != CoreXmlWriteState.Closed) Close();

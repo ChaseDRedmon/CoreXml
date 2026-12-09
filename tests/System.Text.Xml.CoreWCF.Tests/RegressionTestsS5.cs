@@ -78,6 +78,7 @@ namespace System.Text.Xml.CoreWCF.Tests
         public int Total { get; }
     }
 
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Auto)]
     public struct PointStruct
     {
         public int X { get; set; }
@@ -188,7 +189,7 @@ namespace System.Text.Xml.CoreWCF.Tests
         }
     }
 
-    internal class S5Startup
+    internal sealed class S5Startup
     {
         public void ConfigureServices(IServiceCollection services) => services.AddServiceModelServices();
 
@@ -466,8 +467,8 @@ namespace System.Text.Xml.CoreWCF.Tests
             AssertScalarRoundTrip(typeof(DateOnly), new DateOnly(2026, 12, 8));
             AssertScalarRoundTrip(typeof(TimeOnly), new TimeOnly(14, 5, 9, 123));
             AssertScalarRoundTrip(typeof(Half), (Half)1.5f);
-            AssertScalarRoundTrip(typeof(Int128), Int128.Parse("-170141183460469231731687303715884105728"));
-            AssertScalarRoundTrip(typeof(UInt128), UInt128.Parse("340282366920938463463374607431768211455"));
+            AssertScalarRoundTrip(typeof(Int128), Int128.Parse("-170141183460469231731687303715884105728", System.Globalization.CultureInfo.InvariantCulture));
+            AssertScalarRoundTrip(typeof(UInt128), UInt128.Parse("340282366920938463463374607431768211455", System.Globalization.CultureInfo.InvariantCulture));
             AssertScalarRoundTrip(typeof(Version), new Version(1, 2, 3, 4));
             AssertScalarRoundTrip(typeof(Memory<byte>), new Memory<byte>(new byte[] { 10, 20, 30 }),
                 (a, b) => Assert.True(((Memory<byte>)a).Span.SequenceEqual(((Memory<byte>)b).Span)));
@@ -849,9 +850,9 @@ namespace System.Text.Xml.CoreWCF.Tests
             {
                 object[] parameters = new object[2];
                 serializer.DeserializeBody(reader, parameters);
-                Assert.True(value == (string)parameters[0], $"Text scalar body mismatch for {Escape(value)}: got {Escape((string)parameters[0])}, wire={Escape(bodyXml)}");
+                Assert.True(string.Equals(value, (string)parameters[0], StringComparison.Ordinal), $"Text scalar body mismatch for {Escape(value)}: got {Escape((string)parameters[0])}, wire={Escape(bodyXml)}");
                 var c = (SimpleComplex)parameters[1];
-                Assert.True(value == c.B, $"Text complex body mismatch for {Escape(value)}: got {Escape(c.B)}, wire={Escape(bodyXml)}");
+                Assert.True(string.Equals(value, c.B, StringComparison.Ordinal), $"Text complex body mismatch for {Escape(value)}: got {Escape(c.B)}, wire={Escape(bodyXml)}");
             }
 
             byte[] textHeaderBytes;
@@ -867,7 +868,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             using (var headerReader = CreateTextReaderAtRoot(Encoding.UTF8.GetString(textHeaderBytes)))
             {
                 var got = (string)serializer.DeserializeHeaders(headerReader)[0];
-                Assert.True(value == got, $"Text header mismatch for {Escape(value)}: got {Escape(got)}");
+                Assert.True(string.Equals(value, got, StringComparison.Ordinal), $"Text header mismatch for {Escape(value)}: got {Escape(got)}");
             }
 
             // Binary XmlDictionaryWriter / Reader
@@ -886,9 +887,9 @@ namespace System.Text.Xml.CoreWCF.Tests
                 while (!binReader.IsStartElement("Echo", Ns)) binReader.Read();
                 object[] parameters = new object[2];
                 serializer.DeserializeBody(binReader, parameters);
-                Assert.True(value == (string)parameters[0], $"Binary scalar body mismatch for {Escape(value)}: got {Escape((string)parameters[0])}");
+                Assert.True(string.Equals(value, (string)parameters[0], StringComparison.Ordinal), $"Binary scalar body mismatch for {Escape(value)}: got {Escape((string)parameters[0])}");
                 var c = (SimpleComplex)parameters[1];
-                Assert.True(value == c.B, $"Binary complex body mismatch for {Escape(value)}: got {Escape(c.B)}");
+                Assert.True(string.Equals(value, c.B, StringComparison.Ordinal), $"Binary complex body mismatch for {Escape(value)}: got {Escape(c.B)}");
             }
 
             byte[] binHeaderBytes;
@@ -905,7 +906,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             {
                 binHeaderReader.MoveToContent();
                 var gotBin = (string)serializer.DeserializeHeaders(binHeaderReader)[0];
-                Assert.True(value == gotBin, $"Binary header mismatch for {Escape(value)}: got {Escape(gotBin)}");
+                Assert.True(string.Equals(value, gotBin, StringComparison.Ordinal), $"Binary header mismatch for {Escape(value)}: got {Escape(gotBin)}");
             }
         }
 
@@ -947,7 +948,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             string copied = StxXmlSerializer.ReadElementToString(reader);
             var doc = new XmlDocument { PreserveWhitespace = true };
             doc.LoadXml(copied);
-            Assert.True(doc.DocumentElement!.InnerText == "\r\n", $"ReadElementToString CrLf mismatch: got {Escape(doc.DocumentElement.InnerText)}, xml={Escape(copied)}");
+            Assert.True(string.Equals(doc.DocumentElement!.InnerText, "\r\n", StringComparison.Ordinal), $"ReadElementToString CrLf mismatch: got {Escape(doc.DocumentElement.InnerText)}, xml={Escape(copied)}");
         }
 
         [Fact]
@@ -1221,7 +1222,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             // Dictionary<string, int>
             var dictPart = new StxXmlSerializer.PartInfo("dict", typeof(Dictionary<string, int>), 0, Ns, Ns);
             var dictSerializer = new StxXmlSerializer("Op", Ns, false, new[] { dictPart }, Array.Empty<StxXmlSerializer.PartInfo>(), false);
-            var dict = new Dictionary<string, int> { ["k1"] = 10, ["k2"] = 20 };
+            var dict = new Dictionary<string, int>(StringComparer.Ordinal) { ["k1"] = 10, ["k2"] = 20 };
             string dictXml = SerializeBodyText(dictSerializer, null, new object[] { dict });
             using (var r = CreateTextReaderAtElement(dictXml, "Op", Ns))
             {
@@ -1597,7 +1598,7 @@ namespace System.Text.Xml.CoreWCF.Tests
             foreach (string addr in webHost.ServerFeatures.Get<IServerAddressesFeature>().Addresses)
             {
                 var uri = new Uri(addr);
-                if (uri.Scheme == "http") return uri.Port;
+                if (string.Equals(uri.Scheme, "http", StringComparison.Ordinal)) return uri.Port;
             }
             throw new NotSupportedException();
         }

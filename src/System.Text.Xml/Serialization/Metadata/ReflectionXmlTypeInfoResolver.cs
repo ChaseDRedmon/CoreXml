@@ -45,14 +45,14 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         for (var current = type; current is not null; current = current.BaseType)
             foreach (var property in current.GetProperties(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
                 if ((property.GetMethod?.IsPublic != true || property.GetMethod.IsStatic || property.GetIndexParameters().Length != 0) &&
-                    property.GetCustomAttribute<XmlObjectCreationHandlingAttribute>() is not null)
+                    Attribute.IsDefined(property, typeof(XmlObjectCreationHandlingAttribute)))
                     throw new NotSupportedException("Creation policy requires a public instance nonindexed getter.");
         var marked = type.GetConstructors(BindingFlags.Instance | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly)
             .Where(c => c.IsDefined(typeof(XmlConstructorAttribute), inherit: false)).Take(2).ToArray();
         if (marked.Length > 1) throw new InvalidOperationException("Only one instance constructor may have XmlConstructor.");
         var selected = marked.SingleOrDefault();
         if (selected is not null && (!selected.IsPublic || selected.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
-            (selected.CallingConvention & CallingConventions.VarArgs) != 0))
+            selected.CallingConvention.HasFlag(CallingConventions.VarArgs)))
             throw new NotSupportedException("XmlConstructor requires a supported public constructor.");
         var constructor = type.IsAbstract ? null : selected is null ? type.GetConstructor(Type.EmptyTypes) : selected.GetParameters().Length == 0 ? selected : null;
         int[] parameterIndices = []; PropertyInfo[] initializers = [];
@@ -75,9 +75,9 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             fields.AddRange(current.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly)
                 .Where(f => f.IsDefined(typeof(XmlElementAttribute), inherit: false)));
         if (fields.Count != 0 && (type.IsNested || type.IsGenericType || type.BaseType != typeof(object) ||
-            constructor is null || (constructor.CallingConvention & CallingConventions.VarArgs) != 0 ||
+            constructor is null || constructor.CallingConvention.HasFlag(CallingConventions.VarArgs) ||
             constructor.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
-            parameterized is not null || typeof(System.Collections.IEnumerable).IsAssignableFrom(type) || fields.Any(f => f.DeclaringType != type || !f.IsPublic ||
+            parameterized is not null || typeof(System.Collections.IEnumerable).IsAssignableFrom(type) || fields.Exists(f => f.DeclaringType != type || !f.IsPublic ||
                 f.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
                 f.IsStatic || f.IsLiteral || f.IsInitOnly || f.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute)) ||
                 f.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsVolatile)) || !Scalar.IsSupported(f.FieldType))))
@@ -143,7 +143,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 mappings[0].ConstructorArguments[0].ArgumentType != typeof(string) ||
                 mappings[0].ConstructorArguments[0].Value is not string name || name.Length == 0 ||
                 mappings[0].NamedArguments.Count > 1 || mappings[0].NamedArguments.Any(a => a.IsField ||
-                    a.MemberName != nameof(XmlElementAttribute.Namespace) || a.TypedValue.ArgumentType != typeof(string) ||
+!string.Equals(a.MemberName, nameof(XmlElementAttribute.Namespace), StringComparison.Ordinal) || a.TypedValue.ArgumentType != typeof(string) ||
                     a.TypedValue.Value is not string))
                 throw new NotSupportedException($"Field '{field.Name}' has an invalid XmlElement payload.");
             string ns = mappings[0].NamedArguments.Count == 0 ? "" : (string)mappings[0].NamedArguments[0].TypedValue.Value!;
@@ -289,7 +289,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         var constructors = zero is not null ? new[] { zero } : selected is null
             ? type.GetConstructors(BindingFlags.Instance | BindingFlags.Public).Take(2).ToArray() : new[] { selected };
         if (constructors.Length != 1 || constructors[0].GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
-            (constructors[0].CallingConvention & CallingConventions.VarArgs) != 0) return null;
+            constructors[0].CallingConvention.HasFlag(CallingConventions.VarArgs)) return null;
         var parameters = constructors[0].GetParameters();
         var properties = members.Where(p => p.GetMethod?.IsPublic == true && p.GetIndexParameters().Length == 0 &&
             GetIgnoreCondition(p) != XmlIgnoreCondition.Always).ToArray();

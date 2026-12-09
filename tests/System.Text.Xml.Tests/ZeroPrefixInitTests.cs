@@ -23,7 +23,7 @@ public sealed class ZeroPrefixInitTests
     internal static void Metadata(XmlTypeInfo info)
     {
         Assert.Null(info.CreateObject); Assert.NotNull(info.CreateObjectWithArgs);
-        Assert.Equal(new[] { "Alpha", "z", "wire_event" }, info.ConstructorParameters.Select(p => p.Name));
+        Assert.Equal(new[] { "Alpha", "z", "wire_event" }, info.ConstructorParameters.Select(p => p.Name), StringComparer.Ordinal);
         Assert.Equal(new object?[] { false, 0, null }, info.ConstructorParameterDefaults);
         Assert.Empty(info.RequiredConstructorParameters);
         Assert.All(info.ConstructorParameters, p => { Assert.Contains(info.Properties, q => ReferenceEquals(p, q)); Assert.Null(p.Set); });
@@ -36,7 +36,7 @@ public sealed class ZeroPrefixInitTests
     {
         Assert.False(p.Alpha); Assert.Equal(4, p.Zeta); Assert.Equal("A&B", p.@event);
         Assert.Equal(2, p.Ordinary); Assert.Equal(3, p.Tail);
-        Assert.Equal(new[] { "ctor", "Alpha", "Zeta", "event", "before", "ordinary", "tail", "after" }, p.Trace);
+        Assert.Equal(new[] { "ctor", "Alpha", "Zeta", "event", "before", "ordinary", "tail", "after" }, p.Trace, StringComparer.Ordinal);
     }
 
     [Fact]
@@ -54,7 +54,7 @@ public sealed class ZeroPrefixInitTests
         var legacy = new XmlSerializerOptions().GetTypeInfo(typeof(ZeroInitLegacy));
         Assert.NotNull(legacy.CreateObject); Assert.Null(legacy.CreateObjectWithArgs); Assert.Empty(legacy.ConstructorParameters);
         var old = S.Deserialize<ZeroInitLegacy>("<ZeroInitLegacy><Value>3</Value></ZeroInitLegacy>")!;
-        Assert.Equal(new[] { "ctor", "before", "set", "after" }, old.Trace); Assert.Equal(3, old.Value);
+        Assert.Equal(new[] { "ctor", "before", "set", "after" }, old.Trace, StringComparer.Ordinal); Assert.Equal(3, old.Value);
         Assert.Equal(99, S.Deserialize<ZeroInitLegacy>("<ZeroInitLegacy/>")!.Value);
     }
 
@@ -66,7 +66,7 @@ public sealed class ZeroPrefixInitTests
         DirectionalIgnoreTests.AssertReadRoutes<ZeroInitPacket>(Wire, options, info, context, Packet);
         var empty = S.Deserialize<ZeroInitPacket>("<zero/>")!;
         Assert.False(empty.Alpha); Assert.Equal(0, empty.Zeta); Assert.Null(empty.@event); Assert.Equal(111, empty.Ordinary); Assert.Equal(99, empty.Tail);
-        Assert.Equal(new[] { "ctor", "Alpha", "Zeta", "event", "before", "after" }, empty.Trace);
+        Assert.Equal(new[] { "ctor", "Alpha", "Zeta", "event", "before", "after" }, empty.Trace, StringComparer.Ordinal);
         Assert.Equal("", S.Deserialize<ZeroInitText>("<ZeroInitText/>")!.Value);
         var zero = S.Deserialize<ZeroInitDefaults>("<ZeroInitDefaults/>")!;
         Assert.Equal(default, zero.Kind); Assert.Null(zero.Optional); Assert.Equal(0m, zero.Money);
@@ -75,7 +75,7 @@ public sealed class ZeroPrefixInitTests
         Assert.Equal("", S.Deserialize<ZeroInitPacket>("<zero><wire_event/></zero>")!.@event);
         Assert.Null(S.Deserialize<ZeroInitPacket>("<zero><wire_event xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/></zero>")!.@event);
         var xml = System.Xml.Linq.XElement.Parse(S.Serialize(empty));
-        Assert.Equal(new[] { "z", "Alpha", "wire_event", "Tail" }, xml.Elements().Select(e => e.Name.LocalName));
+        Assert.Equal(new[] { "z", "Alpha", "wire_event", "Tail" }, xml.Elements().Select(e => e.Name.LocalName), StringComparer.Ordinal);
     }
 
     [Fact]
@@ -119,10 +119,10 @@ public sealed class ZeroPrefixInitTests
             else Assert.Same(scope.Failure, error);
             var p = Assert.IsType<ZeroInitPacket>(scope.Last); Assert.Equal(1, scope.Constructors); Assert.False(p.Disposed);
             string[] all = ["ctor", "Alpha", "Zeta", "event", "before", "ordinary", "tail", "after"];
-            Assert.Equal(all.Take(Array.IndexOf(all, phase) + 1), p.Trace);
-            Assert.Equal(phase is "tail" or "after" ? 2 : phase == "ordinary" ? 111 : 99, p.Ordinary);
-            if (phase == "Zeta") { Assert.False(p.Alpha); Assert.Equal(99, p.Zeta); }
-            if (phase == "after") Assert.Equal(3, p.Tail);
+            Assert.Equal(all.Take(Array.IndexOf(all, phase) + 1), p.Trace, StringComparer.Ordinal);
+            Assert.Equal(phase is "tail" or "after" ? 2 : string.Equals(phase, "ordinary", StringComparison.Ordinal) ? 111 : 99, p.Ordinary);
+            if (string.Equals(phase, "Zeta", StringComparison.Ordinal)) { Assert.False(p.Alpha); Assert.Equal(99, p.Zeta); }
+            if (string.Equals(phase, "after", StringComparison.Ordinal)) Assert.Equal(3, p.Tail);
         }
     }
 
@@ -167,7 +167,7 @@ public sealed class ZeroPrefixInitTests
         using var scope = new ZeroHierarchyObservation();
         var source = new XmlSerializerOptions().GetTypeInfo(typeof(ZeroHierarchyPacket));
         Assert.Null(scope.Last); Assert.Null(source.CreateObject); Assert.NotNull(source.CreateObjectWithArgs);
-        Assert.Equal(new[] { "a", "z" }, source.ConstructorParameters.Select(p => p.Name));
+        Assert.Equal(new[] { "a", "z" }, source.ConstructorParameters.Select(p => p.Name), StringComparer.Ordinal);
         Assert.Equal(new object?[] { 0, null }, source.ConstructorParameterDefaults);
         Assert.Empty(source.RequiredConstructorParameters);
         Assert.All(source.ConstructorParameters, p => { Assert.Null(p.Set); Assert.Contains(source.Properties, q => ReferenceEquals(p, q)); });
@@ -176,13 +176,13 @@ public sealed class ZeroPrefixInitTests
         DirectionalIgnoreTests.AssertReadRoutes<ZeroHierarchyPacket>(ZeroHierarchyWire, options, info, new DefinitionContext(options, info), p =>
         {
             Assert.Equal(4, p.Alpha); Assert.Equal("A&B", p.Zeta); Assert.Equal(2, p.Ordinary); Assert.Equal(3, p.Tail);
-            Assert.Equal(new[] { "base:31", "middle", "root", "Alpha", "Zeta", "before", "tail", "ordinary", "after" }, p.Trace);
+            Assert.Equal(new[] { "base:31", "middle", "root", "Alpha", "Zeta", "before", "tail", "ordinary", "after" }, p.Trace, StringComparer.Ordinal);
         });
         var empty = S.Deserialize<ZeroHierarchyPacket>("<ZeroHierarchyPacket/>", new XmlSerializerOptions { RespectRequiredConstructorParameters = true })!;
         Assert.Equal(0, empty.Alpha); Assert.Null(empty.Zeta); Assert.Equal(111, empty.Ordinary); Assert.Equal(99, empty.Tail);
-        Assert.Equal(new[] { "base:31", "middle", "root", "Alpha", "Zeta", "before", "after" }, empty.Trace);
+        Assert.Equal(new[] { "base:31", "middle", "root", "Alpha", "Zeta", "before", "after" }, empty.Trace, StringComparer.Ordinal);
         var xml = System.Xml.Linq.XElement.Parse(S.Serialize(empty));
-        Assert.Equal(new[] { "z", "a", "Tail", "Ordinary" }, xml.Elements().Select(e => e.Name.LocalName));
+        Assert.Equal(new[] { "z", "a", "Tail", "Ordinary" }, xml.Elements().Select(e => e.Name.LocalName), StringComparer.Ordinal);
     }
 
     private const string ZeroHierarchyWire = "<ZeroHierarchyPacket><Tail>3</Tail><z xmlns='urn:z'>A&amp;B</z><Ordinary>2</Ordinary><a>4</a></ZeroHierarchyPacket>";
@@ -220,9 +220,9 @@ public sealed class ZeroPrefixInitTests
             if (phase is "Alpha" or "Zeta" or "tail" or "ordinary") Assert.Same(scope.Failure, Assert.IsType<TargetInvocationException>(error).InnerException);
             else Assert.Same(scope.Failure, error);
             var p = Assert.IsType<ZeroHierarchyPacket>(scope.Last); Assert.False(p.Disposed);
-            Assert.Equal(phases.Take(Array.IndexOf(phases, phase) + 1), p.Trace);
+            Assert.Equal(phases.Take(Array.IndexOf(phases, phase) + 1), p.Trace, StringComparer.Ordinal);
             Assert.Equal(phase is "Zeta" or "before" or "tail" or "ordinary" or "after" ? 4 : 31, p.Alpha);
-            Assert.Equal(phase == "after" ? 2 : phase == "ordinary" ? 111 : phase == "tail" ? 111 : 99, p.Ordinary);
+            Assert.Equal(string.Equals(phase, "after", StringComparison.Ordinal) ? 2 : string.Equals(phase, "ordinary", StringComparison.Ordinal) ? 111 : string.Equals(phase, "tail", StringComparison.Ordinal) ? 111 : 99, p.Ordinary);
         }
     }
 
@@ -270,6 +270,7 @@ public sealed class ZeroPrefixInitTests
     public sealed class Nested { public int Value { get; init; } }
     private sealed class DefinitionContext(XmlSerializerOptions options, XmlTypeInfo info) : XmlSerializerContext(options)
     { public override XmlTypeInfo? GetTypeInfo(Type type) => type == info.Type ? info : null; }
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "Test converter deliberately exposes ZeroInitPacket to assert disposal behavior.")]
     private sealed class PacketConverter : XmlConverter<ZeroInitPacket>
     {
         internal readonly ZeroInitPacket Value = new(); internal int Reads;
@@ -286,7 +287,7 @@ internal sealed class ZeroInitObservation : IDisposable
     internal int Constructors; internal ZeroInitPacket? Last;
     internal ZeroInitObservation(string? phase = null) { Phase = phase; Current.Value = this; }
     internal static void Constructed(ZeroInitPacket? p = null) { if (Current.Value is { } c) { c.Constructors++; c.Last = p; } }
-    internal static void Hit(string phase) { if (Current.Value is { } c && c.Phase == phase) throw c.Failure; }
+    internal static void Hit(string phase) { if (Current.Value is { } c && string.Equals(c.Phase, phase, StringComparison.Ordinal)) throw c.Failure; }
     public void Dispose() => Current.Value = previous;
 }
 
@@ -304,7 +305,7 @@ public sealed class ZeroInitPacket : IXmlOnDeserializing, IXmlOnDeserialized, ID
     public int Tail { get => tail; set { Trace.Add("tail"); ZeroInitObservation.Hit("tail"); tail = value; } }
     public void OnDeserializing() { Trace.Add("before"); ZeroInitObservation.Hit("before"); ordinary = 111; }
     public void OnDeserialized() { Trace.Add("after"); ZeroInitObservation.Hit("after"); }
-    public void Dispose() => Disposed = true;
+    public void Dispose() { Disposed = true; GC.SuppressFinalize(this); }
 }
 public sealed class ZeroInitOverloads { public ZeroInitOverloads() { } public ZeroInitOverloads(int value) => throw new Exception("unselected"); public int Value { get; init; } = 99; }
 public sealed class ZeroInitMarkedArgument { public ZeroInitMarkedArgument() => throw new Exception("unselected"); [XmlConstructor] public ZeroInitMarkedArgument(int value = 7) => Value = value; public int Value { get; init; } }
@@ -332,7 +333,7 @@ internal sealed class ZeroHierarchyObservation : IDisposable
     internal static void Hit(ZeroHierarchyBase value, string phase)
     {
         value.Trace.Add(phase);
-        if (Current.Value is { } scope) { scope.Last = value; if (scope.Phase == phase) throw scope.Failure; }
+        if (Current.Value is { } scope) { scope.Last = value; if (string.Equals(scope.Phase, phase, StringComparison.Ordinal)) throw scope.Failure; }
     }
     public void Dispose() => Current.Value = previous;
 }
@@ -348,7 +349,7 @@ public abstract class ZeroHierarchyBase : IXmlOnDeserializing, IXmlOnDeserialize
     public int Ordinary { get => ordinary; set { ZeroHierarchyObservation.Hit(this, "ordinary"); ordinary = value; } }
     public void OnDeserializing() { ZeroHierarchyObservation.Hit(this, "before"); ordinary = 111; }
     public void OnDeserialized() => ZeroHierarchyObservation.Hit(this, "after");
-    public void Dispose() => Disposed = true;
+    public void Dispose() { Disposed = true; GC.SuppressFinalize(this); }
 }
 public abstract class ZeroHierarchyMiddle : ZeroHierarchyBase
 {

@@ -11,8 +11,8 @@ public partial class Record
     public int Count { get; set; }
     public int[] Numbers { get; set; } = [];
     public List<Child> Children { get; set; } = [];
-    public IDictionary<string, Child> Map { get; set; } = new Dictionary<string, Child>();
-    public IDictionary<string, string?> Strings { get; set; } = new Dictionary<string, string?>();
+    public IDictionary<string, Child> Map { get; set; } = new Dictionary<string, Child>(StringComparer.Ordinal);
+    public IDictionary<string, string?> Strings { get; set; } = new Dictionary<string, string?>(StringComparer.Ordinal);
     [XmlIgnore] public string Secret { get; set; } = "hidden";
     public string? @event { get; set; }
     public int? Optional { get; set; }

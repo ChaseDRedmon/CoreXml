@@ -36,6 +36,7 @@ internal sealed record EditionProfile(string Id, string RecommendationUri, strin
     public string RecommendationFamily => Id.StartsWith("NS", StringComparison.Ordinal) ? "namespaces" : "xml";
     public string Version => Id.Contains("10", StringComparison.Ordinal) ? "1.0" : "1.1";
     public string Edition => Id[^1..];
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Serialized as JSON report property.")]
     public string PairingAuthority => "harness-choice-not-w3c-required";
     public IReadOnlyList<string> NormativeXmlReferences => Id switch
     {
@@ -47,16 +48,18 @@ internal sealed record EditionProfile(string Id, string RecommendationUri, strin
         "NS11-ed2" => new[] { "XML10-ed4", "XML11-ed2" },
         _ => Array.Empty<string>()
     };
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Serialized as JSON report property.")]
     public string HistoricalBinarySupport => "unverified";
+    [System.Diagnostics.CodeAnalysis.SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Serialized as JSON report property.")]
     public string CompleteConformance => "unverified";
     public string ExecutionPolicy => FourthEngineSelected
         ? (FourthTarget ? "explicit-selection-and-fourth-policy-only" : "inventory-only")
-        : Xml11EngineSelected ? "explicit-selection-bounded-xml11-subset" : Availability == "supported-processing-combination"
-        ? "explicit-selection-and-legacy-policy-only" : "inventory-only";
+        : Xml11EngineSelected ? "explicit-selection-bounded-xml11-subset" : string.Equals(Availability, "supported-processing-combination"
+, StringComparison.Ordinal) ? "explicit-selection-and-legacy-policy-only" : "inventory-only";
     public string? ProcessingCombination => FourthEngineSelected
         ? (FourthTarget ? "XML10-ed4/NS10-ed3" : null)
-        : Xml11EngineSelected ? "XML11-ed2/NS11-ed2" : Availability == "supported-processing-combination"
-        ? "XML10-ed5/NS10-ed3" : null;
+        : Xml11EngineSelected ? "XML11-ed2/NS11-ed2" : string.Equals(Availability, "supported-processing-combination"
+, StringComparison.Ordinal) ? "XML10-ed5/NS10-ed3" : null;
 }
 
 internal static class EditionProfiles
@@ -83,15 +86,15 @@ internal static class EditionProfiles
         string Get(string name) => (string?)test.Attribute(name) ?? "";
         // Classify is authoritative for edition applicability; provenance is a separate gate.
         if (!All.Where(p => p.Id is "XML11-ed2" or "NS11-ed2")
-            .Any(p => Classify(p, test).Status == "applicable"))
+            .Any(p => string.Equals(Classify(p, test).Status, "applicable", StringComparison.Ordinal)))
             return "No applicable XML11-ed2/NS11-ed2 classification.";
         if (Get("RECOMMENDATION") is not ("XML1.1" or "NS1.1" or "XML1.0-errata2e"))
             return "XML 1.1 execution requires known XML11/NS11 or XML1.0-errata2e provenance.";
-        if (Get("VERSION") != "1.1")
+        if (!string.Equals(Get("VERSION"), "1.1", StringComparison.Ordinal))
             return "XML 1.1 execution requires unambiguous VERSION=1.1 metadata; XML 1.0 documents are ineligible.";
-        if (Get("NAMESPACE") == "no") return "Namespace-disabled processing is unavailable.";
+        if (string.Equals(Get("NAMESPACE"), "no", StringComparison.Ordinal)) return "Namespace-disabled processing is unavailable.";
         if (Get("ENTITIES") is not ("" or "none")) return "External entity profile is unavailable.";
-        if (Get("TYPE") == "error") return "Optional error case is not executed.";
+        if (string.Equals(Get("TYPE"), "error", StringComparison.Ordinal)) return "Optional error case is not executed.";
         return null;
     }
 
@@ -127,12 +130,12 @@ internal static class EditionProfiles
         {
             // EDITION is an XML edition, never a Namespaces edition. Do not invent a pairing.
             // The pinned errata-1e catalog explicitly shares these three NE13 cases.
-            bool sharedErratum = recommendation == "NS1.0-errata1e"
-                && Get("ID") is "rmt-ns-e1.0-13a" or "rmt-ns-e1.0-13b" or "rmt-ns-e1.0-13c"
-                && Get("SECTIONS") == "NE13" && Get("TYPE") == "not-wf"
-                && Get("URI") == "NE13" + Get("ID")![^1] + ".xml"
-                && Get("VERSION") is null && Get("EDITION") is null;
-            bool ns11 = recommendation == "NS1.1";
+            bool sharedErratum = string.Equals(recommendation, "NS1.0-errata1e"
+, StringComparison.Ordinal) && Get("ID") is "rmt-ns-e1.0-13a" or "rmt-ns-e1.0-13b" or "rmt-ns-e1.0-13c"
+                && string.Equals(Get("SECTIONS"), "NE13", StringComparison.Ordinal) && string.Equals(Get("TYPE"), "not-wf"
+, StringComparison.Ordinal) && string.Equals(Get("URI"), "NE13" + Get("ID")![^1] + ".xml"
+, StringComparison.Ordinal) && Get("VERSION") is null && Get("EDITION") is null;
+            bool ns11 = string.Equals(recommendation, "NS1.1", StringComparison.Ordinal);
             if (!sharedErratum && ns11 != profile.Id.StartsWith("NS11", StringComparison.Ordinal))
                 return ("not-applicable", "Different Namespaces recommendation version.");
         }
@@ -148,11 +151,11 @@ internal static class EditionProfiles
         }
         if (namespaceProfile && editions.Length != 0 && versions.Length != 1)
             return ("unresolved", "XML EDITION lacks one explicit XML VERSION; execution compatibility is unresolved.");
-        if (namespaces == "no")
+        if (string.Equals(namespaces, "no", StringComparison.Ordinal))
             return ("policy-excluded", "Namespace-disabled processing is outside the namespace-aware harness policy.");
-        if (entities != "none")
+        if (!string.Equals(entities, "none", StringComparison.Ordinal))
             return ("policy-excluded", "Declared external entities are outside the internal-DTD-only harness policy.");
-        if (Get("TYPE") == "error")
+        if (string.Equals(Get("TYPE"), "error", StringComparison.Ordinal))
             return ("optional", "Catalog TYPE=error is outside mandatory syntax outcomes; individual cases may still require a fatal error when an encoding is unsupported.");
         return ("applicable", namespaceProfile
             ? "Namespaces family matches; XML VERSION/EDITION remain independent processing constraints, not namespace edition selectors. No namespace edition metadata is declared."

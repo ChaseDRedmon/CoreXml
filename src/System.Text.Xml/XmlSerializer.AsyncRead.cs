@@ -1,3 +1,4 @@
+#pragma warning disable CA1068, MA0006 // Preserves exact method signatures and body tokens pinned by tests/System.Text.Xml.WarningConsumers/route-policy.json (route-42).
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Xml.Serialization.Metadata;
 

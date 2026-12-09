@@ -111,5 +111,5 @@ internal class BomObservingStream(Stream input) : Stream
     public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
     public override void SetLength(long value) => throw new NotSupportedException();
     public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-    protected override void Dispose(bool disposing) { } // The caller owns input.
+    protected override void Dispose(bool disposing) { base.Dispose(disposing); } // The caller owns input.
 }

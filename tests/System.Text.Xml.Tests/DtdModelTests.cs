@@ -25,7 +25,7 @@ public sealed class DtdModelTests
         Assert.Equal(4, model.Attributes.Count);
         var a = model.Attributes[("p:r", "a")];
         Assert.Equal(Enum.Parse<DtdAttributeType>(expected), a.Type);
-        Assert.Equal(type == "CDATA" ? " a  b " : "a b", a.DefaultValue);
+        Assert.Equal(string.Equals(type, "CDATA", StringComparison.Ordinal) ? " a  b " : "a b", a.DefaultValue);
         Assert.Equal(DtdDefaultKind.Default, a.DefaultKind);
         Assert.Equal(DtdDefaultKind.Fixed, model.Attributes[("p:r", "p:b")].DefaultKind);
         Assert.Equal("fixed", model.Attributes[("p:r", "p:b")].DefaultValue);
@@ -34,8 +34,8 @@ public sealed class DtdModelTests
         Assert.Equal(DtdDefaultKind.Implied, model.Attributes[("p:r", "d")].DefaultKind);
         Assert.Null(model.Attributes[("p:r", "d")].DefaultValue);
         // ID defaults, enum membership, duplicate enum tokens and notation declaration are validity concerns.
-        if (expected == "Enumeration") Assert.Equal(new[] { "x", "7:a", "x" }, a.AllowedValues);
-        if (expected == "Notation") Assert.Equal(new[] { "x", "y" }, a.AllowedValues);
+        if (string.Equals(expected, "Enumeration", StringComparison.Ordinal)) Assert.Equal(new[] { "x", "7:a", "x" }, a.AllowedValues);
+        if (string.Equals(expected, "Notation", StringComparison.Ordinal)) Assert.Equal(new[] { "x", "y" }, a.AllowedValues);
     }
 
     [Theory]
@@ -153,7 +153,7 @@ public sealed class DtdModelTests
     [InlineData("CDATA '&#0;'")]
     [InlineData("CDATA '&#x110000;'")]
     public void Malformed_attribute_definitions_fail_closed(string definition) => Reject("<!ATTLIST r a " + definition + ">",
-        definition == "NOTATION (a:b) 'x'" ? "ColonInNotationAttributeMember" : "MalformedSubset");
+string.Equals(definition, "NOTATION (a:b) 'x'", StringComparison.Ordinal) ? "ColonInNotationAttributeMember" : "MalformedSubset");
 
     [Theory]
     [InlineData("<!ATTLIST :r a CDATA 'x'>")]
@@ -232,7 +232,7 @@ public sealed class DtdModelTests
         else
         {
             Assert.Equal(Enum.Parse<ParserErrorCode>(error), Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadModel()).Code);
-            Assert.Equal(error == "EntityLimit" ? 10 : error == "EntityNestingLimit" ? 6 : 12, input.Budget.EntityCharacters);
+            Assert.Equal(string.Equals(error, "EntityLimit", StringComparison.Ordinal) ? 10 : string.Equals(error, "EntityNestingLimit", StringComparison.Ordinal) ? 6 : 12, input.Budget.EntityCharacters);
             AssertTerminal(input, source);
         }
     }

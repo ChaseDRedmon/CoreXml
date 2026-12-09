@@ -70,7 +70,7 @@ internal static class RuleIndexArchiveAudit
         var outputCohorts = new List<(bool Chapter2, string Id, FileIdentity? Output)>();
         foreach (string target in Targets)
         {
-            var profile = Assert.Single(matrix.GetProperty("Rows").EnumerateArray(), r => Get(r.GetProperty("Profile"), "Id") == target);
+            var profile = Assert.Single(matrix.GetProperty("Rows").EnumerateArray(), r => string.Equals(Get(r.GetProperty("Profile"), "Id"), target, StringComparison.Ordinal));
             var cases = profile.GetProperty("Results").EnumerateArray().ToArray(); Assert.Equal(originals.Length, cases.Length);
             var verified = new List<Binding>(); int fixtureCount = 0;
             for (int i = 0; i < cases.Length; i++)
@@ -107,17 +107,17 @@ internal static class RuleIndexArchiveAudit
                     fixtures.Add(fixture); fixtureCount++;
                 }
                 string? sha = row.GetProperty("InputSha256").GetString();
-                if (sha is null) { Assert.DoesNotContain(Get(row, "Status"), new[] { "pass", "fail" }); continue; }
-                var actual = Identity(name); Assert.True(actual.Sha256 == sha, "input does not match exact archive/snapshot member: " + original.Id);
+                if (sha is null) { Assert.DoesNotContain(Get(row, "Status"), new[] { "pass", "fail" }, StringComparer.Ordinal); continue; }
+                var actual = Identity(name); Assert.True(string.Equals(actual.Sha256, sha, StringComparison.Ordinal), "input does not match exact archive/snapshot member: " + original.Id);
                 Assert.True(members.TryGetValue(name, out var supplied), $"Missing same named snapshot member: {name}");
                 Equal(JsonSerializer.SerializeToElement(actual), supplied);
                 verified.Add(new(i + 1, original.Id, rawName, actual.Member, actual.Bytes, actual.Sha256));
             }
-            Assert.Equal(target == "XML10-ed5" ? 1126 : 5, fixtureCount);
+            Assert.Equal(string.Equals(target, "XML10-ed5", StringComparison.Ordinal) ? 1126 : 5, fixtureCount);
             profiles.Add(new { Id = target, Bindings = verified });
         }
         Assert.Equal(1131, fixtures.Count);
-        var staticSource = new Dictionary<string, object?> { ["Claim"] = FixtureScope, ["Fixtures"] = fixtures };
+        var staticSource = new Dictionary<string, object?>(StringComparer.Ordinal) { ["Claim"] = FixtureScope, ["Fixtures"] = fixtures };
         if (fixtureOutputs)
         {
             staticSource["HistoricalOutputScope"] = OutputScope;
@@ -136,7 +136,8 @@ internal static class RuleIndexArchiveAudit
         }
         Assert.Equal(fixtureOutputs ? "fc76c12b2c3d527dc399b22eea6d72a944c274da929759befb2b939d06e52be2" : "22f1354445665d4a7415ae374897a9ed2dc6f06fe9c1edbe61fb4bc12dfdda1f",
             CanonicalHash(JsonSerializer.SerializeToElement(staticSource)));
-        var report = new Dictionary<string, object?> { ["ArchiveSha256"] = CanonicalCorpusAudit.ArchiveHash, ["ArchiveBytes"] = 1574648,
+        var report = new Dictionary<string, object?>(StringComparer.Ordinal)
+        { ["ArchiveSha256"] = CanonicalCorpusAudit.ArchiveHash, ["ArchiveBytes"] = 1574648,
             ["Scope"] = BindingScope, ["Profiles"] = profiles, ["StaticFixtureSourceVerification"] = staticSource };
         if (verifySnapshot) { report["SelectedSnapshot"] = snapshot; report["SelectedSnapshotBinding"] = SnapshotScope; }
         return JsonSerializer.SerializeToElement(report);
@@ -148,7 +149,7 @@ internal static class RuleIndexArchiveAudit
         Equal(pin.GetProperty("Sha256"), source.GetProperty("Sha256"));
         Equal(pin.GetProperty("RequiredCompanions"), fixture.GetProperty("RequiredCompanions"));
         if (!fixtureOutputs) return;
-        var effective = new Dictionary<string, JsonElement> { ["ENTITIES"] = JsonSerializer.SerializeToElement("none"), ["RECOMMENDATION"] = JsonSerializer.SerializeToElement("XML1.0"), ["NAMESPACE"] = JsonSerializer.SerializeToElement("yes") };
+        var effective = new Dictionary<string, JsonElement>(StringComparer.Ordinal) { ["ENTITIES"] = JsonSerializer.SerializeToElement("none"), ["RECOMMENDATION"] = JsonSerializer.SerializeToElement("XML1.0"), ["NAMESPACE"] = JsonSerializer.SerializeToElement("yes") };
         foreach (var property in pin.GetProperty("CatalogAttributes").EnumerateObject()) effective[property.Name] = property.Value;
         Equal(JsonSerializer.SerializeToElement(original.Attributes), JsonSerializer.SerializeToElement(effective));
         if (pin.TryGetProperty("HistoricalOutput", out var expected)) Equal(expected, fixture.GetProperty("HistoricalOutput"));
@@ -176,8 +177,7 @@ internal static class RuleIndexArchiveAudit
                 // substitute for the same named snapshot member. Refusal must
                 // occur even when complete snapshot verification is disabled.
                 string name = Get(report.GetProperty("Profiles")[0].GetProperty("Bindings")[0], "Member");
-                var members = matrix.GetProperty("Provenance").GetProperty("SelectedSnapshot").GetProperty("Members").EnumerateArray().Select(m =>
-                    Get(m, "Member") == name ? JsonSerializer.SerializeToElement(new { Member = "xmlconf/ordinary-report-substitution", Bytes = m.GetProperty("Bytes"), Sha256 = m.GetProperty("Sha256") }) : m);
+                var members = matrix.GetProperty("Provenance").GetProperty("SelectedSnapshot").GetProperty("Members").EnumerateArray().Select(m => string.Equals(Get(m, "Member"), name, StringComparison.Ordinal) ? JsonSerializer.SerializeToElement(new { Member = "xmlconf/ordinary-report-substitution", Bytes = m.GetProperty("Bytes"), Sha256 = m.GetProperty("Sha256") }) : m);
                 var altered = JsonSerializer.SerializeToElement(new { AppliedOverlay = overlay, Provenance = new { SelectedSnapshot = new { Members = members } }, Rows = matrix.GetProperty("Rows") });
                 Assert.ThrowsAny<Xunit.Sdk.XunitException>(() => Bind(altered, originals, archive, overlay, fixtureOutputs: false, verifySnapshot: false));
             }

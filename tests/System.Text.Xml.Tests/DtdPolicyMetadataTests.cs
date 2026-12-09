@@ -206,11 +206,11 @@ public sealed class DtdPolicyMetadataTests
         foreach (string context in new[] { "content", "attribute", "default" })
         foreach (bool precedingPe in new[] { false, true })
         {
-            string xml = declaration + "<!DOCTYPE r [" + (precedingPe ? "<!ENTITY % p ''>%p;" : "") + (context == "default" ? "<!ATTLIST r a CDATA '&missing;'>" : "") + "]>" +
-                (context == "attribute" ? "<r a='&missing;'/>" : context == "content" ? "<r>&missing;</r>" : "<r/>");
+            string xml = declaration + "<!DOCTYPE r [" + (precedingPe ? "<!ENTITY % p ''>%p;" : "") + (string.Equals(context, "default", StringComparison.Ordinal) ? "<!ATTLIST r a CDATA '&missing;'>" : "") + "]>" +
+                (string.Equals(context, "attribute", StringComparison.Ordinal) ? "<r a='&missing;'/>" : string.Equals(context, "content", StringComparison.Ordinal) ? "<r>&missing;</r>" : "<r/>");
             using var source = new StringReader(xml); using var reader = new CandidateXmlReader(source, allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
             // Keep the historical test identity and all strict controls; preceding-PE non-yes is now supported.
-            if (precedingPe && standalone != "yes")
+            if (precedingPe && !string.Equals(standalone, "yes", StringComparison.Ordinal))
             {
                 var references = new List<UnresolvedEntityReference>();
                 while (reader.Read())
@@ -226,18 +226,18 @@ public sealed class DtdPolicyMetadataTests
                 Assert.True(reference.HasParameterEntityReferences); Assert.False(reference.IsInParameterEntity);
                 Assert.Equal(xml.IndexOf("&missing;", StringComparison.Ordinal) + 1, reference.Location.Column);
                 // #417 charges 1 + "a".Length + "&missing;".Length (11) when the default attribute is materialized.
-                Assert.Equal(context == "default" ? 1 + "a".Length + "&missing;".Length : 0, reader.Input.Budget.EntityCharacters); Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
+                Assert.Equal(string.Equals(context, "default", StringComparison.Ordinal) ? 1 + "a".Length + "&missing;".Length : 0, reader.Input.Budget.EntityCharacters); Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
                 Assert.Equal(standalone is null ? (bool?)null : false, reader.Standalone); Assert.False(reader.Read());
                 continue;
             }
             var error = Assert.Throws<ParserFailure>(() => Drain(reader));
             Assert.Equal(ParserErrorCode.MalformedSubset, error.Code);
-            Assert.Contains(context == "content" ? "Undefined content entity 'missing'" : "Undefined attribute-value entity 'missing'", error.Message);
-            Assert.Equal(context == "default", reader.Dtd is null);
+            Assert.Contains(string.Equals(context, "content", StringComparison.Ordinal) ? "Undefined content entity 'missing'" : "Undefined attribute-value entity 'missing'", error.Message);
+            Assert.Equal(string.Equals(context, "default", StringComparison.Ordinal), reader.Dtd is null);
             var occurrence = Assert.IsType<UnresolvedEntityReference>(error.UnresolvedReference);
             Assert.Equal(precedingPe, occurrence.HasParameterEntityReferences);
             Assert.Equal(xml.IndexOf("&missing;", StringComparison.Ordinal) + 1, error.LinePosition);
-            Assert.Equal(standalone is null ? (bool?)null : standalone == "yes", reader.Standalone);
+            Assert.Equal(standalone is null ? (bool?)null : string.Equals(standalone, "yes", StringComparison.Ordinal), reader.Standalone);
             Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
         }
     }
@@ -247,7 +247,7 @@ public sealed class DtdPolicyMetadataTests
     [InlineData("AttributeValue")]
     public void Standalone_yes_with_PE_references_rejects_the_DTD_profile_before_publication(string context)
     {
-        string body = context == "Content" ? "<r>&missing;</r>" : "<r a='&missing;'/>";
+        string body = string.Equals(context, "Content", StringComparison.Ordinal) ? "<r>&missing;</r>" : "<r a='&missing;'/>";
         // Historical test identity: retain nonempty exclusion and the original empty input's now-strict lookup.
         foreach (string replacement in new[] { "", " " })
         {

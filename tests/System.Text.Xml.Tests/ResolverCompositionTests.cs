@@ -146,16 +146,16 @@ public sealed class ResolverCompositionTests
         var resolver = XmlTypeInfoResolver.Combine(new Probe(_ =>
         {
             calls++; if (repaired) return info;
-            if (kind == "throw") throw error;
-            return kind == "wrong" ? ConstructorContext.Default.Entry : null;
+            if (string.Equals(kind, "throw", StringComparison.Ordinal)) throw error;
+            return string.Equals(kind, "wrong", StringComparison.Ordinal) ? ConstructorContext.Default.Entry : null;
         }), new Probe(_ => { later++; return null; }));
         var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
         var first = Xunit.Record.Exception(() => Serializer.Serialize(new CompositionPlain(), options)); Assert.NotNull(first);
-        Assert.Equal(kind == "miss" ? typeof(NotSupportedException) : kind == "throw" ? typeof(IOException) : typeof(InvalidOperationException), first.GetType());
-        if (kind == "throw") Assert.Same(error, first);
+        Assert.Equal(string.Equals(kind, "miss", StringComparison.Ordinal) ? typeof(NotSupportedException) : string.Equals(kind, "throw", StringComparison.Ordinal) ? typeof(IOException) : typeof(InvalidOperationException), first.GetType());
+        if (string.Equals(kind, "throw", StringComparison.Ordinal)) Assert.Same(error, first);
         repaired = true;
         Assert.Same(first, Xunit.Record.Exception(() => Serializer.Serialize(new CompositionPlain(), options)));
-        Assert.Equal(1, calls); Assert.Equal(kind == "miss" ? 1 : 0, later);
+        Assert.Equal(1, calls); Assert.Equal(string.Equals(kind, "miss", StringComparison.Ordinal) ? 1 : 0, later);
         Assert.Same(info, resolver.GetTypeInfo(typeof(CompositionPlain))); Assert.Equal(2, calls);
         Assert.Contains("composition", Serializer.Serialize(new CompositionPlain(), new XmlSerializerOptions { TypeInfoResolver = resolver }));
         Assert.Equal(3, calls);
@@ -315,7 +315,7 @@ public sealed class ResolverCompositionTests
     [Fact]
     public void Modifier_API_is_one_non_generic_Func_extension_with_ordered_argument_guards()
     {
-        var method = Assert.Single(typeof(XmlTypeInfoResolver).GetMethods(), m => m.Name == "WithAddedModifier");
+        var method = Assert.Single(typeof(XmlTypeInfoResolver).GetMethods(), m => string.Equals(m.Name, "WithAddedModifier", StringComparison.Ordinal));
         Assert.True(method.IsPublic && method.IsStatic); Assert.False(method.IsGenericMethod);
         Assert.Equal(typeof(IXmlTypeInfoResolver), method.ReturnType);
         Assert.Equal(new[] { typeof(IXmlTypeInfoResolver), typeof(Func<XmlTypeInfo, XmlTypeInfo>) }, method.GetParameters().Select(p => p.ParameterType));
@@ -363,12 +363,12 @@ public sealed class ResolverCompositionTests
     public void Modifier_source_misses_errors_and_wrong_types_never_reach_callbacks(string kind)
     {
         int calls = 0, callbacks = 0; var error = new IOException("source");
-        var resolver = new Probe(_ => { calls++; if (kind == "throw") throw error; return kind == "miss" ? null : ConstructorContext.Default.Entry; })
+        var resolver = new Probe(_ => { calls++; if (string.Equals(kind, "throw", StringComparison.Ordinal)) throw error; return string.Equals(kind, "miss", StringComparison.Ordinal) ? null : ConstructorContext.Default.Entry; })
             .WithAddedModifier(i => { callbacks++; return PlainInfo(); });
         for (int i = 0; i < 2; i++)
         {
-            if (kind == "miss") Assert.Null(resolver.GetTypeInfo(typeof(CompositionPlain)));
-            else if (kind == "throw") Assert.Same(error, Assert.Throws<IOException>(() => resolver.GetTypeInfo(typeof(CompositionPlain))));
+            if (string.Equals(kind, "miss", StringComparison.Ordinal)) Assert.Null(resolver.GetTypeInfo(typeof(CompositionPlain)));
+            else if (string.Equals(kind, "throw", StringComparison.Ordinal)) Assert.Same(error, Assert.Throws<IOException>(() => resolver.GetTypeInfo(typeof(CompositionPlain))));
             else Assert.Contains("different type", Assert.Throws<InvalidOperationException>(() => resolver.GetTypeInfo(typeof(CompositionPlain))).Message);
         }
         Assert.Equal(2, calls); Assert.Equal(0, callbacks);
@@ -387,9 +387,9 @@ public sealed class ResolverCompositionTests
         var resolver = XmlTypeInfoResolver.Combine(modified, new Probe(_ => { fallback++; return info; }));
         for (int i = 0; i < 2; i++)
         {
-            if (kind == "throw") Assert.Same(error, Assert.Throws<IOException>(() => resolver.GetTypeInfo(typeof(CompositionPlain))));
-            else if (kind == "invalid") Assert.Throws<XmlProcessingException>(() => resolver.GetTypeInfo(typeof(CompositionPlain)));
-            else Assert.Contains(kind == "null" ? "returned null" : "different type", Assert.Throws<InvalidOperationException>(() => resolver.GetTypeInfo(typeof(CompositionPlain))).Message);
+            if (string.Equals(kind, "throw", StringComparison.Ordinal)) Assert.Same(error, Assert.Throws<IOException>(() => resolver.GetTypeInfo(typeof(CompositionPlain))));
+            else if (string.Equals(kind, "invalid", StringComparison.Ordinal)) Assert.Throws<XmlProcessingException>(() => resolver.GetTypeInfo(typeof(CompositionPlain)));
+            else Assert.Contains(string.Equals(kind, "null", StringComparison.Ordinal) ? "returned null" : "different type", Assert.Throws<InvalidOperationException>(() => resolver.GetTypeInfo(typeof(CompositionPlain))).Message);
         }
         Assert.Equal(2, calls); Assert.Equal(2, callbacks); Assert.Equal(0, after); Assert.Equal(0, fallback);
     }
@@ -413,17 +413,17 @@ public sealed class ResolverCompositionTests
     public void Modifier_failures_remain_cached_after_repair_but_direct_queries_and_fresh_options_retry(string kind)
     {
         int calls = 0, callbacks = 0; bool repaired = false; var info = PlainInfo(); var error = new IOException("modifier");
-        var resolver = new Probe(_ => { calls++; return kind == "miss" && !repaired ? null : info; }).WithAddedModifier(i => {
+        var resolver = new Probe(_ => { calls++; return string.Equals(kind, "miss", StringComparison.Ordinal) && !repaired ? null : info; }).WithAddedModifier(i => {
             callbacks++; if (repaired) return i;
             return kind switch { "null" => null!, "wrong" => ConstructorContext.Default.Entry, "throw" => throw error, _ => i };
         });
         var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
         var first = Xunit.Record.Exception(() => Serializer.Serialize(new CompositionPlain(), options)); Assert.NotNull(first);
-        Assert.Equal(kind == "miss" ? typeof(NotSupportedException) : kind == "throw" ? typeof(IOException) : typeof(InvalidOperationException), first.GetType());
-        if (kind == "throw") Assert.Same(error, first);
+        Assert.Equal(string.Equals(kind, "miss", StringComparison.Ordinal) ? typeof(NotSupportedException) : string.Equals(kind, "throw", StringComparison.Ordinal) ? typeof(IOException) : typeof(InvalidOperationException), first.GetType());
+        if (string.Equals(kind, "throw", StringComparison.Ordinal)) Assert.Same(error, first);
         repaired = true;
         Assert.Same(first, Xunit.Record.Exception(() => Serializer.Deserialize<CompositionPlain>("<composition/>", options)));
-        Assert.Equal(1, calls); Assert.Equal(kind == "miss" ? 0 : 1, callbacks);
+        Assert.Equal(1, calls); Assert.Equal(string.Equals(kind, "miss", StringComparison.Ordinal) ? 0 : 1, callbacks);
         Assert.Same(info, resolver.GetTypeInfo(typeof(CompositionPlain))); Assert.Equal(2, calls);
         Assert.NotNull(Serializer.Deserialize<CompositionPlain>(Serializer.Serialize(new CompositionPlain(), new XmlSerializerOptions { TypeInfoResolver = resolver }), new XmlSerializerOptions { TypeInfoResolver = resolver }));
         Assert.Equal(4, calls);

@@ -56,17 +56,17 @@ public sealed class IntegratedProfilesTests
             Assert.Equal("IntegratedProfileModel", wire.Name.LocalName);
             var setItems = wire.Element("Set")!.Elements("Item").Select(item => item.Value).ToArray();
             Assert.Equal(2, setItems.Length);
-            Assert.True(new HashSet<string>(setItems).SetEquals(new[] { "1", "2" }));
+            Assert.True(new HashSet<string>(setItems, StringComparer.Ordinal).SetEquals(new[] { "1", "2" }));
             Assert.Equal(2, wire.Element("Queue")!.Elements("Item").Count());
-            Assert.Equal(new[] { "3", "2", "1" }, wire.Element("Stack")!.Elements("Item").Select(item => item.Value));
-            Assert.Equal(new[] { "AQI=", "BAU=" }, wire.Element("ConcurrentQueue")!.Elements("Item").Select(item => item.Value));
+            Assert.Equal(new[] { "3", "2", "1" }, wire.Element("Stack")!.Elements("Item").Select(item => item.Value), StringComparer.Ordinal);
+            Assert.Equal(new[] { "AQI=", "BAU=" }, wire.Element("ConcurrentQueue")!.Elements("Item").Select(item => item.Value), StringComparer.Ordinal);
             // Stack enumeration is top-first; reading this wire intentionally reverses it again.
-            Assert.Equal(new[] { "BAU=", "AQI=" }, wire.Element("ConcurrentStack")!.Elements("Item").Select(item => item.Value));
+            Assert.Equal(new[] { "BAU=", "AQI=" }, wire.Element("ConcurrentStack")!.Elements("Item").Select(item => item.Value), StringComparer.Ordinal);
             var entry = Assert.Single(wire.Element("Dictionary")!.Elements("Entry"));
             Assert.Equal("v", (string?)entry.Attribute("key"));
             Assert.Equal("1.2.3.4", entry.Element("Value")!.Value);
             Assert.Equal(new[] { "17", "17", "23" }, Assert.Single(wire.Element("Nested")!.Elements("Item"))
-                .Elements("Item").Select(item => item.Element("N")!.Value));
+                .Elements("Item").Select(item => item.Element("N")!.Value), StringComparer.Ordinal);
         }
     }
 }
@@ -78,7 +78,7 @@ public sealed class IntegratedProfileModel
     public Stack<UInt128> Stack { get; set; } = new();
     public ConcurrentQueue<Memory<byte>> ConcurrentQueue { get; set; } = new();
     public ConcurrentStack<ReadOnlyMemory<byte>> ConcurrentStack { get; set; } = new();
-    public IReadOnlyDictionary<string, Version> Dictionary { get; set; } = new Dictionary<string, Version>();
+    public IReadOnlyDictionary<string, Version> Dictionary { get; set; } = new Dictionary<string, Version>(StringComparer.Ordinal);
     public List<Queue<IntegratedProfileLeaf>> Nested { get; set; } = new();
 }
 

@@ -9,11 +9,11 @@ public sealed class DtdDependencyOrderTests
     [CorpusFact, Trait("Category", "Corpus")]
     public void Derived_dependency_cannot_be_relabelled_or_changed_before_delivery()
     {
-        var pin = DtdValidationOracle.Cases.Single(p => p.Id == "ibm-invalid-P49-ibm49i01.xml") with { Expected = "valid" };
+        var pin = DtdValidationOracle.Cases.Single(p => string.Equals(p.Id, "ibm-invalid-P49-ibm49i01.xml", StringComparison.Ordinal)) with { Expected = "valid" };
         var dep = Assert.Single(pin.Dependencies);
         string root = CorpusRepository.CorpusRoot;
         var files = new[] { pin.Input, dep }.ToDictionary(p => p.Path,
-            p => File.ReadAllBytes(Path.Combine(root, p.Path["xmlconf/".Length..])));
+            p => File.ReadAllBytes(Path.Combine(root, p.Path["xmlconf/".Length..])), StringComparer.Ordinal);
         var fixture = new DtdValidationComparison.Fixture(pin, files, RepairedDependency: true);
         Assert.Throws<InvalidDataException>(() => new DtdValidationComparison.FixtureResolver(fixture, 16));
         var utf8 = System.Text.Encoding.UTF8;
@@ -41,14 +41,14 @@ public sealed class DtdDependencyOrderTests
         DtdFilePin[] dependencies = [Pin("first.ent"), Pin("second.ent")];
         var pin = new DtdCasePin("control", "valid", "order", Pin("doc.xml"), dependencies);
         var resolver = new DtdValidationComparison.FixtureResolver(new(pin,
-            dependencies.ToDictionary(p => p.Path, _ => bytes)), 0);
+            dependencies.ToDictionary(p => p.Path, _ => bytes, StringComparer.Ordinal)), 0);
         for (int i = 0; i < served; i++)
         {
             using var input = Assert.IsType<MemoryStream>(resolver.GetEntity(resolver.Origin(dependencies[i].Path), null, typeof(Stream)));
             Assert.False(input.CanWrite);
             Assert.Equal(42, input.ReadByte());
         }
-        Uri bad = wrong == "foreign.ent" ? new Uri("https://dtd-fixture-1.invalid/first.ent") : resolver.Origin(wrong);
+        Uri bad = string.Equals(wrong, "foreign.ent", StringComparison.Ordinal) ? new Uri("https://dtd-fixture-1.invalid/first.ent") : resolver.Origin(wrong);
         Assert.ThrowsAny<IOException>(() => resolver.GetEntity(bad, null, typeof(Stream)));
         Assert.ThrowsAny<IOException>(() => resolver.GetEntity(resolver.Origin("first.ent"), null, typeof(Stream)));
         Assert.True(resolver.Rejected);

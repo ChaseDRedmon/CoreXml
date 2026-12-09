@@ -117,11 +117,11 @@ public sealed class PositiveQNameRoleTests
         var xml = new StringBuilder(438279).Append("<r>");
         foreach (string name in names)
         {
-            xml.Append($"<{name}:root xmlns:{name}=\"urn:name\" {name}:value=\"7\"></{name}:root>");
+            xml.Append(System.Globalization.CultureInfo.InvariantCulture, $"<{name}:root xmlns:{name}=\"urn:name\" {name}:value=\"7\"></{name}:root>");
             if (writer)
-                xml.Append($"<p:{name} p:{name}=\"7\" xmlns:p=\"urn:name\"></p:{name}>");
+                xml.Append(System.Globalization.CultureInfo.InvariantCulture, $"<p:{name} p:{name}=\"7\" xmlns:p=\"urn:name\"></p:{name}>");
             else
-                xml.Append($"<p:{name} xmlns:p=\"urn:name\" p:{name}=\"7\"></p:{name}>");
+                xml.Append(System.Globalization.CultureInfo.InvariantCulture, $"<p:{name} xmlns:p=\"urn:name\" p:{name}=\"7\"></p:{name}>");
         }
         xml.Append("</r>");
         Assert.True(xml.Length <= 438279);

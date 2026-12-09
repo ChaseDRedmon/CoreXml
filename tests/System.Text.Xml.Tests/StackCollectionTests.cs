@@ -128,7 +128,7 @@ public sealed class StackCollectionTests
             Assert.Equal(new[] { 3, 2, 1 }, value.ToArray());
             string wire = Serializer.Serialize(value, type);
             Assert.Equal(new[] { 3, 2, 1 }.Select(n => n.ToString(System.Globalization.CultureInfo.InvariantCulture)),
-                XElement.Parse(wire).Elements("Item").Select(e => e.Value));
+                XElement.Parse(wire).Elements("Item").Select(e => e.Value), StringComparer.Ordinal);
             Assert.Equal(System.Text.Json.JsonSerializer.Deserialize<System.Collections.Concurrent.ConcurrentStack<int>>("[1,2,3]")!.ToArray(), value.ToArray());
         }
         else Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<anything/>", type));

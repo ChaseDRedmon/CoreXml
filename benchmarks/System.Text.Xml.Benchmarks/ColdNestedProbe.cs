@@ -30,7 +30,7 @@ internal static class ColdNestedProbe
     internal static void Run(string[] args)
     {
         if (args.Length != 2 || !Routes.Contains(args[0], StringComparer.Ordinal) ||
-            !int.TryParse(args[1], out int items) || !Sizes.Contains(items))
+            !int.TryParse(args[1], System.Globalization.CultureInfo.InvariantCulture, out int items) || !Sizes.Contains(items))
             throw new ArgumentException("--cold-nested requires a route and item count 10 or 256.");
         string route = args[0], backend = route[..route.IndexOf('-')];
         bool write = route.EndsWith("-write", StringComparison.Ordinal);
@@ -43,8 +43,8 @@ internal static class ColdNestedProbe
         allocated = GC.GetAllocatedBytesForCurrentThread() - allocated;
         Validate(fixture, write, result); // Check the retained first result, not a repeated operation.
         var assemblies = AppDomain.CurrentDomain.GetAssemblies().Where(a => !a.IsDynamic &&
-            a.GetName().Name is string name && (name == "System.Text.Xml" || name == "System.Text.Xml.Benchmarks" ||
-                name == "System.Private.Xml" || name == "System.Private.CoreLib" || name.StartsWith("System.Xml.", StringComparison.Ordinal)))
+            a.GetName().Name is string name && (string.Equals(name, "System.Text.Xml", StringComparison.Ordinal) || string.Equals(name, "System.Text.Xml.Benchmarks", StringComparison.Ordinal) ||
+string.Equals(name, "System.Private.Xml", StringComparison.Ordinal) || string.Equals(name, "System.Private.CoreLib", StringComparison.Ordinal) || name.StartsWith("System.Xml.", StringComparison.Ordinal)))
             .Select(a => new { Name = a.GetName().Name, Path = a.Location, Mvid = a.ManifestModule.ModuleVersionId,
                 Sha256 = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(a.Location))) }).ToArray();
         Console.WriteLine(JsonSerializer.Serialize(new

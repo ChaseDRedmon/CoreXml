@@ -26,7 +26,7 @@ public class ConverterTerminalFailureTests
             {
                 var options = Options(mode);
                 Assert.Throws<XmlProcessingException>(() => Read(xml, options, route));
-                if (xml == "<Int32>") AssertCallback(options, mode);
+                if (string.Equals(xml, "<Int32>", StringComparison.Ordinal)) AssertCallback(options, mode);
             }
             Assert.Throws<XmlProcessingException>(() => Read("<Int32/><tail/>", Options(mode), route));
         }
@@ -123,7 +123,7 @@ public class ConverterTerminalFailureTests
     private static void AssertCallback(XmlSerializerOptions options, string mode)
     {
         var converter = Assert.IsType<ReadConverter>(Assert.Single(options.Converters));
-        Assert.Equal(1, converter.Calls); Assert.Equal(mode == "consume" ? 0 : 1, converter.Returns);
+        Assert.Equal(1, converter.Calls); Assert.Equal(string.Equals(mode, "consume", StringComparison.Ordinal) ? 0 : 1, converter.Returns);
     }
 
     private static XmlSerializerOptions Options(string mode)
@@ -131,8 +131,8 @@ public class ConverterTerminalFailureTests
         var options = new XmlSerializerOptions();
         options.Converters.Add(new ReadConverter(reader =>
         {
-            if (mode == "close") reader.Close();
-            else if (mode == "dispose") reader.Dispose();
+            if (string.Equals(mode, "close", StringComparison.Ordinal)) reader.Close();
+            else if (string.Equals(mode, "dispose", StringComparison.Ordinal)) reader.Dispose();
             else { while (reader.Read()) { } }
         }));
         return options;
@@ -141,11 +141,11 @@ public class ConverterTerminalFailureTests
     private static int Read(string xml, XmlSerializerOptions options, string route)
     {
         var metadata = new XmlTypeInfo<int>("Int32", static () => 0, []);
-        if (route == "string") return Serializer.Deserialize<int>(xml, options);
-        if (route == "chars") return Serializer.Deserialize<int>(xml.AsSpan(), options);
-        if (route == "bytes") return Serializer.Deserialize<int>(Encoding.UTF8.GetBytes(xml).AsSpan(), options);
-        if (route == "metadata-string") return Serializer.Deserialize(xml, options, metadata);
-        if (route == "context-string") return Serializer.Deserialize<int>(xml, new ConverterFailureContext(options));
+        if (string.Equals(route, "string", StringComparison.Ordinal)) return Serializer.Deserialize<int>(xml, options);
+        if (string.Equals(route, "chars", StringComparison.Ordinal)) return Serializer.Deserialize<int>(xml.AsSpan(), options);
+        if (string.Equals(route, "bytes", StringComparison.Ordinal)) return Serializer.Deserialize<int>(Encoding.UTF8.GetBytes(xml).AsSpan(), options);
+        if (string.Equals(route, "metadata-string", StringComparison.Ordinal)) return Serializer.Deserialize(xml, options, metadata);
+        if (string.Equals(route, "context-string", StringComparison.Ordinal)) return Serializer.Deserialize<int>(xml, new ConverterFailureContext(options));
         using var input = new ObservedStream(xml);
         try
         {

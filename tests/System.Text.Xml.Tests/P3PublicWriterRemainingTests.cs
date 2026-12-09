@@ -90,7 +90,7 @@ public sealed class P3PublicWriterRemainingTests
         {
             await sink.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.False(writing.IsCompleted);
-            Assert.Equal(new[] { "before", "id", "space", "text" }, calls);
+            Assert.Equal(new[] { "before", "id", "space", "text" }, calls, StringComparer.Ordinal);
             Assert.Equal(1, sink.Active);
             Assert.Empty(sink.Text);
         }
@@ -100,7 +100,7 @@ public sealed class P3PublicWriterRemainingTests
             await writing;
         }
         Assert.Equal("<root p1:id=\"" + attribute + "\" xml:space=\"preserve\" xmlns:p1=\"urn:id\" xmlns=\"urn:root\">é &amp; &lt;</root>", sink.Text);
-        Assert.Equal(new[] { "before", "id", "space", "text", "after" }, calls);
+        Assert.Equal(new[] { "before", "id", "space", "text", "after" }, calls, StringComparer.Ordinal);
         // The Text operation emits a pending tag in two physical slices, then End emits one.
         Assert.Equal(3, sink.AsyncWrites); Assert.Equal(4096, sink.MaxWrite);
         Assert.Equal(0, sink.SyncWrites); Assert.Equal(0, sink.SyncFlushes);
@@ -162,7 +162,7 @@ public sealed class P3PublicWriterRemainingTests
                 if (AsyncWrites == 1)
                 {
                     Entered.TrySetResult();
-                    await Release.Task.WaitAsync(TimeSpan.FromSeconds(10));
+                    await Release.Task.WaitAsync(TimeSpan.FromSeconds(10), CancellationToken.None);
                 }
                 cancellationToken.ThrowIfCancellationRequested();
                 output.Write(buffer.Span);

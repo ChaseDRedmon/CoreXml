@@ -63,7 +63,7 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         foreach (string route in Routes)
         {
             var result = Observe(literal, route);
-            if (route == "production" && id == "rmt-ns10-012")
+            if (string.Equals(route, "production", StringComparison.Ordinal) && string.Equals(id, "rmt-ns10-012", StringComparison.Ordinal))
             {
                 Assert.False(result.Accepted);
                 AssertDuplicateFailure(result);
@@ -72,30 +72,30 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
                 AssertDuplicateFailure(byteResult);
                 output.WriteLine("production: rejected normalized duplicate (bounded guard; TextReader and Stream)");
             }
-            else if (route == "production")
+            else if (string.Equals(route, "production", StringComparison.Ordinal))
             {
                 Assert.False(result.Accepted);
                 AssertColonRefusal(literal, bytes: false);
                 AssertColonRefusal(literal, bytes: true);
                 output.WriteLine("production: rejected colon declaration before DocumentType/elements (TextReader and Stream)");
             }
-            else if (route == "secure")
+            else if (string.Equals(route, "secure", StringComparison.Ordinal))
             {
                 // Deliberate known-production-mismatch witness, NEVER a standards pass.
                 Assert.True(result.Accepted, "Known native observation changed; adjudicate, do not relabel as a pass.");
                 output.WriteLine($"{route}: KNOWN PRODUCTION MISMATCH (accepted normative negative)");
             }
-            if (route == "candidate")
+            if (string.Equals(route, "candidate", StringComparison.Ordinal))
             {
                 Assert.False(result.Accepted);
-                Assert.Equal(id == "rmt-ns10-012"
-                    ? ParserErrorCode.MalformedDocument
+                Assert.Equal(string.Equals(id, "rmt-ns10-012"
+, StringComparison.Ordinal) ? ParserErrorCode.MalformedDocument
                     : ParserErrorCode.ColonInDtdDeclarationName, result.FailureCode);
             }
             // Legacy outcome is measured, not guessed from its Normalization switch.
             output.WriteLine($"{route}: accepted={result.Accepted}; declarations exposed as structured events={result.Declarations}");
             Assert.Equal(0, result.Declarations);
-            if (id == "rmt-ns10-012" && result.Accepted)
+            if (string.Equals(id, "rmt-ns10-012", StringComparison.Ordinal) && result.Accepted)
             {
                 if (route is "production" or "secure") Assert.Equal("urn:xyzzy", result.Attributes["foo/@xmlns:b"]);
                 Assert.Equal("1", result.Attributes["bar/@a:attr"]);
@@ -120,7 +120,7 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
             var result = Observe(Control, route);
             Assert.True(result.Accepted);
             Assert.Equal(" a  b ", result.Attributes["r/@c"]);
-            if (route == "candidate")
+            if (string.Equals(route, "candidate", StringComparison.Ordinal))
             {
                 // Independent XML §3.3.3 expectation, not learned from this execution.
                 Assert.Equal("a b", result.Attributes["r/@t"]);
@@ -217,7 +217,7 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
             while (reader.Read())
             {
                 sawDtd |= reader.NodeType == CoreXmlNodeType.DocumentType;
-                sawRoot |= reader.NodeType == CoreXmlNodeType.Element && reader.Name == "r";
+                sawRoot |= reader.NodeType == CoreXmlNodeType.Element && string.Equals(reader.Name, "r", StringComparison.Ordinal);
             }
             Assert.True(sawDtd);
             Assert.True(sawRoot);
@@ -479,7 +479,7 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
             "legacy-normalized" or "legacy-raw" => new XmlTextReader(input)
             {
                 DtdProcessing = DtdProcessing.Parse, XmlResolver = null,
-                Normalization = route == "legacy-normalized",
+                Normalization = string.Equals(route, "legacy-normalized", StringComparison.Ordinal),
                 EntityHandling = EntityHandling.ExpandCharEntities
             },
             _ => throw new ArgumentOutOfRangeException(nameof(route))
@@ -494,18 +494,18 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
         // Only native schema observation uses FrameworkReader. Reads and navigation
         // stay on the production adapter, including its selected guard.
         XmlReader? schemaReader = nativeReader;
-        if (route == "production")
+        if (string.Equals(route, "production", StringComparison.Ordinal))
         {
             var adapter = Assert.IsType<FrameworkNativeReaderAdapter>(ownedReader);
             schemaReader = Assert.IsType<FrameworkNativeReaderGuard>(adapter.FrameworkReader);
         }
-        if (route == "candidate")
+        if (string.Equals(route, "candidate", StringComparison.Ordinal))
         {
             Assert.Null(typeof(CoreXmlReader).GetProperty("SchemaInfo"));
             Assert.Null(ownedReader!.GetType().GetProperty("SchemaInfo"));
             output.WriteLine("candidate: schema observation unavailable-by-owned-contract");
         }
-        var attributes = new Dictionary<string, string>();
+        var attributes = new Dictionary<string, string>(StringComparer.Ordinal);
         int events = 0, declarations = 0;
         try
         {
@@ -587,19 +587,19 @@ public sealed class NativeDtdVisibilityTests(ITestOutputHelper output)
             output.WriteLine($"{route}: structured declaration events={declarations}");
             return new(true, declarations, attributes);
         }
-        catch (ParserFailure failure) when (route == "candidate")
+        catch (ParserFailure failure) when (string.Equals(route, "candidate", StringComparison.Ordinal))
         {
             output.WriteLine($"candidate rejection: {failure.Code}: {failure.Message}");
             throwIfControl();
             return new(false, declarations, attributes, failure.Code);
         }
-        catch (XmlException failure) when (route != "candidate")
+        catch (XmlException failure) when (!string.Equals(route, "candidate", StringComparison.Ordinal))
         {
             output.WriteLine($"{route} native rejection: {failure.Message}");
             throwIfControl();
             return new(false, declarations, attributes, XmlFailure: failure);
         }
 
-        void throwIfControl() => Assert.NotEqual(Control, literal);
+        void throwIfControl() => Assert.NotEqual(Control, literal, StringComparer.Ordinal);
     }
 }

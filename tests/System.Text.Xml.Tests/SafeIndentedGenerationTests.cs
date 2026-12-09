@@ -19,8 +19,8 @@ public sealed class SafeIndentedGenerationTests
 {
     private static readonly string N = Environment.NewLine;
     private static readonly string Core = typeof(XmlSerializerOptions).Assembly.Location;
-    private static readonly MetadataReference[] Refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct()
-        .Where(p => p != Core).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
+    private static readonly MetadataReference[] Refs = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal)
+        .Where(p => !string.Equals(p, Core, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(Core)).ToArray();
     private const string Globals = "global using System;global using System.Collections.Generic;global using System.Text.Xml;global using System.Text.Xml.Serialization;";
     // Registered roots are ordinary public nonnested nongeneric classes, never standalone dictionaries/scalars.
     private const string Models = """
@@ -76,7 +76,7 @@ public sealed class SafeIndentedGenerationTests
                     if (opaque) { Assert.Equal(18, converter.Writes); Assert.All(converter.Options, o => Assert.Same(options, o)); }
                     else Assert.Equal(0, converter.Writes);
                     var tree = XElement.Parse(actual, LoadOptions.PreserveWhitespace);
-                    Assert.Equal(new[] { "A", "Map", "C" }, tree.Elements().Select(e => e.Name.LocalName));
+                    Assert.Equal(new[] { "A", "Map", "C" }, tree.Elements().Select(e => e.Name.LocalName), StringComparer.Ordinal);
                     Assert.Equal("7", tree.Element("Map")!.Element("Entry")!.Element("Value")!.Value);
                     Assert.Equal("k", tree.Element("Map")!.Element("Entry")!.Attribute("key")!.Value);
                     if (opaque)

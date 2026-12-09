@@ -57,9 +57,9 @@ public sealed class ShouldSerializeTests
             default: copy = typed ? S.Deserialize(bytes.AsSpan(), options, info) : (Model?)S.Deserialize(bytes.AsSpan(), options, untyped); break;
         }
         if (route.StartsWith("write", StringComparison.Ordinal)) {
-            var tree = XElement.Parse(wire); Assert.Equal(new[] { "shown" }, tree.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => a.Name.LocalName)); Assert.Equal("4", tree.Attribute("shown")!.Value);
-            Assert.Equal(new[] { "first", "nil", "tail" }, tree.Elements().Select(e => e.Name.LocalName)); Assert.Equal("3", tree.Element("first")!.Value); Assert.Equal("1", tree.Element("tail")!.Value); Assert.Equal("true", tree.Element("nil")!.Attribute(XName.Get("nil", "http://www.w3.org/2001/XMLSchema-instance"))!.Value);
-            Assert.Equal(new[] { "get:hidden-a", "predicate:hidden-a", "get:blank", "predicate:blank", "get:shown", "predicate:shown", "get:first", "predicate:first", "get:hidden-e", "predicate:hidden-e", "get:nil", "predicate:nil", "get:tail", "predicate:tail" }, value.Trace);
+            var tree = XElement.Parse(wire); Assert.Equal(new[] { "shown" }, tree.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => a.Name.LocalName), StringComparer.Ordinal); Assert.Equal("4", tree.Attribute("shown")!.Value);
+            Assert.Equal(new[] { "first", "nil", "tail" }, tree.Elements().Select(e => e.Name.LocalName), StringComparer.Ordinal); Assert.Equal("3", tree.Element("first")!.Value); Assert.Equal("1", tree.Element("tail")!.Value); Assert.Equal("true", tree.Element("nil")!.Attribute(XName.Get("nil", "http://www.w3.org/2001/XMLSchema-instance"))!.Value);
+            Assert.Equal(new[] { "get:hidden-a", "predicate:hidden-a", "get:blank", "predicate:blank", "get:shown", "predicate:shown", "get:first", "predicate:first", "get:hidden-e", "predicate:hidden-e", "get:nil", "predicate:nil", "get:tail", "predicate:tail" }, value.Trace, StringComparer.Ordinal);
         }
         else {
             Assert.NotNull(copy); Assert.Empty(copy.Trace); Assert.Equal(7, copy.Seen.Count); Assert.Equal(11, copy.Seen["tail"]); Assert.Equal(12, copy.Seen["hidden-a"]); Assert.Equal(13, copy.Seen["first"]); Assert.Equal(14, copy.Seen["shown"]); Assert.Equal(15, copy.Seen["hidden-e"]); Assert.Equal("read", copy.Seen["nil"]); Assert.Equal("attr-read", copy.Seen["blank"]);
@@ -101,9 +101,9 @@ public sealed class ShouldSerializeTests
             int gets = 0, calls = 0; bool fail = true; var failure = new IOException("callback failure");
             var info = new XmlTypeInfo<Model>("p", null, [new XmlPropertyInfo("v", typeof(int), _ => { gets++; if (getterFault && fail) throw failure; return 7; }, null, XmlMemberKind.Element, "", false, 0, (_, _) => { calls++; if (fail) throw failure; return true; })]);
             var options = new XmlSerializerOptions(); using var stream = new MemoryStream();
-            void Write() { if (route == "string") S.Serialize(new Model(), options, info); else if (route == "bytes") S.SerializeToUtf8Bytes(new Model(), options, info); else S.Serialize(stream, new Model(), options, info); }
+            void Write() { if (string.Equals(route, "string", StringComparison.Ordinal)) S.Serialize(new Model(), options, info); else if (string.Equals(route, "bytes", StringComparison.Ordinal)) S.SerializeToUtf8Bytes(new Model(), options, info); else S.Serialize(stream, new Model(), options, info); }
             Assert.Same(failure, Assert.Throws<IOException>(Write)); Assert.Equal(1, gets); Assert.Equal(getterFault ? 0 : 1, calls); Assert.True(options.IsReadOnly); Assert.True(stream.CanWrite);
-            if (route == "stream") Assert.NotEmpty(stream.ToArray());
+            if (string.Equals(route, "stream", StringComparison.Ordinal)) Assert.NotEmpty(stream.ToArray());
             fail = false; Write(); Assert.Equal(2, gets); Assert.Equal(getterFault ? 1 : 2, calls);
         }
     }
@@ -122,11 +122,11 @@ public sealed class ShouldSerializeTests
     [InlineData("dependency")] [InlineData("cycle")] [InlineData("depth")]
     public void False_optional_predicate_skips_unreached_element_dependencies_not_metadata_validation(string failure)
     {
-        var value = new Model(); object child = failure == "cycle" ? value : failure == "depth" ? new Model() : new object(); Type type = failure == "dependency" ? typeof(object) : typeof(Model);
+        var value = new Model(); object child = string.Equals(failure, "cycle", StringComparison.Ordinal) ? value : string.Equals(failure, "depth", StringComparison.Ordinal) ? new Model() : new object(); Type type = string.Equals(failure, "dependency", StringComparison.Ordinal) ? typeof(object) : typeof(Model);
         XmlTypeInfo<Model> Info(bool allow) => new("p", null, [new XmlPropertyInfo("v", type, _ => child, null, XmlMemberKind.Element, "", false, 0, (_, _) => allow)]);
-        var options = new XmlSerializerOptions { TypeInfoResolver = XmlTypeInfoResolver.Combine(), MaxDepth = failure == "depth" ? 1 : 64 };
+        var options = new XmlSerializerOptions { TypeInfoResolver = XmlTypeInfoResolver.Combine(), MaxDepth = string.Equals(failure, "depth", StringComparison.Ordinal) ? 1 : 64 };
         Assert.Empty(XElement.Parse(S.Serialize(value, options, Info(false))).Nodes());
-        if (failure == "dependency") Assert.Throws<NotSupportedException>(() => S.Serialize(value, options, Info(true)));
+        if (string.Equals(failure, "dependency", StringComparison.Ordinal)) Assert.Throws<NotSupportedException>(() => S.Serialize(value, options, Info(true)));
         else Assert.Throws<XmlProcessingException>(() => S.Serialize(value, options, Info(true)));
         Assert.Throws<NotSupportedException>(() => new XmlTypeInfo<Model>("p", null, [new XmlPropertyInfo("v", typeof(object), _ => child, null, XmlMemberKind.Attribute, "", false, 0, (_, _) => false)]));
     }

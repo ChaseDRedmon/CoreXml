@@ -61,7 +61,7 @@ public sealed class GenericDictionaryWritingTests
         var map = new GenericWriteMap<int>([new("b", 2), new("a", 1)]); var trace = map.Trace; var child = new IntWriter(trace);
         var policy = new Policy(s => { trace.Add("policy:" + s); return "p-" + s; }); var options = new XmlSerializerOptions { DictionaryKeyPolicy = policy }; options.Converters.Add(child);
         Wire("<IReadOnlyDictionary><Entry key='p-b'><Value>2</Value></Entry><Entry key='p-a'><Value>1</Value></Entry></IReadOnlyDictionary>", S.Serialize<IReadOnlyDictionary<string, int>>(map, options));
-        Assert.Equal(new[] { "acquire", "move", "current", "policy:b", "value:2", "move", "current", "policy:a", "value:1", "move", "dispose" }, trace);
+        Assert.Equal(new[] { "acquire", "move", "current", "policy:b", "value:2", "move", "current", "policy:a", "value:1", "move", "dispose" }, trace, StringComparer.Ordinal);
         foreach (bool usePolicy in new[] { false, true })
         {
             var invalid = new GenericWriteMap<int>([new(null!, 1)]); var calls = new List<string>(); var p = new Policy(s => { calls.Add(s); return s; }); var o = new XmlSerializerOptions { DictionaryKeyPolicy = usePolicy ? p : null }; var writer = new IntWriter(calls); o.Converters.Add(writer);
@@ -72,9 +72,9 @@ public sealed class GenericDictionaryWritingTests
         Wire(special, S.Serialize<IReadOnlyDictionary<string, int>>(new GenericWriteMap<int>([new("", 1), new("a<&\"é", 2)])));
         foreach (string mode in new[] { "throw", "null", "collision" })
         {
-            var failed = new GenericWriteMap<int>([new("A", 1), new("a", 2)]); var failure = new ApplicationException("policy"); var writes = new IntWriter([]); var o = new XmlSerializerOptions { DictionaryKeyPolicy = new Policy(s => s == "a" ? mode == "throw" ? throw failure : mode == "null" ? null! : "same" : "same") }; o.Converters.Add(writes);
-            if (mode == "throw") Assert.Same(failure, Assert.Throws<ApplicationException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(failed, o)));
-            else if (mode == "null") Assert.Throws<InvalidOperationException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(failed, o));
+            var failed = new GenericWriteMap<int>([new("A", 1), new("a", 2)]); var failure = new ApplicationException("policy"); var writes = new IntWriter([]); var o = new XmlSerializerOptions { DictionaryKeyPolicy = new Policy(s => string.Equals(s, "a", StringComparison.Ordinal) ? string.Equals(mode, "throw", StringComparison.Ordinal) ? throw failure : string.Equals(mode, "null", StringComparison.Ordinal) ? null! : "same" : "same") }; o.Converters.Add(writes);
+            if (string.Equals(mode, "throw", StringComparison.Ordinal)) Assert.Same(failure, Assert.Throws<ApplicationException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(failed, o)));
+            else if (string.Equals(mode, "null", StringComparison.Ordinal)) Assert.Throws<InvalidOperationException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(failed, o));
             else Assert.Throws<XmlProcessingException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(failed, o));
             Assert.Equal(1, writes.Writes); Assert.Equal((1, 2, 2, 1), failed.Counts);
         }
@@ -89,11 +89,11 @@ public sealed class GenericDictionaryWritingTests
         foreach (var type in Declarations)
         foreach (string mode in new[] { "acquire", "move", "current", "child", "dispose", "mask" })
         {
-            var source = new GenericWriteMap<int>([new("a", 1), new("b", 2)]) { FailAcquire = mode == "acquire", FailMoveAt = mode == "move" ? 2 : 0, FailCurrentAt = mode is "current" or "mask" ? 2 : 0, FailDispose = mode is "dispose" or "mask" };
-            var child = new IntWriter([]) { Failure = mode == "child" ? source.Primary : null }; var options = new XmlSerializerOptions(); options.Converters.Add(child); using var sink = new MemoryStream();
+            var source = new GenericWriteMap<int>([new("a", 1), new("b", 2)]) { FailAcquire = string.Equals(mode, "acquire", StringComparison.Ordinal), FailMoveAt = string.Equals(mode, "move", StringComparison.Ordinal) ? 2 : 0, FailCurrentAt = mode is "current" or "mask" ? 2 : 0, FailDispose = mode is "dispose" or "mask" };
+            var child = new IntWriter([]) { Failure = string.Equals(mode, "child", StringComparison.Ordinal) ? source.Primary : null }; var options = new XmlSerializerOptions(); options.Converters.Add(child); using var sink = new MemoryStream();
             if (mode is "dispose" or "mask") Assert.Same(source.Cleanup, Assert.Throws<IOException>(() => S.Serialize(sink, source, type, options)));
             else Assert.Same(source.Primary, Assert.Throws<ApplicationException>(() => S.Serialize(sink, source, type, options)));
-            Assert.Equal(1, source.Acquires); Assert.Equal(mode == "acquire" ? 0 : 1, source.Disposes); Assert.True(sink.CanWrite); Assert.True(options.IsReadOnly);
+            Assert.Equal(1, source.Acquires); Assert.Equal(string.Equals(mode, "acquire", StringComparison.Ordinal) ? 0 : 1, source.Disposes); Assert.True(sink.CanWrite); Assert.True(options.IsReadOnly);
         }
         var depth = new GenericWriteMap<int>([new("a", 1)]); Assert.Throws<XmlProcessingException>(() => S.Serialize<IReadOnlyDictionary<string, int>>(depth, new XmlSerializerOptions { MaxDepth = 1 })); Assert.Equal((1, 1, 1, 1), depth.Counts);
         var cycle = new GenericWriteMap<object>([]); cycle.Pairs = [new("self", cycle)]; Assert.Contains("cycle", Assert.Throws<XmlProcessingException>(() => S.Serialize<IReadOnlyDictionary<string, object>>(cycle)).Message); Assert.Equal(1, cycle.Disposes);
@@ -201,13 +201,13 @@ public sealed class GenericWriteLeaf { public int N { get; set; } }
 [XmlRoot("host")]
 public sealed class GenericWriteEnvelope
 {
-    [XmlElement("Readonly", Namespace = "urn:map")] public IReadOnlyDictionary<string, int> Readonly { get; set; } = new Dictionary<string, int>();
-    public IDictionary<string, int> Mutable { get; set; } = new Dictionary<string, int>();
+    [XmlElement("Readonly", Namespace = "urn:map")] public IReadOnlyDictionary<string, int> Readonly { get; set; } = new Dictionary<string, int>(StringComparer.Ordinal);
+    public IDictionary<string, int> Mutable { get; set; } = new Dictionary<string, int>(StringComparer.Ordinal);
     public IImmutableDictionary<string, int> Immutable { get; set; } = ImmutableDictionary<string, int>.Empty;
     public IImmutableDictionary<string, string?> Text { get; set; } = ImmutableDictionary<string, string?>.Empty;
-    public IReadOnlyDictionary<string, int?> Nullable { get; set; } = new Dictionary<string, int?>();
-    public IDictionary<string, GenericWriteLeaf> Leaves { get; set; } = new Dictionary<string, GenericWriteLeaf>();
-    public IReadOnlyDictionary<string, IImmutableDictionary<string, int>> Nested { get; set; } = new Dictionary<string, IImmutableDictionary<string, int>>();
+    public IReadOnlyDictionary<string, int?> Nullable { get; set; } = new Dictionary<string, int?>(StringComparer.Ordinal);
+    public IDictionary<string, GenericWriteLeaf> Leaves { get; set; } = new Dictionary<string, GenericWriteLeaf>(StringComparer.Ordinal);
+    public IReadOnlyDictionary<string, IImmutableDictionary<string, int>> Nested { get; set; } = new Dictionary<string, IImmutableDictionary<string, int>>(StringComparer.Ordinal);
 }
 [XmlSerializable(typeof(GenericWriteEnvelope))]
 public partial class GenericWriteDefaultContext : XmlSerializerContext { }

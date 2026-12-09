@@ -30,7 +30,7 @@ public class ScalarRootBench
         _wire = Encoding.UTF8.GetBytes("<String>Ω &amp; Co</String>");
         byte[] original = (byte[])_wire.Clone();
         string hash = Convert.ToHexString(SHA256.HashData(original));
-        if (original.Length != 28 || hash != "763A15C9F05D8737A6A1EDF6054F5F314B81BEC756EA0511E9E9E5A49BBD9E65")
+        if (original.Length != 28 || !string.Equals(hash, "763A15C9F05D8737A6A1EDF6054F5F314B81BEC756EA0511E9E9E5A49BBD9E65", StringComparison.Ordinal))
             throw new InvalidOperationException("Scalar root fixture identity mismatch.");
         _options = new() { TypeInfoResolver = ReflectionXmlTypeInfoResolver.Instance };
         _options.MakeReadOnly();
@@ -51,7 +51,7 @@ public class ScalarRootBench
         };
         byte[] native = NativeWrite();
         if (!native.AsSpan().SequenceEqual(original) || !PublicWrite().AsSpan().SequenceEqual(original) ||
-            NativeRead() != _value || PublicRead() != _value || !_wire.AsSpan().SequenceEqual(original))
+!string.Equals(NativeRead(), _value, StringComparison.Ordinal) || !string.Equals(PublicRead(), _value, StringComparison.Ordinal) || !_wire.AsSpan().SequenceEqual(original))
             throw new InvalidOperationException("Scalar root literal/value mismatch.");
         Console.WriteLine($"BDN-PREFLIGHT model=StringRoot bytes={original.Length} sha256={hash} " +
             $"coreSha256={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(typeof(StxSerializer).Assembly.Location)))} " +

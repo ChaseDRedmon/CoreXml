@@ -40,8 +40,8 @@ public sealed class Utf8NamespaceBoundaryTests
             while (native.MoveToNextAttribute()) attrs.Add(native.Name + "|" + native.NamespaceURI + "|" + native.Value);
             native.MoveToElement();
         }
-        Assert.Equal(new[] { "p:r|u", "c|", "p:c|u", "c|d" }, elements);
-        Assert.Equal(new[] { "p:a|u|1", "a||2", "xmlns|"+Xmlns+"|d", "xmlns:p|"+Xmlns+"|u", "xmlns|"+Xmlns+"|", "xmlns:p|"+Xmlns+"|v", "p:a|v|3", "xml:lang|"+Xml+"|en" }, attrs);
+        Assert.Equal(new[] { "p:r|u", "c|", "p:c|u", "c|d" }, elements, StringComparer.Ordinal);
+        Assert.Equal(new[] { "p:a|u|1", "a||2", "xmlns|"+Xmlns+"|d", "xmlns:p|"+Xmlns+"|u", "xmlns|"+Xmlns+"|", "xmlns:p|"+Xmlns+"|v", "p:a|v|3", "xml:lang|"+Xml+"|en" }, attrs, StringComparer.Ordinal);
     }
 
     [Theory]
@@ -136,7 +136,7 @@ public sealed class Utf8NamespaceBoundaryTests
         var elements = new List<string>();
         while (native.Read())
             if (native.NodeType == XmlNodeType.Element) elements.Add(native.Name + "|" + native.NamespaceURI);
-        Assert.Equal(new[] { "r|d", "c|", "p:x|v", "p:y|u", "z|d" }, elements);
+        Assert.Equal(new[] { "r|d", "c|", "p:x|v", "p:y|u", "z|d" }, elements, StringComparer.Ordinal);
     }
 
     [Fact]

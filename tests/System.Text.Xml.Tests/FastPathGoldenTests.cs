@@ -106,7 +106,7 @@ public sealed class FastPathGoldenTests
         Assert.Equal(reflection.NullableDec, fast.NullableDec);
         Assert.Equal(reflection.NullList == null, fast.NullList == null);
         Assert.True(reflection.Arr.SequenceEqual(fast.Arr));
-        Assert.True(reflection.EnumStrings.SequenceEqual(fast.EnumStrings));
+        Assert.True(reflection.EnumStrings.SequenceEqual(fast.EnumStrings, StringComparer.Ordinal));
         Assert.True(reflection.ListInts.SequenceEqual(fast.ListInts));
         Assert.Equal(reflection.NullAddress == null, fast.NullAddress == null);
         Assert.Equal(reflection.Address.City, fast.Address.City);
@@ -126,7 +126,7 @@ public sealed class FastPathGoldenTests
         Assert.Equal(order.NullableDec, back.NullableDec);
         Assert.Null(back.NullList);
         Assert.True(back.Arr.SequenceEqual(order.Arr));
-        Assert.True(back.EnumStrings.SequenceEqual(order.EnumStrings));
+        Assert.True(back.EnumStrings.SequenceEqual(order.EnumStrings, StringComparer.Ordinal));
         Assert.True(back.ListInts.SequenceEqual(order.ListInts));
         Assert.Null(back.NullAddress);
         Assert.Equal(order.Address.City, back.Address.City);

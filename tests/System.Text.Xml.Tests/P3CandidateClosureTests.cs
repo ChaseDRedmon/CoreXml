@@ -74,7 +74,7 @@ public sealed class P3CandidateClosureTests
         var resolver = new Resolver(_ => "urn:explicit");
         var error = Assert.Throws<XmlProcessingException>(() => reader.ReadContentAs(typeof(XmlExpandedName[]), resolver));
         Assert.IsType<FormatException>(error.InnerException);
-        Assert.Equal(new[] { "p" }, resolver.Calls);
+        Assert.Equal(new[] { "p" }, resolver.Calls, StringComparer.Ordinal);
         Assert.Equal(CoreXmlNodeType.Attribute, reader.NodeType); Assert.Equal("a", reader.Name);
         Assert.Equal(value, reader.Value); Assert.Equal(CoreXmlReadState.Interactive, reader.ReadState);
     }
@@ -110,17 +110,17 @@ public sealed class P3CandidateClosureTests
     {
         using var reader = Open("<r xmlns:p='urn:reader' a='p:a plain p:b'/>", 1);
         Assert.True(reader.Read()); Assert.True(reader.MoveToAttribute("a"));
-        var resolver = new Resolver(prefix => prefix == "p" ? "urn:explicit" : "");
+        var resolver = new Resolver(prefix => string.Equals(prefix, "p", StringComparison.Ordinal) ? "urn:explicit" : "");
         var names = Assert.IsType<XmlExpandedName[]>(reader.ReadContentAs(typeof(XmlExpandedName[]), resolver));
         Assert.Equal(new[] { new XmlExpandedName("a", "urn:explicit"), new XmlExpandedName("plain", ""), new XmlExpandedName("b", "urn:explicit") }, names);
-        Assert.Equal(new[] { "p", "", "p" }, resolver.Calls);
+        Assert.Equal(new[] { "p", "", "p" }, resolver.Calls, StringComparer.Ordinal);
         var missing = new Resolver(_ => null);
         var error = Assert.Throws<XmlProcessingException>(() => reader.ReadContentAs(typeof(XmlExpandedName[]), missing));
-        Assert.IsType<InvalidCastException>(error.InnerException); Assert.Equal(new[] { "p" }, missing.Calls);
+        Assert.IsType<InvalidCastException>(error.InnerException); Assert.Equal(new[] { "p" }, missing.Calls, StringComparer.Ordinal);
         Assert.Equal("p:a plain p:b", reader.Value);
-        var late = new Resolver(prefix => prefix == "p" ? "urn:explicit" : null);
+        var late = new Resolver(prefix => string.Equals(prefix, "p", StringComparison.Ordinal) ? "urn:explicit" : null);
         Assert.Throws<XmlProcessingException>(() => reader.ReadContentAs(typeof(XmlExpandedName[]), late));
-        Assert.Equal(new[] { "p", "" }, late.Calls); // No lookup for the third item.
+        Assert.Equal(new[] { "p", "" }, late.Calls, StringComparer.Ordinal); // No lookup for the third item.
     }
 
     [Theory]
@@ -170,7 +170,7 @@ public sealed class P3CandidateClosureTests
         Assert.Equal(expected, first.DefaultValue); Assert.False(first.Origin.IsFromParameterEntity);
         Assert.Equal(DtdDefaultKind.Default, first.DefaultKind);
         Assert.True(reader.Read()); Assert.Equal(expected, reader.GetAttribute("a"));
-        Assert.Equal(new[] { "a", "b", "c" }, Enumerable.Range(0, reader.AttributeCount).Select(i => { reader.MoveToAttribute(i); return reader.Name; }));
+        Assert.Equal(new[] { "a", "b", "c" }, Enumerable.Range(0, reader.AttributeCount).Select(i => { reader.MoveToAttribute(i); return reader.Name; }), StringComparer.Ordinal);
         Assert.True(reader.MoveToAttribute("a")); Assert.True(reader.IsDefault);
         Assert.True(reader.ReadAttributeValue()); Assert.Equal(expected, reader.Value);
         Assert.False(reader.ReadAttributeValue()); Assert.True(reader.MoveToElement()); Assert.False(reader.Read());
@@ -267,7 +267,7 @@ public sealed class P3CandidateClosureTests
             calls.Add(target);
             lexer.ProcessingInstructionObserver = (next, _, _) => { calls.Add(next); lexer.ProcessingInstructionObserver = null; };
         };
-        lexer.ReadModel(); Assert.Equal(new[] { "one", "two" }, calls);
+        lexer.ReadModel(); Assert.Equal(new[] { "one", "two" }, calls, StringComparer.Ordinal);
         using var reader = Open("<!DOCTYPE r [" + subset + "]><r/>", 1, true);
         Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType); Assert.Equal(subset, reader.Value);
     }

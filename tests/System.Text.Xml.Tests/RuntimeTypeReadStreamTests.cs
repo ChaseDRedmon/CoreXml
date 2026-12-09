@@ -23,7 +23,7 @@ public sealed class RuntimeTypeReadStreamTests
         var method = typeof(S).GetMethod(nameof(S.Deserialize), BindingFlags.Public | BindingFlags.Static,
             binder: null, [typeof(Stream), typeof(Type), typeof(XmlSerializerOptions)], modifiers: null)!;
         Assert.NotNull(method); Assert.False(method.IsGenericMethod); Assert.Equal(typeof(object), method.ReturnType);
-        var args = method.GetParameters(); Assert.Equal(new[] { "xml", "returnType", "options" }, args.Select(p => p.Name));
+        var args = method.GetParameters(); Assert.Equal(new[] { "xml", "returnType", "options" }, args.Select(p => p.Name), StringComparer.Ordinal);
         Assert.False(args[0].IsOptional); Assert.False(args[1].IsOptional); Assert.True(args[2].IsOptional); Assert.Null(args[2].DefaultValue);
         var nullable = new NullabilityInfoContext();
         Assert.Equal(NullabilityState.NotNull, nullable.Create(args[0]).ReadState);
@@ -104,12 +104,12 @@ public sealed class RuntimeTypeReadStreamTests
     {
         string value = profile is "utf16le" or "utf16be" ? "Ω😀" : "é";
         Encoding encoding = profile switch { "utf16le" => Encoding.Unicode, "utf16be" => Encoding.BigEndianUnicode, "latin1" => Encoding.Latin1, _ => new UTF8Encoding(false) };
-        string declaration = profile == "latin1" ? "<?xml version='1.0' encoding='iso-8859-1'?>" : "";
-        if (profile == "utf8bom") encoding = new UTF8Encoding(true);
+        string declaration = string.Equals(profile, "latin1", StringComparison.Ordinal) ? "<?xml version='1.0' encoding='iso-8859-1'?>" : "";
+        if (string.Equals(profile, "utf8bom", StringComparison.Ordinal)) encoding = new UTF8Encoding(true);
         byte[] bytes = (hasBom ? encoding.GetPreamble() : []).Concat(encoding.GetBytes(declaration + $"<String>{value}</String>")).ToArray();
         using var input = new Input(bytes, maxRead: 1);
         // Retain the Latin1 row/value through the genuine historical reader, not a shipping fallback.
-        if (profile == "latin1")
+        if (string.Equals(profile, "latin1", StringComparison.Ordinal))
         {
             using var historicalInput = new Input(bytes, maxRead: 1);
             using (var historical = HistoricalNativeReaderFactory.CreateReader(historicalInput, new XmlSerializerOptions()))
@@ -181,22 +181,22 @@ public sealed class RuntimeTypeReadStreamTests
     // Former native-selected coverage now uses the owned shipping reader.
     public void Existing_character_quotas_are_enforced(string xml, string quota, bool utf16)
     {
-        var options = quota == "document"
-            ? new XmlSerializerOptions { MaxCharactersInDocument = 8, AllowDtd = true }
+        var options = string.Equals(quota, "document"
+, StringComparison.Ordinal) ? new XmlSerializerOptions { MaxCharactersInDocument = 8, AllowDtd = true }
             : new XmlSerializerOptions { MaxCharactersFromEntities = 2, AllowDtd = true };
         byte[] bytes = utf16
             ? Encoding.Unicode.GetPreamble().Concat(Encoding.Unicode.GetBytes(xml)).ToArray()
             : Encoding.UTF8.GetBytes(xml);
         using var input = new Input(bytes);
-        AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(string), options)), quota == "document" ? ParserErrorCode.DocumentLimit : ParserErrorCode.EntityLimit, quota == "document" ? "XML document character limit exceeded." : "XML expanded entity character limit exceeded.");
+        AssertParserFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(string), options)), string.Equals(quota, "document", StringComparison.Ordinal) ? ParserErrorCode.DocumentLimit : ParserErrorCode.EntityLimit, string.Equals(quota, "document", StringComparison.Ordinal) ? "XML document character limit exceeded." : "XML expanded entity character limit exceeded.");
         Assert.True(input.CanRead); Assert.False(input.Closed);
         var permitted = new XmlSerializerOptions { AllowDtd = true };
         if (utf16)
         {
             // This finite UTF-16 profile checks character rather than physical byte charging, not UTF-8 bootstrap boundaries.
-            if (quota == "document") permitted.MaxCharactersInDocument = xml.Length;
+            if (string.Equals(quota, "document", StringComparison.Ordinal)) permitted.MaxCharactersInDocument = xml.Length;
             else permitted.MaxCharactersFromEntities = 9;
-            Assert.True(bytes.Length > (quota == "document" ? xml.Length : 9));
+            Assert.True(bytes.Length > (string.Equals(quota, "document", StringComparison.Ordinal) ? xml.Length : 9));
         }
         using var relaxed = new Input(bytes);
         Assert.Equal("123456789", S.Deserialize(relaxed, typeof(string), permitted));
@@ -229,7 +229,7 @@ public sealed class RuntimeTypeReadStreamTests
         using var input = new Input("<selected><value>17</value></selected>"u8.ToArray());
         var result = Assert.IsType<Base>(S.Deserialize(input, typeof(Base), options));
         Assert.Equal(17, result.Value); Assert.Equal(1, factories); Assert.Equal(1, sets);
-        Assert.Equal(new[] { "factory", "before:0", "set", "after:17" }, trace); Assert.Same(info, options.GetTypeInfo(typeof(Base)));
+        Assert.Equal(new[] { "factory", "before:0", "set", "after:17" }, trace, StringComparer.Ordinal); Assert.Same(info, options.GetTypeInfo(typeof(Base)));
         Assert.Equal(1, resolutions); Assert.True(options.IsReadOnly); Assert.True(input.CanRead);
     }
 
@@ -272,14 +272,14 @@ public sealed class RuntimeTypeReadStreamTests
         (object? value, Type type) profile = kind switch {
             "scalar" => (11, typeof(int)), "nullable" => (17, typeof(int?)), "nil" => (null, typeof(string)),
             "array" => (new[] { 11, 17 }, typeof(int[])), "list" => (new List<int> { 11, 17 }, typeof(IList<int>)),
-            _ => (new Dictionary<string, int> { ["Ω<&"] = 17 }, typeof(Dictionary<string, int>))
+            _ => (new Dictionary<string, int>(StringComparer.Ordinal) { ["Ω<&"] = 17 }, typeof(Dictionary<string, int>))
         };
         var (value, type) = profile;
         using var input = new Input(S.SerializeToUtf8Bytes(value, type, new XmlSerializerOptions()), maxRead: 1);
         var copy = S.Deserialize(input, type, new XmlSerializerOptions());
         if (kind is "scalar" or "nullable") Assert.Equal(value, copy);
-        else if (kind == "nil") Assert.Null(copy);
-        else if (kind == "dictionary") Assert.Equal(17, Assert.IsType<Dictionary<string, int>>(copy)["Ω<&"]);
+        else if (string.Equals(kind, "nil", StringComparison.Ordinal)) Assert.Null(copy);
+        else if (string.Equals(kind, "dictionary", StringComparison.Ordinal)) Assert.Equal(17, Assert.IsType<Dictionary<string, int>>(copy)["Ω<&"]);
         else Assert.Equal(new[] { 11, 17 }, Assert.IsAssignableFrom<IEnumerable<int>>(copy));
         Assert.False(input.Closed); Assert.True(input.ZeroReads > 0);
     }
@@ -313,7 +313,7 @@ public sealed class RuntimeTypeReadStreamTests
         var options = new XmlSerializerOptions { TypeInfoResolver = new Resolver(_ => info) };
         using var input = new Input(Encoding.UTF8.GetBytes("<selected><value>17</value></selected><!--ok--><broken"), maxRead: 1);
         Assert.Throws<XmlProcessingException>(() => S.Deserialize(input, typeof(Base), options));
-        Assert.Equal(new[] { "factory", "before", "set", "after" }, trace);
+        Assert.Equal(new[] { "factory", "before", "set", "after" }, trace, StringComparer.Ordinal);
         Assert.True(options.IsReadOnly); Assert.False(input.Closed);
     }
 

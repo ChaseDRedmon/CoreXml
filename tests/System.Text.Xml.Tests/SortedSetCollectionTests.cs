@@ -36,7 +36,7 @@ public sealed class SortedSetCollectionTests
         Assert.Null(Serializer.Deserialize<SortedSet<int>>($"<SortedSet xmlns:xsi='{Xsi}' xsi:nil='true'/>"));
         Assert.Contains("xsi:nil=\"true\"", Serializer.Serialize<SortedSet<int>?>(null));
         Assert.Equal(new string?[] { null, "", "a<&" }, Serializer.Deserialize<SortedSet<string?>>($"<SortedSet xmlns:xsi='{Xsi}'><Item>a&lt;&amp;</Item><Item xsi:nil='true'/><Item/><Item xsi:nil='true'/></SortedSet>")!.ToArray());
-        Assert.Contains("a&lt;&amp;", Serializer.Serialize(new SortedSet<string?> { "a<&" }));
+        Assert.Contains("a&lt;&amp;", Serializer.Serialize(new SortedSet<string?>(StringComparer.Ordinal) { "a<&" }));
         Assert.Equal(new int?[] { null, 1 }, Serializer.Deserialize<SortedSet<int?>>($"<SortedSet xmlns:xsi='{Xsi}'><Item>1</Item><Item xsi:nil='true'/><Item>01</Item></SortedSet>")!.ToArray());
         Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<SortedSet<int>>($"<SortedSet xmlns:xsi='{Xsi}'><Item xsi:nil='true'/></SortedSet>"));
         var reverse = new SortedSet<int>(Comparer<int>.Create((a, b) => b.CompareTo(a))) { 1, 3 };
@@ -177,7 +177,7 @@ public sealed class SortedSetCollectionTests
         public override SortedSetLeaf Read(global::System.Text.Xml.CoreXmlReader reader, XmlSerializerOptions options)
         {
             Reads++; string tag = reader.ReadElementContentAsString();
-            if (tag == "bad") throw new XmlException("item fault");
+            if (string.Equals(tag, "bad", StringComparison.Ordinal)) throw new XmlException("item fault");
             var item = new SortedSetLeaf { Key = 0, Tag = tag };
             item.Comparing = other =>
             {

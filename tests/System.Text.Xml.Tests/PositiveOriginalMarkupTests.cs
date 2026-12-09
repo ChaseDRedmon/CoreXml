@@ -92,7 +92,7 @@ public sealed class PositiveOriginalMarkupTests
                     events.Add((reader.NodeType, reader.Name, reader.Value));
                 }
                 Assert.Equal(expectedEvents, events);
-                Assert.Equal(expectedOutsideWhitespace, outsideWhitespace);
+                Assert.Equal(expectedOutsideWhitespace, outsideWhitespace, StringComparer.Ordinal);
                 Assert.NotNull(metadata);
                 Assert.Same(metadata, reader.DtdMetadata);
                 Assert.True(reader.EOF);

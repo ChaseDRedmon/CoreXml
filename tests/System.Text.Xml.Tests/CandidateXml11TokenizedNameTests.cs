@@ -39,7 +39,7 @@ public sealed class CandidateXml11TokenizedNameTests
                         xml11ElementDeclarations: true, xml11SimpleAttributes: true, bufferSize: buffer, historicalExperimentalSemantics: true);
                 while (reader.Read() && reader.NodeType != CoreXmlNodeType.Element) { }
                 Assert.Equal(pin.Name, reader.Name);
-                if (pin.Name == "LegalName")
+                if (string.Equals(pin.Name, "LegalName", StringComparison.Ordinal))
                 {
                     // The apparent attr assignments are TEXT after '>', not attributes on LegalName0 etc.
                     Assert.Equal(0, reader.AttributeCount);

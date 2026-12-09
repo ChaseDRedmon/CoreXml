@@ -15,10 +15,11 @@ internal static class CanonicalComparison
 {
     private const int FileLimit = 4 * 1024 * 1024;
     private const int TotalLimit = 64 * 1024 * 1024;
+    private static readonly JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
 
     internal static int Run(string[] args)
     {
-        bool dtdAware = args.Length > 0 && args[0] == "--canonical-dtd";
+        bool dtdAware = args.Length > 0 && string.Equals(args[0], "--canonical-dtd", StringComparison.Ordinal);
         var rows = new List<object>();
         try
         {
@@ -30,11 +31,11 @@ internal static class CanonicalComparison
             var selections = new List<(string Id, string Attribute)>();
             for (int i = 3; i < args.Length;)
             {
-                if (args[i] == "--overlay" && overlayPath is null && i + 1 < args.Length)
+                if (string.Equals(args[i], "--overlay", StringComparison.Ordinal) && overlayPath is null && i + 1 < args.Length)
                 { overlayPath = args[i + 1]; i += 2; }
-                else if (args[i] == "--actual-bytes" && actualBytesPath is null && i + 1 < args.Length && dtdAware)
+                else if (string.Equals(args[i], "--actual-bytes", StringComparison.Ordinal) && actualBytesPath is null && i + 1 < args.Length && dtdAware)
                 { actualBytesPath = args[i + 1]; i += 2; }
-                else if (args[i] == "--case" && i + 2 < args.Length)
+                else if (string.Equals(args[i], "--case", StringComparison.Ordinal) && i + 2 < args.Length)
                 {
                     string id = args[i + 1], attribute = args[i + 2];
                     if (string.IsNullOrWhiteSpace(id) || attribute is not ("OUTPUT" or "OUTPUT3")
@@ -45,8 +46,8 @@ internal static class CanonicalComparison
                 else throw new ArgumentException("Unknown, duplicate or incomplete canonical option.");
             }
             if (selections.Count == 0) throw new ArgumentException("Explicit selections are required.");
-            if (actualBytesPath is not null && selections.Any(s => s.Attribute != "OUTPUT"
-                || s.Id is not ("ibm-valid-P29-ibm29v01.xml" or "sa02")))
+            if (actualBytesPath is not null && selections.Any(s => !string.Equals(s.Attribute, "OUTPUT"
+, StringComparison.Ordinal) || s.Id is not ("ibm-valid-P29-ibm29v01.xml" or "sa02")))
                 throw new ArgumentException("Actual-byte capture is limited to P29 and sa02 original OUTPUT selections.");
             var snapshot = new Snapshot(root);
             byte[] manifestBytes = snapshot.Read(new Uri(manifest));
@@ -75,10 +76,10 @@ internal static class CanonicalComparison
                 Dictionary<string, string>? attributes = null;
                 try
                 {
-                    var matches = cases.Where(t => (string?)t.Attribute("ID") == selection.Id).ToArray();
+                    var matches = cases.Where(t => string.Equals((string?)t.Attribute("ID"), selection.Id, StringComparison.Ordinal)).ToArray();
                     if (matches.Length != 1) throw new ArgumentException("ID must match exactly one catalog TEST.");
                     var test = matches[0];
-                    attributes = test.Attributes().ToDictionary(a => a.Name.ToString(), a => a.Value);
+                    attributes = test.Attributes().ToDictionary(a => a.Name.ToString(), a => a.Value, StringComparer.Ordinal);
                     string Get(string name) => (string?)test.Attribute(name) ?? "";
                     if (string.IsNullOrWhiteSpace(Get(selection.Attribute)))
                         throw new ArgumentException("Selected output attribute is absent or empty; no fallback.");
@@ -96,9 +97,9 @@ internal static class CanonicalComparison
                     expectedPath = snapshot.Check(expectedUri);
                     input = snapshot.Read(inputUri);
                     expected = snapshot.Read(expectedUri);
-                    if (selection.Attribute == "OUTPUT3")
+                    if (string.Equals(selection.Attribute, "OUTPUT3", StringComparison.Ordinal))
                     { status = "output3-not-evaluated"; detail = "Validating Third Canonical Form is unsupported."; }
-                    else if (Get("TYPE") != "valid")
+                    else if (!string.Equals(Get("TYPE"), "valid", StringComparison.Ordinal))
                     { status = "unsupported"; detail = "Only catalog TYPE=valid cases are eligible; invalid or missing TYPE is not valid."; }
                     else if (Selection.SkipReason(Get("TYPE"), Get("RECOMMENDATION"), Get("VERSION"), Get("EDITION"), Get("NAMESPACE"), Get("ENTITIES")) is { } reason)
                     { status = "unsupported"; detail = reason; }
@@ -139,7 +140,7 @@ internal static class CanonicalComparison
                 catch (JsonException e) { status = "invalid-input"; detail = e.Message; }
                 catch (Exception e) when (e is IOException or InvalidDataException or UnauthorizedAccessException)
                 { status = "invalid-input"; detail = e.Message; }
-                success &= status == "pass";
+                success &= string.Equals(status, "pass", StringComparison.Ordinal);
                 if (actualBytesPath is not null)
                     captured.Add(new { selection.Id, selection.Attribute,
                         OutputBase64 = (status is "pass" or "mismatch") && actual is not null
@@ -156,7 +157,7 @@ internal static class CanonicalComparison
                     : "Experimental XML1.0 DTD-free UTF8 Second Canonical Form; not certification",
                 Manifest = manifest, ManifestIdentity = Identity(manifestBytes), AppliedOverlay = overlay,
                 FileLimit, TotalLimit, SnapshotAndOutputBytes = snapshot.Total, Results = rows
-            }, new JsonSerializerOptions { WriteIndented = true });
+            }, s_indentedJson);
             // The ordinary report and exit still describe comparison to immutable OUTPUT.
             // Capture only the actual successful renderer return, never reconstructed bytes.
             if (actualBytesPath is not null)
@@ -167,7 +168,7 @@ internal static class CanonicalComparison
                     Sha256 = Convert.ToHexString(SHA256.HashData(comparison)).ToLowerInvariant() };
                 using var capture = new FileStream(actualBytesPath, FileMode.CreateNew, FileAccess.Write);
                 JsonSerializer.Serialize(capture, new { ComparisonReport = comparisonIdentity, Results = captured },
-                    new JsonSerializerOptions { WriteIndented = true });
+                    s_indentedJson);
             }
             return success ? 0 : 1;
         }
@@ -181,7 +182,7 @@ internal static class CanonicalComparison
 
     private static bool IsResourceLimit(Exception error)
     {
-        if (Selection.PolicyReason(error) == "resource-limit-policy") return true;
+        if (string.Equals(Selection.PolicyReason(error), "resource-limit-policy", StringComparison.Ordinal)) return true;
         for (Exception? cause = error.InnerException; cause is not null; cause = cause.InnerException)
             if (cause is CanonicalResourceLimitException) return true;
         return false;
@@ -199,7 +200,7 @@ internal static class CanonicalComparison
         {
             // Include ancestors of the corpus root, which the shared resolver does not inspect.
             for (string? parent = Path.GetFullPath(root); parent is not null; parent = Path.GetDirectoryName(parent))
-                if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != 0)
+                if ((File.GetAttributes(parent) & FileAttributes.ReparsePoint) != FileAttributes.None)
                     throw new IOException("Linked corpus ancestors are not allowed.");
             return LocalCatalogResolver.CheckedPath(root, uri);
         }

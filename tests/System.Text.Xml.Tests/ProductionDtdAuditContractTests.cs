@@ -36,7 +36,7 @@ public sealed class ProductionDtdAuditContractTests
         Assert.True(Qualified(Observation(Element(Returned())), false));
         var invalid = Observation(Element(Returned("Invalid", rule: "ID")));
         Assert.True(Qualified(invalid, false));
-        Assert.NotEqual("valid", invalid.GetProperty("Validation").GetProperty("Validity").GetString()!.ToLowerInvariant());
+        Assert.NotEqual("valid", invalid.GetProperty("Validation").GetProperty("Validity").GetString()!.ToLowerInvariant(), StringComparer.Ordinal);
         Assert.False(Qualified(Observation(Element(Returned("Incomplete", complete: false))), false));
         Assert.False(Qualified(Observation(Element(Returned(eof: false))), false));
         var e13 = Returned("Invalid", complete: false, rule: "EntityDeclared");
@@ -201,7 +201,7 @@ public sealed class ProductionDtdAuditContractTests
         var rows = oracle.Select((pin, ordinal) =>
         {
             bool excluded = pin.Dependencies.Length != 0;
-            var observation = excluded ? Denied(owned) : ordinal == 34 ? Returned("Invalid", complete: false, rule: "EntityDeclared") : pin.Expected == "invalid" ? Returned("Invalid", rule: "ID") : Returned();
+            var observation = excluded ? Denied(owned) : ordinal == 34 ? Returned("Invalid", complete: false, rule: "EntityDeclared") : string.Equals(pin.Expected, "invalid", StringComparison.Ordinal) ? Returned("Invalid", rule: "ID") : Returned();
             return new { Ordinal = ordinal, Cohort = ordinal < 32 ? "historical32" : ordinal < 34 ? "required2" : "e13", pin.Id, pin.Expected, Rule = "fixture rule", pin.Input, pin.Dependencies,
                 Classification = excluded ? "policy-excluded" : "supported-internal", Status = excluded ? "policy-excluded" : "pass", Ordinary = observation, Capped = observation.DeepClone(),
                 TransportAgreement = true, Qualified = !excluded, ExpectedAgreement = excluded ? (bool?)null : true, DenialAgreement = excluded ? (bool?)true : null };

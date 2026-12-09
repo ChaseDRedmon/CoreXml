@@ -89,7 +89,7 @@ public sealed class FastPathEscapeTableTests
             """;
         string core = typeof(XmlSerializerOptions).Assembly.Location;
         MetadataReference[] references = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!)
-            .Split(Path.PathSeparator).Distinct().Where(p => p != core)
+            .Split(Path.PathSeparator).Distinct(StringComparer.Ordinal).Where(p => !string.Equals(p, core, StringComparison.Ordinal))
             .Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(core)).ToArray();
         var compilation = CSharpCompilation.Create("EscapeTable" + Guid.NewGuid().ToString("N"),
             [CSharpSyntaxTree.ParseText(source, path: "input.cs", encoding: Encoding.UTF8)], references,

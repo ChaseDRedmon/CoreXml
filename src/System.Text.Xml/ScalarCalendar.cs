@@ -114,7 +114,7 @@ internal static class ScalarCalendar
             currentYear = true;
             valid = true;
         }
-        else if ((text.Length == 4 || (text.Length == 6 && text[4..].SequenceEqual("--")))
+        else if ((text.Length == 4 || (text.Length == 6 && text[4..] is "--"))
             && text.StartsWith("--", StringComparison.Ordinal))
         {
             month = Digits(text, 2, 2);

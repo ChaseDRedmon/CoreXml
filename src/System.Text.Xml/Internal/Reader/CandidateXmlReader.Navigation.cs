@@ -186,7 +186,7 @@ internal sealed partial class CandidateXmlReader : global::System.Text.Xml.CoreX
         for (int i = 0; i < _node.Attributes.Count; i++)
         {
             var attribute = _node.Attributes[i];
-            if (attribute.Name == name) return CompleteAttributeValue(attribute);
+            if (string.Equals(attribute.Name, name, StringComparison.Ordinal)) return CompleteAttributeValue(attribute);
         }
         return null;
     }
@@ -197,7 +197,7 @@ internal sealed partial class CandidateXmlReader : global::System.Text.Xml.CoreX
         for (int i = 0; i < _node.Attributes.Count; i++)
         {
             var attribute = _node.Attributes[i];
-            if (attribute.LocalName == name && attribute.NamespaceUri == (namespaceURI ?? string.Empty)) return CompleteAttributeValue(attribute);
+            if (string.Equals(attribute.LocalName, name, StringComparison.Ordinal) && string.Equals(attribute.NamespaceUri, namespaceURI ?? string.Empty, StringComparison.Ordinal)) return CompleteAttributeValue(attribute);
         }
         return null;
     }
@@ -205,7 +205,7 @@ internal sealed partial class CandidateXmlReader : global::System.Text.Xml.CoreX
     public override string GetAttribute(int i)
     {
         ArgumentOutOfRangeException.ThrowIfNegative(i);
-        if (i >= _node.Attributes.Count) throw new ArgumentOutOfRangeException(nameof(i));
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(i, _node.Attributes.Count);
         return CompleteAttributeValue(_node.Attributes[i]);
     }
 
@@ -214,7 +214,7 @@ internal sealed partial class CandidateXmlReader : global::System.Text.Xml.CoreX
         GuardNavigation();
         ArgumentNullException.ThrowIfNull(name);
         for (int i = 0; i < _node.Attributes.Count; i++)
-            if (_node.Attributes[i].Name == name) { SelectAttribute(i); return true; }
+            if (string.Equals(_node.Attributes[i].Name, name, StringComparison.Ordinal)) { SelectAttribute(i); return true; }
         return false;
     }
 
@@ -223,7 +223,7 @@ internal sealed partial class CandidateXmlReader : global::System.Text.Xml.CoreX
         GuardNavigation();
         ArgumentNullException.ThrowIfNull(name);
         for (int i = 0; i < _node.Attributes.Count; i++)
-            if (_node.Attributes[i].LocalName == name && _node.Attributes[i].NamespaceUri == (ns ?? string.Empty)) { SelectAttribute(i); return true; }
+            if (string.Equals(_node.Attributes[i].LocalName, name, StringComparison.Ordinal) && string.Equals(_node.Attributes[i].NamespaceUri, ns ?? string.Empty, StringComparison.Ordinal)) { SelectAttribute(i); return true; }
         return false;
     }
 
@@ -231,7 +231,7 @@ internal sealed partial class CandidateXmlReader : global::System.Text.Xml.CoreX
     {
         GuardNavigation();
         ArgumentOutOfRangeException.ThrowIfNegative(i);
-        if (i >= _node.Attributes.Count) throw new ArgumentOutOfRangeException(nameof(i));
+        ArgumentOutOfRangeException.ThrowIfGreaterThanOrEqual(i, _node.Attributes.Count);
         SelectAttribute(i);
     }
 
@@ -294,8 +294,8 @@ internal sealed partial class CandidateXmlReader : global::System.Text.Xml.CoreX
     public override string? LookupNamespace(string prefix)
     {
         ArgumentNullException.ThrowIfNull(prefix);
-        if (prefix == "xml") return "http://www.w3.org/XML/1998/namespace";
-        if (prefix == "xmlns") return "http://www.w3.org/2000/xmlns/";
+        if (string.Equals(prefix, "xml", StringComparison.Ordinal)) return "http://www.w3.org/XML/1998/namespace";
+        if (string.Equals(prefix, "xmlns", StringComparison.Ordinal)) return "http://www.w3.org/2000/xmlns/";
         string? uri = _namespaces.LookupNamespace(prefix);
         return _input.Xml11 && prefix.Length != 0 && uri == "" ? null : uri;
     }

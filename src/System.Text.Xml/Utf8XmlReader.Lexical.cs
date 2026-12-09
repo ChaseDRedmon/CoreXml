@@ -30,8 +30,7 @@ public sealed partial class Utf8XmlReader
                 if (prefixPosition == lexicalPrefix.Length)
                 {
                     pending = 0;
-                    lexicalState = lexicalPrefix == "-" ? LexicalState.Comment :
-                        lexicalPrefix == "OCTYPE" ? LexicalState.DoctypeBoundary : LexicalState.CData;
+                    lexicalState = string.Equals(lexicalPrefix, "-", StringComparison.Ordinal) ? LexicalState.Comment : string.Equals(lexicalPrefix, "OCTYPE", StringComparison.Ordinal) ? LexicalState.DoctypeBoundary : LexicalState.CData;
                 }
                 break;
             case LexicalState.DoctypeBoundary:
@@ -47,7 +46,7 @@ public sealed partial class Utf8XmlReader
                     if (buffer.Length == 0 || (!Space(c) && c != '?')) Fail("Invalid PI target.");
                     lexicalTarget = Take();
                     if (string.Equals(lexicalTarget, "xml", StringComparison.OrdinalIgnoreCase) &&
-                        (lexicalTarget != "xml" || !declarationStart)) Fail("Reserved PI target.");
+                        (!string.Equals(lexicalTarget, "xml", StringComparison.Ordinal) || !declarationStart)) Fail("Reserved PI target.");
                     stagedCharacters = lexicalTarget.Length;
                     pending = c == '?' ? 1 : 0;
                     lexicalState = c == '?' ? LexicalState.TargetClose : LexicalState.Separator;
@@ -102,7 +101,7 @@ public sealed partial class Utf8XmlReader
         {
             if (c == '>')
             {
-                FinishLexical(events, lexicalTarget == "xml" ? TokenKind.XmlDeclaration : TokenKind.ProcessingInstruction);
+                FinishLexical(events, string.Equals(lexicalTarget, "xml", StringComparison.Ordinal) ? TokenKind.XmlDeclaration : TokenKind.ProcessingInstruction);
                 return;
             }
             Append('?');
@@ -145,7 +144,7 @@ public sealed partial class Utf8XmlReader
         ReadOnlySpan<char> version = ReadAttribute("version");
         if (!version.StartsWith("1.", StringComparison.Ordinal) || version.Length < 3 ||
             version[2..].ContainsAnyExceptInRange('0', '9')) Fail("Only XML 1.0 is supported.");
-        bool admittedVersion = allowXml10VersionNumbers || version.SequenceEqual("1.0");
+        bool admittedVersion = allowXml10VersionNumbers || version is "1.0";
         string? unsupported = !admittedVersion ? "Only XML 1.0 is supported." : null;
         bool incompatibleEncoding = false;
         int stage = 0;
@@ -172,7 +171,7 @@ public sealed partial class Utf8XmlReader
             else if (body[i] == 's' && stage < 2)
             {
                 ReadOnlySpan<char> value = ReadAttribute("standalone");
-                if (!value.SequenceEqual("yes") && !value.SequenceEqual("no")) Fail("Invalid standalone value.");
+                if (!(value is "yes") && !(value is "no")) Fail("Invalid standalone value.");
                 stage = 2;
             }
             else Fail("Invalid XML declaration order.");

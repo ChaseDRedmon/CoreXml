@@ -197,7 +197,7 @@ public sealed class Utf8XmlStreamReader : IDisposable
 
     private void CheckState()
     {
-        if (disposed) throw new ObjectDisposedException(nameof(Utf8XmlStreamReader));
+        ObjectDisposedException.ThrowIf(disposed, this);
         if (faulted) throw new InvalidOperationException("Reader is faulted.");
     }
 

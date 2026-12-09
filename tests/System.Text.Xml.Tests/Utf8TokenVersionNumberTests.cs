@@ -163,7 +163,7 @@ public sealed class Utf8TokenVersionNumberTests
         var elements = new List<string>();
         while (candidate.Read())
             if (candidate.NodeType == CoreXmlNodeType.Element) elements.Add(candidate.Name);
-        Assert.Equal(new[] { "foo" }, elements);
+        Assert.Equal(new[] { "foo" }, elements, StringComparer.Ordinal);
         Assert.Equal(CoreXmlReadState.EndOfFile, candidate.ReadState);
     }
 

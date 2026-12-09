@@ -17,7 +17,7 @@ public sealed class LocalCatalogResolver(string root) : XmlResolver
         root = Path.GetFullPath(root);
         string path = Path.GetFullPath(uri.LocalPath);
         string relative = Path.GetRelativePath(root, path);
-        if (Path.IsPathRooted(relative) || relative == ".." || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
+        if (Path.IsPathRooted(relative) || string.Equals(relative, "..", StringComparison.Ordinal) || relative.StartsWith(".." + Path.DirectorySeparatorChar, StringComparison.Ordinal))
             throw new IOException("Catalog path escapes the corpus directory.");
         string current = root;
         CheckLink(current);
@@ -31,7 +31,7 @@ public sealed class LocalCatalogResolver(string root) : XmlResolver
 
     private static void CheckLink(string path)
     {
-        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != 0)
+        if ((File.GetAttributes(path) & FileAttributes.ReparsePoint) != FileAttributes.None)
             throw new IOException("Symbolic links are not allowed in the corpus.");
     }
 }

@@ -1,3 +1,4 @@
+#pragma warning disable MA0002, MA0024 // Tests explicitly verify native BCL default comparer semantics.
 using System.Collections;
 using System.Globalization;
 using System.Text;
@@ -40,7 +41,7 @@ public sealed class SortedDictionaryCollectionTests
         {
             Assert.NotNull(context.GetTypeInfo(typeof(SortedDictionaryLeaf)));
             var generated = Assert.IsType<XmlTypeInfo<SortedDictionaryEnvelope>>(context.GetTypeInfo(typeof(SortedDictionaryEnvelope)));
-            Assert.Equal(typeof(SortedDictionary<string, int>), Assert.Single(generated.Properties, p => p.Name == "Values").PropertyType);
+            Assert.Equal(typeof(SortedDictionary<string, int>), Assert.Single(generated.Properties, p => string.Equals(p.Name, "Values", StringComparison.Ordinal)).PropertyType);
             foreach (var info in new XmlTypeInfo[] { reflection, manual, generated })
             {
                 var copy = Assert.IsType<SortedDictionaryEnvelope>(S.Deserialize(input, new XmlSerializerOptions(), info));

@@ -163,8 +163,8 @@ public sealed class ReflectionWriteOptimizationTests
     public void Dictionary_fast_paths_preserve_indented_policy_null_and_depth_contracts(bool indented)
     {
         var opts = new XmlSerializerOptions { WriteIndented = indented, NewLine = "\n", DictionaryKeyPolicy = XmlNamingPolicy.CamelCase };
-        var intDict = new Dictionary<string, int> { ["FirstKey"] = -42, ["SecondKey"] = 99 };
-        var strDict = new Dictionary<string, string?> { ["FirstKey"] = "a&b", ["SecondKey"] = "", ["ThirdKey"] = null };
+        var intDict = new Dictionary<string, int>(StringComparer.Ordinal) { ["FirstKey"] = -42, ["SecondKey"] = 99 };
+        var strDict = new Dictionary<string, string?>(StringComparer.Ordinal) { ["FirstKey"] = "a&b", ["SecondKey"] = "", ["ThirdKey"] = null };
 
         string intXml = S.Serialize(intDict, opts);
         string strXml = S.Serialize(strDict, opts);
@@ -188,7 +188,7 @@ public sealed class ReflectionWriteOptimizationTests
     [Fact]
     public void BorrowedSink_handles_large_payloads_across_4KB_threshold_for_stream_and_string()
     {
-        var payload = new Dictionary<string, string?>();
+        var payload = new Dictionary<string, string?>(StringComparer.Ordinal);
         for (int i = 0; i < 200; i++)
             payload[$"key-{i:D4}"] = $"value-{i:D4}-Ω😀-&<>-\r\n";
 

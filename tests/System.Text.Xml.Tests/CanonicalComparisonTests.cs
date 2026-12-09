@@ -108,7 +108,7 @@ public sealed class CanonicalComparisonTests
     public void Checked_paths_reject_escape_even_if_a_later_base_returns_inside(string target)
     {
         using var files = new LocalCatalog("<r/>", "<r></r>");
-        if (target == "base")
+        if (string.Equals(target, "base", StringComparison.Ordinal))
         {
             files.Document.Root!.SetAttributeValue(XNamespace.Xml + "base", "../");
             files.Test.SetAttributeValue(XNamespace.Xml + "base", Path.GetFileName(files.Root) + "/");
@@ -128,8 +128,8 @@ public sealed class CanonicalComparisonTests
         using var files = new LocalCatalog("<r/>", "<r></r>");
         files.Test.SetAttributeValue(attribute, value);
         files.Save();
-        string status = attribute == "OUTPUT"
-            ? (value.Length == 0 ? "invalid-selection" : "invalid-input") : "unsupported";
+        string status = string.Equals(attribute, "OUTPUT"
+, StringComparison.Ordinal) ? (value.Length == 0 ? "invalid-selection" : "invalid-input") : "unsupported";
         AssertFailure(files.Run(1), status);
     }
 

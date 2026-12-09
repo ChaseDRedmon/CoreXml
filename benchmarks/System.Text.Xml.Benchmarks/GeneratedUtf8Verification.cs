@@ -10,6 +10,7 @@ using Serializer = System.Text.Xml.XmlSerializer;
 internal static class GeneratedUtf8Verification
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
+    private static readonly System.Text.Json.JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
 
     public static void Run(string[] args)
     {
@@ -62,7 +63,7 @@ internal static class GeneratedUtf8Verification
             Require(Events(token).SequenceEqual(Events(ordinary)), c.Name + ": ordinary reader events");
             using var input = new MemoryStream(token);
             var actual = Serializer.Deserialize<WriteCostSample>(input, options);
-            Require(actual is not null && actual.Id == c.Value.Id && actual.Name == c.Value.Name &&
+            Require(actual is not null && actual.Id == c.Value.Id && string.Equals(actual.Name, c.Value.Name, StringComparison.Ordinal) &&
                 actual.Enabled == c.Value.Enabled, c.Name + ": generated metadata roundtrip");
             bool equal = token.AsSpan().SequenceEqual(native);
             reports.Add(new { c.Name, Token = Describe(token), Native = Describe(native), ByteEqual = equal,
@@ -91,7 +92,7 @@ internal static class GeneratedUtf8Verification
             BoundedSink = new { Exception = nameof(SinkLimitException), Propagated = failed,
                 PartialOutput = Describe(bounded.Bytes), bounded.MaxSizeHint, Borrowed = !bounded.Disposed },
             Limits = "Fixed non-null WriteCostSample and frozen generated metadata options only: ordinary defaults plus an unrelated converter registration. Existing Native/ByteEqual/Comparison field names are retained for compatibility; that route now uses the owned writer, not a native writer peer. No timings, rewriting, fallback, general parity or AOT claim. Sink failure checks propagation and partial effects, not allocation bounds or proof against whole-document buffering; inspect emitted handler source separately."
-        }, new System.Text.Json.JsonSerializerOptions { WriteIndented = true }));
+        }, s_indentedJson));
     }
 
     private static object Describe(byte[] bytes) => new {

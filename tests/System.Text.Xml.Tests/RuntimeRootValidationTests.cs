@@ -20,9 +20,9 @@ public sealed class RuntimeRootValidationTests
     {
         Type type = InvalidType(kind); var probe = new Probe(); var options = new XmlSerializerOptions { TypeInfoResolver = probe }; var context = new CountingContext(probe);
         void Invoke(string xml) {
-            if (route == "options-write") S.Serialize((object?)null, type, options);
-            else if (route == "options-read") S.Deserialize(xml, type, options);
-            else if (route == "context-write") S.Serialize((object?)null, type, context);
+            if (string.Equals(route, "options-write", StringComparison.Ordinal)) S.Serialize((object?)null, type, options);
+            else if (string.Equals(route, "options-read", StringComparison.Ordinal)) S.Deserialize(xml, type, options);
+            else if (string.Equals(route, "context-write", StringComparison.Ordinal)) S.Serialize((object?)null, type, context);
             else S.Deserialize(xml, type, context);
         }
         Assert.Equal(Message(type), Assert.Throws<NotSupportedException>(() => Invoke("<r xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:nil='true'/>" )).Message);
@@ -118,8 +118,8 @@ public sealed class RuntimeRootValidationTests
             object? copy = useContext ? S.Deserialize(xml, type, context) : S.Deserialize(xml, type, options);
             if (kind is "scalar" or "nullable") Assert.Equal(7, copy);
             else if (kind is "list" or "interface") Assert.Equal(new[] { 7 }, Assert.IsAssignableFrom<IEnumerable<int>>(copy));
-            else if (kind == "abstract") Assert.IsType<DerivedModel>(copy);
-            else if (kind == "nonpublic") Assert.Equal(7, Assert.IsType<Hidden>(copy).Value);
+            else if (string.Equals(kind, "abstract", StringComparison.Ordinal)) Assert.IsType<DerivedModel>(copy);
+            else if (string.Equals(kind, "nonpublic", StringComparison.Ordinal)) Assert.Equal(7, Assert.IsType<Hidden>(copy).Value);
             else Assert.IsType<object>(copy);
             Assert.Equal(useContext ? 1 : 0, context.HookCalls);
         }

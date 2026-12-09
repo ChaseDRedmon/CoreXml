@@ -56,7 +56,7 @@ public abstract partial class CoreXmlReader : IDisposable, ICoreXmlNamespaceReso
     public abstract string? LookupPrefix(string namespaceName);
     public abstract IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope);
 
-    public void Dispose() { Dispose(true); }
+    public void Dispose() { Dispose(true); GC.SuppressFinalize(this); }
     protected virtual void Dispose(bool disposing) { if (disposing && ReadState != CoreXmlReadState.Closed) Close(); }
 
     // Raw cursors need no facade lease. Guarded cursors override these hooks and

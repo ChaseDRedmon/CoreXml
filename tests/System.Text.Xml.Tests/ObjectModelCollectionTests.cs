@@ -70,7 +70,7 @@ public sealed class ObjectModelCollectionTests
         static void Check(CollectionEnvelope copy)
         {
             Assert.Equal(new[] { 1, 2, 1 }, Assert.IsType<Collection<int>>(copy.Values));
-            Assert.Equal(new string?[] { null, "", null, "a<&" }, Assert.IsType<Collection<string?>>(copy.Names));
+            Assert.Equal(new string?[] { null, "", null, "a<&" }, Assert.IsType<Collection<string?>>(copy.Names), StringComparer.Ordinal);
             Assert.Equal(17, Assert.Single(Assert.IsType<Collection<CollectionLeaf>>(copy.Leaves)).N);
             Assert.Equal(new[] { 3, 4 }, Assert.IsType<Collection<int>>(Assert.Single(Assert.IsType<Collection<Collection<int>>>(copy.Nested))));
         }
@@ -124,8 +124,8 @@ public sealed class ObjectModelCollectionTests
     private static void Expanded(XElement expected, XElement actual)
     {
         Assert.Equal(expected.Name, actual.Name);
-        Assert.Equal(expected.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString()),
-            actual.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString()));
+        Assert.Equal(expected.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal),
+            actual.Attributes().Where(a => !a.IsNamespaceDeclaration).Select(a => (a.Name, a.Value)).OrderBy(a => a.Name.ToString(), StringComparer.Ordinal));
         Assert.Equal(expected.Elements().Count(), actual.Elements().Count());
         if (!expected.HasElements) Assert.Equal(expected.Value, actual.Value);
         foreach (var pair in expected.Elements().Zip(actual.Elements())) Expanded(pair.First, pair.Second);

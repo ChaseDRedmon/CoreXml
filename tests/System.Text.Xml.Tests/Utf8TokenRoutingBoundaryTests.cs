@@ -22,8 +22,8 @@ public sealed class Utf8TokenRoutingBoundaryTests
             "utf16be" => new UnicodeEncoding(true, true, true),
             _ => Encoding.Latin1
         };
-        string declaration = profile == "latin1" ? "iso-8859-1" : "utf-16";
-        string expected = profile == "latin1" ? "café" : "café Ω😀";
+        string declaration = string.Equals(profile, "latin1", StringComparison.Ordinal) ? "iso-8859-1" : "utf-16";
+        string expected = string.Equals(profile, "latin1", StringComparison.Ordinal) ? "café" : "café Ω😀";
         // Independently authored wire input, never serializer-produced or pre-decoded.
         byte[] bytes = encoding.GetPreamble().Concat(encoding.GetBytes(
             $"<?xml version='1.0' encoding='{declaration}'?><String>{expected}</String>")).ToArray();
@@ -36,7 +36,7 @@ public sealed class Utf8TokenRoutingBoundaryTests
         });
         using var sync = new MemoryStream(bytes, writable: false);
         // Retired native selection is not a shipping serializer route.
-        if (profile == "latin1")
+        if (string.Equals(profile, "latin1", StringComparison.Ordinal))
             OwnedReaderFailureAssertions.AssertOwnedFailure(Assert.Throws<XmlProcessingException>(() =>
                 S.Deserialize(sync, new XmlSerializerOptions(), info)), Code.UnsupportedEncoding);
         else
@@ -45,13 +45,13 @@ public sealed class Utf8TokenRoutingBoundaryTests
 
         // Async input currently admits built-in scalars, not object metadata.
         using var asyncInput = new MemoryStream(bytes, writable: false);
-        if (profile == "latin1")
+        if (string.Equals(profile, "latin1", StringComparison.Ordinal))
             OwnedReaderFailureAssertions.AssertOwnedFailure(await Assert.ThrowsAsync<XmlProcessingException>(() =>
                 S.DeserializeAsync<string>(asyncInput).AsTask()), Code.UnsupportedEncoding);
         else
             Assert.Equal(expected, await S.DeserializeAsync<string>(asyncInput));
         Assert.True(asyncInput.CanRead);
-        if (profile == "latin1")
+        if (string.Equals(profile, "latin1", StringComparison.Ordinal))
         {
             // Separate nonshipping direct decoder positive on the original bytes, not binding.
             using var historicalInput = new MemoryStream(bytes, writable: false);

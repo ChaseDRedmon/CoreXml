@@ -13,7 +13,7 @@ namespace SystemTextXml.Tests;
 public sealed class TypedMemberGenerationTests
 {
     private static readonly MetadataReference[] References = ((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator)
-        .Where(p => p != typeof(XmlPropertyInfo).Assembly.Location).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(typeof(XmlPropertyInfo).Assembly.Location)).ToArray();
+        .Where(p => !string.Equals(p, typeof(XmlPropertyInfo).Assembly.Location, StringComparison.Ordinal)).Select(p => MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(typeof(XmlPropertyInfo).Assembly.Location)).ToArray();
     private const string Header = "using System;using System.Text.Xml;using System.Text.Xml.Serialization;using System.Text.Xml.Serialization.Metadata;";
     private const string Models = "public struct Token:IEquatable<Token>{public int N;public static int Equalities;public bool Equals(Token v){Equalities++;return N==0&&v.N==7;}}public class Box{public Token Value{get;set;}}";
     private const string Factory = "public static class Owner{public static XmlTypeInfo<Box> Create()=>new(\"n\",()=>new(),new[]{XmlPropertyInfo.Create<Token>(\"v\",o=>((Box)o).Value,(o,v)=>((Box)o).Value=v)});}";
@@ -44,7 +44,7 @@ public sealed class TypedMemberGenerationTests
                 foreach (var (type, expression, expected) in new[] { ("string", "\"x\"", "CS0453"), ("int?", "null", "CS0453"), ("Span<int>", "default", "CS9244") })
                 {
                     var bad = Input(Header + "public static class Bad{public static void Run(){XmlPropertyInfo.Create<" + type + ">(\"v\",_=>" + expression + ",null);}}", refs);
-                    Assert.Contains(bad.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error && d.Id == expected);
+                    Assert.Contains(bad.GetDiagnostics(), d => d.Severity == DiagnosticSeverity.Error && string.Equals(d.Id, expected, StringComparison.Ordinal));
                 }
             }
             finally { load.Unload(); }

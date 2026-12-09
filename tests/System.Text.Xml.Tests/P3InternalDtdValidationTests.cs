@@ -401,7 +401,7 @@ public sealed class P3InternalDtdValidationTests
             ("rmt-e2e-15g", "ElementValid"), ("rmt-e2e-15h", "ElementValid")
         })
         {
-            byte[] original = ReadOriginal(DtdValidationOracle.Cases.Single(p => p.Id == id));
+            byte[] original = ReadOriginal(DtdValidationOracle.Cases.Single(p => string.Equals(p.Id, id, StringComparison.Ordinal)));
             foreach (bool bytes in new[] { false, true })
             {
                 using var stream = new BorrowedStream(original, 7);

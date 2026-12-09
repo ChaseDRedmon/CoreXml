@@ -129,7 +129,7 @@ public sealed class WriteCostVerificationRegressionTests
 
             string generatedHandler = run.Results
                 .SelectMany(r => r.GeneratedSources)
-                .Single(s => s.HintName == "GeneratedWriteCostHandler.g.cs")
+                .Single(s => string.Equals(s.HintName, "GeneratedWriteCostHandler.g.cs", StringComparison.Ordinal))
                 .SourceText.ToString();
             Assert.Contains("if (member1.Length > 0)", generatedHandler);
 

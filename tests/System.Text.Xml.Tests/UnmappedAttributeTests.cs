@@ -34,7 +34,7 @@ public sealed class UnmappedAttributeTests
     {
         var source = Source(generated); var skip = source.GetTypeInfo(typeof(UnmappedAttributeSkip))!;
         Assert.Equal(XmlUnmappedMemberHandling.Skip, skip.UnmappedMemberHandling); Assert.Equal(XmlUnmappedMemberHandling.Disallow, source.GetTypeInfo(typeof(UnmappedAttributeStrict))!.UnmappedMemberHandling);
-        Assert.Null(source.GetTypeInfo(typeof(UnmappedAttributePlain))!.UnmappedMemberHandling); Assert.Equal(new[] { "a", "V" }, skip.Properties.Select(p => p.Name)); Assert.Equal(new[] { -3, 7 }, skip.Properties.Select(p => p.Order));
+        Assert.Null(source.GetTypeInfo(typeof(UnmappedAttributePlain))!.UnmappedMemberHandling); Assert.Equal(new[] { "a", "V" }, skip.Properties.Select(p => p.Name), StringComparer.Ordinal); Assert.Equal(new[] { -3, 7 }, skip.Properties.Select(p => p.Order));
         Assert.Null(skip.OnSerializing); Assert.Null(skip.OnSerialized); Assert.Null(skip.OnDeserializing); Assert.NotNull(skip.OnDeserialized);
         var target = new UnmappedAttributeSkip(); skip.OnDeserialized!(target); Assert.Equal(1, target.Hooks);
     }
@@ -156,8 +156,8 @@ public sealed class UnmappedAttributeTests
     public void Discovered_skip_still_enforces_native_limits_on_identical_input(string policy)
     {
         string xml = policy switch { "depth" => "<m><Noise><x><y/></x></Noise><V>17</V></m>", "document" => "<m><Noise>" + new string('x', 200) + "</Noise><V>17</V></m>", _ => "<!DOCTYPE m [<!ENTITY e 'abcdefghij'>]><m><Noise>&e;</Noise><V>17</V></m>" };
-        var strict = new XmlSerializerOptions { AllowDtd = policy != "dtd", UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
-        if (policy == "depth") strict.MaxDepth = 2; if (policy == "document") strict.MaxCharactersInDocument = 32; if (policy == "entity") strict.MaxCharactersFromEntities = 1;
+        var strict = new XmlSerializerOptions { AllowDtd = !string.Equals(policy, "dtd", StringComparison.Ordinal), UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
+        if (string.Equals(policy, "depth", StringComparison.Ordinal)) strict.MaxDepth = 2; if (string.Equals(policy, "document", StringComparison.Ordinal)) strict.MaxCharactersInDocument = 32; if (string.Equals(policy, "entity", StringComparison.Ordinal)) strict.MaxCharactersFromEntities = 1;
         Assert.Throws<XmlProcessingException>(() => S.Deserialize<UnmappedAttributeSkip>(xml, strict));
         var copy = S.Deserialize<UnmappedAttributeSkip>(xml, new XmlSerializerOptions { AllowDtd = true, MaxDepth = 8, MaxCharactersInDocument = 4096, MaxCharactersFromEntities = 128, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow })!;
         Assert.Equal(17, copy.V); Assert.Equal(1, copy.Assignments); Assert.Equal(1, copy.Hooks);

@@ -82,7 +82,7 @@ public sealed class CamelCaseNamingPolicyTests
     [Fact]
     public void Dictionary_keys_are_escaped_written_once_and_read_literally_without_renaming_members()
     {
-        var value = new Record { Count = 7, Map = new Dictionary<string, Child> { ["URLValue&\""] = new() { Name = "child" } } };
+        var value = new Record { Count = 7, Map = new Dictionary<string, Child>(StringComparer.Ordinal) { ["URLValue&\""] = new() { Name = "child" } } };
         string sourceKey = Assert.Single(value.Map).Key;
         var options = new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase };
         string xml = Serializer.Serialize(value, options);
@@ -106,24 +106,24 @@ public sealed class CamelCaseNamingPolicyTests
         {
             Assert.Equal(invalid, XmlNamingPolicy.CamelCase.ConvertName(invalid));
             var options = new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase };
-            Assert.Throws<ArgumentException>(() => Serializer.Serialize(new Dictionary<string, int> { [invalid] = 1 }, options));
+            Assert.Throws<ArgumentException>(() => Serializer.Serialize(new Dictionary<string, int>(StringComparer.Ordinal) { [invalid] = 1 }, options));
         }
     }
 
     [Fact]
     public void Duplicate_transformed_keys_fail_and_leave_the_source_dictionary_unchanged()
     {
-        var map = new Dictionary<string, int> { ["URLValue"] = 1, ["urlValue"] = 2 };
+        var map = new Dictionary<string, int>(StringComparer.Ordinal) { ["URLValue"] = 1, ["urlValue"] = 2 };
         var options = new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase };
         Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Serialize(map, options));
-        Assert.Equal(new[] { "URLValue", "urlValue" }, map.Keys);
+        Assert.Equal(new[] { "URLValue", "urlValue" }, map.Keys, StringComparer.Ordinal);
     }
 
     [Fact]
     public void Generated_and_reflection_metadata_share_policy_behavior_without_renaming_root()
     {
         var context = new TestContext(new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase });
-        var value = new Record { Count = 3, Map = new Dictionary<string, Child> { ["URLValue"] = new() { Name = "n" } } };
+        var value = new Record { Count = 3, Map = new Dictionary<string, Child>(StringComparer.Ordinal) { ["URLValue"] = new() { Name = "n" } } };
         var generated = new XmlSerializerOptions { TypeInfoResolver = context, DictionaryKeyPolicy = XmlNamingPolicy.CamelCase };
         var reflected = new XmlSerializerOptions { DictionaryKeyPolicy = XmlNamingPolicy.CamelCase };
         var generatedXml = Serializer.Serialize(value, generated, context.Record);
@@ -136,8 +136,8 @@ public sealed class CamelCaseNamingPolicyTests
         Assert.Equal(reflectedXml, Serializer.Serialize(value, context));
         Assert.Equal(reflectedXml, Serializer.Serialize(value, generated));
         Assert.Equal(reflectedXml, Serializer.Serialize((object)value, generated, (XmlTypeInfo)context.Record));
-        var info = new XmlTypeInfo<Dictionary<string, int>>("map", () => new(), []);
-        var map = new Dictionary<string, int> { ["URLValue"] = 1 };
+        var info = new XmlTypeInfo<Dictionary<string, int>>("map", () => new(StringComparer.Ordinal), []);
+        var map = new Dictionary<string, int>(StringComparer.Ordinal) { ["URLValue"] = 1 };
         const string expected = "<map><Entry key=\"urlValue\"><Value>1</Value></Entry></map>";
         Assert.Equal(expected, Serializer.Serialize(map, generated, info));
         Assert.Equal(expected, Serializer.Serialize((object)map, generated, (XmlTypeInfo)info));

@@ -31,7 +31,7 @@ public sealed class CorpusRoundTripTests(ITestOutputHelper output)
         foreach (var row in rows)
         {
             var routes = row.GetProperty("Routes").EnumerateArray().ToArray();
-            Assert.Equal(new[] { "stream", "nonseekable-short-read", "text-reader-strict-utf8" }, routes.Select(r => r.GetProperty("Route").GetString()));
+            Assert.Equal(new[] { "stream", "nonseekable-short-read", "text-reader-strict-utf8" }, routes.Select(r => r.GetProperty("Route").GetString()), StringComparer.Ordinal);
             foreach (var route in routes)
             {
                 Assert.True(route.GetProperty("Matched").GetBoolean());

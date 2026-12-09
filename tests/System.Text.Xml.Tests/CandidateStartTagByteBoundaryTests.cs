@@ -123,7 +123,7 @@ public sealed class CandidateStartTagByteBoundaryTests
                 Assert.True(reader.Read()); Assert.Equal((CoreXmlNodeType)(int)expected.Type, reader.NodeType); Assert.Equal(expected.Name, reader.Name);
                 Assert.Equal(expected.Uri, reader.NamespaceURI); Assert.Equal(expected.Depth, reader.Depth); Assert.Equal(expected.Empty, reader.IsEmptyElement);
                 Assert.Equal(expected.Default, reader.LookupNamespace("")); Assert.Equal(expected.P, reader.LookupNamespace("p"));
-                if (expected.Type == XmlNodeType.Element && expected.Name == "p:c")
+                if (expected.Type == XmlNodeType.Element && string.Equals(expected.Name, "p:c", StringComparison.Ordinal))
                 {
                     Assert.True(reader.MoveToAttribute("plain")); Assert.Equal("", reader.NamespaceURI); Assert.Equal("v", reader.Value);
                     Assert.Equal("urn:b", reader.LookupNamespace("")); Assert.Equal("urn:p2", reader.LookupNamespace("p")); Assert.True(reader.MoveToElement());
@@ -138,7 +138,7 @@ public sealed class CandidateStartTagByteBoundaryTests
     {
         byte[] prefix = Encoding.UTF8.GetBytes("<r xmlns:p='urn:p' p:a='é😀");
         foreach (string hex in new[] { "C0AF", "EDA080", "F4908080", "F09F92" })
-            yield return [prefix.Concat(Convert.FromHexString(hex)).Concat(hex == "F09F92" ? Array.Empty<byte>() : Encoding.UTF8.GetBytes("'/>" )).ToArray(), "InvalidEncoding"];
+            yield return [prefix.Concat(Convert.FromHexString(hex)).Concat(string.Equals(hex, "F09F92", StringComparison.Ordinal) ? Array.Empty<byte>() : Encoding.UTF8.GetBytes("'/>" )).ToArray(), "InvalidEncoding"];
         foreach (string xml in new[] { "<p:r/>", "<r p:a='v'/>", "<r a='1' a='2'/>", "<r xmlns:p='u' xmlns:q='u' p:a='1' q:a='2'/>", "<r xmlns:xml='bad'/>", "<r xmlns:p=''/>" })
             yield return [Encoding.UTF8.GetBytes(xml), "MalformedDocument"];
         yield return [Encoding.UTF8.GetBytes("<r a='&#0;'/>"), "MalformedSubset"];
@@ -156,7 +156,7 @@ public sealed class CandidateStartTagByteBoundaryTests
             using var source = new BoundaryStream(bytes, cut, chunk);
             using var reader = new CandidateXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             var failure = Assert.Throws<ParserFailure>(() => reader.Read()); Assert.Equal(Enum.Parse<ParserErrorCode>(code), failure.Code);
-            if (code == "InvalidEncoding") Assert.IsType<DecoderFallbackException>(failure.InnerException);
+            if (string.Equals(code, "InvalidEncoding", StringComparison.Ordinal)) Assert.IsType<DecoderFallbackException>(failure.InnerException);
             AssertTerminal(reader, source);
         }
     }

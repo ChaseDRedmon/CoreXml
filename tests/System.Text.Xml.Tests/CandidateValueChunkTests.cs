@@ -190,8 +190,8 @@ public sealed class CandidateValueChunkTests
         {
             if (state is "element" or "end" or "eof") Assert.True(reader.Read());
             if (state is "end" or "eof") Assert.True(reader.Read());
-            if (state == "eof") Assert.False(reader.Read());
-            if (state == "closed") reader.Close();
+            if (string.Equals(state, "eof", StringComparison.Ordinal)) Assert.False(reader.Read());
+            if (string.Equals(state, "closed", StringComparison.Ordinal)) reader.Close();
             Assert.True(reader.CanReadValueChunk);
             Assert.Throws<InvalidOperationException>(() => reader.ReadValueChunk(null!, -1, -1));
         }
@@ -199,8 +199,8 @@ public sealed class CandidateValueChunkTests
         {
             if (state is "element" or "end" or "eof") Assert.True(reader.Read());
             if (state is "end" or "eof") Assert.True(reader.Read());
-            if (state == "eof") Assert.False(reader.Read());
-            if (state == "closed") reader.Close();
+            if (string.Equals(state, "eof", StringComparison.Ordinal)) Assert.False(reader.Read());
+            if (string.Equals(state, "closed", StringComparison.Ordinal)) reader.Close();
             Assert.True(reader.CanReadValueChunk);
             Assert.Throws<InvalidOperationException>(() => reader.ReadValueChunk(null!, -1, -1));
         }

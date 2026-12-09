@@ -59,10 +59,10 @@ public sealed class ApiInventoryTests
             "M:Probe.Surface`1.op_Addition(Probe.Surface{`0},System.Int32)", "M:Probe.Surface`1.op_Implicit(Probe.Surface{`0})~System.Int32",
             "T:Probe.Surface`1.Nested", "M:Probe.Surface`1.Nested.#ctor", "T:Probe.Surface`1.ProtectedNested", "M:Probe.Surface`1.ProtectedNested.#ctor"
         ];
-        Assert.Equal(expected.Order(StringComparer.Ordinal), result.Entries.Select(e => e.Id));
+        Assert.Equal(expected.Order(StringComparer.Ordinal), result.Entries.Select(e => e.Id), StringComparer.Ordinal);
         Assert.Empty(result.ForwardedTypes); Assert.All(result.Entries, e => Assert.Equal("NotAssessed", e.ParityAssessment));
-        Assert.Contains("PropertySet:Private", Entry(result, "P:Probe.Surface`1.Property").Accessors);
-        Assert.Contains("PropertySet:Protected", Entry(result, "P:Probe.Surface`1.Item(System.Int32)").Accessors);
+        Assert.Contains("PropertySet:Private", Entry(result, "P:Probe.Surface`1.Property").Accessors, StringComparer.Ordinal);
+        Assert.Contains("PropertySet:Protected", Entry(result, "P:Probe.Surface`1.Item(System.Int32)").Accessors, StringComparer.Ordinal);
         Assert.Equal("Protected", Entry(result, "M:Probe.Surface`1.Protected").Accessibility);
         Assert.Equal("ProtectedOrInternal", Entry(result, "M:Probe.Surface`1.Either").Accessibility);
         Assert.Contains("Probe.Base", Entry(result, "T:Probe.Surface`1").BaseType);
@@ -100,7 +100,7 @@ public sealed class ApiInventoryTests
         Assert.Equal("2", Entry(result, "F:Probe.Mode.One").ConstantValue);
         Assert.Contains("string?", Entry(result, "M:Probe.Factory.Invoke(System.String)").Signature);
         Assert.Contains("ref readonly", Entry(result, "M:Probe.Ref.Read").Signature);
-        Assert.Contains(result.Entries, e => e.Id == "M:Probe.Ref.#ctor");
+        Assert.Contains(result.Entries, e => string.Equals(e.Id, "M:Probe.Ref.#ctor", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -128,12 +128,12 @@ public sealed class ApiInventoryTests
             "M:System.Text.Json.JsonSerializer.Serialize``1(``0,System.Text.Json.JsonSerializerOptions)",
             "M:System.Text.Json.JsonSerializer.Deserialize``1(System.String,System.Text.Json.JsonSerializerOptions)",
             "P:System.Text.Json.Serialization.Metadata.JsonPropertyInfo.IsRequired" }) Entry(report.Surface, id);
-        Assert.Equal(report.Surface.Entries.Select(e => e.Id).Order(StringComparer.Ordinal), report.Surface.Entries.Select(e => e.Id));
+        Assert.Equal(report.Surface.Entries.Select(e => e.Id).Order(StringComparer.Ordinal), report.Surface.Entries.Select(e => e.Id), StringComparer.Ordinal);
         Assert.Equal(report.Surface.Entries.Length, report.Surface.Entries.Select(e => e.Id).Distinct(StringComparer.Ordinal).Count());
         using var input = File.OpenRead(Path.Combine(ReferenceDirectory, report.TargetReference.Path)); using var pe = new PEReader(input);
         var metadata = pe.GetMetadataReader();
         var expected = metadata.TypeDefinitions.Where(Visible).Select(h => "T:" + Name(h)).Order(StringComparer.Ordinal);
-        Assert.Equal(expected, report.Surface.Entries.Where(e => e.Kind == "NamedType").Select(e => e.Id));
+        Assert.Equal(expected, report.Surface.Entries.Where(e => string.Equals(e.Kind, "NamedType", StringComparison.Ordinal)).Select(e => e.Id), StringComparer.Ordinal);
         bool Visible(TypeDefinitionHandle h)
         {
             var t = metadata.GetTypeDefinition(h); var access = t.Attributes & TypeAttributes.VisibilityMask;
@@ -191,9 +191,9 @@ public sealed class ApiInventoryTests
         { UseShellExecute = false, RedirectStandardOutput = true, RedirectStandardError = true };
         foreach (string arg in new[] { "exec", "--runtimeconfig", Path.ChangeExtension(assembly, ".runtimeconfig.json"),
             "--depsfile", Path.ChangeExtension(assembly, ".deps.json"), typeof(Auditor).Assembly.Location, "--api-inventory",
-            failure == "invalid-input" ? RuntimeEnvironment.GetRuntimeDirectory() : ReferenceDirectory,
-            failure == "invalid-input" ? files.NeverCreated : files.First }) start.ArgumentList.Add(arg);
-        if (failure == "malformed-fetch") start.ArgumentList.Add("--fetch");
+string.Equals(failure, "invalid-input", StringComparison.Ordinal) ? RuntimeEnvironment.GetRuntimeDirectory() : ReferenceDirectory,
+string.Equals(failure, "invalid-input", StringComparison.Ordinal) ? files.NeverCreated : files.First }) start.ArgumentList.Add(arg);
+        if (string.Equals(failure, "malformed-fetch", StringComparison.Ordinal)) start.ArgumentList.Add("--fetch");
         start.Environment["DOTNET_CLI_TELEMETRY_OPTOUT"] = "1";
         using var process = Process.Start(start)!;
         var stdout = process.StandardOutput.ReadToEndAsync(); var stderr = process.StandardError.ReadToEndAsync();
@@ -203,13 +203,13 @@ public sealed class ApiInventoryTests
             await process.WaitForExitAsync(timeout.Token);
             string error = await stderr; Assert.Equal(2, process.ExitCode); Assert.Empty(await stdout);
             Assert.DoesNotContain("Unhandled exception", error);
-            Assert.Contains(failure == "invalid-input" ? "Reference DLL inventory" : failure == "malformed-fetch" ? "Usage:" : "already exists", error);
+            Assert.Contains(string.Equals(failure, "invalid-input", StringComparison.Ordinal) ? "Reference DLL inventory" : string.Equals(failure, "malformed-fetch", StringComparison.Ordinal) ? "Usage:" : "already exists", error);
             Assert.Equal("sentinel", File.ReadAllText(files.First)); Assert.False(Directory.Exists(Path.GetDirectoryName(files.NeverCreated)));
         }
         finally { if (!process.HasExited) process.Kill(); }
     }
 
-    private static ApiEntry Entry(ApiSurface surface, string id) => Assert.Single(surface.Entries, e => e.Id == id);
+    private static ApiEntry Entry(ApiSurface surface, string id) => Assert.Single(surface.Entries, e => string.Equals(e.Id, id, StringComparison.Ordinal));
     private static PortableExecutableReference Emit(string name, string source, params MetadataReference[] extra)
     {
         var compilation = CSharpCompilation.Create(name, [CSharpSyntaxTree.ParseText(source, new CSharpParseOptions(LanguageVersion.CSharp14))],

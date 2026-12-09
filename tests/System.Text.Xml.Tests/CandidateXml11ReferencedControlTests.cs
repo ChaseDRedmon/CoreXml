@@ -25,7 +25,7 @@ public sealed class CandidateXml11ReferencedControlTests
         }
         var catalog = XElement.Parse(Encoding.UTF8.GetString(Pin("xml11.xml", 13748,
             "b37e310e974b07b0084215932dfe591b969035da84787af122a9877a85923d96")));
-        var entry = Assert.Single(catalog.Elements("TEST"), e => (string?)e.Attribute("ID") == "rmt-054");
+        var entry = Assert.Single(catalog.Elements("TEST"), e => string.Equals((string?)e.Attribute("ID"), "rmt-054", StringComparison.Ordinal));
         foreach (var pair in new[] { ("URI", "054.xml"), ("OUTPUT", "out/054.xml"), ("TYPE", "valid"),
             ("VERSION", "1.1"), ("RECOMMENDATION", "XML1.1"), ("SECTIONS", "4.3.2") })
             Assert.Equal(pair.Item2, (string?)entry.Attribute(pair.Item1));
@@ -51,7 +51,7 @@ public sealed class CandidateXml11ReferencedControlTests
         foreach (bool bytes in new[] { false, true })
         foreach (int buffer in new[] { 1, 7 })
         {
-            string reference = "&#x" + scalar.ToString("X") + ";";
+            string reference = "&#x" + scalar.ToString("X", System.Globalization.CultureInfo.InvariantCulture) + ";";
             string value = char.ConvertFromUtf32(scalar);
             string xml = Declaration + "<!DOCTYPE r [<!ENTITY e '" + reference + "'>]>" +
                 "<r direct='" + reference + "' expanded='&e;'>" + reference + "&e;</r>";

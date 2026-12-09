@@ -1,3 +1,5 @@
+using System.Diagnostics.CodeAnalysis;
+
 namespace System.Text.Xml;
 
 /// <summary>The node kinds exposed by the owned XML cursor.</summary>
@@ -26,7 +28,9 @@ public abstract class CoreXmlNameTable
 {
     public abstract string Add(string value);
     public abstract string Add(char[] array, int offset, int length);
+    [SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "Mirrors System.Xml.XmlNameTable.Get public contract.")]
     public abstract string? Get(string value);
+    [SuppressMessage("Naming", "CA1716:Identifiers should not match keywords", Justification = "Mirrors System.Xml.XmlNameTable.Get public contract.")]
     public abstract string? Get(char[] array, int offset, int length);
 }
 
@@ -55,7 +59,10 @@ public sealed class CoreXmlReaderSettings
     public int MaxEntityDepth { get; }
     public int MaxContentModelDepth { get; }
     public bool EventObservation { get; }
+    [SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Public instance property mirroring XmlReaderSettings.")]
     public bool Async => true;
+    [SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Public instance property mirroring XmlReaderSettings.")]
     public bool CheckCharacters => true;
+    [SuppressMessage("Performance", "CA1822:Mark members as static", Justification = "Public instance property mirroring XmlReaderSettings.")]
     public bool CloseInput => false;
 }

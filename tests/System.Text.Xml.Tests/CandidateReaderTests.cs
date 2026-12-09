@@ -91,7 +91,7 @@ public sealed class CandidateReaderTests
         // Scripted general-content expansion exercises accounting, not a full document grammar.
         using var source = new RecordingReader("&a;");
         using var input = new ParserInput(source, documentLimit: document, entityLimit: entities);
-        var definitions = new Dictionary<string, EntityDefinition>
+        var definitions = new Dictionary<string, EntityDefinition>(StringComparer.Ordinal)
         {
             ["a"] = new("a", false, "&b;&b;"), ["b"] = new("b", false, "xy")
         };
@@ -188,7 +188,7 @@ public sealed class CandidateReaderTests
     {
         using var source = new RecordingReader("&a;");
         using var input = new ParserInput(source);
-        var entities = new Dictionary<string, EntityDefinition>
+        var entities = new Dictionary<string, EntityDefinition>(StringComparer.Ordinal)
         {
             ["a"] = new("a", false, indirect ? "&b;" : "&a;"), ["b"] = new("b", false, "&a;")
         };
@@ -439,7 +439,7 @@ public sealed class CandidateReaderTests
         Assert.False(typeof(ParserInput).IsVisible);
         Assert.DoesNotContain(assembly.GetExportedTypes(), type => type.Namespace is
             "System.Xml" or "System.Text.Xml.Internal.Reader");
-        Assert.DoesNotContain(assembly.GetReferencedAssemblies(), a => a.Name == "System.Text.Xml.Reader.Experimental");
+        Assert.DoesNotContain(assembly.GetReferencedAssemblies(), a => string.Equals(a.Name, "System.Text.Xml.Reader.Experimental", StringComparison.Ordinal));
         Assert.Equal(typeof(System.Text.Xml.XmlProcessingException), typeof(ParserFailure).BaseType);
     }
 
@@ -463,7 +463,7 @@ public sealed class CandidateReaderTests
             using var source = new RecordingReader("<!ENTITY e \"" + literal + "\">", maxChunk: 3);
             using var input = new ParserInput(source, bufferSize: buffer);
             Assert.Equal(replacement, new InternalSubsetReader(input).ReadAll()[("e", false)].Text);
-            if (literal == "&forward;&e;")
+            if (string.Equals(literal, "&forward;&e;", StringComparison.Ordinal))
             {
                 using var bound = new ParserInput(new StringReader("<!ENTITY e '" + literal + "'><!ENTITY forward 'bound'>"), bufferSize: buffer);
                 Assert.Equal(replacement, new InternalSubsetReader(bound).ReadAll()[("e", false)].Text);
@@ -498,7 +498,7 @@ public sealed class CandidateReaderTests
     {
         using var source = new RecordingReader("<!ENTITY e \"" + literal + "\">");
         using var input = new ParserInput(source, bufferSize: 1);
-        Assert.Equal(literal == "&a:b;" ? ParserErrorCode.ColonInGeneralEntityReference : ParserErrorCode.MalformedSubset,
+        Assert.Equal(string.Equals(literal, "&a:b;", StringComparison.Ordinal) ? ParserErrorCode.ColonInGeneralEntityReference : ParserErrorCode.MalformedSubset,
             Assert.Throws<ParserFailure>(() => new InternalSubsetReader(input).ReadAll()).Code);
         AssertFaulted(input, source);
     }

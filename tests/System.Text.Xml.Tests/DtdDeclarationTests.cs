@@ -26,7 +26,7 @@ public sealed class DtdDeclarationTests
     [InlineData("(a*,a)", "Children", "(a*,a)")]
     public void Content_models_preserve_tokens_without_claiming_validity(string content, string kind, string tokens)
     {
-        if (kind == "Malformed") { Reject("<!ELEMENT r " + content + ">", "MalformedSubset"); return; }
+        if (string.Equals(kind, "Malformed", StringComparison.Ordinal)) { Reject("<!ELEMENT r " + content + ">", "MalformedSubset"); return; }
         foreach (int buffer in new[] { 1, 2, 3, 7, 64 })
         {
             var element = Parse("<!ELEMENT p:r " + content + ">", buffer).Elements["p:r"];

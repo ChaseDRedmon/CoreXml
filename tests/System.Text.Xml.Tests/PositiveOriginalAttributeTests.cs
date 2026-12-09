@@ -90,7 +90,7 @@ public sealed class PositiveOriginalAttributeTests
                     }
                 }
                 Assert.Equal(expected.Length, elements);
-                Assert.Equal(new[] { "doc" }, ends);
+                Assert.Equal(new[] { "doc" }, ends, StringComparer.Ordinal);
                 Assert.True(reader.EOF);
                 Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
                 Assert.False(reader.Read());

@@ -67,7 +67,11 @@ internal sealed class ReaderAtomTable : CoreXmlNameTable
         // otherwise null precedes index checks, which precede negative length.
         if (len == 0) return string.Empty;
         if (start >= key.Length || start < 0 || (long)start + len > key.Length)
+        {
+#pragma warning disable CA2201, MA0012 // Preserves BCL XmlNameTable.Add/Get exact IndexOutOfRangeException contract.
             throw new IndexOutOfRangeException();
+#pragma warning restore CA2201, MA0012
+        }
         ArgumentOutOfRangeException.ThrowIfNegative(len);
         return Add(key.AsSpan(start, len));
     }
@@ -76,7 +80,11 @@ internal sealed class ReaderAtomTable : CoreXmlNameTable
     {
         if (len == 0) return string.Empty;
         if (start >= key.Length || start < 0 || (long)start + len > key.Length)
+        {
+#pragma warning disable CA2201, MA0012 // Preserves BCL XmlNameTable.Add/Get exact IndexOutOfRangeException contract.
             throw new IndexOutOfRangeException();
+#pragma warning restore CA2201, MA0012
+        }
         if (len < 0) return null;
         return Get(key.AsSpan(start, len));
     }
@@ -130,8 +138,8 @@ internal sealed class ReaderNamespaceContext
         prefix = _atoms.Add(prefix);
         uri = _atoms.Add(uri);
         // Parser validation remains at the existing call site, before atomization.
-        if (prefix == "xml" && uri != XmlUri || prefix == "xmlns")
-            throw new ArgumentException("Invalid reserved namespace prefix.");
+        if (string.Equals(prefix, "xml", StringComparison.Ordinal) && !string.Equals(uri, XmlUri, StringComparison.Ordinal) || string.Equals(prefix, "xmlns", StringComparison.Ordinal))
+            throw new ArgumentException("Invalid reserved namespace prefix.", nameof(prefix));
         int previous = _active.TryGetValue(prefix, out int index) ? index : -1;
         if (previous >= _scopes.Peek())
             _declarations[previous] = _declarations[previous] with { Uri = uri };
@@ -153,7 +161,7 @@ internal sealed class ReaderNamespaceContext
         for (int i = _declarations.Count - 1; i >= 0; i--)
         {
             Declaration declaration = _declarations[i];
-            if (declaration.Uri == uri && _active[declaration.Prefix] == i)
+            if (string.Equals(declaration.Uri, uri, StringComparison.Ordinal) && _active[declaration.Prefix] == i)
                 return declaration.Prefix;
         }
         return null;

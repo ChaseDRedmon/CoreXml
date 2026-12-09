@@ -287,8 +287,8 @@ public sealed class OwnedReaderSupportTests
         var resolver = Assert.IsAssignableFrom<ICoreXmlNamespaceResolver>(actual);
         var nativeResolver = Assert.IsAssignableFrom<IXmlNamespaceResolver>(native);
         foreach (var scope in new[] { CoreXmlNamespaceScope.All, CoreXmlNamespaceScope.Local, CoreXmlNamespaceScope.ExcludeXml })
-            Assert.Equal(nativeResolver.GetNamespacesInScope((XmlNamespaceScope)scope).OrderBy(p => p.Key).ToArray(),
-                resolver.GetNamespacesInScope(scope).OrderBy(p => p.Key).ToArray());
+            Assert.Equal(nativeResolver.GetNamespacesInScope((XmlNamespaceScope)scope).OrderBy(p => p.Key, StringComparer.Ordinal).ToArray(),
+                resolver.GetNamespacesInScope(scope).OrderBy(p => p.Key, StringComparer.Ordinal).ToArray());
         Assert.Equal("urn:p", resolver.LookupNamespace("p"));
         Assert.Equal("p", resolver.LookupPrefix("urn:p"));
         Assert.Equal(nativeResolver.LookupNamespace("p"), resolver.LookupNamespace("p"));

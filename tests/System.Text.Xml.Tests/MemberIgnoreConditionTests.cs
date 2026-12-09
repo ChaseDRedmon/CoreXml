@@ -30,7 +30,7 @@ public sealed class MemberIgnoreConditionTests
         Assert.All(ctor.GetParameters(), p => Assert.False(p.IsOptional));
         Assert.Equal("ignoreCondition", ctor.GetParameters()[11].Name); Assert.Equal(typeof(XmlIgnoreCondition?), ctor.GetParameters()[11].ParameterType);
         var property = typeof(XmlPropertyInfo).GetProperty(nameof(XmlPropertyInfo.IgnoreCondition))!; Assert.False(property.CanWrite);
-        var factories = typeof(XmlPropertyInfo).GetMethods().Where(m => m.Name == "Create").OrderBy(m => m.GetParameters().Length).ToArray();
+        var factories = typeof(XmlPropertyInfo).GetMethods().Where(m => string.Equals(m.Name, "Create", StringComparison.Ordinal)).OrderBy(m => m.GetParameters().Length).ToArray();
         Assert.Equal(new[] { 8, 9 }, factories.Select(m => m.GetParameters().Length)); Assert.All(factories[1].GetParameters(), p => Assert.False(p.IsOptional));
         var generic = Assert.Single(factories[1].GetGenericArguments());
         Assert.True(generic.GenericParameterAttributes.HasFlag(GenericParameterAttributes.NotNullableValueTypeConstraint));

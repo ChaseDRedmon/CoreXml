@@ -16,6 +16,7 @@ internal static class NameEventRoundtrip
     private const string ArchiveHash = "f9510b3532926e1b4c2e54855b021e4b8a66ec98a5337dcf4ff07e8a41968deb";
     private const string PinsHash = "9285c904addeaf708a3c595d39dd54458b67768815ca4f676176d422bec0000c";
     private const int FileLimit = 1024 * 1024;
+    private static readonly JsonSerializerOptions s_indentedJson = new() { WriteIndented = true };
     private sealed record Pin(string Id, string Path, string Sha256);
     private sealed record Event(string Kind, string Name, string LocalName, string Prefix,
         string Namespace, string Value, int Depth);
@@ -24,20 +25,20 @@ internal static class NameEventRoundtrip
     internal static int Run(string[] args)
     {
         // Options are positional and opt-in: never interpret an option as a file path.
-        bool publicEvidence = args.Length == 5 && args[4] == "--public-name-evidence";
-        bool streamWriter = args.Length == 6 && args[4] == "--utf8-writer-roundtrip" && args[5] == "--stream-writer";
-        bool utf8WriterRoundtrip = (args.Length == 5 && args[4] == "--utf8-writer-roundtrip") || streamWriter;
-        bool textReader = publicEvidence || (args.Length == 6 && args[4] == "--production-output-reread" && args[5] == "--text-reader");
-        bool productionOutputReread = (args.Length == 5 && args[4] == "--production-output-reread") || textReader;
-        bool linqPaths = publicEvidence || (args.Length == 6 && args[4] == "--dependency-paths" && args[5] == "--linq-paths");
-        bool dependencyTextReader = publicEvidence || (args.Length == 6 && args[4] == "--dependency-paths" && args[5] == "--text-reader");
-        bool dependencyPaths = (args.Length == 5 && args[4] == "--dependency-paths") || linqPaths || dependencyTextReader;
-        bool memberRoundtrip = publicEvidence || (args.Length == 6 && args[4] == "--metadata-paths" && args[5] == "--member-roundtrip");
-        bool scalarRoundtrip = publicEvidence || (args.Length == 7 && args[4] == "--metadata-paths" && args[5] == "--root-metadata" && args[6] == "--scalar-roundtrip");
-        bool rootMetadata = (args.Length == 6 && args[4] == "--metadata-paths" && args[5] == "--root-metadata") || scalarRoundtrip;
-        bool metadataPaths = (args.Length == 5 && args[4] == "--metadata-paths") || rootMetadata || memberRoundtrip;
-        if ((args.Length != 4 && !dependencyPaths && !metadataPaths && !productionOutputReread && !utf8WriterRoundtrip) || args[0] != "--name-event-roundtrip"
-            || args.Skip(1).Take(3).Any(a => string.IsNullOrWhiteSpace(a) || a.StartsWith("-", StringComparison.Ordinal)))
+        bool publicEvidence = args.Length == 5 && string.Equals(args[4], "--public-name-evidence", StringComparison.Ordinal);
+        bool streamWriter = args.Length == 6 && string.Equals(args[4], "--utf8-writer-roundtrip", StringComparison.Ordinal) && string.Equals(args[5], "--stream-writer", StringComparison.Ordinal);
+        bool utf8WriterRoundtrip = (args.Length == 5 && string.Equals(args[4], "--utf8-writer-roundtrip", StringComparison.Ordinal)) || streamWriter;
+        bool textReader = publicEvidence || (args.Length == 6 && string.Equals(args[4], "--production-output-reread", StringComparison.Ordinal) && string.Equals(args[5], "--text-reader", StringComparison.Ordinal));
+        bool productionOutputReread = (args.Length == 5 && string.Equals(args[4], "--production-output-reread", StringComparison.Ordinal)) || textReader;
+        bool linqPaths = publicEvidence || (args.Length == 6 && string.Equals(args[4], "--dependency-paths", StringComparison.Ordinal) && string.Equals(args[5], "--linq-paths", StringComparison.Ordinal));
+        bool dependencyTextReader = publicEvidence || (args.Length == 6 && string.Equals(args[4], "--dependency-paths", StringComparison.Ordinal) && string.Equals(args[5], "--text-reader", StringComparison.Ordinal));
+        bool dependencyPaths = (args.Length == 5 && string.Equals(args[4], "--dependency-paths", StringComparison.Ordinal)) || linqPaths || dependencyTextReader;
+        bool memberRoundtrip = publicEvidence || (args.Length == 6 && string.Equals(args[4], "--metadata-paths", StringComparison.Ordinal) && string.Equals(args[5], "--member-roundtrip", StringComparison.Ordinal));
+        bool scalarRoundtrip = publicEvidence || (args.Length == 7 && string.Equals(args[4], "--metadata-paths", StringComparison.Ordinal) && string.Equals(args[5], "--root-metadata", StringComparison.Ordinal) && string.Equals(args[6], "--scalar-roundtrip", StringComparison.Ordinal));
+        bool rootMetadata = (args.Length == 6 && string.Equals(args[4], "--metadata-paths", StringComparison.Ordinal) && string.Equals(args[5], "--root-metadata", StringComparison.Ordinal)) || scalarRoundtrip;
+        bool metadataPaths = (args.Length == 5 && string.Equals(args[4], "--metadata-paths", StringComparison.Ordinal)) || rootMetadata || memberRoundtrip;
+        if ((args.Length != 4 && !dependencyPaths && !metadataPaths && !productionOutputReread && !utf8WriterRoundtrip) || !string.Equals(args[0], "--name-event-roundtrip"
+, StringComparison.Ordinal) || args.Skip(1).Take(3).Any(a => string.IsNullOrWhiteSpace(a) || a.StartsWith('-')))
         {
             Console.Error.WriteLine("Usage: XmlConformance --name-event-roundtrip <original.zip> <pins.json> <new-report.json> [--public-name-evidence | --dependency-paths [--linq-paths | --text-reader] | --metadata-paths [--root-metadata [--scalar-roundtrip] | --member-roundtrip] | --production-output-reread [--text-reader] | --utf8-writer-roundtrip [--stream-writer]]");
             return 2;
@@ -47,7 +48,7 @@ internal static class NameEventRoundtrip
             // Refuse an existing report before parsing XML; CreateNew below also closes the race.
             Require(!File.Exists(args[3]) && !Directory.Exists(args[3]), "Report destination already exists.");
             byte[] pinsBytes = Snapshot(args[2], FileLimit);
-            Require(Hash(pinsBytes) == PinsHash, "Pins SHA-256 mismatch.");
+            Require(string.Equals(Hash(pinsBytes), PinsHash, StringComparison.Ordinal), "Pins SHA-256 mismatch.");
             using var pinsDocument = JsonDocument.Parse(pinsBytes);
             var pins = pinsDocument.RootElement.GetProperty("Cases").EnumerateArray()
                 .Select(p => new Pin(p.GetProperty("Id").GetString()!, p.GetProperty("Path").GetString()!,
@@ -68,7 +69,7 @@ internal static class NameEventRoundtrip
                 using var stream = entry.Open();
                 byte[] bytes = new byte[checked((int)entry.Length)];
                 stream.ReadExactly(bytes);
-                Require(stream.ReadByte() == -1 && Hash(bytes) == pin.Sha256, "Member size/SHA mismatch: " + pin.Id);
+                Require(stream.ReadByte() == -1 && string.Equals(Hash(bytes), pin.Sha256, StringComparison.Ordinal), "Member size/SHA mismatch: " + pin.Id);
                 total += bytes.Length;
                 Require(total <= 32 * FileLimit, "Selected inputs exceed aggregate limit.");
                 inputs.Add((pin, bytes));
@@ -120,15 +121,15 @@ internal static class NameEventRoundtrip
                 Results = results
             };
             using var output = new FileStream(args[3], FileMode.CreateNew, FileAccess.Write, FileShare.None);
-            JsonSerializer.Serialize(output, report, new JsonSerializerOptions { WriteIndented = true });
-            return results.Any(r => r.Status == "fail"
-                || (publicEvidence && !PublicMatched(r))
+            JsonSerializer.Serialize(output, report, s_indentedJson);
+            return results.Any(r => string.Equals(r.Status, "fail"
+, StringComparison.Ordinal) || (publicEvidence && !PublicMatched(r))
                 || (dependencyPaths && (r.DependencyPaths is not { } paths || HasHarnessFailure(paths, linqPaths)))
                 || (dependencyTextReader && (r.DependencyPaths is not { } paired || HasTextReaderFailure(paired)))
                 || (metadataPaths && (r.MetadataPaths is not { Length: > 0 } metadata
-                    || metadata.Any(m => m.Classification == "harness-error")))
+                    || metadata.Any(m => string.Equals(m.Classification, "harness-error", StringComparison.Ordinal))))
                 || (memberRoundtrip && (r.MemberRoundtrip is not { Length: > 0 } members || members.Any(m => m.Roundtrip.Classification is not ("matched" or "xml-exception-rejection" or "argument-exception-rejection"))))
-                || (rootMetadata && (r.RootMetadata is null || r.RootMetadata.Classification == "harness-error"))
+                || (rootMetadata && (r.RootMetadata is null || string.Equals(r.RootMetadata.Classification, "harness-error", StringComparison.Ordinal)))
                 || (scalarRoundtrip && (r.ScalarRoundtrip is null || r.ScalarRoundtrip.Classification
                     is not ("matched" or "xml-exception-rejection" or "argument-exception-rejection")))
                 || (streamWriter && r.StreamWriterRoundtrip is not { Classification: "matched" })
@@ -136,7 +137,7 @@ internal static class NameEventRoundtrip
                     || native.Classification is not ("matched" or "xml-exception-rejection")))
                 || (textReader && (r.ProductionOutputTextReader is null
                     || r.ProductionOutputTextReader.Classification is not ("matched" or "xml-exception-rejection")
-                    || r.ProductionOutputTextReader.Classification != r.ProductionOutputReread?.Classification))
+                    || !string.Equals(r.ProductionOutputTextReader.Classification, r.ProductionOutputReread?.Classification, StringComparison.Ordinal)))
                 || (productionOutputReread && (r.ProductionOutputReread is null
                     || r.ProductionOutputReread.Classification is not ("matched" or "xml-exception-rejection")))) ? 1 : 0;
         }
@@ -178,32 +179,31 @@ internal static class NameEventRoundtrip
     private static bool PublicMatched(Result r) =>
         r.DependencyPaths is { ProductionReader.Classification: "accepted", ProductionTextReader.Classification: "accepted",
             NativeControls: { } native } && !HasHarnessFailure(native, true) && !HasTextReaderFailure(native)
-        && r.MetadataPaths is { Length: > 0 } metadata && metadata.All(m => m.Classification == "accepted")
-        && r.RootMetadata?.Classification == "accepted" && r.ScalarRoundtrip?.Classification == "matched"
-        && r.MemberRoundtrip is { Length: > 0 } members && members.All(m => m.Roundtrip.Classification == "matched")
-        && r.ProductionOutputReread?.Classification == "matched" && r.ProductionOutputTextReader?.Classification == "matched"
-        && r.NativeNameControls is { Length: > 0 } controls && controls.All(c => c.XmlConvertRejected
+        && r.MetadataPaths is { Length: > 0 } metadata && metadata.All(m => string.Equals(m.Classification, "accepted", StringComparison.Ordinal))
+        && string.Equals(r.RootMetadata?.Classification, "accepted", StringComparison.Ordinal) && string.Equals(r.ScalarRoundtrip?.Classification, "matched"
+, StringComparison.Ordinal) && r.MemberRoundtrip is { Length: > 0 } members && members.All(m => string.Equals(m.Roundtrip.Classification, "matched", StringComparison.Ordinal))
+        && string.Equals(r.ProductionOutputReread?.Classification, "matched", StringComparison.Ordinal) && string.Equals(r.ProductionOutputTextReader?.Classification, "matched"
+, StringComparison.Ordinal) && r.NativeNameControls is { Length: > 0 } controls && controls.All(c => c.XmlConvertRejected
             ? c.Writer.Classification is "xml-exception-rejection" or "argument-exception-rejection"
-            : c.Writer.Classification == "accepted")
+            : string.Equals(c.Writer.Classification, "accepted", StringComparison.Ordinal))
         && r.NativeOutputReread?.Classification is "matched" or "xml-exception-rejection";
 
-    private static bool HasHarnessFailure(NameDependencyPaths.Report paths, bool linqPaths) =>
-        paths.ProductionReader.Classification == "harness-error" || paths.DomViaProductionReader.Classification == "harness-error"
-        || paths.DomViaCandidateReader.Classification == "harness-error"
-        || (linqPaths && (paths.LinqViaProductionReader is null || paths.LinqViaCandidateReader is null
-            || paths.LinqViaProductionReader.Classification == "harness-error"
-            || paths.LinqViaCandidateReader.Classification == "harness-error"));
+    private static bool HasHarnessFailure(NameDependencyPaths.Report paths, bool linqPaths) => string.Equals(paths.ProductionReader.Classification, "harness-error", StringComparison.Ordinal) || string.Equals(paths.DomViaProductionReader.Classification, "harness-error"
+, StringComparison.Ordinal) || string.Equals(paths.DomViaCandidateReader.Classification, "harness-error"
+, StringComparison.Ordinal) || (linqPaths && (paths.LinqViaProductionReader is null || paths.LinqViaCandidateReader is null
+            || string.Equals(paths.LinqViaProductionReader.Classification, "harness-error"
+, StringComparison.Ordinal) || string.Equals(paths.LinqViaCandidateReader.Classification, "harness-error", StringComparison.Ordinal)));
 
     private static bool HasTextReaderFailure(NameDependencyPaths.Report paths)
     {
         var stream = paths.ProductionReader;
         var text = paths.ProductionTextReader;
-        if (text is null || text.Classification != stream.Classification) return true;
+        if (text is null || !string.Equals(text.Classification, stream.Classification, StringComparison.Ordinal)) return true;
         return text.Classification switch
         {
             "accepted" => stream.ReaderEOF != true || text.ReaderEOF != true
                 || stream.Root is null || text.Root is null || stream.Root != text.Root,
-            "policy-excluded" => stream.PolicyReason is null || text.PolicyReason != stream.PolicyReason,
+            "policy-excluded" => stream.PolicyReason is null || !string.Equals(text.PolicyReason, stream.PolicyReason, StringComparison.Ordinal),
             "rejected" => false,
             _ => true
         };
@@ -218,7 +218,7 @@ internal static class NameEventRoundtrip
         foreach (var item in source)
         {
             if (item.Kind is not ("element" or "attribute")
-                || (item.Kind == "attribute" && item.Namespace == "http://www.w3.org/2000/xmlns/")
+                || (string.Equals(item.Kind, "attribute", StringComparison.Ordinal) && string.Equals(item.Namespace, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal))
                 || !seen.Add((item.Kind, item.LocalName, item.Namespace))) continue;
             yield return item;
         }
@@ -233,12 +233,12 @@ internal static class NameEventRoundtrip
             string? exceptionType = null, detail = null;
             try
             {
-                var kind = item.Kind == "element" ? XmlMemberKind.Element : XmlMemberKind.Attribute;
+                var kind = string.Equals(item.Kind, "element", StringComparison.Ordinal) ? XmlMemberKind.Element : XmlMemberKind.Attribute;
                 var member = new XmlPropertyInfo(item.LocalName, typeof(string), static _ => null, null,
                     kind, item.Namespace);
-                classification = member.Name == item.LocalName && member.Kind == kind
-                    && member.NamespaceUri == item.Namespace ? "accepted" : "harness-error";
-                if (classification == "harness-error") detail = "Constructed member identity mismatch.";
+                classification = string.Equals(member.Name, item.LocalName, StringComparison.Ordinal) && member.Kind == kind
+                    && string.Equals(member.NamespaceUri, item.Namespace, StringComparison.Ordinal) ? "accepted" : "harness-error";
+                if (string.Equals(classification, "harness-error", StringComparison.Ordinal)) detail = "Constructed member identity mismatch.";
             }
             catch (Exception e) when (e is not OutOfMemoryException)
             {
@@ -270,9 +270,9 @@ internal static class NameEventRoundtrip
                 Array.Empty<XmlPropertyInfo>(), root.Namespace);
             localName = info.RootName.Name;
             namespaceUri = info.RootName.Namespace;
-            classification = info.Type == typeof(object) && localName == root.LocalName
-                && namespaceUri == root.Namespace ? "accepted" : "harness-error";
-            if (classification == "harness-error") detail = "Constructed root identity mismatch.";
+            classification = info.Type == typeof(object) && string.Equals(localName, root.LocalName
+, StringComparison.Ordinal) && string.Equals(namespaceUri, root.Namespace, StringComparison.Ordinal) ? "accepted" : "harness-error";
+            if (string.Equals(classification, "harness-error", StringComparison.Ordinal)) detail = "Constructed root identity mismatch.";
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -327,8 +327,8 @@ internal static class NameEventRoundtrip
         try
         {
             stage = "metadata-identity";
-            Require(info.Type == typeof(string) && info.RootName.Name == root.LocalName
-                && info.RootName.Namespace == root.Namespace, "Scalar metadata identity mismatch.");
+            Require(info.Type == typeof(string) && string.Equals(info.RootName.Name, root.LocalName
+, StringComparison.Ordinal) && string.Equals(info.RootName.Namespace, root.Namespace, StringComparison.Ordinal), "Scalar metadata identity mismatch.");
             stage = "serialize";
             try
             {
@@ -357,14 +357,14 @@ internal static class NameEventRoundtrip
             else
             {
                 Require(reader.MoveToContent() == CoreXmlNodeType.Element && reader.Depth == 0
-                    && reader.LocalName == root.LocalName && reader.NamespaceURI == root.Namespace,
+                    && string.Equals(reader.LocalName, root.LocalName, StringComparison.Ordinal) && string.Equals(reader.NamespaceURI, root.Namespace, StringComparison.Ordinal),
                     "Scalar wire root expanded identity mismatch.");
                 scalarText = reader.ReadElementContentAsString();
                 while (reader.Read()) { }
             }
             eof = reader.EOF;
             Require(eof, "Scalar wire reader did not reach document EOF.");
-            Require(retainWire || scalarText == ScalarSentinel, "Scalar wire text mismatch.");
+            Require(retainWire || string.Equals(scalarText, ScalarSentinel, StringComparison.Ordinal), "Scalar wire text mismatch.");
             wire = "matched";
         }
         catch (Exception e) when (e is not OutOfMemoryException)
@@ -379,7 +379,7 @@ internal static class NameEventRoundtrip
             stage = "deserialize";
             output.Position = 0;
             object? value = System.Text.Xml.XmlSerializer.Deserialize(output, options, info);
-            valueMatched = value is string text && text == ScalarSentinel;
+            valueMatched = value is string text && string.Equals(text, ScalarSentinel, StringComparison.Ordinal);
             Require(valueMatched, "Scalar deserialized value mismatch.");
             deserialize = "matched";
         }
@@ -402,12 +402,12 @@ internal static class NameEventRoundtrip
             switch (reader.NodeType)
             {
                 case CoreXmlNodeType.Element:
-                    Require(++roots == 1 && reader.Depth == 0 && reader.LocalName == root.LocalName
-                        && reader.NamespaceURI == root.Namespace && !reader.IsEmptyElement,
+                    Require(++roots == 1 && reader.Depth == 0 && string.Equals(reader.LocalName, root.LocalName
+, StringComparison.Ordinal) && string.Equals(reader.NamespaceURI, root.Namespace, StringComparison.Ordinal) && !reader.IsEmptyElement,
                         "Scalar wire root expanded identity mismatch.");
                     if (reader.MoveToFirstAttribute())
                     {
-                        do { Require(reader.NamespaceURI == "http://www.w3.org/2000/xmlns/", "Unexpected scalar attribute."); }
+                        do { Require(string.Equals(reader.NamespaceURI, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal), "Unexpected scalar attribute."); }
                         while (reader.MoveToNextAttribute());
                         reader.MoveToElement();
                     }
@@ -425,7 +425,7 @@ internal static class NameEventRoundtrip
                 default: throw new InvalidDataException("Unexpected scalar wire node.");
             }
         }
-        Require(reader.EOF && roots == 1 && text.ToString() == ScalarSentinel, "Scalar wire mismatch.");
+        Require(reader.EOF && roots == 1 && string.Equals(text.ToString(), ScalarSentinel, StringComparison.Ordinal), "Scalar wire mismatch.");
     }
 
     private sealed class MemberProbe { public string? Value { get; set; } }
@@ -452,7 +452,7 @@ internal static class NameEventRoundtrip
                 e is null ? null : e.Message.Length <= 512 ? e.Message : e.Message[..512])
             { WireClassification = wire, DeserializeClassification = deserialize, WireBase64 = wireBase64 };
         XmlPropertyInfo member;
-        var kind = item.Kind == "element" ? XmlMemberKind.Element : XmlMemberKind.Attribute;
+        var kind = string.Equals(item.Kind, "element", StringComparison.Ordinal) ? XmlMemberKind.Element : XmlMemberKind.Attribute;
         try
         {
             member = new XmlPropertyInfo(item.LocalName, typeof(string),
@@ -469,8 +469,8 @@ internal static class NameEventRoundtrip
             stage = "construct-type";
             info = new XmlTypeInfo(typeof(MemberProbe), "probe", static () => new MemberProbe(), new[] { member }, "");
             stage = "metadata-identity";
-            Require(member.Name == item.LocalName && member.NamespaceUri == item.Namespace && member.Kind == kind
-                && info.Type == typeof(MemberProbe) && info.RootName.Name == "probe" && info.RootName.Namespace == "",
+            Require(string.Equals(member.Name, item.LocalName, StringComparison.Ordinal) && string.Equals(member.NamespaceUri, item.Namespace, StringComparison.Ordinal) && member.Kind == kind
+                && info.Type == typeof(MemberProbe) && string.Equals(info.RootName.Name, "probe", StringComparison.Ordinal) && info.RootName.Namespace == "",
                 "Member metadata identity mismatch.");
             stage = "serialize";
             try { System.Text.Xml.XmlSerializer.Serialize(output, new MemberProbe { Value = ScalarSentinel }, options, info); }
@@ -501,7 +501,7 @@ internal static class NameEventRoundtrip
             stage = "deserialize";
             output.Position = 0;
             object? value = System.Text.Xml.XmlSerializer.Deserialize(output, options, info);
-            matched = value is MemberProbe probe && probe.Value == ScalarSentinel;
+            matched = value is MemberProbe probe && string.Equals(probe.Value, ScalarSentinel, StringComparison.Ordinal);
             Require(matched, "Member deserialized value mismatch.");
             deserialize = "matched";
         }
@@ -523,23 +523,23 @@ internal static class NameEventRoundtrip
                 case CoreXmlNodeType.Element:
                     if (reader.Depth == 0)
                     {
-                        Require(++roots == 1 && reader.LocalName == "probe" && reader.NamespaceURI == "", "Nonneutral root.");
+                        Require(++roots == 1 && string.Equals(reader.LocalName, "probe", StringComparison.Ordinal) && reader.NamespaceURI == "", "Nonneutral root.");
                     }
                     else
                     {
-                        Require(item.Kind == "element" && reader.Depth == 1 && ++members == 1
-                            && reader.LocalName == item.LocalName && reader.NamespaceURI == item.Namespace
-                            && !reader.IsEmptyElement, "Unexpected member element.");
+                        Require(string.Equals(item.Kind, "element", StringComparison.Ordinal) && reader.Depth == 1 && ++members == 1
+                            && string.Equals(reader.LocalName, item.LocalName, StringComparison.Ordinal) && string.Equals(reader.NamespaceURI, item.Namespace
+, StringComparison.Ordinal) && !reader.IsEmptyElement, "Unexpected member element.");
                         inMember = true;
                     }
                     if (reader.MoveToFirstAttribute())
                     {
                         do
                         {
-                            if (reader.NamespaceURI == "http://www.w3.org/2000/xmlns/") continue;
-                            Require(item.Kind == "attribute" && reader.Depth == 1 && ++members == 1
-                                && reader.LocalName == item.LocalName && reader.NamespaceURI == item.Namespace
-                                && reader.Value == ScalarSentinel, "Unexpected member attribute.");
+                            if (string.Equals(reader.NamespaceURI, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal)) continue;
+                            Require(string.Equals(item.Kind, "attribute", StringComparison.Ordinal) && reader.Depth == 1 && ++members == 1
+                                && string.Equals(reader.LocalName, item.LocalName, StringComparison.Ordinal) && string.Equals(reader.NamespaceURI, item.Namespace
+, StringComparison.Ordinal) && string.Equals(reader.Value, ScalarSentinel, StringComparison.Ordinal), "Unexpected member attribute.");
                         } while (reader.MoveToNextAttribute());
                         reader.MoveToElement();
                     }
@@ -552,7 +552,7 @@ internal static class NameEventRoundtrip
                 case CoreXmlNodeType.Whitespace:
                 case CoreXmlNodeType.SignificantWhitespace:
                     if (reader.Depth == 0 && reader.NodeType == CoreXmlNodeType.Whitespace) break;
-                    Require(item.Kind == "element" && inMember && reader.Depth == 2, "Unexpected wire text.");
+                    Require(string.Equals(item.Kind, "element", StringComparison.Ordinal) && inMember && reader.Depth == 2, "Unexpected wire text.");
                     text.Append(reader.Value);
                     break;
                 case CoreXmlNodeType.XmlDeclaration:
@@ -563,7 +563,7 @@ internal static class NameEventRoundtrip
             }
         }
         Require(reader.EOF && roots == 1 && members == 1
-            && (item.Kind == "attribute" || text.ToString() == ScalarSentinel), "Member wire mismatch.");
+            && (string.Equals(item.Kind, "attribute", StringComparison.Ordinal) || string.Equals(text.ToString(), ScalarSentinel, StringComparison.Ordinal)), "Member wire mismatch.");
     }
 
     private sealed record ProductionOutputObservation(string Classification, string? OutputSha256,
@@ -673,7 +673,7 @@ internal static class NameEventRoundtrip
         {
             classification = e is InvalidDataException ? "harness-error"
                 : stage is "write" or "complete" ? "writer-failure"
-                : stage == "candidate-reread" ? "candidate-failure" : "harness-error";
+                : string.Equals(stage, "candidate-reread", StringComparison.Ordinal) ? "candidate-failure" : "harness-error";
             exceptionType = e.GetType().FullName;
             detail = e.Message.Length <= 512 ? e.Message : e.Message[..512];
         }
@@ -728,10 +728,10 @@ internal static class NameEventRoundtrip
             if (baselineOutput is not null)
                 equal = sink.ToArray().AsSpan().SequenceEqual(baselineOutput);
             classification = baselineOutput is null ? "missing" : equal != true ? "mismatch"
-                : baseline.Classification != "matched" || !baseline.CandidateReachedEof
+                : !string.Equals(baseline.Classification, "matched", StringComparison.Ordinal) || !baseline.CandidateReachedEof
                     || baseline.ProductionOutputReread?.Classification is not ("matched" or "xml-exception-rejection")
                     ? "failed" : "matched";
-            if (classification != "matched") detail = "Pair lacks completed equal bytes and qualified baseline semantics.";
+            if (!string.Equals(classification, "matched", StringComparison.Ordinal)) detail = "Pair lacks completed equal bytes and qualified baseline semantics.";
         }
         catch (Exception e) when (e is not OutOfMemoryException)
         {
@@ -784,7 +784,7 @@ internal static class NameEventRoundtrip
             }
             if (rootMetadata)
             {
-                var roots = source.Where(e => e.Kind == "element" && e.Depth == 0).ToArray();
+                var roots = source.Where(e => string.Equals(e.Kind, "element", StringComparison.Ordinal) && e.Depth == 0).ToArray();
                 Require(roots.Length == 1, "Root metadata requires exactly one observed depth-zero element.");
                 rootObservation = ObserveRootMetadata(roots[0]);
                 if (scalarRoundtrip) scalar = ObserveScalar(roots[0], publicEvidence);
@@ -855,7 +855,7 @@ internal static class NameEventRoundtrip
             events.Add(new(kind, reader.Name, reader.LocalName, reader.Prefix, reader.NamespaceURI,
                 reader.Value, reader.Depth));
             if (witnesses is not null && (kind is "PI" or "element" or "attribute") && NonNative(reader.Name))
-                witnesses.Add(new(kind == "PI" ? "document-pi" : kind, reader.Name));
+                witnesses.Add(new(string.Equals(kind, "PI", StringComparison.Ordinal) ? "document-pi" : kind, reader.Name));
         }
         switch (reader.NodeType)
         {
@@ -901,11 +901,11 @@ internal static class NameEventRoundtrip
                     Encoding = new System.Text.UTF8Encoding(false, true), OmitXmlDeclaration = true,
                     ConformanceLevel = ConformanceLevel.Fragment, CheckCharacters = true, CloseOutput = false
                 });
-                if (item.Kind == "PI") writer.WriteProcessingInstruction(item.Name, "control");
+                if (string.Equals(item.Kind, "PI", StringComparison.Ordinal)) writer.WriteProcessingInstruction(item.Name, "control");
                 else
                 {
-                    writer.WriteStartElement(item.Kind == "attribute" ? "probe" : item.Name);
-                    if (item.Kind == "attribute") writer.WriteAttributeString(item.Name, "control");
+                    writer.WriteStartElement(string.Equals(item.Kind, "attribute", StringComparison.Ordinal) ? "probe" : item.Name);
+                    if (string.Equals(item.Kind, "attribute", StringComparison.Ordinal)) writer.WriteAttributeString(item.Name, "control");
                     writer.WriteEndElement();
                 }
                 writer.Flush();

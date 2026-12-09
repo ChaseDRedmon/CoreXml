@@ -18,7 +18,7 @@ public sealed class RequiredSetterConstructorTests
     private static void Value(RequiredSetterPacket? p)
     {
         Assert.NotNull(p); Assert.Equal(3, p.Id); Assert.False(p.Alpha); Assert.Equal(0, p.Beta); Assert.Equal("A&B", p.@event); Assert.Equal("one", p.One); Assert.Equal("two", p.Two);
-        Assert.Equal(new[] { "base", "middle", "ctor", "alpha", "beta", "event", "before", "one", "two", "after" }, p.Trace);
+        Assert.Equal(new[] { "base", "middle", "ctor", "alpha", "beta", "event", "before", "one", "two", "after" }, p.Trace, StringComparer.Ordinal);
     }
     [Fact]
     public void Required_setters_join_optional_init_in_global_Ordinal_slots_without_replay_across_public_transports()
@@ -27,10 +27,10 @@ public sealed class RequiredSetterConstructorTests
         foreach (var c in Contexts())
         {
             int before = RequiredSetterPacket.Created; var info = c.GetTypeInfo(typeof(RequiredSetterPacket))!; Assert.Equal(before, RequiredSetterPacket.Created); Assert.Null(info.CreateObject); Assert.NotNull(info.CreateObjectWithArgs);
-            Assert.Equal(new[] { "id", "Alpha", "Beta", "wire" }, info.ConstructorParameters.Select(p => p.Name)); Assert.Equal(new object?[] { 7, false, 0, null }, info.ConstructorParameterDefaults); Assert.All(info.ConstructorParameters.Where(p => p.Name is "id" or "Beta"), p => Assert.Null(p.Set)); Assert.All(info.ConstructorParameters.Where(p => p.Name is "Alpha" or "wire"), p => Assert.NotNull(p.Set)); Assert.Equal(2, info.Properties.Count(p => p.IsRequired)); Assert.Single(Assert.Single(typeof(RequiredSetterPacket).GetConstructors()).GetParameters());
+            Assert.Equal(new[] { "id", "Alpha", "Beta", "wire" }, info.ConstructorParameters.Select(p => p.Name), StringComparer.Ordinal); Assert.Equal(new object?[] { 7, false, 0, null }, info.ConstructorParameterDefaults); Assert.All(info.ConstructorParameters.Where(p => p.Name is "id" or "Beta"), p => Assert.Null(p.Set)); Assert.All(info.ConstructorParameters.Where(p => p.Name is "Alpha" or "wire"), p => Assert.NotNull(p.Set)); Assert.Equal(2, info.Properties.Count(p => p.IsRequired)); Assert.Single(Assert.Single(typeof(RequiredSetterPacket).GetConstructors()).GetParameters());
             Value(S.Deserialize<RequiredSetterPacket>(Wire, c)); Value(Assert.IsType<RequiredSetterPacket>(S.Deserialize(Wire, typeof(RequiredSetterPacket), c))); Value(S.Deserialize<RequiredSetterPacket>(Wire.AsSpan(), c)); Value(Assert.IsType<RequiredSetterPacket>(S.Deserialize(Wire.AsSpan(), typeof(RequiredSetterPacket), c)));
             byte[] bytes = Encoding.UTF8.GetBytes(Wire); Value(S.Deserialize<RequiredSetterPacket>(bytes.AsSpan(), c)); Value(Assert.IsType<RequiredSetterPacket>(S.Deserialize(bytes.AsSpan(), typeof(RequiredSetterPacket), c))); using var stream = new MemoryStream(bytes); Value(S.Deserialize<RequiredSetterPacket>(stream, c)); Assert.True(stream.CanRead); Value(Assert.IsType<RequiredSetterPacket>(S.Deserialize(Wire, new XmlSerializerOptions(), info)));
-            Assert.Equal(before + 8, RequiredSetterPacket.Created); var p = S.Deserialize<RequiredSetterPacket>(Minimal, c)!; Assert.Equal(7, p.Id); Assert.Equal(0, p.Beta); Assert.Equal("", p.@event); Assert.Equal("before", p.One); Assert.Equal("seed-two", p.Two); Assert.Equal(new[] { "base", "middle", "ctor", "alpha", "beta", "event", "before", "after" }, p.Trace);
+            Assert.Equal(before + 8, RequiredSetterPacket.Created); var p = S.Deserialize<RequiredSetterPacket>(Minimal, c)!; Assert.Equal(7, p.Id); Assert.Equal(0, p.Beta); Assert.Equal("", p.@event); Assert.Equal("before", p.One); Assert.Equal("seed-two", p.Two); Assert.Equal(new[] { "base", "middle", "ctor", "alpha", "beta", "event", "before", "after" }, p.Trace, StringComparer.Ordinal);
         }
         Assert.Throws<NotSupportedException>(() => S.Deserialize<RequiredSetterPacket>(Minimal));
     }
@@ -57,7 +57,7 @@ public sealed class RequiredSetterConstructorTests
         {
             var p = S.Deserialize<RequiredSetterPacket>(Minimal.Replace("<n:wire xmlns:n='urn:n'/>", "<n:wire xmlns:n='urn:n' xmlns:i='http://www.w3.org/2001/XMLSchema-instance' i:nil='true'/>"), c)!; Assert.Null(p.@event);
             var info = c.GetTypeInfo(typeof(RequiredSetterPacket))!; string xml = S.Serialize(p, new XmlSerializerOptions { IgnoreNullValues = true }, info); var element = XDocument.Parse(xml).Root!.Element(XName.Get("wire", "urn:n"))!; Assert.Equal("true", element.Attribute(XName.Get("nil", "http://www.w3.org/2001/XMLSchema-instance"))!.Value);
-            var members = info.Properties.Select(m => new XmlPropertyInfo(m.Name, m.PropertyType, m.Get, m.Set, m.Kind, m.NamespaceUri, m.IsRequired, m.Order, m.Name == "wire" ? (_, _) => false : null)).ToArray(); var map = info.ConstructorParameters.Select(m => members.Single(n => n.Name == m.Name)).ToArray(); var predicate = new XmlTypeInfo(info.Type, info.RootName.Name, null, members, info.RootName.Namespace, null, null, null, null, null, info.CreateObjectWithArgs!, map, info.ConstructorParameterDefaults); Assert.Throws<XmlProcessingException>(() => S.Serialize(p, new XmlSerializerOptions(), predicate));
+            var members = info.Properties.Select(m => new XmlPropertyInfo(m.Name, m.PropertyType, m.Get, m.Set, m.Kind, m.NamespaceUri, m.IsRequired, m.Order, string.Equals(m.Name, "wire", StringComparison.Ordinal) ? (_, _) => false : null)).ToArray(); var map = info.ConstructorParameters.Select(m => members.Single(n => string.Equals(n.Name, m.Name, StringComparison.Ordinal))).ToArray(); var predicate = new XmlTypeInfo(info.Type, info.RootName.Name, null, members, info.RootName.Namespace, null, null, null, null, null, info.CreateObjectWithArgs!, map, info.ConstructorParameterDefaults); Assert.Throws<XmlProcessingException>(() => S.Serialize(p, new XmlSerializerOptions(), predicate));
             Assert.Throws<XmlProcessingException>(() => S.Deserialize<RequiredSetterPacket>(Minimal.Replace("<Alpha>false</Alpha>", "<Alpha xmlns:i=\'http://www.w3.org/2001/XMLSchema-instance\' i:nil=\'true\'/>"), c));
             Assert.Equal("", S.Deserialize<RequiredSetterAttribute>("<RequiredSetterAttribute value=''/>", c)!.Value); Assert.Throws<XmlProcessingException>(() => S.Deserialize<RequiredSetterAttribute>("<RequiredSetterAttribute/>", c));
             var attrInfo = c.GetTypeInfo(typeof(RequiredSetterAttribute))!; var attribute = (RequiredSetterAttribute)attrInfo.CreateObjectWithArgs!([0, null]); Assert.Throws<XmlProcessingException>(() => S.Serialize(attribute, new XmlSerializerOptions { IgnoreNullValues = true }, attrInfo));
@@ -74,8 +74,8 @@ public sealed class RequiredSetterConstructorTests
             foreach (var c in Contexts()) foreach (string phase in new[] { "base", "middle", "ctor", "alpha", "beta", "event", "before", "one", "two", "after" })
             {
                 RequiredSetterPacket.Phase = phase; int before = RequiredSetterPacket.Created; Assert.Same(RequiredSetterPacket.Failure, Assert.Throws<ApplicationException>(() => S.Deserialize<RequiredSetterPacket>(Wire, c))); Assert.Equal(before + 1, RequiredSetterPacket.Created); var last = RequiredSetterPacket.Last!; Assert.Equal(phase, last.Trace.Last()); Assert.False(last.Disposed);
-                if (phase == "two") { Assert.Equal("one", last.One); Assert.Equal("seed-two", last.Two); }
-                if (phase is "alpha" or "beta" or "event") Assert.DoesNotContain("before", last.Trace);
+                if (string.Equals(phase, "two", StringComparison.Ordinal)) { Assert.Equal("one", last.One); Assert.Equal("seed-two", last.Two); }
+                if (phase is "alpha" or "beta" or "event") Assert.DoesNotContain("before", last.Trace, StringComparer.Ordinal);
             }
         }
         finally { RequiredSetterPacket.Phase = null; }
@@ -103,12 +103,12 @@ public sealed class RequiredSetterConstructorTests
     {
         foreach (XmlSerializerContext c in new XmlSerializerContext[] { new RequiredSetterDefault(), new RequiredSetterMetadata() })
         {
-            var info = c.GetTypeInfo(typeof(SetterPhaseSets))!; Assert.Single(info.ConstructorParameters); Assert.False(info.Properties.Single(p => p.Name == "Name").IsRequired); Assert.NotNull(info.Properties.Single(p => p.Name == "Name").Set);
-            var p = S.Deserialize<SetterPhaseSets>("<SetterPhaseSets><Plain>2</Plain><Name>x</Name></SetterPhaseSets>", c)!; Assert.Equal(new[] { "ctor", "before", "plain", "name", "after" }, p.Trace); Assert.Equal("x", p.Name);
-            var absent = S.Deserialize<SetterPhaseSets>("<SetterPhaseSets/>", c)!; Assert.Equal("seed", absent.Name); Assert.Equal(111, absent.Plain); Assert.Equal(new[] { "ctor", "before", "after" }, absent.Trace);
-            SetterPhaseSets.FailName = true; try { Assert.Same(SetterPhaseSets.Failure, Assert.Throws<ApplicationException>(() => S.Deserialize<SetterPhaseSets>("<SetterPhaseSets><Plain>2</Plain><Name>x</Name></SetterPhaseSets>", c))); Assert.Equal(new[] { "ctor", "before", "plain", "name" }, SetterPhaseSets.Last!.Trace); Assert.Equal(2, SetterPhaseSets.Last.Plain); } finally { SetterPhaseSets.FailName = false; }
-            var ordinary = c.GetTypeInfo(typeof(SetterPhaseXmlRequired))!; Assert.Single(ordinary.ConstructorParameters); Assert.True(ordinary.Properties.Single(p => p.Name == "Name").IsRequired);
-            Assert.Throws<XmlProcessingException>(() => S.Deserialize<SetterPhaseXmlRequired>("<SetterPhaseXmlRequired/>", c)); var q = S.Deserialize<SetterPhaseXmlRequired>("<SetterPhaseXmlRequired><Plain>2</Plain><Name>x</Name></SetterPhaseXmlRequired>", c)!; Assert.Equal(new[] { "ctor", "before", "plain", "name", "after" }, q.Trace); Assert.Equal("x", q.Name);
+            var info = c.GetTypeInfo(typeof(SetterPhaseSets))!; Assert.Single(info.ConstructorParameters); Assert.False(info.Properties.Single(p => string.Equals(p.Name, "Name", StringComparison.Ordinal)).IsRequired); Assert.NotNull(info.Properties.Single(p => string.Equals(p.Name, "Name", StringComparison.Ordinal)).Set);
+            var p = S.Deserialize<SetterPhaseSets>("<SetterPhaseSets><Plain>2</Plain><Name>x</Name></SetterPhaseSets>", c)!; Assert.Equal(new[] { "ctor", "before", "plain", "name", "after" }, p.Trace, StringComparer.Ordinal); Assert.Equal("x", p.Name);
+            var absent = S.Deserialize<SetterPhaseSets>("<SetterPhaseSets/>", c)!; Assert.Equal("seed", absent.Name); Assert.Equal(111, absent.Plain); Assert.Equal(new[] { "ctor", "before", "after" }, absent.Trace, StringComparer.Ordinal);
+            SetterPhaseSets.FailName = true; try { Assert.Same(SetterPhaseSets.Failure, Assert.Throws<ApplicationException>(() => S.Deserialize<SetterPhaseSets>("<SetterPhaseSets><Plain>2</Plain><Name>x</Name></SetterPhaseSets>", c))); Assert.Equal(new[] { "ctor", "before", "plain", "name" }, SetterPhaseSets.Last!.Trace, StringComparer.Ordinal); Assert.Equal(2, SetterPhaseSets.Last.Plain); } finally { SetterPhaseSets.FailName = false; }
+            var ordinary = c.GetTypeInfo(typeof(SetterPhaseXmlRequired))!; Assert.Single(ordinary.ConstructorParameters); Assert.True(ordinary.Properties.Single(p => string.Equals(p.Name, "Name", StringComparison.Ordinal)).IsRequired);
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<SetterPhaseXmlRequired>("<SetterPhaseXmlRequired/>", c)); var q = S.Deserialize<SetterPhaseXmlRequired>("<SetterPhaseXmlRequired><Plain>2</Plain><Name>x</Name></SetterPhaseXmlRequired>", c)!; Assert.Equal(new[] { "ctor", "before", "plain", "name", "after" }, q.Trace, StringComparer.Ordinal); Assert.Equal("x", q.Name);
         }
     }
     private static XmlTypeInfo Copy(XmlTypeInfo i, IEnumerable<XmlPropertyInfo> members, Func<object?[], object> creator) => new(i.Type, i.RootName.Name, null, members, i.RootName.Namespace, i.OnSerializing, i.OnSerialized, i.OnDeserializing, i.OnDeserialized, i.UnmappedMemberHandling, creator, i.ConstructorParameters, i.ConstructorParameterDefaults);
@@ -139,7 +139,7 @@ public abstract class RequiredSetterBase
     public required bool Alpha { get => alpha; set { Hit("alpha"); alpha = value; } }
     public string? One { get => one; set { Hit("one"); one = value; } }
     [XmlIgnore] public List<string> Trace { get; } = new(); [XmlIgnore] public bool Disposed { get; protected set; }
-    protected void Hit(string phase) { Trace.Add(phase); if (RequiredSetterPacket.Phase == phase) throw RequiredSetterPacket.Failure; }
+    protected void Hit(string phase) { Trace.Add(phase); if (string.Equals(RequiredSetterPacket.Phase, phase, StringComparison.Ordinal)) throw RequiredSetterPacket.Failure; }
 }
 public class RequiredSetterMiddle : RequiredSetterBase
 {

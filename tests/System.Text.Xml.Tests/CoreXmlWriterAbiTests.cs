@@ -56,7 +56,7 @@ public sealed class CoreXmlWriterAbiTests
         Type[] valueTypes = [typeof(object), typeof(string), typeof(bool), typeof(DateTime), typeof(DateTimeOffset),
             typeof(double), typeof(float), typeof(decimal), typeof(int), typeof(long)];
         var values = writer.GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
-            .Where(m => m.Name == "WriteValue").ToArray();
+            .Where(m => string.Equals(m.Name, "WriteValue", StringComparison.Ordinal)).ToArray();
         Assert.Equal(10, values.Length);
         foreach (Type valueType in valueTypes)
         {
@@ -69,9 +69,9 @@ public sealed class CoreXmlWriterAbiTests
         // The original direct-constructor profile now uses this same Core type.
         Assert.Null(writer.Assembly.GetType("System.Text.Xml.Experimental.Writer.FifthEditionXmlWriter"));
         Assert.DoesNotContain(typeof(CoreXmlWriterAbiTests).Assembly.GetReferencedAssemblies(),
-            reference => reference.Name == "System.Text.Xml.Writer.Experimental");
+            reference => string.Equals(reference.Name, "System.Text.Xml.Writer.Experimental", StringComparison.Ordinal));
         Assert.DoesNotContain(typeof(XmlConformance.DtdValidationOracle).Assembly.GetReferencedAssemblies(),
-            reference => reference.Name == "System.Text.Xml.Writer.Experimental");
+            reference => string.Equals(reference.Name, "System.Text.Xml.Writer.Experimental", StringComparison.Ordinal));
     }
 
     [Theory]
