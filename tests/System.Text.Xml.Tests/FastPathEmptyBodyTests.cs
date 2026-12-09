@@ -95,6 +95,27 @@ public class FastPathRequiredHolder
 [XmlSerializable(typeof(FastPathRequiredHolder))]
 public partial class FastPathRequiredContext : XmlSerializerContext;
 
+// Required-ATTRIBUTE shapes (round-2 review finding): same exclusion must cover [XmlAttribute, XmlRequired]
+// members on nested objects and collection items; oracle rows attrreq-* in /var/tmp/stx-cov-probe01/run-13.log.
+public class FastPathAttrReqInner
+{
+    [XmlAttribute("A"), XmlRequired] public string? A { get; set; }
+}
+
+public class FastPathAttrReqItem
+{
+    [XmlAttribute("A"), XmlRequired] public int A { get; set; }
+}
+
+public class FastPathAttrReqHolder
+{
+    public FastPathAttrReqInner? At { get; set; }
+    public List<FastPathAttrReqItem> Items { get; set; } = new();
+}
+
+[XmlSerializable(typeof(FastPathAttrReqHolder))]
+public partial class FastPathAttrReqContext : XmlSerializerContext;
+
 // Empty collection bodies, empty attribute-only nested models, and populated graphs must be
 // byte-identical to the reflection writer in both compact and indented modes: the generated
 // one-pass write path rewrites an open tag as self-closing whenever its body stays empty
@@ -355,5 +376,29 @@ public sealed class FastPathEmptySelfClosingTests
         Assert.Equal("x", ((FastPathRequiredHolder)pv!).R!.V);
         Assert.True(ok.TryDeserialize(typeof(FastPathRequiredHolder), Doc("<FastPathRequiredHolder><Its /></FastPathRequiredHolder>"), out var iv));
         Assert.Empty(((FastPathRequiredHolder)iv!).Its);
+    }
+    [Fact]
+    public void SelfClosingWithMissingRequiredAttributes_DeclinesAndReflectionThrowsIdentically()
+    {
+        // Round-2 finding: the element-only regression did not cover [XmlAttribute, XmlRequired]. Both the
+        // nested and item acceptance sites must decline these too (probe run-13: REF throws "Required member
+        // 'A' is missing." for both shapes; post-exclusion FAST declines and fallback matches exactly).
+        const string nestedDoc = "<FastPathAttrReqHolder><At /></FastPathAttrReqHolder>";
+        const string itemDoc = "<FastPathAttrReqHolder><Items><Item /></Items></FastPathAttrReqHolder>";
+        var gate = new FastPathAttrReqContext(new XmlSerializerOptions());
+        Assert.False(gate.TryDeserialize(typeof(FastPathAttrReqHolder), Doc(nestedDoc), out _));
+        Assert.False(gate.TryDeserialize(typeof(FastPathAttrReqHolder), Doc(itemDoc), out _));
+
+        var pub = new FastPathAttrReqContext(new XmlSerializerOptions());
+        var nestedCtx = Xunit.Record.Exception(() => S.Deserialize<FastPathAttrReqHolder>(Doc(nestedDoc), pub));
+        var nestedRef = Xunit.Record.Exception(() => S.Deserialize<FastPathAttrReqHolder>(Doc(nestedDoc), new XmlSerializerOptions()));
+        Assert.NotNull(nestedCtx);
+        Assert.Contains("Required member 'A'", nestedCtx!.Message);
+        Assert.Equal(nestedRef!.Message, nestedCtx.Message);
+        var itemCtx = Xunit.Record.Exception(() => S.Deserialize<FastPathAttrReqHolder>(Doc(itemDoc), pub));
+        var itemRef = Xunit.Record.Exception(() => S.Deserialize<FastPathAttrReqHolder>(Doc(itemDoc), new XmlSerializerOptions()));
+        Assert.NotNull(itemCtx);
+        Assert.Contains("Required member 'A'", itemCtx!.Message);
+        Assert.Equal(itemRef!.Message, itemCtx.Message);
     }
 }
