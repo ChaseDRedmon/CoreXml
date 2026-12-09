@@ -59,9 +59,15 @@ public sealed class Utf8XmlWriter
     private readonly HashSet<string> _attributes = new(StringComparer.Ordinal);
     private readonly Utf8XmlNamespaceScope? _namespaceScope;
     private readonly List<KeyValuePair<string, string>> _pendingAttributes = new();
+    private const int MaxEscapeChunkChars = 1024;
+    private const int MaxOpScratchChars = 8192;
     // Private ordinary transport only: validation keeps staging order; wire order defers implicit bindings.
     private readonly Dictionary<string, int>? _automaticDeclarations;
     private readonly List<int>? _explicitAttributeOrder;
+    // Bounded reusable scratches (kept well below LOH threshold).
+    private char[] _escapeScratch = Array.Empty<char>();
+    private byte[] _writeScratch = Array.Empty<byte>();
+    private char[] _opScratch = Array.Empty<char>();
     private long _pendingTagBytes;
     private long _bytesWritten;
     private bool _startOpen;
@@ -155,8 +161,19 @@ public sealed class Utf8XmlWriter
             if (_flatChildLayout is not null && _elements.Count == 1) Write(_flatChildLayout);
             if (_namespaceScope is null)
             {
-                Write("<");
-                Write(name);
+                if (name.Length < MaxOpScratchChars)
+                {
+                    int len = 1 + name.Length;
+                    if (len > _opScratch.Length) _opScratch = new char[len];
+                    _opScratch[0] = '<';
+                    name.CopyTo(_opScratch.AsSpan(1));
+                    Write(_opScratch.AsSpan(0, len));
+                }
+                else
+                {
+                    Write("<");
+                    Write(name);
+                }
             }
             else
             {
@@ -262,6 +279,19 @@ public sealed class Utf8XmlWriter
                     if (automaticDeclaration) _automaticDeclarations.Add(name, index);
                     else _explicitAttributeOrder!.Add(index);
                 }
+            }
+            else if (name.Length + (long)value.Length * 6 + 4 <= MaxOpScratchChars)
+            {
+                int total = name.Length + value.Length * 6 + 4;
+                if (total > _opScratch.Length) _opScratch = new char[total];
+                int pos = 0;
+                _opScratch[pos++] = ' ';
+                name.CopyTo(_opScratch.AsSpan(pos)); pos += name.Length;
+                _opScratch[pos++] = '=';
+                _opScratch[pos++] = '"';
+                pos = WriteEscapedTo(value.AsSpan(), attribute: true, _opScratch, pos);
+                _opScratch[pos++] = '"';
+                Write(_opScratch.AsSpan(0, pos));
             }
             else
             {
@@ -852,6 +882,17 @@ public sealed class Utf8XmlWriter
                 _startOpen = false;
                 _attributes.Clear();
             }
+            else if (_namespaceScope is null && _elements[^1].Length <= MaxOpScratchChars - 3)
+            {
+                string name = _elements[^1];
+                int len = 3 + name.Length;
+                if (len > _opScratch.Length) _opScratch = new char[len];
+                _opScratch[0] = '<';
+                _opScratch[1] = '/';
+                name.CopyTo(_opScratch.AsSpan(2));
+                _opScratch[2 + name.Length] = '>';
+                Write(_opScratch.AsSpan(0, len));
+            }
             else
             {
                 Write("</");
@@ -1014,19 +1055,45 @@ public sealed class Utf8XmlWriter
 
     private void WriteEscaped(ReadOnlySpan<char> value, bool attribute)
     {
-        int start = 0;
-        for (int i = 0; i < value.Length; i++)
+        // Build the escaped form in bounded chunks into a reusable scratch and write in a single pass.
+        // Chunking at MaxEscapeChunkChars avoids int overflow on value.Length * 6 and avoids LOH buffers.
+        while (!value.IsEmpty)
         {
-            string? escape = CharacterEscape(value[i], attribute);
-            if (escape is null) continue;
-            Write(value.Slice(start, i - start));
-            Write(escape);
-            start = i + 1;
+            int chunkLen = Math.Min(value.Length, MaxEscapeChunkChars);
+            if (chunkLen < value.Length && char.IsHighSurrogate(value[chunkLen - 1])) chunkLen--;
+            int capacity = chunkLen * 6;
+            if (capacity > _escapeScratch.Length) _escapeScratch = new char[capacity];
+            int len = WriteEscapedTo(value[..chunkLen], attribute, _escapeScratch, 0);
+            if (len > 0) Write(_escapeScratch.AsSpan(0, len));
+            value = value[chunkLen..];
         }
-        Write(value[start..]);
     }
 
-    // Encode bounded string runs directly into the borrowed sink; retain no sink memory.
+    // Builds the escaped form of value into scratch starting at start using FastXmlEscape;
+    // callers guarantee scratch.Length >= start + value.Length * 6.
+    private static int WriteEscapedTo(ReadOnlySpan<char> value, bool attribute, char[] scratch, int start)
+    {
+        int len = start;
+        for (int i = 0; i < value.Length; i++)
+        {
+            char c = value[i];
+            byte kind = Internal.FastXmlEscape.KindFor(c);
+            if (kind == 0 || (!attribute && kind > 4))
+            {
+                scratch[len++] = c;
+            }
+            else
+            {
+                string e = Internal.FastXmlEscape.SequenceFor(kind)!;
+                for (int k = 0; k < e.Length; k++) scratch[len++] = e[k];
+            }
+        }
+        return len;
+    }
+
+    // Encode bounded string runs into the borrowed sink; retain no sink memory.
+    // ASCII runs skip the transcode scratch and GetByteCount pass; non-ASCII runs transcode
+    // once into bounded scratch so quota and GetSpan use the actual written byte length.
     private void Write(ReadOnlySpan<char> value)
     {
         while (!value.IsEmpty)
@@ -1034,23 +1101,53 @@ public sealed class Utf8XmlWriter
             int length = Math.Min(value.Length, 1024);
             if (char.IsHighSurrogate(value[length - 1])) length--;
             ReadOnlySpan<char> run = value[..length];
-            int bytes = Utf8.GetByteCount(run);
-            if (bytes > _maxDocumentBytes - _bytesWritten)
-                throw new InvalidOperationException("Document byte quota exceeded.");
-            _inSinkCallback = true;
-            try
+            if (IsAscii(run))
             {
-                Span<byte> destination = _sink.GetSpan(bytes);
-                if (destination.Length < bytes)
-                    throw new InvalidOperationException("The sink returned an undersized buffer.");
-                int written = Utf8.GetBytes(run, destination);
-                _sink.Advance(written);
-                _bytesWritten += written;
-                _bracketSuffix = run[^1] != ']' ? 0 : run.Length == 1
-                    ? Math.Min(2, _bracketSuffix + 1) : run[^2] == ']' ? 2 : 1;
+                if (length > _maxDocumentBytes - _bytesWritten)
+                    throw new InvalidOperationException("Document byte quota exceeded.");
+                _inSinkCallback = true;
+                try
+                {
+                    Span<byte> destination = _sink.GetSpan(length);
+                    if (destination.Length < length)
+                        throw new InvalidOperationException("The sink returned an undersized buffer.");
+                    for (int i = 0; i < length; i++) destination[i] = (byte)run[i];
+                    _sink.Advance(length);
+                    _bytesWritten += length;
+                    _bracketSuffix = run[^1] != ']' ? 0 : run.Length == 1
+                        ? Math.Min(2, _bracketSuffix + 1) : run[^2] == ']' ? 2 : 1;
+                }
+                finally { _inSinkCallback = false; }
             }
-            finally { _inSinkCallback = false; }
+            else
+            {
+                if (length * 4 > _writeScratch.Length) _writeScratch = new byte[length * 4];
+                Span<byte> scratch = _writeScratch.AsSpan(0, length * 4);
+                int written = Utf8.GetBytes(run, scratch);
+                if (written > _maxDocumentBytes - _bytesWritten)
+                    throw new InvalidOperationException("Document byte quota exceeded.");
+                _inSinkCallback = true;
+                try
+                {
+                    Span<byte> destination = _sink.GetSpan(written);
+                    if (destination.Length < written)
+                        throw new InvalidOperationException("The sink returned an undersized buffer.");
+                    scratch[..written].CopyTo(destination);
+                    _sink.Advance(written);
+                    _bytesWritten += written;
+                    _bracketSuffix = run[^1] != ']' ? 0 : run.Length == 1
+                        ? Math.Min(2, _bracketSuffix + 1) : run[^2] == ']' ? 2 : 1;
+                }
+                finally { _inSinkCallback = false; }
+            }
             value = value[length..];
         }
+    }
+
+    private static bool IsAscii(ReadOnlySpan<char> value)
+    {
+        for (int i = 0; i < value.Length; i++)
+            if (value[i] > 127) return false;
+        return true;
     }
 }
