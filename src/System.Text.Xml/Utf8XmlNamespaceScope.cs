@@ -23,6 +23,8 @@ internal sealed class Utf8XmlNamespaceScope
     private static readonly Binding XmlBinding = new(Xml);
     private Dictionary<string, Binding>? activeUris;
     private Dictionary<string, Binding>? activePrefixes;
+    private string? cachedPrefix;
+    private Binding? cachedBinding;
     private HashSet<string>? lexicalScratch;
     private List<(Binding Binding, string Key, int Colon)>? prefixedScratch;
     private HashSet<(Binding, string)>? expandedScratch;
@@ -73,6 +75,136 @@ internal sealed class Utf8XmlNamespaceScope
             return;
         }
         Push(elementName, attributes);
+    }
+
+    internal void PushPrevalidated(string elementName, int elementColon, bool elementValidQName,
+        ReadOnlySpan<Utf8XmlWriter.PendingAttribute> attributes)
+    {
+        if (!elementValidQName) elementColon = ValidateQName(elementName.AsSpan());
+        ReadOnlySpan<char> prefix = elementColon < 0 ? ReadOnlySpan<char>.Empty : elementName.AsSpan(0, elementColon);
+        if (prefix is "xmlns") throw new FormatException("Reserved element prefix.");
+        if (attributes.IsEmpty)
+        {
+            if (elementColon < 0 && activePrefixes is null && (frames is null || frames.Count == 0))
+            {
+                emptyDepth++;
+                return;
+            }
+            if (emptyDepth != 0) EnsureFrames(); else frames ??= new Stack<Frame>();
+            frames!.Push(new Frame(undoStack?.Count ?? 0, 0, Resolve(prefix).Uri));
+            return;
+        }
+        if (attributes.Length == 1)
+        {
+            ref readonly var single = ref attributes[0];
+            if (single.IsValidQName && !single.IsDeclaration)
+            {
+                string singleElementUri = Resolve(prefix).Uri;
+                if (single.ColonIndex >= 0) Resolve(single.Name.AsSpan(0, single.ColonIndex));
+                if (emptyDepth != 0) EnsureFrames(); else frames ??= new Stack<Frame>();
+                frames!.Push(new Frame(undoStack?.Count ?? 0, 0, singleElementUri));
+                return;
+            }
+        }
+        int undoStart = undoStack?.Count ?? 0;
+        int undoCount = 0;
+        List<(Binding Binding, string Key, int Colon)>? prefixed = null;
+        HashSet<(Binding, string)>? expanded = null;
+        try
+        {
+            int prefixedAttributes = 0;
+            for (int i = 0; i < attributes.Length; i++)
+            {
+                ref readonly var attribute = ref attributes[i];
+                int colon = attribute.IsValidQName ? attribute.ColonIndex : ValidateQName(attribute.Name.AsSpan());
+                if (!attribute.IsDeclaration)
+                {
+                    if (colon >= 0) prefixedAttributes++;
+                    continue;
+                }
+                string declared = colon < 0 ? "" : attribute.Name[(colon + 1)..];
+                string uri = attribute.Value;
+                if (InvalidBinding(declared, uri))
+                    throw new FormatException("Invalid namespace declaration.");
+                activePrefixes ??= new Dictionary<string, Binding>(StringComparer.Ordinal);
+                activePrefixes.TryGetValue(declared, out Binding? previous);
+                Binding binding = Acquire(uri);
+                try
+                {
+                    (undoStack ??= new List<Change>()).Add(new Change(declared, binding, previous));
+                    undoCount++;
+                }
+                catch { Release(binding); throw; }
+                activePrefixes[declared] = binding;
+                cachedPrefix = declared;
+                cachedBinding = binding;
+            }
+            string elementUri = Resolve(prefix).Uri;
+            if (prefixedAttributes == 1)
+            {
+                for (int i = 0; i < attributes.Length; i++)
+                {
+                    ref readonly var attribute = ref attributes[i];
+                    if (attribute.ColonIndex >= 0 && !attribute.IsDeclaration)
+                    {
+                        Resolve(attribute.Name.AsSpan(0, attribute.ColonIndex));
+                        break;
+                    }
+                }
+            }
+            else if (prefixedAttributes > 1)
+            {
+                if (prefixedAttributes <= 8)
+                {
+                    prefixed = prefixedScratch ??= new List<(Binding, string, int)>(8);
+                    prefixed.Clear();
+                }
+                else
+                {
+                    expanded = expandedScratch ??= new HashSet<(Binding, string)>();
+                    expanded.Clear();
+                }
+                for (int i = 0; i < attributes.Length; i++)
+                {
+                    ref readonly var attribute = ref attributes[i];
+                    int colon = attribute.ColonIndex;
+                    if (colon < 0 || attribute.IsDeclaration) continue;
+                    Binding binding = Resolve(attribute.Name.AsSpan(0, colon));
+                    if (prefixed is not null)
+                    {
+                        ReadOnlySpan<char> local = attribute.Name.AsSpan(colon + 1);
+                        for (int j = 0; j < prefixed.Count; j++)
+                        {
+                            var prior = prefixed[j];
+                            if (ReferenceEquals(prior.Binding, binding) &&
+                                prior.Key.AsSpan(prior.Colon + 1).SequenceEqual(local))
+                                throw new FormatException("Duplicate expanded attribute.");
+                        }
+                        prefixed.Add((binding, attribute.Name, colon));
+                    }
+                    else if (!expanded!.Add((binding, attribute.Name[(colon + 1)..])))
+                    {
+                        throw new FormatException("Duplicate expanded attribute.");
+                    }
+                }
+            }
+            EnsureFrames();
+            frames!.Push(new Frame(undoStart, undoCount, elementUri));
+        }
+        catch
+        {
+            Restore(undoStart, undoCount);
+            throw;
+        }
+        finally
+        {
+            prefixed?.Clear();
+            if (expanded is not null)
+            {
+                if (expanded.Count > 64) expandedScratch = null;
+                expanded.Clear();
+            }
+        }
     }
 
     public void Push(string elementName, IReadOnlyList<KeyValuePair<string, string>> attributes)
@@ -137,6 +269,8 @@ internal sealed class Utf8XmlNamespaceScope
                 }
                 catch { Release(binding); throw; }
                 activePrefixes[declared] = binding;
+                cachedPrefix = declared;
+                cachedBinding = binding;
             }
             string elementUri = Resolve(prefix).Uri;
             if (prefixedAttributes == 1)
@@ -238,7 +372,7 @@ internal sealed class Utf8XmlNamespaceScope
             return;
         }
         Frame frame = frames.Pop();
-        Restore(frame.UndoStart, frame.UndoCount);
+        if (frame.UndoCount != 0) Restore(frame.UndoStart, frame.UndoCount);
     }
 
     private void Restore(int undoStart, int undoCount)
@@ -252,6 +386,8 @@ internal sealed class Utf8XmlNamespaceScope
             Release(change.Binding);
         }
         undoStack!.RemoveRange(undoStart, undoCount);
+        cachedPrefix = null;
+        cachedBinding = null;
     }
 
     private Binding Acquire(string uri)
@@ -277,6 +413,7 @@ internal sealed class Utf8XmlNamespaceScope
 
     private Binding Resolve(ReadOnlySpan<char> prefix)
     {
+        if (cachedBinding is not null && prefix.SequenceEqual(cachedPrefix)) return cachedBinding;
         if (prefix is "xml") return XmlBinding;
         if (activePrefixes != null && activePrefixes.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(prefix, out Binding? value)) return value;
         if (prefix.Length == 0) return Empty;

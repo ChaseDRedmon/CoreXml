@@ -231,4 +231,51 @@ internal static class XmlNameCharacters
     internal static bool IsCharacter(int scalar) => (uint)scalar < 128 ? IsCharacterTable[scalar] != 0 :
         IsStart(scalar) ||
         scalar is 0xB7 or >= 0x300 and <= 0x36F or >= 0x203F and <= 0x2040;
+
+    internal static bool IsAsciiStartByte(byte b) => b < 128 && IsStartTable[b] != 0;
+
+    internal static bool IsAsciiCharacterByte(byte b) => b < 128 && IsCharacterTable[b] != 0;
+
+    internal static bool IsAsciiNcNameStartByte(byte b) => b < 128 && b != (byte)':' && IsStartTable[b] != 0;
+
+    internal static bool IsAsciiNcNameCharacterByte(byte b) => b < 128 && b != (byte)':' && IsCharacterTable[b] != 0;
+
+    internal static bool IsUtf8NCName(System.ReadOnlySpan<byte> utf8, bool fourthEdition)
+    {
+        if (utf8.IsEmpty) return false;
+        int i = 0;
+        while (i < utf8.Length)
+        {
+            bool start = i == 0;
+            byte b = utf8[i];
+            if (b < 128)
+            {
+                if (b == (byte)':' || (start ? IsStartTable[b] == 0 : IsCharacterTable[b] == 0))
+                    return false;
+                i++;
+            }
+            else
+            {
+                if (System.Text.Rune.DecodeFromUtf8(utf8[i..], out System.Text.Rune rune, out int consumed) != System.Buffers.OperationStatus.Done)
+                    return false;
+                if (!(start ? IsStart(rune.Value, fourthEdition) : IsCharacter(rune.Value, fourthEdition)))
+                    return false;
+                i += consumed;
+            }
+        }
+        return true;
+    }
+
+    internal static bool TryValidateUtf8QName(System.ReadOnlySpan<byte> utf8, bool fourthEdition, out int colonIndex)
+    {
+        colonIndex = -1;
+        if (utf8.IsEmpty) return false;
+        int colon = utf8.IndexOf((byte)':');
+        if (colon < 0) return IsUtf8NCName(utf8, fourthEdition);
+        if (colon == 0 || colon == utf8.Length - 1) return false;
+        if (!IsUtf8NCName(utf8[..colon], fourthEdition) || !IsUtf8NCName(utf8[(colon + 1)..], fourthEdition))
+            return false;
+        colonIndex = colon;
+        return true;
+    }
 }

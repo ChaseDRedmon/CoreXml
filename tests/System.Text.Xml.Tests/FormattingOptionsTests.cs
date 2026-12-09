@@ -463,13 +463,13 @@ public sealed class FormattingOptionsTests
             else expectedTrace.Add(string.Equals(scenario, "before", StringComparison.Ordinal) ? "before" : "key:k");
             if (scenario is "after" or "enumerator")
             {
-                expectedTrace.AddRange(Enumerable.Repeat("write", 10 + (indented ? 1 : 0)));
+                expectedTrace.AddRange(Enumerable.Repeat("write", 4 + (indented ? 1 : 0)));
                 if (string.Equals(scenario, "after", StringComparison.Ordinal)) expectedTrace.Add("after");
                 else expectedTrace.AddRange(["move:1", "dispose"]);
             }
-            expectedTrace.AddRange(["write", "write", "write", "flush"]);
+            expectedTrace.AddRange(["write", "flush"]);
             Assert.Equal(expectedTrace, trace);
-            Assert.Equal(scenario is "after" or "enumerator" ? 13 + (indented ? 1 : 0) : 3, sink.Writes);
+            Assert.Equal(scenario is "after" or "enumerator" ? 5 + (indented ? 1 : 0) : 1, sink.Writes);
             string prefix = Encoding.UTF8.GetString(sink.ToArray());
             Assert.Equal(scenario switch
             {
@@ -534,14 +534,18 @@ public sealed class FormattingOptionsTests
                 else if (!string.Equals(failureMode, "none", StringComparison.Ordinal)) Assert.Same(io, failure);
                 else Assert.Null(failure);
                 bool terminalWrite = failureMode is "write" or "late-write";
-                Assert.Equal(terminalWrite ? 0 : 1, payload.Writes);
-                if (terminalWrite) Assert.Null(payload.Writer);
+                bool converterReachedOnLateWrite = string.Equals(failureMode, "late-write", StringComparison.Ordinal) && !indented;
+                Assert.Equal(terminalWrite && !converterReachedOnLateWrite ? 0 : 1, payload.Writes);
+                if (terminalWrite && !converterReachedOnLateWrite) Assert.Null(payload.Writer);
                 else Assert.Equal(CoreXmlWriteState.Closed, payload.Writer!.WriteState);
                 Assert.Equal(0, sink.Closes); Assert.Equal(0, sink.Seeks); Assert.True(sink.CanWrite);
                 if (terminalWrite)
                 {
-                    Assert.Equal(string.Equals(failureMode, "write", StringComparison.Ordinal) ? new[] { "before", "write" } : new[] { "before", "write", "write" }, trace, StringComparer.Ordinal);
-                    Assert.Equal(string.Equals(failureMode, "write", StringComparison.Ordinal) ? "" : "<", Encoding.UTF8.GetString(sink.ToArray()));
+                    string[] expectedTerminalTrace = string.Equals(failureMode, "write", StringComparison.Ordinal)
+                        ? ["before", "write"]
+                        : indented ? ["before", "write", "write"] : ["before", "write", "converter", "write"];
+                    Assert.Equal(expectedTerminalTrace, trace, StringComparer.Ordinal);
+                    Assert.Equal(string.Equals(failureMode, "write", StringComparison.Ordinal) ? "" : "<r>", Encoding.UTF8.GetString(sink.ToArray()));
                     Assert.Equal(string.Equals(failureMode, "write", StringComparison.Ordinal) ? 1 : 2, sink.Writes);
                     Assert.Equal(0, sink.Flushes);
                 }
@@ -550,14 +554,14 @@ public sealed class FormattingOptionsTests
                     bool modelFailure = failureMode.StartsWith("primary", StringComparison.Ordinal);
                     bool prefix = failureMode.Contains("prefix", StringComparison.Ordinal);
                     var expectedTrace = new List<string> { "before" };
-                    expectedTrace.AddRange(Enumerable.Repeat("write", 3 + (indented ? 1 : 0)));
+                    expectedTrace.AddRange(Enumerable.Repeat("write", 1 + (indented ? 1 : 0)));
                     expectedTrace.Add("converter");
-                    expectedTrace.AddRange(Enumerable.Repeat("write", 10 + (prefix ? 40 : 0)));
+                    expectedTrace.AddRange(Enumerable.Repeat("write", 4 + (prefix ? 40 : 0)));
                     if (!modelFailure) expectedTrace.Add("after");
-                    expectedTrace.AddRange(Enumerable.Repeat("write", 3 + (!modelFailure && indented ? 1 : 0)));
+                    expectedTrace.AddRange(Enumerable.Repeat("write", 1 + (!modelFailure && indented ? 1 : 0)));
                     expectedTrace.Add("flush");
                     Assert.Equal(expectedTrace, trace);
-                    Assert.Equal(16 + (prefix ? 40 : 0) + (indented ? modelFailure ? 1 : 2 : 0), sink.Writes);
+                    Assert.Equal(6 + (prefix ? 40 : 0) + (indented ? modelFailure ? 1 : 2 : 0), sink.Writes);
                     Assert.Equal(1, sink.Flushes);
                     Assert.Equal("<r>" + (indented ? N + Pad(1) : "") + "<C>" + (prefix ? new string('x', 40000) : "")
                         + "<e />tail</C>" + (!modelFailure && indented ? N : "") + "</r>", Encoding.UTF8.GetString(sink.ToArray()));

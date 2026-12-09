@@ -73,12 +73,148 @@ public sealed class Utf8XmlStreamWriter
     /// write even if the enclosing operation then reports cancellation. Not a durability receipt.</summary>
     public long CompletedWriteBytes => Volatile.Read(ref _completedWriteBytes);
 
-    public ValueTask StartElementAsync(string name, CancellationToken cancellationToken = default) =>
-        ExecuteAsync(Operation.Start, name, null, false, null, cancellationToken);
-    public ValueTask AttributeAsync(string name, string value, CancellationToken cancellationToken = default) =>
-        ExecuteAsync(Operation.Attribute, name, value, false, null, cancellationToken);
-    public ValueTask TextAsync(string value, CancellationToken cancellationToken = default) =>
-        ExecuteAsync(Operation.Text, value, null, false, null, cancellationToken);
+    public ValueTask StartElementAsync(string name, CancellationToken cancellationToken = default)
+    {
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            return ValueTask.FromException(new InvalidOperationException("An operation is already in progress."));
+        if (_faulted || _completed) return FailClosed();
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _stage.Reset();
+            _writer.StartElement(name);
+            return CommitStagedAsync(completing: false, cancellationToken);
+        }
+        catch (Exception ex) { return FailFault(ex); }
+    }
+
+    public ValueTask StartElementAsync(XmlEncodedText name, CancellationToken cancellationToken = default)
+    {
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            return ValueTask.FromException(new InvalidOperationException("An operation is already in progress."));
+        if (_faulted || _completed) return FailClosed();
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _stage.Reset();
+            _writer.StartElement(name);
+            return CommitStagedAsync(completing: false, cancellationToken);
+        }
+        catch (Exception ex) { return FailFault(ex); }
+    }
+
+    public ValueTask AttributeAsync(string name, string value, CancellationToken cancellationToken = default)
+    {
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            return ValueTask.FromException(new InvalidOperationException("An operation is already in progress."));
+        if (_faulted || _completed) return FailClosed();
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _stage.Reset();
+            _writer.Attribute(name, value);
+            return CommitStagedAsync(completing: false, cancellationToken);
+        }
+        catch (Exception ex) { return FailFault(ex); }
+    }
+
+    public ValueTask AttributeAsync(XmlEncodedText name, string value, CancellationToken cancellationToken = default)
+    {
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            return ValueTask.FromException(new InvalidOperationException("An operation is already in progress."));
+        if (_faulted || _completed) return FailClosed();
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _stage.Reset();
+            _writer.Attribute(name, value);
+            return CommitStagedAsync(completing: false, cancellationToken);
+        }
+        catch (Exception ex) { return FailFault(ex); }
+    }
+
+    public ValueTask AttributeAsync(XmlEncodedText name, XmlEncodedText value, CancellationToken cancellationToken = default)
+    {
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            return ValueTask.FromException(new InvalidOperationException("An operation is already in progress."));
+        if (_faulted || _completed) return FailClosed();
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _stage.Reset();
+            _writer.Attribute(name, value);
+            return CommitStagedAsync(completing: false, cancellationToken);
+        }
+        catch (Exception ex) { return FailFault(ex); }
+    }
+
+    public ValueTask TextAsync(string value, CancellationToken cancellationToken = default)
+    {
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            return ValueTask.FromException(new InvalidOperationException("An operation is already in progress."));
+        if (_faulted || _completed) return FailClosed();
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _stage.Reset();
+            _writer.Text(value);
+            return CommitStagedAsync(completing: false, cancellationToken);
+        }
+        catch (Exception ex) { return FailFault(ex); }
+    }
+
+    public ValueTask TextAsync(XmlEncodedText value, CancellationToken cancellationToken = default)
+    {
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            return ValueTask.FromException(new InvalidOperationException("An operation is already in progress."));
+        if (_faulted || _completed) return FailClosed();
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _stage.Reset();
+            _writer.Text(value);
+            return CommitStagedAsync(completing: false, cancellationToken);
+        }
+        catch (Exception ex) { return FailFault(ex); }
+    }
+
+    private ValueTask FailClosed()
+    {
+        bool faulted = _faulted;
+        Volatile.Write(ref _busy, 0);
+        return ValueTask.FromException(new InvalidOperationException(faulted ? "The writer is faulted." : "The writer is completed."));
+    }
+
+    private ValueTask FailFault(Exception ex)
+    {
+        _faulted = true;
+        _stage.Dispose();
+        Volatile.Write(ref _busy, 0);
+        return ex is OperationCanceledException oce && oce.CancellationToken.IsCancellationRequested
+            ? ValueTask.FromCanceled(oce.CancellationToken)
+            : ValueTask.FromException(ex);
+    }
+
+    private ValueTask CommitStagedAsync(bool completing, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (_stage.Count != 0)
+        {
+            ValueTask writeTask = _destination.WriteAsync(_stage.WrittenMemory, cancellationToken);
+            if (!writeTask.IsCompletedSuccessfully)
+                return AwaitWriteAsync(writeTask, completing, cancellationToken);
+            writeTask.GetAwaiter().GetResult();
+            Volatile.Write(ref _completedWriteBytes, _writer.BytesWritten);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        if (completing)
+        {
+            _completed = true;
+            _stage.Dispose();
+        }
+        Volatile.Write(ref _busy, 0);
+        return ValueTask.CompletedTask;
+    }
     /// <summary>Writes a selected UTF-16 range as one bounded staged text operation.</summary>
     public ValueTask TextAsync(string value, int index, int count, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.TextRange, value, null, false, null, cancellationToken, index: index, count: count);
@@ -111,8 +247,20 @@ public sealed class Utf8XmlStreamWriter
     public ValueTask Xml10DeclarationAsync(string version, bool includeEncoding, bool? standalone,
         CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.Xml10Declaration, version, null, includeEncoding, standalone, cancellationToken);
-    public ValueTask EndElementAsync(CancellationToken cancellationToken = default) =>
-        ExecuteAsync(Operation.End, null, null, false, null, cancellationToken);
+    public ValueTask EndElementAsync(CancellationToken cancellationToken = default)
+    {
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            return ValueTask.FromException(new InvalidOperationException("An operation is already in progress."));
+        if (_faulted || _completed) return FailClosed();
+        try
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            _stage.Reset();
+            _writer.EndElement();
+            return CommitStagedAsync(completing: false, cancellationToken);
+        }
+        catch (Exception ex) { return FailFault(ex); }
+    }
     /// <summary>Closes the current element with an explicit end tag as one staged operation, even when empty.</summary>
     public ValueTask FullEndElementAsync(CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.FullEnd, null, null, false, null, cancellationToken);
@@ -133,70 +281,74 @@ public sealed class Utf8XmlStreamWriter
     public ValueTask AttributeUtf8Async(string name, ReadOnlyMemory<byte> value, CancellationToken cancellationToken = default) =>
         ExecuteAsync(Operation.AttributeUtf8, name, null, false, null, cancellationToken, binary: value);
 
-    private async ValueTask ExecuteAsync(Operation operation, string? first, string? second,
+    private ValueTask ExecuteAsync(Operation operation, string? first, string? second,
         bool includeEncoding, bool? standalone, CancellationToken cancellationToken, int scalar = 0,
         int index = 0, int count = 0, ReadOnlyMemory<byte> binary = default)
     {
         // Exclusion takes precedence over fault/completion/cancellation; a rejected caller
         // cannot mutate the owner, reset its stage, or release its lease.
         if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
-            throw new InvalidOperationException("An operation is already in progress.");
+            return ValueTask.FromException(new InvalidOperationException("An operation is already in progress."));
+        if (_faulted) return FailClosed();
+        if (_completed && operation != Operation.Flush) return FailClosed();
         try
         {
-            if (_faulted)
-                throw new InvalidOperationException("The writer is faulted.");
-            if (_completed && operation != Operation.Flush)
-                throw new InvalidOperationException("The writer is completed.");
+            cancellationToken.ThrowIfCancellationRequested();
+            _stage.Reset();
+            switch (operation)
+            {
+                case Operation.TextRange: _writer.Text(first!, index, count); break;
+                case Operation.CharacterReference: _writer.CharacterReference(scalar); break;
+                case Operation.PredefinedEntityReference: _writer.PredefinedEntityReference(first!); break;
+                case Operation.DocumentWhitespace: _writer.DocumentWhitespace(first!); break;
+                case Operation.LiteralElementWhitespace: _writer.LiteralElementWhitespace(first.AsSpan()); break;
+                case Operation.Comment: _writer.Comment(first!); break;
+                case Operation.PI: _writer.ProcessingInstruction(first!, second!); break;
+                case Operation.CData: _writer.CData(first!); break;
+                case Operation.CDataSections: _writer.CDataSections(first!); break;
+                case Operation.Preamble: _writer.Utf8Preamble(); break;
+                case Operation.Declaration: _writer.XmlDeclaration(includeEncoding, standalone); break;
+                case Operation.Xml10Declaration: _writer.Xml10Declaration(first!, includeEncoding, standalone); break;
+                case Operation.FullEnd: _writer.FullEndElement(); break;
+                case Operation.Complete: _writer.Complete(); break;
+                case Operation.BinHex:
+                    if (binary.Length > _stage.Capacity / 2) throw new InvalidOperationException("Operation staging budget exceeded.");
+                    _writer.BinHex(binary.Span);
+                    break;
+                case Operation.Base64Value:
+                    if (binary.Length > 3 * (_stage.Capacity / 4)) throw new InvalidOperationException("Operation staging budget exceeded.");
+                    _writer.Base64Value(binary.Span);
+                    break;
+                case Operation.TextUtf8:
+                case Operation.AttributeUtf8:
+                    if (binary.Length > _stage.Capacity) throw new InvalidOperationException("Operation staging budget exceeded.");
+                    if (operation == Operation.TextUtf8) _writer.TextUtf8(binary.Span);
+                    else _writer.AttributeUtf8(first!, binary.Span);
+                    break;
+                case Operation.Flush:
+                    Task flushTask = _destination.FlushAsync(cancellationToken);
+                    if (!flushTask.IsCompletedSuccessfully)
+                        return AwaitFlushAsync(flushTask, cancellationToken);
+                    flushTask.GetAwaiter().GetResult();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    Volatile.Write(ref _busy, 0);
+                    return ValueTask.CompletedTask;
+            }
+            return CommitStagedAsync(operation == Operation.Complete, cancellationToken);
+        }
+        catch (Exception ex) { return FailFault(ex); }
+    }
+
+    private async ValueTask AwaitWriteAsync(ValueTask writeTask, bool completing, CancellationToken cancellationToken)
+    {
+        try
+        {
             try
             {
+                await writeTask.ConfigureAwait(false);
+                Volatile.Write(ref _completedWriteBytes, _writer.BytesWritten);
                 cancellationToken.ThrowIfCancellationRequested();
-                _stage.Reset();
-                switch (operation)
-                {
-                    case Operation.Start: _writer.StartElement(first!); break;
-                    case Operation.Attribute: _writer.Attribute(first!, second!); break;
-                    case Operation.Text: _writer.Text(first!); break;
-                    case Operation.TextRange: _writer.Text(first!, index, count); break;
-                    case Operation.CharacterReference: _writer.CharacterReference(scalar); break;
-                    case Operation.PredefinedEntityReference: _writer.PredefinedEntityReference(first!); break;
-                    case Operation.DocumentWhitespace: _writer.DocumentWhitespace(first!); break;
-                    case Operation.LiteralElementWhitespace: _writer.LiteralElementWhitespace(first.AsSpan()); break;
-                    case Operation.Comment: _writer.Comment(first!); break;
-                    case Operation.PI: _writer.ProcessingInstruction(first!, second!); break;
-                    case Operation.CData: _writer.CData(first!); break;
-                    case Operation.CDataSections: _writer.CDataSections(first!); break;
-                    case Operation.Preamble: _writer.Utf8Preamble(); break;
-                    case Operation.Declaration: _writer.XmlDeclaration(includeEncoding, standalone); break;
-                    case Operation.Xml10Declaration: _writer.Xml10Declaration(first!, includeEncoding, standalone); break;
-                    case Operation.End: _writer.EndElement(); break;
-                    case Operation.FullEnd: _writer.FullEndElement(); break;
-                    case Operation.Complete: _writer.Complete(); break;
-                    case Operation.BinHex:
-                        if (binary.Length > _stage.Capacity / 2) throw new InvalidOperationException("Operation staging budget exceeded.");
-                        _writer.BinHex(binary.Span);
-                        break;
-                    case Operation.Base64Value:
-                        if (binary.Length > 3 * (_stage.Capacity / 4)) throw new InvalidOperationException("Operation staging budget exceeded.");
-                        _writer.Base64Value(binary.Span);
-                        break;
-                    case Operation.TextUtf8:
-                    case Operation.AttributeUtf8:
-                        if (binary.Length > _stage.Capacity) throw new InvalidOperationException("Operation staging budget exceeded.");
-                        if (operation == Operation.TextUtf8) _writer.TextUtf8(binary.Span);
-                        else _writer.AttributeUtf8(first!, binary.Span);
-                        break;
-                    case Operation.Flush:
-                        await _destination.FlushAsync(cancellationToken).ConfigureAwait(false);
-                        break;
-                }
-                cancellationToken.ThrowIfCancellationRequested();
-                if (_stage.Count != 0)
-                {
-                    await _destination.WriteAsync(_stage.WrittenMemory, cancellationToken).ConfigureAwait(false);
-                    Volatile.Write(ref _completedWriteBytes, _writer.BytesWritten);
-                    cancellationToken.ThrowIfCancellationRequested();
-                }
-                if (operation == Operation.Complete)
+                if (completing)
                 {
                     _completed = true;
                     _stage.Dispose();
@@ -212,7 +364,26 @@ public sealed class Utf8XmlStreamWriter
         finally { Volatile.Write(ref _busy, 0); }
     }
 
-    private enum Operation { Start, Attribute, Text, Comment, PI, CData, Declaration, End, Complete, Flush, CharacterReference, PredefinedEntityReference, CDataSections, DocumentWhitespace, FullEnd, Xml10Declaration, Preamble, TextRange, BinHex, Base64Value, TextUtf8, AttributeUtf8, LiteralElementWhitespace }
+    private async ValueTask AwaitFlushAsync(Task flushTask, CancellationToken cancellationToken)
+    {
+        try
+        {
+            try
+            {
+                await flushTask.ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            catch
+            {
+                _faulted = true;
+                _stage.Dispose();
+                throw;
+            }
+        }
+        finally { Volatile.Write(ref _busy, 0); }
+    }
+
+    private enum Operation { Comment, PI, CData, Declaration, Complete, Flush, CharacterReference, PredefinedEntityReference, CDataSections, DocumentWhitespace, FullEnd, Xml10Declaration, Preamble, TextRange, BinHex, Base64Value, TextUtf8, AttributeUtf8, LiteralElementWhitespace }
 
     // Bounded pooled staging sink: lazily rents 4 KiB up to capacity and returns via Dispose.
     // Shared only with private serializer staging; public callers cannot bypass validation.

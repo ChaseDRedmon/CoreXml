@@ -781,7 +781,7 @@ public sealed class P3CoreWriterContractTests
             writer.WriteRaw(fragment);
             writer.Close();
             sink.AssertOutput("<r>" + fragment + "</r>");
-            Assert.Equal(1030, sink.Writes); // Three start runs + 1024 bounded content runs + three end runs.
+            Assert.Equal(1026, sink.Writes); // Single start run + 1024 bounded content runs + single end run.
             Assert.Equal(1, sink.Flushes); Assert.Equal(0, sink.Disposals);
         }
     }
