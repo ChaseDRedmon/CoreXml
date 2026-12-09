@@ -67,7 +67,16 @@ public sealed partial class Utf8XmlReader
 
     private enum State { Content, Open, StartName, Between, AttributeName, BeforeEquals,
         BeforeValue, Value, AfterValue, EmptyClose, EndName, EndClose, Reference }
+    private const int MaxCachedNames = 4096;
     private readonly Limits limits;
+    // Cached limit values for the hot read path; avoids the per-byte `limits.X` record indirection.
+    private readonly int _maxDepth;
+    private readonly int _maxAttributes;
+    private readonly int _maxNameCharacters;
+    private readonly int _maxTokenScalars;
+    private readonly int _maxOutputCharacters;
+    private readonly int _maxTokens;
+    private readonly long _maxDocumentBytes;
     private readonly bool preserveDocumentWhitespace;
     private readonly bool fourthEdition;
     private readonly Utf8XmlNamespaceScope? namespaces;
@@ -76,6 +85,15 @@ public sealed partial class Utf8XmlReader
     private readonly Stack<string> elements = new();
     private readonly HashSet<string> attributes = new(StringComparer.Ordinal);
     private readonly StringBuilder buffer = new();
+    // Reusable scratch for bulk-appending an ASCII run as chars (bounded to avoid LOH retention).
+    private char[] _textScratch = new char[256];
+    // Per-instance cache of name strings (bounded to MaxCachedNames). A name that already appeared
+    // in this reader is reused instead of allocating a fresh string per occurrence.
+    private readonly Dictionary<int, List<string>> nameCache = new();
+    private int _nameCacheCount;
+    // Running hash of the name currently being built in `buffer` (updated in AppendName/ScanName,
+    // reset whenever the buffer is cleared). Lets TakeName skip per-char hash recomputation.
+    private int _nameHash;
     private uint referenceName;
     private int referenceLength, referenceValue, referenceRadix;
     private bool referenceNumeric, referenceInvalid;
@@ -106,7 +124,7 @@ public sealed partial class Utf8XmlReader
     /// </summary>
     public bool? HasUtf8Preamble { get; private set; }
 
-    internal long RemainingDocumentBytes => limits.MaxDocumentBytes - bytes;
+    internal long RemainingDocumentBytes => _maxDocumentBytes - bytes;
 
     /// <summary>Captures the XML 1.0 edition. In lexical mode Fifth admits VersionNum
     /// 1.[0-9]+; Fourth requires exactly 1.0. Neither enables XML 1.1 semantics.</summary>
@@ -147,6 +165,13 @@ public sealed partial class Utf8XmlReader
             this.limits.MaxOutputCharacters <= 0 || this.limits.MaxTokens <= 0 ||
             this.limits.MaxDocumentBytes <= 0)
             throw new ArgumentOutOfRangeException(nameof(limits));
+        this._maxDepth = this.limits.MaxDepth;
+        this._maxAttributes = this.limits.MaxAttributes;
+        this._maxNameCharacters = this.limits.MaxNameCharacters;
+        this._maxTokenScalars = this.limits.MaxTokenScalars;
+        this._maxOutputCharacters = this.limits.MaxOutputCharacters;
+        this._maxTokens = this.limits.MaxTokens;
+        this._maxDocumentBytes = this.limits.MaxDocumentBytes;
     }
 
     /// <summary>Consumes all supplied bytes on success, including incomplete UTF-8 or tokens.
@@ -167,11 +192,7 @@ public sealed partial class Utf8XmlReader
         try
         {
             var events = new List<Token>();
-            foreach (byte b in input)
-            {
-                consumed++;
-                ConsumeByte(b, events);
-            }
+            ConsumeSpan(input, events, ref consumed);
             CompleteFeed(finalBlock, events);
             return events.ToArray();
         }
@@ -205,12 +226,7 @@ public sealed partial class Utf8XmlReader
                 {
                     if (!input.TryGet(ref next, out ReadOnlyMemory<byte> memory)) break;
                     // GetSpan may call user code; the busy guard is already held.
-                    ReadOnlySpan<byte> span = memory.Span;
-                    while (count < span.Length)
-                    {
-                        byte b = span[count++];
-                        ConsumeByte(b, events);
-                    }
+                    ConsumeSpan(memory.Span, events, ref count);
                 }
                 catch
                 {
@@ -227,9 +243,264 @@ public sealed partial class Utf8XmlReader
         finally { feeding = false; }
     }
 
+    private void ConsumeSpan(ReadOnlySpan<byte> input, List<Token> events, ref int consumed)
+    {
+        int i = 0;
+        while (i < input.Length)
+        {
+            if (lexicalState == LexicalState.None && utfRemaining == 0)
+            {
+                byte b = input[i];
+                // Fast path: bulk scans only apply outside lexical constructs (comments, PIs, CDATA).
+                if ((state == State.Content || state == State.Value) && elements.Count > 0)
+                {
+                    if (b == '&')
+                    {
+                        ScanReference(input, ref i, ref consumed);
+                        continue;
+                    }
+                    if (state == State.Content && b < 0x80 && b != '<' && b != ']' && b != '>')
+                    {
+                        ScanText(input, ref i, ref consumed);
+                        continue;
+                    }
+                }
+                else if (state == State.StartName || state == State.AttributeName || state == State.EndName)
+                {
+                    // Bulk-scan a run of ASCII name characters (identical in XML 1.0 4th and 5th Editions).
+                    // The first char of an end name must be a name-start char; ':' requires namespace mode.
+                    bool noColon = namespaces == null;
+                    bool scan = NameScanTable[b] == 0 && !(noColon && b == ':');
+                    if (state == State.EndName && buffer.Length == 0 && !XmlNameCharacters.IsStart(b)) scan = false;
+                    if (scan)
+                    {
+                        ScanName(input, ref i, ref consumed, noColon);
+                        continue;
+                    }
+                }
+            }
+            consumed++;
+            ConsumeByte(input[i], events);
+            i++;
+        }
+    }
+
+    // Bulk-scans a run of ASCII text characters in Content state outside lexical mode.
+    // Preserves exact ConsumeByte/Scalar quota precedence (DocumentBytes, IsXmlChar, TokenScalars,
+    // OutputCharacters) and exact consumed/BytesProcessed offsets on failure.
+    private void ScanText(ReadOnlySpan<byte> input, ref int i, ref int consumed)
+    {
+        int len = input.Length;
+        int start = i;
+        long docAvail = _maxDocumentBytes - bytes;
+        long tokAvail = (long)_maxTokenScalars - tokenScalars;
+        long maxSafe = Math.Min(docAvail, tokAvail);
+        int scanEnd = start + (int)Math.Min(len - start, Math.Max(0, maxSafe));
+        bool hasCr = false;
+        bool badChar = false;
+        while (i < scanEnd)
+        {
+            byte code = TextScanTable[input[i]];
+            if (code == 1) break;
+            if (code == 2) { badChar = true; break; }
+            if (code == 3) hasCr = true;
+            i++;
+        }
+        int runLen = i - start;
+        if (runLen > 0)
+        {
+            AppendAsciiTextRun(input.Slice(start, runLen), hasCr, ref consumed);
+            bytes += runLen;
+            tokenScalars += runLen;
+            consumed += runLen;
+        }
+        if (badChar)
+        {
+            consumed++;
+            bytes++;
+            Fail("Forbidden XML character.");
+        }
+        if (i == scanEnd && i < len)
+        {
+            byte nextCode = TextScanTable[input[i]];
+            if (nextCode != 1)
+            {
+                consumed++;
+                if (docAvail <= tokAvail)
+                    Quota("Document byte limit.");
+                bytes++;
+                if (nextCode == 2)
+                    Fail("Forbidden XML character.");
+                Quota("Token scalar limit.");
+            }
+        }
+    }
+
+    private void AppendAsciiTextRun(ReadOnlySpan<byte> run, bool hasCr, ref int consumed)
+    {
+        long maxBuf = (long)_maxOutputCharacters - output - stagedCharacters;
+        if (hasCr)
+        {
+            bool started = false;
+            for (int j = 0; j < run.Length; j++)
+            {
+                byte b = run[j];
+                if (skipLf)
+                {
+                    skipLf = false;
+                    if (b == 10) continue; // CRLF: LF dropped.
+                }
+                char c = b == 13 ? (char)10 : (char)b;
+                if (b == 13) skipLf = true;
+                if (buffer.Length > maxBuf - 1)
+                {
+                    int failCount = j + 1;
+                    consumed += failCount;
+                    bytes += failCount;
+                    Quota("Value limit.");
+                }
+                buffer.Append(c);
+                started = true;
+            }
+            if (started) brackets = 0;
+        }
+        else
+        {
+            int begin = 0;
+            if (skipLf)
+            {
+                skipLf = false;
+                if (run[0] == 10) begin = 1; // CRLF: leading LF dropped.
+            }
+            int n = run.Length - begin;
+            long outAvail = maxBuf - buffer.Length;
+            if (n > outAvail)
+            {
+                int failCount = begin + (int)Math.Max(0, outAvail) + 1;
+                consumed += failCount;
+                bytes += failCount;
+                Quota("Value limit.");
+            }
+            if (n > 0)
+            {
+                AppendAsciiChars(run[begin..]);
+                brackets = 0;
+            }
+        }
+    }
+
+    private void AppendAsciiChars(ReadOnlySpan<byte> ascii)
+    {
+        const int MaxChunk = 4096;
+        int scratchLen = Math.Min(ascii.Length, MaxChunk);
+        if (scratchLen > _textScratch.Length) _textScratch = new char[scratchLen];
+        while (!ascii.IsEmpty)
+        {
+            int count = Math.Min(ascii.Length, MaxChunk);
+            for (int k = 0; k < count; k++) _textScratch[k] = (char)ascii[k];
+            buffer.Append(_textScratch.AsSpan(0, count));
+            ascii = ascii[count..];
+        }
+    }
+
+    // Bulk-scans a plain ASCII character/entity reference in Content or Value state.
+    // Falls back to ConsumeByte after admitting '&' when ';' is absent or non-ASCII/control/space
+    // characters appear before ';', preserving exact per-byte error/UTF-8 offsets.
+    private void ScanReference(ReadOnlySpan<byte> input, ref int i, ref int consumed)
+    {
+        int start = i;
+        int len = input.Length;
+        int j = i + 1;
+        while (j < len)
+        {
+            byte c = input[j];
+            if (c == ';') break;
+            if (c <= 0x20 || c >= 0x80)
+            {
+                j = len;
+                break;
+            }
+            j++;
+        }
+        if (j >= len)
+        {
+            consumed++;
+            if (bytes == _maxDocumentBytes) Quota("Document byte limit.");
+            bytes++;
+            if (tokenScalars == _maxTokenScalars) Quota("Token scalar limit.");
+            tokenScalars++;
+            skipLf = false;
+            if (state == State.Content) brackets = 0;
+            BeginReference(state);
+            i = start + 1;
+            return;
+        }
+        int refBytes = j - start + 1; // '&' + reference characters + ';'
+        long docPos = _maxDocumentBytes - bytes + 1;
+        long tokPos = (long)_maxTokenScalars - tokenScalars + 1;
+        if (docPos <= refBytes && docPos <= tokPos)
+        {
+            consumed += (int)docPos;
+            bytes += docPos - 1;
+            Quota("Document byte limit.");
+        }
+        else if (tokPos <= refBytes && tokPos < docPos)
+        {
+            consumed += (int)tokPos;
+            bytes += tokPos;
+            Quota("Token scalar limit.");
+        }
+        bytes += refBytes;
+        tokenScalars += refBytes;
+        skipLf = false;
+        if (state == State.Content) brackets = 0;
+        BeginReference(state);
+        consumed += refBytes;
+        for (int k = i + 1; k < j; k++) AccumulateReference(input[k]);
+        Append(ResolveReference());
+        state = referenceReturn;
+        i = j + 1;
+    }
+
+    // Bulk-scans a run of ASCII name characters in StartName/AttributeName/EndName states.
+    private void ScanName(ReadOnlySpan<byte> input, ref int i, ref int consumed, bool noColon)
+    {
+        int len = input.Length;
+        int start = i;
+        while (i < len && NameScanTable[input[i]] == 0 && !(noColon && input[i] == ':')) i++;
+        int runLen = i - start;
+        if (runLen == 0) return;
+        // Quotas checked in the same order as the state machine: document byte, token scalar, name, value.
+        long docPos = _maxDocumentBytes - bytes + 1;
+        long tokPos = (long)_maxTokenScalars - tokenScalars + 1;
+        long namePos = (long)_maxNameCharacters - buffer.Length + 1;
+        long valPos = (long)_maxOutputCharacters - output - stagedCharacters - buffer.Length + 1;
+        long minPos = Math.Min(Math.Min(docPos, tokPos), Math.Min(namePos, valPos));
+        if (minPos <= runLen)
+        {
+            int failCount = (int)Math.Max(1, minPos);
+            consumed += failCount;
+            if (minPos == docPos)
+            {
+                bytes += failCount - 1;
+                Quota("Document byte limit.");
+            }
+            bytes += failCount;
+            if (minPos == tokPos) Quota("Token scalar limit.");
+            else if (minPos == namePos) Quota("Name limit.");
+            else Quota("Value limit.");
+        }
+        bytes += runLen;
+        tokenScalars += runLen;
+        ReadOnlySpan<byte> nameBytes = input.Slice(start, runLen);
+        AppendAsciiChars(nameBytes);
+        for (int k = 0; k < nameBytes.Length; k++) _nameHash = _nameHash * 31 + nameBytes[k];
+        consumed += runLen;
+    }
+
     private void ConsumeByte(byte b, List<Token> events)
     {
-        if (bytes == limits.MaxDocumentBytes) Quota("Document byte limit.");
+        if (bytes == _maxDocumentBytes) Quota("Document byte limit.");
         bytes++;
         if (bytes <= 3 && !HasUtf8Preamble.HasValue)
         {
@@ -273,8 +544,43 @@ public sealed partial class Utf8XmlReader
         finished = true;
     }
 
-    private static bool IsXmlChar(int c) => c is 9 or 10 or 13 || c >= 0x20 && c <= 0xD7FF ||
-        c >= 0xE000 && c <= 0xFFFD || c >= 0x10000 && c <= 0x10FFFF;
+    private static bool IsXmlChar(int c) => (uint)c < 0x80 ? XmlCharTable[c] != 0 :
+        (c >= 0x80 && c <= 0xD7FF || c >= 0xE000 && c <= 0xFFFD || c >= 0x10000 && c <= 0x10FFFF);
+
+    private static readonly byte[] XmlCharTable = CreateXmlCharTable();
+    private static byte[] CreateXmlCharTable()
+    {
+        var table = new byte[128];
+        for (int c = 0x20; c < 0x80; c++) table[c] = 1;
+        table[0x09] = table[0x0A] = table[0x0D] = 1;
+        return table;
+    }
+
+    // Bulk text scan classification: 0 = normal ASCII text, 1 = run-break ('<', '&', ']', '>', or >= 0x80),
+    // 2 = forbidden XML character, 3 = CR.
+    private static readonly byte[] TextScanTable = CreateTextScanTable();
+    private static byte[] CreateTextScanTable()
+    {
+        var table = new byte[256];
+        for (int c = 0; c < 256; c++)
+        {
+            if (c == '<' || c == '&' || c == ']' || c == '>' || c >= 0x80) table[c] = 1;
+            else if (c != 0x09 && c != 0x0A && c != 0x0D && c < 0x20) table[c] = 2;
+            else if (c == 13) table[c] = 3;
+        }
+        return table;
+    }
+
+    // Bulk name scan classification: 0 = ASCII XML NameChar (identical in 4th and 5th editions), 1 = run-break.
+    private static readonly byte[] NameScanTable = CreateNameScanTable();
+    private static byte[] CreateNameScanTable()
+    {
+        var table = new byte[256];
+        for (int c = 0; c < 256; c++) table[c] = 1;
+        for (int c = 0; c < 128; c++)
+            if (XmlNameCharacters.IsCharacter(c)) table[c] = 0;
+        return table;
+    }
     private static bool Space(int c) => c is 9 or 10 or 13 or 32;
     private bool Name(int c, bool start) => (c == ':' && namespaces != null) || c != ':' &&
         (start ? XmlNameCharacters.IsStart(c, fourthEdition) : XmlNameCharacters.IsCharacter(c, fourthEdition));
@@ -299,7 +605,7 @@ public sealed partial class Utf8XmlReader
         if (!IsXmlChar(c)) Fail("Forbidden XML character.");
         // The markup opener belongs to the next physical token, not completed text.
         if (lexicalState == LexicalState.None && state == State.Content && c == '<') FlushText(events);
-        if (tokenScalars == limits.MaxTokenScalars) Quota("Token scalar limit.");
+        if (tokenScalars == _maxTokenScalars) Quota("Token scalar limit.");
         tokenScalars++;
         if (skipLf) { skipLf = false; if (c == 10) return; }
         if (c == 13) { skipLf = true; c = 10; }
@@ -335,8 +641,8 @@ public sealed partial class Utf8XmlReader
                 {
                     if (!Space(c) && c != '/' && c != '>') Fail("Invalid start tag.");
                     if (elements.Count == 0 && rootSeen) Fail("Multiple roots.");
-                    if (elements.Count == limits.MaxDepth) Quota("Depth limit.");
-                    string name = Take(); elements.Push(name); rootSeen = true;
+                    if (elements.Count == _maxDepth) Quota("Depth limit.");
+                    string name = TakeName(); elements.Push(name); rootSeen = true;
                     attributes.Clear(); attributeCount = 0;
                     if (namespaces == null) Emit(events, TokenKind.StartElement, name, "");
                     else { stagedCharacters = name.Length; stagedAttributes.Clear(); }
@@ -352,8 +658,8 @@ public sealed partial class Utf8XmlReader
                 if (Name(c, false)) AppendName(c);
                 else
                 {
-                    attributeName = Take();
-                    if (attributeCount == limits.MaxAttributes) Quota("Attribute limit.");
+                    attributeName = TakeName();
+                    if (attributeCount == _maxAttributes) Quota("Attribute limit.");
                     if ((namespaces == null && attributeName == "xmlns") || !attributes.Add(attributeName)) Fail("Namespace or duplicate attribute.");
                     attributeCount++;
                     if (c == '=') state = State.BeforeValue;
@@ -403,6 +709,7 @@ public sealed partial class Utf8XmlReader
                     if (buffer.Length == 0 || elements.Count == 0) Fail("Mismatched end tag.");
                     bool matches = buffer.Equals(elements.Peek().AsSpan());
                     buffer.Clear();
+                    _nameHash = 0;
                     if (!matches) Fail("Mismatched end tag.");
                     if (c == '>') { End(events); state = State.Content; }
                     else if (Space(c)) state = State.EndClose;
@@ -424,13 +731,24 @@ public sealed partial class Utf8XmlReader
     private void AppendName(int c)
     {
         int n = c > 0xFFFF ? 2 : 1;
-        if (buffer.Length > limits.MaxNameCharacters - n) Quota("Name limit.");
+        if (buffer.Length > _maxNameCharacters - n) Quota("Name limit.");
+        if (n == 1)
+        {
+            _nameHash = _nameHash * 31 + c;
+        }
+        else
+        {
+            Span<char> chars = stackalloc char[2];
+            new Rune(c).EncodeToUtf16(chars);
+            _nameHash = _nameHash * 31 + chars[0];
+            _nameHash = _nameHash * 31 + chars[1];
+        }
         Append(c);
     }
     private void Append(int c)
     {
         int n = c > 0xFFFF ? 2 : 1;
-        if (buffer.Length > (long)limits.MaxOutputCharacters - output - stagedCharacters - n) Quota("Value limit.");
+        if (buffer.Length > (long)_maxOutputCharacters - output - stagedCharacters - n) Quota("Value limit.");
         if (n == 1) buffer.Append((char)c);
         else
         {
@@ -439,7 +757,41 @@ public sealed partial class Utf8XmlReader
             buffer.Append(chars);
         }
     }
-    private string Take() { string value = buffer.ToString(); buffer.Clear(); return value; }
+    private string Take() { string value = buffer.ToString(); buffer.Clear(); _nameHash = 0; return value; }
+    private string TakeName()
+    {
+        int len = buffer.Length;
+        int hash = _nameHash;
+        if (nameCache.TryGetValue(hash, out var candidates))
+        {
+            for (int i = 0; i < candidates.Count; i++)
+            {
+                string candidate = candidates[i];
+                if (candidate.Length == len && Matches(buffer, candidate, len))
+                {
+                    buffer.Clear();
+                    _nameHash = 0;
+                    return candidate;
+                }
+            }
+        }
+        string value = buffer.ToString();
+        buffer.Clear();
+        _nameHash = 0;
+        if (_nameCacheCount < MaxCachedNames)
+        {
+            if (nameCache.TryGetValue(hash, out var list)) list.Add(value);
+            else nameCache[hash] = new() { value };
+            _nameCacheCount++;
+        }
+        return value;
+    }
+    private static bool Matches(StringBuilder buffer, string candidate, int len)
+    {
+        for (int i = 0; i < len; i++)
+            if (buffer[i] != candidate[i]) return false;
+        return true;
+    }
     private void TagDelimiter(int c, List<Token> events)
     {
         if (c == '>' && namespaces != null) PublishStart(events);
@@ -472,9 +824,9 @@ public sealed partial class Utf8XmlReader
     }
     private void Emit(List<Token> events, TokenKind kind, string name, string value, string namespaceUri = "")
     {
-        if (tokens == limits.MaxTokens || name.Length > limits.MaxOutputCharacters - output ||
-            value.Length > limits.MaxOutputCharacters - output - name.Length ||
-            namespaceUri.Length > limits.MaxOutputCharacters - output - name.Length - value.Length) Quota("Output limit.");
+        if (tokens == _maxTokens || name.Length > _maxOutputCharacters - output ||
+            value.Length > _maxOutputCharacters - output - name.Length ||
+            namespaceUri.Length > _maxOutputCharacters - output - name.Length - value.Length) Quota("Output limit.");
         output += name.Length + value.Length + namespaceUri.Length; tokens++; tokenScalars = 0;
         events.Add(new Token(kind, name, value) { NamespaceUri = namespaceUri });
     }
@@ -489,7 +841,7 @@ public sealed partial class Utf8XmlReader
     }
     private void AccumulateReference(int c)
     {
-        if (referenceLength == limits.MaxTokenScalars) Quota("Invalid reference.");
+        if (referenceLength == _maxTokenScalars) Quota("Invalid reference.");
         if (c > 127 || Space(c)) Fail("Invalid reference.");
         if (referenceLength == 0) referenceNumeric = c == '#';
         if (!referenceNumeric)
