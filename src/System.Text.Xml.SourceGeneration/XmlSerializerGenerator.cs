@@ -2254,6 +2254,62 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             m.Parameters.Length == 0);
     }
 
+    private static bool CanEmitTrySerializeBufferWriter(IAssemblySymbol coreAssembly)
+    {
+        var ctx = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializerContext");
+        var buf = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastUtf8Buffer");
+        if (ctx is not INamedTypeSymbol ctxType || buf is not INamedTypeSymbol bufType) return false;
+        bool hasCtxMethod = ctxType.GetMembers("TrySerialize").OfType<IMethodSymbol>().Any(m =>
+            !m.IsStatic && m.IsVirtual && m.DeclaredAccessibility == Accessibility.Public &&
+            m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+            m.Parameters.Length == 3 &&
+            m.Parameters[2].RefKind == RefKind.None &&
+            m.Parameters[2].Type is INamedTypeSymbol { Name: "IBufferWriter", TypeArguments.Length: 1 } bw &&
+            bw.ContainingNamespace.ToDisplayString() == "System.Buffers" &&
+            bw.TypeArguments[0].SpecialType == SpecialType.System_Byte);
+        bool hasBufCopyTo = bufType.GetMembers("CopyTo").OfType<IMethodSymbol>().Any(m =>
+            !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+            m.Parameters.Length == 1 &&
+            m.Parameters[0].Type is INamedTypeSymbol { Name: "IBufferWriter", TypeArguments.Length: 1 } bw &&
+            bw.ContainingNamespace.ToDisplayString() == "System.Buffers" &&
+            bw.TypeArguments[0].SpecialType == SpecialType.System_Byte);
+        return hasCtxMethod && hasBufCopyTo;
+    }
+
+    private static bool CanEmitTrySerializeStream(IAssemblySymbol coreAssembly)
+    {
+        var ctx = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializerContext");
+        var buf = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastUtf8Buffer");
+        if (ctx is not INamedTypeSymbol ctxType || buf is not INamedTypeSymbol bufType) return false;
+        bool hasCtxMethod = ctxType.GetMembers("TrySerialize").OfType<IMethodSymbol>().Any(m =>
+            !m.IsStatic && m.IsVirtual && m.DeclaredAccessibility == Accessibility.Public &&
+            m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+            m.Parameters.Length == 3 &&
+            m.Parameters[2].RefKind == RefKind.None &&
+            m.Parameters[2].Type.ToDisplayString() == "System.IO.Stream");
+        bool hasBufSpan = bufType.GetMembers("WrittenSpan").OfType<IPropertySymbol>().Any(p =>
+            !p.IsStatic && p.DeclaredAccessibility == Accessibility.Public && p.GetMethod is not null);
+        return hasCtxMethod && hasBufSpan;
+    }
+
+    private static bool CanEmitTrySerializeToString(IAssemblySymbol coreAssembly)
+    {
+        var ctx = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializerContext");
+        var buf = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastUtf8Buffer");
+        if (ctx is not INamedTypeSymbol ctxType || buf is not INamedTypeSymbol bufType) return false;
+        bool hasCtxMethod = ctxType.GetMembers("TrySerializeToString").OfType<IMethodSymbol>().Any(m =>
+            !m.IsStatic && m.IsVirtual && m.DeclaredAccessibility == Accessibility.Public &&
+            m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+            m.Parameters.Length == 3 &&
+            m.Parameters[2].RefKind == RefKind.Out &&
+            m.Parameters[2].Type.SpecialType == SpecialType.System_String);
+        bool hasBufMethod = bufType.GetMembers("ToUtf16String").OfType<IMethodSymbol>().Any(m =>
+            !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+            m.ReturnType.SpecialType == SpecialType.System_String &&
+            m.Parameters.Length == 0);
+        return hasCtxMethod && hasBufMethod;
+    }
+
     private static bool IsWriteSupportedScalar(IAssemblySymbol coreAssembly, INamedTypeSymbol named, bool extendedWriteScalars)
     {
         if (named.SpecialType is SpecialType.System_String or SpecialType.System_Boolean or
@@ -3945,8 +4001,20 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 EmitWriteAttributes(b, coreAssembly, m, supportsUtf8Literals);
                 EmitWriteMethod(b, m, coreAssembly, module, writeModels, nsModels, supportIndentation, supportsUtf8Literals);
             }
-            b.AppendLine("public override bool TrySerialize(global::System.Type type, global::System.Object? value, out byte[]? bytes) {");
-            b.AppendLine("if (" + editionCheck + writeInteropCheck + (supportIndentation ? "" : "Options.WriteIndented || ") + "Options.Converters.Count != 0 || (Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never && Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingNull && Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault) || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) { bytes = null; return false; }");
+            bool canBufferWriter = CanEmitTrySerializeBufferWriter(coreAssembly);
+            bool canStream = CanEmitTrySerializeStream(coreAssembly);
+            bool canString = CanEmitTrySerializeToString(coreAssembly);
+            bool emitStreamingOverloads = canBufferWriter || canStream || canString;
+            if (emitStreamingOverloads)
+            {
+                b.AppendLine("private bool __TrySerializeCore(global::System.Type type, global::System.Object? value, ref global::System.Text.Xml.Internal.FastUtf8Buffer sb) {");
+                b.AppendLine("if (" + editionCheck + writeInteropCheck + (supportIndentation ? "" : "Options.WriteIndented || ") + "Options.Converters.Count != 0 || (Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never && Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingNull && Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault) || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) return false;");
+            }
+            else
+            {
+                b.AppendLine("public override bool TrySerialize(global::System.Type type, global::System.Object? value, out byte[]? bytes) {");
+                b.AppendLine("if (" + editionCheck + writeInteropCheck + (supportIndentation ? "" : "Options.WriteIndented || ") + "Options.Converters.Count != 0 || (Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never && Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingNull && Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault) || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) { bytes = null; return false; }");
+            }
             b.AppendLine("bool __ignoreNull = Options.IgnoreNullValues || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never;");
             b.AppendLine("bool __ignoreDefault = Options.DefaultIgnoreCondition == global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault;");
             foreach (var m in writeModels)
@@ -3956,14 +4024,22 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.AppendLine();
                 b.Append("var __v = value as ").Append(full).Append(";");
                 b.AppendLine();
-                b.Append("if (__v is null || ((global::System.Object)__v).GetType() != typeof(").Append(full).Append(")) { bytes = null; return false; }");
-                b.AppendLine();
-                b.Append("global::System.Span<byte> __init = stackalloc byte[512];");
-                b.AppendLine();
-                b.Append("var sb = new global::System.Text.Xml.Internal.FastUtf8Buffer(__init);");
-                b.AppendLine();
-                b.Append("try {");
-                b.AppendLine();
+                if (emitStreamingOverloads)
+                {
+                    b.Append("if (__v is null || ((global::System.Object)__v).GetType() != typeof(").Append(full).Append(")) return false;");
+                    b.AppendLine();
+                }
+                else
+                {
+                    b.Append("if (__v is null || ((global::System.Object)__v).GetType() != typeof(").Append(full).Append(")) { bytes = null; return false; }");
+                    b.AppendLine();
+                    b.Append("global::System.Span<byte> __init = stackalloc byte[512];");
+                    b.AppendLine();
+                    b.Append("var sb = new global::System.Text.Xml.Internal.FastUtf8Buffer(__init);");
+                    b.AppendLine();
+                    b.Append("try {");
+                    b.AppendLine();
+                }
                 var rootTextMember = GetTextMember(coreAssembly, m);
                 if (rootTextMember is not null && IsNullableValueType(rootTextMember.Type))
                 {
@@ -4028,19 +4104,78 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     b.Append("else { sb.Length = __bodyC - 1; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).Append("); }");
                     b.AppendLine();
                 }
-                b.Append("bytes = sb.ToArray();");
-                b.AppendLine();
-                b.Append("return true;");
-                b.AppendLine();
-                b.Append("} finally { sb.Dispose(); }");
-                b.AppendLine();
+                if (emitStreamingOverloads)
+                {
+                    b.Append("return true;");
+                    b.AppendLine();
+                }
+                else
+                {
+                    b.Append("bytes = sb.ToArray();");
+                    b.AppendLine();
+                    b.Append("return true;");
+                    b.AppendLine();
+                    b.Append("} finally { sb.Dispose(); }");
+                    b.AppendLine();
+                }
                 b.Append("}");
                 b.AppendLine();
             }
-            b.Append("bytes = null;");
-            b.AppendLine();
-            b.Append("return false; }");
-            b.AppendLine();
+            if (emitStreamingOverloads)
+            {
+                b.Append("return false; }");
+                b.AppendLine();
+                b.AppendLine("public override bool TrySerialize(global::System.Type type, global::System.Object? value, out byte[]? bytes) {");
+                b.AppendLine("global::System.Span<byte> __init = stackalloc byte[512];");
+                b.AppendLine("var sb = new global::System.Text.Xml.Internal.FastUtf8Buffer(__init);");
+                b.AppendLine("try {");
+                b.AppendLine("if (!__TrySerializeCore(type, value, ref sb)) { bytes = null; return false; }");
+                b.AppendLine("bytes = sb.ToArray();");
+                b.AppendLine("return true;");
+                b.AppendLine("} finally { sb.Dispose(); } }");
+                if (canBufferWriter)
+                {
+                    b.AppendLine("public override bool TrySerialize(global::System.Type type, global::System.Object? value, global::System.Buffers.IBufferWriter<byte> destination) {");
+                    b.AppendLine("if (destination is null) throw new global::System.ArgumentNullException(nameof(destination));");
+                    b.AppendLine("global::System.Span<byte> __init = stackalloc byte[512];");
+                    b.AppendLine("var sb = new global::System.Text.Xml.Internal.FastUtf8Buffer(__init);");
+                    b.AppendLine("try {");
+                    b.AppendLine("if (!__TrySerializeCore(type, value, ref sb)) return false;");
+                    b.AppendLine("sb.CopyTo(destination);");
+                    b.AppendLine("return true;");
+                    b.AppendLine("} finally { sb.Dispose(); } }");
+                }
+                if (canStream)
+                {
+                    b.AppendLine("public override bool TrySerialize(global::System.Type type, global::System.Object? value, global::System.IO.Stream destination) {");
+                    b.AppendLine("if (destination is null) throw new global::System.ArgumentNullException(nameof(destination));");
+                    b.AppendLine("global::System.Span<byte> __init = stackalloc byte[512];");
+                    b.AppendLine("var sb = new global::System.Text.Xml.Internal.FastUtf8Buffer(__init);");
+                    b.AppendLine("try {");
+                    b.AppendLine("if (!__TrySerializeCore(type, value, ref sb)) return false;");
+                    b.AppendLine("destination.Write(sb.WrittenSpan);");
+                    b.AppendLine("return true;");
+                    b.AppendLine("} finally { sb.Dispose(); } }");
+                }
+                if (canString)
+                {
+                    b.AppendLine("public override bool TrySerializeToString(global::System.Type type, global::System.Object? value, out string? xml) {");
+                    b.AppendLine("global::System.Span<byte> __init = stackalloc byte[512];");
+                    b.AppendLine("var sb = new global::System.Text.Xml.Internal.FastUtf8Buffer(__init);");
+                    b.AppendLine("try {");
+                    b.AppendLine("if (!__TrySerializeCore(type, value, ref sb)) { xml = null; return false; }");
+                    b.AppendLine("xml = sb.ToUtf16String();");
+                    b.AppendLine("return true;");
+                    b.AppendLine("} finally { sb.Dispose(); } }");
+                }
+            }
+            else
+            {
+                b.Append("bytes = null;");
+                b.AppendLine();
+                b.Append("return false; }");
+                b.AppendLine();
+            }
         }
         b.AppendLine("public override global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo? GetTypeInfo(global::System.Type type) {");
         for (var i = 0; i < models.Count; i++)
