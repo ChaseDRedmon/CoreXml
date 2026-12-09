@@ -277,13 +277,13 @@ public sealed class FastPathAttributeTests
     {
         // Review regression (P1): 'xmlns = "uri"' inside another attribute's quoted value must not fabricate a default
         // namespace. With the fabricated binding the nested Inner element passed its mapped-namespace check and the fast
-        // path materialized values reflection leaves unmapped; the token walk now skips whole values, so Inner stays
-        // unmatched, the fast path declines, and both paths agree on a null Inner.
+        // path materialized values reflection leaves unmapped; the token walk skips whole values, so Inner stays
+        // unmatched (and is skipped as an unknown element under #450), and both paths agree on a null Inner.
         var xml = Encoding.UTF8.GetBytes("<NsAttrModel RootAttr='x xmlns = \"http://example.com\"'><Inner><B xmlns=\"\">b</B></Inner></NsAttrModel>");
-        Assert.False(NsCtx.TryDeserialize(typeof(NsAttrModel), xml, out _));
-        var fast = S.Deserialize<NsAttrModel>(xml, NsCtx)!;
+        Assert.True(NsCtx.TryDeserialize(typeof(NsAttrModel), xml, out var fastObj));
+        var fast = Assert.IsType<NsAttrModel>(fastObj);
         var reflection = S.Deserialize<NsAttrModel>(new MemoryStream(xml), Options)!;
         Assert.Null(reflection.Inner);
-        Assert.Equal(reflection.Inner is null, fast.Inner is null);
+        Assert.Null(fast.Inner);
     }
 }

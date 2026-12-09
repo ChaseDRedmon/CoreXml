@@ -298,6 +298,17 @@ public ref struct FastUtf8Buffer
         _pos += written;
     }
 
+    public void WriteFormat(float value)
+    {
+        if (float.IsNegativeInfinity(value)) { Write("-INF"u8); return; }
+        if (float.IsPositiveInfinity(value)) { Write("INF"u8); return; }
+        if (value == 0 && float.IsNegative(value)) { Write("-0"u8); return; }
+        int written;
+        while (!value.TryFormat(_span.Slice(_pos), out written, "R", NumberFormatInfo.InvariantInfo))
+            Grow(32);
+        _pos += written;
+    }
+
     public void WriteFormat(double value)
     {
         if (double.IsNegativeInfinity(value)) { Write("-INF"u8); return; }
@@ -307,6 +318,164 @@ public ref struct FastUtf8Buffer
         while (!value.TryFormat(_span.Slice(_pos), out written, "R", NumberFormatInfo.InvariantInfo))
             Grow(64);
         _pos += written;
+    }
+
+    public void WriteFormat(decimal value)
+    {
+        int written;
+        while (!value.TryFormat(_span.Slice(_pos), out written, default, NumberFormatInfo.InvariantInfo))
+            Grow(32);
+        _pos += written;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    public void WriteFormat(Guid value)
+    {
+        if (!Utf8Formatter.TryFormat(value, _span.Slice(_pos), out int written))
+        {
+            Grow(36);
+            Utf8Formatter.TryFormat(value, _span.Slice(_pos), out written);
+        }
+        _pos += written;
+    }
+
+    public void WriteFormat(DateTime value)
+    {
+        Span<byte> dst = GetSpan(34);
+        int p = WriteCalendarTimestamp(dst, value);
+        switch (value.Kind)
+        {
+            case DateTimeKind.Utc:
+                dst[p++] = (byte)'Z';
+                break;
+            case DateTimeKind.Local:
+                p += WriteOffset(dst.Slice(p), TimeZoneInfo.Local.GetUtcOffset(value));
+                break;
+        }
+        _pos += p;
+    }
+
+    public void WriteFormat(DateTimeOffset value)
+    {
+        Span<byte> dst = GetSpan(34);
+        int p = WriteCalendarTimestamp(dst, value.DateTime);
+        TimeSpan offset = value.Offset;
+        if (offset == TimeSpan.Zero)
+            dst[p++] = (byte)'Z';
+        else
+            p += WriteOffset(dst.Slice(p), offset);
+        _pos += p;
+    }
+
+    public void WriteFormat(TimeSpan value)
+    {
+        long ticks = value.Ticks;
+        ulong magnitude = ticks < 0 ? (ulong)(-(ticks + 1)) + 1 : (ulong)ticks;
+        if (ticks < 0) Write("-P"u8);
+        else WriteByte((byte)'P');
+        ulong days = magnitude / (ulong)TimeSpan.TicksPerDay;
+        ulong remainder = magnitude % (ulong)TimeSpan.TicksPerDay;
+        if (days != 0)
+        {
+            WriteFormat(days);
+            WriteByte((byte)'D');
+        }
+        if (remainder != 0 || magnitude == 0)
+        {
+            WriteByte((byte)'T');
+            ulong hours = remainder / (ulong)TimeSpan.TicksPerHour;
+            remainder %= (ulong)TimeSpan.TicksPerHour;
+            ulong minutes = remainder / (ulong)TimeSpan.TicksPerMinute;
+            remainder %= (ulong)TimeSpan.TicksPerMinute;
+            ulong seconds = remainder / (ulong)TimeSpan.TicksPerSecond;
+            int fraction = (int)(remainder % (ulong)TimeSpan.TicksPerSecond);
+            if (hours != 0)
+            {
+                WriteFormat(hours);
+                WriteByte((byte)'H');
+            }
+            if (minutes != 0)
+            {
+                WriteFormat(minutes);
+                WriteByte((byte)'M');
+            }
+            if (seconds != 0 || fraction != 0 || magnitude == 0)
+            {
+                WriteFormat(seconds);
+                if (fraction != 0)
+                {
+                    Span<byte> fracDst = GetSpan(8);
+                    _pos += WriteTrimmedFraction(fracDst, fraction);
+                }
+                WriteByte((byte)'S');
+            }
+        }
+    }
+
+    private static int WriteCalendarTimestamp(Span<byte> dst, DateTime value)
+    {
+        int year = value.Year;
+        int month = value.Month;
+        int day = value.Day;
+        long tod = value.Ticks % TimeSpan.TicksPerDay;
+        int totalSec = (int)(tod / TimeSpan.TicksPerSecond);
+        int fraction = (int)(tod % TimeSpan.TicksPerSecond);
+        int hour = totalSec / 3600;
+        int rem = totalSec - hour * 3600;
+        int minute = rem / 60;
+        int second = rem - minute * 60;
+
+        dst[0] = (byte)('0' + year / 1000);
+        dst[1] = (byte)('0' + (year / 100) % 10);
+        dst[2] = (byte)('0' + (year / 10) % 10);
+        dst[3] = (byte)('0' + year % 10);
+        dst[4] = (byte)'-';
+        dst[5] = (byte)('0' + month / 10);
+        dst[6] = (byte)('0' + month % 10);
+        dst[7] = (byte)'-';
+        dst[8] = (byte)('0' + day / 10);
+        dst[9] = (byte)('0' + day % 10);
+        dst[10] = (byte)'T';
+        dst[11] = (byte)('0' + hour / 10);
+        dst[12] = (byte)('0' + hour % 10);
+        dst[13] = (byte)':';
+        dst[14] = (byte)('0' + minute / 10);
+        dst[15] = (byte)('0' + minute % 10);
+        dst[16] = (byte)':';
+        dst[17] = (byte)('0' + second / 10);
+        dst[18] = (byte)('0' + second % 10);
+        if (fraction == 0) return 19;
+        return 19 + WriteTrimmedFraction(dst.Slice(19), fraction);
+    }
+
+    private static int WriteTrimmedFraction(Span<byte> dst, int fraction)
+    {
+        dst[0] = (byte)'.';
+        int f = fraction;
+        dst[7] = (byte)('0' + f % 10); f /= 10;
+        dst[6] = (byte)('0' + f % 10); f /= 10;
+        dst[5] = (byte)('0' + f % 10); f /= 10;
+        dst[4] = (byte)('0' + f % 10); f /= 10;
+        dst[3] = (byte)('0' + f % 10); f /= 10;
+        dst[2] = (byte)('0' + f % 10); f /= 10;
+        dst[1] = (byte)('0' + f);
+        int len = 8;
+        while (dst[len - 1] == (byte)'0') len--;
+        return len;
+    }
+
+    private static int WriteOffset(Span<byte> dst, TimeSpan offset)
+    {
+        dst[0] = offset < TimeSpan.Zero ? (byte)'-' : (byte)'+';
+        offset = offset.Duration();
+        int h = offset.Hours;
+        int m = offset.Minutes;
+        dst[1] = (byte)('0' + h / 10);
+        dst[2] = (byte)('0' + h % 10);
+        dst[3] = (byte)':';
+        dst[4] = (byte)('0' + m / 10);
+        dst[5] = (byte)('0' + m % 10);
+        return 6;
     }
 
     public readonly byte[] ToArray() => _span.Slice(0, _pos).ToArray();
