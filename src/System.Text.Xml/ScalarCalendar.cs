@@ -181,6 +181,175 @@ internal static class ScalarCalendar
         return value;
     }
 
+    internal static bool TryParseDateTimeUtf8(ReadOnlySpan<byte> text, out DateTime result)
+    {
+        if (!TryParseUtf8Core(text, out DateTime value, out int zone, out TimeSpan offset))
+        {
+            result = default;
+            return false;
+        }
+        if (zone == 0) { result = value; return true; }
+        if (zone == 1) { result = DateTime.SpecifyKind(value, DateTimeKind.Utc); return true; }
+
+        long utcTicks = value.Ticks - offset.Ticks;
+        if (utcTicks >= DateTime.MinValue.Ticks && utcTicks <= DateTime.MaxValue.Ticks)
+        {
+            result = new DateTime(utcTicks, DateTimeKind.Utc).ToLocalTime();
+            return true;
+        }
+        long localTicks = utcTicks + TimeZoneInfo.Local.GetUtcOffset(value).Ticks;
+        result = new DateTime(Math.Clamp(localTicks, DateTime.MinValue.Ticks, DateTime.MaxValue.Ticks), DateTimeKind.Local);
+        return true;
+    }
+
+    internal static bool TryParseDateTimeOffsetUtf8(ReadOnlySpan<byte> text, out DateTimeOffset result)
+    {
+        if (!TryParseUtf8Core(text, out DateTime value, out int zone, out TimeSpan offset))
+        {
+            result = default;
+            return false;
+        }
+        TimeSpan finalOffset = zone == 0 ? TimeZoneInfo.Local.GetUtcOffset(value) : offset;
+        long utcTicks = value.Ticks - finalOffset.Ticks;
+        if (finalOffset.Ticks < -TimeSpan.TicksPerHour * 14 || finalOffset.Ticks > TimeSpan.TicksPerHour * 14 ||
+            utcTicks < DateTime.MinValue.Ticks || utcTicks > DateTime.MaxValue.Ticks)
+        {
+            result = default;
+            return false;
+        }
+        result = new DateTimeOffset(value, finalOffset);
+        return true;
+    }
+
+    private static bool TryParseUtf8Core(ReadOnlySpan<byte> text, out DateTime result, out int zone, out TimeSpan offset)
+    {
+        result = default;
+        zone = 0;
+        offset = TimeSpan.Zero;
+        if (text.IsEmpty) return false;
+
+        if (text[^1] is (byte)'Z' or (byte)'z')
+        {
+            zone = 1;
+            text = text[..^1];
+        }
+        else if (text.Length >= 6 && text[^6] is (byte)'+' or (byte)'-'
+            && text[^3] == (byte)':' && DigitsUtf8(text, text.Length - 5, 2) is >= 0 and int zh
+            && DigitsUtf8(text, text.Length - 2, 2) is >= 0 and int zm)
+        {
+            int sign = text[^6] == (byte)'-' ? -1 : 1;
+            offset = new TimeSpan(sign * zh, sign * zm, 0);
+            zone = 2;
+            text = text[..^6];
+        }
+
+        int year = 1904, month = 1, day = 1;
+        int timeStart = -1;
+        bool currentYear = false;
+        bool timeOnly = text.Length >= 8 && text[2] == (byte)':';
+        bool valid;
+        if (timeOnly)
+        {
+            timeStart = 0;
+            valid = true;
+        }
+        else if (text.Length >= 10 && text[4] == (byte)'-' && text[7] == (byte)'-')
+        {
+            year = DigitsUtf8(text, 0, 4);
+            month = DigitsUtf8(text, 5, 2);
+            day = DigitsUtf8(text, 8, 2);
+            valid = text.Length == 10 || (text.Length >= 19 && text[10] == (byte)'T');
+            if (text.Length >= 19) timeStart = 11;
+        }
+        else if (text.Length == 7 && text[0] != (byte)'-' && text[4] == (byte)'-')
+        {
+            year = DigitsUtf8(text, 0, 4);
+            month = DigitsUtf8(text, 5, 2);
+            valid = true;
+        }
+        else if (text.Length == 4 && text[0] != (byte)'-')
+        {
+            year = DigitsUtf8(text, 0, 4);
+            valid = true;
+        }
+        else if (text.Length == 7 && text.StartsWith("--"u8) && text[4] == (byte)'-')
+        {
+            month = DigitsUtf8(text, 2, 2);
+            day = DigitsUtf8(text, 5, 2);
+            valid = true;
+        }
+        else if (text.Length == 5 && text.StartsWith("---"u8))
+        {
+            day = DigitsUtf8(text, 3, 2);
+            currentYear = true;
+            valid = true;
+        }
+        else if ((text.Length == 4 || (text.Length == 6 && text[4..].SequenceEqual("--"u8))) && text.StartsWith("--"u8))
+        {
+            month = DigitsUtf8(text, 2, 2);
+            currentYear = true;
+            valid = true;
+        }
+        else
+        {
+            valid = false;
+        }
+
+        if (!valid || year < 1 || year > 9999 || month < 1 || month > 12 || day < 1 || day > DateTime.DaysInMonth(year, month))
+            return false;
+
+        int hour = 0, minute = 0, second = 0, fraction = 0;
+        if (timeStart >= 0)
+        {
+            ReadOnlySpan<byte> time = text[timeStart..];
+            hour = DigitsUtf8(time, 0, 2);
+            minute = DigitsUtf8(time, 3, 2);
+            second = DigitsUtf8(time, 6, 2);
+            if (time.Length < 8 || time[2] != (byte)':' || time[5] != (byte)':'
+                || hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59)
+                return false;
+            if (time.Length > 8)
+            {
+                if (time[8] != (byte)'.' || time.Length == 9) return false;
+                ReadOnlySpan<byte> digits = time[9..];
+                int firstDiscarded = 0;
+                bool trailingNonzero = false;
+                for (int i = 0; i < digits.Length; i++)
+                {
+                    int digit = digits[i] - (byte)'0';
+                    if ((uint)digit > 9) return false;
+                    if (i < 7) fraction = fraction * 10 + digit;
+                    else if (i == 7) firstDiscarded = digit;
+                    else trailingNonzero |= digit != 0;
+                }
+                for (int i = digits.Length; i < 7; i++) fraction *= 10;
+                if (firstDiscarded > 5 || (firstDiscarded == 5 && (trailingNonzero || (fraction & 1) != 0)))
+                    fraction++;
+            }
+        }
+
+        long baseTicks = new DateTime(year, month, day, hour, minute, second).Ticks;
+        if (baseTicks > DateTime.MaxValue.Ticks - fraction) return false;
+        DateTime value = new(baseTicks + fraction);
+        if (timeOnly) result = DateTime.SpecifyKind(DateTime.Now.Date, DateTimeKind.Unspecified).Add(value.TimeOfDay);
+        else if (currentYear) result = new DateTime(DateTime.Now.Year, value.Month, value.Day);
+        else result = value;
+        return true;
+    }
+
+    private static int DigitsUtf8(ReadOnlySpan<byte> text, int start, int count)
+    {
+        if (start < 0 || start > text.Length - count) return -1;
+        int value = 0;
+        foreach (byte ch in text.Slice(start, count))
+        {
+            int digit = ch - (byte)'0';
+            if ((uint)digit > 9) return -1;
+            value = value * 10 + digit;
+        }
+        return value;
+    }
+
     private static FormatException BadFormat(string text) =>
         new($"The string '{text}' is not a valid AllXsd value.");
 }
