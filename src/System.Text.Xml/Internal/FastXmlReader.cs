@@ -761,6 +761,20 @@ public sealed class FastXmlReader
                 else if (IsNamespaceDeclaration(name) && name.Length > 6 && IndexOf(_bytes[v], v + 1) == v + 1)
                     StructuralError = true; // a prefixed declaration must bind a non-empty URI ('xmlns:p=""'); the default
                                             // empty declaration (xmlns="") stays legal, as reflection accepts it
+                else
+                {
+                    // Issue #402 review P2-1: a literal '<' inside any attribute value is malformed XML and
+                    // reflection rejects it ("'<' is not permitted in an attribute value"), but unknown values are
+                    // never decoded here, so latch it while the token walk already spans the region. An unterminated
+                    // quote cannot reach this branch: IndexOfOutsideQuotes consumes to EOF and TruncatedOpenTag declines.
+                    byte quote = _bytes[v];
+                    int close = v + 1;
+                    while (close < _attrEnd && _bytes[close] != quote)
+                    {
+                        if (_bytes[close] == (byte)'<') { StructuralError = true; break; }
+                        close++;
+                    }
+                }
             }
             i = next;
         }
