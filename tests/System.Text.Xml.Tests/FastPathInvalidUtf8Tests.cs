@@ -113,7 +113,7 @@ public class FastPathInvalidUtf8Tests
         Assert.NotNull(ex);
         Assert.Contains(InvalidMsg, ex!.Message);
 
-        var r3 = Bytes("<U8TextOuter><TA A=\"x\" ", new byte[] { 0xFF }, "z="1"></TA></U8TextOuter>");
+        var r3 = Bytes("<U8TextOuter><TA A=\"x\" ", new byte[] { 0xFF }, "z=\"1\"></TA></U8TextOuter>");
         Assert.False(Ctx().TryDeserialize(typeof(U8TextOuter), r3, out _));
     }
 
