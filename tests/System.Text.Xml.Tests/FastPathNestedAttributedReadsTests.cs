@@ -160,6 +160,25 @@ public class FastPathNestedAttributedReadsTests
     }
 
     [Fact]
+    public void MalformedAttributeValues_Decline_NestedAndItem()
+    {
+        // Oracle S1/S2: a literal '<' in any attribute value is malformed; reflection throws
+        // "'<' is not permitted in an attribute value." while the relaxed gates previously accepted
+        // unknown values they never decoded. ValidateAttributeRegion now latches during the token walk.
+        var nested = Utf("<RDOuter><At A=\"x\" Z=\"<\"></At></RDOuter>");
+        Assert.False(Ctx().TryDeserialize(typeof(RDOuter), nested, out _));
+        var nestedEx = Xunit.Record.Exception(() => S.Deserialize(nested, typeof(RDOuter), new XmlSerializerOptions()));
+        Assert.NotNull(nestedEx);
+        Assert.Contains("not permitted in an attribute value", nestedEx!.Message);
+
+        var item = Utf("<RDOuter><Items><Item A=\"y\" Z=\"<\"><E>1</E></Item></Items></RDOuter>");
+        Assert.False(Ctx().TryDeserialize(typeof(RDOuter), item, out _));
+        var itemEx = Xunit.Record.Exception(() => S.Deserialize(item, typeof(RDOuter), new XmlSerializerOptions()));
+        Assert.NotNull(itemEx);
+        Assert.Contains("not permitted in an attribute value", itemEx!.Message);
+    }
+
+    [Fact]
     public void NilForms_StayWithReflection()
     {
         // Oracle D1/H1b/G: full-form nil and attributed nil items decline (#294 deferral kept intact by the
