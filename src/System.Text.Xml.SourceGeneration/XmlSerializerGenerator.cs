@@ -2362,7 +2362,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         // reader loop, which an empty pending cannot reproduce (probe run-9 showed null vs ""), so self-closing
         // shapes of text-child members stay declined for reflection.
         bool covNested = covObj is not null && covObj.TypeKind == TypeKind.Class && readModels.Contains(covObj)
-            && GetTextMember(coreAssembly, covObj) is null;
+            && GetTextMember(coreAssembly, covObj) is null && !HasRequiredMember(coreAssembly, covObj);
         bool covColl = !covNested && (covT is IArrayTypeSymbol || (covT is INamedTypeSymbol covListed && IsSupportedCollectionType(module, covListed)));
         if (covNested || covColl)
         {
@@ -2436,6 +2436,12 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         b.AppendLine();
     }
 
+    // #360's required-presence rule lives at Read… completion, so an empty pending must not bypass it:
+    // models with any [XmlRequired] member decline self-closing acceptance and let reflection report the
+    // absence instead (probe run-11 caught FAST silently accepting <R /> / <Item /> where REF throws).
+    private static bool HasRequiredMember(IAssemblySymbol coreAssembly, INamedTypeSymbol model) =>
+        Properties(model).Any(pr => Find(coreAssembly, pr, Required) is not null);
+
     // The pending-or-scalar element type of a collection's backing list; shared by the item loop and the
     // self-closing wrapper acceptance so both spellings build the same List<T>.
     private static string CollectionItemDisplay(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol t, List<INamedTypeSymbol> readModels)
@@ -2469,7 +2475,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.Append("    if (r.IsSelfClosing) { __list.Add(string.Empty); continue; }");
         }
         else if (itemNamed is INamedTypeSymbol nmItem && nmItem.TypeKind == TypeKind.Class && readModels.Contains(nmItem)
-            && GetTextMember(coreAssembly, nmItem) is null)
+            && GetTextMember(coreAssembly, nmItem) is null && !HasRequiredMember(coreAssembly, nmItem))
         {
             // #279 coverage rank (oracle runs 5-6): a self-closing model item materializes a default entry,
             // matching reflection's <Item /> -> defaults rule; attributed and prefixed shapes still decline.
