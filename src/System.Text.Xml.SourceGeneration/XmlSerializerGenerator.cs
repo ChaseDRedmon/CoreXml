@@ -3379,7 +3379,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 b.AppendLine();
                 b.Append("var __v = value as ").Append(full).Append(";");
                 b.AppendLine();
-                b.Append("if (__v is null) { bytes = null; return false; }");
+                // Reflection requires exact runtime-type identity for object models ("Polymorphism
+                // requires an explicit converter (not implicit type truncation).", XmlSerializer.cs), so a
+                // subclass instance declines here instead of the emitted route silently writing the base view.
+                b.Append("if (__v is null || __v.GetType() != typeof(").Append(full).Append(")) { bytes = null; return false; }");
                 b.AppendLine();
                 b.Append("var sb = new global::System.Text.StringBuilder(512);");
                 b.AppendLine();
