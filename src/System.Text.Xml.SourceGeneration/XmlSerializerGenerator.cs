@@ -2933,11 +2933,15 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     b.AppendLine();
                     EmitNilElement(b, xmlName, childNs, model, nsModels);
                     b.AppendLine();
-                    b.Append("} else if (__cn.").Append(childTextProp).Append(" is not null) {");
+                    b.Append("} else {");
                     b.AppendLine();
-                    // Guard before EmitNestedElementOpen: it appends the child's attributes (review P2-2 ordering),
-                    // and this branch reaches Serialize only after them.
+                    // Review round 2: reflection rejects a runtime-type mismatch before reading ANY child member
+                    // (XmlSerializer.cs:738 precedes text checks and attribute enumeration), so one guard at the top
+                    // of this block precedes every __cn read - including the nullable-text branch condition itself.
+                    // The self-closing rewrite never invokes Serialize{M}, so the method-entry guard cannot cover it.
                     EmitIdentityGuard(b, "__cn", nested, "__idT");
+                    b.Append("    if (__cn.").Append(childTextProp).Append(" is not null) {");
+                    b.AppendLine();
                     EmitNestedElementOpen(b, xmlName, coreAssembly, nested, "__cn", nsModels, model, childNs, "    ");
                     b.Append("    sb.Append(").Append(Literal(">")).Append(");");
                     b.AppendLine();
@@ -2945,13 +2949,12 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                     b.AppendLine();
                     b.Append("    sb.Append(").Append(Literal("</" + xmlName + ">")).Append(");");
                     b.AppendLine();
-                    b.Append("} else {");
+                    b.Append("    } else {");
                     b.AppendLine();
-                    // Review P2-1: the self-closing rewrite never invokes Serialize{M}, so the entry guard cannot
-                    // fire here; a derived child with null text must still be rejected before any attribute read.
-                    EmitIdentityGuard(b, "__cn", nested, "__idT");
                     EmitNestedElementOpen(b, xmlName, coreAssembly, nested, "__cn", nsModels, model, childNs, "    ");
                     b.Append("    sb.Append(").Append(Literal(" />")).Append(");");
+                    b.AppendLine();
+                    b.Append("    }");
                     b.AppendLine();
                     b.Append("}");
                     b.AppendLine();
