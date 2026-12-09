@@ -38,7 +38,7 @@ public sealed class RuntimeTypeContextStreamTests
         int calls = 0;
         var context = new OptionsContext(factory: () => { calls++; throw new Exception("unexpected factory"); });
         using var stream = new SpyStream();
-        Assert.Equal("utf8Xml", Assert.Throws<ArgumentNullException>(() => S.Serialize(null!, null, (Type)null!, (XmlSerializerContext)null!)).ParamName);
+        Assert.Equal("utf8Xml", Assert.Throws<ArgumentNullException>(() => S.Serialize((Stream)null!, null, (Type)null!, (XmlSerializerContext)null!)).ParamName);
         Assert.Equal("inputType", Assert.Throws<ArgumentNullException>(() => S.Serialize(stream, null, (Type)null!, context)).ParamName);
         Assert.Equal("inputType", Assert.Throws<ArgumentNullException>(() => S.Serialize(stream, null, (Type)null!, (XmlSerializerContext)null!)).ParamName);
         Assert.Equal("context", Assert.Throws<ArgumentNullException>(() => S.Serialize(stream, null, typeof(void), (XmlSerializerContext)null!)).ParamName);

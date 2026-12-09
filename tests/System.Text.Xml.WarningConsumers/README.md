@@ -1,5 +1,9 @@
 # Actual consumer compiler diagnostics (#14)
 
+## Additive CoreXmlWriter/CoreXmlReader overloads (#258)
+
+`NegativeConsumer.cs` lines 63–74 append `Route46`–`Route57` covering the 12 new `CoreXmlWriter` / `CoreXmlReader` `Serialize` and `Deserialize` overloads (4 `XmlSerializerOptions?`, 4 `XmlSerializerContext`, 4 `XmlSerializerOptions` + `XmlTypeInfo`). The live contract is **58 serializer routes + 6 reflection acquisitions = 64 sites**, requiring **64 IL2026 + 64 IL3050 errors (128 total)**. Positive and analysis-disabled roles still require zero diagnostics. `WriteRoot` gains `bool disposeWriter = true` so caller-owned `CoreXmlWriter` overloads preserve writer ownership without disposal, and `route-policy.json` records `route-46`–`route-57` alongside the updated `WriteRoot` hop.
+
 ## Additive async warning migration (#14 comment 7172807163)
 
 At base `159286d1e69fe9d2344c5877024d1d21947118ed`, the live contract is **46 serializer routes + 6 reflection acquisitions = 52 sites**, requiring **52 IL2026 + 52 IL3050 errors (104 total)**. Positive and analysis-disabled roles still require zero diagnostics. The standalone recipe and shared CLI use the additively extended `expected.json` and unchanged exact jq checker; aggregate counts alone are not acceptance.
