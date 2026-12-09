@@ -365,8 +365,16 @@ public static partial class XmlSerializer
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions? options = null)
     {
-        using var stream = new OwnedByteInput(utf8Xml);
-        return Deserialize<T>(stream, options);
+        options = Prepare(options);
+        var bytes = utf8Xml.ToArray();
+        if (ByteReaderEligible(bytes, options))
+        {
+            using var byteReader = new Internal.Reader.XmlByteReader(bytes, options, normalizeParserFailures: true);
+            return (T?)ReadRoot(byteReader, typeof(T), options);
+        }
+        using var stream = new MemoryStream(bytes, false);
+        using var reader = options.CreateReader(stream);
+        return (T?)ReadRoot(reader, typeof(T), options);
     }
 
     /// <summary>Copies the selected bytes to an owned stream, then reads a complete document using the declared type and selected byte-reader profile.</summary>
@@ -377,8 +385,16 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(returnType);
         _ = ValidateRootType(returnType);
-        using var stream = new OwnedByteInput(utf8Xml);
-        return Deserialize(stream, returnType, options);
+        options = Prepare(options);
+        var bytes = utf8Xml.ToArray();
+        if (ByteReaderEligible(bytes, options))
+        {
+            using var byteReader = new Internal.Reader.XmlByteReader(bytes, options, normalizeParserFailures: true);
+            return ReadRoot(byteReader, returnType, options);
+        }
+        using var stream = new MemoryStream(bytes, false);
+        using var reader = options.CreateReader(stream);
+        return ReadRoot(reader, returnType, options);
     }
 
     /// <summary>Copies input to an owned stream, then reads with explicit options and metadata using the selected byte-reader profile. No zero-copy or total-memory bound is implied.</summary>
@@ -388,8 +404,16 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
-        using var stream = new OwnedByteInput(utf8Xml);
-        return Deserialize(stream, options, typeInfo);
+        options = Prepare(options);
+        var bytes = utf8Xml.ToArray();
+        if (ByteReaderEligible(bytes, options))
+        {
+            using var byteReader = new Internal.Reader.XmlByteReader(bytes, options, normalizeParserFailures: true);
+            return (T?)ReadRoot(byteReader, typeof(T), options, typeInfo);
+        }
+        using var stream = new MemoryStream(bytes, false);
+        using var reader = options.CreateReader(stream);
+        return (T?)ReadRoot(reader, typeof(T), options, typeInfo);
     }
 
     /// <summary>Copies input to an owned stream, then reads using metadata.Type and explicit options with the selected byte-reader profile. No zero-copy or total-memory bound is implied.</summary>
@@ -400,8 +424,16 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         _ = ValidateRootType(typeInfo.Type);
-        using var stream = new OwnedByteInput(utf8Xml);
-        return Deserialize(stream, options, typeInfo);
+        options = Prepare(options);
+        var bytes = utf8Xml.ToArray();
+        if (ByteReaderEligible(bytes, options))
+        {
+            using var byteReader = new Internal.Reader.XmlByteReader(bytes, options, normalizeParserFailures: true);
+            return ReadRoot(byteReader, typeInfo.Type, options, typeInfo);
+        }
+        using var stream = new MemoryStream(bytes, false);
+        using var reader = options.CreateReader(stream);
+        return ReadRoot(reader, typeInfo.Type, options, typeInfo);
     }
 
     /// <summary>Serializes using the context's owned options and existing XML contracts.</summary>
@@ -617,8 +649,36 @@ public static partial class XmlSerializer
             case DepthLimitedXmlReader candidate:
                 candidate.ThrowIfFailed();
                 break;
+            case Internal.Reader.XmlByteReader byteReader:
+                byteReader.ThrowIfFailed();
+                break;
             default:
                 throw new InvalidCastException("Binding requires an owned, guarded document reader.");
+        }
+    }
+
+    // Structural eligibility check for the synchronous byte reader. Parse the document without
+    // invoking any serializer side effects; returns true only when the byte reader completes without
+    // falling back, so the real parse is guaranteed to succeed with the byte reader and a fallback
+    // never repeats user-visible side effects (constructors, setters, converters or callbacks).
+    private static bool ByteReaderEligible(byte[] bytes, XmlSerializerOptions options)
+    {
+        try
+        {
+            using var reader = new Internal.Reader.XmlByteReader(bytes, options);
+            while (reader.Read())
+            {
+                // Structural pass only: no converters, constructors, setters or lifecycle callbacks.
+            }
+            return true;
+        }
+        catch (Internal.Reader.XmlByteReaderFallbackException)
+        {
+            return false;
+        }
+        catch (Internal.Reader.ParserFailure)
+        {
+            return false;
         }
     }
 
