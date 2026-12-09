@@ -1,36 +1,86 @@
 # Performance probes
 
-## Post-#450 & `XmlByteReader` optimization update (`#450` / `#5`)
+## Post-R3 `DefaultJob` (`N >= 12`) steady-state qualified baseline (`0fb3f61`, `#5` / `#285` / `#450`)
 
-**Environment:** SDK `10.0.300`, runtime `.NET 10.0.8 (10.0.8, 10.0.826.23019)` `X64 RyuJIT x86-64-v3`, Concurrent Workstation GC, Linux CachyOS, AMD Ryzen 9 5900X (`12 cores / 24 logical`), sequential CPU 2 affinity (`taskset -c 2`), `DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1`, BDN `--job short`.
+**Measured source:** `0fb3f6108f3b8040d35b82b07d92d6527f32f4b3` (Release build `System.Text.Xml.slnx -c Release`, 0 warnings / 0 errors; all 7 benchmark verify switches pass).
 
-### 1. Fast-path write scalar expansion (`#450`, PR `#451`, `62d9976`)
+**Environment:** SDK `10.0.300`, runtime `.NET 10.0.8 (10.0.8, 10.0.826.23019)` `X64 RyuJIT x86-64-v3`, Concurrent Workstation GC, Linux CachyOS `7.3.6-3-cachyos x86_64`, AMD Ryzen 9 5900X (`12 cores / 24 logical`, CPU governor `performance`), sequential CPU 2 affinity (`taskset -c 2`), `DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1`, BDN `DefaultJob`. Observed child Core SHA-256 across all 187 cases: `B6F9BE40997E85DD30B82A26F7BEB1E5F4559D2876F5CA8CE001C380F0EE9295`.
 
-Expanding `FastUtf8Buffer.WriteFormat` and `XmlSerializerGenerator.IsWriteSupportedScalar` to cover `long`, `float`, `decimal`, `DateTime`, `DateTimeOffset`, `TimeSpan`, and `Guid` moved `NestedBench.GeneratedDefaultWrite` (`Order`, which contains `decimal Total` and `DateTime CreatedAt`) off the reflection/metadata fallback onto the one-pass UTF-8 fast path:
+**Derived 187-row CSV (14 families):** [p4-r3-defaultjob-summary.csv](evidence/p4-r3-defaultjob-summary.csv) (SHA-256 `60c9ab47821a5c331a5704e266397fbc0bc0fb5d9828d7aaf4d0cc74b5ba8cc1`).
 
-| Benchmark (`NestedBench`) | `507f78d` (pre-`#450`) | Post-`#450` (`--job short`) | Same-run `NativeWrite` | Ratio vs Native |
+- **Sample & variance qualification:** All **187/187** unique cases retained `N >= 12` steady-state iterations (`N = 12–99`). **184/187** cases achieved `sample SD / mean <= 5%`. Three long-running/cache-sensitive rows exceeded `5%` slightly while retaining `N = 85–99` and tight 99.9% CI margins (`<= 2.13%`): `LongTextBench.NativeRead(Plain)` (`5.44%`, `N=86`, CI `±2.00%`), `LongTextBench.ReflectionWrite(Plain)` (`5.39%`, `N=85`, CI `±2.00%`), and `NamespaceTokenBench.PublicSequenceRead(10000)` (`6.25%`, `N=99`, CI `±2.13%`). Every comparable family uses its own same-batch `Native*` comparator (`mean_ratio = 1.0`, `alloc_ratio = 1.0`).
+
+**Optimizations landed between `507f78d` and `0fb3f61`:**
+
+1. **Fast-path write scalar expansion (`#450`, PR `#451`, `62d9976`):** Expanded `FastUtf8Buffer.WriteFormat` and `XmlSerializerGenerator.IsWriteSupportedScalar` to cover `long`, `float`, `decimal`, `DateTime`, `DateTimeOffset`, `TimeSpan`, and `Guid`, moving `NestedBench.GeneratedDefaultWrite` (`Order`) onto the one-pass UTF-8 fast path.
+2. **`XmlByteReader` reflection-read allocation fix (`#5`, PR `#452`, `a402cb0`):** Converted `ElementFrame`/`AttributeInfo` to `readonly record struct`, eliminated per-element scratch collections, atomized element/attribute names directly from UTF-8 (`ReaderAtomTable.AddUtf8`), matched end tags without decoding, used pairwise duplicate checks for `<= 8` attributes, and replaced multi-pass unescaping with single-pass stack/pooled UTF-8 decoding (also fixing astral character-reference corruption).
+3. **Streaming `IBufferWriter<byte>` / `Stream` / `string` `TrySerialize` & `XmlSerializerContext.Options` caching (`#5`, PR `#453`, `ef511b1`):** Added `TrySerialize(Type, object?, IBufferWriter<byte>)`, `TrySerialize(Type, object?, Stream)`, and `TrySerializeToString(Type, object?, out string?)` backed by chunk-safe `FastUtf8Buffer.CopyTo(IBufferWriter<byte>)` and `ToUtf16String()`, eliminating intermediate `byte[]` allocations on stream and string writes; cached `_resolvedOptions` via `Volatile.Read`/`Volatile.Write` on `XmlSerializerContext.Options`, removing a hidden `64 B` per-access closure allocation from `LazyInitializer.EnsureInitialized`.
+4. **Generalized reflection & metadata write optimization (`#5` / `#285`, PR `#454`, `0fb3f61`):** Lazy-allocated writer scratch/namespace/context collections and added zero-namespace/zero-context fast paths with exact O(1) work-budget accounting in `FifthEditionXmlWriter` and `Utf8XmlWriter`; pooled `BorrowedSink` buffers via `ArrayPool<byte>.Shared`; added SIMD `ValidateCharacters` (`ushort` cast, `0 B`), SIMD ASCII validation/encoding, and stack-first non-ASCII escaping; added shared ASCII UTF-8 scalar formatting (`Scalar.TryFormatAsciiUtf8`), precomputed `XmlTypeInfo`/`XmlPropertyInfo` metadata arrays and scalar flags, and fast paths for scalar elements, `object[]`, and exact `Dictionary<string, int>` / `Dictionary<string, string>` in `XmlSerializer.WriteElement`.
+
+### 1. Generated one-pass fast path (`DefaultJob`, `0fb3f61`)
+
+| Benchmark (`GeneratedDefault*`) | `0fb3f61` Mean / Alloc | Throughput | Same-run Native | Ratio vs Native |
 | --- | ---: | ---: | ---: | ---: |
-| `GeneratedDefaultWrite(Items=3)` | metadata fallback | **`0.906 µs` / `3.38 KB`** | `4.861 µs` / `8.98 KB` | `0.24×` time, `0.38×` alloc |
-| `GeneratedDefaultWrite(Items=10)` | `92.7–133.9 µs` | **`4.007 µs` / `5.98 KB`** | `11.180 µs` / `10.01 KB` | `0.39×` time, `0.60×` alloc |
-| `GeneratedDefaultWrite(Items=256)` | `3,275 µs` / `176.8 KB` | **`37.7–73.4 µs` / `101.31 KB`** | `152.9–206.8 µs` / `77.31 KB` | `0.36–0.40×` time, `1.31×` alloc |
-| `GeneratedDefaultWrite(Items=32768)` | metadata fallback | **`8.22–8.68 ms` / `12.81 MB`** | `11.65–27.45 ms` / `11.01 MB` | `0.37–0.71×` time, `1.16×` alloc |
+| `FlatBench.GeneratedDefaultWrite` (`byte[]`) | **`76.5 ns` / `96 B`** | `860.3 MiB/s` (`13.07M docs/s`) | `618.1 ns` / `8,296 B` | **`0.124×` time, `0.012×` alloc** |
+| `FlatBench.GeneratedDefaultRead` (`byte[]`) | **`314.1 ns` / `384 B`** | `209.5 MiB/s` (`3.18M docs/s`) | `1,490.4 ns` / `4,368 B` | **`0.211×` time, `0.088×` alloc** |
+| `BorrowedFlatBench.GeneratedDefaultWrite` (`Stream`) | **`78.8 ns` / `0 B`** | `835.5 MiB/s` (`12.70M docs/s`) | `599.5 ns` / `7,856 B` | **`0.131×` time, `0.000×` alloc** |
+| `StringFlatBench.GeneratedDefaultWrite` (`string`) | **`112.8 ns` / `160 B`** | `8.87M docs/s` | `785.5 ns` / `14,680 B` | **`0.144×` time, `0.011×` alloc** |
+| `NestedBench.GeneratedDefaultWrite(Items=3)` | **`660.0 ns` / `520 B`** | `713.8 MiB/s` | `2.293 µs` / `9,192 B` | **`0.288×` time, `0.057×` alloc** |
+| `NestedBench.GeneratedDefaultRead(Items=3)` | **`1.844 µs` / `1,888 B`** | `255.5 MiB/s` | `5.599 µs` / `8,320 B` | **`0.329×` time, `0.227×` alloc** |
+| `NestedBench.GeneratedDefaultWrite(Items=10)` | **`1.343 µs` / `936 B`** | `644.7 MiB/s` | `4.414 µs` / `10,248 B` | **`0.304×` time, `0.091×` alloc** |
+| `NestedBench.GeneratedDefaultRead(Items=10)` | **`3.559 µs` / `3,888 B`** | `243.3 MiB/s` | `9.474 µs` / `10,656 B` | **`0.376×` time, `0.365×` alloc** |
+| `NestedBench.GeneratedDefaultWrite(Items=256)` | **`30.979 µs` / `19,840 B`** | `610.0 MiB/s` | `77.398 µs` / `79,168 B` | **`0.400×` time, `0.251×` alloc** |
+| `NestedBench.GeneratedDefaultRead(Items=256)` | **`86.485 µs` / `120,112 B`** | `218.5 MiB/s` | `153.160 µs` / `61,784 B` | **`0.565×` time**, `1.944×` alloc |
+| `NestedBench.GeneratedDefaultWrite(Items=32768)` | **`4.415 ms` / `2.51 MiB`** | `568.6 MiB/s` | `11.589 ms` / `10.75 MiB` | **`0.381×` time, `0.234×` alloc** |
+| `NestedBench.GeneratedDefaultRead(Items=32768)` | **`20.769 ms` / `14.74 MiB`** | `120.9 MiB/s` | `22.333 ms` / `5.52 MiB` | **`0.930×` time**, `2.670×` alloc |
+| `BorrowedNestedBench.GeneratedDefaultWrite(Items=3)` | **`617.3 ns` / `0 B`** | `763.1 MiB/s` | `2.248 µs` / `8,088 B` | **`0.275×` time, `0.000×` alloc** |
+| `BorrowedNestedBench.GeneratedDefaultWrite(Items=10)` | **`1.329 µs` / `0 B`** | `651.5 MiB/s` | `4.294 µs` / `8,312 B` | **`0.310×` time, `0.000×` alloc** |
+| `StringNestedBench.GeneratedDefaultWrite(Items=3)` | **`709.8 ns` / `1,016 B`** | `1.41M docs/s` | `2.410 µs` / `16,624 B` | **`0.295×` time, `0.061×` alloc** |
+| `StringNestedBench.GeneratedDefaultWrite(Items=10)` | **`1.443 µs` / `1,840 B`** | `692.9K docs/s` | `4.518 µs` / `18,496 B` | **`0.319×` time, `0.099×` alloc** |
+| `LongTextBench.GeneratedDefaultWrite(Plain)` | **`1.633 µs` / `10,072 B`** | `5,863.6 MiB/s` | `5.909 µs` / `36,472 B` | **`0.276×` time, `0.276×` alloc** |
+| `LongTextBench.GeneratedDefaultRead(Plain)` | **`1.619 µs` / `20,120 B`** | `5,916.4 MiB/s` | `13.791 µs` / `92,816 B` | **`0.117×` time, `0.217×` alloc** |
+| `LongTextBench.GeneratedDefaultWrite(Unicode)` | **`12.165 µs` / `17,568 B`** | `1,375.2 MiB/s` | `30.887 µs` / `68,584 B` | **`0.394×` time, `0.256×` alloc** |
+| `LongTextBench.GeneratedDefaultWrite(Escaped)` | `44.428 µs` / **`27,568 B`** | `591.2 MiB/s` | `24.272 µs` / `127,784 B` | `1.830×` time, **`0.216×` alloc** |
 
-*(Note: `SerializerBench<T>.GeneratedDefaultWrite` writes to a fresh `MemoryStream`, so `Items=256` reflects `~81.5 KB` `MemoryStream` growth plus the `19.8 KB` `TrySerialize` byte buffer; a future `IBufferWriter<byte>` / `Stream` `TrySerialize` overload can eliminate the intermediate `byte[]`.)*
+### 2. Reflection & metadata write and read optimization (`#5` / `#285`, `DefaultJob`, `0fb3f61`)
 
-### 2. `XmlByteReader` reflection-read allocation fix (`#5`)
-
-Eliminating per-element scratch collection allocations, converting `ElementFrame`/`AttributeInfo` to `readonly record struct`, atomizing element/attribute names directly from UTF-8 (`ReaderAtomTable.AddUtf8`), matching end tags without decoding, using pairwise duplicate checks for `<= 8` attributes, and replacing multi-pass `StringBuilder`/per-entity `Substring` unescaping with single-pass stack/pooled UTF-8 decoding (also fixing astral character-reference corruption) resolved all three `507f78d` reflection-read allocation regressions and improved well below the pre-`XmlByteReader` `a6f8eca` baseline:
-
-| Benchmark (`ReflectionRead`) | `a6f8eca` (pre-byte-reader) | `507f78d` (regressed) | Post-`XmlByteReader` fix | Delta vs `507f78d` | Same-run Native alloc |
+| Benchmark (`Reflection*` / `GeneratedMetadata*`) | `507f78d` Alloc (`B/op`) | `0fb3f61` Mean (`Refl` / `Meta`) | `0fb3f61` Alloc (`B/op`) | Alloc Delta vs `507f78d` | Same-run Native Ratio (`Refl` / `Meta`) |
 | --- | ---: | ---: | ---: | ---: | ---: |
-| `FlatBench.ReflectionRead` | `13,760 B` | `8,272 B` | **`5,792 B`** (`3.35 µs` median) | **`-30.0%`** (`-57.9%` vs `a6f8eca`) | `4,377 B` (`1.32×`) |
-| `NestedBench.ReflectionRead(Items=10)` | — | — | **`14.10 KB`** (`27.23 µs` vs Native `33.06 µs`) | faster than Native | `10.41 KB` (`1.35×`) |
-| `NestedBench.ReflectionRead(Items=256)` | `351,720 B` | `942,432 B` (`15.25×` Native) | **`175.95 KB`** (`180,173 B`) | **`-80.9%`** (`-48.8%` vs `a6f8eca`) | `60.34 KB` (`2.92×`) |
-| `LongTextBench.ReflectionRead(Plain)` | `~77 KB` | `~53 KB` | **`53.17 KB`** (`32.03 µs` vs Native `60.27 µs`) | `0.53×` time, `0.59×` alloc vs Native | `90.64 KB` (`0.59×`) |
-| `LongTextBench.ReflectionRead(Escaped)` | `257,352 B` | `932,904 B` | **`70.26 KB`** (`71,946 B`) | **`-92.3%`** (`-72.0%` vs `a6f8eca`) | `82.18 KB` (`0.85×`) |
-| `LongTextBench.ReflectionRead(Unicode)` | `~85 KB` | `~60 KB` | **`60.43 KB`** | `0.65×` alloc vs Native | `93.05 KB` (`0.65×`) |
-| `DictionaryBench.ReflectionRead(256)` | `465,752 B` | `778,528 B` | **`104.33 KB`** (`106,834 B`) | **`-86.3%`** (`-77.1%` vs `a6f8eca`) | non-comparable |
-| `DictionaryBench.ReflectionRead(4096)` | `7,292,020 B` | `12,458,556 B` | **`1,670.61 KB`** (`1,710,705 B`) | **`-86.3%`** (`-76.5%` vs `a6f8eca`) | non-comparable |
+| `FlatBench` Write (`byte[]`) | `3,144` / `3,208` | `1.211 µs` / `1.143 µs` | **`1,264 B`** | **`-59.8%` / `-60.6%`** | `1.96×` / `1.85×` time, **`0.152×` alloc** |
+| `FlatBench` Read (`byte[]`) | `8,272` / `8,336` | `3.143 µs` / `3.075 µs` | **`5,792 B`** | **`-30.0%` / `-30.5%`** | `2.11×` / `2.06×` time, `1.326×` alloc |
+| `BorrowedFlatBench` Write (`Stream`) | — | `1.198 µs` / `1.178 µs` | **`872 B`** | — | `2.00×` / `1.97×` time, **`0.111×` alloc** |
+| `StringFlatBench` Write (`string`) | — | `1.571 µs` / `1.637 µs` | **`1,832 B`** | — | `2.00×` / `2.08×` time, **`0.125×` alloc** |
+| `ScalarRootBench.PublicWrite` | `2,600` | **`476.3 ns`** | **`1,144 B`** | **`-56.0%`** | `1.126×` time, **`0.140×` alloc** |
+| `ScalarRootBench.PublicRead` | `4,936` | `1.542 µs` | **`4,232 B`** | **`-14.3%`** | `1.450×` time, `1.098×` alloc |
+| `DefaultNamespaceBench` Write (`Refl`/`Meta`) | `4,176` / `4,240` | `2.306 µs` / `2.283 µs` | **`3,424 B`** | **`-18.0%` / `-19.2%`** | `3.40×` / `3.37×` time, **`0.412×` alloc** |
+| `DefaultNamespaceBench.GeneratedDefaultWrite` | `2,696` | `1.368 µs` | **`1,968 B`** | **`-27.0%`** | `2.018×` time, **`0.237×` alloc** |
+| `DefaultNamespaceBench` Read (`Refl`/`Meta`) | `9,624` / `9,688` | `3.850 µs` / `3.779 µs` | **`6,824 B`** | **`-29.1%` / `-29.6%`** | `2.28×` / `2.23×` time, `1.481×` alloc |
+| `NestedBench(Items=10)` Write | `10,880` / `10,944` | `15.098 µs` / `14.138 µs` | **`4,752 B`** | **`-56.3%` / `-56.6%`** | `3.42×` / `3.20×` time, **`0.464×` alloc** |
+| `NestedBench(Items=10)` Read | `50,680` / `50,744` | `26.529 µs` / `24.689 µs` | **`14,440 B`** | **`-71.5%` / `-71.5%`** | `2.80×` / `2.61×` time, `1.355×` alloc |
+| `NestedBench(Items=256)` Write | `176,136` / `176,200` | `279.8 µs` / `267.8 µs` | **`105,144 B`** | **`-40.3%` / `-40.3%`** | `3.62×` / `3.46×` time, `1.328×` alloc |
+| `NestedBench(Items=256)` Read | `942,432` / `942,497` | `451.7 µs` / `456.0 µs` | **`130,256 B`** | **`-86.2%` / `-86.2%`** | `2.95×` / `2.98×` time, `2.108×` alloc |
+| `LongTextBench(Plain)` Write | `44,344` / `44,408` | **`2.705 µs` / `2.696 µs`** | **`30,392 B`** | **`-31.5%` / `-31.6%`** | **`0.458×` / `0.456×` time, `0.833×` alloc** |
+| `LongTextBench(Escaped)` Write | `123,328` / `123,392` | `29.22 µs` / `30.95 µs` | **`121,688 B`** | `-1.3%` / `-1.4%` | `1.20×` / `1.28×` time, **`0.952×` alloc** |
+| `LongTextBench(Escaped)` Read | `932,904` / `932,968` | `215.9 µs` / `216.6 µs` | **`71,880 B`** | **`-92.3%` / `-92.3%`** | `3.70×` / `3.72×` time, **`0.854×` alloc** |
+| `LongTextBench(Unicode)` Write | `100,272` / `100,336` | **`18.334 µs` / `18.321 µs`** | **`86,320 B`** | **`-13.9%` / `-14.0%`** | **`0.594×` / `0.593×` time**, `1.259×` alloc |
+| `DictionaryBench(Entries=4)` Write | `4,720` / `4,784` | `4.156 µs` / `3.906 µs` | **`2,328 B`** | **`-50.7%` / `-51.3%`** | non-comparable |
+| `DictionaryBench(Entries=4)` Read | `18,624` / `18,688` | `6.879 µs` / `6.681 µs` | **`7,920 B`** | **`-57.5%` / `-57.6%`** | non-comparable |
+| `DictionaryBench(Entries=256)` Write | `89,288` / `89,352` | `191.0 µs` / `189.3 µs` | **`49,040 B`** | **`-45.1%` / `-45.1%`** | non-comparable |
+| `DictionaryBench(Entries=256)` Read | `778,528` / `778,592` | `270.5 µs` / `272.1 µs` | **`90,448 B`** | **`-88.4%` / `-88.4%`** | non-comparable |
+| `DictionaryBench(Entries=4096)` Write | `1,387,031` / `1,387,095` | `3.176 ms` / `3.149 ms` | **`763,106 B`** | **`-45.0%` / `-45.0%`** | non-comparable |
+| `DictionaryBench(Entries=4096)` Read | `12,458,556` / `12,458,620` | `4.226 ms` / `4.474 ms` | **`1,448,556 B`** | **`-88.4%` / `-88.4%`** | non-comparable |
+
+### 3. Token & suspended async families (`DefaultJob`, `0fb3f61`)
+
+| Benchmark | `0fb3f61` Mean / Alloc | Throughput | Comparator | Ratio vs Comparator |
+| --- | ---: | ---: | --- | ---: |
+| `NamespaceTokenBench.PublicSpanRead(100000)` | **`125.799 ms` / `57.97 MiB`** | `81.9 MiB/s` | `public-span` (no native push peer; faster & smaller than `NativeStreamRead` `141.467 ms` / `68.67 MiB`) | `1.000×` |
+| `NamespaceTokenBench.PublicSequenceRead(100000)` | `134.531 ms` / `57.97 MiB` | `76.6 MiB/s` | `PublicSpanRead(100000)` | `1.069×` time, `1.000×` alloc |
+| `NamespaceTokenBench.PublicStreamRead(100000)` | `152.664 ms` / `71.52 MiB` | `67.5 MiB/s` | `NativeStreamRead(100000)` (`141.467 ms` / `68.67 MiB`) | `1.079×` time, `1.041×` alloc |
+| `NamespaceTokenBench.PublicWrite(100000)` | `71.007 ms` / `42.30 MiB` | `145.1 MiB/s` | `NativeWrite(100000)` (`23.007 ms` / `34.31 MiB`) | `3.086×` time, `1.233×` alloc |
+| `NamespaceTokenBench.PublicStreamWrite(100000)` | `89.898 ms` / `42.30 MiB` | `114.6 MiB/s` | `NativeWrite(100000)` (sync peer vs async completed stream) | `3.907×` time, `1.233×` alloc |
+| `SuspendedTokenReadBench.PublicRead` | **`158.621 µs` / `132,040 B`** | `104.1 MiB/s` | `NativeRead` (`217.565 µs` / `419,246 B`, synthetic async) | **`0.729×` time, `0.315×` alloc** |
+| `SuspendedTokenWriteBench.PublicWrite` | `136.498 µs` / **`19,912 B`** | `121.0 MiB/s` | `NativeWrite` (`55.880 µs` / `85,280 B`, synthetic async) | `2.443×` time, **`0.233×` alloc** |
 
 ## Post-R1/R2 verified baseline (`507f78d`, #160 / #285)
 
@@ -293,6 +343,6 @@ These noisy samples do not establish a speedup or prove absence of a regression.
 
 ## Status & open performance tracks
 
-- Closed/delivered foundation & finite measurements: `#156` durable harness, `#157`/`#158`/`#159` finite token/object/profiling witnesses, `#409–#416` generated one-pass fast path (`FlatBench`, `NestedBench`, `LongTextBench` `GeneratedDefault`), `#263–#274` / `#424–#429` UTF-8 token optimizations, and `#284` (`XmlByteReader` span reflection reader).
-- Open under `#160` / `#5`: automated dedicated-hardware `DefaultJob` CI runner integration and historical `DictionaryBench`/`NestedBench` metadata allocation reduction (`#285` generalized reflection/metadata & nested write optimization).
+- Closed/delivered foundation & verified baselines: `#156` durable harness, `#157`/`#158`/`#159` finite token/object/profiling witnesses, `#409–#416` & `#450` (PR `#451`) generated one-pass fast path (`FlatBench`, `NestedBench`, `LongTextBench` `GeneratedDefault`), `#263–#274` / `#424–#429` UTF-8 token optimizations, `#284` & PR `#452` (`XmlByteReader` span reflection reader), PR `#453` (streaming `IBufferWriter<byte>` / `Stream` / `string` `TrySerialize` + `XmlSerializerContext.Options` caching), PR `#454` (`#285` generalized reflection/metadata write optimization), and the `0fb3f61` full `DefaultJob` (`N >= 12`) 187-case steady-state baseline ([p4-r3-defaultjob-summary.csv](evidence/p4-r3-defaultjob-summary.csv)).
+- Open long-term infrastructure (`#160` / `#5`): automated dedicated-hardware `DefaultJob` CI runner integration.
 - Coordinated with deferred **P7 (`#130`/`#138`)**: `.NET 11` runtime-async evaluations, true physical async transport/backpressure benchmarks, and NativeAOT publish-and-run throughput baselines.
