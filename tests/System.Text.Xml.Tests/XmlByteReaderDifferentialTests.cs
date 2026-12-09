@@ -1010,6 +1010,125 @@ public sealed class XmlByteReaderDifferentialTests
     private static string Start(int depth, string local, string ns, bool empty, List<string> attrs) =>
         Event("Element", depth, local, ns, empty.ToString()) + string.Concat(attrs.Select(a => $"|{a.Length}:{a}"));
 
+    [Fact]
+    public void Byte_reader_decodes_astral_character_references_and_large_escaped_text_matching_candidate()
+    {
+        // Regression for astral char refs (previously corrupted by new string(char, char) count overload),
+        // large escaped spans (>256 bytes pooled buffer), and attribute whitespace + char ref ordering.
+        string bigChunk = new string('x', 300) + "&amp;&lt;&gt;&quot;&apos;&#x1F600;&#128512;&#x10000;&#x10FFFF;\r\n\r&#13;&#9;Ω";
+        string xml = $"<root a=\"&#x1F600;&#128512;\t\r\n&#9;&#10;&#13; &amp; {new string('y', 270)}\">prefix &#x1F600; &#128512; &#x10000; &#x10FFFF; {bigChunk}</root>";
+        byte[] bytes = Utf8.GetBytes(xml);
+        using var cand = new CandidateXmlReader(new MemoryStream(bytes), fourthEdition: false);
+        using var byteReader = new XmlByteReader(bytes, xmlEdition: Xml10Edition.Fifth);
+        var expected = ReadEvents(cand);
+        var actual = ReadEvents(byteReader);
+        Assert.Equal(expected, actual);
+
+        string? deserialized = S.Deserialize<string>(Utf8.GetBytes("<String>&#x1F600;&#128512;</String>"), new XmlSerializerOptions());
+        Assert.Equal("\U0001F600\U0001F600", deserialized);
+    }
+
+    [Fact]
+    public void Byte_reader_handles_large_attribute_lists_and_duplicate_detection_across_hash_upgrade()
+    {
+        // >8 attributes triggers pairwise -> HashSet upgrade for both lexical and expanded duplicate detection,
+        // and consecutive elements verify reusable buffer clearing.
+        var ok = new StringBuilder("<r>");
+        ok.Append("<a");
+        for (int i = 0; i < 12; i++) ok.Append($" k{i}=\"v{i}\"");
+        ok.Append("/><b");
+        for (int i = 0; i < 10; i++) ok.Append($" m{i}=\"w{i}\"");
+        ok.Append("/></r>");
+
+        byte[] okBytes = Utf8.GetBytes(ok.ToString());
+        using (var cand = new CandidateXmlReader(new MemoryStream(okBytes), fourthEdition: false))
+        using (var byteReader = new XmlByteReader(okBytes, xmlEdition: Xml10Edition.Fifth))
+        {
+            Assert.Equal(ReadEvents(cand), ReadEvents(byteReader));
+        }
+
+        // Lexical duplicate after >8 attributes
+        var dupLex = new StringBuilder("<r");
+        for (int i = 0; i < 10; i++) dupLex.Append($" k{i}=\"v{i}\"");
+        dupLex.Append(" k2=\"dup\"/>");
+        using (var r = new XmlByteReader(Utf8.GetBytes(dupLex.ToString())))
+        {
+            var ex = Assert.Throws<ParserFailure>(() => r.Read());
+            Assert.Contains("Duplicate attribute", ex.RawMessage);
+        }
+
+        // Expanded namespace duplicate after >8 attributes
+        var dupExp = new StringBuilder("<r xmlns:p=\"urn:same\" xmlns:q=\"urn:same\"");
+        for (int i = 0; i < 8; i++) dupExp.Append($" k{i}=\"v{i}\"");
+        dupExp.Append(" p:x=\"1\" q:x=\"2\"/>");
+        using (var r = new XmlByteReader(Utf8.GetBytes(dupExp.ToString())))
+        {
+            var ex = Assert.Throws<ParserFailure>(() => r.Read());
+            Assert.Contains("Duplicate expanded attribute", ex.RawMessage);
+        }
+
+        // Exact 8 -> 9 upgrade boundary: duplicate on the exact 9th attribute (rawAttrs.Count == 8)
+        var dupAt9 = new StringBuilder("<r");
+        for (int i = 0; i < 8; i++) dupAt9.Append($" k{i}=\"v{i}\"");
+        dupAt9.Append(" k3=\"dup\"/>");
+        using (var r = new XmlByteReader(Utf8.GetBytes(dupAt9.ToString())))
+        {
+            var ex = Assert.Throws<ParserFailure>(() => r.Read());
+            Assert.Contains("Duplicate attribute", ex.RawMessage);
+        }
+
+        // Exact 8-attribute pairwise boundary (duplicate on 8th attribute)
+        var dupAt8 = new StringBuilder("<r");
+        for (int i = 0; i < 7; i++) dupAt8.Append($" k{i}=\"v{i}\"");
+        dupAt8.Append(" k0=\"dup\"/>");
+        using (var r = new XmlByteReader(Utf8.GetBytes(dupAt8.ToString())))
+        {
+            var ex = Assert.Throws<ParserFailure>(() => r.Read());
+            Assert.Contains("Duplicate attribute", ex.RawMessage);
+        }
+
+        // Consecutive attributed elements where first declares xmlns:p and second has attributes without xmlns:p
+        byte[] consecNs = Utf8.GetBytes("<r><a xmlns:p=\"urn:p\" p:x=\"1\"/><b y=\"2\"/></r>");
+        using (var cand = new CandidateXmlReader(new MemoryStream(consecNs), fourthEdition: false))
+        using (var byteReader = new XmlByteReader(consecNs, xmlEdition: Xml10Edition.Fifth))
+        {
+            Assert.Equal(ReadEvents(cand), ReadEvents(byteReader));
+        }
+    }
+
+    [Fact]
+    public void Byte_reader_long_names_end_element_prefix_atomization_and_no_invalid_name_interning()
+    {
+        // Exercise pooled AddUtf8 (>128 bytes) for both ASCII and non-ASCII names, plus EndElement Name/Prefix atomization.
+        string longAscii = "a" + new string('b', 140);
+        string longUnicode = "Ω" + new string('α', 80); // >160 UTF-8 bytes
+        string xml = $"<r xmlns:p=\"urn:p\"><{longAscii}><p:{longUnicode}>ok</p:{longUnicode}></{longAscii}></r>";
+        byte[] bytes = Utf8.GetBytes(xml);
+        using var cand = new CandidateXmlReader(new MemoryStream(bytes), fourthEdition: false);
+        using var br = new XmlByteReader(bytes, xmlEdition: Xml10Edition.Fifth);
+        while (cand.Read())
+        {
+            Assert.True(br.Read());
+            Assert.Equal(cand.NodeType, br.NodeType);
+            Assert.Equal(cand.Name, br.Name);
+            Assert.Equal(cand.LocalName, br.LocalName);
+            Assert.Equal(cand.Prefix, br.Prefix);
+            Assert.Equal(cand.NamespaceURI, br.NamespaceURI);
+            if (br.NodeType is CoreXmlNodeType.Element or CoreXmlNodeType.EndElement)
+            {
+                Assert.Same(br.Name, br.NameTable.Get(br.Name));
+                Assert.Same(br.LocalName, br.NameTable.Get(br.LocalName));
+                Assert.Same(br.Prefix, br.NameTable.Get(br.Prefix));
+            }
+        }
+        Assert.False(br.Read());
+
+        // Invalid names must not be interned into NameTable before validation rejects them.
+        using var invalidReader = new XmlByteReader(Utf8.GetBytes("<1bad/>"));
+        Assert.Throws<XmlByteReaderFallbackException>(() => invalidReader.Read());
+        Assert.Null(invalidReader.NameTable.Get("1bad"));
+    }
+
     private sealed class TrackedPayload { public int Value { get; set; } }
     private sealed class TrackedResolver(Func<Type, XmlTypeInfo?> f) : IXmlTypeInfoResolver { public XmlTypeInfo? GetTypeInfo(Type t) => f(t); }
     private sealed class CountingConverter : XmlConverter<int>

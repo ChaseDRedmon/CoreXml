@@ -27,6 +27,31 @@ internal sealed class ReaderAtomTable : CoreXmlNameTable
         return atom;
     }
 
+    internal string AddUtf8(ReadOnlySpan<byte> utf8)
+    {
+        if (utf8.IsEmpty) return string.Empty;
+        if (utf8.Length <= 128)
+        {
+            Span<char> buf = stackalloc char[utf8.Length];
+            int len = System.Text.Ascii.ToUtf16(utf8, buf, out int written) == System.Buffers.OperationStatus.Done
+                ? written
+                : System.Text.Encoding.UTF8.GetChars(utf8, buf);
+            return Add(buf.Slice(0, len));
+        }
+        char[] rented = System.Buffers.ArrayPool<char>.Shared.Rent(utf8.Length);
+        try
+        {
+            int len = System.Text.Ascii.ToUtf16(utf8, rented, out int written) == System.Buffers.OperationStatus.Done
+                ? written
+                : System.Text.Encoding.UTF8.GetChars(utf8, rented);
+            return Add(rented.AsSpan(0, len));
+        }
+        finally
+        {
+            System.Buffers.ArrayPool<char>.Shared.Return(rented);
+        }
+    }
+
     public override string? Get(string value)
     {
         ArgumentNullException.ThrowIfNull(value);
