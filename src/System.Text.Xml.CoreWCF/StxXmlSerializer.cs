@@ -297,7 +297,7 @@ namespace System.Text.Xml.CoreWCF
             if (IsCollectionType(part.Type))
             {
                 var typeInfo = GetCollectionTypeInfo(part.Name, part.Type, part.SerializeNamespace);
-                return XmlSerializer.SerializeToUtf8Bytes(value, XmlSerializerOptions.Default, typeInfo);
+                return XmlSerializer.SerializeToUtf8Bytes(value, s_collectionPartOptions, typeInfo);
             }
             var options = GetPartOptions(part.Name, part.Type, part.SerializeNamespace);
             return XmlSerializer.SerializeToUtf8Bytes(value, part.Type, options);
@@ -305,7 +305,15 @@ namespace System.Text.Xml.CoreWCF
 
         // Caches frozen options per part (type, name, namespace) so the reflection contract
         // resolution and property reconstruction are not repeated on every message.
+        private static readonly XmlSerializerOptions s_collectionPartOptions = CreateCollectionPartOptions();
         private static readonly ConcurrentDictionary<(Type, string, string), XmlSerializerOptions> _optionsCache = new();
+
+        private static XmlSerializerOptions CreateCollectionPartOptions()
+        {
+            var options = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };
+            options.MakeReadOnly(populateMissingResolver: true);
+            return options;
+        }
         private static readonly ConcurrentDictionary<(Type, string, string), XmlTypeInfo> _collectionTypeInfoCache = new();
         private static readonly ConcurrentDictionary<Type, EnumContract> _enumContracts = new();
 
@@ -334,47 +342,71 @@ namespace System.Text.Xml.CoreWCF
         {
             var resolver = XmlTypeInfoResolver.WithAddedModifier(ReflectionXmlTypeInfoResolver.Instance, info =>
             {
-                var properties = info.Properties.Select(p =>
-                    new XmlPropertyInfo(
-                        p.Name, p.PropertyType, p.Get, p.Set, p.Kind,
-                        p.Kind == XmlMemberKind.Element && p.NamespaceUri.Length == 0 ? namespaceUri : p.NamespaceUri,
-                        p.IsRequired, p.Order, p.ShouldSerialize,
-                        p.IsGetNullable, p.IsSetNullable, p.IgnoreCondition, p.ObjectCreationHandling))
-                    .ToList();
-
-                // Map each original member instance to its rebuilt counterpart so creator
-                // plans keep their exact-member identity across the rebuild.
-                var rebound = new Dictionary<XmlPropertyInfo, XmlPropertyInfo>();
-                for (int i = 0; i < info.Properties.Count; i++)
-                {
-                    rebound[info.Properties[i]] = properties[i];
-                }
-
                 bool isRoot = info.Type == rootType;
-                string outRootName = isRoot ? rootName : info.RootName.Name;
-                string outNamespace = isRoot ? namespaceUri : info.RootName.Namespace;
+                return RebuildTypeInfo(info, isRoot ? rootName : info.RootName.Name, isRoot ? namespaceUri : info.RootName.Namespace, namespaceUri);
+            });
 
-                if (info.CreateObjectWithArgs != null)
+            return new XmlSerializerOptions { TypeInfoResolver = resolver, UseXsiTypeDiscriminator = true };
+        }
+
+        private static XmlTypeInfo RebuildTypeInfo(XmlTypeInfo info, string outRootName, string outNamespace, string memberNamespace)
+        {
+            var properties = info.Properties.Select(p =>
+            {
+                var rebuilt = new XmlPropertyInfo(
+                    p.Name, p.PropertyType, p.Get, p.Set, p.Kind,
+                    p.Kind == XmlMemberKind.Element && p.NamespaceUri.Length == 0 ? memberNamespace : p.NamespaceUri,
+                    p.IsRequired, p.Order, p.ShouldSerialize,
+                    p.IsGetNullable, p.IsSetNullable, p.IgnoreCondition, p.ObjectCreationHandling);
+                if (p.CollectionItemName is not null || p.CollectionItemNamespace is not null)
                 {
-                    var constructorParameters = info.ConstructorParameters.Select(p => rebound[p]).ToArray();
-                    var defaults = info.ConstructorParameterDefaults.ToArray();
-                    if (info.RequiredConstructorParameters.Count > 0)
-                    {
-                        return new XmlTypeInfo(info.Type, outRootName, null, properties, outNamespace,
-                            info.OnSerializing, info.OnSerialized, info.OnDeserializing, info.OnDeserialized, info.UnmappedMemberHandling,
-                            info.CreateObjectWithArgs, constructorParameters, defaults,
-                            info.RequiredConstructorParameters.Select(p => rebound[p]).ToArray());
-                    }
-                    return new XmlTypeInfo(info.Type, outRootName, null, properties, outNamespace,
+                    rebuilt = rebuilt.WithCollectionItem(p.CollectionItemName, p.CollectionItemNamespace);
+                }
+                return rebuilt;
+            }).ToList();
+
+            // Map each original member instance to its rebuilt counterpart so creator
+            // plans keep their exact-member identity across the rebuild.
+            var rebound = new Dictionary<XmlPropertyInfo, XmlPropertyInfo>();
+            for (int i = 0; i < info.Properties.Count; i++)
+            {
+                rebound[info.Properties[i]] = properties[i];
+            }
+
+            XmlTypeInfo rebuiltBase;
+            if (info.CreateObjectWithArgs != null)
+            {
+                var constructorParameters = info.ConstructorParameters.Select(p => rebound[p]).ToArray();
+                var defaults = info.ConstructorParameterDefaults.ToArray();
+                if (info.RequiredConstructorParameters.Count > 0)
+                {
+                    rebuiltBase = new XmlTypeInfo(info.Type, outRootName, null, properties, outNamespace,
+                        info.OnSerializing, info.OnSerialized, info.OnDeserializing, info.OnDeserialized, info.UnmappedMemberHandling,
+                        info.CreateObjectWithArgs, constructorParameters, defaults,
+                        info.RequiredConstructorParameters.Select(p => rebound[p]).ToArray());
+                }
+                else
+                {
+                    rebuiltBase = new XmlTypeInfo(info.Type, outRootName, null, properties, outNamespace,
                         info.OnSerializing, info.OnSerialized, info.OnDeserializing, info.OnDeserialized, info.UnmappedMemberHandling,
                         info.CreateObjectWithArgs, constructorParameters, defaults);
                 }
-
-                return new XmlTypeInfo(info.Type, outRootName, info.CreateObject, properties, outNamespace,
+            }
+            else
+            {
+                rebuiltBase = new XmlTypeInfo(info.Type, outRootName, info.CreateObject, properties, outNamespace,
                     info.OnSerializing, info.OnSerialized, info.OnDeserializing, info.OnDeserialized, info.UnmappedMemberHandling);
-            });
+            }
 
-            return new XmlSerializerOptions { TypeInfoResolver = resolver };
+            if (info.DerivedTypes is { Count: > 0 } derived)
+            {
+                var rebuiltDerived = derived.Select(kvp => new KeyValuePair<string, XmlTypeInfo>(
+                    kvp.Key,
+                    RebuildTypeInfo(kvp.Value, kvp.Value.RootName.Name, kvp.Value.RootName.Namespace, memberNamespace))).ToArray();
+                return rebuiltBase.WithDerivedTypes(rebuiltDerived);
+            }
+
+            return rebuiltBase;
         }
 
         private static object DeserializePart(XmlDictionaryReader reader, PartInfo part)
@@ -415,7 +447,7 @@ namespace System.Text.Xml.CoreWCF
             if (IsCollectionType(type))
             {
                 var typeInfo = GetCollectionTypeInfo(name, type, deserializeNamespace);
-                return XmlSerializer.Deserialize(ms, XmlSerializerOptions.Default, typeInfo);
+                return XmlSerializer.Deserialize(ms, s_collectionPartOptions, typeInfo);
             }
 
             var options = GetPartOptions(name, type, deserializeNamespace);

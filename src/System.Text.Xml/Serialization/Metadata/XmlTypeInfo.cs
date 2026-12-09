@@ -107,6 +107,41 @@ public sealed class XmlPropertyInfo
 
     internal readonly Func<object, bool>? DefaultValueTest;
 
+    private XmlPropertyInfo(XmlPropertyInfo source, string? collectionItemName, string? collectionItemNamespace)
+    {
+        Name = source.Name;
+        PropertyType = source.PropertyType;
+        Get = source.Get;
+        Set = source.Set;
+        Kind = source.Kind;
+        NamespaceUri = source.NamespaceUri;
+        IsRequired = source.IsRequired;
+        Order = source.Order;
+        ShouldSerialize = source.ShouldSerialize;
+        IsGetNullable = source.IsGetNullable;
+        IsSetNullable = source.IsSetNullable;
+        IgnoreCondition = source.IgnoreCondition;
+        ObjectCreationHandling = source.ObjectCreationHandling;
+        DefaultValueTest = source.DefaultValueTest;
+        CollectionItemName = collectionItemName;
+        CollectionItemNamespace = collectionItemNamespace;
+    }
+
+    /// <summary>Returns an immutable copy with an explicit non-dictionary collection item element name and optional namespace.</summary>
+    public XmlPropertyInfo WithCollectionItem(string? elementName, string? namespaceUri = null)
+    {
+        if ((elementName is not null || namespaceUri is not null) && Kind != XmlMemberKind.Element)
+            throw new NotSupportedException("Collection item mapping requires an element member.");
+        if (elementName is not null && !XmlNameCharacters.IsNCName(elementName.AsSpan()))
+            XmlNameValidation.VerifyFourthEditionNCName(elementName);
+        if (namespaceUri == "http://www.w3.org/2000/xmlns/")
+            throw new ArgumentException("The xmlns namespace is reserved.", nameof(namespaceUri));
+        return new(this, elementName, namespaceUri);
+    }
+
+    public string? CollectionItemName { get; }
+    public string? CollectionItemNamespace { get; }
+
     private XmlPropertyInfo(string name,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,
         Func<object, object?> get, Action<object, object?>? set,
@@ -202,7 +237,7 @@ public class XmlTypeInfo
     internal readonly bool HasNonScalarElement;
     internal const string DiscriminatorNamespace = "urn:system-text-xml:polymorphism:v1";
     internal XmlTypeInfo? PolymorphicBase { get; }
-    internal IReadOnlyDictionary<string, XmlTypeInfo>? DerivedTypes { get; }
+    public IReadOnlyDictionary<string, XmlTypeInfo>? DerivedTypes { get; }
     internal Action<Utf8XmlWriter, object>? SerializeHandler { get; }
 
     /// <summary>Snapshots explicit, exact derived root contracts. Nested values do not participate.</summary>

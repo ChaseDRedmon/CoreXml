@@ -19,6 +19,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
     private const string Required = "System.Text.Xml.Serialization.XmlRequiredAttribute";
     private const string PropertyOrder = "System.Text.Xml.Serialization.XmlPropertyOrderAttribute";
     private const string Constructor = "System.Text.Xml.Serialization.XmlConstructorAttribute";
+    private const string ArrayItem = "System.Text.Xml.Serialization.XmlArrayItemAttribute";
+    private const string Include = "System.Text.Xml.Serialization.XmlIncludeAttribute";
     private const string ImmutableSortedSetPrefix = "global::System.Collections.Immutable.ImmutableSortedSet<";
     private const string ImmutableArrayPrefix = "global::System.Collections.Immutable.ImmutableArray<";
     private const string ImmutableListPrefix = "global::System.Collections.Immutable.ImmutableList<";
@@ -1678,6 +1680,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             MappedFields(coreAssembly, model).Any() || UnmappedAttribute(model, coreAssembly) is not null ||
             ScalarConstructor(coreAssembly, module, model, out _) is not null ||
             model.InstanceConstructors.Any(c => Find(coreAssembly, c, Constructor) is not null) ||
+            Find(coreAssembly, model, Include) is not null ||
             AllProperties(model).Any(p => p.IsRequired || p.SetMethod?.IsInitOnly == true ||
                 GetCreationHandling(coreAssembly, p) is not null || GetIgnoreCondition(coreAssembly, p) is not (null or 0 or 3)) ||
             AllFields(model).Any(f => f.IsRequired) ||
@@ -2011,6 +2014,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             c.DeclaredAccessibility == Accessibility.Public && !c.IsVararg && !IsObsolete(c)) is null)
             return "no public parameterless constructor";
         if (HasXmlOnCallback(coreAssembly, model)) return "model implements an IXmlOn lifecycle callback";
+        if (Find(coreAssembly, model, Include) is not null) return "model has XmlInclude";
         var textMember = GetTextMember(coreAssembly, model);
         if (textMember is not null)
         {
@@ -2042,6 +2046,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (p.SetMethod?.IsInitOnly == true) return $"property '{p.Name}' is init-only";
             if (GetCreationHandling(coreAssembly, p) is not null) return $"property '{p.Name}' has creation handling";
             if (GetIgnoreCondition(coreAssembly, p) is not (null or 0)) return $"property '{p.Name}' has an ignore condition";
+            if (Find(coreAssembly, p, ArrayItem) is not null) return $"property '{p.Name}' has XmlArrayItem";
             if (kind is "Attribute")
             {
                 var t = UnwrapNullable(coreAssembly, p.Type);
@@ -2795,6 +2800,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             c.DeclaredAccessibility == Accessibility.Public && !c.IsVararg && !IsObsolete(c)) is null)
             return "no public parameterless constructor";
         if (HasXmlOnCallback(coreAssembly, model)) return "model implements an IXmlOn lifecycle callback";
+        if (Find(coreAssembly, model, Include) is not null) return "model has XmlInclude";
         var textMember = GetTextMember(coreAssembly, model);
         if (textMember is not null)
         {
@@ -2819,6 +2825,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (p.GetMethod is null) return $"property '{p.Name}' has no getter";
             if (IsObsolete(p) || (p.GetMethod is not null && IsObsolete(p.GetMethod)) || (p.SetMethod is not null && IsObsolete(p.SetMethod))) return $"property '{p.Name}' has an obsolete member";
             if (GetIgnoreCondition(coreAssembly, p) is not (null or 0)) return $"property '{p.Name}' has an ignore condition";
+            if (Find(coreAssembly, p, ArrayItem) is not null) return $"property '{p.Name}' has XmlArrayItem";
             if (kind is "Attribute")
             {
                 var t = UnwrapNullable(coreAssembly, p.Type);
@@ -2995,6 +3002,89 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
 
     private static bool HasAttributeProperties(IAssemblySymbol coreAssembly, INamedTypeSymbol model) =>
         Properties(model).Any(p => GetKind(coreAssembly, p) == "Attribute");
+
+    private static bool HasReadableBoolOption(IAssemblySymbol coreAssembly, string propertyName)
+    {
+        var options = coreAssembly.GetTypeByMetadataName("System.Text.Xml.XmlSerializerOptions");
+        if (options is not INamedTypeSymbol optionsType) return false;
+        var property = optionsType.GetMembers(propertyName).OfType<IPropertySymbol>().FirstOrDefault();
+        return property is not null && !property.IsStatic && !property.IsIndexer &&
+            property.Type.SpecialType == SpecialType.System_Boolean &&
+            property.DeclaredAccessibility == Accessibility.Public &&
+            property.GetMethod is not null && !property.GetMethod.IsStatic &&
+            property.GetMethod.DeclaredAccessibility == Accessibility.Public;
+    }
+
+    private static bool CanEmitCollectionItemOptionGuard(IAssemblySymbol coreAssembly) =>
+        HasReadableBoolOption(coreAssembly, "UseCollectionPropertyNameAsItemName");
+
+    private static bool CanEmitXsiTypeDiscriminatorOptionGuard(IAssemblySymbol coreAssembly) =>
+        HasReadableBoolOption(coreAssembly, "UseXsiTypeDiscriminator");
+
+    private static bool HasFastCollectionProperty(IAssemblySymbol coreAssembly, IModuleSymbol module, IEnumerable<INamedTypeSymbol> models)
+    {
+        foreach (var model in models)
+        {
+            foreach (var p in Properties(model))
+            {
+                if (GetKind(coreAssembly, p) != "Element") continue;
+                var unwrapped = UnwrapNullable(coreAssembly, p.Type);
+                if (unwrapped is IArrayTypeSymbol || (unwrapped is INamedTypeSymbol named && IsSupportedCollectionType(module, named)))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool HasFastXsiTypeSensitiveModel(IAssemblySymbol coreAssembly, IModuleSymbol module, IEnumerable<INamedTypeSymbol> models)
+    {
+        foreach (var model in models)
+        {
+            if (HasAttributeProperties(coreAssembly, model))
+                return true;
+            foreach (var p in Properties(model))
+            {
+                if (GetKind(coreAssembly, p) != "Element") continue;
+                var unwrapped = UnwrapNullable(coreAssembly, p.Type);
+                if (unwrapped is IArrayTypeSymbol)
+                    return true;
+                if (unwrapped is INamedTypeSymbol named &&
+                    (IsSupportedCollectionType(module, named) || (named.TypeKind == TypeKind.Class && named.SpecialType != SpecialType.System_String && !IsScalar(coreAssembly, named))))
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool CanEmitCollectionItemMetadata(IAssemblySymbol coreAssembly)
+    {
+        var propInfo = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlPropertyInfo");
+        if (propInfo is not INamedTypeSymbol propInfoType) return false;
+        return propInfoType.GetMembers("WithCollectionItem").OfType<IMethodSymbol>().Any(m =>
+            !m.IsStatic &&
+            m.DeclaredAccessibility == Accessibility.Public &&
+            m.Parameters.Length == 2 &&
+            m.Parameters[0].Type.SpecialType == SpecialType.System_String &&
+            m.Parameters[1].Type.SpecialType == SpecialType.System_String);
+    }
+
+    private static bool GetArrayItem(IAssemblySymbol coreAssembly, IPropertySymbol property, out string? elementName, out string? namespaceUri)
+    {
+        elementName = null;
+        namespaceUri = null;
+        var attr = Find(coreAssembly, property, ArrayItem);
+        if (attr is null) return false;
+        if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is string ctorName)
+            elementName = ctorName;
+        foreach (var arg in attr.NamedArguments)
+        {
+            if (arg.Key == "ElementName" && arg.Value.Value is string namedName)
+                elementName = namedName;
+            else if (arg.Key == "Namespace" && arg.Value.Value is string namedNs)
+                namespaceUri = namedNs;
+        }
+        return true;
+    }
 
     private static bool CanEmitIndentation(IAssemblySymbol coreAssembly)
     {
@@ -3499,6 +3589,14 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             }
         }
         string editionCheck = editionGuard ?? "";
+        bool canGuardCollectionItemName = CanEmitCollectionItemOptionGuard(coreAssembly);
+        bool canGuardXsiType = CanEmitXsiTypeDiscriminatorOptionGuard(coreAssembly);
+        string readInteropCheck =
+            (canGuardCollectionItemName && HasFastCollectionProperty(coreAssembly, module, readModels) ? "Options.UseCollectionPropertyNameAsItemName || " : "") +
+            (canGuardXsiType && HasFastXsiTypeSensitiveModel(coreAssembly, module, readModels) ? "Options.UseXsiTypeDiscriminator || " : "");
+        string writeInteropCheck =
+            (canGuardCollectionItemName && HasFastCollectionProperty(coreAssembly, module, writeModels) ? "Options.UseCollectionPropertyNameAsItemName || " : "") +
+            (canGuardXsiType && HasFastXsiTypeSensitiveModel(coreAssembly, module, writeModels) ? "Options.UseXsiTypeDiscriminator || " : "");
         if (readModels.Count > 0)
         {
             var nsModels = ComputeNamespaceModels(coreAssembly, module, readModels);
@@ -3509,7 +3607,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 EmitMaterialize(b, m, coreAssembly, module, readModels);
             }
             b.AppendLine("public override bool TryDeserialize(global::System.Type type, global::System.ReadOnlySpan<byte> xml, out object? value) {");
-            b.AppendLine("if (" + editionCheck + "Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.UnmappedMemberHandling != default || Options.MaxDepth != 64 || xml.Length > Options.MaxCharactersInDocument) { value = null; return false; }");
+            b.AppendLine("if (" + editionCheck + readInteropCheck + "Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.UnmappedMemberHandling != default || Options.MaxDepth != 64 || xml.Length > Options.MaxCharactersInDocument) { value = null; return false; }");
             foreach (var m in readModels)
             {
                 b.Append("if (type == typeof(").Append(m.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(")) {");
@@ -3584,7 +3682,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 EmitWriteMethod(b, m, coreAssembly, module, writeModels, nsModels, supportIndentation, supportsUtf8Literals);
             }
             b.AppendLine("public override bool TrySerialize(global::System.Type type, global::System.Object? value, out byte[]? bytes) {");
-            b.AppendLine("if (" + editionCheck + (supportIndentation ? "" : "Options.WriteIndented || ") + "Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) { bytes = null; return false; }");
+            b.AppendLine("if (" + editionCheck + writeInteropCheck + (supportIndentation ? "" : "Options.WriteIndented || ") + "Options.IgnoreNullValues || Options.Converters.Count != 0 || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) { bytes = null; return false; }");
             foreach (var m in writeModels)
             {
                 var full = m.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
@@ -3716,7 +3814,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (GetIgnoreCondition(coreAssembly, p) is { } condition) b.Append(", ").Append(ConditionLiteral(condition));
             else if (GetCreationHandling(coreAssembly, p) is not null) b.Append(", null");
             if (GetCreationHandling(coreAssembly, p) is { } creation) b.Append(", ").Append(CreationLiteral(creation));
-            b.AppendLine("),");
+            b.Append(")");
+            if (kind == "Element" && GetArrayItem(coreAssembly, p, out var arrayItemName, out var arrayItemNs) && CanEmitCollectionItemMetadata(coreAssembly))
+                b.Append(".WithCollectionItem(").Append(arrayItemName is null ? "null" : Literal(arrayItemName)).Append(", ").Append(arrayItemNs is null ? "null" : Literal(arrayItemNs)).Append(")");
+            b.AppendLine(",");
         }
         foreach (var field in MappedFields(coreAssembly, model).OrderBy(f => f.Name, StringComparer.Ordinal))
         {
