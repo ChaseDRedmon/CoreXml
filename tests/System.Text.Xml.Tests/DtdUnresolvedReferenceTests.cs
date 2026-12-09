@@ -44,7 +44,8 @@ public sealed class DtdUnresolvedReferenceTests
                 var reference = Assert.Single(ReadReferences(reader));
                 Assert.Equal(new UnresolvedEntityReference("missing", Enum.Parse<EntityReferenceContext>(context), expected, true, false, false), reference);
                 Assert.NotNull(reader.Dtd);
-                Assert.Equal(context == "AttributeDefault" ? 0 : "&missing;".Length, reader.Input.Budget.EntityCharacters);
+                // #417 charges 1 + "a".Length + "&missing;".Length (11) for the materialized default attribute.
+                Assert.Equal(context == "AttributeDefault" ? 1 + "a".Length + "&missing;".Length : "&missing;".Length, reader.Input.Budget.EntityCharacters);
                 Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
             }
             else

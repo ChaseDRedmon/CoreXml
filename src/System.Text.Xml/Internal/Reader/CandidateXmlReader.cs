@@ -52,6 +52,7 @@ internal sealed partial class CandidateXmlReader
     }
 
     private bool _observeDtdValidation;
+    internal SourceLocation? FirstEmptyElementReferenceViolation { get; private set; }
     internal SourceLocation ValidationLocation => CurrentLocation;
     // Read while the validator has selected the explicit attribute, before its value events.
     internal bool? CurrentAttributeTokenizedNormalizationChanged =>
@@ -67,6 +68,14 @@ internal sealed partial class CandidateXmlReader
             throw new InvalidOperationException("DTD validation requires event observation.");
         _lexer.EnableDeclarationEvidence();
         _observeDtdValidation = true;
+    }
+
+    private void ObserveEmptyElementReference(SourceLocation location)
+    {
+        if (FirstEmptyElementReferenceViolation is not null || _elements.Count == 0 || Dtd is null) return;
+        var parent = _elements.Peek().Start;
+        if (Dtd.Elements.TryGetValue(parent.Name, out var declaration) && declaration.ContentKind == DtdContentKind.Empty)
+            FirstEmptyElementReferenceViolation = location;
     }
 
     private void ObserveChildrenContent(ChildrenContentViolationKind kind, SourceLocation location)
@@ -95,6 +104,7 @@ internal sealed partial class CandidateXmlReader
     private static readonly Node EmptyNode = new();
     private Node _node = EmptyNode;
     private Node? _transientNode, _pendingReference;
+    private UnresolvedEntityReference? _faultUnresolvedReference;
     private bool ReuseTransientNode => !EventObservation && !_input.Xml11 && !_observeChildrenContent;
     private bool BufferedQNameContinuation => !EventObservation && !_input.Xml11 && !_allowDtd && !_observeChildrenContent;
     private StringBuilder? _textScratch;
@@ -185,7 +195,7 @@ internal sealed partial class CandidateXmlReader
     internal bool? Standalone { get; private set; }
     // Header fact, available even when a subset fails before Dtd can be published.
     internal bool? HasExternalSubset { get; private set; } = false;
-    internal UnresolvedEntityReference? UnresolvedReference => (_attributeValueNode ?? _node).Reference;
+    internal UnresolvedEntityReference? UnresolvedReference => _faultUnresolvedReference ?? (_attributeValueNode ?? _node).Reference;
 
     // Public factory admission only. XML 1.0 Peek is a nonconsuming physical fill:
     // byte input selects a signature/strict decoder but parses no grammar, including DTDs.
@@ -297,12 +307,21 @@ internal sealed partial class CandidateXmlReader
         GuardNavigation();
         _input.Dispose();
         _streamInput?.Dispose();
+        _faultUnresolvedReference = null;
         ClearContext();
         _state = CoreXmlReadState.Closed;
     }
 
+    internal void Fault()
+    {
+        var unresolved = (_attributeValueNode ?? _node).Reference;
+        FaultReader();
+        _faultUnresolvedReference = unresolved;
+    }
+
     private void FaultReader()
     {
+        _faultUnresolvedReference = null;
         _input.Fault();
         _streamInput?.Fault();
         _state = CoreXmlReadState.Error;
@@ -336,6 +355,7 @@ internal sealed partial class CandidateXmlReader
         _attributeIndex = -1;
         _attributeValue = false;
         _attributeValueNode = null;
+        _chunkedRemainder = null;
         _attributePartIndex = -1;
         _valueOffset = 0;
     }
@@ -404,7 +424,10 @@ internal sealed partial class CandidateXmlReader
                         break;
                     }
                     if (_input.Location.EntityId != previousId)
+                    {
                         _entityBoundaries.Push((_input.Location.EntityId, _elements.Count));
+                        if (_observeDtdValidation) ObserveEmptyElementReference(referenceLocation);
+                    }
                     else if (_observeChildrenContent && value.Length > previousLength)
                         ObserveChildrenContent(ChildrenContentViolationKind.ReferenceCharacterData, referenceLocation);
                     brackets = 0;
@@ -484,8 +507,16 @@ internal sealed partial class CandidateXmlReader
         if (_defaults is not null)
             foreach (var declaration in _defaults[name])
                 if (declaration.DefaultValue is not null && (lexicalNames ??= new(StringComparer.Ordinal)).Add(declaration.Name))
+                {
+                    long cost = 1L + declaration.Name.Length + declaration.DefaultValue.Length;
+                    if (!_input.Budget.TryCharge(cost, entity: true, out var limitError))
+                        _input.Throw(limitError,
+                            limitError == ParserErrorCode.DocumentLimit
+                                ? "XML document character limit exceeded."
+                                : "XML expanded entity character limit exceeded.");
                     (attributes ??= []).Add(Attribute(declaration.Name, declaration.DefaultValue, true, '\0', declaration.Origin.Location)
                         with { ValueParts = declaration.ValueParts });
+                }
 
         IList<AttributeNode> visibleAttributes = attributes is null ? Array.Empty<AttributeNode>() : attributes;
         for (int i = 0; i < visibleAttributes.Count; i++)

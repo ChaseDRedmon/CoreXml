@@ -218,8 +218,12 @@ public sealed class CandidateValueChunkTests
         var actual = new StringBuilder();
         while (true)
         {
+            Array.Fill(cb, '#');
+            Array.Fill(nb, '#');
             int got = c.ReadValueChunk(cb, 1, count), wanted = n.ReadValueChunk(nb, 1, count);
-            Assert.Equal(wanted, got); Assert.Equal(nb, cb);
+            Assert.Equal(wanted, got);
+            Assert.Equal(nb.AsSpan(1, got).ToArray(), cb.AsSpan(1, got).ToArray());
+            Assert.Equal('#', cb[1 + got]);
             if (got == 0) break;
             Assert.False(char.IsHighSurrogate(cb[got]));
             actual.Append(cb, 1, got);
@@ -246,17 +250,17 @@ public sealed class CandidateValueChunkTests
             Assert.False(reader.MoveToNextAttribute());
             Assert.Throws<ArgumentOutOfRangeException>(() => reader.MoveToAttribute(1));
             Assert.Equal("cd", Chunk(reader, 2));
-            Assert.Equal("ef", reader.Value); // Observing Value commits the trimmed cached attribute.
-            Assert.Equal("ef", reader.GetAttribute("a"));
-            reader.MoveToAttribute(0); Assert.Equal("e", Chunk(reader, 1));
-            Assert.True(reader.MoveToAttribute("a", "")); Assert.Equal("e", Chunk(reader, 1));
+            Assert.Equal("ef", reader.Value); // Observing Value returns the current cursor remainder without mutating _node.Attributes (#419).
+            Assert.Equal("abcdef", reader.GetAttribute("a"));
+            reader.MoveToAttribute(0); Assert.Equal("a", Chunk(reader, 1));
+            Assert.True(reader.MoveToAttribute("a", "")); Assert.Equal("a", Chunk(reader, 1));
             Assert.True(reader.MoveToElement()); Assert.True(reader.MoveToFirstAttribute());
-            Assert.Equal("e", Chunk(reader, 1));
-            Assert.True(reader.ReadAttributeValue()); Assert.Equal("e", Chunk(reader, 1));
-            Assert.False(reader.ReadAttributeValue()); Assert.Equal("f", Chunk(reader, 1));
-            Assert.Equal("ef", reader.GetAttribute("a"));
-            Assert.Equal("", reader.Value); // Trimming value Text does not trim its parent attribute.
-            Assert.True(reader.MoveToAttribute("a")); Assert.Equal("e", Chunk(reader, 1));
+            Assert.Equal("a", Chunk(reader, 1));
+            Assert.True(reader.ReadAttributeValue()); Assert.Equal("a", Chunk(reader, 1));
+            Assert.False(reader.ReadAttributeValue()); Assert.Equal("b", Chunk(reader, 1));
+            Assert.Equal("abcdef", reader.GetAttribute("a"));
+            Assert.Equal("cdef", reader.Value);
+            Assert.True(reader.MoveToAttribute("a")); Assert.Equal("a", Chunk(reader, 1));
         }
         void CheckNative(XmlReader reader)
         {
@@ -270,6 +274,7 @@ public sealed class CandidateValueChunkTests
             Assert.False(reader.MoveToNextAttribute());
             Assert.Throws<ArgumentOutOfRangeException>(() => reader.MoveToAttribute(1));
             Assert.Equal("cd", Chunk(reader, 2));
+            // CheckNative retains System.Xml's destructive attribute trim quirk, which #419 intentionally fixes.
             Assert.Equal("ef", reader.Value); // Observing Value commits the trimmed cached attribute.
             Assert.Equal("ef", reader.GetAttribute("a"));
             reader.MoveToAttribute(0); Assert.Equal("e", Chunk(reader, 1));
