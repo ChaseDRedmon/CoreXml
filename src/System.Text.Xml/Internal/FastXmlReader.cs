@@ -788,11 +788,20 @@ public sealed class FastXmlReader
                     // quote cannot reach this branch: IndexOfOutsideQuotes consumes to EOF and TruncatedOpenTag declines.
                     byte quote = _bytes[v];
                     int close = v + 1;
+                    bool sawLiteralLt = false;
                     while (close < _attrEnd && _bytes[close] != quote)
                     {
-                        if (_bytes[close] == (byte)'<') { StructuralError = true; break; }
+                        if (_bytes[close] == (byte)'<') { sawLiteralLt = true; break; }
                         close++;
                     }
+                    if (sawLiteralLt) StructuralError = true;
+                    // Issue #406: a declaration binding the reserved XML namespace URI is invalid ("Invalid namespace
+                    // declaration.", oracle X6/X8). The xml/xmlns prefixes were rejected above, so every surviving
+                    // declaration carrying this exact ASCII URI declines - ordinal byte compare, no decode. An
+                    // unterminated value cannot reach here (TruncatedOpenTag declines first), and close guards the span.
+                    else if (IsNamespaceDeclaration(name) && close < _attrEnd
+                             && s_reservedXmlNamespace.AsSpan().SequenceEqual(_bytes.AsSpan(v + 1, close - v - 1)))
+                        StructuralError = true;
                 }
             }
             i = next;
@@ -813,6 +822,9 @@ public sealed class FastXmlReader
     // "Invalid or truncated XML byte sequence.", while Encoding.UTF8.GetString's replacement fallback silently
     // corrupted values. One shared strict encoder; valid sequences pay nothing (same conversion loop, no throw).
     private static readonly System.Text.UTF8Encoding s_strictUtf8 = new(false, throwOnInvalidBytes: true);
+
+    // Issue #406: the reserved XML namespace URI, compared ordinally against declaration values (ASCII bytes, no decode).
+    private static readonly byte[] s_reservedXmlNamespace = "http://www.w3.org/XML/1998/namespace"u8.ToArray();
 
     /// <summary>Decodes value bytes strictly; a malformed sequence latches StructuralError and returns false.</summary>
     private bool TryDecodeValue(ReadOnlySpan<byte> bytes, out string text)
