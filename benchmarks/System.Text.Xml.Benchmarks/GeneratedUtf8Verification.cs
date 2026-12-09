@@ -26,7 +26,7 @@ internal static class GeneratedUtf8Verification
                 "<WriteCostSample><Id>-42</Id><Name>Ω😀 &lt;&amp;&gt; \"'&#xD;\n\t</Name><Enabled>true</Enabled></WriteCostSample>",
                 "<WriteCostSample><Id>-42</Id><Name>Ω😀 &lt;&amp;&gt; \"'&#xD;\n\t</Name><Enabled>true</Enabled></WriteCostSample>"),
             ("minimum-empty", new() { Id = int.MinValue, Name = "", Enabled = false },
-                "<WriteCostSample><Id>-2147483648</Id><Name /><Enabled>false</Enabled></WriteCostSample>",
+                "<WriteCostSample><Id>-2147483648</Id><Name/><Enabled>false</Enabled></WriteCostSample>",
                 "<WriteCostSample><Id>-2147483648</Id><Name /><Enabled>false</Enabled></WriteCostSample>"),
             ("maximum-null", new() { Id = int.MaxValue, Name = null!, Enabled = true },
                 "<WriteCostSample><Id>2147483647</Id><Name xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"/><Enabled>true</Enabled></WriteCostSample>",

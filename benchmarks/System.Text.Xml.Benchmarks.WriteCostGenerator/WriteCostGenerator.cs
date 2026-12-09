@@ -98,7 +98,7 @@ public sealed class WriteCostGenerator : ISourceGenerator
             {
                 source.Append("            if (").Append(local).AppendLine(" is null)");
                 source.AppendLine("                writer.WriteAttributeString(\"xsi\", \"nil\", \"http://www.w3.org/2001/XMLSchema-instance\", \"true\");");
-                source.AppendLine("            else");
+                source.Append("            else if (").Append(local).AppendLine(".Length > 0)");
                 source.Append("                writer.WriteString(").Append(local).AppendLine(");");
             }
             else
@@ -142,7 +142,7 @@ public sealed class WriteCostGenerator : ISourceGenerator
                 source.AppendLine("                writer.Attribute(\"xsi:nil\", \"true\");");
                 source.AppendLine("                writer.Attribute(\"xmlns:xsi\", \"http://www.w3.org/2001/XMLSchema-instance\");");
                 source.AppendLine("            }");
-                source.AppendLine("            else");
+                source.Append("            else if (").Append(local).AppendLine(".Length > 0)");
                 source.Append("                writer.Text(").Append(local).AppendLine(");");
             }
             else
