@@ -2351,6 +2351,51 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.Append("    }");
             b.AppendLine();
         }
+        // #279 coverage rank (oracle runs 4-6): a self-closing empty element reads like its paired-empty
+        // counterpart — nested objects materialize default instances and collection wrappers yield empty
+        // lists, exactly as reflection does. Attributed or prefixed shapes still decline to reflection,
+        // nil sentinels keep their branch above, and duplicates decline through the seen flag, which is
+        // strictly correct because reflection throws "Duplicate member" for both repeated spellings.
+        var covT = UnwrapNullable(coreAssembly, p.Type);
+        var covObj = covT as INamedTypeSymbol;
+        // Text-member models are excluded on purpose: their paired-empty path captures empty text through the
+        // reader loop, which an empty pending cannot reproduce (probe run-9 showed null vs ""), so self-closing
+        // shapes of text-child members stay declined for reflection.
+        bool covNested = covObj is not null && covObj.TypeKind == TypeKind.Class && readModels.Contains(covObj)
+            && GetTextMember(coreAssembly, covObj) is null && !HasRequiredMember(coreAssembly, covObj);
+        bool covColl = !covNested && (covT is IArrayTypeSymbol || (covT is INamedTypeSymbol covListed && IsSupportedCollectionType(module, covListed)));
+        if (covNested || covColl)
+        {
+            b.Append("    if (System.Text.Xml.Internal.FastXmlReader.IsName(__tag, ").Append(Literal(xmlName))
+                .Append(")")
+                .Append(nsCheck)
+                .Append(" && !r.HasAttributes && !r.HasNamespacePrefix && r.IsSelfClosing) {");
+            b.AppendLine();
+            b.Append("        if (").Append(bufferVar).Append("Seen) return null;");
+            b.AppendLine();
+            if (covNested)
+            {
+                b.Append("        ").Append(bufferVar).Append(" = new Pending").Append(FastMethodName(covObj!)).Append("();");
+                b.AppendLine();
+            }
+            else
+            {
+                b.Append("        var __list = new System.Collections.Generic.List<").Append(CollectionItemDisplay(coreAssembly, module, covT, readModels)).Append(">();");
+                b.AppendLine();
+                b.Append("        ").Append(bufferVar).Append(" = __list;");
+                b.AppendLine();
+            }
+            // Stamp first-fill order so Materialize replays setters in wire encounter order (main-branch rule).
+            b.Append("        if (!").Append(bufferVar).Append("Seen) { p.Ord[p.OrdN] = ")
+                .Append(slot.ToString(System.Globalization.CultureInfo.InvariantCulture)).Append("; p.OrdN++; }");
+            b.AppendLine();
+            b.Append("        ").Append(bufferVar).Append("Seen = true;");
+            b.AppendLine();
+            b.Append("        continue;");
+            b.AppendLine();
+            b.Append("    }");
+            b.AppendLine();
+        }
         b.Append("    if (System.Text.Xml.Internal.FastXmlReader.IsName(__tag, ").Append(Literal(xmlName))
             .Append(")")
             .Append(nsCheck)
@@ -2391,15 +2436,30 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
         b.AppendLine();
     }
 
+    // #360's required-presence rule lives at Read… completion, so an empty pending must not bypass it:
+    // models with any [XmlRequired] member decline self-closing acceptance and let reflection report the
+    // absence instead (probe run-11 caught FAST silently accepting <R /> / <Item /> where REF throws).
+    private static bool HasRequiredMember(IAssemblySymbol coreAssembly, INamedTypeSymbol model) =>
+        Properties(model).Any(pr => Find(coreAssembly, pr, Required) is not null);
+
+    // The pending-or-scalar element type of a collection's backing list; shared by the item loop and the
+    // self-closing wrapper acceptance so both spellings build the same List<T>.
+    private static string CollectionItemDisplay(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol t, List<INamedTypeSymbol> readModels)
+    {
+        var itemType = t is IArrayTypeSymbol array ? (ITypeSymbol)array.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
+        var itemNamed = UnwrapNullable(coreAssembly, itemType);
+        return itemNamed is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class && readModels.Contains(nm)
+            ? "Pending" + FastMethodName((INamedTypeSymbol)itemNamed)
+            : itemType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+    }
+
     private static void EmitReadCollection(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
         List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model, string bufferVar)
     {
         var t = UnwrapNullable(coreAssembly, p.Type);
         var itemType = t is IArrayTypeSymbol array ? array.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
         var itemNamed = UnwrapNullable(coreAssembly, itemType);
-        var itemDisplay = (itemNamed is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class && readModels.Contains(nm))
-            ? "Pending" + FastMethodName((INamedTypeSymbol)itemNamed)
-            : itemType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var itemDisplay = CollectionItemDisplay(coreAssembly, module, t, readModels);
         b.Append("var __list = new System.Collections.Generic.List<").Append(itemDisplay).Append(">();");
         b.AppendLine();
         b.Append("while (r.NextTag(out var __it)) {");
@@ -2413,6 +2473,15 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             b.Append("    if (!System.Text.Xml.Internal.FastXmlReader.IsName(__it, \"Item\") || r.HasAttributes || r.HasNamespacePrefix" + itemNsCheck + ") return null;");
             b.AppendLine();
             b.Append("    if (r.IsSelfClosing) { __list.Add(string.Empty); continue; }");
+        }
+        else if (itemNamed is INamedTypeSymbol nmItem && nmItem.TypeKind == TypeKind.Class && readModels.Contains(nmItem)
+            && GetTextMember(coreAssembly, nmItem) is null && !HasRequiredMember(coreAssembly, nmItem))
+        {
+            // #279 coverage rank (oracle runs 5-6): a self-closing model item materializes a default entry,
+            // matching reflection's <Item /> -> defaults rule; attributed and prefixed shapes still decline.
+            b.Append("    if (!System.Text.Xml.Internal.FastXmlReader.IsName(__it, \"Item\") || r.HasAttributes || r.HasNamespacePrefix" + itemNsCheck + ") return null;");
+            b.AppendLine();
+            b.Append("    if (r.IsSelfClosing) { __list.Add(new Pending").Append(FastMethodName(nmItem)).Append("()); continue; }");
         }
         else
         {
