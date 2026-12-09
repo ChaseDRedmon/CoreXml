@@ -143,15 +143,13 @@ public sealed class FastPathNamespaceValidationTests
     }
 
     [Fact]
-    public void WrongNestedElementNamespace_DeclinedToReflectionSkip()
+    public void WrongNestedElementNamespace_SkippedOnFastPathLikeReflection()
     {
-        // R2: reflection treats the mismatched nested element as unknown and skips it (default policy);
-        // the fast path used to map it (Inner.V=7). The decline hands the document to that skip.
+        // R2 (#450): mismatched nested element is unknown and skipped on the fast path, matching reflection.
         var ctx = new NsOuterContext();
         var doc = "<NsOuterModel><Inner xmlns=\"urn:wrong\"><V>7</V></Inner></NsOuterModel>";
-        Assert.False(ctx.TryDeserialize(typeof(NsOuterModel), Encoding.UTF8.GetBytes(doc), out _));
-        var model = S.Deserialize(doc, typeof(NsOuterModel), ctx);
-        var outer = Assert.IsType<NsOuterModel>(model);
+        Assert.True(ctx.TryDeserialize(typeof(NsOuterModel), Encoding.UTF8.GetBytes(doc), out var fastObj));
+        var outer = Assert.IsType<NsOuterModel>(fastObj);
         Assert.Null(outer.Inner);
     }
 
@@ -239,49 +237,45 @@ public sealed class FastPathNamespaceValidationTests
     }
 
     [Fact]
-    public void MappedMemberNamespaceFreeDocument_DeclinedUnchanged()
+    public void MappedMemberNamespaceFreeDocument_SkippedOnFastPathLikeReflection()
     {
-        // R8b control: the mapped member requires urn:x; a namespace-free document declines on both sides
-        // of this fix (reflection skips the member, A=0).
+        // R8b (#450): mapped member requires urn:x; namespace-free element is skipped on the fast path (A=0).
         var ctx = new NsElemMappedContext();
-        Assert.False(ctx.TryDeserialize(typeof(NsElemMappedModel), Encoding.UTF8.GetBytes("<NsElemMappedModel><A>1</A></NsElemMappedModel>"), out _));
-        var model = Assert.IsType<NsElemMappedModel>(S.Deserialize("<NsElemMappedModel><A>1</A></NsElemMappedModel>", typeof(NsElemMappedModel), ctx));
+        Assert.True(ctx.TryDeserialize(typeof(NsElemMappedModel), Encoding.UTF8.GetBytes("<NsElemMappedModel><A>1</A></NsElemMappedModel>"), out var fastObj));
+        var model = Assert.IsType<NsElemMappedModel>(fastObj);
         Assert.Equal(0, model.A);
     }
 
     [Fact]
-    public void WrongNamespaceNilMember_DeclinedToReflectionSkip()
+    public void WrongNamespaceNilMember_SkippedOnFastPathLikeReflection()
     {
-        // N1: the nil branch carries the same expanded-name check. The fast path used to assign null over
-        // the initialized value; reflection skips the unknown element and keeps "init".
+        // N1 (#450): wrong-namespace nil element is unknown and skipped on the fast path, keeping "init".
         var ctx = new NsInitContext();
         var doc = "<NsInitModel xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"><N xmlns=\"urn:wrong\" xsi:nil=\"true\"/></NsInitModel>";
-        Assert.False(ctx.TryDeserialize(typeof(NsInitModel), Encoding.UTF8.GetBytes(doc), out _));
-        var model = Assert.IsType<NsInitModel>(S.Deserialize(doc, typeof(NsInitModel), ctx)!);
+        Assert.True(ctx.TryDeserialize(typeof(NsInitModel), Encoding.UTF8.GetBytes(doc), out var fastObj));
+        var model = Assert.IsType<NsInitModel>(fastObj);
         Assert.Equal("init", model.N);
     }
 
     [Fact]
-    public void WrongNamespaceSecondSameNameElement_DeclinedWithoutDuplicateError()
+    public void WrongNamespaceSecondSameNameElement_SkippedWithoutDuplicateError()
     {
-        // N2: a valid member followed by a wrong-namespace same-local-name element. The namespace check runs
-        // before the duplicate guard, and the fallback skips the unknown element without a duplicate error.
+        // N2 (#450): valid member followed by a wrong-namespace same-local-name element skips the unknown element on the fast path.
         var ctx = new NsPlainContext();
         var doc = "<NsPlainModel><A>1</A><A xmlns=\"urn:wrong\">2</A></NsPlainModel>";
-        Assert.False(ctx.TryDeserialize(typeof(NsPlainModel), Encoding.UTF8.GetBytes(doc), out _));
-        var model = Assert.IsType<NsPlainModel>(S.Deserialize(doc, typeof(NsPlainModel), ctx)!);
+        Assert.True(ctx.TryDeserialize(typeof(NsPlainModel), Encoding.UTF8.GetBytes(doc), out var fastObj));
+        var model = Assert.IsType<NsPlainModel>(fastObj);
         Assert.Equal(1, model.A);
     }
 
     [Fact]
-    public void WrongNamespaceWrapper_WithNamespaceFreeItem_DeclinedToReflectionSkip()
+    public void WrongNamespaceWrapper_WithNamespaceFreeItem_SkippedOnFastPathLikeReflection()
     {
-        // N3: the wrapper's own namespace decides — reflection skips the unknown wrapper and leaves the
-        // collection null (contrast R9, where the item-level skip yields an empty collection).
+        // N3 (#450): wrong-namespace collection wrapper is skipped as unknown on the fast path, leaving Items null.
         var ctx = new NsBagContext();
         var doc = "<NsBagModel><Items xmlns=\"urn:wrong\"><Item xmlns=\"\"><V>1</V></Item></Items></NsBagModel>";
-        Assert.False(ctx.TryDeserialize(typeof(NsBagModel), Encoding.UTF8.GetBytes(doc), out _));
-        var bag = Assert.IsType<NsBagModel>(S.Deserialize(doc, typeof(NsBagModel), ctx)!);
+        Assert.True(ctx.TryDeserialize(typeof(NsBagModel), Encoding.UTF8.GetBytes(doc), out var fastObj));
+        var bag = Assert.IsType<NsBagModel>(fastObj);
         Assert.Null(bag.Items);
     }
 
@@ -307,14 +301,13 @@ public sealed class FastPathNamespaceValidationTests
     }
 
     [Fact]
-    public void NamespacedChildThenSibling_DeclinedToReflectionSkip()
+    public void NamespacedChildThenSibling_SkippedOnFastPathLikeReflection()
     {
-        // N6: a namespaced child followed by a sibling — the fast path used to map the child; the fallback
-        // skips it and keeps reading the sibling (W=2).
+        // N6 (#450): namespaced child is unknown and skipped on the fast path, then sibling W=2 is read.
         var ctx = new NsSiblingContext();
         var doc = "<NsSiblingModel><Inner xmlns=\"urn:x\"><V>1</V></Inner><W>2</W></NsSiblingModel>";
-        Assert.False(ctx.TryDeserialize(typeof(NsSiblingModel), Encoding.UTF8.GetBytes(doc), out _));
-        var model = Assert.IsType<NsSiblingModel>(S.Deserialize(doc, typeof(NsSiblingModel), ctx)!);
+        Assert.True(ctx.TryDeserialize(typeof(NsSiblingModel), Encoding.UTF8.GetBytes(doc), out var fastObj));
+        var model = Assert.IsType<NsSiblingModel>(fastObj);
         Assert.Null(model.Inner);
         Assert.Equal(2, model.W);
     }

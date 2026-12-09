@@ -252,7 +252,8 @@ public sealed class FastPathMilestoneS1Tests
     {
         Assert.False(FastXmlReader.IsName("A"u8, "\u0141"));
         Assert.True(FastXmlReader.IsName("\u0141"u8, "\u0141"));
-        Assert.False(Ctx.TryDeserialize(typeof(S1UnicodeMember), Utf8("<S1UnicodeMember><A>42</A></S1UnicodeMember>"), out _));
+        Assert.True(Ctx.TryDeserialize(typeof(S1UnicodeMember), Utf8("<S1UnicodeMember><A>42</A></S1UnicodeMember>"), out object? skipped));
+        Assert.Equal(0, Assert.IsType<S1UnicodeMember>(skipped).Value);
         Assert.True(Ctx.TryDeserialize(typeof(S1UnicodeMember), Utf8("<S1UnicodeMember><\u0141>42</\u0141></S1UnicodeMember>"), out object? ok));
         Assert.Equal(42, Assert.IsType<S1UnicodeMember>(ok).Value);
     }
