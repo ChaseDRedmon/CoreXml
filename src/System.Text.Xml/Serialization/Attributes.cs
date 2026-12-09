@@ -1,3 +1,7 @@
+using System.Buffers;
+using System.Runtime.CompilerServices;
+using System.Threading;
+
 namespace System.Text.Xml.Serialization;
 
 [AttributeUsage(AttributeTargets.Class, AllowMultiple = true)]
@@ -188,6 +192,7 @@ public interface IXmlOnDeserialized { void OnDeserialized(); }
 
 public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
 {
+    private XmlSerializerOptions? _resolvedOptions;
     private Lazy<XmlSerializerOptions>? _options;
 
     protected XmlSerializerContext() { }
@@ -200,8 +205,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
     protected XmlSerializerContext(XmlSerializerOptions? options)
     {
         if (options is null) return;
-        var bound = BindOptions(options);
-        _options = new Lazy<XmlSerializerOptions>(() => bound);
+        _resolvedOptions = BindOptions(options);
     }
 
     /// <summary>Gets this context's frozen options, created lazily if none were supplied; the resolver is this context.</summary>
@@ -209,8 +213,18 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
     /// Uncaught same-thread recursive access fails; a factory that catches that nested exception may still succeed.
     /// Arbitrary cross-thread callback cycles are not supported. Custom converters and user context state
     /// remain responsible for their own thread safety. Generated metadata remains option-independent.</remarks>
-    public XmlSerializerOptions Options => System.Threading.LazyInitializer.EnsureInitialized(ref _options,
-        () => new Lazy<XmlSerializerOptions>(CreateOptions, System.Threading.LazyThreadSafetyMode.ExecutionAndPublication)).Value;
+    public XmlSerializerOptions Options => Volatile.Read(ref _resolvedOptions) ?? ResolveOptions();
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private XmlSerializerOptions ResolveOptions()
+    {
+        var lazy = Volatile.Read(ref _options) ??
+            LazyInitializer.EnsureInitialized(ref _options,
+                () => new Lazy<XmlSerializerOptions>(CreateOptions, LazyThreadSafetyMode.ExecutionAndPublication));
+        var value = lazy.Value;
+        Volatile.Write(ref _resolvedOptions, value);
+        return value;
+    }
 
     /// <summary>Creates optional defaults on first Options access; null uses General defaults.</summary>
     /// <remarks>Override to opt in even without a settings attribute. Return fresh, mutable options with no resolver;
@@ -251,6 +265,33 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
     public virtual bool TrySerialize(Type type, object? value, out byte[]? bytes)
     {
         bytes = null;
+        return false;
+    }
+
+    /// <summary>Attempts a fast one-pass serialization of value directly into a UTF-8 buffer writer without allocating an intermediate byte array.</summary>
+    /// <remarks>Generated contexts override this to dispatch to emitted one-pass serializers for supported shapes.
+    /// Returning false leaves the destination untouched and delegates to the general writer path.</remarks>
+    public virtual bool TrySerialize(Type type, object? value, IBufferWriter<byte> destination)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        return false;
+    }
+
+    /// <summary>Attempts a fast one-pass serialization of value directly into a UTF-8 stream without allocating an intermediate byte array.</summary>
+    /// <remarks>Generated contexts override this to dispatch to emitted one-pass serializers for supported shapes.
+    /// Returning false leaves the stream untouched and delegates to the general writer path.</remarks>
+    public virtual bool TrySerialize(Type type, object? value, Stream destination)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        return false;
+    }
+
+    /// <summary>Attempts a fast one-pass serialization of value into a UTF-16 XML string without allocating an intermediate byte array.</summary>
+    /// <remarks>Generated contexts override this to dispatch to emitted one-pass serializers for supported shapes.
+    /// Returning false leaves the general writer path in charge.</remarks>
+    public virtual bool TrySerializeToString(Type type, object? value, out string? xml)
+    {
+        xml = null;
         return false;
     }
 }

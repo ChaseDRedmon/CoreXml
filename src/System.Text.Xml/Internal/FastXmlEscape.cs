@@ -478,6 +478,31 @@ public ref struct FastUtf8Buffer
         return 6;
     }
 
+    public readonly ReadOnlySpan<byte> WrittenSpan
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _span.Slice(0, _pos);
+    }
+
+    public readonly void CopyTo(IBufferWriter<byte> destination)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        ReadOnlySpan<byte> remaining = _span.Slice(0, _pos);
+        while (!remaining.IsEmpty)
+        {
+            Span<byte> dst = destination.GetSpan(remaining.Length);
+            if (dst.IsEmpty)
+                throw new InvalidOperationException("The destination buffer writer returned an empty span.");
+            int toCopy = Math.Min(remaining.Length, dst.Length);
+            remaining.Slice(0, toCopy).CopyTo(dst);
+            destination.Advance(toCopy);
+            remaining = remaining.Slice(toCopy);
+        }
+    }
+
+    public readonly string ToUtf16String() =>
+        _pos == 0 ? string.Empty : Encoding.UTF8.GetString(_span.Slice(0, _pos));
+
     public readonly byte[] ToArray() => _span.Slice(0, _pos).ToArray();
 
     public void Dispose()
