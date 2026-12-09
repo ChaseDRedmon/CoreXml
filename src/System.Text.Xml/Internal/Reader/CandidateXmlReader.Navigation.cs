@@ -8,6 +8,7 @@ namespace System.Text.Xml.Internal.Reader;
 internal sealed partial class CandidateXmlReader : global::System.Text.Xml.CoreXmlReader
 {
     private Node? _attributeValueNode;
+    private string? _chunkedRemainder;
     private int _valueOffset;
     private int _attributePartIndex = -1;
 
@@ -16,18 +17,19 @@ internal sealed partial class CandidateXmlReader : global::System.Text.Xml.CoreX
     public override string LocalName => _attributeValueNode?.LocalName ?? (_attributeIndex >= 0 ? CurrentAttribute.LocalName : _node.LocalName);
     public override string Prefix => _attributeValueNode?.Prefix ?? (_attributeIndex >= 0 ? CurrentAttribute.Prefix : _node.Prefix);
     public override string NamespaceURI => _attributeValueNode?.NamespaceUri ?? (_attributeIndex >= 0 ? CurrentAttribute.NamespaceUri : _node.NamespaceUri);
-    private string CurrentValue => _attributeValueNode?.Value ?? (_attributeIndex >= 0 ? CurrentAttribute.Value : _node.Value);
+    private string CurrentValue => _chunkedRemainder ?? _attributeValueNode?.Value ?? (_attributeIndex >= 0 ? CurrentAttribute.Value : _node.Value);
     public override string Value
     {
         get
         {
             CheckCompleteAttributeValue();
+            if (_chunkedRemainder is not null && _valueOffset == 0) return _chunkedRemainder;
             string value = CurrentValue;
             if (_valueOffset == 0) return value;
             if (_namespaceLookupPending) GuardNavigation();
             value = value[_valueOffset..];
             if (_attributeValueNode is not null) _attributeValueNode = _attributeValueNode with { Value = value };
-            else if (_attributeIndex >= 0) _node.Attributes[_attributeIndex] = CurrentAttribute with { Value = value };
+            else if (_attributeIndex >= 0) _chunkedRemainder = value;
             else if (ReferenceEquals(_node, _transientNode)) _node.Value = value;
             else _node = _node with { Value = value };
             _valueOffset = 0;
@@ -147,8 +149,7 @@ internal sealed partial class CandidateXmlReader : global::System.Text.Xml.CoreX
         // ponytail: values are already materialized; incremental token scanning is needed to reduce peak memory.
         string value = CurrentValue;
         int read = Math.Min(count, value.Length - _valueOffset);
-        value.AsSpan(_valueOffset, read).CopyTo(buffer.AsSpan(index, read));
-        if (read > 0 && char.IsHighSurrogate(buffer[index + read - 1]))
+        if (read > 0 && char.IsHighSurrogate(value[_valueOffset + read - 1]))
         {
             read--;
             if (read == 0)
@@ -159,6 +160,7 @@ internal sealed partial class CandidateXmlReader : global::System.Text.Xml.CoreX
                 throw error;
             }
         }
+        if (read > 0) value.AsSpan(_valueOffset, read).CopyTo(buffer.AsSpan(index, read));
         _valueOffset += read;
         return read;
     }
@@ -257,6 +259,7 @@ internal sealed partial class CandidateXmlReader : global::System.Text.Xml.CoreX
         _attributeIndex = -1;
         _attributeValue = false;
         _attributeValueNode = null;
+        _chunkedRemainder = null;
         _attributePartIndex = -1;
         _valueOffset = 0;
         return true;
@@ -282,6 +285,7 @@ internal sealed partial class CandidateXmlReader : global::System.Text.Xml.CoreX
             _attributeValueNode = new Node(CoreXmlNodeType.Text, Value: attribute.Value, Depth: _node.Depth + 2, Location: attribute.Location);
         }
         // Navigation restarts immutable segments, even when Value trimmed the materialized remainder.
+        _chunkedRemainder = null;
         _valueOffset = 0;
         _attributeValue = true;
         return true;
@@ -324,6 +328,7 @@ internal sealed partial class CandidateXmlReader : global::System.Text.Xml.CoreX
     public override int LineNumber => CurrentLocation.Line;
     public override int LinePosition => CurrentLocation.Column;
 
+    internal bool CurrentAttributeHasValueParts => _attributeIndex >= 0 && CurrentAttribute.ValueParts is not null;
     private AttributeNode CurrentAttribute => _node.Attributes[_attributeIndex];
     private SourceLocation CurrentLocation => _attributeValueNode?.Location ?? (_attributeIndex >= 0 ? CurrentAttribute.Location : _node.Location);
     private void SelectAttribute(int index)
@@ -331,6 +336,7 @@ internal sealed partial class CandidateXmlReader : global::System.Text.Xml.CoreX
         _attributeIndex = index;
         _attributeValue = false;
         _attributeValueNode = null;
+        _chunkedRemainder = null;
         _attributePartIndex = -1;
         _valueOffset = 0;
     }
