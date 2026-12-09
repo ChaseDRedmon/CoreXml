@@ -1,0 +1,137 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Text;
+using System.Text.Xml;
+using System.Text.Xml.Serialization;
+using Xunit;
+using S = System.Text.Xml.XmlSerializer;
+using SX = System.Text.Xml.Serialization;
+
+namespace SystemTextXml.Tests;
+
+// Issue #404: the generated read path decoded value regions with lenient Encoding.UTF8.GetString, whose
+// replacement fallback silently accepted malformed UTF-8 (\uFFFD-substituted values) where the reflection
+// reader throws "Invalid or truncated XML byte sequence.". These facts pin fail-closed strict decoding for
+// every probed shape (oracle rows V1-V4, X1-X2, N1-N3 from /var/tmp/stx-covwrite-probe02 runs 13-15) plus
+// the acceptance boundary: valid multi-byte content still decodes exactly as reflection does.
+
+public class U8TextAttr
+{
+    [SX.XmlText] public string T { get; set; } = "";
+    [SX.XmlAttribute("A")] public string A { get; set; } = "d";
+}
+
+public class U8TextOuter { public U8TextAttr? TA { get; set; } }
+
+[SX.XmlSerializable(typeof(U8TextAttr)), SX.XmlSerializable(typeof(U8TextOuter))]
+public partial class U8Context : XmlSerializerContext;
+
+public class FastPathInvalidUtf8Tests
+{
+    private static U8Context Ctx() => new(new XmlSerializerOptions());
+
+    private static byte[] Bytes(string prefix, byte[] middle, string suffix) =>
+        Encoding.UTF8.GetBytes(prefix).Concat(middle).Concat(Encoding.UTF8.GetBytes(suffix)).ToArray();
+
+    private const string InvalidMsg = "Invalid or truncated XML byte sequence";
+
+    // Reflection throws for every one of these; the fast path must decline so the public consumer's
+    // fallback surfaces the identical exception (XmlSerializer.cs Deserialize-with-context route).
+    [Fact]
+    public void InvalidContinuationByteInText_Declines()
+    {
+        var wire = Bytes("<U8TextOuter><TA A=\"ok\">", new byte[] { 0xC3, 0x28 }, "</TA></U8TextOuter>"); // V1
+        Assert.False(Ctx().TryDeserialize(typeof(U8TextOuter), wire, out _));
+        var ex = Xunit.Record.Exception(() => S.Deserialize(wire, typeof(U8TextOuter), new XmlSerializerOptions()));
+        Assert.NotNull(ex);
+        Assert.Contains(InvalidMsg, ex!.Message);
+    }
+
+    [Fact]
+    public void SurrogateEncodedSequenceInText_Declines()
+    {
+        var wire = Bytes("<U8TextOuter><TA A=\"ok\">", new byte[] { 0xED, 0xA0, 0x80 }, "</TA></U8TextOuter>"); // V2 (CESU-8 surrogate)
+        Assert.False(Ctx().TryDeserialize(typeof(U8TextOuter), wire, out _));
+    }
+
+    [Fact]
+    public void TruncatedSequenceAtTagBoundary_Declines()
+    {
+        var wire = Bytes("<U8TextOuter><TA A=\"ok\">", new byte[] { 0xC3 }, "</TA></U8TextOuter>"); // V3
+        Assert.False(Ctx().TryDeserialize(typeof(U8TextOuter), wire, out _));
+    }
+
+    [Fact]
+    public void InvalidBytesInAttributeValue_Declines()
+    {
+        var wire = Bytes("<U8TextOuter><TA A=\"", new byte[] { 0xC3, 0x28 }, "\">hello</TA></U8TextOuter>"); // V4
+        Assert.False(Ctx().TryDeserialize(typeof(U8TextOuter), wire, out _));
+        var ex = Xunit.Record.Exception(() => S.Deserialize(wire, typeof(U8TextOuter), new XmlSerializerOptions()));
+        Assert.NotNull(ex);
+        Assert.Contains(InvalidMsg, ex!.Message);
+    }
+
+    [Fact]
+    public void EntityTextWithInvalidBytes_Declines()
+    {
+        var wire = Bytes("<U8TextOuter><TA A=\"x\">&amp;", new byte[] { 0xC3, 0x28 }, "</TA></U8TextOuter>"); // X1 (Unescape segment path)
+        Assert.False(Ctx().TryDeserialize(typeof(U8TextOuter), wire, out _));
+    }
+
+    [Fact]
+    public void CdataWithInvalidBytes_Declines()
+    {
+        var wire = Bytes("<U8TextOuter><TA><![CDATA[", new byte[] { 0xC3, 0x28 }, "]]></TA></U8TextOuter>"); // X2
+        Assert.False(Ctx().TryDeserialize(typeof(U8TextOuter), wire, out _));
+    }
+
+    [Fact]
+    public void MalformedNamespaceDeclarationsAndNames_Decline()
+    {
+        // N1: bad bytes in a prefixed namespace URI - the fast path used to decode replacement characters and accept.
+        var n1 = Bytes("<U8TextOuter xmlns:p=\"", new byte[] { 0xC3, 0x28 }, "urn:x\"><TA A=\"x\"></TA></U8TextOuter>");
+        Assert.False(Ctx().TryDeserialize(typeof(U8TextOuter), n1, out _));
+
+        // N2/N3: default-namespace garbage and invalid bytes in the root name already declined; pinned so a
+        // future strictness change cannot silently flip them into acceptance.
+        var n2 = Bytes("<U8TextOuter xmlns=\"", new byte[] { 0xC3, 0x28 }, "urn:x\"><TA A=\"x\"></TA></U8TextOuter>");
+        Assert.False(Ctx().TryDeserialize(typeof(U8TextOuter), n2, out _));
+
+        var n3 = Encoding.UTF8.GetBytes("<U8Te").Concat(new byte[] { 0xD6 }).Concat(Encoding.UTF8.GetBytes("xtOuter><TA A=\"x\"></TA></U8TextOuter>")).ToArray();
+        Assert.False(Ctx().TryDeserialize(typeof(U8TextOuter), n3, out _));
+    }
+
+    [Fact]
+    public void EndToEnd_PublicContextRoute_ThrowsReflectionError()
+    {
+        // The fast path declines; the context-backed public consumer falls back to reflection, whose
+        // exception reaches the caller unchanged.
+        var wire = Bytes("<U8TextOuter><TA A=\"ok\">", new byte[] { 0xC3, 0x28 }, "</TA></U8TextOuter>");
+        var ex = Xunit.Record.Exception(() => S.Deserialize(wire, typeof(U8TextOuter), Ctx()));
+        Assert.NotNull(ex);
+        Assert.Contains(InvalidMsg, ex!.Message);
+    }
+
+    [Fact]
+    public void ValidMultiByteContent_StaysExact()
+    {
+        // N4: strict decoding must not regress valid non-ASCII content - text and attribute values decode
+        // byte-exact, identical to reflection.
+        var wire = Encoding.UTF8.GetBytes("<U8TextOuter><TA A=\"ok\">caf\u00E9 \uD83D\uDE00</TA></U8TextOuter>");
+        Assert.True(Ctx().TryDeserialize(typeof(U8TextOuter), wire, out var value));
+        var doc = Assert.IsType<U8TextOuter>(value);
+        Assert.NotNull(doc.TA);
+        Assert.Equal("caf\u00E9 \uD83D\uDE00", doc.TA!.T);
+        Assert.Equal("ok", doc.TA.A);
+
+        var attrWire = Encoding.UTF8.GetBytes("<U8TextOuter><TA A=\"caf\u00E9\">x</TA></U8TextOuter>");
+        Assert.True(Ctx().TryDeserialize(typeof(U8TextOuter), attrWire, out var attrValue));
+        var attrDoc = Assert.IsType<U8TextOuter>(attrValue);
+        Assert.Equal("caf\u00E9", attrDoc.TA!.A);
+
+        // Reflection parity on the same bytes.
+        var refl = Assert.IsType<U8TextOuter>(S.Deserialize(wire, typeof(U8TextOuter), new XmlSerializerOptions()));
+        Assert.Equal(refl.TA!.T, doc.TA.T);
+    }
+}
