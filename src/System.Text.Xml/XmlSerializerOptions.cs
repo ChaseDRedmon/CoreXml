@@ -18,6 +18,7 @@ public sealed class XmlSerializerOptions
     private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters, _respectNullableAnnotations;
     private bool _useCollectionPropertyNameAsItemName, _useXsiTypeDiscriminator;
     private int _maxDepth = 64;
+    private int _defaultBufferSize = 16 * 1024;
     private char _indentCharacter = ' ';
     private int _indentSize = 2;
     private string _newLine = Environment.NewLine;
@@ -77,6 +78,7 @@ public sealed class XmlSerializerOptions
         _useCollectionPropertyNameAsItemName = options._useCollectionPropertyNameAsItemName;
         _useXsiTypeDiscriminator = options._useXsiTypeDiscriminator;
         _maxDepth = options._maxDepth;
+        _defaultBufferSize = options._defaultBufferSize;
         _maxCharactersInDocument = options._maxCharactersInDocument;
         _maxCharactersFromEntities = options._maxCharactersFromEntities;
         _unmapped = options._unmapped;
@@ -178,6 +180,12 @@ public sealed class XmlSerializerOptions
     {
         get => _maxDepth;
         set { VerifyMutable(); if (value <= 0 || value > 1024) throw new ArgumentOutOfRangeException(nameof(value)); _maxDepth = value; }
+    }
+    /// <summary>Gets or sets the default buffer size / flush threshold in bytes for streaming asynchronous operations (default 16,384).</summary>
+    public int DefaultBufferSize
+    {
+        get => _defaultBufferSize;
+        set { VerifyMutable(); ArgumentOutOfRangeException.ThrowIfNegativeOrZero(value); _defaultBufferSize = value; }
     }
     public long MaxCharactersInDocument
     {

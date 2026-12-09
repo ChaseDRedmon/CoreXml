@@ -1,0 +1,776 @@
+using System.Buffers;
+using System.Collections;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.IO.Pipelines;
+using System.Text.Xml.Internal.Writer;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
+
+namespace System.Text.Xml;
+
+public static partial class XmlSerializer
+{
+    private const int StreamingStringChunkChars = 4096;
+
+    /// <summary>Asynchronously serializes a value as UTF-8 XML into a <see cref="PipeWriter"/> with incremental threshold flushing.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static Task SerializeAsync<T>(PipeWriter utf8Xml, T value, XmlSerializerOptions? options = null,
+        CancellationToken cancellationToken = default) =>
+        SerializeAsync(utf8Xml, value, typeof(T), options, cancellationToken);
+
+    /// <summary>Asynchronously serializes a value of <paramref name="inputType"/> as UTF-8 XML into a <see cref="PipeWriter"/> with incremental threshold flushing.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static Task SerializeAsync(PipeWriter utf8Xml, object? value, Type inputType, XmlSerializerOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(inputType);
+        ValidateRootType(inputType);
+        options = Prepare(options);
+        return StartStreamingToPipeAsync(utf8Xml, value, inputType, options, null, cancellationToken);
+    }
+
+    /// <summary>Asynchronously serializes a value as UTF-8 XML into a <see cref="PipeWriter"/> using source-generated or custom context metadata.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static Task SerializeAsync<T>(PipeWriter utf8Xml, T value, XmlSerializerContext context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(context);
+        return StartStreamingToPipeAsync(utf8Xml, value, typeof(T), Prepare(context.Options), null, cancellationToken);
+    }
+
+    /// <summary>Asynchronously serializes a value of <paramref name="inputType"/> as UTF-8 XML into a <see cref="PipeWriter"/> using context metadata.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static Task SerializeAsync(PipeWriter utf8Xml, object? value, Type inputType, XmlSerializerContext context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(inputType);
+        ArgumentNullException.ThrowIfNull(context);
+        ValidateRootType(inputType);
+        return SerializeAsync(utf8Xml, value, inputType, context.Options, cancellationToken);
+    }
+
+    /// <summary>Asynchronously serializes a value as UTF-8 XML into a <see cref="PipeWriter"/> using explicit root metadata.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static Task SerializeAsync<T>(PipeWriter utf8Xml, T value, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(typeInfo);
+        ArgumentNullException.ThrowIfNull(options);
+        options = Prepare(options);
+        return StartStreamingToPipeAsync(utf8Xml, value, typeof(T), options, typeInfo, cancellationToken);
+    }
+
+    /// <summary>Asynchronously serializes a value as UTF-8 XML into a <see cref="PipeWriter"/> using explicit root metadata.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static Task SerializeAsync(PipeWriter utf8Xml, object? value, XmlSerializerOptions options, XmlTypeInfo typeInfo,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(typeInfo);
+        ArgumentNullException.ThrowIfNull(options);
+        var type = ValidateRootType(typeInfo.Type);
+        options = Prepare(options);
+        return StartStreamingToPipeAsync(utf8Xml, value, type, options, typeInfo, cancellationToken);
+    }
+
+    /// <summary>Asynchronously serializes a value of <paramref name="inputType"/> as UTF-8 XML into a <see cref="Stream"/>, leaving the stream open.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static Task SerializeAsync(Stream utf8Xml, object? value, Type inputType, XmlSerializerOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(inputType);
+        ValidateRootType(inputType);
+        options = Prepare(options);
+        return StartStreamingToStreamAsync(utf8Xml, value, inputType, options, null, cancellationToken);
+    }
+
+    /// <summary>Asynchronously serializes a value as UTF-8 XML into a <see cref="Stream"/> using context metadata, leaving the stream open.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static Task SerializeAsync<T>(Stream utf8Xml, T value, XmlSerializerContext context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(context);
+        return StartStreamingToStreamAsync(utf8Xml, value, typeof(T), Prepare(context.Options), null, cancellationToken);
+    }
+
+    /// <summary>Asynchronously serializes a value of <paramref name="inputType"/> as UTF-8 XML into a <see cref="Stream"/> using context metadata, leaving the stream open.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static Task SerializeAsync(Stream utf8Xml, object? value, Type inputType, XmlSerializerContext context,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(inputType);
+        ArgumentNullException.ThrowIfNull(context);
+        ValidateRootType(inputType);
+        return StartStreamingToStreamAsync(utf8Xml, value, inputType, Prepare(context.Options), null, cancellationToken);
+    }
+
+    /// <summary>Asynchronously serializes a value as UTF-8 XML into a <see cref="Stream"/> using explicit root metadata, leaving the stream open.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static Task SerializeAsync(Stream utf8Xml, object? value, XmlSerializerOptions options, XmlTypeInfo typeInfo,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(utf8Xml);
+        ArgumentNullException.ThrowIfNull(typeInfo);
+        ArgumentNullException.ThrowIfNull(options);
+        var type = ValidateRootType(typeInfo.Type);
+        options = Prepare(options);
+        return StartStreamingToStreamAsync(utf8Xml, value, type, options, typeInfo, cancellationToken);
+    }
+
+    private readonly record struct PreparedStreamingRoot(
+        string Name,
+        string Namespace,
+        Type EffectiveType,
+        XmlTypeInfo? RootInfo,
+        string? Discriminator,
+        bool Participating);
+
+    private static PreparedStreamingRoot PrepareStreamingRoot(object? value, Type type, XmlSerializerOptions options,
+        XmlTypeInfo? rootInfo, CancellationToken cancellationToken)
+    {
+        ValidateRootContract(options, rootInfo);
+        var name = RootName(type, options, ref rootInfo);
+        VerifySelectedEditionName(name.Name, options);
+        string? token = null;
+        bool participating = rootInfo?.PolymorphicBase is not null;
+        if (rootInfo?.PolymorphicBase is { } baseInfo)
+        {
+            var selected = baseInfo;
+            if (value is not null && value.GetType() != type)
+            {
+                var registration = rootInfo.DerivedTypes!.FirstOrDefault(p => p.Value.Type == value.GetType());
+                selected = registration.Value ?? throw new NotSupportedException("Runtime root type is not explicitly registered.");
+                token = registration.Key;
+            }
+            ValidatePolymorphicConverter(options, selected);
+            type = selected.Type;
+            rootInfo = selected;
+        }
+        cancellationToken.ThrowIfCancellationRequested();
+        return new PreparedStreamingRoot(name.Name, name.Namespace, type, rootInfo, token, participating);
+    }
+
+    private static Task StartStreamingToPipeAsync(PipeWriter utf8Xml, object? value, Type type,
+        XmlSerializerOptions options, XmlTypeInfo? rootInfo, CancellationToken cancellationToken)
+    {
+        var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
+        return WriteRootStreamingAsync(new PipeWriterSink(utf8Xml, options.DefaultBufferSize), value, prepared, options, cancellationToken);
+    }
+
+    private static Task StartStreamingToStreamAsync(Stream utf8Xml, object? value, Type type,
+        XmlSerializerOptions options, XmlTypeInfo? rootInfo, CancellationToken cancellationToken)
+    {
+        var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
+        return WriteRootStreamingAsync(new PooledStreamSink(utf8Xml, options.DefaultBufferSize), value, prepared, options, cancellationToken);
+    }
+
+    private static async Task WriteRootStreamingAsync(StreamingBufferSink sink, object? value,
+        PreparedStreamingRoot root, XmlSerializerOptions options, CancellationToken cancellationToken)
+    {
+        try
+        {
+            var writer = FifthEditionXmlWriter.Create(sink, options);
+            await WriteElementStreamingAsync(writer, sink, root.Name, root.Namespace, value, root.EffectiveType,
+                options, null, 0, root.RootInfo, false, root.Discriminator, root.Participating, null, null, cancellationToken).ConfigureAwait(false);
+            if (sink.IsCompleted) return;
+            cancellationToken.ThrowIfCancellationRequested();
+            writer.WriteEndDocument();
+            await sink.FlushFinalAsync(cancellationToken).ConfigureAwait(false);
+            cancellationToken.ThrowIfCancellationRequested();
+        }
+        finally
+        {
+            sink.Dispose();
+        }
+    }
+
+    private static async ValueTask WriteElementStreamingAsync(FifthEditionXmlWriter writer, StreamingBufferSink sink,
+        string name, string ns, object? value, Type type, XmlSerializerOptions options, HashSet<object>? active,
+        int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator, bool participatingRoot,
+        string? collectionItemName, string? collectionItemNamespace, CancellationToken cancellationToken)
+    {
+        if (depth >= options.MaxDepth)
+            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+        VerifySelectedEditionName(name, options);
+        var actualType = Nullable.GetUnderlyingType(type) ?? type;
+        bool hasConverters = options.Converters.Count != 0;
+        bool isScalar = Scalar.IsSupported(actualType);
+        if (value is not null && !participatingRoot && options.UseXsiTypeDiscriminator && discriminator is null &&
+            actualType.IsInstanceOfType(value) &&
+            (!hasConverters || options.FindConverter(type) is null) && !isScalar &&
+            options.GetCollection(type).ItemType is null && type != typeof(object))
+        {
+            var polyCandidate = rootInfo is not null && rootInfo.Type == type ? rootInfo : options.GetTypeInfoCore(type);
+            if (polyCandidate.PolymorphicBase is { } baseInfo)
+            {
+                var selected = baseInfo;
+                if (value.GetType() != type)
+                {
+                    var registration = polyCandidate.DerivedTypes!.FirstOrDefault(p => p.Value.Type == value.GetType());
+                    selected = registration.Value ?? throw new NotSupportedException("Runtime type is not explicitly registered.");
+                    discriminator = registration.Key;
+                }
+                ValidatePolymorphicConverter(options, selected);
+                type = selected.Type;
+                actualType = type;
+                isScalar = Scalar.IsSupported(actualType);
+                rootInfo = selected;
+                participatingRoot = true;
+            }
+        }
+        bool suppressDiscriminatorForCycle = discriminator is not null
+            && value is not null
+            && active is not null
+            && active.Contains(value)
+            && (!hasConverters || options.FindConverter(type) is null)
+            && !isScalar;
+        if (layoutBefore) WriteLayout(writer, depth, options);
+        writer.WriteStartElement(name, ns);
+        if (discriminator is not null && !suppressDiscriminatorForCycle)
+        {
+            if (options.UseXsiTypeDiscriminator)
+                writer.WriteAttributeString("xsi", "type", Xsi, discriminator);
+            else
+                writer.WriteAttributeString("type", XmlTypeInfo.DiscriminatorNamespace, discriminator);
+        }
+        if (value is null)
+        {
+            if (type.IsValueType && actualType == type)
+                throw new InvalidOperationException($"Null cannot represent '{type}'.");
+            writer.WriteAttributeString("xsi", "nil", Xsi, "true");
+            writer.WriteEndElement();
+            if (sink.ShouldFlush) await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+            return;
+        }
+        if (!actualType.IsInstanceOfType(value))
+            throw new ArgumentException($"Value is not assignable to '{type}'.", nameof(value));
+
+        bool layoutContent = false, wroteChild = false;
+        var converter = hasConverters ? options.FindConverter(type) : null;
+        if (converter is not null)
+        {
+            converter.WriteCore(writer, value, options);
+        }
+        else if (isScalar)
+        {
+            await WriteScalarElementContentStreamingAsync(writer, sink, value, actualType, cancellationToken).ConfigureAwait(false);
+            if (sink.IsCompleted) return;
+        }
+        else
+        {
+            bool cycle = active is not null && active.Contains(value);
+            if (cycle && !options.IgnoreReferenceCycles) throw new XmlProcessingException("A reference cycle was detected.");
+            bool addedToActive = false;
+            try
+            {
+                var shape = options.GetCollection(type);
+                if (shape.IsConcurrentQueue && value.GetType() != type)
+                    throw new NotSupportedException("ConcurrentQueue snapshot serialization requires an exact runtime type.");
+                if (shape.IsConcurrentStack && value.GetType() != type)
+                    throw new NotSupportedException("ConcurrentStack snapshot serialization requires an exact runtime type.");
+                if (shape.ItemType is null && value.GetType() != type)
+                    throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
+                if (cycle)
+                {
+                    writer.WriteAttributeString("xsi", "nil", Xsi, "true");
+                }
+                else if (shape.ItemType is not null)
+                {
+                    if (!Scalar.IsSupported(shape.ItemType))
+                    {
+                        active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                        addedToActive = active.Add(value);
+                    }
+                    layoutContent = options.WriteIndented;
+                    if (shape.IsDictionary)
+                    {
+                        var keyPolicy = options.DictionaryKeyPolicy;
+                        var keys = keyPolicy is null ? null : new HashSet<string>(StringComparer.Ordinal);
+                        if (!hasConverters && value.GetType() == typeof(Dictionary<string, int>) && shape.ItemType == typeof(int))
+                        {
+                            var intDict = (Dictionary<string, int>)value;
+                            foreach (var kvp in intDict)
+                            {
+                                if (sink.IsCompleted) return;
+                                cancellationToken.ThrowIfCancellationRequested();
+                                WriteIntDictionaryEntrySync(writer, kvp.Key, kvp.Value, depth, options, layoutContent, keyPolicy, keys);
+                                wroteChild = true;
+                                if (sink.ShouldFlush)
+                                {
+                                    await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                                    if (sink.IsCompleted) return;
+                                }
+                            }
+                        }
+                        else if (!hasConverters && value.GetType() == typeof(Dictionary<string, string>) && shape.ItemType == typeof(string))
+                        {
+                            var strDict = (Dictionary<string, string?>)value;
+                            foreach (var kvp in strDict)
+                            {
+                                if (sink.IsCompleted) return;
+                                cancellationToken.ThrowIfCancellationRequested();
+                                string attrKey = PrepareDictionaryEntryKey(kvp.Key, depth, options, keyPolicy, keys);
+                                if (layoutContent) WriteLayout(writer, depth + 1, options);
+                                writer.WriteStartElement("Entry", "");
+                                writer.WriteAttributeString("key", attrKey);
+                                if (depth + 2 >= options.MaxDepth)
+                                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                                if (layoutContent) WriteLayout(writer, depth + 2, options);
+                                writer.WriteStartElement("Value", "");
+                                if (kvp.Value is null) writer.WriteAttributeString("xsi", "nil", Xsi, "true");
+                                else if (kvp.Value.Length > 0)
+                                {
+                                    await WriteStringStreamingAsync(writer, sink, kvp.Value, cancellationToken).ConfigureAwait(false);
+                                    if (sink.IsCompleted) return;
+                                }
+                                writer.WriteEndElement();
+                                if (layoutContent) WriteLayout(writer, depth + 1, options);
+                                writer.WriteEndElement();
+                                wroteChild = true;
+                                if (sink.ShouldFlush)
+                                {
+                                    await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                                    if (sink.IsCompleted) return;
+                                }
+                            }
+                        }
+                        else if (value is IDictionary dictionary)
+                        {
+                            foreach (DictionaryEntry item in dictionary)
+                            {
+                                if (sink.IsCompleted) return;
+                                cancellationToken.ThrowIfCancellationRequested();
+                                await WriteDictionaryEntryStreamingAsync(writer, sink, item.Key, item.Value, shape.ItemType!,
+                                    options, active, depth, rootInfo, layoutContent, keyPolicy, keys, cancellationToken).ConfigureAwait(false);
+                                if (sink.IsCompleted) return;
+                                wroteChild = true;
+                                if (sink.ShouldFlush)
+                                {
+                                    await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                                    if (sink.IsCompleted) return;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            foreach (var item in shape.DictionaryEntries!(value))
+                            {
+                                if (sink.IsCompleted) return;
+                                cancellationToken.ThrowIfCancellationRequested();
+                                await WriteDictionaryEntryStreamingAsync(writer, sink, item.Key, item.Value, shape.ItemType!,
+                                    options, active, depth, rootInfo, layoutContent, keyPolicy, keys, cancellationToken).ConfigureAwait(false);
+                                if (sink.IsCompleted) return;
+                                wroteChild = true;
+                                if (sink.ShouldFlush)
+                                {
+                                    await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                                    if (sink.IsCompleted) return;
+                                }
+                            }
+                        }
+                    }
+                    else
+                    {
+                        string itemElementName = collectionItemName ?? "Item";
+                        string itemElementNamespace = collectionItemNamespace ?? "";
+                        if (!shape.ItemType.IsValueType && value is object[] array)
+                        {
+                            for (int i = 0; i < array.Length; i++)
+                            {
+                                if (sink.IsCompleted) return;
+                                cancellationToken.ThrowIfCancellationRequested();
+                                await WriteElementStreamingAsync(writer, sink, itemElementName, itemElementNamespace, array[i],
+                                    shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                if (sink.IsCompleted) return;
+                                wroteChild = true;
+                                if (sink.ShouldFlush)
+                                {
+                                    await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                                    if (sink.IsCompleted) return;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            foreach (var item in (IEnumerable)value)
+                            {
+                                if (sink.IsCompleted) return;
+                                cancellationToken.ThrowIfCancellationRequested();
+                                await WriteElementStreamingAsync(writer, sink, itemElementName, itemElementNamespace, item,
+                                    shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                if (sink.IsCompleted) return;
+                                wroteChild = true;
+                                if (sink.ShouldFlush)
+                                {
+                                    await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                                    if (sink.IsCompleted) return;
+                                }
+                            }
+                        }
+                    }
+                }
+                else
+                {
+                    var info = ResolveTypeInfo(type, options, rootInfo);
+                    if (info.HasNonScalarElement)
+                    {
+                        active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                        addedToActive = active.Add(value);
+                    }
+                    if (participatingRoot) rootInfo = null;
+                    layoutContent = options.WriteIndented && info.TextIndex < 0;
+                    info.OnSerializing?.Invoke(value);
+                    var properties = info.PropertyArray;
+                    if (info.HasAttributes)
+                    {
+                        for (int i = 0; i < properties.Length; i++)
+                        {
+                            var p = properties[i];
+                            if (p.Kind != XmlMemberKind.Attribute) continue;
+                            cancellationToken.ThrowIfCancellationRequested();
+                            var member = p.Get(value);
+                            if (!ShouldWriteMember(p, value, member, options)) continue;
+                            if (member is null)
+                            {
+                                if (p.IsRequired) throw new XmlProcessingException($"Required attribute '{p.Name}' is null.");
+                                continue;
+                            }
+                            writer.WriteAttributeString(p.Name, p.NamespaceUri,
+                                NormalizeAttributeText(p.Name, p.NamespaceUri, Scalar.FormatDeclared(member, p.PropertyType)));
+                        }
+                    }
+                    for (int i = 0; i < properties.Length; i++)
+                    {
+                        if (sink.IsCompleted) return;
+                        var p = properties[i];
+                        if (p.Kind == XmlMemberKind.Attribute) continue;
+                        cancellationToken.ThrowIfCancellationRequested();
+                        var member = p.Get(value);
+                        if (!ShouldWriteMember(p, value, member, options)) continue;
+                        if (p.Kind == XmlMemberKind.Text)
+                        {
+                            if (member is not null)
+                            {
+                                string text = Scalar.FormatDeclared(member, p.PropertyType);
+                                if (text.Length == 0 && p.IsNullableValueType)
+                                    throw new XmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
+                                await WriteStringStreamingAsync(writer, sink, text, cancellationToken).ConfigureAwait(false);
+                                if (sink.IsCompleted) return;
+                            }
+                            else if (p.IsRequired || !p.IsNullableValueType)
+                            {
+                                throw new XmlProcessingException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
+                            }
+                        }
+                        else if (p.IsScalar && !hasConverters && member is not null)
+                        {
+                            if (depth + 1 >= options.MaxDepth)
+                                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                            VerifySelectedEditionName(p.Name, options);
+#pragma warning disable MA0015 // Contract pins ParamName == null for malformed getter assignability failures.
+                            if (!p.ActualType.IsInstanceOfType(member)) throw new ArgumentException($"Value is not assignable to '{p.PropertyType}'.");
+#pragma warning restore MA0015
+                            if (layoutContent) WriteLayout(writer, depth + 1, options);
+                            writer.WriteStartElement(p.Name, p.NamespaceUri);
+                            await WriteScalarElementContentStreamingAsync(writer, sink, member, p.ActualType, cancellationToken).ConfigureAwait(false);
+                            if (sink.IsCompleted) return;
+                            writer.WriteEndElement();
+                            wroteChild = true;
+                            if (sink.ShouldFlush)
+                            {
+                                await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                                if (sink.IsCompleted) return;
+                            }
+                        }
+                        else
+                        {
+                            if (member is null && p.IgnoreCondition is null && options.IgnoreNullValues && !p.IsRequired) continue;
+                            string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
+                            string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
+                            await WriteElementStreamingAsync(writer, sink, p.Name, p.NamespaceUri, member, p.PropertyType,
+                                options, active, depth + 1, rootInfo, layoutContent, null, false, itemName, itemNs, cancellationToken).ConfigureAwait(false);
+                            if (sink.IsCompleted) return;
+                            wroteChild = true;
+                            if (sink.ShouldFlush)
+                            {
+                                await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                                if (sink.IsCompleted) return;
+                            }
+                        }
+                    }
+                    info.OnSerialized?.Invoke(value);
+                }
+            }
+            finally { if (addedToActive) active!.Remove(value); }
+        }
+        if (layoutContent && wroteChild) WriteLayout(writer, depth, options);
+        writer.WriteEndElement();
+        if (sink.ShouldFlush) await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+    }
+
+    private static void WriteIntDictionaryEntrySync(FifthEditionXmlWriter writer, string rawKey, int entryValue,
+        int depth, XmlSerializerOptions options, bool layoutContent, XmlNamingPolicy? keyPolicy, HashSet<string>? keys)
+    {
+        string attrKey = PrepareDictionaryEntryKey(rawKey, depth, options, keyPolicy, keys);
+        if (layoutContent) WriteLayout(writer, depth + 1, options);
+        writer.WriteStartElement("Entry", "");
+        writer.WriteAttributeString("key", attrKey);
+        if (depth + 2 >= options.MaxDepth)
+            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+        if (layoutContent) WriteLayout(writer, depth + 2, options);
+        writer.WriteStartElement("Value", "");
+        Span<byte> intBuf = stackalloc byte[16];
+        System.Buffers.Text.Utf8Formatter.TryFormat(entryValue, intBuf, out int written);
+        writer.WriteValidatedAscii(intBuf[..written]);
+        writer.WriteEndElement();
+        if (layoutContent) WriteLayout(writer, depth + 1, options);
+        writer.WriteEndElement();
+    }
+
+    private static async ValueTask WriteDictionaryEntryStreamingAsync(FifthEditionXmlWriter writer, StreamingBufferSink sink,
+        object rawKey, object? entryValue, Type valueType, XmlSerializerOptions options, HashSet<object>? active,
+        int depth, XmlTypeInfo? rootInfo, bool layoutContent, XmlNamingPolicy? keyPolicy, HashSet<string>? keys,
+        CancellationToken cancellationToken)
+    {
+        if (depth + 1 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
+        string? key = null;
+        if (keyPolicy is not null)
+        {
+            key = (string)rawKey;
+#pragma warning disable MA0015 // Dictionary key contract pins ParamName == "key".
+            ArgumentNullException.ThrowIfNull(key);
+#pragma warning restore MA0015
+            key = keyPolicy.ConvertName(key) ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
+            if (!keys!.Add(key)) throw new XmlProcessingException($"Dictionary key naming policy produced duplicate key '{key}'.");
+        }
+        if (layoutContent) WriteLayout(writer, depth + 1, options);
+        writer.WriteStartElement("Entry", "");
+        writer.WriteAttributeString("key", keyPolicy is null ? (string)rawKey : key);
+        await WriteElementStreamingAsync(writer, sink, "Value", "", entryValue, valueType, options, active,
+            depth + 2, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+        if (sink.IsCompleted) return;
+        if (layoutContent) WriteLayout(writer, depth + 1, options);
+        writer.WriteEndElement();
+    }
+
+    private static ValueTask WriteScalarElementContentStreamingAsync(FifthEditionXmlWriter writer, StreamingBufferSink sink,
+        object value, Type actualType, CancellationToken cancellationToken)
+    {
+        if (value is string s)
+        {
+            if (s.Length == 0) return default;
+            if (s.Length <= StreamingStringChunkChars)
+            {
+                writer.WriteString(s);
+                return default;
+            }
+            return WriteStringStreamingAsync(writer, sink, s, cancellationToken);
+        }
+        if (!actualType.IsEnum)
+        {
+            Span<byte> buf = stackalloc byte[64];
+            if (Scalar.TryFormatAsciiUtf8(value, actualType, buf, out int written))
+            {
+                if (written > 0) writer.WriteValidatedAscii(buf[..written]);
+                return default;
+            }
+        }
+        string scalarText = Scalar.Format(value, actualType);
+        if (scalarText.Length == 0) return default;
+        if (scalarText.Length <= StreamingStringChunkChars)
+        {
+            writer.WriteString(scalarText);
+            return default;
+        }
+        return WriteStringStreamingAsync(writer, sink, scalarText, cancellationToken);
+    }
+
+    private static async ValueTask WriteStringStreamingAsync(FifthEditionXmlWriter writer, StreamingBufferSink sink,
+        string text, CancellationToken cancellationToken)
+    {
+        if (text.Length <= StreamingStringChunkChars)
+        {
+            writer.WriteString(text);
+            return;
+        }
+        // Validate complete string before emitting partial chunks so invalid characters fail cleanly.
+        Utf8XmlWriter.ValidateCharacters(text);
+        int offset = 0;
+        while (offset < text.Length)
+        {
+            if (sink.IsCompleted) return;
+            cancellationToken.ThrowIfCancellationRequested();
+            int count = Math.Min(StreamingStringChunkChars, text.Length - offset);
+            if (offset + count < text.Length && char.IsHighSurrogate(text[offset + count - 1]))
+                count--;
+            writer.WriteStringSegment(text, offset, count);
+            offset += count;
+            if (sink.ShouldFlush)
+            {
+                await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                if (sink.IsCompleted) return;
+            }
+        }
+    }
+
+    private abstract class StreamingBufferSink : IBufferWriter<byte>, IDisposable
+    {
+        public abstract bool ShouldFlush { get; }
+        public virtual bool IsCompleted => false;
+        public abstract void Advance(int count);
+        public abstract Memory<byte> GetMemory(int sizeHint = 0);
+        public abstract Span<byte> GetSpan(int sizeHint = 0);
+        public abstract ValueTask FlushThresholdAsync(CancellationToken cancellationToken);
+        public abstract ValueTask FlushFinalAsync(CancellationToken cancellationToken);
+        public virtual void Dispose() { }
+    }
+
+    private sealed class PipeWriterSink : StreamingBufferSink
+    {
+        private readonly PipeWriter _pipeWriter;
+        private readonly int _flushThreshold;
+        private long _unflushedBytes;
+        private bool _isCompleted;
+
+        public PipeWriterSink(PipeWriter pipeWriter, int flushThreshold)
+        {
+            _pipeWriter = pipeWriter;
+            _flushThreshold = flushThreshold;
+        }
+
+        public override bool ShouldFlush => _unflushedBytes >= _flushThreshold;
+        public override bool IsCompleted => _isCompleted;
+
+        public override void Advance(int count)
+        {
+            _pipeWriter.Advance(count);
+            _unflushedBytes += count;
+        }
+
+        public override Memory<byte> GetMemory(int sizeHint = 0) => _pipeWriter.GetMemory(sizeHint);
+        public override Span<byte> GetSpan(int sizeHint = 0) => _pipeWriter.GetSpan(sizeHint);
+
+        public override ValueTask FlushThresholdAsync(CancellationToken cancellationToken)
+        {
+            if (_unflushedBytes == 0) return default;
+            _unflushedBytes = 0;
+            return FlushCoreAsync(cancellationToken);
+        }
+
+        public override ValueTask FlushFinalAsync(CancellationToken cancellationToken)
+        {
+            if (_isCompleted) return default;
+            _unflushedBytes = 0;
+            return FlushCoreAsync(cancellationToken);
+        }
+
+        private async ValueTask FlushCoreAsync(CancellationToken cancellationToken)
+        {
+            FlushResult result = await _pipeWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
+            if (result.IsCanceled)
+                throw new OperationCanceledException(cancellationToken);
+            if (result.IsCompleted)
+                _isCompleted = true;
+        }
+    }
+
+    private sealed class PooledStreamSink : StreamingBufferSink
+    {
+        private readonly Stream _stream;
+        private readonly int _flushThreshold;
+        private byte[]? _buffer;
+        private int _written;
+
+        public PooledStreamSink(Stream stream, int flushThreshold)
+        {
+            _stream = stream;
+            _flushThreshold = flushThreshold;
+            int initialSize = Math.Clamp(flushThreshold, 256, 256 * 1024);
+            _buffer = ArrayPool<byte>.Shared.Rent(initialSize);
+        }
+
+        public override bool ShouldFlush => _written >= _flushThreshold;
+
+        public override void Advance(int count)
+        {
+            ArgumentOutOfRangeException.ThrowIfNegative(count);
+            if (_buffer is null || count > _buffer.Length - _written)
+                throw new InvalidOperationException("Cannot advance past the end of the pooled buffer.");
+            _written += count;
+        }
+
+        public override Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            EnsureCapacity(sizeHint);
+            return _buffer.AsMemory(_written);
+        }
+
+        public override Span<byte> GetSpan(int sizeHint = 0)
+        {
+            EnsureCapacity(sizeHint);
+            return _buffer.AsSpan(_written);
+        }
+
+        private void EnsureCapacity(int sizeHint)
+        {
+            byte[] buf = _buffer ?? throw new ObjectDisposedException(nameof(PooledStreamSink));
+            int required = Math.Max(sizeHint, 1);
+            if (buf.Length - _written >= required) return;
+            long minNeeded = (long)_written + required;
+            if (minNeeded > Array.MaxLength)
+                throw new InvalidOperationException("Streaming XML buffer capacity exceeded.");
+            int target = (int)Math.Min(Math.Max((long)buf.Length * 2, minNeeded), Array.MaxLength);
+            byte[] next = ArrayPool<byte>.Shared.Rent(target);
+            buf.AsSpan(0, _written).CopyTo(next);
+            _buffer = next;
+            ArrayPool<byte>.Shared.Return(buf);
+        }
+
+        public override ValueTask FlushThresholdAsync(CancellationToken cancellationToken)
+        {
+            if (_written == 0) return default;
+            int count = _written;
+            _written = 0;
+            return _stream.WriteAsync(_buffer.AsMemory(0, count), cancellationToken);
+        }
+
+        public override async ValueTask FlushFinalAsync(CancellationToken cancellationToken)
+        {
+            if (_written > 0)
+            {
+                int count = _written;
+                _written = 0;
+                await _stream.WriteAsync(_buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
+            }
+            await _stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        public override void Dispose()
+        {
+            byte[]? buf = _buffer;
+            _buffer = null;
+            _written = 0;
+            if (buf is not null)
+                ArrayPool<byte>.Shared.Return(buf);
+            base.Dispose();
+        }
+    }
+}
