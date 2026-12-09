@@ -1,5 +1,7 @@
+using System.Buffers.Text;
 using System.Globalization;
 using System.Reflection;
+using System.Text.Xml.Internal;
 
 namespace System.Text.Xml;
 
@@ -57,6 +59,87 @@ internal static class Scalar
         var actualType = Nullable.GetUnderlyingType(type) ?? type;
         if (!actualType.IsInstanceOfType(value)) throw new ArgumentException($"Value is not assignable to '{type}'.");
         return Format(value, type);
+    }
+
+    internal static bool TryFormatAsciiUtf8(object value, Type actualType, Span<byte> destination, out int written)
+    {
+        // Only for pure ASCII, XML-escape-free scalar types (destination must be >= 64 bytes).
+        if (actualType == typeof(int))
+            return Utf8Formatter.TryFormat((int)value, destination, out written);
+        if (actualType == typeof(double))
+        {
+            double v = (double)value;
+            if (double.IsNegativeInfinity(v)) { "-INF"u8.CopyTo(destination); written = 4; return true; }
+            if (double.IsPositiveInfinity(v)) { "INF"u8.CopyTo(destination); written = 3; return true; }
+            if (v == 0 && double.IsNegative(v)) { "-0"u8.CopyTo(destination); written = 2; return true; }
+            return v.TryFormat(destination, out written, "R", NumberFormatInfo.InvariantInfo);
+        }
+        if (actualType == typeof(bool))
+        {
+            if ((bool)value) { "true"u8.CopyTo(destination); written = 4; return true; }
+            "false"u8.CopyTo(destination); written = 5; return true;
+        }
+        if (actualType == typeof(long))
+            return Utf8Formatter.TryFormat((long)value, destination, out written);
+        if (actualType == typeof(decimal))
+            return ((decimal)value).TryFormat(destination, out written, default, NumberFormatInfo.InvariantInfo);
+        if (actualType == typeof(DateTime))
+        {
+            written = FastUtf8Buffer.FormatDateTime(destination, (DateTime)value);
+            return true;
+        }
+        if (actualType == typeof(DateTimeOffset))
+        {
+            written = FastUtf8Buffer.FormatDateTimeOffset(destination, (DateTimeOffset)value);
+            return true;
+        }
+        if (actualType == typeof(TimeSpan))
+        {
+            written = FastUtf8Buffer.FormatTimeSpan(destination, (TimeSpan)value);
+            return true;
+        }
+        if (actualType == typeof(Guid))
+            return Utf8Formatter.TryFormat((Guid)value, destination, out written);
+        if (actualType == typeof(float))
+        {
+            float v = (float)value;
+            if (float.IsNegativeInfinity(v)) { "-INF"u8.CopyTo(destination); written = 4; return true; }
+            if (float.IsPositiveInfinity(v)) { "INF"u8.CopyTo(destination); written = 3; return true; }
+            if (v == 0 && float.IsNegative(v)) { "-0"u8.CopyTo(destination); written = 2; return true; }
+            return v.TryFormat(destination, out written, "R", NumberFormatInfo.InvariantInfo);
+        }
+        if (actualType == typeof(byte))
+            return Utf8Formatter.TryFormat((byte)value, destination, out written);
+        if (actualType == typeof(sbyte))
+            return Utf8Formatter.TryFormat((sbyte)value, destination, out written);
+        if (actualType == typeof(short))
+            return Utf8Formatter.TryFormat((short)value, destination, out written);
+        if (actualType == typeof(ushort))
+            return Utf8Formatter.TryFormat((ushort)value, destination, out written);
+        if (actualType == typeof(uint))
+            return Utf8Formatter.TryFormat((uint)value, destination, out written);
+        if (actualType == typeof(ulong))
+            return Utf8Formatter.TryFormat((ulong)value, destination, out written);
+        if (actualType == typeof(char))
+            return Utf8Formatter.TryFormat((int)(char)value, destination, out written);
+        if (actualType == typeof(Int128))
+            return ((Int128)value).TryFormat(destination, out written, default, CultureInfo.InvariantCulture);
+        if (actualType == typeof(UInt128))
+            return ((UInt128)value).TryFormat(destination, out written, default, CultureInfo.InvariantCulture);
+        if (actualType == typeof(Half))
+        {
+            float v = (float)(Half)value;
+            if (float.IsNegativeInfinity(v)) { "-INF"u8.CopyTo(destination); written = 4; return true; }
+            if (float.IsPositiveInfinity(v)) { "INF"u8.CopyTo(destination); written = 3; return true; }
+            if (v == 0 && float.IsNegative(v)) { "-0"u8.CopyTo(destination); written = 2; return true; }
+            return v.TryFormat(destination, out written, "R", NumberFormatInfo.InvariantInfo);
+        }
+        if (actualType == typeof(DateOnly))
+            return ((DateOnly)value).TryFormat(destination, out written, "yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (actualType == typeof(TimeOnly))
+            return ((TimeOnly)value).TryFormat(destination, out written, "HH:mm:ss.fffffff", CultureInfo.InvariantCulture);
+        written = 0;
+        return false;
     }
 
     internal static string Format(object value, Type type)

@@ -980,9 +980,12 @@ public static partial class XmlSerializer
     {
         if (depth >= options.MaxDepth) throw new XmlProcessingException($"XML depth exceeds the limit of {options.MaxDepth}.");
         VerifySelectedEditionName(name, options);
+        var actualType = Nullable.GetUnderlyingType(type) ?? type;
+        bool hasConverters = options.Converters.Count != 0;
+        bool isScalar = Scalar.IsSupported(actualType);
         if (value is not null && !participatingRoot && options.UseXsiTypeDiscriminator && discriminator is null &&
-            (Nullable.GetUnderlyingType(type) ?? type).IsInstanceOfType(value) &&
-            options.FindConverter(type) is null && !Scalar.IsSupported(type) &&
+            actualType.IsInstanceOfType(value) &&
+            (!hasConverters || options.FindConverter(type) is null) && !isScalar &&
             options.GetCollection(type).ItemType is null && type != typeof(object))
         {
             var polyCandidate = rootInfo is not null && rootInfo.Type == type ? rootInfo : options.GetTypeInfoCore(type);
@@ -997,6 +1000,8 @@ public static partial class XmlSerializer
                 }
                 ValidatePolymorphicConverter(options, selected);
                 type = selected.Type;
+                actualType = type;
+                isScalar = Scalar.IsSupported(actualType);
                 rootInfo = selected;
                 participatingRoot = true;
             }
@@ -1005,8 +1010,8 @@ public static partial class XmlSerializer
             && value is not null
             && active is not null
             && active.Contains(value)
-            && options.FindConverter(type) is null
-            && !Scalar.IsSupported(type);
+            && (!hasConverters || options.FindConverter(type) is null)
+            && !isScalar;
         if (layoutBefore) WriteLayout(writer, depth, options);
         writer.WriteStartElement(name, ns);
         if (discriminator is not null && !suppressDiscriminatorForCycle)
@@ -1018,25 +1023,23 @@ public static partial class XmlSerializer
         }
         if (value is null)
         {
-            if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
+            if (type.IsValueType && actualType == type)
                 throw new InvalidOperationException($"Null cannot represent '{type}'.");
             writer.WriteAttributeString("xsi", "nil", Xsi, "true");
             writer.WriteEndElement();
             return;
         }
-        var actualType = Nullable.GetUnderlyingType(type) ?? type;
         if (!actualType.IsInstanceOfType(value)) throw new ArgumentException($"Value is not assignable to '{type}'.");
         bool layoutContent = false, wroteChild = false;
-        var converter = options.FindConverter(type);
+        var converter = hasConverters ? options.FindConverter(type) : null;
         if (converter is not null) converter.WriteCore(writer, value, options);
-        else if (Scalar.IsSupported(type))
+        else if (isScalar)
         {
             // Stock-aligned empty-content spelling (#392, oracle runs 1-3 in /var/tmp/stx-bcl-emptyelem-oracle01):
             // the stock serializer skips the text write for element members whose value formats to ""
             // (empty string, empty byte[]), leaving the writer to self-close <S />. A whitespace-only or
             // non-empty value still commits an explicit close; [XmlText] members keep committing "" separately.
-            string scalarText = Scalar.Format(value, type);
-            if (scalarText.Length > 0) writer.WriteString(scalarText);
+            WriteScalarElementContent(writer, value, actualType);
         }
         else
         {
@@ -1069,38 +1072,84 @@ public static partial class XmlSerializer
                     {
                         var keyPolicy = options.DictionaryKeyPolicy;
                         var keys = keyPolicy is null ? null : new HashSet<string>(StringComparer.Ordinal);
-                        void WriteEntry(DictionaryEntry item)
+                        if (!hasConverters && writer is Internal.Writer.FifthEditionXmlWriter feDictWriter &&
+                            value.GetType() == typeof(Dictionary<string, int>) && shape.ItemType == typeof(int))
                         {
-                            if (depth + 1 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
-                            string? key = null;
-                            if (keyPolicy is not null)
+                            var intDict = (Dictionary<string, int>)value;
+                            Span<byte> intBuf = stackalloc byte[16];
+                            foreach (var kvp in intDict)
                             {
-                                key = (string)item.Key;
-                                ArgumentNullException.ThrowIfNull(key);
-                                key = keyPolicy.ConvertName(key) ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
-                                if (!keys!.Add(key)) throw new XmlProcessingException($"Dictionary key naming policy produced duplicate key '{key}'.");
+                                string attrKey = PrepareDictionaryEntryKey(kvp.Key, depth, options, keyPolicy, keys);
+                                if (layoutContent) WriteLayout(writer, depth + 1, options);
+                                writer.WriteStartElement("Entry", "");
+                                writer.WriteAttributeString("key", attrKey);
+                                if (depth + 2 >= options.MaxDepth) throw new XmlProcessingException($"XML depth exceeds the limit of {options.MaxDepth}.");
+                                if (layoutContent) WriteLayout(writer, depth + 2, options);
+                                writer.WriteStartElement("Value", "");
+                                System.Buffers.Text.Utf8Formatter.TryFormat(kvp.Value, intBuf, out int written);
+                                feDictWriter.WriteValidatedAscii(intBuf[..written]);
+                                writer.WriteEndElement();
+                                if (layoutContent) WriteLayout(writer, depth + 1, options);
+                                writer.WriteEndElement();
+                                wroteChild = true;
                             }
-                            if (layoutContent) WriteLayout(writer, depth + 1, options);
-                            writer.WriteStartElement("Entry", "");
-                            writer.WriteAttributeString("key", keyPolicy is null ? (string)item.Key : key);
-                            WriteElement(writer, "Value", "", item.Value, shape.ItemType!, options, active, depth + 2, rootInfo, layoutContent);
-                            if (layoutContent) WriteLayout(writer, depth + 1, options);
-                            writer.WriteEndElement();
-                            wroteChild = true;
                         }
-                        if (value is IDictionary dictionary)
-                            foreach (DictionaryEntry item in dictionary) WriteEntry(item);
+                        else if (!hasConverters && value.GetType() == typeof(Dictionary<string, string>) && shape.ItemType == typeof(string))
+                        {
+                            var strDict = (Dictionary<string, string?>)value;
+                            foreach (var kvp in strDict)
+                            {
+                                string attrKey = PrepareDictionaryEntryKey(kvp.Key, depth, options, keyPolicy, keys);
+                                if (layoutContent) WriteLayout(writer, depth + 1, options);
+                                writer.WriteStartElement("Entry", "");
+                                writer.WriteAttributeString("key", attrKey);
+                                if (depth + 2 >= options.MaxDepth) throw new XmlProcessingException($"XML depth exceeds the limit of {options.MaxDepth}.");
+                                if (layoutContent) WriteLayout(writer, depth + 2, options);
+                                writer.WriteStartElement("Value", "");
+                                if (kvp.Value is null) writer.WriteAttributeString("xsi", "nil", Xsi, "true");
+                                else if (kvp.Value.Length > 0) writer.WriteString(kvp.Value);
+                                writer.WriteEndElement();
+                                if (layoutContent) WriteLayout(writer, depth + 1, options);
+                                writer.WriteEndElement();
+                                wroteChild = true;
+                            }
+                        }
+                        else if (value is IDictionary dictionary)
+                        {
+                            foreach (DictionaryEntry item in dictionary)
+                            {
+                                WriteDictionaryEntry(writer, item.Key, item.Value, shape.ItemType!, options, active, depth, rootInfo, layoutContent, keyPolicy, keys);
+                                wroteChild = true;
+                            }
+                        }
                         else
-                            foreach (var item in shape.DictionaryEntries!(value)) WriteEntry(item);
+                        {
+                            foreach (var item in shape.DictionaryEntries!(value))
+                            {
+                                WriteDictionaryEntry(writer, item.Key, item.Value, shape.ItemType!, options, active, depth, rootInfo, layoutContent, keyPolicy, keys);
+                                wroteChild = true;
+                            }
+                        }
                     }
                     else
                     {
                         string itemElementName = collectionItemName ?? "Item";
                         string itemElementNamespace = collectionItemNamespace ?? "";
-                        foreach (var item in (IEnumerable)value)
+                        if (!shape.ItemType.IsValueType && value is object[] array)
                         {
-                            WriteElement(writer, itemElementName, itemElementNamespace, item, shape.ItemType, options, active, depth + 1, rootInfo, layoutContent);
-                            wroteChild = true;
+                            for (int i = 0; i < array.Length; i++)
+                            {
+                                WriteElement(writer, itemElementName, itemElementNamespace, array[i], shape.ItemType, options, active, depth + 1, rootInfo, layoutContent);
+                                wroteChild = true;
+                            }
+                        }
+                        else
+                        {
+                            foreach (var item in (IEnumerable)value)
+                            {
+                                WriteElement(writer, itemElementName, itemElementNamespace, item, shape.ItemType, options, active, depth + 1, rootInfo, layoutContent);
+                                wroteChild = true;
+                            }
                         }
                     }
                 }
@@ -1116,22 +1165,25 @@ public static partial class XmlSerializer
                     layoutContent = options.WriteIndented && info.TextIndex < 0;
                     info.OnSerializing?.Invoke(value);
                     // Attributes must precede content regardless of CLR declaration order.
-                    var properties = info.Properties;
-                    for (int i = 0; i < properties.Count; i++)
+                    var properties = info.PropertyArray;
+                    if (info.HasAttributes)
                     {
-                        var p = properties[i];
-                        if (p.Kind != XmlMemberKind.Attribute) continue;
-                        var member = p.Get(value);
-                        if (!ShouldWriteMember(p, value, member, options)) continue;
-                        if (member is null)
+                        for (int i = 0; i < properties.Length; i++)
                         {
-                            if (p.IsRequired) throw new XmlProcessingException($"Required attribute '{p.Name}' is null.");
-                            continue;
+                            var p = properties[i];
+                            if (p.Kind != XmlMemberKind.Attribute) continue;
+                            var member = p.Get(value);
+                            if (!ShouldWriteMember(p, value, member, options)) continue;
+                            if (member is null)
+                            {
+                                if (p.IsRequired) throw new XmlProcessingException($"Required attribute '{p.Name}' is null.");
+                                continue;
+                            }
+                            writer.WriteAttributeString(p.Name, p.NamespaceUri,
+                                NormalizeAttributeText(p.Name, p.NamespaceUri, Scalar.FormatDeclared(member, p.PropertyType)));
                         }
-                        writer.WriteAttributeString(p.Name, p.NamespaceUri,
-                            NormalizeAttributeText(p.Name, p.NamespaceUri, Scalar.FormatDeclared(member, p.PropertyType)));
                     }
-                    for (int i = 0; i < properties.Count; i++)
+                    for (int i = 0; i < properties.Length; i++)
                     {
                         var p = properties[i];
                         if (p.Kind == XmlMemberKind.Attribute) continue;
@@ -1142,12 +1194,23 @@ public static partial class XmlSerializer
                             if (member is not null)
                             {
                                 string text = Scalar.FormatDeclared(member, p.PropertyType);
-                                if (text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null)
+                                if (text.Length == 0 && p.IsNullableValueType)
                                     throw new XmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
                                 writer.WriteString(text);
                             }
-                            else if (p.IsRequired || Nullable.GetUnderlyingType(p.PropertyType) is null)
+                            else if (p.IsRequired || !p.IsNullableValueType)
                                 throw new XmlProcessingException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
+                        }
+                        else if (p.IsScalar && !hasConverters && member is not null)
+                        {
+                            if (depth + 1 >= options.MaxDepth) throw new XmlProcessingException($"XML depth exceeds the limit of {options.MaxDepth}.");
+                            VerifySelectedEditionName(p.Name, options);
+                            if (!p.ActualType.IsInstanceOfType(member)) throw new ArgumentException($"Value is not assignable to '{p.PropertyType}'.");
+                            if (layoutContent) WriteLayout(writer, depth + 1, options);
+                            writer.WriteStartElement(p.Name, p.NamespaceUri);
+                            WriteScalarElementContent(writer, member, p.ActualType);
+                            writer.WriteEndElement();
+                            wroteChild = true;
                         }
                         else
                         {
@@ -1168,6 +1231,58 @@ public static partial class XmlSerializer
         writer.WriteEndElement();
     }
 
+    private static void WriteScalarElementContent(CoreXmlWriter writer, object value, Type actualType)
+    {
+        if (value is string s)
+        {
+            if (s.Length > 0) writer.WriteString(s);
+            return;
+        }
+        if (writer is Internal.Writer.FifthEditionXmlWriter feWriter && !actualType.IsEnum)
+        {
+            Span<byte> buf = stackalloc byte[64];
+            if (Scalar.TryFormatAsciiUtf8(value, actualType, buf, out int written))
+            {
+                if (written > 0) feWriter.WriteValidatedAscii(buf[..written]);
+                return;
+            }
+        }
+        string scalarText = Scalar.Format(value, actualType);
+        if (scalarText.Length > 0) writer.WriteString(scalarText);
+    }
+
+    private static string PrepareDictionaryEntryKey(string rawKey, int depth, XmlSerializerOptions options,
+        XmlNamingPolicy? keyPolicy, HashSet<string>? keys)
+    {
+        if (depth + 1 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
+        if (keyPolicy is null) return rawKey;
+        ArgumentNullException.ThrowIfNull(rawKey);
+        string converted = keyPolicy.ConvertName(rawKey) ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
+        if (!keys!.Add(converted)) throw new XmlProcessingException($"Dictionary key naming policy produced duplicate key '{converted}'.");
+        return converted;
+    }
+
+    private static void WriteDictionaryEntry(CoreXmlWriter writer, object rawKey, object? entryValue, Type valueType,
+        XmlSerializerOptions options, HashSet<object>? active, int depth, XmlTypeInfo? rootInfo, bool layoutContent,
+        XmlNamingPolicy? keyPolicy, HashSet<string>? keys)
+    {
+        if (depth + 1 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
+        string? key = null;
+        if (keyPolicy is not null)
+        {
+            key = (string)rawKey;
+            ArgumentNullException.ThrowIfNull(key);
+            key = keyPolicy.ConvertName(key) ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
+            if (!keys!.Add(key)) throw new XmlProcessingException($"Dictionary key naming policy produced duplicate key '{key}'.");
+        }
+        if (layoutContent) WriteLayout(writer, depth + 1, options);
+        writer.WriteStartElement("Entry", "");
+        writer.WriteAttributeString("key", keyPolicy is null ? (string)rawKey : key);
+        WriteElement(writer, "Value", "", entryValue, valueType, options, active, depth + 2, rootInfo, layoutContent);
+        if (layoutContent) WriteLayout(writer, depth + 1, options);
+        writer.WriteEndElement();
+    }
+
     private static string NormalizeAttributeText(string name, string ns, string text)
     {
         // Avoid the platform's allocating trim and value-bearing error for xml:space.
@@ -1185,11 +1300,28 @@ public static partial class XmlSerializer
         if (layout is not null) writer.WriteLayoutWhitespace(layout);
     }
 
+    private static readonly string[] s_lfSpace2Layouts = CreateLayoutCache("\n", ' ', 2, 17);
+    private static readonly string[] s_crlfSpace2Layouts = CreateLayoutCache("\r\n", ' ', 2, 17);
+
+    private static string[] CreateLayoutCache(string newLine, char indentChar, int indentSize, int count)
+    {
+        var arr = new string[count];
+        arr[0] = newLine;
+        for (int d = 1; d < count; d++)
+            arr[d] = newLine + new string(indentChar, d * indentSize);
+        return arr;
+    }
+
     private static string? GetLayout(CoreXmlSpace xmlSpace, int depth, XmlSerializerOptions options)
     {
         if (xmlSpace == CoreXmlSpace.Preserve) return null;
         if ((uint)depth >= (uint)options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
         if (depth == 0 || options.IndentSize == 0) return options.NewLine;
+        if (depth < 17 && options.IndentSize == 2 && options.IndentCharacter == ' ')
+        {
+            if (options.NewLine == "\n") return s_lfSpace2Layouts[depth];
+            if (options.NewLine == "\r\n") return s_crlfSpace2Layouts[depth];
+        }
         // Setters validate XML S and MaxDepth <= 1024: at most 2 + 127 * 1023 UTF16 units.
         // Only internally constructed XML S is raw; Entitize must not escape the layout's CRLF.
         return string.Create(checked(options.NewLine.Length + depth * options.IndentSize),

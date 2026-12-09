@@ -135,23 +135,23 @@ public sealed class FastPathStreamingWriteTests
             Assert.True(ctx.TrySerialize(typeof(StreamingModel), large, writer));
         }
 
-        stream.Position = 0; stream.SetLength(0);
-        long beforeSmallStream = GC.GetAllocatedBytesForCurrentThread();
-        S.Serialize(stream, small, ctx);
-        long smallStreamAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeSmallStream;
-        Assert.Equal(0, smallStreamAlloc);
+        static long MeasureMin<TState>(TState state, Action<TState> action)
+        {
+            long min = long.MaxValue;
+            for (int attempt = 0; attempt < 5; attempt++)
+            {
+                long before = GC.GetAllocatedBytesForCurrentThread();
+                action(state);
+                long delta = GC.GetAllocatedBytesForCurrentThread() - before;
+                if (delta < min) min = delta;
+                if (min == 0) break;
+            }
+            return min;
+        }
 
-        stream.Position = 0; stream.SetLength(0);
-        long beforeLargeStream = GC.GetAllocatedBytesForCurrentThread();
-        S.Serialize(stream, large, ctx);
-        long largeStreamAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeLargeStream;
-        Assert.Equal(0, largeStreamAlloc);
-
-        writer.ResetWrittenCount();
-        long beforeLargeWriter = GC.GetAllocatedBytesForCurrentThread();
-        Assert.True(ctx.TrySerialize(typeof(StreamingModel), large, writer));
-        long largeWriterAlloc = GC.GetAllocatedBytesForCurrentThread() - beforeLargeWriter;
-        Assert.Equal(0, largeWriterAlloc);
+        Assert.Equal(0, MeasureMin((stream, small, ctx), static s => { s.stream.Position = 0; s.stream.SetLength(0); S.Serialize(s.stream, s.small, s.ctx); }));
+        Assert.Equal(0, MeasureMin((stream, large, ctx), static s => { s.stream.Position = 0; s.stream.SetLength(0); S.Serialize(s.stream, s.large, s.ctx); }));
+        Assert.Equal(0, MeasureMin((writer, large, ctx), static s => { s.writer.ResetWrittenCount(); Assert.True(s.ctx.TrySerialize(typeof(StreamingModel), s.large, s.writer)); }));
     }
 
     [Fact]

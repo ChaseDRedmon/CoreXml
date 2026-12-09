@@ -10,6 +10,11 @@ namespace System.Text.Xml.Internal.Writer;
 internal sealed class FifthEditionXmlWriter : CoreXmlWriter
 {
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
+    private static readonly UTF8Encoding s_utf8 = new(false, true);
+    private static readonly CoreXmlWriterSettings s_fifthSyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fifth, async: false);
+    private static readonly CoreXmlWriterSettings s_fourthSyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fourth, async: false);
+    private static readonly CoreXmlWriterSettings s_fifthAsyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fifth, async: true);
+    private static readonly CoreXmlWriterSettings s_fourthAsyncUtf8 = CreateSettings(s_utf8, Xml10Edition.Fourth, async: true);
     private readonly Utf8XmlWriter _writer;
     private readonly bool _fourthEdition;
     private readonly bool _namespaceAware, _autoAttributePrefixes, _documentOperations, _scalarRawText;
@@ -21,27 +26,29 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     private readonly CoreXmlWriterSettings? _settings;
     private bool _nativeSpecialAttribute, _rootStarted;
     // Native pushes even inherited uses; explicit confirmation does not move a slot.
-    private readonly List<(string Prefix, string Uri)> _namespaceHistory = new();
-    private readonly List<int> _namespaceScopeStarts = new();
+    private List<(string Prefix, string Uri)>? _namespaceHistory;
+    private List<int>? _namespaceScopeStarts;
     private readonly bool _explicitNamespaceDeclarations, _qualifiedNameContent, _base64Content, _binHexContent, _nmTokenContent, _nameContent, _characterReferenceContent, _predefinedEntityReferenceContent, _splitCDataSections;
-    private readonly byte[] _base64Carry;
+    private byte[]? _base64Carry;
     private int _base64CarryCount;
     private bool _base64Active;
     private const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
-    private readonly HashSet<string> _generatedDeclarations = new(StringComparer.Ordinal);
+    private HashSet<string>? _generatedDeclarations;
     private string? _declarationPrefix;
     private int _generatedPrefixNumber;
     // Only active depth and the current tag are retained, plus at most two small empty spares.
-    private readonly List<Dictionary<string, string>> _scopes = new();
+    private List<Dictionary<string, string>>? _scopes;
     private Dictionary<string, string>? _spareScope, _secondSpareScope;
+    private bool _namespacesActive;
     // One snapshot per active element; inherited strings are shared, not copied.
-    private readonly List<(string Lang, CoreXmlSpace Space)> _contexts = new();
+    private List<(string Lang, CoreXmlSpace Space)>? _contexts;
+    private bool _contextsActive;
     private readonly int _maxNameLength, _maxAttributes;
     private readonly long _maxDocumentBytes;
     private readonly long _maxStagedCharacters, _maxNamespaceUriLength, _maxNamespaceWork;
     private readonly bool _asyncStage = false;
-    private readonly Action? _flush;
-    private readonly HashSet<string> _attributes = new(StringComparer.Ordinal);
+    private readonly BorrowedSink? _borrowedSink;
+    private HashSet<string>? _attributes;
     private StringBuilder? _value;
     private string? _attributeValue;
     private string? _attribute;
@@ -73,12 +80,12 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         bool qualifiedNameContent, bool base64Content, bool binHexContent,
         bool nmTokenContent, bool nameContent, bool characterReferenceContent,
         bool predefinedEntityReferenceContent, bool splitCDataSections,
-        Action? flush, bool spaceBeforeEmptyClose, bool literalLayout = false,
+        BorrowedSink? borrowedSink, bool spaceBeforeEmptyClose, bool literalLayout = false,
         CoreXmlWriterSettings? settings = null, bool fourthEdition = false)
     {
         _maxStagedCharacters = _maxNamespaceUriLength = _maxNamespaceWork = maxDocumentBytes;
         _fourthEdition = fourthEdition;
-        _flush = flush;
+        _borrowedSink = borrowedSink;
         _splitCDataSections = splitCDataSections;
         _predefinedEntityReferenceContent = predefinedEntityReferenceContent;
         _characterReferenceContent = characterReferenceContent;
@@ -86,7 +93,6 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         _nmTokenContent = nmTokenContent;
         _binHexContent = binHexContent;
         _base64Content = base64Content;
-        _base64Carry = base64Content ? new byte[3] : Array.Empty<byte>();
         if (qualifiedNameContent && !namespaceAware)
             throw new ArgumentException("Qualified-name content requires namespace-aware mode.", nameof(qualifiedNameContent));
         _qualifiedNameContent = qualifiedNameContent;
@@ -128,7 +134,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         ArgumentNullException.ThrowIfNull(options);
         if (!options.IsReadOnly) throw new InvalidOperationException("Writer qualification requires frozen options.");
         return Create(new BorrowedSink(output, null), options.MaxDepth,
-            CreateSettings(new UTF8Encoding(false, true), options), options.FourthEdition);
+            options.FourthEdition ? s_fourthSyncUtf8 : s_fifthSyncUtf8, options.FourthEdition);
     }
 
     internal static FifthEditionXmlWriter Create(TextWriter output, XmlSerializerOptions options)
@@ -138,7 +144,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         if (!options.IsReadOnly) throw new InvalidOperationException("Writer qualification requires frozen options.");
         // TextWriter owns encoding; expose its actual encoding, not the stream UTF-8 policy.
         return Create(new BorrowedSink(null, output), options.MaxDepth,
-            CreateSettings(output.Encoding, options), options.FourthEdition);
+            CreateSettings(output.Encoding, options.XmlEdition), options.FourthEdition);
     }
 
     // Owned in-memory output uses the same synchronous profile without an intermediate stream.
@@ -147,7 +153,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         ArgumentNullException.ThrowIfNull(output);
         if (!options.IsReadOnly) throw new InvalidOperationException("Writer qualification requires frozen options.");
         return Create(output, options.MaxDepth,
-            CreateSettings(new UTF8Encoding(false, true), options), options.FourthEdition, flush: null);
+            options.FourthEdition ? s_fourthSyncUtf8 : s_fifthSyncUtf8, options.FourthEdition, borrowedSink: null);
     }
 
     // Encoding only: the caller owns the fixed stage and all awaited transport.
@@ -157,11 +163,11 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         ArgumentNullException.ThrowIfNull(options);
         if (!options.IsReadOnly) throw new InvalidOperationException("Writer qualification requires frozen options.");
         return Create(sink, options.MaxDepth,
-            CreateSettings(new UTF8Encoding(false, true), options, async: true), options.FourthEdition, flush: null);
+            options.FourthEdition ? s_fourthAsyncUtf8 : s_fifthAsyncUtf8, options.FourthEdition, borrowedSink: null);
     }
 
-    private static CoreXmlWriterSettings CreateSettings(Encoding encoding, XmlSerializerOptions options, bool async = false) =>
-        new(encoding, options.XmlEdition, omitXmlDeclaration: true,
+    private static CoreXmlWriterSettings CreateSettings(Encoding encoding, Xml10Edition xmlEdition, bool async = false) =>
+        new(encoding, xmlEdition, omitXmlDeclaration: true,
             indent: false, // The serializer owns layout only within known element-only content.
             checkCharacters: true, closeOutput: false,
             newLineHandling: CoreXmlNewLineHandling.Entitize,
@@ -170,10 +176,10 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     public override CoreXmlWriterSettings? Settings => _settings;
 
     private static FifthEditionXmlWriter Create(BorrowedSink sink, int maxDepth, CoreXmlWriterSettings settings,
-        bool fourthEdition) => Create(sink, maxDepth, settings, fourthEdition, sink.Flush);
+        bool fourthEdition) => Create(sink, maxDepth, settings, fourthEdition, sink);
 
     private static FifthEditionXmlWriter Create(IBufferWriter<byte> sink, int maxDepth, CoreXmlWriterSettings settings,
-        bool fourthEdition, Action? flush) =>
+        bool fourthEdition, BorrowedSink? borrowedSink) =>
         new(sink, maxDepth, settings.Async ? AsyncMaxNameLength : int.MaxValue,
             settings.Async ? AsyncMaxAttributes : int.MaxValue, long.MaxValue,
             namespaceAware: true, autoAttributePrefixes: true, documentOperations: true,
@@ -182,30 +188,62 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             qualifiedNameContent: true, base64Content: true, binHexContent: true,
             nmTokenContent: true, nameContent: true, characterReferenceContent: true,
             predefinedEntityReferenceContent: true, splitCDataSections: true,
-            flush: flush, spaceBeforeEmptyClose: true, literalLayout: true, settings: settings,
+            borrowedSink: borrowedSink, spaceBeforeEmptyClose: true, literalLayout: true, settings: settings,
             fourthEdition: fourthEdition);
 
     private sealed class BorrowedSink(Stream? stream, TextWriter? text) : IBufferWriter<byte>
     {
-        private static readonly UTF8Encoding Utf8 = new(false, true);
-        private readonly ArrayBufferWriter<byte> _buffer = new();
-        private char[]? _chars;
+        private byte[]? _buffer;
+        private int _written;
 
-        public Span<byte> GetSpan(int sizeHint = 0) => _buffer.GetSpan(sizeHint);
-        public Memory<byte> GetMemory(int sizeHint = 0) => _buffer.GetMemory(sizeHint);
+        public Span<byte> GetSpan(int sizeHint = 0)
+        {
+            int needed = Math.Max(sizeHint, 1);
+            EnsureCapacity(needed);
+            return _buffer.AsSpan(_written);
+        }
+
+        public Memory<byte> GetMemory(int sizeHint = 0)
+        {
+            int needed = Math.Max(sizeHint, 1);
+            EnsureCapacity(needed);
+            return _buffer.AsMemory(_written);
+        }
+
+        private void EnsureCapacity(int needed)
+        {
+            if (_buffer is null)
+            {
+                _buffer = ArrayPool<byte>.Shared.Rent(Math.Max(256, needed));
+                return;
+            }
+            if (_buffer.Length - _written >= needed) return;
+            int required = checked(_written + needed);
+            byte[] next = ArrayPool<byte>.Shared.Rent(required);
+            if (_written > 0) _buffer.AsSpan(0, _written).CopyTo(next);
+            ArrayPool<byte>.Shared.Return(_buffer);
+            _buffer = next;
+        }
 
         public void Advance(int count)
         {
-            _buffer.Advance(count);
+            _written += count;
+            FlushBuffer();
+        }
+
+        private void FlushBuffer()
+        {
+            if (_written == 0 || _buffer is null) return;
             // Core commits complete UTF-8 scalar runs, never partial decoder input.
-            ReadOnlySpan<byte> written = _buffer.WrittenSpan;
+            ReadOnlySpan<byte> written = _buffer.AsSpan(0, _written);
+            _written = 0;
             if (stream is not null)
             {
                 stream.Write(written);
             }
             else if (text is StringWriter && text.GetType() != typeof(StringWriter))
             {
-                text.Write(Utf8.GetString(written));
+                text.Write(s_utf8.GetString(written));
             }
             else
             {
@@ -213,40 +251,44 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
                 if (maxChars <= 1024)
                 {
                     Span<char> chars = stackalloc char[maxChars];
-                    int charCount = Utf8.GetChars(written, chars);
+                    int charCount = s_utf8.GetChars(written, chars);
                     text!.Write(chars[..charCount]);
-                }
-                else if (maxChars <= 4096)
-                {
-                    _chars ??= new char[4096];
-                    int charCount = Utf8.GetChars(written, _chars);
-                    text!.Write(_chars.AsSpan(0, charCount));
                 }
                 else
                 {
                     char[] rented = ArrayPool<char>.Shared.Rent(maxChars);
                     try
                     {
-                        int charCount = Utf8.GetChars(written, rented);
+                        int charCount = s_utf8.GetChars(written, rented);
                         text!.Write(rented.AsSpan(0, charCount));
                     }
                     finally { ArrayPool<char>.Shared.Return(rented); }
                 }
             }
-            _buffer.ResetWrittenCount();
         }
 
         public void Flush()
         {
+            FlushBuffer();
             if (stream is not null) stream.Flush();
             else text!.Flush();
+        }
+
+        public void ReleaseBuffer()
+        {
+            if (_buffer is not null)
+            {
+                ArrayPool<byte>.Shared.Return(_buffer);
+                _buffer = null;
+                _written = 0;
+            }
         }
     }
 
     public override CoreXmlWriteState WriteState => _closed ? CoreXmlWriteState.Closed : _failed ? CoreXmlWriteState.Error : _state;
-    public override string XmlLang => !_closed && !_failed && _contexts.Count != 0
+    public override string XmlLang => !_closed && !_failed && _contextsActive && _contexts!.Count != 0
         ? _contexts[^1].Lang : string.Empty;
-    public override CoreXmlSpace XmlSpace => !_closed && !_failed && _contexts.Count != 0
+    public override CoreXmlSpace XmlSpace => !_closed && !_failed && _contextsActive && _contexts!.Count != 0
         ? _contexts[^1].Space : CoreXmlSpace.None;
 
     private TResult Run<TState, TResult>(TState state, Func<FifthEditionXmlWriter, TState, TResult> action,
@@ -270,7 +312,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             if (_failed) throw new InvalidOperationException("A sink callback attempted to reenter the writer.");
             return result;
         }
-        catch { _failed = true; ClearAttribute(); _contexts.Clear(); throw; }
+        catch { _failed = true; ClearAttribute(); _contexts?.Clear(); _contextsActive = false; throw; }
         finally { _busy = false; }
     }
 
@@ -298,7 +340,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             action(this, state);
             if (_failed) throw new InvalidOperationException("A sink callback attempted to reenter the writer.");
         }
-        catch { _failed = true; ClearAttribute(); _contexts.Clear(); throw; }
+        catch { _failed = true; ClearAttribute(); _contexts?.Clear(); _contextsActive = false; throw; }
         finally { _busy = false; }
     }
 
@@ -397,7 +439,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         return string.Equals(inherited, supplied, StringComparison.Ordinal);
     }
 
-    private void ChargeUriWork(int count)
+    private void ChargeUriWork(long count)
     {
         // Shared cumulative UTF-16 work policy, independent of emitted-byte accounting.
         if (count > _maxNamespaceWork - _uriWorkCharacters)
@@ -435,9 +477,41 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             throw new ArgumentException("Invalid NCName.");
     }
 
+    private void MaterializeNamespaces(int existingDepth)
+    {
+        if (_namespacesActive) return;
+        _namespacesActive = true;
+        _scopes ??= new List<Dictionary<string, string>>();
+        if (_settings is not null)
+        {
+            _namespaceHistory ??= new List<(string Prefix, string Uri)>();
+            _namespaceScopeStarts ??= new List<int>();
+        }
+        for (int i = 0; i < existingDepth; i++)
+        {
+            var scope = new Dictionary<string, string>(StringComparer.Ordinal) { [string.Empty] = string.Empty };
+            _scopes.Add(scope);
+            if (_settings is not null)
+            {
+                _namespaceScopeStarts!.Add(_namespaceHistory!.Count);
+                _namespaceHistory.Add((string.Empty, string.Empty));
+            }
+        }
+    }
+
+    private void MaterializeContexts(int existingDepth)
+    {
+        if (_contextsActive) return;
+        _contextsActive = true;
+        _contexts ??= new List<(string Lang, CoreXmlSpace Space)>();
+        for (int i = 0; i < existingDepth; i++)
+            _contexts.Add((string.Empty, CoreXmlSpace.None));
+    }
+
     private void Bind(string prefix, string uri)
     {
-        var current = _scopes[^1];
+        MaterializeNamespaces(_depth);
+        var current = _scopes![^1];
         if (_asyncStage) ChargeUriWork(checked(prefix.Length + 1));
         if (current.TryGetValue(prefix, out string? used))
         {
@@ -451,7 +525,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             if (_scopes[i].TryGetValue(prefix, out string? binding)) { inherited = binding; break; }
         }
         current.Add(prefix, uri); // Record inherited uses too: they cannot be rebound on this tag.
-        if (_settings is not null) _namespaceHistory.Add((prefix, uri));
+        if (_settings is not null) _namespaceHistory!.Add((prefix, uri));
         if (inherited is not null && SameUri(inherited, uri)) return;
         long declarationNameLength = prefix.Length == 0 ? 5L : 6L + prefix.Length;
         if (_asyncStage && declarationNameLength > _maxNameLength)
@@ -462,7 +536,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         if (_settings is not null) _writer.AutomaticNamespaceDeclaration(name, uri);
         else
             _writer.Attribute(name, uri);
-        if (_explicitNamespaceDeclarations) _generatedDeclarations.Add(prefix);
+        if (_explicitNamespaceDeclarations) (_generatedDeclarations ??= new HashSet<string>(StringComparer.Ordinal)).Add(prefix);
     }
 
     private bool DeclarationName(string? prefix, string localName, string? ns)
@@ -489,15 +563,16 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             (prefix == "xml" ? uri != XmlNamespace : uri == XmlNamespace) ||
             (prefix.Length != 0 && uri.Length == 0))
             throw new ArgumentException("Illegal reserved namespace binding.");
-        var current = _scopes[^1];
+        MaterializeNamespaces(_depth);
+        var current = _scopes![^1];
         if (_asyncStage) ChargeUriWork(checked(prefix.Length + 1));
         if (current.TryGetValue(prefix, out string? used) && !SameUri(used, uri))
             throw new ArgumentException("Conflicting prefix use on one start tag.");
         // An automatic declaration is already pending in Core. An inherited use is not:
         // explicit redundant declarations must still be preserved on this tag.
-        if (!_generatedDeclarations.Contains(prefix)) _writer.Attribute(_attribute!, uri);
+        if (_generatedDeclarations is null || !_generatedDeclarations.Contains(prefix)) _writer.Attribute(_attribute!, uri);
         else if (_settings is not null) _writer.MakeNamespaceDeclarationExplicit(_attribute!);
-        if (_settings is not null && !current.ContainsKey(prefix)) _namespaceHistory.Add((prefix, uri));
+        if (_settings is not null && !current.ContainsKey(prefix)) _namespaceHistory!.Add((prefix, uri));
         current[prefix] = uri;
     }
 
@@ -518,20 +593,33 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             _stagedCharacters = 0;
             Reserve(QNameLength(prefix, localName)); // Before allocating a prefixed name.
         }
-        _writer.StartElement(QName(prefix, localName));
+        if (_namespaceAware && string.IsNullOrEmpty(prefix))
+            _writer.StartElementValidated(localName);
+        else
+            _writer.StartElement(QName(prefix, localName));
         _rootStarted = true;
         _depth++;
-        _attributes.Clear();
-        if (_explicitNamespaceDeclarations) _generatedDeclarations.Clear();
+        _attributes?.Clear();
+        if (_explicitNamespaceDeclarations) _generatedDeclarations?.Clear();
         if (!_asyncStage) _stagedCharacters = 0;
         if (_namespaceAware)
         {
-            _scopes.Add(_spareScope ?? new Dictionary<string, string>(StringComparer.Ordinal));
-            _spareScope = _secondSpareScope;
-            _secondSpareScope = null;
-            if (_settings is not null) _namespaceScopeStarts.Add(_namespaceHistory.Count);
-            Bind(prefix ?? string.Empty, ns ?? string.Empty);
-            _contexts.Add(_contexts.Count == 0 ? (string.Empty, CoreXmlSpace.None) : _contexts[^1]);
+            if (!_namespacesActive && !_asyncStage && string.IsNullOrEmpty(prefix) && string.IsNullOrEmpty(ns))
+            {
+                if (_contextsActive)
+                    _contexts!.Add(_contexts.Count == 0 ? (string.Empty, CoreXmlSpace.None) : _contexts[^1]);
+            }
+            else
+            {
+                if (!_namespacesActive) MaterializeNamespaces(_depth - 1);
+                _scopes!.Add(_spareScope ?? new Dictionary<string, string>(StringComparer.Ordinal));
+                _spareScope = _secondSpareScope;
+                _secondSpareScope = null;
+                if (_settings is not null) _namespaceScopeStarts!.Add(_namespaceHistory!.Count);
+                Bind(prefix ?? string.Empty, ns ?? string.Empty);
+                if (_contextsActive)
+                    _contexts!.Add(_contexts.Count == 0 ? (string.Empty, CoreXmlSpace.None) : _contexts[^1]);
+            }
         }
         _startOpen = true;
         _state = CoreXmlWriteState.Element;
@@ -553,22 +641,25 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         _depth--;
         if (_namespaceAware)
         {
-            if (_settings is not null)
+            if (_namespacesActive)
             {
-                int start = _namespaceScopeStarts[^1];
-                _namespaceHistory.RemoveRange(start, _namespaceHistory.Count - start);
-                _namespaceScopeStarts.RemoveAt(_namespaceScopeStarts.Count - 1);
+                if (_settings is not null)
+                {
+                    int start = _namespaceScopeStarts![^1];
+                    _namespaceHistory!.RemoveRange(start, _namespaceHistory.Count - start);
+                    _namespaceScopeStarts.RemoveAt(_namespaceScopeStarts.Count - 1);
+                }
+                var retired = _scopes![^1];
+                _scopes.RemoveAt(_scopes.Count - 1);
+                // Retain at most two small dictionaries; wide namespace tags do not enlarge either spare.
+                if (_secondSpareScope is null && retired.Count <= 8)
+                {
+                    retired.Clear();
+                    _secondSpareScope = _spareScope;
+                    _spareScope = retired;
+                }
             }
-            var retired = _scopes[^1];
-            _scopes.RemoveAt(_scopes.Count - 1);
-            _contexts.RemoveAt(_contexts.Count - 1);
-            // Retain at most two small dictionaries; wide namespace tags do not enlarge either spare.
-            if (_secondSpareScope is null && retired.Count <= 8)
-            {
-                retired.Clear();
-                _secondSpareScope = _spareScope;
-                _spareScope = retired;
-            }
+            if (_contextsActive) _contexts!.RemoveAt(_contexts.Count - 1);
         }
         _startOpen = false;
         _state = CoreXmlWriteState.Content;
@@ -579,7 +670,17 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     private string? LookupNamespaceCore(string prefix)
     {
         if (prefix.Length != 0) NcName(prefix);
-        for (int i = _scopes.Count - 1; i >= 0; i--)
+        if (!_namespacesActive)
+        {
+            if (prefix.Length == 0)
+            {
+                if (_depth > 0) ChargeUriWork(1);
+                return string.Empty;
+            }
+            if (_depth > 0) ChargeUriWork((long)_depth * (1L + prefix.Length));
+            return prefix == "xml" ? XmlNamespace : prefix == "xmlns" ? XmlnsNamespace : null;
+        }
+        for (int i = _scopes!.Count - 1; i >= 0; i--)
         {
             ChargeUriWork(1);
             ChargeUriWork(prefix.Length);
@@ -590,8 +691,9 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
 
     private string GenerateNativePrefix()
     {
+        MaterializeNamespaces(_depth);
         var active = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var binding in _namespaceHistory)
+        foreach (var binding in _namespaceHistory!)
         {
             ChargeUriWork(binding.Prefix.Length);
             ChargeUriWork(1);
@@ -618,10 +720,11 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             return string.IsNullOrEmpty(prefix) ? GenerateNativePrefix() : prefix;
         }
         if (uri == XmlNamespace) return "xml";
+        MaterializeNamespaces(_depth);
         var active = new HashSet<string>(StringComparer.Ordinal) { "xml" };
         // Charge every scope/mapping visit, even identical-reference URI matches and
         // shadowed bindings. The shared document work bound also limits failed probes.
-        for (int i = _scopes.Count - 1; i >= 0; i--)
+        for (int i = _scopes!.Count - 1; i >= 0; i--)
         {
             ChargeUriWork(1);
             foreach (var binding in _scopes[i])
@@ -666,7 +769,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             {
                 if (prefix.Length != 0) NcName(prefix);
                 if (ns.Length == 0) prefix = string.Empty;
-                else if (prefix.Length != 0 && _scopes.Count != 0 &&
+                else if (prefix.Length != 0 && _namespacesActive && _scopes!.Count != 0 &&
                     _scopes[^1].TryGetValue(prefix, out string? used) && !SameUri(used, ns))
                     prefix = GenerateNativePrefix();
             }
@@ -681,7 +784,8 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         }
         if (_asyncStage) Reserve(QNameLength(prefix, localName));
         string name = QName(prefix, localName);
-        if (_attributes.Count == _maxAttributes || !_attributes.Add(name))
+        var attrs = _attributes ??= new HashSet<string>(StringComparer.Ordinal);
+        if (attrs.Count == _maxAttributes || !attrs.Add(name))
             throw new ArgumentException("Duplicate attribute or attribute quota exceeded.", nameof(localName));
         if (!_asyncStage) Reserve(name.Length);
         if (!declaration && _namespaceAware && !string.IsNullOrEmpty(prefix))
@@ -750,11 +854,36 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             && (_settings is null || _nativeSpecialAttribute)
             )
         {
-            var context = _contexts[^1];
+            MaterializeContexts(_depth);
+            var context = _contexts![^1];
             _contexts[^1] = (language ? value : context.Lang, space ? acceptedSpace : context.Space);
         }
         ClearAttribute();
         _state = CoreXmlWriteState.Element;
+    }
+
+    internal void WriteValidatedAscii(ReadOnlySpan<byte> ascii)
+    {
+        if (_busy) _failed = true;
+        if (_closed || _failed)
+            throw new InvalidOperationException("The writer is closed, faulted or active in a sink callback.");
+        _busy = true;
+        try
+        {
+            if (_completed) throw new InvalidOperationException("The document is complete.");
+            if (_base64Active)
+            {
+                if (_settings is not null) SettleBase64();
+                else throw new InvalidOperationException("Only base64 slices or the element end are allowed during base64 content.");
+            }
+            if (_attribute is not null) throw new InvalidOperationException("Unexpected validated ASCII write during an open attribute.");
+            _writer.TextValidatedAscii(ascii);
+            _startOpen = false;
+            _state = CoreXmlWriteState.Content;
+            if (_failed) throw new InvalidOperationException("A sink callback attempted to reenter the writer.");
+        }
+        catch { _failed = true; ClearAttribute(); _contexts?.Clear(); _contextsActive = false; throw; }
+        finally { _busy = false; }
     }
 
     private void Text(string? text)
@@ -978,7 +1107,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             _writer.Xml10Declaration(new string(version), hasEncoding, standalone);
     }
 
-    public override void Flush() => Run(this, static (writer, _) => writer._flush?.Invoke(), allowCompleted: true, allowBase64: true);
+    public override void Flush() => Run(this, static (writer, _) => writer._borrowedSink?.Flush(), allowCompleted: true, allowBase64: true);
     public override void Close()
     {
         if (_closed) return;
@@ -987,7 +1116,15 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             _failed = true;
             throw new InvalidOperationException("Cannot close during a sink callback.");
         }
-        if (_failed) { ClearAttribute(); _contexts.Clear(); _closed = true; return; }
+        if (_failed)
+        {
+            ClearAttribute();
+            _contexts?.Clear();
+            _contextsActive = false;
+            _borrowedSink?.ReleaseBuffer();
+            _closed = true;
+            return;
+        }
         try
         {
             Run(this, static (writer, _) =>
@@ -998,10 +1135,17 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
                     writer.NoAttribute();
                     if (!writer._completed) writer._writer.Complete();
                 }
-                writer._flush?.Invoke();
+                writer._borrowedSink?.Flush();
             }, allowCompleted: true);
         }
-        finally { ClearAttribute(); _contexts.Clear(); _closed = true; }
+        finally
+        {
+            ClearAttribute();
+            _contexts?.Clear();
+            _contextsActive = false;
+            _borrowedSink?.ReleaseBuffer();
+            _closed = true;
+        }
     }
 
     private void FinishDocumentCore(bool requireRoot)
@@ -1028,12 +1172,33 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         ArgumentNullException.ThrowIfNull(ns);
         CheckUri(ns);
         chargeVisits |= _asyncStage; // Async queries must not bypass cumulative scan accounting.
+        if (!_namespacesActive)
+        {
+            if (_settings is not null)
+            {
+                if (ns.Length == 0)
+                {
+                    if (chargeVisits && _depth > 0) ChargeUriWork(1);
+                    return string.Empty;
+                }
+                if (_depth > 0) ChargeUriWork((long)_depth * ((chargeVisits ? 1L : 0L) + ns.Length));
+                return ns == XmlNamespace ? "xml" : ns == XmlnsNamespace ? "xmlns" : null;
+            }
+            if (ns == XmlNamespace) return "xml";
+            if (ns.Length == 0)
+            {
+                if (chargeVisits && _depth > 0) ChargeUriWork(2);
+                return string.Empty;
+            }
+            if (_depth > 0) ChargeUriWork((chargeVisits ? 2L * _depth : 0L) + ns.Length);
+            return null;
+        }
         if (_settings is not null)
         {
             // An empty history or newest-binding match cannot have a shadowed alias.
             // Allocate only when a missed binding requires tracking for older entries.
             HashSet<string>? shadowed = null;
-            for (int i = _namespaceHistory.Count - 1; i >= 0; i--)
+            for (int i = _namespaceHistory!.Count - 1; i >= 0; i--)
             {
                 var binding = _namespaceHistory[i];
                 if (chargeVisits) { ChargeUriWork(binding.Prefix.Length); ChargeUriWork(1); }
@@ -1049,7 +1214,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         if (ns == XmlNamespace) return "xml";
         var seen = new HashSet<string>(StringComparer.Ordinal) { "xml" };
         // Only QName emission charges visits; preserve the existing LookupPrefix work policy.
-        for (int i = _scopes.Count - 1; i >= 0; i--)
+        for (int i = _scopes!.Count - 1; i >= 0; i--)
         {
             if (chargeVisits) ChargeUriWork(1);
             foreach (var binding in _scopes[i])
@@ -1300,14 +1465,15 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
         writer._base64Active = true;
         if (writer._base64CarryCount != 0)
         {
+            var carry = writer._base64Carry!;
             while (writer._base64CarryCount < 3 && cnt != 0)
             {
-                writer._base64Carry[writer._base64CarryCount++] = args.buffer[idx++];
+                carry[writer._base64CarryCount++] = args.buffer[idx++];
                 cnt--;
             }
             if (writer._base64CarryCount == 3)
             {
-                writer.WriteBase64Value(writer._base64Carry);
+                writer.WriteBase64Value(carry);
                 writer._base64CarryCount = 0;
             }
         }
@@ -1319,7 +1485,11 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             idx += aligned;
             cnt -= aligned;
         }
-        while (cnt-- > 0) writer._base64Carry[writer._base64CarryCount++] = args.buffer[idx++];
+        if (cnt > 0)
+        {
+            var carry = writer._base64Carry ??= new byte[3];
+            while (cnt-- > 0) carry[writer._base64CarryCount++] = args.buffer[idx++];
+        }
     }, allowBase64: true);
     public override void WriteBinHex(byte[] buffer, int index, int count) => Run((buffer, index, count), static (writer, args) =>
     {

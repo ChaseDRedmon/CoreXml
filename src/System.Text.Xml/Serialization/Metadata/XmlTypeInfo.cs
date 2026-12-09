@@ -36,7 +36,10 @@ public sealed class XmlPropertyInfo
         Kind = kind;
         NamespaceUri = namespaceUri;
         IsRequired = isRequired;
-        IsGetNullable = IsSetNullable = !propertyType.IsValueType || Nullable.GetUnderlyingType(propertyType) is not null;
+        ActualType = Nullable.GetUnderlyingType(propertyType) ?? propertyType;
+        IsNullableValueType = ActualType != propertyType;
+        IsScalar = Scalar.IsSupported(ActualType);
+        IsGetNullable = IsSetNullable = !propertyType.IsValueType || IsNullableValueType;
     }
 
     /// <summary>Constructs an immutable member with signed output order; the original overload uses zero.</summary>
@@ -106,11 +109,17 @@ public sealed class XmlPropertyInfo
     public XmlObjectCreationHandling ObjectCreationHandling { get; }
 
     internal readonly Func<object, bool>? DefaultValueTest;
+    internal readonly Type ActualType;
+    internal readonly bool IsNullableValueType;
+    internal readonly bool IsScalar;
 
     private XmlPropertyInfo(XmlPropertyInfo source, string? collectionItemName, string? collectionItemNamespace)
     {
         Name = source.Name;
         PropertyType = source.PropertyType;
+        ActualType = source.ActualType;
+        IsNullableValueType = source.IsNullableValueType;
+        IsScalar = source.IsScalar;
         Get = source.Get;
         Set = source.Set;
         Kind = source.Kind;
@@ -234,7 +243,9 @@ public class XmlTypeInfo
 
     internal readonly Dictionary<(string, string, XmlMemberKind), int> Lookup = new();
     private object? _caseInsensitiveCache;
+    internal readonly XmlPropertyInfo[] PropertyArray;
     internal readonly bool HasNonScalarElement;
+    internal readonly bool HasAttributes;
     internal const string DiscriminatorNamespace = "urn:system-text-xml:polymorphism:v1";
     internal XmlTypeInfo? PolymorphicBase { get; }
     public IReadOnlyDictionary<string, XmlTypeInfo>? DerivedTypes { get; }
@@ -268,9 +279,11 @@ public class XmlTypeInfo
         RootName = definition.RootName;
         CreateObject = definition.CreateObject;
         Properties = definition.Properties;
+        PropertyArray = definition.PropertyArray;
         Lookup = definition.Lookup;
         _caseInsensitiveCache = definition._caseInsensitiveCache;
         HasNonScalarElement = definition.HasNonScalarElement;
+        HasAttributes = definition.HasAttributes;
         TextIndex = definition.TextIndex;
         OnSerializing = definition.OnSerializing;
         OnSerialized = definition.OnSerialized;
@@ -316,6 +329,7 @@ public class XmlTypeInfo
         RootName = new XmlExpandedName(rootName, namespaceUri);
         CreateObject = createObject;
         var members = properties.OrderBy(p => p?.Order ?? 0).ToArray();
+        PropertyArray = members;
         Properties = new ReadOnlyCollection<XmlPropertyInfo>(members);
         for (int i = 0; i < members.Length; i++)
         {
@@ -331,9 +345,11 @@ public class XmlTypeInfo
                 if (TextIndex >= 0) throw new ArgumentException("Only one text member is supported.", nameof(properties));
                 TextIndex = i;
             }
-            if (p.Kind == XmlMemberKind.Element && !Scalar.IsSupported(p.PropertyType))
+            if (p.Kind == XmlMemberKind.Attribute)
+                HasAttributes = true;
+            if (p.Kind == XmlMemberKind.Element && !p.IsScalar)
                 HasNonScalarElement = true;
-            if (p.Kind != XmlMemberKind.Element && !Scalar.IsSupported(p.PropertyType))
+            if (p.Kind != XmlMemberKind.Element && !p.IsScalar)
                 throw new NotSupportedException("Attribute and text members must have built-in scalar types.");
         }
         if (TextIndex >= 0 && members.Any(p => p.Kind == XmlMemberKind.Element))
