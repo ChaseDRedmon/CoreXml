@@ -32,9 +32,9 @@ public sealed class WarningConsumerBindingTests
             .Select(n => model.GetSymbolInfo(n).Symbol).OfType<IMethodSymbol>()
             .Where(m => SymbolEqualityComparer.Default.Equals(m.ContainingType, serializer))
             .Select(m => m.OriginalDefinition.GetDocumentationCommentId()!).OrderBy(id => id, StringComparer.Ordinal).ToArray();
-        Assert.Equal(46, declared.Length);
+        Assert.Equal(58, declared.Length);
         Assert.Equal(declared, bound); // Exact equality also rejects duplicate/omitted overloads.
-        Assert.Equal(46, bound.Distinct(StringComparer.Ordinal).Count());
+        Assert.Equal(58, bound.Distinct(StringComparer.Ordinal).Count());
         Assert.Equal(3, root.DescendantNodes().OfType<ObjectCreationExpressionSyntax>()
             .Select(n => model.GetSymbolInfo(n).Symbol).OfType<IMethodSymbol>()
             .Count(m => m.MethodKind == MethodKind.Constructor && SymbolEqualityComparer.Default.Equals(m.ContainingType, reflection)));
@@ -331,10 +331,11 @@ public sealed class WarningConsumerBindingTests
         var records = expected["current"]!.AsArray().Select(n => n!).ToArray();
         var serializerRecords = records.Where(n => n["signature"] is not null).ToArray();
         var reflectionRecords = records.Where(n => n["signature"] is null).ToArray();
-        Require(serializerRecords.Length == 46 && reflectionRecords.Length == 6, "coverage", "expected partition");
+        Require(serializerRecords.Length == 58 && reflectionRecords.Length == 6, "coverage", "expected partition");
         Require(serializerRecords.Count(r => (int)r["line"]! <= 58) == 42 &&
-            serializerRecords.Count(r => (int)r["line"]! > 58 && r["docId"] is not null) == 4,
-            "coverage", "retained synchronous subset plus four async identities");
+            serializerRecords.Count(r => (int)r["line"]! > 58 && (int)r["line"]! <= 62 && r["docId"] is not null) == 4 &&
+            serializerRecords.Count(r => (int)r["line"]! > 62) == 12,
+            "coverage", "retained synchronous subset, four async identities, and twelve CoreXmlWriter/CoreXmlReader identities");
         var sourceIds = source.Methods.Select(m => source.GetModel(m).GetDeclaredSymbol(m)!
             .OriginalDefinition.GetDocumentationCommentId()).OrderBy(id => id, StringComparer.Ordinal);
         var declaredIds = serializer.GetMembers().OfType<IMethodSymbol>()
@@ -696,13 +697,16 @@ public sealed class WarningConsumerBindingTests
 
         private void AddWriterDefinitions(JsonArray chain, MethodDeclarationSyntax terminal)
         {
-            var call = terminal.DescendantNodes().OfType<InvocationExpressionSyntax>().Single(c =>
-                c.Expression is IdentifierNameSyntax { Identifier.ValueText: "CreateOwnedWriter" });
-            var symbol = GetModel(terminal).GetSymbolInfo(call).Symbol as IMethodSymbol;
-            var helpers = AllMethods.Where(m => SymbolEqualityComparer.Default.Equals(
-                GetModel(m).GetDeclaredSymbol(m), symbol)).ToArray();
-            Require(helpers.Length == 1, "chain", "unbound or ambiguous owned writer");
-            chain.Add(Definition(helpers[0], MethodKey(helpers[0])));
+            if (terminal.ParameterList.Parameters[0].Type!.ToString() != "CoreXmlWriter")
+            {
+                var call = terminal.DescendantNodes().OfType<InvocationExpressionSyntax>().Single(c =>
+                    c.Expression is IdentifierNameSyntax { Identifier.ValueText: "CreateOwnedWriter" });
+                var symbol = GetModel(terminal).GetSymbolInfo(call).Symbol as IMethodSymbol;
+                var helpers = AllMethods.Where(m => SymbolEqualityComparer.Default.Equals(
+                    GetModel(m).GetDeclaredSymbol(m), symbol)).ToArray();
+                Require(helpers.Length == 1, "chain", "unbound or ambiguous owned writer");
+                chain.Add(Definition(helpers[0], MethodKey(helpers[0])));
+            }
             chain.Add(Definition(Local("WriteRoot"), MethodKey(Local("WriteRoot"))));
         }
 

@@ -1455,6 +1455,85 @@ namespace System.Text.Xml.CoreWCF.Tests
             }
         }
 
+        // ---- #254/#255/#257: CoreWCF adapter interop with XmlArrayItem, XmlInclude xsi:type, and same-namespace suppression ----
+
+        [global::System.Text.Xml.Serialization.XmlInclude(typeof(WcfDerivedItem))]
+        public abstract class WcfBaseItem
+        {
+            public string Name { get; set; }
+        }
+
+        public sealed class WcfDerivedItem : WcfBaseItem
+        {
+            public int Code { get; set; }
+        }
+
+        public sealed class WcfInteropContainer
+        {
+            [global::System.Text.Xml.Serialization.XmlArrayItem("Entry")]
+            public List<int> Numbers { get; set; } = new();
+
+            public WcfBaseItem Featured { get; set; }
+        }
+
+        [Fact]
+        public void StxXmlSerializer_PreservesXmlArrayItem_XmlIncludeXsiType_AndSuppressesRedundantXmlns()
+        {
+            // Same-namespace scalar reply has no redundant xmlns on child part
+            var replyPart = new StxXmlSerializer.PartInfo("GetIntResult", typeof(int), 0, Ns, Ns);
+            var replySerializer = new StxXmlSerializer("GetIntResponse", Ns, true, new[] { replyPart }, Array.Empty<StxXmlSerializer.PartInfo>(), false);
+            string replyXml = SerializeBodyText(replySerializer, 5, Array.Empty<object>());
+            Assert.Contains("<GetIntResponse xmlns=\"http://tempuri.org/\"><GetIntResult>5</GetIntResult></GetIntResponse>", replyXml);
+
+            // Complex part with [XmlArrayItem] and [XmlInclude] + xsi:type
+            var part = new StxXmlSerializer.PartInfo("container", typeof(WcfInteropContainer), 0, Ns, Ns);
+            var serializer = new StxXmlSerializer("Op", Ns, false, new[] { part }, Array.Empty<StxXmlSerializer.PartInfo>(), false);
+            var input = new WcfInteropContainer
+            {
+                Numbers = new List<int> { 7, 8 },
+                Featured = new WcfDerivedItem { Name = "alpha", Code = 99 }
+            };
+            string bodyXml = SerializeBodyText(serializer, null, new object[] { input });
+            Assert.Contains("<Entry xmlns=\"\">7</Entry>", bodyXml);
+            Assert.Contains("<container><Numbers>", bodyXml);
+            Assert.Contains(":type=\"WcfDerivedItem\"", bodyXml);
+
+            using var reader = CreateTextReaderAtElement(bodyXml, "Op", Ns);
+            object[] parameters = new object[1];
+            serializer.DeserializeBody(reader, parameters);
+            var round = Assert.IsType<WcfInteropContainer>(parameters[0]);
+            Assert.Equal(new[] { 7, 8 }, round.Numbers);
+            var derived = Assert.IsType<WcfDerivedItem>(round.Featured);
+            Assert.Equal("alpha", derived.Name);
+            Assert.Equal(99, derived.Code);
+        }
+
+        [Fact]
+        public void StxXmlSerializer_PolymorphicCollectionPart_UsesXsiTypeDiscriminator()
+        {
+            var part = new StxXmlSerializer.PartInfo("items", typeof(List<WcfBaseItem>), 0, Ns, Ns);
+            var serializer = new StxXmlSerializer("Op", Ns, false, new[] { part }, Array.Empty<StxXmlSerializer.PartInfo>(), false);
+            var input = new List<WcfBaseItem>
+            {
+                new WcfDerivedItem { Name = "first", Code = 11 },
+                new WcfDerivedItem { Name = "second", Code = 22 }
+            };
+            string bodyXml = SerializeBodyText(serializer, null, new object[] { input });
+            Assert.Contains(":type=\"WcfDerivedItem\"", bodyXml);
+
+            using var reader = CreateTextReaderAtElement(bodyXml, "Op", Ns);
+            object[] parameters = new object[1];
+            serializer.DeserializeBody(reader, parameters);
+            var round = Assert.IsType<List<WcfBaseItem>>(parameters[0]);
+            Assert.Equal(2, round.Count);
+            var first = Assert.IsType<WcfDerivedItem>(round[0]);
+            Assert.Equal("first", first.Name);
+            Assert.Equal(11, first.Code);
+            var second = Assert.IsType<WcfDerivedItem>(round[1]);
+            Assert.Equal("second", second.Name);
+            Assert.Equal(22, second.Code);
+        }
+
         // ---- Helpers ----
 
         private static void AssertScalarRoundTrip(Type scalarType, object value, Action<object, object> assertEqual = null)

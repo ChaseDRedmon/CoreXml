@@ -20,13 +20,13 @@ public sealed class TypedMetadataIoTests
         var methods = typeof(S).GetMethods(BindingFlags.Public | BindingFlags.Static)
             .Where(m => m.IsGenericMethodDefinition && m.GetParameters().LastOrDefault()?.Name == "typeInfo")
             .Select(m => m.MakeGenericMethod(typeof(Node))).ToArray();
-        Assert.Equal(7, methods.Length);
+        Assert.Equal(9, methods.Length);
         var charSpan = Assert.Single(methods, m => m.GetParameters()[0].ParameterType == typeof(ReadOnlySpan<char>));
         Assert.Equal(nameof(S.Deserialize), charSpan.Name); Assert.Equal(typeof(Node), charSpan.ReturnType);
         methods = methods.Where(m => m != charSpan).ToArray();
-        Assert.Equal(6, methods.Length);
-        var added = methods.Where(m => m.ReturnType == typeof(byte[]) || m.ReturnType == typeof(void) || m.GetParameters()[0].ParameterType == typeof(Stream) || m.GetParameters()[0].ParameterType == typeof(ReadOnlySpan<byte>)).ToArray();
-        Assert.Equal(4, added.Length);
+        Assert.Equal(8, methods.Length);
+        var added = methods.Where(m => m.ReturnType == typeof(byte[]) || m.ReturnType == typeof(void) || m.GetParameters()[0].ParameterType == typeof(Stream) || m.GetParameters()[0].ParameterType == typeof(ReadOnlySpan<byte>) || m.GetParameters()[0].ParameterType == typeof(CoreXmlWriter) || m.GetParameters()[0].ParameterType == typeof(CoreXmlReader)).ToArray();
+        Assert.Equal(6, added.Length);
         foreach (var method in added) {
             Assert.All(method.GetParameters(), p => Assert.False(p.IsOptional));
             Assert.NotNull(method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>()); Assert.NotNull(method.GetCustomAttribute<RequiresDynamicCodeAttribute>());

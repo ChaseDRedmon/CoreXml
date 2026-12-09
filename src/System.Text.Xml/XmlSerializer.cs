@@ -576,6 +576,142 @@ public static partial class XmlSerializer
         return Deserialize(utf8Xml, returnType, context.Options);
     }
 
+    /// <summary>Writes the XML element for value directly to the caller-owned writer without closing or disposing it.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static void Serialize<T>(CoreXmlWriter writer, T value, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        Serialize(writer, value, typeof(T), options);
+    }
+
+    /// <summary>Writes the XML element for value using the declared input type directly to the caller-owned writer without closing or disposing it.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static void Serialize(CoreXmlWriter writer, object? value, Type inputType, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(inputType);
+        _ = ValidateRootType(inputType);
+        options = Prepare(options);
+        WriteRoot(writer, value, inputType, options, disposeWriter: false);
+    }
+
+    /// <summary>Writes the XML element for value directly to the caller-owned writer using the context's options without closing or disposing it.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static void Serialize<T>(CoreXmlWriter writer, T value, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(context);
+        Serialize(writer, value, typeof(T), context.Options);
+    }
+
+    /// <summary>Writes the XML element for value using the declared input type and context options directly to the caller-owned writer without closing or disposing it.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static void Serialize(CoreXmlWriter writer, object? value, Type inputType, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(inputType);
+        ArgumentNullException.ThrowIfNull(context);
+        _ = ValidateRootType(inputType);
+        Serialize(writer, value, inputType, context.Options);
+    }
+
+    /// <summary>Writes the XML element for value directly to the caller-owned writer using explicit options and typed metadata without closing or disposing it.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static void Serialize<T>(CoreXmlWriter writer, T value, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(typeInfo);
+        ArgumentNullException.ThrowIfNull(options);
+        options = Prepare(options);
+        WriteRoot(writer, value, typeof(T), options, typeInfo, disposeWriter: false);
+    }
+
+    /// <summary>Writes the XML element for value directly to the caller-owned writer using explicit options and metadata without closing or disposing it.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static void Serialize(CoreXmlWriter writer, object? value, XmlSerializerOptions options, XmlTypeInfo typeInfo)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        ArgumentNullException.ThrowIfNull(typeInfo);
+        ArgumentNullException.ThrowIfNull(options);
+        var type = ValidateRootType(typeInfo.Type);
+        options = Prepare(options);
+        WriteRoot(writer, value, type, options, typeInfo, disposeWriter: false);
+    }
+
+    /// <summary>Reads an XML element from the caller-owned reader without closing or disposing it.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static T? Deserialize<T>(CoreXmlReader reader, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        return (T?)Deserialize(reader, typeof(T), options);
+    }
+
+    /// <summary>Reads an XML element of the declared return type from the caller-owned reader without closing or disposing it.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static object? Deserialize(CoreXmlReader reader, Type returnType, XmlSerializerOptions? options = null)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(returnType);
+        _ = ValidateRootType(returnType);
+        options = Prepare(options);
+        return ReadRoot(reader, returnType, options);
+    }
+
+    /// <summary>Reads an XML element from the caller-owned reader using the context's options without closing or disposing it.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static T? Deserialize<T>(CoreXmlReader reader, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(context);
+        return (T?)Deserialize(reader, typeof(T), context.Options);
+    }
+
+    /// <summary>Reads an XML element of the declared return type from the caller-owned reader using the context's options without closing or disposing it.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static object? Deserialize(CoreXmlReader reader, Type returnType, XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(returnType);
+        ArgumentNullException.ThrowIfNull(context);
+        _ = ValidateRootType(returnType);
+        return Deserialize(reader, returnType, context.Options);
+    }
+
+    /// <summary>Reads an XML element from the caller-owned reader using explicit options and typed metadata without closing or disposing it.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static T? Deserialize<T>(CoreXmlReader reader, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(typeInfo);
+        ArgumentNullException.ThrowIfNull(options);
+        options = Prepare(options);
+        return (T?)ReadRoot(reader, typeof(T), options, typeInfo);
+    }
+
+    /// <summary>Reads an XML element from the caller-owned reader using explicit options and metadata without closing or disposing it.</summary>
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public static object? Deserialize(CoreXmlReader reader, XmlSerializerOptions options, XmlTypeInfo typeInfo)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        ArgumentNullException.ThrowIfNull(typeInfo);
+        ArgumentNullException.ThrowIfNull(options);
+        var type = ValidateRootType(typeInfo.Type);
+        options = Prepare(options);
+        return ReadRoot(reader, type, options, typeInfo);
+    }
+
     internal static Type ValidateRootType(Type type)
     {
         if (type == typeof(void) || type.IsByRef || type.IsPointer || type.IsByRefLike || type.IsFunctionPointer || type.ContainsGenericParameters)
@@ -608,8 +744,8 @@ public static partial class XmlSerializer
         return info.RootName;
     }
 
-    // Owns the facade-created writer, but not the caller's stream (CloseOutput=false).
-    private static void WriteRoot(CoreXmlWriter writer, object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
+    // Owns the facade-created writer when disposeWriter is true, never caller-owned CoreXmlWriter instances.
+    private static void WriteRoot(CoreXmlWriter writer, object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null, bool disposeWriter = true)
     {
         try
         {
@@ -636,10 +772,10 @@ public static partial class XmlSerializer
         catch
         {
             // Buffered cleanup must not replace the primary operation failure.
-            try { writer.Dispose(); } catch { }
+            if (disposeWriter) { try { writer.Dispose(); } catch { } }
             throw;
         }
-        writer.Dispose();
+        if (disposeWriter) writer.Dispose();
     }
 
     private static void ThrowIfReaderFailed(CoreXmlReader reader)
@@ -653,7 +789,11 @@ public static partial class XmlSerializer
                 byteReader.ThrowIfFailed();
                 break;
             default:
-                throw new InvalidCastException("Binding requires an owned, guarded document reader.");
+                if (reader.ReadState == CoreXmlReadState.Error)
+                    throw Error(reader, "The XML reader is in an error state.");
+                if (reader.ReadState == CoreXmlReadState.Closed)
+                    throw new InvalidOperationException("The XML reader is closed.");
+                break;
         }
     }
 
@@ -682,49 +822,117 @@ public static partial class XmlSerializer
         }
     }
 
-    // Shared production binding seam; internal callers supply prepared options and an owned, depth-limited document reader.
+    // Shared production binding seam; callers supply prepared options and either an owned reader or a caller-owned CoreXmlReader.
     internal static object? ReadRoot(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
     {
         ValidateRootContract(options, rootInfo);
         var root = RootName(type, options, ref rootInfo);
         ThrowIfReaderFailed(reader);
         VerifySelectedEditionName(root.Name, options);
+        bool checkTrailingContent = reader.NodeType == CoreXmlNodeType.None || reader.Depth == 0;
         if (reader.MoveToContent() != CoreXmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
             throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
         bool participating = rootInfo?.PolymorphicBase is not null;
         if (participating)
         {
-            var token = reader.GetAttribute("type", XmlTypeInfo.DiscriminatorNamespace);
+            string discriminatorNs = GetDiscriminatorNamespace(options);
+            var token = reader.GetAttribute("type", discriminatorNs);
             var nil = reader.GetAttribute("nil", Xsi);
             bool isNil = nil is not null && Scalar.ParseBoolean(nil);
             var selected = rootInfo!.PolymorphicBase!;
             if (token is not null)
             {
                 if (isNil) throw Error(reader, "A nil root cannot carry a discriminator.");
-                if (token.Length == 0) throw Error(reader, "Unknown root discriminator.");
-                Internal.XmlNameValidation.VerifyFourthEditionNCName(token);
-                if (!rootInfo.DerivedTypes!.TryGetValue(token, out selected!))
-                    throw Error(reader, "Unknown root discriminator.");
+                selected = ResolveDiscriminator(reader, rootInfo, token, options);
             }
             else if (!isNil && selected.Type.IsAbstract) throw Error(reader, "An abstract root requires a discriminator.");
             ValidatePolymorphicConverter(options, selected);
             rootInfo = selected;
             type = selected.Type;
         }
-        object? result = ReadElement(reader, type, options, rootInfo, participating);
+        object? result = ReadElement(reader, type, options, rootInfo, participating, isOperationRoot: true);
         ThrowIfReaderFailed(reader);
-        var trailing = reader.MoveToContent();
-        ThrowIfReaderFailed(reader);
-        if (trailing != CoreXmlNodeType.None) throw Error(reader, "Content after the root element.");
+        if (checkTrailingContent)
+        {
+            var trailing = reader.MoveToContent();
+            ThrowIfReaderFailed(reader);
+            if (trailing != CoreXmlNodeType.None) throw Error(reader, "Content after the root element.");
+        }
         return result;
+    }
+
+    private static string GetDiscriminatorNamespace(XmlSerializerOptions options) =>
+        options.UseXsiTypeDiscriminator ? Xsi : XmlTypeInfo.DiscriminatorNamespace;
+
+    private static XmlTypeInfo ResolveDiscriminator(CoreXmlReader reader, XmlTypeInfo polyInfo, string token, XmlSerializerOptions options)
+    {
+        if (token.Length == 0) throw Error(reader, "Unknown root discriminator.");
+        if (!options.UseXsiTypeDiscriminator)
+        {
+            Internal.XmlNameValidation.VerifyFourthEditionNCName(token);
+            if (!polyInfo.DerivedTypes!.TryGetValue(token, out var selected))
+                throw Error(reader, "Unknown root discriminator.");
+            return selected;
+        }
+        string local = token;
+        string? ns = null;
+        int colon = token.IndexOf(':');
+        if (colon >= 0)
+        {
+            if (colon == 0 || colon == token.Length - 1) throw Error(reader, "Unknown root discriminator.");
+            string prefix = token[..colon];
+            local = token[(colon + 1)..];
+            Internal.XmlNameValidation.VerifyFourthEditionNCName(prefix);
+            Internal.XmlNameValidation.VerifyFourthEditionNCName(local);
+            ns = reader.LookupNamespace(prefix) ?? throw Error(reader, "Unknown root discriminator.");
+        }
+        else
+        {
+            Internal.XmlNameValidation.VerifyFourthEditionNCName(local);
+        }
+        if (polyInfo.DerivedTypes!.TryGetValue(local, out var derived) &&
+            (ns is null || derived.RootName.Namespace.Length == 0 || ns == derived.RootName.Namespace || ns == reader.NamespaceURI))
+            return derived;
+        var baseInfo = polyInfo.PolymorphicBase!;
+        if (!baseInfo.Type.IsAbstract && local == baseInfo.RootName.Name &&
+            (ns is null || baseInfo.RootName.Namespace.Length == 0 || ns == baseInfo.RootName.Namespace || ns == reader.NamespaceURI))
+            return baseInfo;
+        throw Error(reader, "Unknown root discriminator.");
+    }
+
+    private static bool MatchesExpandedDiscriminator(CoreXmlReader reader, string token, XmlExpandedName target)
+    {
+        if (token.Length == 0) return false;
+        string local = token;
+        string? ns = null;
+        int colon = token.IndexOf(':');
+        if (colon >= 0)
+        {
+            if (colon == 0 || colon == token.Length - 1) return false;
+            string prefix = token[..colon];
+            local = token[(colon + 1)..];
+            Internal.XmlNameValidation.VerifyFourthEditionNCName(prefix);
+            Internal.XmlNameValidation.VerifyFourthEditionNCName(local);
+            ns = reader.LookupNamespace(prefix);
+            if (ns is null) return false;
+        }
+        else
+        {
+            Internal.XmlNameValidation.VerifyFourthEditionNCName(local);
+        }
+        return local == target.Name && (ns is null || target.Namespace.Length == 0 || ns == target.Namespace || ns == reader.NamespaceURI);
     }
 
     private static void ValidatePolymorphicConverter(XmlSerializerOptions options, XmlTypeInfo info)
     {
         if (options.FindConverter(info.Type) is not null)
             throw new NotSupportedException("Root polymorphism cannot select an opaque converter.");
+        string discriminatorNs = GetDiscriminatorNamespace(options);
+        if (options.UseXsiTypeDiscriminator && info.Properties.Any(p => p.Kind == XmlMemberKind.Attribute &&
+            p.NamespaceUri == discriminatorNs && p.Name == "type"))
+            throw new ArgumentException("The root discriminator conflicts with a mapped attribute.");
         if (options.PropertyNameCaseInsensitive && info.Properties.Any(p => p.Kind == XmlMemberKind.Attribute &&
-            p.NamespaceUri == XmlTypeInfo.DiscriminatorNamespace && StringComparer.OrdinalIgnoreCase.Equals(p.Name, "type")))
+            p.NamespaceUri == discriminatorNs && StringComparer.OrdinalIgnoreCase.Equals(p.Name, "type")))
             throw new InvalidOperationException("The root discriminator conflicts with a case-insensitive mapped attribute.");
     }
 
@@ -749,17 +957,54 @@ public static partial class XmlSerializer
     {
         if (!options.FourthEdition) return;
         foreach (var property in info.Properties)
+        {
             if (property.Kind != XmlMemberKind.Text) Internal.XmlNameValidation.VerifyFourthEditionNCName(property.Name);
+            if (property.CollectionItemName is { } itemName) Internal.XmlNameValidation.VerifyFourthEditionNCName(itemName);
+        }
     }
 
     private static void WriteElement(CoreXmlWriter writer, string name, string ns, object? value, Type type,
-        XmlSerializerOptions options, HashSet<object>? active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator = null, bool participatingRoot = false)
+        XmlSerializerOptions options, HashSet<object>? active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator = null, bool participatingRoot = false,
+        string? collectionItemName = null, string? collectionItemNamespace = null)
     {
         if (depth >= options.MaxDepth) throw new XmlProcessingException($"XML depth exceeds the limit of {options.MaxDepth}.");
         VerifySelectedEditionName(name, options);
+        if (value is not null && !participatingRoot && options.UseXsiTypeDiscriminator && discriminator is null &&
+            (Nullable.GetUnderlyingType(type) ?? type).IsInstanceOfType(value) &&
+            options.FindConverter(type) is null && !Scalar.IsSupported(type) &&
+            options.GetCollection(type).ItemType is null && type != typeof(object))
+        {
+            var polyCandidate = rootInfo is not null && rootInfo.Type == type ? rootInfo : options.GetTypeInfoCore(type);
+            if (polyCandidate.PolymorphicBase is { } baseInfo)
+            {
+                var selected = baseInfo;
+                if (value.GetType() != type)
+                {
+                    var registration = polyCandidate.DerivedTypes!.FirstOrDefault(p => p.Value.Type == value.GetType());
+                    selected = registration.Value ?? throw new NotSupportedException("Runtime type is not explicitly registered.");
+                    discriminator = registration.Key;
+                }
+                ValidatePolymorphicConverter(options, selected);
+                type = selected.Type;
+                rootInfo = selected;
+                participatingRoot = true;
+            }
+        }
+        bool suppressDiscriminatorForCycle = discriminator is not null
+            && value is not null
+            && active is not null
+            && active.Contains(value)
+            && options.FindConverter(type) is null
+            && !Scalar.IsSupported(type);
         if (layoutBefore) WriteLayout(writer, depth, options);
         writer.WriteStartElement(name, ns);
-        if (discriminator is not null) writer.WriteAttributeString("type", XmlTypeInfo.DiscriminatorNamespace, discriminator);
+        if (discriminator is not null && !suppressDiscriminatorForCycle)
+        {
+            if (options.UseXsiTypeDiscriminator)
+                writer.WriteAttributeString("xsi", "type", Xsi, discriminator);
+            else
+                writer.WriteAttributeString("type", XmlTypeInfo.DiscriminatorNamespace, discriminator);
+        }
         if (value is null)
         {
             if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
@@ -837,10 +1082,15 @@ public static partial class XmlSerializer
                         else
                             foreach (var item in shape.DictionaryEntries!(value)) WriteEntry(item);
                     }
-                    else foreach (var item in (IEnumerable)value)
+                    else
                     {
-                        WriteElement(writer, "Item", "", item, shape.ItemType, options, active, depth + 1, rootInfo, layoutContent);
-                        wroteChild = true;
+                        string itemElementName = collectionItemName ?? "Item";
+                        string itemElementNamespace = collectionItemNamespace ?? "";
+                        foreach (var item in (IEnumerable)value)
+                        {
+                            WriteElement(writer, itemElementName, itemElementNamespace, item, shape.ItemType, options, active, depth + 1, rootInfo, layoutContent);
+                            wroteChild = true;
+                        }
                     }
                 }
                 else
@@ -891,7 +1141,10 @@ public static partial class XmlSerializer
                         else
                         {
                             if (member is null && p.IgnoreCondition is null && options.IgnoreNullValues && !p.IsRequired) continue;
-                            WriteElement(writer, p.Name, p.NamespaceUri, member, p.PropertyType, options, active, depth + 1, rootInfo, layoutContent);
+                            string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
+                            string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
+                            WriteElement(writer, p.Name, p.NamespaceUri, member, p.PropertyType, options, active, depth + 1, rootInfo, layoutContent,
+                                collectionItemName: itemName, collectionItemNamespace: itemNs);
                             wroteChild = true;
                         }
                     }
@@ -986,7 +1239,11 @@ public static partial class XmlSerializer
     private static bool ReadNilContentIsXmlWhitespace(CoreXmlReader reader)
     {
         if (!reader.CanReadValueChunk)
-            return IsXmlWhitespaceOrEmpty(reader.ReadElementContentAsString());
+        {
+            string text = reader.ReadElementContentAsString();
+            ThrowIfReaderFailed(reader);
+            return IsXmlWhitespaceOrEmpty(text);
+        }
 
         bool empty = reader.IsEmptyElement;
         bool hasContent = reader.Read();
@@ -1024,12 +1281,15 @@ public static partial class XmlSerializer
         throw Error(reader, "Unexpected end of XML.");
     }
 
-    private static object? ReadElement(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false)
+    private static object? ReadElement(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false,
+        string? collectionItemName = null, string? collectionItemNamespace = null, bool isOperationRoot = false)
     {
         var nil = reader.GetAttribute("nil", Xsi);
         if (nil is not null && Scalar.ParseBoolean(nil))
         {
             if (type.IsValueType && Nullable.GetUnderlyingType(type) is null) throw Error(reader, $"Null cannot represent '{type}'.");
+            if (options.UseXsiTypeDiscriminator && reader.GetAttribute("type", Xsi) is not null)
+                throw Error(reader, "A nil element cannot carry a discriminator.");
             ValidateAttributes(reader, options, allowKey: false, allowNil: true);
             if (!ReadNilContentIsXmlWhitespace(reader)) throw Error(reader, "A nil element must not contain text.");
             return null;
@@ -1056,17 +1316,43 @@ public static partial class XmlSerializer
         if (Scalar.IsSupported(type))
         {
             ValidateAttributes(reader, options, allowKey: false, allowNil: true);
-            return Scalar.Parse(reader.ReadElementContentAsString(), type);
+            string text = reader.ReadElementContentAsString();
+            ThrowIfReaderFailed(reader);
+            return Scalar.Parse(text, type);
         }
         var shape = options.GetCollection(type);
-        return shape.ItemType is null ? ReadObject(reader, type, options, rootInfo, participatingRoot) : ReadCollection(reader, shape, options, rootInfo);
+        if (shape.ItemType is not null)
+            return ReadCollection(reader, shape, options, rootInfo, collectionItemName: collectionItemName, collectionItemNamespace: collectionItemNamespace);
+        if (!participatingRoot && options.UseXsiTypeDiscriminator && type != typeof(object))
+        {
+            var token = reader.GetAttribute("type", Xsi);
+            if (token is not null || type.IsAbstract)
+            {
+                var polyCandidate = rootInfo is not null && rootInfo.Type == type ? rootInfo : options.GetTypeInfoCore(type);
+                if (polyCandidate.PolymorphicBase is not null)
+                {
+                    var selected = token is not null
+                        ? ResolveDiscriminator(reader, polyCandidate, token, options)
+                        : throw Error(reader, "An abstract element requires a discriminator.");
+                    ValidatePolymorphicConverter(options, selected);
+                    rootInfo = selected;
+                    type = selected.Type;
+                    participatingRoot = true;
+                }
+                else if (token is not null && !MatchesExpandedDiscriminator(reader, token, polyCandidate.RootName))
+                {
+                    throw Error(reader, "Unknown root discriminator.");
+                }
+            }
+        }
+        return ReadObject(reader, type, options, rootInfo, participatingRoot, isOperationRoot);
     }
 
-    private static object ReadObject(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false)
+    private static object ReadObject(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false, bool isOperationRoot = false)
     {
         var info = ResolveTypeInfo(type, options, rootInfo);
         if (participatingRoot) rootInfo = null;
-        if (info.ConstructorParameterIndices is not null && reader.Depth != 0 && !ReferenceEquals(info, rootInfo))
+        if (info.ConstructorParameterIndices is not null && !isOperationRoot && reader.Depth != 0 && !ReferenceEquals(info, rootInfo))
             throw new NotSupportedException("Parameterized creation is supported only for the selected document root.");
         foreach (var property in info.Properties)
             if (property.ObjectCreationHandling == XmlObjectCreationHandling.Populate &&
@@ -1090,7 +1376,7 @@ public static partial class XmlSerializer
             do
             {
                 if (reader.NamespaceURI == Xmlns || (reader.NamespaceURI == Xsi && reader.LocalName == "nil")) continue;
-                if (participatingRoot && reader.NamespaceURI == XmlTypeInfo.DiscriminatorNamespace && reader.LocalName == "type") continue;
+                if (participatingRoot && reader.NamespaceURI == GetDiscriminatorNamespace(options) && reader.LocalName == "type") continue;
                 if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Attribute), out int index))
                 {
                     var p = info.Properties[index];
@@ -1101,19 +1387,22 @@ public static partial class XmlSerializer
                     }
                     else Assign(value, p, Scalar.Parse(reader.Value, p.PropertyType), reader, options, seen, index, gathered, assignmentOrder);
                 }
+                else if (options.UseXsiTypeDiscriminator && reader.NamespaceURI == Xsi && reader.LocalName == "type") continue;
                 else Unknown(reader, unmapped);
             } while (reader.MoveToNextAttribute());
             reader.MoveToElement();
         }
         bool empty = reader.IsEmptyElement;
         reader.ReadStartElement();
+        ThrowIfReaderFailed(reader);
         var text = info.TextIndex >= 0 ? new StringBuilder() : null;
         char[]? valueBuffer = null;
         if (!empty)
         {
             while (reader.NodeType != CoreXmlNodeType.EndElement)
             {
-                if (reader.EOF) throw Error(reader, "Unexpected end of XML.");
+                ThrowIfReaderFailed(reader);
+                if (reader.EOF || reader.NodeType == CoreXmlNodeType.None) throw Error(reader, "Unexpected end of XML.");
                 if (reader.NodeType == CoreXmlNodeType.Element)
                 {
                     if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Element), out int index))
@@ -1135,12 +1424,19 @@ public static partial class XmlSerializer
                             var target = p.Get(value!);
                             if (target is null || target.GetType() != typeof(List<int>))
                                 throw new NotSupportedException("Populate requires an existing exact List<int>.");
-                            ReadCollection(reader, options.GetCollection(typeof(List<int>)), options, rootInfo, target);
+                            string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
+                            string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
+                            ReadCollection(reader, options.GetCollection(typeof(List<int>)), options, rootInfo, target, itemName, itemNs);
                             seen[index] = true;
                         }
-                        else Assign(value, p, ReadElement(reader, p.PropertyType, options, rootInfo), reader, options, seen, index, gathered, assignmentOrder);
+                        else
+                        {
+                            string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
+                            string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
+                            Assign(value, p, ReadElement(reader, p.PropertyType, options, rootInfo, collectionItemName: itemName, collectionItemNamespace: itemNs), reader, options, seen, index, gathered, assignmentOrder);
+                        }
                     }
-                    else { Unknown(reader, unmapped); reader.Skip(); }
+                    else { Unknown(reader, unmapped); reader.Skip(); ThrowIfReaderFailed(reader); }
                 }
                 else
                 {
@@ -1161,10 +1457,17 @@ public static partial class XmlSerializer
                             : IsXmlWhitespaceOrEmpty(reader.Value)))
                             throw Error(reader, "Unexpected text in an object element.");
                     }
-                    reader.Read();
+                    if (!reader.Read())
+                    {
+                        ThrowIfReaderFailed(reader);
+                        throw Error(reader, "Unexpected end of XML.");
+                    }
+                    ThrowIfReaderFailed(reader);
                 }
             }
+            ThrowIfReaderFailed(reader);
             reader.ReadEndElement();
+            ThrowIfReaderFailed(reader);
         }
         if (text is not null)
         {
@@ -1207,22 +1510,30 @@ public static partial class XmlSerializer
         seen[index] = true;
     }
 
-    private static object ReadCollection(CoreXmlReader reader, CollectionShape shape, XmlSerializerOptions options, XmlTypeInfo? rootInfo, object? existing = null)
+    private static object ReadCollection(CoreXmlReader reader, CollectionShape shape, XmlSerializerOptions options, XmlTypeInfo? rootInfo, object? existing = null,
+        string? collectionItemName = null, string? collectionItemNamespace = null)
     {
         ValidateAttributes(reader, options, allowKey: false, allowNil: true);
         var target = existing ?? shape.Create!();
         bool empty = reader.IsEmptyElement;
         reader.ReadStartElement();
+        ThrowIfReaderFailed(reader);
         if (!empty)
         {
-            while (reader.MoveToContent() != CoreXmlNodeType.EndElement)
+            while (true)
             {
-                if (reader.NodeType != CoreXmlNodeType.Element) throw Error(reader, "Expected a collection item.");
-                string expected = shape.IsDictionary ? "Entry" : "Item";
-                if (reader.LocalName != expected || reader.NamespaceURI.Length != 0)
+                CoreXmlNodeType content = reader.MoveToContent();
+                ThrowIfReaderFailed(reader);
+                if (content == CoreXmlNodeType.EndElement)
+                    break;
+                if (content != CoreXmlNodeType.Element) throw Error(reader, "Expected a collection item.");
+                string expected = shape.IsDictionary ? "Entry" : (collectionItemName ?? "Item");
+                string expectedNs = shape.IsDictionary ? "" : (collectionItemNamespace ?? "");
+                if (reader.LocalName != expected || reader.NamespaceURI != expectedNs)
                 {
                     Unknown(reader, options);
                     reader.Skip();
+                    ThrowIfReaderFailed(reader);
                     continue;
                 }
                 if (shape.IsDictionary)
@@ -1233,11 +1544,17 @@ public static partial class XmlSerializer
                     if (dictionary.Contains(key)) throw Error(reader, $"Duplicate dictionary key '{key}'.");
                     if (reader.IsEmptyElement) throw Error(reader, "A dictionary entry needs one Value element.");
                     reader.ReadStartElement();
-                    if (reader.MoveToContent() != CoreXmlNodeType.Element || reader.LocalName != "Value" || reader.NamespaceURI.Length != 0)
+                    ThrowIfReaderFailed(reader);
+                    CoreXmlNodeType valueNode = reader.MoveToContent();
+                    ThrowIfReaderFailed(reader);
+                    if (valueNode != CoreXmlNodeType.Element || reader.LocalName != "Value" || reader.NamespaceURI.Length != 0)
                         throw Error(reader, "A dictionary entry needs one Value element.");
                     object? item = ReadElement(reader, shape.ItemType!, options, rootInfo);
-                    if (reader.MoveToContent() != CoreXmlNodeType.EndElement) throw Error(reader, "A dictionary entry needs exactly one Value.");
+                    CoreXmlNodeType endNode = reader.MoveToContent();
+                    ThrowIfReaderFailed(reader);
+                    if (endNode != CoreXmlNodeType.EndElement) throw Error(reader, "A dictionary entry needs exactly one Value.");
                     reader.ReadEndElement();
+                    ThrowIfReaderFailed(reader);
                     dictionary.Add(key, item);
                 }
                 else
@@ -1248,6 +1565,7 @@ public static partial class XmlSerializer
                 }
             }
             reader.ReadEndElement();
+            ThrowIfReaderFailed(reader);
         }
         return shape.Complete is { } complete ? complete(target) : target;
     }

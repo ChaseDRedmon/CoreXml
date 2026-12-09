@@ -39,6 +39,8 @@ public sealed class DefaultOptionsTests
         Assert.Equal(16 * 1024 * 1024, options.MaxCharactersInDocument);
         Assert.Equal(1024 * 1024, options.MaxCharactersFromEntities);
         Assert.Equal(XmlUnmappedMemberHandling.Skip, options.UnmappedMemberHandling);
+        Assert.False(options.UseCollectionPropertyNameAsItemName);
+        Assert.False(options.UseXsiTypeDiscriminator);
         Assert.Null(options.TypeInfoResolver);
         Assert.Empty(options.Converters);
         Assert.False(new XmlSerializerOptions().IsReadOnly);
@@ -63,7 +65,9 @@ public sealed class DefaultOptionsTests
             () => options.TypeInfoResolver = TestContext.Default,
             () => options.IndentCharacter = '\t',
             () => options.IndentSize = 0,
-            () => options.NewLine = "\r\n"
+            () => options.NewLine = "\r\n",
+            () => options.UseCollectionPropertyNameAsItemName = true,
+            () => options.UseXsiTypeDiscriminator = true
         ];
         Assert.Equal(mutations.Length, typeof(XmlSerializerOptions).GetProperties().Count(p => p.SetMethod is not null));
         foreach (var mutation in mutations) Assert.Throws<InvalidOperationException>(mutation);
