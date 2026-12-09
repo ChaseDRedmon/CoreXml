@@ -1,5 +1,84 @@
 # Performance probes
 
+## Post-R1/R2 verified baseline (`507f78d`, #160 / #285)
+
+**Measured source:** `507f78d05f56f65216fc80c99a05f388dfb4edad` (Release build `System.Text.Xml.slnx -c Release`, 0 warnings/0 errors).
+
+**Environment:** SDK `10.0.300`, runtime `.NET 10.0.8 (10.0.8, 10.0.826.23019)` `X64 RyuJIT x86-64-v3`, Concurrent Workstation GC, Linux CachyOS `7.3.6-3-cachyos x86_64`, AMD Ryzen 9 5900X (`12 cores / 24 logical`, CPU governor `performance`), sequential CPU 2 affinity (`taskset -c 2`). Observed child Core SHA-256 across all BDN cases: `9F3BABD2E0E30EAEFBD2AC20D555BEDC7C73C89B1D5085339FD9CE1A0A2D642D`.
+
+### Correctness preflight gates (all 7 verify switches pass)
+
+All verification switches in `benchmarks/System.Text.Xml.Benchmarks` exited `0` in Release before measurement:
+
+- `--verify-only`: `equivalent-xml-string-api-v1` (3 cases, 6 ops each) — pass.
+- `--verify-generated-utf8`: `fixed-generated-utf8-verification-v1` (3 cases + bounded sink `SinkLimitException` prefix check) — pass.
+- `--bdn-verify`: **58/58** fixture/carrier preflights passed (up from 57 with `EnumValidationBench`).
+- `--cold-flat-verify`: **8/8** fixture routes passed.
+- `--cold-nested-verify`: **16/16** fixture routes passed.
+- `--nested-retention-verify`: **8/8** fixture routes passed.
+- `--token-peak-verify`: **4/4** incremental fixture routes passed.
+
+### Representative BDN (`--job short`) and probe summary
+
+**Derived 117-row CSV:** [p4-r2-post-optimization-summary.csv](evidence/p4-r2-post-optimization-summary.csv) (SHA-256 `0759e3a9884ac824e1c70632c7ce147d8c7c585c0ecac2497cb9aeacdd36e28f`).
+
+It records exact commit, SDK/runtime/OS/CPU/affinity, `core_sha256`, `mean_ns`, `median_ns`, `error_ns`, `sample_sd_ns`, `retained_n`, 99.9% CI, `managed_B_per_op`, `Gen0/1/2` per 1,000 ops, `documents_per_second`, `MiB_per_second`, comparator identity (`comparison_kind`, `comparison_case`), and latency/allocation ratios across 9 representative families (`NamespaceTokenBench`, `SuspendedTokenWriteBench`, `SuspendedTokenReadBench`, `ScalarRootBench`, `FlatBench`, `NestedBench` `Items=10,256`, `LongTextBench`, `DictionaryBench`, `DefaultNamespaceBench`).
+
+> **Important methodological note (`--job short` vs `DefaultJob`):** BDN `ShortRun` (`IterationCount=3, WarmupCount=3`) finishes before TieredPGO/Tier1 JIT reaches steady state on sub-millisecond methods and yields wide `N=3` 99.9% confidence intervals. Even unchanged `NativeRead` controls measure ~`2–3×` slower here than in the `DefaultJob` `a6f8eca` campaign (while longer-running `NamespaceTokenBench.NativeWrite(40000/100000)` matches within `1–2%`). Use managed `B/op` (allocation deltas are clock/JIT-count invariant) and same-run Native ratios directly; do **not** compare `ShortRun` latencies directly against `DefaultJob` latencies in [P4-FINAL](PERFORMANCE-P4-FINAL.md) as a cross-revision timing delta.
+
+Key post-R1/R2 verified outcomes on `507f78d`:
+
+1. **Source generator & one-pass fast path (`#409–#416`, PR `#441`):** `GeneratedDefault` on eligible flat, scalar, plain/escaped/Unicode long-text, and nested read contracts now outperforms both native `XmlSerializer` and reflection/metadata routes by large margins:
+   - `FlatBench`: `GeneratedDefaultRead` `0.350 µs / 1,088 B` (`0.070×` Native time, `0.245×` Native alloc, `2,853,832 docs/s`, `187.79 MiB/s`; allocation `-12,736 B` vs `a6f8eca`). `GeneratedDefaultWrite` `0.137 µs / 928 B` (`0.102×` Native time, `0.112×` Native alloc, `7,295,865 docs/s`, `480.09 MiB/s`).
+   - `NestedBench`: `GeneratedDefaultRead` runs `14.957 µs / 4,592 B` at `Items=10` (`0.459×` Native time, `0.431×` Native alloc) and `73.466 µs / 120,816 B` at `Items=256` (`0.149×` Native time, `257.21 MiB/s`; allocation `-230,968 B` vs `a6f8eca`).
+   - `LongTextBench`: `GeneratedDefaultRead` Plain `1.659 µs / 20,824 B` (`0.027×` Native time, `0.224×` Native alloc, `5,774.30 MiB/s`), Escaped `175.901 µs / 155,912 B` (`0.828×` Native time), Unicode `92.929 µs / 20,824 B` (`0.219×` Native alloc). `GeneratedDefaultWrite` drops allocations `64–78%` vs `a6f8eca` (`10,776 / 28,272 / 18,272 B`).
+2. **XML 1.0 reader, DTD budgets, & stream bulk decoding (`#417–#423`, PR `#440`) and `XmlByteReader` span reflection path (PR `#288`/`#284`):**
+   - Small/flat `ReflectionRead` allocations dropped significantly vs `a6f8eca`: `FlatBench.ReflectionRead` `13,760 → 8,272 B` (`-39.9%`), `DefaultNamespaceBench.ReflectionRead` `14,888 → 9,624 B` (`-35.4%`), `ScalarRootBench.PublicRead` `12,272 → 4,936 B` (`-59.8%`), `LongTextBench.ReflectionRead(Plain/Unicode)` `-23,864 / -24,696 B`.
+   - Tradeoffs/residuals on larger reflection/metadata graphs: `NestedBench.ReflectionRead(256)` increased from `351,720 → 942,432 B` (`15.252×` Native alloc), `LongTextBench.ReflectionRead(Escaped)` `257,352 → 932,904 B`, and `DictionaryBench` reads (`256/4096` entries) increased from `465,752 / 7,292,020 B` to `778,528 / 12,458,556 B`.
+3. **UTF-8 token reader/writer conformance, quotas, & optimizations (`#424–#429`, PR `#442`; PR `#277` `#263–#272, #274`; `#430–#434`, PR `#443`):**
+   - `NamespaceTokenBench` span/sequence/stream reads reduced allocations by `~15–17%` at `160–100,000` items (e.g., `PublicStreamRead(100,000)`: `86,188,792 → 74,990,432 B`, `1.041×` Native `72,009,509 B`; `PublicSpanRead(100,000)`: `71,979,496 → 60,781,635 B`). `PublicStreamWrite` saves `3,424 B` across all sizes.
+   - `SuspendedTokenReadBench` (`160` items, `17,317 B`, `963` events, synthetic 1-suspension async): `PublicRead` achieves `1.001×` Native latency (`670.280 µs` vs `669.738 µs`) at `0.330×` Native allocations (`132,040 B` vs `400,530 B`). `SuspendedTokenWriteBench.PublicWrite`: `397.205 µs / 20,208 B` (`1.873×` time, `0.237×` alloc vs Native `212.040 µs / 85,280 B`).
+   - Quick `--tokens` probe (`equivalent-utf8-token-probe-v1`): `tiny` (2 items, `209 B`) `public write` `650.73 ns / 1,600 B` vs `native write` `896.02 ns / 8,056 B`, `public read` `1,765.83 ns / 3,512 B` vs `native read` `1,804.94 ns / 4,671.2 B`; `medium` (160 items, `15,693 B`) write `35.47 µs / 49,480 B` vs native `28.43 µs / 66,336 B`, read `94.72 µs / 89,304 B` vs native `83.50 µs / 102,112 B`; `large` (10,000 items, `980,013 B`) write `2.686 ms / 3,078,328 B` vs native `2.931 ms / 4,127,128 B`, read `6.528 ms / 5,451,240 B` vs native `6.295 ms / 5,476,320 B`.
+   - Incremental `--token-peak` (`wait4 ru_maxrss KiB`, 3 rotated children per size/route): `40,000` items (`4,320,037 B`) median `61,088 KiB` (`[61024, 61088, 61412]`) vs Native `61,004 KiB` (`[60964, 61004, 61024]`); `100,000` items (`10,800,037 B`) median `61,108 KiB` (`[60876, 61108, 61236]`) vs Native `61,056 KiB` (`[61028, 61056, 61140]`). Memory stays constant (~`61 MiB` total process RSS) across the 2.5× payload jump.
+   - Explicit noncomparables retained in CSV: `DictionaryBench` (`native-not-comparable`, no native `IDictionary` support; reflection/default/metadata write at 4,096 entries allocates `1,387,031–1,387,095 B`, `-360 KB` vs `a6f8eca`), `NamespaceTokenBench.PublicSpanRead`/`PublicSequenceRead` (`public-span (no native push peer)`), `NamespaceTokenBench.PublicStreamWrite` (`native-sync-owned-write (public stream async completed)`), and `SuspendedToken*Bench` (`native-synthetic-async`).
+4. **Process-fresh cold probes (`--cold-flat`, `--cold-nested`):**
+   - `--cold-flat` (40 fresh processes, 5 launches/route, medians `[min–max]`): `default-read` **`9.857 ms / 3,760 B`** (`[9.795–10.042]`) and `default-write` **`9.109 ms / 2,840 B`** (`[9.063–9.243]`) — both ~`2.9–3.0×` faster and `81–111×` lower calling-thread allocations than Native (`28.366 ms / 307,168 B` read, `26.992 ms / 316,720 B` write), and sharply down from `a6f8eca` (`87.469 ms / 37,048 B` and `27.556 ms / 13,256 B`). `metadata-read` `28.361 ms / 24,440 B`, `metadata-write` `30.787 ms / 16,512 B`, `reflection-read` `36.876 ms / 62,856 B`, `reflection-write` `40.008 ms / 54,928 B`.
+   - `--cold-nested` (48 fresh processes, 3 launches/size/route): at `Items=10`, `default-read` **`10.975 ms / 6,536 B`** vs Native `33.476 ms / 532,904 B` (`metadata-read` `30.441 ms / 79,552 B`, `reflection-read` `38.388 ms / 170,864 B`); writes remain metadata-driven (`default-write` `33.669 ms / 39,728 B`, `metadata-write` `33.060 ms / 39,152 B`, `reflection-write` `41.153 ms / 128,864 B` vs Native `27.669 ms / 538,368 B`). At `Items=256`, `default-read` **`11.636 ms / 122,664 B`** vs Native `33.263 ms / 581,464 B`; `default-write` `35.857 ms / 212,728 B` vs Native `27.495 ms / 612,560 B`.
+5. **Reflection & metadata write evaluation (`#285`):**
+   - `--write-cost` (`524,288` iterations/batch, `111 B` wire): `generated metadata string API` **`1,864.22 ns / 4,152.0 B`** vs `hand-written fixed-model writer` (`BCL XmlWriter`) **`746.13 ns / 14,584.0 B`** (`2.50×` latency, `0.28×` alloc).
+   - `--generated-write-cost`: `generated metadata string API` **`1,879.26 ns / 4,152.0 B`** vs `build-time generated direct writer` **`739.44 ns / 14,584.0 B`** (`2.54×` latency, `0.28×` alloc).
+   - `XmlSerializer` / `FifthEditionXmlWriter` (`CoreXmlWriterSettings`) carries no redundant BCL `XmlWriterSettings.Clone()` allocation on the current write path (matching `#285` findings on `.NET 10.0.8`), alongside the R1 `#429` (`Utf8XmlWriter`/`Utf8XmlNamespaceScope` allocations and quotas) and `#434` (serializer allocation bottleneck) improvements.
+   - In BDN, `FlatBench.GeneratedDefaultWrite` (`0.137 µs / 928 B`) proves direct generated UTF-8 writers eliminate metadata dispatch overhead on eligible flat models, and `DefaultNamespaceBench.GeneratedDefaultWrite` (`8.268 µs / 2,696 B`, generated `SerializeHandler` with `namespaceMode: true` scope overhead) outperforms `DefaultNamespaceBench.ReflectionWrite` / `GeneratedMetadataWrite` (`12.675–13.062 µs / 4,176–4,240 B`, metadata/object-writer bound). By contrast, `FlatBench.ReflectionWrite` (`13.810 µs / 3,144 B`), `FlatBench.GeneratedMetadataWrite` (`13.788 µs / 3,208 B`), and `NestedBench` writes (`92.7–133.9 µs` at `Items=10`, `3,275–3,356 µs` and `176 KB` at `Items=256`, `~16×` Native latency) remain metadata/object-writer bound. `#285` remains open for generalized reflection/metadata and nested write optimization, coordinated with the `#279` direct-handler handoff.
+
+## Regression acceptance budgets & variance/repeat policy (#160)
+
+### Gate separation: CI preflight vs. controlled Release benchmarks
+
+- **Ordinary CI preflight gate (every PR, Debug & Release):** Executes `--verify-only`, `--verify-generated-utf8`, `--bdn-verify` (58/58), `--cold-flat-verify` (8/8), `--cold-nested-verify` (16/16), `--nested-retention-verify` (8/8), and `--token-peak-verify` (4/4). Verifies literal-byte/string, typed-value, ordered-event oracles, and loaded-Core identity. **No timing gate in shared/virtualized CI.**
+- **Controlled Release benchmark gate (performance PRs & release candidates):** Executed sequentially in `Release` (`-c Release`) on quiet dedicated hardware with fixed CPU affinity (`taskset -c 2`), `performance` CPU frequency governor, explicit runtime flags (`DOTNET_TieredCompilation=1`, `DOTNET_TieredPGO=1`, `DOTNET_TC_QuickJit=1`, `DOTNET_TC_QuickJitForLoops=0`, `DOTNET_ReadyToRun=1`), and matched same-host baseline + unchanged Native control rows.
+  - Use BDN `DefaultJob` (retained `N >= 12`) for latency acceptance decisions.
+  - Use `--job short` (`N = 3`) strictly as a fast (~5–12 min) allocation canary and coarse directional check.
+
+### Metric units & per-workload regression acceptance budgets
+
+All throughput rates use `docs/s = 1e9 / mean_ns` and `MiB/s = docs/s * document_bytes / 1048576` (UTF-16 string-API cases omit `MiB/s`).
+
+| Workload family | Primary metrics & units | Latency regression budget (`DefaultJob` mean & median vs matched baseline) | Allocation & GC budget (`B/op`, `Gen0/1/2` per 1k ops, `ru_maxrss KiB`) |
+|---|---|---|---|
+| **Native controls** (`NativeRead`, `NativeWrite`, `NativeStreamRead`) | `ns/op`, `B/op` | Sanity band: `±5%` (`±15%` in `--job short`); violation invalidates run as host noise | `±128 B/op` (or `±1%` for multi-MiB payloads) |
+| **Direct fast-path flat/scalar** (`FlatBench.GeneratedDefault*`, `ScalarRootBench`) | `ns/op`, `docs/s`, `MiB/s`, `B/op` | `<= +5%` (`docs/s >= 0.95×` baseline) | **Zero-regression (`+0 B/op`)**; `Gen1 = 0`, `Gen2 = 0` |
+| **Object reflection/metadata & nested/text/dict** (`NestedBench`, `DefaultNamespaceBench`, `LongTextBench`, `DictionaryBench`) | `ns/op`, `docs/s`, `MiB/s`, `B/op`, `Gen0/1/2` | `<= +5%` (`<= +15%` `--job short` directional canary) | `<= +1% B/op` (or `<= +64 B/op` for fixtures `< 4 KiB`); `Gen2/1000` `+0` for `Items <= 256` |
+| **Token layer** (`NamespaceTokenBench`, `SuspendedToken*Bench`, `--tokens`) | `ns/op`, `docs/s`, `MiB/s`, `B/op`, `Gen0/1/2` | `<= +5%` (`docs/s` & `MiB/s >= 0.95×` baseline) | **`+0 B/op`** on fixed-stage/pooled writer and scope overhead (`PublicWrite`, `PublicStreamWrite` stage, and reader/writer scratch pools); `<= +1%` on materialized `Token[]` outputs (`PublicSpanRead`, `PublicSequenceRead`, `PublicStreamRead`) |
+| **Cold first-operation** (`--cold-flat`, `--cold-nested`) | `ms` median `[min–max]`, calling-thread `B` | `<= +10%` median `ms` (`>= 5` Flat / `>= 3` Nested rotated launches) | `<= +2%` (or `<= +512 B` for small metadata paths) |
+| **Incremental peak RSS** (`--token-peak`, Linux `wait4`) | `ru_maxrss KiB` median across 3 rotated children | N/A (correctness + streaming memory probe) | `<= +3%` (`<= +2,048 KiB` around ~`61 MiB`); `abs(median_100k - median_40k) <= 1,024 KiB` |
+
+### Variance, repeat, independent rerun & exception rules
+
+1. **Variance gate:** On `DefaultJob` (`N >= 12`), require `sample SD / mean <= 5%`. Any candidate or control row with `SD / mean > 5%` triggers **at most one** predeclared diagnostic rerun of that affected family on a quiet host; never average across failed/noisy runs or cherry-pick the lowest sample (all raw BDN JSON/CSV/logs and `stx-throughput-*.json` artifacts remain preserved). Two consecutive noisy runs (`SD / mean > 10%`) or Native control drift outside `±5%` reject timing acceptance as unresolved host noise.
+2. **Zero tolerance on deterministic allocation regressions:** Managed `B/op` on synchronous paths is independent of CPU clock/JIT warmup; exceeding the allocation budget fails even if latency improves, unless covered by a predeclared exception.
+3. **Exception authority:** Intentional latency-for-allocation or conformance-for-speed tradeoffs (such as `#424–#434` compliance guards) require a predeclared written rationale, matched before/after receipt archive, owner approval, and explicit baseline re-pin—never silent threshold relaxation.
+4. **`.NET 11` runtime-async coordination:** Cross-runtime `.NET 11` runtime-async evaluations remain coordinated with deferred **P7 (`#130`/`#138`)** and are out of scope for the current `.NET 10.0.8` (`SDK 10.0.300`) baseline gates.
+
 ## Durable BenchmarkDotNet harness (#156/#158/#160)
 
 See [the benchmark program documentation](../benchmarks/System.Text.Xml.Benchmarks/README.md#benchmarkdotnet-comparable-public-serializer-operations-p4)
@@ -180,9 +259,8 @@ These noisy samples do not establish a speedup or prove absence of a regression.
 - Generated typed getters/setters/constructors, with thread-safe Lazy metadata publication.
 - Direct XmlReader/XmlWriter stream traversal; no intermediate DOM for serializer operations.
 
-## Still needed
+## Status & open performance tracks
 
-Actual CPU/allocation profiles across realistic payloads; single-value/object/list/small/large/Unicode matrices;
-fair equivalent-wire-shape comparison; process-isolated cold starts; regression CI with controlled hardware;
-generated direct writer handlers; scalar span formatting; pooled buffers; segmented UTF-8 read/write;
-reflection-free collection metadata; NativeAOT publish/run. These remain open in issues #5/#6.
+- Closed/delivered foundation & finite measurements: `#156` durable harness, `#157`/`#158`/`#159` finite token/object/profiling witnesses, `#409–#416` generated one-pass fast path (`FlatBench`, `NestedBench`, `LongTextBench` `GeneratedDefault`), `#263–#274` / `#424–#429` UTF-8 token optimizations, and `#284` (`XmlByteReader` span reflection reader).
+- Open under `#160` / `#5`: automated dedicated-hardware `DefaultJob` CI runner integration and historical `DictionaryBench`/`NestedBench` metadata allocation reduction (`#285` generalized reflection/metadata & nested write optimization).
+- Coordinated with deferred **P7 (`#130`/`#138`)**: `.NET 11` runtime-async evaluations, true physical async transport/backpressure benchmarks, and NativeAOT publish-and-run throughput baselines.
