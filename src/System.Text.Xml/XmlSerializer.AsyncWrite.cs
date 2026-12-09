@@ -6,8 +6,8 @@ namespace System.Text.Xml;
 
 public static partial class XmlSerializer
 {
-    /// <summary>Asynchronously writes a flat scalar object contract as UTF-8, leaving the stream open.</summary>
-    /// <remarks>Supports string, int, bool and nullable int/bool members. Unsupported declared contracts are rejected before model or output effects. Failure can leave partial XML.</remarks>
+    /// <summary>Asynchronously serializes a value as UTF-8 XML into a <see cref="Stream"/>, leaving the stream open.</summary>
+    /// <remarks>Flat scalar object contracts use the bounded flat async path; nested graphs, collections, dictionaries, all supported scalars, polymorphism, and converters stream with incremental threshold flushing.</remarks>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static Task SerializeAsync<T>(Stream utf8Xml, T value, XmlSerializerOptions? options = null,
@@ -16,6 +16,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(utf8Xml);
         options = Prepare(options);
         var info = PrepareAsyncWrite(typeof(T), options, null);
+        if (info is null)
+            return StartStreamingToStreamAsync(utf8Xml, value, typeof(T), options, null, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return WriteFlatRootAsync(utf8Xml, value, options, info, cancellationToken);
     }
@@ -31,19 +33,29 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(options);
         options = Prepare(options);
         var info = PrepareAsyncWrite(typeof(T), options, typeInfo);
+        if (info is null)
+            return StartStreamingToStreamAsync(utf8Xml, value, typeof(T), options, typeInfo, cancellationToken);
         cancellationToken.ThrowIfCancellationRequested();
         return WriteFlatRootAsync(utf8Xml, value, options, info, cancellationToken);
     }
 
-    private static XmlTypeInfo PrepareAsyncWrite(Type type, XmlSerializerOptions options, XmlTypeInfo? info)
+    private static XmlTypeInfo? PrepareAsyncWrite(Type type, XmlSerializerOptions options, XmlTypeInfo? info)
     {
         if (!type.IsClass || type == typeof(object) || Scalar.IsSupported(type) ||
             typeof(System.Collections.IEnumerable).IsAssignableFrom(type) ||
             options.FindConverter(type) is not null || options.GetCollection(type).ItemType is not null)
-            throw new NotSupportedException("Async writing requires an ordinary flat object root without converters.");
+            return null;
         info ??= options.GetTypeInfoCore(type);
         if (info.Type != type || info.PolymorphicBase is not null)
-            throw new NotSupportedException("Async writing does not support root polymorphism.");
+            return null;
+        foreach (var property in info.Properties)
+        {
+            var memberType = property.PropertyType;
+            var scalar = Nullable.GetUnderlyingType(memberType) ?? memberType;
+            if ((scalar != typeof(string) && scalar != typeof(int) && scalar != typeof(bool)) ||
+                options.FindConverter(memberType) is not null)
+                return null;
+        }
         VerifySelectedEditionName(info.RootName.Name, options);
         VerifySelectedEditionMemberNames(info, options);
         VerifyAsyncMetadataBounds(info.RootName.Name, info.RootName.Namespace);
@@ -51,11 +63,6 @@ public static partial class XmlSerializer
         {
             if (property.Kind != XmlMemberKind.Text)
                 VerifyAsyncMetadataBounds(property.Name, property.NamespaceUri);
-            var memberType = property.PropertyType;
-            var scalar = Nullable.GetUnderlyingType(memberType) ?? memberType;
-            if ((scalar != typeof(string) && scalar != typeof(int) && scalar != typeof(bool)) ||
-                options.FindConverter(memberType) is not null)
-                throw new NotSupportedException($"Async writing does not support member '{property.Name}' of type '{memberType}'.");
         }
         return info;
     }

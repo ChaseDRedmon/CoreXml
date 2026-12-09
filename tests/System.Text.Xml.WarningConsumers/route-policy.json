@@ -1712,14 +1712,14 @@
         {
           "entry": "SerializeAsync<T>(Stream,T,XmlSerializerOptions?,CancellationToken)",
           "anchors": [
-            "{ArgumentNullException.ThrowIfNull(utf8Xml);options=Prepare(options);varinfo=PrepareAsyncWrite(typeof(T),options,null);cancellationToken.ThrowIfCancellationRequested();returnWriteFlatRootAsync(utf8Xml,value,options,info,cancellationToken);}"
+            "{ArgumentNullException.ThrowIfNull(utf8Xml);options=Prepare(options);varinfo=PrepareAsyncWrite(typeof(T),options,null);if(infoisnull)returnStartStreamingToStreamAsync(utf8Xml,value,typeof(T),options,null,cancellationToken);cancellationToken.ThrowIfCancellationRequested();returnWriteFlatRootAsync(utf8Xml,value,options,info,cancellationToken);}"
           ],
           "forward": null
         },
         {
           "entry": "PrepareAsyncWrite(Type,XmlSerializerOptions,XmlTypeInfo?)",
           "anchors": [
-            "{if(!type.IsClass||type==typeof(object)||Scalar.IsSupported(type)||typeof(System.Collections.IEnumerable).IsAssignableFrom(type)||options.FindConverter(type)isnotnull||options.GetCollection(type).ItemTypeisnotnull)thrownewNotSupportedException(\"Async writing requires an ordinary flat object root without converters.\");info??=options.GetTypeInfoCore(type);if(info.Type!=type||info.PolymorphicBaseisnotnull)thrownewNotSupportedException(\"Async writing does not support root polymorphism.\");VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);VerifyAsyncMetadataBounds(info.RootName.Name,info.RootName.Namespace);foreach(varpropertyininfo.Properties){if(property.Kind!=XmlMemberKind.Text)VerifyAsyncMetadataBounds(property.Name,property.NamespaceUri);varmemberType=property.PropertyType;varscalar=Nullable.GetUnderlyingType(memberType)??memberType;if((scalar!=typeof(string)&&scalar!=typeof(int)&&scalar!=typeof(bool))||options.FindConverter(memberType)isnotnull)thrownewNotSupportedException($\"Async writing does not support member '{property.Name}' of type '{memberType}'.\");}returninfo;}"
+            "{if(!type.IsClass||type==typeof(object)||Scalar.IsSupported(type)||typeof(System.Collections.IEnumerable).IsAssignableFrom(type)||options.FindConverter(type)isnotnull||options.GetCollection(type).ItemTypeisnotnull)returnnull;info??=options.GetTypeInfoCore(type);if(info.Type!=type||info.PolymorphicBaseisnotnull)returnnull;foreach(varpropertyininfo.Properties){varmemberType=property.PropertyType;varscalar=Nullable.GetUnderlyingType(memberType)??memberType;if((scalar!=typeof(string)&&scalar!=typeof(int)&&scalar!=typeof(bool))||options.FindConverter(memberType)isnotnull)returnnull;}VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);VerifyAsyncMetadataBounds(info.RootName.Name,info.RootName.Namespace);foreach(varpropertyininfo.Properties){if(property.Kind!=XmlMemberKind.Text)VerifyAsyncMetadataBounds(property.Name,property.NamespaceUri);}returninfo;}"
           ],
           "forward": null
         },
@@ -1773,14 +1773,14 @@
         {
           "entry": "SerializeAsync<T>(Stream,T,XmlSerializerOptions,XmlTypeInfo<T>,CancellationToken)",
           "anchors": [
-            "{ArgumentNullException.ThrowIfNull(utf8Xml);ArgumentNullException.ThrowIfNull(typeInfo);ArgumentNullException.ThrowIfNull(options);options=Prepare(options);varinfo=PrepareAsyncWrite(typeof(T),options,typeInfo);cancellationToken.ThrowIfCancellationRequested();returnWriteFlatRootAsync(utf8Xml,value,options,info,cancellationToken);}"
+            "{ArgumentNullException.ThrowIfNull(utf8Xml);ArgumentNullException.ThrowIfNull(typeInfo);ArgumentNullException.ThrowIfNull(options);options=Prepare(options);varinfo=PrepareAsyncWrite(typeof(T),options,typeInfo);if(infoisnull)returnStartStreamingToStreamAsync(utf8Xml,value,typeof(T),options,typeInfo,cancellationToken);cancellationToken.ThrowIfCancellationRequested();returnWriteFlatRootAsync(utf8Xml,value,options,info,cancellationToken);}"
           ],
           "forward": null
         },
         {
           "entry": "PrepareAsyncWrite(Type,XmlSerializerOptions,XmlTypeInfo?)",
           "anchors": [
-            "{if(!type.IsClass||type==typeof(object)||Scalar.IsSupported(type)||typeof(System.Collections.IEnumerable).IsAssignableFrom(type)||options.FindConverter(type)isnotnull||options.GetCollection(type).ItemTypeisnotnull)thrownewNotSupportedException(\"Async writing requires an ordinary flat object root without converters.\");info??=options.GetTypeInfoCore(type);if(info.Type!=type||info.PolymorphicBaseisnotnull)thrownewNotSupportedException(\"Async writing does not support root polymorphism.\");VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);VerifyAsyncMetadataBounds(info.RootName.Name,info.RootName.Namespace);foreach(varpropertyininfo.Properties){if(property.Kind!=XmlMemberKind.Text)VerifyAsyncMetadataBounds(property.Name,property.NamespaceUri);varmemberType=property.PropertyType;varscalar=Nullable.GetUnderlyingType(memberType)??memberType;if((scalar!=typeof(string)&&scalar!=typeof(int)&&scalar!=typeof(bool))||options.FindConverter(memberType)isnotnull)thrownewNotSupportedException($\"Async writing does not support member '{property.Name}' of type '{memberType}'.\");}returninfo;}"
+            "{if(!type.IsClass||type==typeof(object)||Scalar.IsSupported(type)||typeof(System.Collections.IEnumerable).IsAssignableFrom(type)||options.FindConverter(type)isnotnull||options.GetCollection(type).ItemTypeisnotnull)returnnull;info??=options.GetTypeInfoCore(type);if(info.Type!=type||info.PolymorphicBaseisnotnull)returnnull;foreach(varpropertyininfo.Properties){varmemberType=property.PropertyType;varscalar=Nullable.GetUnderlyingType(memberType)??memberType;if((scalar!=typeof(string)&&scalar!=typeof(int)&&scalar!=typeof(bool))||options.FindConverter(memberType)isnotnull)returnnull;}VerifySelectedEditionName(info.RootName.Name,options);VerifySelectedEditionMemberNames(info,options);VerifyAsyncMetadataBounds(info.RootName.Name,info.RootName.Namespace);foreach(varpropertyininfo.Properties){if(property.Kind!=XmlMemberKind.Text)VerifyAsyncMetadataBounds(property.Name,property.NamespaceUri);}returninfo;}"
           ],
           "forward": null
         },
@@ -2144,6 +2144,222 @@
             "ValidateRootType(typeInfo.Type)",
             "Prepare(options)",
             "ReadRoot(reader,type,options,typeInfo)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-58",
+      "signature": "public static Task SerializeAsync<T>(PipeWriter utf8Xml, T value, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamWrite.cs:SerializeAsync<T>(PipeWriter, T, XmlSerializerOptions?, CancellationToken)",
+      "chain": [
+        {
+          "entry": "SerializeAsync<T>(PipeWriter,T,XmlSerializerOptions?,CancellationToken)",
+          "anchors": [
+            "SerializeAsync(utf8Xml,value,typeof(T),options,cancellationToken)"
+          ],
+          "forward": "SerializeAsync(PipeWriter,object?,Type,XmlSerializerOptions?,CancellationToken)"
+        },
+        {
+          "entry": "SerializeAsync(PipeWriter,object?,Type,XmlSerializerOptions?,CancellationToken)",
+          "anchors": [
+            "ValidateRootType(inputType)",
+            "Prepare(options)",
+            "StartStreamingToPipeAsync(utf8Xml,value,inputType,options,null,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-59",
+      "signature": "public static Task SerializeAsync(PipeWriter utf8Xml, object? value, Type inputType, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamWrite.cs:SerializeAsync(PipeWriter, object?, Type, XmlSerializerOptions?, CancellationToken)",
+      "chain": [
+        {
+          "entry": "SerializeAsync(PipeWriter,object?,Type,XmlSerializerOptions?,CancellationToken)",
+          "anchors": [
+            "ValidateRootType(inputType)",
+            "Prepare(options)",
+            "StartStreamingToPipeAsync(utf8Xml,value,inputType,options,null,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-60",
+      "signature": "public static Task SerializeAsync<T>(PipeWriter utf8Xml, T value, XmlSerializerContext context, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamWrite.cs:SerializeAsync<T>(PipeWriter, T, XmlSerializerContext, CancellationToken)",
+      "chain": [
+        {
+          "entry": "SerializeAsync<T>(PipeWriter,T,XmlSerializerContext,CancellationToken)",
+          "anchors": [
+            "StartStreamingToPipeAsync(utf8Xml,value,typeof(T),Prepare(context.Options),null,cancellationToken)",
+            "Prepare(context.Options)",
+            "context.Options"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-61",
+      "signature": "public static Task SerializeAsync(PipeWriter utf8Xml, object? value, Type inputType, XmlSerializerContext context, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamWrite.cs:SerializeAsync(PipeWriter, object?, Type, XmlSerializerContext, CancellationToken)",
+      "chain": [
+        {
+          "entry": "SerializeAsync(PipeWriter,object?,Type,XmlSerializerContext,CancellationToken)",
+          "anchors": [
+            "ValidateRootType(inputType)",
+            "SerializeAsync(utf8Xml,value,inputType,context.Options,cancellationToken)",
+            "context.Options"
+          ],
+          "forward": "SerializeAsync(PipeWriter,object?,Type,XmlSerializerOptions?,CancellationToken)"
+        },
+        {
+          "entry": "SerializeAsync(PipeWriter,object?,Type,XmlSerializerOptions?,CancellationToken)",
+          "anchors": [
+            "ValidateRootType(inputType)",
+            "Prepare(options)",
+            "StartStreamingToPipeAsync(utf8Xml,value,inputType,options,null,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-62",
+      "signature": "public static Task SerializeAsync<T>(PipeWriter utf8Xml, T value, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamWrite.cs:SerializeAsync<T>(PipeWriter, T, XmlSerializerOptions, XmlTypeInfo<T>, CancellationToken)",
+      "chain": [
+        {
+          "entry": "SerializeAsync<T>(PipeWriter,T,XmlSerializerOptions,XmlTypeInfo<T>,CancellationToken)",
+          "anchors": [
+            "Prepare(options)",
+            "StartStreamingToPipeAsync(utf8Xml,value,typeof(T),options,typeInfo,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-63",
+      "signature": "public static Task SerializeAsync(PipeWriter utf8Xml, object? value, XmlSerializerOptions options, XmlTypeInfo typeInfo, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamWrite.cs:SerializeAsync(PipeWriter, object?, XmlSerializerOptions, XmlTypeInfo, CancellationToken)",
+      "chain": [
+        {
+          "entry": "SerializeAsync(PipeWriter,object?,XmlSerializerOptions,XmlTypeInfo,CancellationToken)",
+          "anchors": [
+            "ValidateRootType(typeInfo.Type)",
+            "Prepare(options)",
+            "StartStreamingToPipeAsync(utf8Xml,value,type,options,typeInfo,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-64",
+      "signature": "public static Task SerializeAsync(Stream utf8Xml, object? value, Type inputType, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamWrite.cs:SerializeAsync(Stream, object?, Type, XmlSerializerOptions?, CancellationToken)",
+      "chain": [
+        {
+          "entry": "SerializeAsync(Stream,object?,Type,XmlSerializerOptions?,CancellationToken)",
+          "anchors": [
+            "ValidateRootType(inputType)",
+            "Prepare(options)",
+            "StartStreamingToStreamAsync(utf8Xml,value,inputType,options,null,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-65",
+      "signature": "public static Task SerializeAsync<T>(Stream utf8Xml, T value, XmlSerializerContext context, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamWrite.cs:SerializeAsync<T>(Stream, T, XmlSerializerContext, CancellationToken)",
+      "chain": [
+        {
+          "entry": "SerializeAsync<T>(Stream,T,XmlSerializerContext,CancellationToken)",
+          "anchors": [
+            "StartStreamingToStreamAsync(utf8Xml,value,typeof(T),Prepare(context.Options),null,cancellationToken)",
+            "Prepare(context.Options)",
+            "context.Options"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-66",
+      "signature": "public static Task SerializeAsync(Stream utf8Xml, object? value, Type inputType, XmlSerializerContext context, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamWrite.cs:SerializeAsync(Stream, object?, Type, XmlSerializerContext, CancellationToken)",
+      "chain": [
+        {
+          "entry": "SerializeAsync(Stream,object?,Type,XmlSerializerContext,CancellationToken)",
+          "anchors": [
+            "ValidateRootType(inputType)",
+            "StartStreamingToStreamAsync(utf8Xml,value,inputType,Prepare(context.Options),null,cancellationToken)",
+            "Prepare(context.Options)",
+            "context.Options"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-67",
+      "signature": "public static Task SerializeAsync(Stream utf8Xml, object? value, XmlSerializerOptions options, XmlTypeInfo typeInfo, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamWrite.cs:SerializeAsync(Stream, object?, XmlSerializerOptions, XmlTypeInfo, CancellationToken)",
+      "chain": [
+        {
+          "entry": "SerializeAsync(Stream,object?,XmlSerializerOptions,XmlTypeInfo,CancellationToken)",
+          "anchors": [
+            "ValidateRootType(typeInfo.Type)",
+            "Prepare(options)",
+            "StartStreamingToStreamAsync(utf8Xml,value,type,options,typeInfo,cancellationToken)"
           ],
           "forward": null
         }

@@ -958,6 +958,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     }
 
     public override void WriteString(string? text) => Run(text, static (writer, value) => writer.Text(value));
+    internal void WriteStringSegment(string text, int index, int count) => Run((text, index, count), static (writer, args) => writer.TextSpan(args.text.AsSpan(args.index, args.count)));
     public override void WriteChars(char[] buffer, int index, int count) => Run((buffer, index, count), static (writer, args) => writer.WriteCharsCore(args.buffer, args.index, args.count));
 
     private void WriteCharsCore(char[] buffer, int index, int count)
