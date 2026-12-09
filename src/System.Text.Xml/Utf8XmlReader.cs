@@ -430,7 +430,7 @@ public sealed partial class Utf8XmlReader
     private void Append(int c)
     {
         int n = c > 0xFFFF ? 2 : 1;
-        if (buffer.Length > limits.MaxOutputCharacters - n - stagedCharacters) Quota("Value limit.");
+        if (buffer.Length > (long)limits.MaxOutputCharacters - output - stagedCharacters - n) Quota("Value limit.");
         if (n == 1) buffer.Append((char)c);
         else
         {
@@ -449,9 +449,14 @@ public sealed partial class Utf8XmlReader
     {
         namespaces!.Push(elements.Peek(), stagedAttributes);
         Emit(events, TokenKind.StartElement, elements.Peek(), "", namespaces.ElementNamespace);
-        foreach (var attribute in stagedAttributes)
-            Emit(events, Utf8XmlNamespaceScope.IsDeclaration(attribute.Key) ? TokenKind.NamespaceDeclaration : TokenKind.Attribute,
-                attribute.Key, attribute.Value, namespaces.AttributeNamespace(attribute.Key));
+        for (int i = 0; i < stagedAttributes.Count; i++)
+        {
+            var attribute = stagedAttributes[i];
+            bool isDeclaration = Utf8XmlNamespaceScope.IsDeclaration(attribute.Key);
+            Emit(events, isDeclaration ? TokenKind.NamespaceDeclaration : TokenKind.Attribute,
+                attribute.Key, attribute.Value,
+                isDeclaration ? Utf8XmlNamespaceScope.XmlnsNamespace : namespaces.AttributeNamespaceValidated(attribute.Key));
+        }
         stagedAttributes.Clear();
         stagedCharacters = 0;
     }
