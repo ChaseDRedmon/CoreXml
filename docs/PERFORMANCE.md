@@ -1,5 +1,37 @@
 # Performance probes
 
+## Post-#450 & `XmlByteReader` optimization update (`#450` / `#5`)
+
+**Environment:** SDK `10.0.300`, runtime `.NET 10.0.8 (10.0.8, 10.0.826.23019)` `X64 RyuJIT x86-64-v3`, Concurrent Workstation GC, Linux CachyOS, AMD Ryzen 9 5900X (`12 cores / 24 logical`), sequential CPU 2 affinity (`taskset -c 2`), `DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1`, BDN `--job short`.
+
+### 1. Fast-path write scalar expansion (`#450`, PR `#451`, `62d9976`)
+
+Expanding `FastUtf8Buffer.WriteFormat` and `XmlSerializerGenerator.IsWriteSupportedScalar` to cover `long`, `float`, `decimal`, `DateTime`, `DateTimeOffset`, `TimeSpan`, and `Guid` moved `NestedBench.GeneratedDefaultWrite` (`Order`, which contains `decimal Total` and `DateTime CreatedAt`) off the reflection/metadata fallback onto the one-pass UTF-8 fast path:
+
+| Benchmark (`NestedBench`) | `507f78d` (pre-`#450`) | Post-`#450` (`--job short`) | Same-run `NativeWrite` | Ratio vs Native |
+| --- | ---: | ---: | ---: | ---: |
+| `GeneratedDefaultWrite(Items=3)` | metadata fallback | **`0.906 µs` / `3.38 KB`** | `4.861 µs` / `8.98 KB` | `0.24×` time, `0.38×` alloc |
+| `GeneratedDefaultWrite(Items=10)` | `92.7–133.9 µs` | **`4.007 µs` / `5.98 KB`** | `11.180 µs` / `10.01 KB` | `0.39×` time, `0.60×` alloc |
+| `GeneratedDefaultWrite(Items=256)` | `3,275 µs` / `176.8 KB` | **`37.7–73.4 µs` / `101.31 KB`** | `152.9–206.8 µs` / `77.31 KB` | `0.36–0.40×` time, `1.31×` alloc |
+| `GeneratedDefaultWrite(Items=32768)` | metadata fallback | **`8.22–8.68 ms` / `12.81 MB`** | `11.65–27.45 ms` / `11.01 MB` | `0.37–0.71×` time, `1.16×` alloc |
+
+*(Note: `SerializerBench<T>.GeneratedDefaultWrite` writes to a fresh `MemoryStream`, so `Items=256` reflects `~81.5 KB` `MemoryStream` growth plus the `19.8 KB` `TrySerialize` byte buffer; a future `IBufferWriter<byte>` / `Stream` `TrySerialize` overload can eliminate the intermediate `byte[]`.)*
+
+### 2. `XmlByteReader` reflection-read allocation fix (`#5`)
+
+Eliminating per-element scratch collection allocations, converting `ElementFrame`/`AttributeInfo` to `readonly record struct`, atomizing element/attribute names directly from UTF-8 (`ReaderAtomTable.AddUtf8`), matching end tags without decoding, using pairwise duplicate checks for `<= 8` attributes, and replacing multi-pass `StringBuilder`/per-entity `Substring` unescaping with single-pass stack/pooled UTF-8 decoding (also fixing astral character-reference corruption) resolved all three `507f78d` reflection-read allocation regressions and improved well below the pre-`XmlByteReader` `a6f8eca` baseline:
+
+| Benchmark (`ReflectionRead`) | `a6f8eca` (pre-byte-reader) | `507f78d` (regressed) | Post-`XmlByteReader` fix | Delta vs `507f78d` | Same-run Native alloc |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| `FlatBench.ReflectionRead` | `13,760 B` | `8,272 B` | **`5,792 B`** (`3.35 µs` median) | **`-30.0%`** (`-57.9%` vs `a6f8eca`) | `4,377 B` (`1.32×`) |
+| `NestedBench.ReflectionRead(Items=10)` | — | — | **`14.10 KB`** (`27.23 µs` vs Native `33.06 µs`) | faster than Native | `10.41 KB` (`1.35×`) |
+| `NestedBench.ReflectionRead(Items=256)` | `351,720 B` | `942,432 B` (`15.25×` Native) | **`175.95 KB`** (`180,173 B`) | **`-80.9%`** (`-48.8%` vs `a6f8eca`) | `60.34 KB` (`2.92×`) |
+| `LongTextBench.ReflectionRead(Plain)` | `~77 KB` | `~53 KB` | **`53.17 KB`** (`32.03 µs` vs Native `60.27 µs`) | `0.53×` time, `0.59×` alloc vs Native | `90.64 KB` (`0.59×`) |
+| `LongTextBench.ReflectionRead(Escaped)` | `257,352 B` | `932,904 B` | **`70.26 KB`** (`71,946 B`) | **`-92.3%`** (`-72.0%` vs `a6f8eca`) | `82.18 KB` (`0.85×`) |
+| `LongTextBench.ReflectionRead(Unicode)` | `~85 KB` | `~60 KB` | **`60.43 KB`** | `0.65×` alloc vs Native | `93.05 KB` (`0.65×`) |
+| `DictionaryBench.ReflectionRead(256)` | `465,752 B` | `778,528 B` | **`104.33 KB`** (`106,834 B`) | **`-86.3%`** (`-77.1%` vs `a6f8eca`) | non-comparable |
+| `DictionaryBench.ReflectionRead(4096)` | `7,292,020 B` | `12,458,556 B` | **`1,670.61 KB`** (`1,710,705 B`) | **`-86.3%`** (`-76.5%` vs `a6f8eca`) | non-comparable |
+
 ## Post-R1/R2 verified baseline (`507f78d`, #160 / #285)
 
 **Measured source:** `507f78d05f56f65216fc80c99a05f388dfb4edad` (Release build `System.Text.Xml.slnx -c Release`, 0 warnings/0 errors).
