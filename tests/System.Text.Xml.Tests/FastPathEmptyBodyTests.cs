@@ -187,13 +187,12 @@ public sealed class FastPathEmptyStringSpellTests
     public void StringItems_Use_The_Three_StockSpellings()
     {
         var model = new FastPathItemSpellings { Items = ["x", "", null!] };
-        string fast = Encoding.UTF8.GetString(S.SerializeToUtf8Bytes(model, new FastPathItemSpellingsContext(new XmlSerializerOptions())));
-        Assert.Contains("<Item>x</Item><Item /><Item></Item>", fast);
-        // Non-null items match reflection byte-for-byte in both stock spellings.
-        var parity = new FastPathItemSpellings { Items = ["x", ""] };
-        Assert.Equal(
-            S.SerializeToUtf8Bytes(parity, new XmlSerializerOptions()),
-            S.SerializeToUtf8Bytes(parity, new FastPathItemSpellingsContext(new XmlSerializerOptions())));
+        byte[] fastBytes = S.SerializeToUtf8Bytes(model, new FastPathItemSpellingsContext(new XmlSerializerOptions()));
+        byte[] reflectionBytes = S.SerializeToUtf8Bytes(model, new XmlSerializerOptions());
+        string fast = Encoding.UTF8.GetString(fastBytes);
+        // #413: null collection items match reflection with xsi:nil instead of <Item></Item>.
+        Assert.Contains("<Item>x</Item><Item /><Item xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" />", fast);
+        Assert.Equal(reflectionBytes, fastBytes);
     }
 
     [Fact]
