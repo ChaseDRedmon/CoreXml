@@ -175,10 +175,10 @@ public sealed class FastPathExactlyOnceTests
     [Fact]
     public void Fallback_FastPath_DoesNotInvokeConstructorOrSetters()
     {
-        // An unknown element makes the fast path fall back. Because values are staged before the object is
+        // A prefixed trailing element makes the fast path fall back. Because values are staged before the object is
         // materialized, the fast path must not construct the object or invoke any setter on fallback.
         var xml = Encoding.UTF8.GetBytes(
-            "<ExactlyOnceModel><Value>v</Value><Count>7</Count><Unknown>u</Unknown></ExactlyOnceModel>");
+            "<ExactlyOnceModel><Value>v</Value><Count>7</Count><p:Unknown xmlns:p=\"urn:u\">u</p:Unknown></ExactlyOnceModel>");
         ExactlyOnceTracker.Ctor = 0;
         ExactlyOnceTracker.Set = 0;
         bool handled = Context.TryDeserialize(typeof(ExactlyOnceModel), xml, out var _);
@@ -300,11 +300,12 @@ public sealed class FastPathExactlyOnceTests
     [Fact]
     public void Materialize_CommitOnlyAtDocumentLevel()
     {
-        // Document-level commit: a document that is valid everywhere except one trailing unknown element must not
-        // construct any object (root or nested) via the fast path; only reflection materializes the result.
-        var xml = Encoding.UTF8.GetBytes("<OrderOuter><Inner><Name>hi</Name></Inner><Value>5</Value><Bogus/></OrderOuter>");
-        Assert.False(new OrderContext().TryDeserialize(typeof(OrderOuter), xml, out _));
+        // Document-level commit: a document that is valid everywhere except one trailing prefixed element declines
+        // and must not construct any object (root or nested) via the fast path; only reflection materializes the result.
+        var xml = Encoding.UTF8.GetBytes("<OrderOuter><Inner><Name>hi</Name></Inner><Value>5</Value><p:Bogus xmlns:p=\"urn:u\"/></OrderOuter>");
         OrderTracker.Reset();
+        Assert.False(new OrderContext().TryDeserialize(typeof(OrderOuter), xml, out _));
+        Assert.Empty(OrderTracker.Ops);
         var result = S.Deserialize<OrderOuter>(xml, new OrderContext())!;
         Assert.Equal("outer.ctor", OrderTracker.Ops[0]);
         Assert.Equal(1, OrderTracker.Count("outer.value"));
@@ -312,6 +313,18 @@ public sealed class FastPathExactlyOnceTests
         Assert.Equal(1, OrderTracker.Count("outer.inner"));
         Assert.Equal("hi", result.Inner!.Name);
         Assert.Equal(5, result.Value);
+
+        // An unprefixed unknown sibling is now skipped on the fast path (#450) with the same exactly-once commit order.
+        var fastXml = Encoding.UTF8.GetBytes("<OrderOuter><Inner><Name>hi</Name></Inner><Value>5</Value><Bogus/></OrderOuter>");
+        OrderTracker.Reset();
+        Assert.True(new OrderContext().TryDeserialize(typeof(OrderOuter), fastXml, out var fastObj));
+        var fast = Assert.IsType<OrderOuter>(fastObj);
+        Assert.Equal("outer.ctor", OrderTracker.Ops[0]);
+        Assert.Equal(1, OrderTracker.Count("outer.value"));
+        Assert.Equal(1, OrderTracker.Count("inner.name"));
+        Assert.Equal(1, OrderTracker.Count("outer.inner"));
+        Assert.Equal("hi", fast.Inner!.Name);
+        Assert.Equal(5, fast.Value);
     }
 
     [Fact]

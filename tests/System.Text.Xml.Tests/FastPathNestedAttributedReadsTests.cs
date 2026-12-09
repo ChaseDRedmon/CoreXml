@@ -153,20 +153,26 @@ public class FastPathNestedAttributedReadsTests
     }
 
     [Fact]
-    public void AttributedSelfClosing_Declines_NoAttributeValueLoss()
+    public void AttributedSelfClosing_Accepts_PreservesAttributeValues()
     {
-        // Development-found value-loss guard: the empty-pending paths never read attributes, so attributed
-        // self-closing nested members and items decline; the reflection fallback reads the real values.
+        // #450: attributed self-closing nested members and collection items now read on the fast path through
+        // Read{M}, preserving every attribute value identically to reflection.
         var nestedWire = Utf("<RDOuter><At A=\"z\"/></RDOuter>");
-        Assert.False(Ctx().TryDeserialize(typeof(RDOuter), nestedWire, out _));
+        Assert.True(Ctx().TryDeserialize(typeof(RDOuter), nestedWire, out var nestedFastObj));
+        var nestedFast = Assert.IsType<RDOuter>(nestedFastObj);
         var nestedRef = Assert.IsType<RDOuter>(S.Deserialize(nestedWire, typeof(RDOuter), new XmlSerializerOptions()));
-        Assert.Equal("z", nestedRef.At!.A);
+        Assert.Equal("z", nestedFast.At!.A);
+        Assert.Equal(nestedRef.At!.A, nestedFast.At!.A);
+        Assert.Equal(nestedRef.At!.E, nestedFast.At!.E);
 
         var itemWire = Utf("<RDOuter><Items><Item A=\"w\"/></Items></RDOuter>");
-        Assert.False(Ctx().TryDeserialize(typeof(RDOuter), itemWire, out _));
+        Assert.True(Ctx().TryDeserialize(typeof(RDOuter), itemWire, out var itemFastObj));
+        var itemFast = Assert.IsType<RDOuter>(itemFastObj);
         var itemRef = Assert.IsType<RDOuter>(S.Deserialize(itemWire, typeof(RDOuter), new XmlSerializerOptions()));
-        Assert.Single(itemRef.Items);
-        Assert.Equal("w", itemRef.Items[0].A);
+        Assert.Single(itemFast.Items);
+        Assert.Equal("w", itemFast.Items[0].A);
+        Assert.Equal(itemRef.Items[0].A, itemFast.Items[0].A);
+        Assert.Equal(itemRef.Items[0].E, itemFast.Items[0].E);
     }
 
     [Fact]
@@ -236,13 +242,15 @@ public class FastPathNestedAttributedReadsTests
     }
 
     [Fact]
-    public void NilForms_StayWithReflection()
+    public void NilForms_FullFormAccepts_AttributedNilItemDeclines()
     {
-        // Oracle D1/H1b/G: full-form nil and attributed nil items decline (#294 deferral kept intact by the
-        // IsNilElement escapes); reflection decides their semantics.
+        // #450: full-form nil element on a nullable property now accepts on the fast path; attributed nil collection
+        // items still decline so reflection decides their semantics.
         var fullForm = Utf("<RDOuter><At xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"></At></RDOuter>");
-        Assert.False(Ctx().TryDeserialize(typeof(RDOuter), fullForm, out _));
+        Assert.True(Ctx().TryDeserialize(typeof(RDOuter), fullForm, out var fullFastObj));
+        var fullFast = Assert.IsType<RDOuter>(fullFastObj);
         var nullDoc = Assert.IsType<RDOuter>(S.Deserialize(fullForm, typeof(RDOuter), new XmlSerializerOptions()));
+        Assert.Null(fullFast.At);
         Assert.Null(nullDoc.At);
 
         var nilItem = Utf("<RDOuter><Items><Item A=\"a\" xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"/></Items></RDOuter>");
