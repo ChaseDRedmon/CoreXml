@@ -7,6 +7,7 @@
   </PropertyGroup>
   <ItemGroup Condition="'$(Configuration)' != 'Debug'">
     <Compile Remove="W3cCorpusReaderConformanceTests.cs" />
+    <Compile Remove="ConformanceAdaptersTests.cs" />
   </ItemGroup>
 
   <PropertyGroup>

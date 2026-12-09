@@ -1,5 +1,5 @@
 // Debug-only conformance seam for issue #287. Compiled only into DEBUG builds; Release excludes
-// every file in this folder via the DefineConstants guard in System.Text.Xml.csproj.
+// every file in this folder via the Compile Remove guard in System.Text.Xml.csproj.
 
 using System.Text;
 using System.Text.Xml.Internal.Reader;
@@ -57,8 +57,21 @@ internal sealed class CandidateEventReader : IXmlReader
         {
             case CoreXmlNodeType.Element:
                 _writer.StartElement(name);
-                for (int i = 0; i < _reader.AttributeCount; i++)
-                    _writer.Attribute(_reader.GetAttribute(i), _reader[name] ?? "");
+                if (_reader.AttributeCount > 0)
+                {
+                    try
+                    {
+                        for (int i = 0; i < _reader.AttributeCount; i++)
+                        {
+                            _reader.MoveToAttribute(i);
+                            _writer.Attribute(_reader.Name, _reader.Value ?? "");
+                        }
+                    }
+                    finally
+                    {
+                        _reader.MoveToElement();
+                    }
+                }
                 break;
             case CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.SignificantWhitespace or CoreXmlNodeType.Whitespace:
                 _writer.Text(value);
