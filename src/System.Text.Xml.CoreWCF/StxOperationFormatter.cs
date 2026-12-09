@@ -3,14 +3,11 @@
 
 using System;
 using System.Collections.Generic;
-using System.IO;
-using System.Text;
 using System.Xml;
 using CoreWCF;
 using CoreWCF.Channels;
 using CoreWCF.Description;
 using CoreWCF.Dispatcher;
-using System.Text.Xml;
 
 namespace System.Text.Xml.CoreWCF
 {
@@ -81,23 +78,9 @@ namespace System.Text.Xml.CoreWCF
                 }
             }
 
-            MemoryStream memoryStream = new MemoryStream();
-            byte[] bytes;
-            using (XmlDictionaryWriter bufferWriter = XmlDictionaryWriter.CreateTextWriter(memoryStream))
+            foreach (MessageHeader header in serializer.CreateMessageHeaders(headerValues))
             {
-                bufferWriter.WriteStartElement("root");
-                serializer.SerializeHeaders(bufferWriter, headerValues);
-                bufferWriter.WriteEndElement();
-                bufferWriter.Flush();
-                bytes = memoryStream.ToArray();
-            }
-            string xml = Encoding.UTF8.GetString(bytes);
-            XmlDocument doc = new XmlDocument();
-            doc.Load(new StringReader(xml));
-
-            foreach (XmlElement element in doc.DocumentElement.ChildNodes)
-            {
-                message.Headers.Add(new XmlElementHeader(element, false, null, false));
+                message.Headers.Add(header);
             }
         }
 
@@ -131,14 +114,16 @@ namespace System.Text.Xml.CoreWCF
 
                 if (matchedIndex < 0)
                 {
+                    parameters[headerDescription.Index] = StxXmlSerializer.DefaultValue(headerDescription.Type);
                     continue;
                 }
 
-                XmlDictionaryReader readerAtHeader = headers.GetReaderAtHeader(matchedIndex);
-                string xml = StxXmlSerializer.ReadElementToString(readerAtHeader);
-                readerAtHeader.Dispose();
-                object value = DeserializeHeader(xml, headerDescription);
-                parameters[headerDescription.Index] = value;
+                using (XmlDictionaryReader readerAtHeader = headers.GetReaderAtHeader(matchedIndex))
+                {
+                    object value = StxXmlSerializer.DeserializePart(readerAtHeader, headerDescription.Type, headerDescription.Name, headerDescription.Namespace);
+                    parameters[headerDescription.Index] = value;
+                    headers.UnderstoodHeaders.Add(headers[matchedIndex]);
+                }
             }
         }
 
@@ -147,24 +132,6 @@ namespace System.Text.Xml.CoreWCF
         private static bool IsUnknownHeaderCollection(MessageHeaderDescription header)
         {
             return header.Multiple && header.Type == typeof(XmlElement);
-        }
-
-        private static object DeserializeHeader(string xml, MessageHeaderDescription headerDescription)
-        {
-            // xsi:nil headers unbind to null through the same shared semantics as body parts.
-            if (StxXmlSerializer.IsNilXml(xml))
-            {
-                return StxXmlSerializer.NilValue(headerDescription.Type);
-            }
-            if (StxXmlSerializer.IsScalarType(headerDescription.Type))
-            {
-                XmlDocument doc = new XmlDocument();
-                doc.Load(new StringReader(xml));
-                return StxXmlSerializer.ConvertScalar(doc.DocumentElement!.InnerText ?? string.Empty, headerDescription.Type);
-            }
-            // Complex header: deserialize the full element (root name = header name) via STX.
-            var options = StxXmlSerializer.CreatePartOptions(headerDescription.Name, headerDescription.Type, headerDescription.Namespace);
-            return XmlSerializer.Deserialize(xml, headerDescription.Type, options);
         }
 
         private static StxXmlSerializer CreateBodySerializer(MessageDescription message)
