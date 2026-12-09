@@ -143,7 +143,7 @@ internal static class WriteCostBenchmarks
         // Independent literal oracles, including the serializer's xsi:nil spelling (not empty text).
         (WriteCostSample Value, string Wire)[] cases = [
             (new() { Id = int.MinValue, Name = "", Enabled = false },
-                "<WriteCostSample><Id>-2147483648</Id><Name></Name><Enabled>false</Enabled></WriteCostSample>"),
+                "<WriteCostSample><Id>-2147483648</Id><Name /><Enabled>false</Enabled></WriteCostSample>"),
             (new() { Id = int.MaxValue, Name = null!, Enabled = true },
                 "<WriteCostSample><Id>2147483647</Id><Name xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" /><Enabled>true</Enabled></WriteCostSample>"),
             (new() { Id = 0, Name = "<&>\"'\r\n\tΩ😀", Enabled = false },
