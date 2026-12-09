@@ -15,8 +15,8 @@ internal static class XmlNameCharacters
     // Sorted, adjacent normative ranges merged; no runtime Unicode tables.
     // BMP counts including colon: start 34516, character 35122;
     // excluding colon (NCName): start 34515, character 35121. No supplementary names.
-    internal static bool IsFourthEditionStart(int scalar) => scalar is
-        0x003A or >= 0x0041 and <= 0x005A or 0x005F or >= 0x0061 and <= 0x007A or >= 0x00C0 and <= 0x00D6
+    internal static bool IsFourthEditionStart(int scalar) => (uint)scalar < 128 ? IsStartTable[scalar] != 0 : scalar is
+        >= 0x00C0 and <= 0x00D6
         or >= 0x00D8 and <= 0x00F6 or >= 0x00F8 and <= 0x0131 or >= 0x0134 and <= 0x013E
         or >= 0x0141 and <= 0x0148 or >= 0x014A and <= 0x017E or >= 0x0180 and <= 0x01C3
         or >= 0x01CD and <= 0x01F0 or >= 0x01F4 and <= 0x01F5 or >= 0x01FA and <= 0x0217
@@ -70,8 +70,9 @@ internal static class XmlNameCharacters
         or >= 0x3041 and <= 0x3094 or >= 0x30A1 and <= 0x30FA or >= 0x3105 and <= 0x312C
         or >= 0x4E00 and <= 0x9FA5 or >= 0xAC00 and <= 0xD7A3;
 
-    internal static bool IsFourthEditionCharacter(int scalar) => IsFourthEditionStart(scalar) || scalar is
-        >= 0x002D and <= 0x002E or >= 0x0030 and <= 0x0039 or 0x00B7 or >= 0x02D0 and <= 0x02D1
+    internal static bool IsFourthEditionCharacter(int scalar) => (uint)scalar < 128 ? IsCharacterTable[scalar] != 0 :
+        IsFourthEditionStart(scalar) || scalar is
+        0x00B7 or >= 0x02D0 and <= 0x02D1
         or >= 0x0300 and <= 0x0345 or >= 0x0360 and <= 0x0361 or 0x0387 or >= 0x0483 and <= 0x0486
         or >= 0x0591 and <= 0x05A1 or >= 0x05A3 and <= 0x05B9 or >= 0x05BB and <= 0x05BD or 0x05BF
         or >= 0x05C1 and <= 0x05C2 or 0x05C4 or 0x0640 or >= 0x064B and <= 0x0652 or >= 0x0660 and <= 0x0669
@@ -154,8 +155,10 @@ internal static class XmlNameCharacters
 
     // Linked parsers use a captured internal bool so experimental assemblies do not
     // duplicate the public Core enum. Existing overloads retain Fifth Edition behavior.
-    internal static bool IsStart(int scalar, bool fourthEdition) => fourthEdition ? IsFourthEditionStart(scalar) : IsStart(scalar);
-    internal static bool IsCharacter(int scalar, bool fourthEdition) => fourthEdition ? IsFourthEditionCharacter(scalar) : IsCharacter(scalar);
+    internal static bool IsStart(int scalar, bool fourthEdition) => (uint)scalar < 128 ? IsStartTable[scalar] != 0 :
+        (fourthEdition ? IsFourthEditionStart(scalar) : IsStart(scalar));
+    internal static bool IsCharacter(int scalar, bool fourthEdition) => (uint)scalar < 128 ? IsCharacterTable[scalar] != 0 :
+        (fourthEdition ? IsFourthEditionCharacter(scalar) : IsCharacter(scalar));
     internal static bool IsNCName(string name, bool fourthEdition) => IsNCName(System.MemoryExtensions.AsSpan(name), fourthEdition);
     internal static bool IsNCName(System.ReadOnlySpan<char> name, bool fourthEdition)
     {
@@ -191,12 +194,41 @@ internal static class XmlNameCharacters
         return true;
     }
 
-    internal static bool IsStart(int scalar) => scalar is ':' or '_' or >= 'A' and <= 'Z' or >= 'a' and <= 'z'
-        or >= 0xC0 and <= 0xD6 or >= 0xD8 and <= 0xF6 or >= 0xF8 and <= 0x2FF
+    // The name-character checks run per character on the hot read path. The ASCII range (the common
+    // case for names, identical in Fourth and Fifth Editions) is reduced to a single table load;
+    // non-ASCII falls back to the edition-specific spec ranges.
+    private static readonly byte[] IsStartTable = CreateIsStartTable();
+    private static byte[] CreateIsStartTable()
+    {
+        var table = new byte[128];
+        for (int c = 'A'; c <= 'Z'; c++) table[c] = 1;
+        for (int c = 'a'; c <= 'z'; c++) table[c] = 1;
+        table[':'] = 1;
+        table['_'] = 1;
+        return table;
+    }
+
+    private static readonly byte[] IsCharacterTable = CreateIsCharacterTable();
+    private static byte[] CreateIsCharacterTable()
+    {
+        var table = new byte[128];
+        for (int c = 'A'; c <= 'Z'; c++) table[c] = 1;
+        for (int c = 'a'; c <= 'z'; c++) table[c] = 1;
+        table[':'] = 1;
+        table['_'] = 1;
+        for (int c = '0'; c <= '9'; c++) table[c] = 1;
+        table['-'] = 1;
+        table['.'] = 1;
+        return table;
+    }
+
+    internal static bool IsStart(int scalar) => (uint)scalar < 128 ? IsStartTable[scalar] != 0 :
+        scalar is >= 0xC0 and <= 0xD6 or >= 0xD8 and <= 0xF6 or >= 0xF8 and <= 0x2FF
         or >= 0x370 and <= 0x37D or >= 0x37F and <= 0x1FFF or >= 0x200C and <= 0x200D
         or >= 0x2070 and <= 0x218F or >= 0x2C00 and <= 0x2FEF or >= 0x3001 and <= 0xD7FF
         or >= 0xF900 and <= 0xFDCF or >= 0xFDF0 and <= 0xFFFD or >= 0x10000 and <= 0xEFFFF;
 
-    internal static bool IsCharacter(int scalar) => IsStart(scalar) ||
-        scalar is '-' or '.' or >= '0' and <= '9' or 0xB7 or >= 0x300 and <= 0x36F or >= 0x203F and <= 0x2040;
+    internal static bool IsCharacter(int scalar) => (uint)scalar < 128 ? IsCharacterTable[scalar] != 0 :
+        IsStart(scalar) ||
+        scalar is 0xB7 or >= 0x300 and <= 0x36F or >= 0x203F and <= 0x2040;
 }
