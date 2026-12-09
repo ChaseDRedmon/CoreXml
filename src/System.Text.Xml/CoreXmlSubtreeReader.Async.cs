@@ -72,7 +72,7 @@ internal sealed partial class CoreXmlSubtreeReader
     public override Task<int> ReadValueChunkAsync(char[] buffer, int index, int count)
     {
         if (!Active) return Task.FromResult(0);
-        return _curNsAttr != -1 && _reader.CanReadValueChunk
+        return _useCurNode && _curNsAttr != -1 && _reader.CanReadValueChunk
             ? Task.FromResult(ReadNamespaceChunk(buffer, index, count))
             : _reader.ReadValueChunkAsync(buffer, index, count);
     }

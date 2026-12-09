@@ -177,7 +177,8 @@ public sealed class CandidateDocumentTests
     {
         const string replacement = "<!ENTITY e 'xy'><!ATTLIST r d CDATA '&e;'>";
         const string document = "<!DOCTYPE r [<!ENTITY % p \"" + replacement + "\">%p;]><r>&e;&e;</r>";
-        int expanded = replacement.Length + 6;
+        // Include 1 + "d".Length + "xy".Length (4) for the materialized DTD default attribute (#417).
+        int expanded = replacement.Length + 6 + 4;
         using var exact = new CandidateXmlReader(new StringReader(document), true,
             documentLimit: document.Length + expanded, entityLimit: expanded, bufferSize: buffer, historicalExperimentalSemantics: true);
         Drain(exact);

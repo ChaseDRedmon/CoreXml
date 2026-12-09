@@ -2,6 +2,9 @@
 // See DOTNET-LICENSE.txt and PROVENANCE.md in this directory.
 
 using System.Buffers;
+using System.Buffers.Binary;
+using System.Runtime.InteropServices;
+using System.Text.Unicode;
 
 namespace System.Text.Xml.Internal.Reader;
 
@@ -119,67 +122,397 @@ internal sealed class XmlStreamTextReader : TextReader
             // Publish and let ParserInput consume the valid prefix before locating the fault.
             // A known decoding failure must never trigger another raw read.
             if (_decodingError is not null)
+            {
+                if (written > 0) return true;
                 _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
+            }
             if (_bytePosition == _byteLength && !_eof)
                 return written > 0;
-            // Only configured UTF-8 at a proven empty scalar state can widen ASCII directly.
-            // Stop before every non-ASCII byte; all other decoding retains the strict prefix behavior.
-            if (_configured && _utf8ScalarBoundary)
+            if (!_configured)
             {
-                int available = Math.Min(_byteLength - _bytePosition, buffer.Length - written);
-                if (available >= 16)
+                // Pre-selection / declaration path: decode 1 byte at a time so declaration
+                // parsing never decodes payload bytes past the declaration's final '>'.
+                int offered = Math.Min(1, _byteLength - _bytePosition);
+                bool flush = _eof && offered == _byteLength - _bytePosition;
+                int bytesUsed, charsUsed;
+                bool completed;
+                try
                 {
-                    ReadOnlySpan<byte> bytes = _bytes.AsSpan(_bytePosition, available);
-                    int ascii = bytes.IndexOfAnyExceptInRange((byte)0, (byte)0x7f);
-                    if (ascii < 0) ascii = available;
-                    if (ascii >= 16)
-                    {
-                        if (Ascii.ToUtf16(bytes[..ascii], buffer.Slice(written, ascii), out int converted) != OperationStatus.Done || converted != ascii)
-                            throw new InvalidOperationException("ASCII decoding did not complete.");
-                        _bytePosition += ascii;
-                        written += ascii;
-                        continue;
-                    }
+                    _decoder!.Convert(_bytes.AsSpan(_bytePosition, offered), _characters, flush,
+                        out bytesUsed, out charsUsed, out completed);
                 }
+                catch (DecoderFallbackException error)
+                {
+                    _decodingError = error;
+                    if (written > 0) return true;
+                    _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", error);
+                    throw;
+                }
+                if (_kind == Kind.Utf8 && bytesUsed != 0) _utf8ScalarBoundary = charsUsed != 0;
+                _bytePosition += bytesUsed;
+                _characterPosition = 0;
+                _characterLength = charsUsed;
+                if (bytesUsed == 0 && charsUsed == 0)
+                {
+                    if (flush && completed) return true;
+                    throw new IOException("XML decoder made no progress.");
+                }
+                continue;
             }
-            // Convert does not report a valid prefix when strict fallback throws. Feed one byte
-            // so only the failing scalar can be unpublished, including across raw-read boundaries.
-            // Before selection this also prevents decoding past the declaration's final '>'.
+            if (_bytePosition == _byteLength) return true;
+            if (!DecodeConfigured(buffer, ref written)) return written > 0;
+        }
+        return true;
+    }
+
+    private bool DecodeConfigured(Span<char> buffer, ref int written)
+    {
+        switch (_kind)
+        {
+            case Kind.Utf8:
+                return DecodeUtf8(buffer, ref written);
+            case Kind.Ascii:
+                return DecodeAscii(buffer, ref written);
+            case Kind.Latin1:
+                return DecodeLatin1(buffer, ref written);
+            case Kind.Windows1252:
+                return DecodeWindows1252(buffer, ref written);
+            case Kind.Utf16Le:
+                return DecodeUtf16(buffer, ref written, bigEndian: false);
+            case Kind.Utf16Be:
+                return DecodeUtf16(buffer, ref written, bigEndian: true);
+            case Kind.Utf32Le:
+                return DecodeUtf32(buffer, ref written, bigEndian: false);
+            case Kind.Utf32Be:
+                return DecodeUtf32(buffer, ref written, bigEndian: true);
+            default:
+                throw new InvalidOperationException("Unknown XML encoding kind.");
+        }
+    }
+
+    private bool DecodeUtf8(Span<char> buffer, ref int written)
+    {
+        if (!_utf8ScalarBoundary)
+        {
             int offered = Math.Min(1, _byteLength - _bytePosition);
-            bool staged = !_configured || buffer.Length - written == 1;
-            Span<char> destination = staged ? _characters : buffer[written..];
+            bool stagedFallback = buffer.Length - written == 1;
+            Span<char> destFallback = stagedFallback ? _characters : buffer[written..];
             bool flush = _eof && offered == _byteLength - _bytePosition;
-            int bytesUsed, charsUsed;
-            bool completed;
             try
             {
-                _decoder!.Convert(_bytes.AsSpan(_bytePosition, offered), destination, flush,
-                    out bytesUsed, out charsUsed, out completed);
+                _decoder!.Convert(_bytes.AsSpan(_bytePosition, offered), destFallback, flush,
+                    out int bytesUsed, out int charsUsed, out bool completed);
+                if (bytesUsed != 0) _utf8ScalarBoundary = charsUsed != 0;
+                _bytePosition += bytesUsed;
+                if (stagedFallback)
+                {
+                    _characterPosition = 0;
+                    _characterLength = charsUsed;
+                }
+                else written += charsUsed;
+                if (bytesUsed == 0 && charsUsed == 0 && flush && completed) return false;
+                return true;
             }
             catch (DecoderFallbackException error)
             {
                 _decodingError = error;
-                if (written > 0) return true;
+                if (written > 0) return false;
                 _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", error);
                 throw;
             }
-            // One offered byte and room for an entire scalar: output after consuming a byte
-            // proves that scalar is complete. A consumed byte with no output may be pending.
-            if (_kind == Kind.Utf8 && bytesUsed != 0) _utf8ScalarBoundary = charsUsed != 0;
-            _bytePosition += bytesUsed;
+        }
+
+        int available = Math.Min(_byteLength - _bytePosition, buffer.Length - written);
+        if (available >= 16)
+        {
+            ReadOnlySpan<byte> bytes = _bytes.AsSpan(_bytePosition, available);
+            int ascii = bytes.IndexOfAnyExceptInRange((byte)0, (byte)0x7f);
+            if (ascii < 0) ascii = available;
+            if (ascii >= 16)
+            {
+                if (Ascii.ToUtf16(bytes[..ascii], buffer.Slice(written, ascii), out int converted) != OperationStatus.Done || converted != ascii)
+                    throw new InvalidOperationException("ASCII decoding did not complete.");
+                _bytePosition += ascii;
+                written += ascii;
+                return true;
+            }
+        }
+
+        ReadOnlySpan<byte> source = _bytes.AsSpan(_bytePosition, _byteLength - _bytePosition);
+        bool staged = buffer.Length - written == 1;
+        Span<char> destination = staged ? _characters : buffer[written..];
+        var status = Utf8.ToUtf16(source, destination, out int bytesRead, out int charsWritten,
+            replaceInvalidSequences: false, isFinalBlock: _eof);
+        _bytePosition += bytesRead;
+        if (charsWritten > 0)
+        {
             if (staged)
             {
                 _characterPosition = 0;
-                _characterLength = charsUsed;
+                _characterLength = charsWritten;
             }
-            else written += charsUsed;
-            if (bytesUsed == 0 && charsUsed == 0)
+            else
             {
-                if (flush && completed) return true;
-                throw new IOException("XML decoder made no progress.");
+                written += charsWritten;
+            }
+        }
+        switch (status)
+        {
+            case OperationStatus.Done:
+            case OperationStatus.DestinationTooSmall:
+                return true;
+            case OperationStatus.NeedMoreData:
+                return staged && charsWritten > 0;
+            case OperationStatus.InvalidData:
+                _decodingError = CaptureDecoderFailure(_bytes.AsSpan(_bytePosition, _byteLength - _bytePosition), _eof);
+                if (staged && charsWritten > 0)
+                {
+                    buffer[written++] = _characters[0];
+                    _characterPosition = 1;
+                    return false;
+                }
+                if (written > 0) return false;
+                _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
+                throw new InvalidOperationException();
+            default:
+                throw new InvalidOperationException("Unexpected UTF-8 decoder status.");
+        }
+    }
+
+    private bool DecodeAscii(Span<char> buffer, ref int written)
+    {
+        int count = Math.Min(_byteLength - _bytePosition, buffer.Length - written);
+        var status = Ascii.ToUtf16(_bytes.AsSpan(_bytePosition, count), buffer.Slice(written, count), out int charsWritten);
+        _bytePosition += charsWritten;
+        written += charsWritten;
+        if (status == OperationStatus.InvalidData)
+        {
+            _decodingError = CaptureDecoderFailure(_bytes.AsSpan(_bytePosition, 1), flush: true);
+            if (written > 0) return false;
+            _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
+        }
+        return true;
+    }
+
+    private bool DecodeLatin1(Span<char> buffer, ref int written)
+    {
+        int count = Math.Min(_byteLength - _bytePosition, buffer.Length - written);
+        Encoding.Latin1.GetChars(_bytes.AsSpan(_bytePosition, count), buffer.Slice(written, count));
+        _bytePosition += count;
+        written += count;
+        return true;
+    }
+
+    private bool DecodeWindows1252(Span<char> buffer, ref int written)
+    {
+        int count = Math.Min(_byteLength - _bytePosition, buffer.Length - written);
+        try
+        {
+            int chars = _encoding!.GetChars(_bytes.AsSpan(_bytePosition, count), buffer.Slice(written, count));
+            _bytePosition += count;
+            written += chars;
+            return true;
+        }
+        catch (DecoderFallbackException)
+        {
+            var decoder = _encoding!.GetDecoder();
+            for (int i = 0; i < count; i++)
+            {
+                try
+                {
+                    decoder.Convert(_bytes.AsSpan(_bytePosition, 1), buffer.Slice(written, 1), true,
+                        out int bytesUsed, out int charsUsed, out _);
+                    _bytePosition += bytesUsed;
+                    written += charsUsed;
+                }
+                catch (DecoderFallbackException error)
+                {
+                    _decodingError = error;
+                    if (written > 0) return false;
+                    _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", error);
+                    throw;
+                }
+            }
+            return true;
+        }
+    }
+
+    private bool DecodeUtf16(Span<char> buffer, ref int written, bool bigEndian)
+    {
+        int availableBytes = _byteLength - _bytePosition;
+        if (availableBytes < 2)
+        {
+            if (!_eof) return false;
+            _decodingError = CaptureDecoderFailure(_bytes.AsSpan(_bytePosition, availableBytes), flush: true);
+            if (written > 0) return false;
+            _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
+        }
+        if (buffer.Length - written == 1)
+        {
+            ReadOnlySpan<byte> src = _bytes.AsSpan(_bytePosition, availableBytes);
+            char first = ReadUtf16Unit(src, bigEndian);
+            if (!char.IsSurrogate(first))
+            {
+                _bytePosition += 2;
+                _characters[0] = first;
+                _characterPosition = 0;
+                _characterLength = 1;
+                return true;
+            }
+            if (char.IsHighSurrogate(first))
+            {
+                if (availableBytes < 4)
+                {
+                    if (!_eof) return false;
+                    _decodingError = CaptureDecoderFailure(src, flush: true);
+                    if (written > 0) return false;
+                    _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
+                }
+                char second = ReadUtf16Unit(src[2..], bigEndian);
+                if (char.IsLowSurrogate(second))
+                {
+                    _bytePosition += 4;
+                    _characters[0] = first;
+                    _characters[1] = second;
+                    _characterPosition = 0;
+                    _characterLength = 2;
+                    return true;
+                }
+            }
+            _decodingError = CaptureDecoderFailure(src[..2], flush: true);
+            if (written > 0) return false;
+            _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
+        }
+
+        int unitsCount = Math.Min(availableBytes / 2, buffer.Length - written);
+        ReadOnlySpan<byte> byteSlice = _bytes.AsSpan(_bytePosition, unitsCount * 2);
+        Span<char> dest = buffer.Slice(written, unitsCount);
+        if (bigEndian)
+            BinaryPrimitives.ReverseEndianness(MemoryMarshal.Cast<byte, ushort>(byteSlice), MemoryMarshal.Cast<char, ushort>(dest));
+        else if (BitConverter.IsLittleEndian)
+            MemoryMarshal.Cast<byte, char>(byteSlice).CopyTo(dest);
+        else
+            for (int i = 0; i < unitsCount; i++) dest[i] = ReadUtf16Unit(byteSlice[(i * 2)..], false);
+
+        int firstSurrogate = dest.IndexOfAnyInRange('\uD800', '\uDFFF');
+        if (firstSurrogate < 0)
+        {
+            _bytePosition += unitsCount * 2;
+            written += unitsCount;
+            return true;
+        }
+        _bytePosition += firstSurrogate * 2;
+        written += firstSurrogate;
+        while (_byteLength - _bytePosition >= 2 && buffer.Length - written >= 2)
+        {
+            ReadOnlySpan<byte> rem = _bytes.AsSpan(_bytePosition, _byteLength - _bytePosition);
+            char c = ReadUtf16Unit(rem, bigEndian);
+            if (!char.IsSurrogate(c))
+            {
+                buffer[written++] = c;
+                _bytePosition += 2;
+                continue;
+            }
+            if (char.IsHighSurrogate(c))
+            {
+                if (rem.Length < 4)
+                {
+                    if (!_eof) return false;
+                    _decodingError = CaptureDecoderFailure(rem, flush: true);
+                    if (written > 0) return false;
+                    _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
+                }
+                char low = ReadUtf16Unit(rem[2..], bigEndian);
+                if (char.IsLowSurrogate(low))
+                {
+                    buffer[written++] = c;
+                    buffer[written++] = low;
+                    _bytePosition += 4;
+                    continue;
+                }
+            }
+            _decodingError = CaptureDecoderFailure(rem[..2], flush: true);
+            if (written > 0) return false;
+            _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
+        }
+        return true;
+    }
+
+    private bool DecodeUtf32(Span<char> buffer, ref int written, bool bigEndian)
+    {
+        int availableBytes = _byteLength - _bytePosition;
+        if (availableBytes < 4)
+        {
+            if (!_eof) return false;
+            _decodingError = CaptureDecoderFailure(_bytes.AsSpan(_bytePosition, availableBytes), flush: true);
+            if (written > 0) return false;
+            _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
+        }
+        if (buffer.Length - written == 1)
+        {
+            ReadOnlySpan<byte> src = _bytes.AsSpan(_bytePosition, 4);
+            uint cp = bigEndian ? BinaryPrimitives.ReadUInt32BigEndian(src) : BinaryPrimitives.ReadUInt32LittleEndian(src);
+            if (cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu))
+            {
+                _decodingError = CaptureDecoderFailure(src, flush: true);
+                if (written > 0) return false;
+                _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
+            }
+            _bytePosition += 4;
+            if (cp <= 0xFFFFu)
+            {
+                _characters[0] = (char)cp;
+                _characterPosition = 0;
+                _characterLength = 1;
+            }
+            else
+            {
+                uint adj = cp - 0x10000u;
+                _characters[0] = (char)(0xD800u + (adj >> 10));
+                _characters[1] = (char)(0xDC00u + (adj & 0x3FFu));
+                _characterPosition = 0;
+                _characterLength = 2;
+            }
+            return true;
+        }
+        while (_byteLength - _bytePosition >= 4 && buffer.Length - written >= 2)
+        {
+            ReadOnlySpan<byte> src = _bytes.AsSpan(_bytePosition, 4);
+            uint cp = bigEndian ? BinaryPrimitives.ReadUInt32BigEndian(src) : BinaryPrimitives.ReadUInt32LittleEndian(src);
+            if (cp > 0x10FFFFu || (cp >= 0xD800u && cp <= 0xDFFFu))
+            {
+                _decodingError = CaptureDecoderFailure(src, flush: true);
+                if (written > 0) return false;
+                _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
+            }
+            _bytePosition += 4;
+            if (cp <= 0xFFFFu) buffer[written++] = (char)cp;
+            else
+            {
+                uint adj = cp - 0x10000u;
+                buffer[written++] = (char)(0xD800u + (adj >> 10));
+                buffer[written++] = (char)(0xDC00u + (adj & 0x3FFu));
             }
         }
         return true;
+    }
+
+    private static char ReadUtf16Unit(ReadOnlySpan<byte> bytes, bool bigEndian) =>
+        (char)(bigEndian ? BinaryPrimitives.ReadUInt16BigEndian(bytes) : BinaryPrimitives.ReadUInt16LittleEndian(bytes));
+
+    private DecoderFallbackException CaptureDecoderFailure(ReadOnlySpan<byte> invalidTail, bool flush)
+    {
+        var decoder = _encoding!.GetDecoder();
+        Span<char> scratch = stackalloc char[4];
+        try
+        {
+            decoder.Convert(invalidTail, scratch, flush, out _, out _, out _);
+        }
+        catch (DecoderFallbackException error)
+        {
+            return error;
+        }
+        return new DecoderFallbackException("Invalid or truncated XML byte sequence.");
     }
 
     internal void CompleteEncoding(string? name)
@@ -253,8 +586,8 @@ internal sealed class XmlStreamTextReader : TextReader
             case "ibm819":
             case "cp819":
             case "csisolatin1": requested = Kind.Latin1; break;
-            case "windows-1252" when _allowLatin1AndWindows1252:
-            case "cp1252" when _allowLatin1AndWindows1252:
+            case "windows-1252":
+            case "cp1252":
                 requested = Kind.Windows1252; break;
             case "ansi_x3.4-1968" when !_historicalExperimentalSemantics:
             case "ansi_x3.4-1986" when !_historicalExperimentalSemantics:
@@ -280,6 +613,9 @@ internal sealed class XmlStreamTextReader : TextReader
             _input!.Throw(ParserErrorCode.UnsupportedEncoding, _allowLatin1AndWindows1252
                 ? "The public byte reader supports only UTF-8, UTF-16, ISO-8859-1 and Windows-1252 encoding declarations."
                 : "The public byte reader supports only UTF-8 and UTF-16 encoding declarations.");
+        if (requested == Kind.Windows1252 && !_allowLatin1AndWindows1252)
+            _input!.Throw(ParserErrorCode.UnsupportedEncoding, "Unsupported XML encoding name: " +
+                (name is { Length: > 64 } ? name[..64] + "..." : name));
         if (requested != _kind)
         {
             if (requested is not (Kind.Latin1 or Kind.Ascii or Kind.Windows1252))
@@ -322,9 +658,14 @@ internal sealed class XmlStreamTextReader : TextReader
     private (int Offset, int Count) GetRawReadRequest()
     {
         CheckReadState();
-        return !_initialized ? (_byteLength, 4 - _byteLength)
-            // ponytail: preselection reads one byte; add bounded raw read-ahead if header IO dominates.
-            : (0, _configured ? _bytes.Length : 1);
+        if (!_initialized) return (_byteLength, 4 - _byteLength);
+        if (!_configured) return (0, 1);
+        int unread = _byteLength - _bytePosition;
+        if (unread > 0 && _bytePosition > 0)
+            _bytes.AsSpan(_bytePosition, unread).CopyTo(_bytes);
+        _bytePosition = 0;
+        _byteLength = unread;
+        return (unread, _bytes.Length - unread);
     }
 
     private void CommitRawRead(int offset, int count, int read)
@@ -333,7 +674,8 @@ internal sealed class XmlStreamTextReader : TextReader
         if (read < 0 || read > count) throw new IOException("Stream returned an invalid byte count.");
         if (read == 0) _eof = true;
         if (!_initialized) _byteLength = offset + read;
-        else { _bytePosition = 0; _byteLength = read; }
+        else if (!_configured) { _bytePosition = 0; _byteLength = read; }
+        else { _bytePosition = 0; _byteLength = offset + read; }
     }
 
     private void BeginRead(bool needsOwner)
