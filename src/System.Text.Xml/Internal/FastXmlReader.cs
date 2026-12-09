@@ -741,6 +741,9 @@ public sealed class FastXmlReader
             if (!IsNamespaceDeclaration(name))
             {
                 hasNonNamespace = true;
+                // Issue #404 review P2: malformed UTF-8 in an attribute name latches here, before the dedup and
+                // prefix-binding logic can decode it to replacement characters and silently ignore the token.
+                if (!IsValidUtf8(name)) StructuralError = true;
                 if (name.Length == 0) StructuralError = true;                  // an empty attribute name is not a QName
                 else if (name[0] == (byte)':') StructuralError = true;        // ':="x"' has an empty prefix
                 else
@@ -816,6 +819,18 @@ public sealed class FastXmlReader
     {
         try { text = s_strictUtf8.GetString(bytes); return true; }
         catch (System.Text.DecoderFallbackException) { text = ""; StructuralError = true; return false; }
+    }
+
+    /// <summary>True when bytes form valid UTF-8; an ASCII-only span short-circuits without decoding. Allocation-free, so
+    /// the hot attribute walk pays nothing on ordinary names (issue #404 review P2: malformed name bytes used to decode to
+    /// replacement characters and the token was then ignored - acceptance where reflection throws).</summary>
+    private static bool IsValidUtf8(ReadOnlySpan<byte> bytes)
+    {
+        int i = 0;
+        while (i < bytes.Length && bytes[i] < 0x80) i++;
+        if (i == bytes.Length) return true;
+        try { _ = s_strictUtf8.GetString(bytes.Slice(i)); return true; }
+        catch (System.Text.DecoderFallbackException) { return false; }
     }
 
     private int IndexOf(byte b, int from)

@@ -13,8 +13,8 @@ namespace SystemTextXml.Tests;
 // Issue #404: the generated read path decoded value regions with lenient Encoding.UTF8.GetString, whose
 // replacement fallback silently accepted malformed UTF-8 (\uFFFD-substituted values) where the reflection
 // reader throws "Invalid or truncated XML byte sequence.". These facts pin fail-closed strict decoding for
-// every probed shape (oracle rows V1-V4, X1-X2, N1-N3 from /var/tmp/stx-covwrite-probe02 runs 13-15) plus
-// the acceptance boundary: valid multi-byte content still decodes exactly as reflection does.
+// every probed shape (oracle rows V1-V4, X1-X2, N1-N3, R2-R4 from /var/tmp/stx-covwrite-probe02 runs 13-17)
+// plus the acceptance boundary: valid multi-byte content still decodes exactly as reflection does.
 
 public class U8TextAttr
 {
@@ -103,6 +103,36 @@ public class FastPathInvalidUtf8Tests
     }
 
     [Fact]
+    public void MalformedAttributeNames_Decline()
+    {
+        // Oracle R2/R3 (probe run 17): invalid UTF-8 bytes in a plain attribute name replaced-decoded and the token
+        // was ignored - acceptance where reflection throws "Invalid or truncated XML byte sequence."
+        var r2 = Bytes("<U8TextOuter><TA A=\"x\">", new byte[] { 0xC3, 0x28 }, "z=\"1\"></TA></U8TextOuter>");
+        Assert.False(Ctx().TryDeserialize(typeof(U8TextOuter), r2, out _));
+        var ex = Xunit.Record.Exception(() => S.Deserialize(r2, typeof(U8TextOuter), new XmlSerializerOptions()));
+        Assert.NotNull(ex);
+        Assert.Contains(InvalidMsg, ex!.Message);
+
+        var r3 = Bytes("<U8TextOuter><TA A=\"x\">", new byte[] { 0xFF }, "z=\"1\"></TA></U8TextOuter>");
+        Assert.False(Ctx().TryDeserialize(typeof(U8TextOuter), r3, out _));
+    }
+
+    [Fact]
+    public void GarbageDeclarationPrefixAndEntityBody_Decline()
+    {
+        // Oracle R4 + review P3: malformed bytes in a declaration prefix (PushXsiPrefixes strict path) and in an
+        // entity-reference body (Unescape char-reference branch), each followed by valid content to pin continuation.
+        var r4 = Bytes("<U8TextOuter xmlns:", new byte[] { 0xC3, 0x28 }, "=\"urn:x\"><TA A=\"x\"></TA></U8TextOuter>");
+        Assert.False(Ctx().TryDeserialize(typeof(U8TextOuter), r4, out _));
+
+        var body = Bytes("<U8TextOuter><TA>A&#", new byte[] { 0xC3, 0x28 }, ";B&#65;C</TA></U8TextOuter>");
+        Assert.False(Ctx().TryDeserialize(typeof(U8TextOuter), body, out _));
+
+        var truncated = Bytes("<U8TextOuter><TA>A", new byte[] { 0xC3 }, " B</TA></U8TextOuter>");
+        Assert.False(Ctx().TryDeserialize(typeof(U8TextOuter), truncated, out _));
+    }
+
+    [Fact]
     public void EndToEnd_PublicContextRoute_ThrowsReflectionError()
     {
         // The fast path declines; the context-backed public consumer falls back to reflection, whose
@@ -133,5 +163,13 @@ public class FastPathInvalidUtf8Tests
         // Reflection parity on the same bytes.
         var refl = Assert.IsType<U8TextOuter>(S.Deserialize(wire, typeof(U8TextOuter), new XmlSerializerOptions()));
         Assert.Equal(refl.TA!.T, doc.TA.T);
+
+        // Attribute-side emoji with reflection parity (review note).
+        var emojiAttrWire = Encoding.UTF8.GetBytes("<U8TextOuter><TA A=\"\uD83D\uDE00\">x</TA></U8TextOuter>");
+        Assert.True(Ctx().TryDeserialize(typeof(U8TextOuter), emojiAttrWire, out var emojiValue));
+        var emojiDoc = Assert.IsType<U8TextOuter>(emojiValue);
+        Assert.Equal("\uD83D\uDE00", emojiDoc.TA!.A);
+        var emojiRefl = Assert.IsType<U8TextOuter>(S.Deserialize(emojiAttrWire, typeof(U8TextOuter), new XmlSerializerOptions()));
+        Assert.Equal(emojiRefl.TA!.A, emojiDoc.TA.A);
     }
 }
