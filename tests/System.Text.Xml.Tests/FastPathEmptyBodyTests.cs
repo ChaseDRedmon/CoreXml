@@ -53,6 +53,27 @@ public class FastPathEmptyReadModel
 [XmlSerializable(typeof(FastPathEmptyReadModel))]
 public partial class FastPathEmptyReadContext : XmlSerializerContext;
 
+// Self-closing empty-element coverage (issue #279 rank: empty object/collection reads). The contracts were
+// oracle-derived before implementation: /var/tmp/stx-cov-probe01 run-1..run-8 logs, three-way FAST/REF columns.
+public class FastPathSelfClosingInner
+{
+    public string? V { get; set; }
+}
+
+public class FastPathSelfClosingElem
+{
+    public int E { get; set; }
+}
+
+public class FastPathSelfClosingHolder
+{
+    public FastPathSelfClosingInner? N { get; set; }
+    public List<FastPathSelfClosingElem> Elems { get; set; } = new();
+}
+
+[XmlSerializable(typeof(FastPathSelfClosingHolder))]
+public partial class FastPathSelfClosingContext : XmlSerializerContext;
+
 // Empty collection bodies, empty attribute-only nested models, and populated graphs must be
 // byte-identical to the reflection writer in both compact and indented modes: the generated
 // one-pass write path rewrites an open tag as self-closing whenever its body stays empty
@@ -160,5 +181,125 @@ public sealed class FastPathEmptyStringSpellTests
             Doc("<FastPathEmptyReadModel><S /><S>x</S></FastPathEmptyReadModel>"), out _));
         Assert.False(Ctx.TryDeserialize(typeof(FastPathEmptyReadModel),
             Doc("<FastPathEmptyReadModel><S>x</S><S /></FastPathEmptyReadModel>"), out _));
+    }
+}
+/// <summary>Self-closing empty elements in object and collection positions read like their paired-empty
+/// counterparts (#279 coverage rank). Every acceptance here was proven against reflection first: the probe
+/// logs under /var/tmp/stx-cov-probe01 show FAST/REF agreement on each shape, and the deferred ranks
+/// (attributed self-closing tags, unknown-child skipping, root self-closing) stay declined so fallback decides.</summary>
+public sealed class FastPathEmptySelfClosingTests
+{
+    private static byte[] Doc(string s) => Encoding.UTF8.GetBytes(s);
+
+    [Fact]
+    public void SelfClosingNestedObject_MaterializesDefaultLikePairedAndReflection()
+    {
+        var fast = new FastPathSelfClosingContext(new XmlSerializerOptions());
+        Assert.True(fast.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc("<FastPathSelfClosingHolder><N /></FastPathSelfClosingHolder>"), out var v));
+        var n = (FastPathSelfClosingHolder)v!;
+        Assert.NotNull(n.N);                       // reflection instantiates on <N />, not null (probe at-selfclosing)
+        Assert.Null(n.N!.V);                      // unseen members keep their defaults, as the paired form yields
+
+        string pairedDoc = "<FastPathSelfClosingHolder><N></N></FastPathSelfClosingHolder>";
+        var fastPaired = new FastPathSelfClosingContext(new XmlSerializerOptions());
+        Assert.True(fastPaired.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc(pairedDoc), out var pv));
+        Assert.NotNull(((FastPathSelfClosingHolder)pv!).N);
+
+        // Reflection parity on the same document, field by field.
+        var reflection = S.Deserialize<FastPathSelfClosingHolder>(Doc("<FastPathSelfClosingHolder><N /></FastPathSelfClosingHolder>"), new XmlSerializerOptions())!;
+        Assert.NotNull(reflection.N);
+        Assert.Null(reflection.N!.V);
+        Assert.Equal(n.N is not null, reflection.N is not null);
+    }
+
+    [Fact]
+    public void SelfClosingWrappers_YieldEmptyCollections_OnObjectAndStringShapes()
+    {
+        var holderCtx = new FastPathSelfClosingContext(new XmlSerializerOptions());
+        Assert.True(holderCtx.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc("<FastPathSelfClosingHolder><Elems /></FastPathSelfClosingHolder>"), out var hv));
+        var holder = (FastPathSelfClosingHolder)hv!;
+        Assert.NotNull(holder.Elems);
+        Assert.Empty(holder.Elems);
+
+        // String array and string list wrappers take the same acceptance.
+        var shapeCtx = new FastPathEmptyBodyContext(new XmlSerializerOptions());
+        const string doc = "<FastPathEmptyBodyShape><Arr /><Items /></FastPathEmptyBodyShape>";
+        Assert.True(shapeCtx.TryDeserialize(typeof(FastPathEmptyBodyShape), Doc(doc), out var sv));
+        var shape = (FastPathEmptyBodyShape)sv!;
+        Assert.NotNull(shape.Arr); Assert.Empty(shape.Arr);
+        Assert.NotNull(shape.Items); Assert.Empty(shape.Items);
+
+        // Reflection agrees on both shapes.
+        var refHolder = S.Deserialize<FastPathSelfClosingHolder>(Doc("<FastPathSelfClosingHolder><Elems /></FastPathSelfClosingHolder>"), new XmlSerializerOptions())!;
+        Assert.NotNull(refHolder.Elems); Assert.Empty(refHolder.Elems);
+        var refShape = S.Deserialize<FastPathEmptyBodyShape>(Doc(doc), new XmlSerializerOptions())!;
+        Assert.NotNull(refShape.Arr); Assert.Empty(refShape.Arr);
+    }
+
+    [Fact]
+    public void SelfClosingModelItems_MaterializeDefaultEntries()
+    {
+        const string doc = "<FastPathSelfClosingHolder><Elems><Item /><Item /></Elems></FastPathSelfClosingHolder>";
+        var ctx = new FastPathSelfClosingContext(new XmlSerializerOptions());
+        Assert.True(ctx.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc(doc), out var v));
+        var holder = (FastPathSelfClosingHolder)v!;
+        Assert.Equal(2, holder.Elems.Count);      // probe items-selfclosing-entries-FIXED: [E=0,E=0]
+        Assert.All(holder.Elems, e => Assert.Equal(0, e.E));
+
+        var reflection = S.Deserialize<FastPathSelfClosingHolder>(Doc(doc), new XmlSerializerOptions())!;
+        Assert.Equal(reflection.Elems.Count, holder.Elems.Count);
+    }
+
+    [Fact]
+    public void DuplicateSelfClosingObjectMember_DeclinesAndReflectionThrowsIdentically()
+    {
+        const string doc = "<FastPathSelfClosingHolder><N /><N /></FastPathSelfClosingHolder>";
+        var gate = new FastPathSelfClosingContext(new XmlSerializerOptions());
+        Assert.False(gate.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc(doc), out _));   // seen flag declines...
+
+        // ...and reflection throws "Duplicate member", so the public route surfaces that throw either way.
+        var pub = new FastPathSelfClosingContext(new XmlSerializerOptions());
+        var viaCtx = Xunit.Record.Exception(() => S.Deserialize<FastPathSelfClosingHolder>(Doc(doc), pub));
+        var viaRef = Xunit.Record.Exception(() => S.Deserialize<FastPathSelfClosingHolder>(Doc(doc), new XmlSerializerOptions()));
+        Assert.NotNull(viaCtx);
+        Assert.Equal(viaRef!.Message, viaCtx.Message);
+        Assert.Contains("Duplicate member", viaCtx.Message);
+    }
+
+    [Fact]
+    public void AttributedSelfClosingAndUnknownSiblings_StillDeclineForFallback()
+    {
+        // Deferred ranks stay fail-closed: reflection ignores an unrelated attribute here (probe
+        // inner-with-unrelated-attr) and skips unknown children (items-junk-sibling); the generated route
+        // declines both so fallback decides, with no divergence.
+        var ctx = new FastPathSelfClosingContext(new XmlSerializerOptions());
+        Assert.False(ctx.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc("<FastPathSelfClosingHolder><N foo=\"1\" /></FastPathSelfClosingHolder>"), out _));
+        Assert.False(ctx.TryDeserialize(typeof(FastPathSelfClosingHolder), Doc("<FastPathSelfClosingHolder><Elems><Item /><Junk /></Elems></FastPathSelfClosingHolder>"), out _));
+    }
+
+    [Fact]
+    public void TextMemberModels_StayDeclinedWhilePairedFormsAndWrappersKeepAccepting()
+    {
+        // Oracle runs 9-10: the paired-empty path captures empty text through the reader loop and an empty
+        // pending cannot reproduce that (null vs ""), so self-closing shapes of text-child members decline to
+        // reflection, while the empty collection wrapper (no item construction involved) still accepts.
+        var ctx = new FastPathTextContext(new XmlSerializerOptions());
+        Assert.False(ctx.TryDeserialize(typeof(FastPathTextHolder), Doc("<FastPathTextHolder><T /></FastPathTextHolder>"), out _));
+        Assert.False(ctx.TryDeserialize(typeof(FastPathTextHolder), Doc("<FastPathTextHolder><L><Item /><Item /></L></FastPathTextHolder>"), out _));
+
+        // The public route falls back and matches reflection exactly.
+        const string doc = "<FastPathTextHolder><T /><L><Item /><Item /></L></FastPathTextHolder>";
+        var pub = new FastPathTextContext(new XmlSerializerOptions());
+        var viaCtx = S.Deserialize<FastPathTextHolder>(Doc(doc), pub)!;
+        var viaRef = S.Deserialize<FastPathTextHolder>(Doc(doc), new XmlSerializerOptions())!;
+        Assert.NotNull(viaCtx.T);
+        Assert.Equal(viaRef.T!.Text, viaCtx.T!.Text);
+        Assert.Equal(viaRef.L.Count, viaCtx.L.Count);
+
+        // Paired-empty object and empty wrapper acceptance are unchanged by the exclusion.
+        Assert.True(ctx.TryDeserialize(typeof(FastPathTextHolder), Doc("<FastPathTextHolder><T></T></FastPathTextHolder>"), out var pv));
+        Assert.Equal("", ((FastPathTextHolder)pv!).T!.Text);
+        Assert.True(ctx.TryDeserialize(typeof(FastPathTextHolder), Doc("<FastPathTextHolder><L /></FastPathTextHolder>"), out var lv));
+        Assert.Empty(((FastPathTextHolder)lv!).L);
     }
 }
