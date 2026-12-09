@@ -263,8 +263,8 @@ public sealed class FastPathOptionsFallbackTests
         Assert.False(ctx.TrySerialize(typeof(HidingBaseModel), derived, out var fastBytes));
         Assert.Null(fastBytes);
 
-        // Exact instances stay fast even with the hidden member present: Object.GetType virtual dispatch never
-        // calls it. (value.GetType() binds statically through System.Object.)
+        // Exact instances stay fast even with the hidden member present: the emitted guard casts to
+        // System.Object, whose nonvirtual GetType can never be intercepted by the hidden member.
         var exact = new HidingBaseModel { B = "b" };
         byte[] wire = S.SerializeToUtf8Bytes(exact, new XmlSerializerOptions());
         Assert.True(ctx.TrySerialize(typeof(HidingBaseModel), exact, out var exactBytes));
@@ -309,8 +309,8 @@ public class WriteDerivedModel : WriteBaseModel
 [XmlSerializable(typeof(WriteBaseModel))]
 public partial class WriteBaseContext : XmlSerializerContext;
 
-// Review P2: a model can hide object.GetType(); the emitted guard must bind through value (System.Object)
-// so virtual dispatch always observes the runtime type. The hider below returns its own declaring type even
+// Review P2: a model can hide object.GetType(); the emitted guard binds through an explicit System.Object cast
+// so the nonvirtual Object.GetType always observes the runtime type. The hider below returns its own declaring type even
 // for subclass instances, which would let an assignability-only or __v-bound check truncate silently.
 public class HidingBaseModel
 {

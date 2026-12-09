@@ -3383,8 +3383,8 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 // requires an explicit converter (not implicit type truncation).", XmlSerializer.cs), so a
                 // subclass instance declines here instead of the emitted route silently writing the base view.
                 // The check binds through an explicit System.Object cast: a model may hide GetType(), and a
-                // direct call on __v would statically bind to the hidden member. Object.GetType dispatches
-                // virtually and observes the runtime type; flow analysis keeps the cast non-null after __v is null.
+                // direct call on __v would statically bind to the hidden member. Object.GetType is nonvirtual,
+                // so the cast always observes the runtime type; flow analysis keeps it non-null after __v is null.
                 b.Append("if (__v is null || ((global::System.Object)__v).GetType() != typeof(").Append(full).Append(")) { bytes = null; return false; }");
                 b.AppendLine();
                 b.Append("var sb = new global::System.Text.StringBuilder(512);");
