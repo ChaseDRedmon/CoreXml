@@ -46,7 +46,7 @@ public sealed class WriterPrimaryFailureTests
             Assert.Equal(0, context.Resolutions);
             Assert.True(sink.CanWrite); Assert.False(sink.Disposed);
             Assert.Equal(cleanup == 0 ? 0 : 1, sink.Failures);
-            Assert.Equal(cleanup == 1 ? 1 : 7, sink.Writes);
+            Assert.Equal(cleanup == 1 ? 1 : 3, sink.Writes); // Single-span <root>, value, </root>.
             Assert.Equal(cleanup == 1 ? 0 : 1, sink.Flushes);
             string selectedRoot = route is 2 or 3 ? "r" : "Payload";
             Assert.Equal(cleanup == 1 ? "" : $"<{selectedRoot}>value</{selectedRoot}>", Encoding.UTF8.GetString(sink.ToArray()));
@@ -84,7 +84,7 @@ public sealed class WriterPrimaryFailureTests
             bool terminalCharacters = string.Equals(scenario, "characters", StringComparison.Ordinal) && cleanup == 2;
             Assert.Equal(terminalCharacters ? 0 : 1, sink.Failures);
             Assert.Equal(earlyTransport || cleanup == 1 || terminalCharacters ? 0 : 1, sink.Flushes);
-            Assert.Equal(cleanup == 1 ? 1 : scenario is "callback" or "depth" ? 3 : string.Equals(scenario, "characters", StringComparison.Ordinal) ? 10 : 13, sink.Writes);
+            Assert.Equal(cleanup == 1 ? 1 : scenario is "callback" or "depth" ? 1 : string.Equals(scenario, "characters", StringComparison.Ordinal) ? 4 : 5, sink.Writes);
             Assert.Equal(cleanup == 1 ? "" : scenario switch
             {
                 "callback" or "depth" => "<r />",
