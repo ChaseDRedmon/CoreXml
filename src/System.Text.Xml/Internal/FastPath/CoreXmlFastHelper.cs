@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
@@ -166,16 +167,16 @@ public static class CoreXmlFastHelper
         while (reader.NodeType != CoreXmlNodeType.EndElement)
         {
             if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
-                throw Error(reader, "Unexpected end of XML.");
+                ThrowError(reader, "Unexpected end of XML.");
             if (reader.NodeType is CoreXmlNodeType.Element or CoreXmlNodeType.CDATA)
-                throw Error(reader, "A nil element must be empty.");
+                ThrowError(reader, "A nil element must be empty.");
             if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
             {
                 if (!IsXmlWhitespaceOrEmpty(reader.Value))
-                    throw Error(reader, "A nil element must be empty.");
+                    ThrowError(reader, "A nil element must be empty.");
             }
             if (!reader.Read())
-                throw Error(reader, "Unexpected end of XML.");
+                ThrowError(reader, "Unexpected end of XML.");
         }
         reader.ReadEndElement();
     }
@@ -197,7 +198,7 @@ public static class CoreXmlFastHelper
                 if (string.Equals(reader.NamespaceURI, XsiNamespace, StringComparison.Ordinal) &&
                     string.Equals(reader.LocalName, "nil", StringComparison.Ordinal))
                 {
-                    throw Error(reader, $"Unexpected attribute '{reader.Name}'.");
+                    ThrowError(reader, $"Unexpected attribute '{reader.Name}'.");
                 }
             } while (reader.MoveToNextAttribute());
             reader.MoveToElement();
@@ -309,7 +310,7 @@ public static class CoreXmlFastHelper
                 while (reader.NodeType != CoreXmlNodeType.EndElement)
                 {
                     if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
-                        throw Error(reader, "Unexpected end of XML.");
+                        ThrowError(reader, "Unexpected end of XML.");
                     if (reader.NodeType == CoreXmlNodeType.Element)
                     {
                         reader.Skip();
@@ -333,7 +334,7 @@ public static class CoreXmlFastHelper
                         continue;
                     }
                     if (!reader.Read())
-                        throw Error(reader, "Unexpected end of XML.");
+                        ThrowError(reader, "Unexpected end of XML.");
                 }
                 reader.ReadEndElement();
                 if (total == 0) return [];
@@ -367,7 +368,7 @@ public static class CoreXmlFastHelper
         while (reader.NodeType != CoreXmlNodeType.EndElement)
         {
             if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
-                throw Error(reader, "Unexpected end of XML.");
+                ThrowError(reader, "Unexpected end of XML.");
             if (reader.NodeType == CoreXmlNodeType.Element)
             {
                 reader.Skip();
@@ -380,7 +381,7 @@ public static class CoreXmlFastHelper
                 else (sb ??= new StringBuilder(first)).Append(part);
             }
             if (!reader.Read())
-                throw Error(reader, "Unexpected end of XML.");
+                ThrowError(reader, "Unexpected end of XML.");
         }
         reader.ReadEndElement();
         return sb is not null ? sb.ToString() : (first ?? string.Empty);
@@ -401,4 +402,29 @@ public static class CoreXmlFastHelper
 
     public static XmlProcessingException Error(CoreXmlReader reader, string message) =>
         new(message, null, reader.LineNumber, reader.LinePosition, reader.BaseURI);
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void ThrowError(CoreXmlReader reader, string message) =>
+        throw new XmlProcessingException(message, null, reader.LineNumber, reader.LinePosition, reader.BaseURI);
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void ThrowNullCannotRepresent(CoreXmlReader reader, Type type) =>
+        throw new XmlProcessingException(
+            string.Create(CultureInfo.InvariantCulture, $"Null cannot represent '{type}'."),
+            null,
+            reader.LineNumber,
+            reader.LinePosition,
+            reader.BaseURI);
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    public static void ThrowDuplicateMember(CoreXmlReader reader) =>
+        throw new XmlProcessingException(
+            string.Create(CultureInfo.InvariantCulture, $"Duplicate member '{reader.Name}'."),
+            null,
+            reader.LineNumber,
+            reader.LinePosition,
+            reader.BaseURI);
 }

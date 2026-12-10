@@ -28,9 +28,9 @@ internal static partial class ReflectionFastRead
             ReferenceEquals(options, ctx.Options) && ctx.TryDeserialize(returnType, reader, out object? fastCtxValue))
         {
             if (reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.Closed)
-                throw CoreXmlFastHelper.Error(reader, "The XML reader is in an error state.");
+                CoreXmlFastHelper.ThrowError(reader, "The XML reader is in an error state.");
             if (checkTrailing && reader.MoveToContent() != CoreXmlNodeType.None)
-                throw CoreXmlFastHelper.Error(reader, "Content after the root element.");
+                CoreXmlFastHelper.ThrowError(reader, "Content after the root element.");
             value = fastCtxValue;
             return true;
         }
@@ -45,16 +45,16 @@ internal static partial class ReflectionFastRead
         {
             CoreXmlFastHelper.ConsumeNilElement(reader);
             if (checkTrailing && reader.MoveToContent() != CoreXmlNodeType.None)
-                throw CoreXmlFastHelper.Error(reader, "Content after the root element.");
+                CoreXmlFastHelper.ThrowError(reader, "Content after the root element.");
             value = null;
             return true;
         }
 
         object parsed = ReadObjectFromCoreReader(plan, reader, depth: 0, options.MaxDepth);
         if (reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.Closed)
-            throw CoreXmlFastHelper.Error(reader, "The XML reader is in an error state.");
+            CoreXmlFastHelper.ThrowError(reader, "The XML reader is in an error state.");
         if (checkTrailing && reader.MoveToContent() != CoreXmlNodeType.None)
-            throw CoreXmlFastHelper.Error(reader, "Content after the root element.");
+            CoreXmlFastHelper.ThrowError(reader, "Content after the root element.");
         value = parsed;
         return true;
     }
@@ -63,7 +63,7 @@ internal static partial class ReflectionFastRead
     private static object ReadObjectFromCoreReader(FastReadPlan plan, CoreXmlReader reader, int depth, int maxDepth)
     {
         if (depth >= maxDepth)
-            throw CoreXmlFastHelper.Error(reader, string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {maxDepth}."));
+            CoreXmlFastHelper.ThrowError(reader, string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {maxDepth}."));
 
         object instance = plan.CreateObject();
         ulong seenMask = 0;
@@ -89,7 +89,7 @@ internal static partial class ReflectionFastRead
                         {
                             ulong bit = 1UL << a.PropIndex;
                             if ((seenMask & bit) != 0)
-                                throw CoreXmlFastHelper.Error(reader, $"Duplicate member '{reader.Name}'.");
+                                CoreXmlFastHelper.ThrowDuplicateMember(reader);
                             seenMask |= bit;
                             object parsed = ParseScalarFromString(reader.Value, a.Scalar, a.AutoProp.PropertyType);
                             a.Setter(instance, parsed);
@@ -135,7 +135,7 @@ internal static partial class ReflectionFastRead
         while (reader.NodeType != CoreXmlNodeType.EndElement)
         {
             if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
-                throw CoreXmlFastHelper.Error(reader, "Unexpected end of XML.");
+                CoreXmlFastHelper.ThrowError(reader, "Unexpected end of XML.");
 
             if (reader.NodeType == CoreXmlNodeType.Element)
             {
@@ -172,14 +172,14 @@ internal static partial class ReflectionFastRead
 
                 ulong bit = 1UL << matched.PropIndex;
                 if ((seenMask & bit) != 0)
-                    throw CoreXmlFastHelper.Error(reader, $"Duplicate member '{reader.Name}'.");
+                    CoreXmlFastHelper.ThrowDuplicateMember(reader);
                 seenMask |= bit;
 
                 if (CoreXmlFastHelper.IsNilElement(reader))
                 {
                     CoreXmlFastHelper.ConsumeNilElement(reader);
                     if (matched.Kind == FastPropKind.ScalarElement && matched.AutoProp.PropertyType.IsValueType && !matched.IsNullableValueType)
-                        throw CoreXmlFastHelper.Error(reader, $"Null cannot represent '{matched.AutoProp.PropertyType}'.");
+                        CoreXmlFastHelper.ThrowNullCannotRepresent(reader, matched.AutoProp.PropertyType);
                     matched.Setter(instance, null);
                     continue;
                 }
@@ -192,10 +192,10 @@ internal static partial class ReflectionFastRead
             if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
             {
                 if (!CoreXmlFastHelper.IsXmlWhitespaceOrEmpty(reader.Value))
-                    throw CoreXmlFastHelper.Error(reader, "Unexpected text in an object element.");
+                    CoreXmlFastHelper.ThrowError(reader, "Unexpected text in an object element.");
             }
             if (!reader.Read())
-                throw CoreXmlFastHelper.Error(reader, "Unexpected end of XML.");
+                CoreXmlFastHelper.ThrowError(reader, "Unexpected end of XML.");
         }
 
         reader.ReadEndElement();
@@ -233,21 +233,22 @@ internal static partial class ReflectionFastRead
         }
     }
 
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ThrowMissingRequired(FastReadPlan plan, ulong seenMask, CoreXmlReader reader)
     {
         for (int i = 0; i < plan.Attributes.Length; i++)
         {
             if ((plan.RequiredMask & (1UL << plan.Attributes[i].PropIndex)) != 0 &&
                 (seenMask & (1UL << plan.Attributes[i].PropIndex)) == 0)
-                throw CoreXmlFastHelper.Error(reader, $"Required member '{plan.Attributes[i].Name}' is missing.");
+                CoreXmlFastHelper.ThrowError(reader, $"Required member '{plan.Attributes[i].Name}' is missing.");
         }
         for (int i = 0; i < plan.Elements.Length; i++)
         {
             if ((plan.RequiredMask & (1UL << plan.Elements[i].PropIndex)) != 0 &&
                 (seenMask & (1UL << plan.Elements[i].PropIndex)) == 0)
-                throw CoreXmlFastHelper.Error(reader, $"Required member '{plan.Elements[i].Name}' is missing.");
+                CoreXmlFastHelper.ThrowError(reader, $"Required member '{plan.Elements[i].Name}' is missing.");
         }
-        throw CoreXmlFastHelper.Error(reader, "A required member is missing.");
+        CoreXmlFastHelper.ThrowError(reader, "A required member is missing.");
     }
 
     [RequiresDynamicCode("XML collection construction may require runtime code generation.")]
@@ -266,7 +267,7 @@ internal static partial class ReflectionFastRead
         {
             CoreXmlFastHelper.ConsumeNilElement(reader);
             if (p.ItemType.IsValueType && !p.IsNullableValueType)
-                throw CoreXmlFastHelper.Error(reader, $"Null cannot represent '{p.ItemType}'.");
+                CoreXmlFastHelper.ThrowNullCannotRepresent(reader, p.ItemType);
             return null;
         }
         if (p.Kind is FastPropKind.NestedList or FastPropKind.NestedArray)
@@ -290,7 +291,7 @@ internal static partial class ReflectionFastRead
 
         // Wrapped collection: ScalarArray, ScalarList, NestedArray, NestedList
         if (depth >= maxDepth)
-            throw CoreXmlFastHelper.Error(reader, string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {maxDepth}."));
+            CoreXmlFastHelper.ThrowError(reader, string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {maxDepth}."));
         CoreXmlFastHelper.ValidateScalarAttributes(reader, allowNil: true);
         IList list = CreateUnwrappedList(p);
         bool empty = reader.IsEmptyElement;
@@ -300,7 +301,7 @@ internal static partial class ReflectionFastRead
             while (reader.NodeType != CoreXmlNodeType.EndElement)
             {
                 if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
-                    throw CoreXmlFastHelper.Error(reader, "Unexpected end of XML.");
+                    CoreXmlFastHelper.ThrowError(reader, "Unexpected end of XML.");
                 if (reader.NodeType == CoreXmlNodeType.Element)
                 {
                     if (!string.Equals(reader.LocalName, p.ItemName, StringComparison.Ordinal) ||
@@ -316,10 +317,10 @@ internal static partial class ReflectionFastRead
                 if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
                 {
                     if (!CoreXmlFastHelper.IsXmlWhitespaceOrEmpty(reader.Value))
-                        throw CoreXmlFastHelper.Error(reader, "Unexpected text in a collection element.");
+                        CoreXmlFastHelper.ThrowError(reader, "Unexpected text in a collection element.");
                 }
                 if (!reader.Read())
-                    throw CoreXmlFastHelper.Error(reader, "Unexpected end of XML.");
+                    CoreXmlFastHelper.ThrowError(reader, "Unexpected end of XML.");
             }
             reader.ReadEndElement();
         }

@@ -35,7 +35,7 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
         init
         {
             if (value is not (Xml10Edition.Fourth or Xml10Edition.Fifth))
-                throw new ArgumentOutOfRangeException(nameof(value));
+                ThrowHelper.ThrowArgumentOutOfRangeException(nameof(value));
             _edition = (byte)value;
         }
     }
@@ -636,7 +636,7 @@ public ref partial struct Utf8XmlReader
             byte b0 = PeekByteAt(0);
             byte b1 = PeekByteAt(1);
             if ((b0 == 0xFF && b1 == 0xFE) || (b0 == 0xFE && b1 == 0xFF))
-                throw new NotSupportedException("UTF-16 BOM is not supported by Utf8XmlReader.");
+                ThrowHelper.ThrowNotSupportedException("UTF-16 BOM is not supported by Utf8XmlReader.");
         }
         if (!EnsureAtLeast(3, out bool eof))
         {
@@ -659,8 +659,8 @@ public ref partial struct Utf8XmlReader
         {
             if (_isFinalBlock)
             {
-                if (_depth != 0) throw new FormatException("Unexpected end of XML: unclosed element.");
-                if ((_docFlags & FlagRootStarted) == 0) throw new FormatException("Missing root element.");
+                if (_depth != 0) ThrowHelper.ThrowFormatException("Unexpected end of XML: unclosed element.");
+                if ((_docFlags & FlagRootStarted) == 0) ThrowHelper.ThrowFormatException("Missing root element.");
             }
             return false;
         }
@@ -688,7 +688,7 @@ public ref partial struct Utf8XmlReader
             if (idx >= 0)
             {
                 if (rem[idx] != (byte)'<')
-                    throw new FormatException("Unexpected character data outside the root element.");
+                    ThrowHelper.ThrowFormatException("Unexpected character data outside the root element.");
                 if (idx == 0) return ReadMarkup();
                 ReadOnlySpan<byte> ws = rem[..idx];
                 _docFlags |= FlagAnyContentSeen;
@@ -738,7 +738,7 @@ public ref partial struct Utf8XmlReader
                 continue;
             }
             if (ch != (byte)'<')
-                throw new FormatException("Unexpected character data outside the root element.");
+                ThrowHelper.ThrowFormatException("Unexpected character data outside the root element.");
             break;
         }
         if (seqReader.End && !_isFinalBlock && count > 0)
@@ -765,7 +765,7 @@ public ref partial struct Utf8XmlReader
     {
         if (!EnsureAtLeast(2, out bool eof))
         {
-            if (eof) throw new FormatException("Unexpected end of XML inside markup.");
+            if (eof) ThrowHelper.ThrowFormatException("Unexpected end of XML inside markup.");
             return false;
         }
         byte next = PeekByteAt(1);
@@ -778,9 +778,9 @@ public ref partial struct Utf8XmlReader
     private bool ReadStartElement()
     {
         if ((_docFlags & FlagRootClosed) != 0)
-            throw new FormatException("Multiple root elements are not allowed.");
+            ThrowHelper.ThrowFormatException("Multiple root elements are not allowed.");
         if (_depth >= _options.MaxDepth)
-            throw new InvalidOperationException("Element depth quota exceeded.");
+            ThrowHelper.ThrowElementDepthQuotaExceeded();
 
         long startConsumed = BytesConsumed;
         if (_isSingleSegment || _consumed + 1 < _buffer.Length)
@@ -792,11 +792,11 @@ public ref partial struct Utf8XmlReader
                 if (!_isSingleSegment)
                     return ReadStartElementMultiSegment(startConsumed);
                 if (rem.Length > _options.MaxNameLength)
-                    throw new InvalidOperationException("XML name length quota exceeded.");
-                if (_isFinalBlock) throw new FormatException("Unterminated start tag.");
+                    ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
+                if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated start tag.");
                 return false;
             }
-            if (termIdx == 0) throw new FormatException("Empty element name.");
+            if (termIdx == 0) ThrowHelper.ThrowFormatException("Empty element name.");
             byte term = rem[termIdx];
             int extraConsume;
             Utf8XmlReaderState.ReaderPhase nextPhase;
@@ -811,10 +811,10 @@ public ref partial struct Utf8XmlReader
                 {
                     if (!_isSingleSegment)
                         return ReadStartElementMultiSegment(startConsumed);
-                    if (_isFinalBlock) throw new FormatException("Unterminated empty element tag.");
+                    if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated empty element tag.");
                     return false;
                 }
-                if (rem[termIdx + 1] != (byte)'>') throw new FormatException("Expected '>' after '/' in start tag.");
+                if (rem[termIdx + 1] != (byte)'>') ThrowHelper.ThrowFormatException("Expected '>' after '/' in start tag.");
                 extraConsume = 2;
                 nextPhase = Utf8XmlReaderState.ReaderPhase.PendingEmptyEndElement;
             }
@@ -825,7 +825,8 @@ public ref partial struct Utf8XmlReader
             }
             else
             {
-                throw new FormatException("Invalid character after element name.");
+                ThrowHelper.ThrowFormatException("Invalid character after element name.");
+                return false;
             }
             ReadOnlySpan<byte> name = rem[..termIdx];
             ValidateTagName(name, out int colonIndex);
@@ -861,14 +862,14 @@ public ref partial struct Utf8XmlReader
             }
             nameLen++;
             if (nameLen > _options.MaxNameLength)
-                throw new InvalidOperationException("XML name length quota exceeded.");
+                ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
         }
         if (!foundTerm)
         {
-            if (_isFinalBlock) throw new FormatException("Unterminated start tag.");
+            if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated start tag.");
             return false;
         }
-        if (nameLen == 0) throw new FormatException("Empty element name.");
+        if (nameLen == 0) ThrowHelper.ThrowFormatException("Empty element name.");
         bool selfClosing = false;
         long advanceExtra = 0;
         if (term == (byte)'>')
@@ -879,16 +880,16 @@ public ref partial struct Utf8XmlReader
         {
             if (!seqReader.TryRead(out byte gt))
             {
-                if (_isFinalBlock) throw new FormatException("Unterminated empty element tag.");
+                if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated empty element tag.");
                 return false;
             }
-            if (gt != (byte)'>') throw new FormatException("Expected '>' after '/' in start tag.");
+            if (gt != (byte)'>') ThrowHelper.ThrowFormatException("Expected '>' after '/' in start tag.");
             selfClosing = true;
             advanceExtra = 2;
         }
         else if (!IsXmlSpace(term))
         {
-            throw new FormatException("Invalid character after element name.");
+            ThrowHelper.ThrowFormatException("Invalid character after element name.");
         }
 
         ReadOnlySequence<byte> nameSeq = _sequence.Slice(afterLtPos, nameLen);
@@ -924,7 +925,7 @@ public ref partial struct Utf8XmlReader
     {
         if (!_isSingleSegment && _consumed >= _buffer.Length && !AdvanceToNextNonEmptySegment())
         {
-            if (_isFinalBlock) throw new FormatException("Unterminated start tag.");
+            if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated start tag.");
             return false;
         }
         if (_isSingleSegment || _consumed < _buffer.Length)
@@ -935,7 +936,7 @@ public ref partial struct Utf8XmlReader
             if (wsCount < 0)
             {
                 if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
-                if (_isFinalBlock) throw new FormatException("Unterminated start tag.");
+                if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated start tag.");
                 return false;
             }
             byte first = rem[wsCount];
@@ -951,10 +952,10 @@ public ref partial struct Utf8XmlReader
                 if (wsCount + 1 >= rem.Length)
                 {
                     if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
-                    if (_isFinalBlock) throw new FormatException("Unterminated empty element tag.");
+                    if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated empty element tag.");
                     return false;
                 }
-                if (rem[wsCount + 1] != (byte)'>') throw new FormatException("Expected '>' after '/' in start tag.");
+                if (rem[wsCount + 1] != (byte)'>') ThrowHelper.ThrowFormatException("Expected '>' after '/' in start tag.");
                 _consumed += wsCount + 2;
                 _attributeNames.Clear();
                 _phase = Utf8XmlReaderState.ReaderPhase.PendingEmptyEndElement;
@@ -962,9 +963,9 @@ public ref partial struct Utf8XmlReader
             }
             // Must have had whitespace separating from element name or previous attribute.
             if (wsCount == 0)
-                throw new FormatException("Whitespace is required before an attribute name.");
+                ThrowHelper.ThrowFormatException("Whitespace is required before an attribute name.");
             if (_attrCount >= _options.MaxAttributes)
-                throw new InvalidOperationException("Attribute quota exceeded.");
+                ThrowHelper.ThrowAttributeQuotaExceeded();
             int pos = wsCount;
             ReadOnlySpan<byte> afterWs = rem[pos..];
             int nameLen = afterWs.IndexOfAny(s_nameTerminators);
@@ -972,34 +973,34 @@ public ref partial struct Utf8XmlReader
             {
                 if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
                 if (afterWs.Length > _options.MaxNameLength)
-                    throw new InvalidOperationException("XML name length quota exceeded.");
-                if (_isFinalBlock) throw new FormatException("Unterminated attribute name.");
+                    ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
+                if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated attribute name.");
                 return false;
             }
-            if (nameLen == 0) throw new FormatException("Invalid attribute name.");
+            if (nameLen == 0) ThrowHelper.ThrowFormatException("Invalid attribute name.");
             ReadOnlySpan<byte> attrName = afterWs[..nameLen];
             if (attrName.Length > _options.MaxNameLength)
-                throw new InvalidOperationException("XML name length quota exceeded.");
+                ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
             int eqIdx = pos + nameLen;
             while (eqIdx < rem.Length && IsXmlSpace(rem[eqIdx])) eqIdx++;
             if (eqIdx >= rem.Length)
             {
                 if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
-                if (_isFinalBlock) throw new FormatException("Expected '=' after attribute name.");
+                if (_isFinalBlock) ThrowHelper.ThrowFormatException("Expected '=' after attribute name.");
                 return false;
             }
-            if (rem[eqIdx] != (byte)'=') throw new FormatException("Expected '=' after attribute name.");
+            if (rem[eqIdx] != (byte)'=') ThrowHelper.ThrowFormatException("Expected '=' after attribute name.");
             int qIdx = eqIdx + 1;
             while (qIdx < rem.Length && IsXmlSpace(rem[qIdx])) qIdx++;
             if (qIdx >= rem.Length)
             {
                 if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
-                if (_isFinalBlock) throw new FormatException("Expected quote for attribute value.");
+                if (_isFinalBlock) ThrowHelper.ThrowFormatException("Expected quote for attribute value.");
                 return false;
             }
             byte quote = rem[qIdx];
             if (quote is not ((byte)'"' or (byte)'\''))
-                throw new FormatException("Attribute value must be quoted.");
+                ThrowHelper.ThrowFormatException("Attribute value must be quoted.");
             int valStart = qIdx + 1;
             ReadOnlySpan<byte> afterQuote = rem[valStart..];
             SearchValues<byte> plainAttr = quote == (byte)'"' ? s_validPlainAttrDoubleQuote : s_validPlainAttrSingleQuote;
@@ -1011,13 +1012,13 @@ public ref partial struct Utf8XmlReader
                 if (nextSpecial < 0)
                 {
                     if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
-                    if (_isFinalBlock) throw new FormatException("Unterminated attribute value.");
+                    if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated attribute value.");
                     return false;
                 }
                 scan += nextSpecial;
                 byte ch = afterQuote[scan];
                 if (ch == quote) break;
-                if (ch == (byte)'<') throw new FormatException("Attribute value cannot contain '<'.");
+                if (ch == (byte)'<') ThrowHelper.ThrowFormatException("Attribute value cannot contain '<'.");
                 if (ch == (byte)'&')
                 {
                     escaped = true;
@@ -1025,7 +1026,7 @@ public ref partial struct Utf8XmlReader
                     {
                         if (needMore)
                             return _isSingleSegment ? false : ReadAttributeOrCloseStartTagMultiSegment();
-                        throw new FormatException("Invalid entity or character reference in attribute value.");
+                        ThrowHelper.ThrowFormatException("Invalid entity or character reference in attribute value.");
                     }
                     continue;
                 }
@@ -1036,19 +1037,19 @@ public ref partial struct Utf8XmlReader
                     continue;
                 }
                 if (ch < 0x80)
-                    throw new FormatException("Invalid XML character in attribute value.");
+                    ThrowHelper.ThrowFormatException("Invalid XML character in attribute value.");
                 if (!ValidateUtf8ScalarInSpan(afterQuote, ref scan, spanIsFinal, out bool needMoreUtf8))
                 {
                     if (needMoreUtf8)
                         return _isSingleSegment ? false : ReadAttributeOrCloseStartTagMultiSegment();
-                    throw new FormatException("Invalid UTF-8 or XML character in attribute value.");
+                    ThrowHelper.ThrowFormatException("Invalid UTF-8 or XML character in attribute value.");
                 }
             }
             ValidateTagName(attrName, out int colonIndex);
             if (_attrCount >= _options.MaxAttributes)
-                throw new InvalidOperationException("Attribute quota exceeded.");
+                ThrowHelper.ThrowAttributeQuotaExceeded();
             if (_attributeNames.Contains(attrName))
-                throw new FormatException("Duplicate attribute name.");
+                ThrowHelper.ThrowFormatException("Duplicate attribute name.");
             _attributeNames.Push(attrName);
             _attrCount++;
 
@@ -1083,7 +1084,7 @@ public ref partial struct Utf8XmlReader
         }
         if (!hasFirst)
         {
-            if (_isFinalBlock) throw new FormatException("Unterminated start tag.");
+            if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated start tag.");
             return false;
         }
         if (first == (byte)'>')
@@ -1097,25 +1098,25 @@ public ref partial struct Utf8XmlReader
         {
             if (!seqReader.TryRead(out byte gt))
             {
-                if (_isFinalBlock) throw new FormatException("Unterminated empty element tag.");
+                if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated empty element tag.");
                 return false;
             }
-            if (gt != (byte)'>') throw new FormatException("Expected '>' after '/' in start tag.");
+            if (gt != (byte)'>') ThrowHelper.ThrowFormatException("Expected '>' after '/' in start tag.");
             AdvanceToPosition(seqReader.Position, startConsumed + wsCount + 2);
             _attributeNames.Clear();
             _phase = Utf8XmlReaderState.ReaderPhase.PendingEmptyEndElement;
             return EmitPendingEmptyEndElement();
         }
         if (wsCount == 0)
-            throw new FormatException("Whitespace is required before an attribute name.");
+            ThrowHelper.ThrowFormatException("Whitespace is required before an attribute name.");
         if (_attrCount >= _options.MaxAttributes)
-            throw new InvalidOperationException("Attribute quota exceeded.");
+            ThrowHelper.ThrowAttributeQuotaExceeded();
 
         // Read attribute name starting at 'first' (which was already read).
         long nameLen = 1;
         byte afterName = 0;
         bool foundAfterName = false;
-        if (first is (byte)'=' or (byte)'?') throw new FormatException("Invalid attribute name.");
+        if (first is (byte)'=' or (byte)'?') ThrowHelper.ThrowFormatException("Invalid attribute name.");
         while (seqReader.TryRead(out byte ch))
         {
             if (ch is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n' or (byte)'/' or (byte)'>' or (byte)'=' or (byte)'?')
@@ -1126,11 +1127,11 @@ public ref partial struct Utf8XmlReader
             }
             nameLen++;
             if (nameLen > _options.MaxNameLength)
-                throw new InvalidOperationException("XML name length quota exceeded.");
+                ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
         }
         if (!foundAfterName)
         {
-            if (_isFinalBlock) throw new FormatException("Unterminated attribute name.");
+            if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated attribute name.");
             return false;
         }
         // Skip optional whitespace before '='.
@@ -1138,22 +1139,22 @@ public ref partial struct Utf8XmlReader
         {
             if (!seqReader.TryRead(out afterName))
             {
-                if (_isFinalBlock) throw new FormatException("Expected '=' after attribute name.");
+                if (_isFinalBlock) ThrowHelper.ThrowFormatException("Expected '=' after attribute name.");
                 return false;
             }
         }
-        if (afterName != (byte)'=') throw new FormatException("Expected '=' after attribute name.");
+        if (afterName != (byte)'=') ThrowHelper.ThrowFormatException("Expected '=' after attribute name.");
         byte quote;
         do
         {
             if (!seqReader.TryRead(out quote))
             {
-                if (_isFinalBlock) throw new FormatException("Expected quote for attribute value.");
+                if (_isFinalBlock) ThrowHelper.ThrowFormatException("Expected quote for attribute value.");
                 return false;
             }
         } while (IsXmlSpace(quote));
         if (quote is not ((byte)'"' or (byte)'\''))
-            throw new FormatException("Attribute value must be quoted.");
+            ThrowHelper.ThrowFormatException("Attribute value must be quoted.");
 
         SequencePosition valStartPos = seqReader.Position;
         bool escaped = false;
@@ -1166,7 +1167,7 @@ public ref partial struct Utf8XmlReader
                 closed = true;
                 break;
             }
-            if (ch == (byte)'<') throw new FormatException("Attribute value cannot contain '<'.");
+            if (ch == (byte)'<') ThrowHelper.ThrowFormatException("Attribute value cannot contain '<'.");
             if (ch == (byte)'&')
             {
                 escaped = true;
@@ -1174,7 +1175,7 @@ public ref partial struct Utf8XmlReader
                 if (refBytes < 0)
                 {
                     if (needMore) return false;
-                    throw new FormatException("Invalid entity or character reference in attribute value.");
+                    ThrowHelper.ThrowFormatException("Invalid entity or character reference in attribute value.");
                 }
                 valLen += 1 + refBytes;
                 continue;
@@ -1187,7 +1188,7 @@ public ref partial struct Utf8XmlReader
             }
             if (ch < 0x80)
             {
-                if (ch < 0x20) throw new FormatException("Invalid XML character in attribute value.");
+                if (ch < 0x20) ThrowHelper.ThrowFormatException("Invalid XML character in attribute value.");
                 valLen++;
                 continue;
             }
@@ -1195,13 +1196,13 @@ public ref partial struct Utf8XmlReader
             if (scalarExtra < 0)
             {
                 if (needMoreUtf8) return false;
-                throw new FormatException("Invalid UTF-8 or XML character in attribute value.");
+                ThrowHelper.ThrowFormatException("Invalid UTF-8 or XML character in attribute value.");
             }
             valLen += 1 + scalarExtra;
         }
         if (!closed)
         {
-            if (_isFinalBlock) throw new FormatException("Unterminated attribute value.");
+            if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated attribute value.");
             return false;
         }
 
@@ -1221,7 +1222,7 @@ public ref partial struct Utf8XmlReader
 
     private bool ReadEndElement()
     {
-        if (_depth == 0) throw new FormatException("Unexpected end tag outside any element.");
+        if (_depth == 0) ThrowHelper.ThrowFormatException("Unexpected end tag outside any element.");
         long startConsumed = BytesConsumed;
         if (_isSingleSegment || _consumed + 2 < _buffer.Length)
         {
@@ -1231,15 +1232,15 @@ public ref partial struct Utf8XmlReader
             {
                 if (!_isSingleSegment)
                     return ReadEndElementMultiSegment(startConsumed);
-                if (_isFinalBlock) throw new FormatException("Unterminated end tag.");
+                if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated end tag.");
                 return false;
             }
             int nameEnd = gtIdx;
             while (nameEnd > 0 && IsXmlSpace(rem[nameEnd - 1])) nameEnd--;
-            if (nameEnd == 0) throw new FormatException("Empty end tag name.");
+            if (nameEnd == 0) ThrowHelper.ThrowFormatException("Empty end tag name.");
             ReadOnlySpan<byte> name = rem[..nameEnd];
             if (!_elementStack.TopEquals(name))
-                throw new FormatException("Mismatched end tag name.");
+                ThrowHelper.ThrowFormatException("Mismatched end tag name.");
             _elementStack.Pop();
             _depth--;
             if (_depth == 0) _docFlags |= FlagRootClosed;
@@ -1263,32 +1264,32 @@ public ref partial struct Utf8XmlReader
         {
             if (ch == (byte)'>') { foundGt = true; break; }
             if (IsXmlSpace(ch)) { inTrailingWs = true; continue; }
-            if (inTrailingWs) throw new FormatException("Invalid whitespace inside end tag name.");
+            if (inTrailingWs) ThrowHelper.ThrowFormatException("Invalid whitespace inside end tag name.");
             nameLen++;
         }
         if (!foundGt)
         {
-            if (_isFinalBlock) throw new FormatException("Unterminated end tag.");
+            if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated end tag.");
             return false;
         }
-        if (nameLen == 0) throw new FormatException("Empty end tag name.");
+        if (nameLen == 0) ThrowHelper.ThrowFormatException("Empty end tag name.");
         ReadOnlySequence<byte> nameSeq = _sequence.Slice(afterSlashPos, nameLen);
         if (nameSeq.IsSingleSegment)
         {
             if (!_elementStack.TopEquals(nameSeq.FirstSpan))
-                throw new FormatException("Mismatched end tag name.");
+                ThrowHelper.ThrowFormatException("Mismatched end tag name.");
             _nameColonIndex = nameSeq.FirstSpan.IndexOf((byte)':');
         }
         else
         {
-            if (nameLen > _options.MaxNameLength) throw new FormatException("Mismatched end tag name.");
+            if (nameLen > _options.MaxNameLength) ThrowHelper.ThrowFormatException("Mismatched end tag name.");
             int iLen = (int)nameLen;
             if (iLen <= 256)
             {
                 Span<byte> tmp = stackalloc byte[iLen];
                 nameSeq.CopyTo(tmp);
                 if (!_elementStack.TopEquals(tmp))
-                    throw new FormatException("Mismatched end tag name.");
+                    ThrowHelper.ThrowFormatException("Mismatched end tag name.");
                 _nameColonIndex = tmp.IndexOf((byte)':');
             }
             else
@@ -1299,7 +1300,7 @@ public ref partial struct Utf8XmlReader
                     Span<byte> tmp = rented.AsSpan(0, iLen);
                     nameSeq.CopyTo(tmp);
                     if (!_elementStack.TopEquals(tmp))
-                        throw new FormatException("Mismatched end tag name.");
+                        ThrowHelper.ThrowFormatException("Mismatched end tag name.");
                     _nameColonIndex = tmp.IndexOf((byte)':');
                 }
                 finally { ArrayPool<byte>.Shared.Return(rented); }
@@ -1351,7 +1352,7 @@ public ref partial struct Utf8XmlReader
                             safeEnd = refStart;
                             break;
                         }
-                        throw new FormatException("Invalid entity or character reference in text.");
+                        ThrowHelper.ThrowFormatException("Invalid entity or character reference in text.");
                     }
                     escaped = true;
                     safeEnd = scan;
@@ -1374,7 +1375,7 @@ public ref partial struct Utf8XmlReader
                     if (scan + 2 < rem.Length)
                     {
                         if (rem[scan + 1] == (byte)']' && rem[scan + 2] == (byte)'>')
-                            throw new FormatException("Text content cannot contain ']]>'.");
+                            ThrowHelper.ThrowFormatException("Text content cannot contain ']]>'.");
                         scan++;
                         safeEnd = scan;
                         continue;
@@ -1389,7 +1390,7 @@ public ref partial struct Utf8XmlReader
                     continue;
                 }
                 if (ch < 0x80)
-                    throw new FormatException("Invalid XML character in text.");
+                    ThrowHelper.ThrowFormatException("Invalid XML character in text.");
                 int utf8Start = scan;
                 if (!ValidateUtf8ScalarInSpan(rem, ref scan, spanIsFinal, out bool needMoreUtf8))
                 {
@@ -1398,7 +1399,7 @@ public ref partial struct Utf8XmlReader
                         safeEnd = utf8Start;
                         break;
                     }
-                    throw new FormatException("Invalid UTF-8 or XML character in text.");
+                    ThrowHelper.ThrowFormatException("Invalid UTF-8 or XML character in text.");
                 }
                 safeEnd = scan;
             }
@@ -1449,7 +1450,7 @@ public ref partial struct Utf8XmlReader
                 if (refBytes < 0)
                 {
                     if (needMore) break;
-                    throw new FormatException("Invalid entity or character reference in text.");
+                    ThrowHelper.ThrowFormatException("Invalid entity or character reference in text.");
                 }
                 escaped = true;
                 safeLen += 1 + refBytes;
@@ -1471,7 +1472,7 @@ public ref partial struct Utf8XmlReader
                     look.TryRead(out byte b1);
                     look.TryRead(out byte b2);
                     if (b1 == (byte)']' && b2 == (byte)'>')
-                        throw new FormatException("Text content cannot contain ']]>'.");
+                        ThrowHelper.ThrowFormatException("Text content cannot contain ']]>'.");
                     safeLen++;
                     continue;
                 }
@@ -1482,7 +1483,7 @@ public ref partial struct Utf8XmlReader
             if (ch < 0x80)
             {
                 if (ch is not ((byte)'\t' or (byte)'\n') && ch < 0x20)
-                    throw new FormatException("Invalid XML character in text.");
+                    ThrowHelper.ThrowFormatException("Invalid XML character in text.");
                 safeLen++;
                 continue;
             }
@@ -1490,7 +1491,7 @@ public ref partial struct Utf8XmlReader
             if (scalarExtra < 0)
             {
                 if (needMoreUtf8) break;
-                throw new FormatException("Invalid UTF-8 or XML character in text.");
+                ThrowHelper.ThrowFormatException("Invalid UTF-8 or XML character in text.");
             }
             safeLen += 1 + scalarExtra;
         }
@@ -1507,7 +1508,7 @@ public ref partial struct Utf8XmlReader
     {
         if (!EnsureAtLeast(4, out bool eof))
         {
-            if (eof) throw new FormatException("Unexpected end of XML inside '<!' markup.");
+            if (eof) ThrowHelper.ThrowFormatException("Unexpected end of XML inside '<!' markup.");
             return false;
         }
         byte b2 = PeekByteAt(2);
@@ -1520,13 +1521,14 @@ public ref partial struct Utf8XmlReader
         {
             if (!EnsureAtLeast(9, out bool eofDoc))
             {
-                if (eofDoc) throw new FormatException("Invalid markup starting with '<!D'.");
+                if (eofDoc) ThrowHelper.ThrowFormatException("Invalid markup starting with '<!D'.");
                 return false;
             }
             if (MatchesLiteralAt(2, "DOCTYPE"u8))
-                throw new NotSupportedException("DTD declarations are not supported by Utf8XmlReader.");
+                ThrowHelper.ThrowNotSupportedException("DTD declarations are not supported by Utf8XmlReader.");
         }
-        throw new FormatException("Unsupported or invalid '<!' markup construct.");
+        ThrowHelper.ThrowFormatException("Unsupported or invalid '<!' markup construct.");
+        return false;
     }
 
     private bool ReadComment()
@@ -1542,7 +1544,7 @@ public ref partial struct Utf8XmlReader
                 int nextSpecial = rem[scan..].IndexOfAnyExcept(s_validCommentAscii);
                 if (nextSpecial < 0)
                 {
-                    if (_isFinalBlock) throw new FormatException("Unterminated XML comment.");
+                    if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated XML comment.");
                     return false;
                 }
                 scan += nextSpecial;
@@ -1551,18 +1553,18 @@ public ref partial struct Utf8XmlReader
                 {
                     if (scan + 1 >= rem.Length)
                     {
-                        if (_isFinalBlock) throw new FormatException("Unterminated XML comment.");
+                        if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated XML comment.");
                         return false;
                     }
                     if (rem[scan + 1] == (byte)'-')
                     {
                         if (scan + 2 >= rem.Length)
                         {
-                            if (_isFinalBlock) throw new FormatException("Unterminated XML comment.");
+                            if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated XML comment.");
                             return false;
                         }
                         if (rem[scan + 2] != (byte)'>')
-                            throw new FormatException("XML comments cannot contain '--'.");
+                            ThrowHelper.ThrowFormatException("XML comments cannot contain '--'.");
                         _docFlags |= FlagAnyMarkupSeen;
                         _tokenType = XmlTokenType.Comment;
                         _valueSpan = rem[..scan];
@@ -1574,11 +1576,11 @@ public ref partial struct Utf8XmlReader
                     continue;
                 }
                 if (ch == (byte)'\r') { hasCr = true; scan++; continue; }
-                if (ch < 0x80) throw new FormatException("Invalid XML character in comment.");
+                if (ch < 0x80) ThrowHelper.ThrowFormatException("Invalid XML character in comment.");
                 if (!ValidateUtf8ScalarInSpan(rem, ref scan, _isFinalBlock, out bool needMore))
                 {
                     if (needMore) return false;
-                    throw new FormatException("Invalid UTF-8 or XML character in comment.");
+                    ThrowHelper.ThrowFormatException("Invalid UTF-8 or XML character in comment.");
                 }
             }
         }
@@ -1597,7 +1599,7 @@ public ref partial struct Utf8XmlReader
             {
                 if (!seqReader.TryPeek(out byte next))
                 {
-                    if (_isFinalBlock) throw new FormatException("Unterminated XML comment.");
+                    if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated XML comment.");
                     return false;
                 }
                 if (next == (byte)'-')
@@ -1605,10 +1607,10 @@ public ref partial struct Utf8XmlReader
                     seqReader.Advance(1);
                     if (!seqReader.TryRead(out byte gt))
                     {
-                        if (_isFinalBlock) throw new FormatException("Unterminated XML comment.");
+                        if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated XML comment.");
                         return false;
                     }
-                    if (gt != (byte)'>') throw new FormatException("XML comments cannot contain '--'.");
+                    if (gt != (byte)'>') ThrowHelper.ThrowFormatException("XML comments cannot contain '--'.");
                     ReadOnlySequence<byte> slice = _sequence.Slice(contentPos, contentLen);
                     AdvanceToPosition(seqReader.Position, startConsumed + 4 + contentLen + 3);
                     _docFlags |= FlagAnyMarkupSeen;
@@ -1624,7 +1626,7 @@ public ref partial struct Utf8XmlReader
             if (ch < 0x80)
             {
                 if (ch is not ((byte)'\t' or (byte)'\n') && ch < 0x20)
-                    throw new FormatException("Invalid XML character in comment.");
+                    ThrowHelper.ThrowFormatException("Invalid XML character in comment.");
                 contentLen++;
                 continue;
             }
@@ -1632,24 +1634,24 @@ public ref partial struct Utf8XmlReader
             if (extra < 0)
             {
                 if (needMore) return false;
-                throw new FormatException("Invalid UTF-8 or XML character in comment.");
+                ThrowHelper.ThrowFormatException("Invalid UTF-8 or XML character in comment.");
             }
             contentLen += 1 + extra;
         }
-        if (_isFinalBlock) throw new FormatException("Unterminated XML comment.");
+        if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated XML comment.");
         return false;
     }
 
     private bool ReadCData()
     {
-        if (_depth == 0) throw new FormatException("CDATA section is not allowed outside the root element.");
+        if (_depth == 0) ThrowHelper.ThrowFormatException("CDATA section is not allowed outside the root element.");
         if (!EnsureAtLeast(9, out bool eof))
         {
-            if (eof) throw new FormatException("Unterminated CDATA section.");
+            if (eof) ThrowHelper.ThrowFormatException("Unterminated CDATA section.");
             return false;
         }
         if (!MatchesLiteralAt(2, "[CDATA["u8))
-            throw new FormatException("Invalid markup starting with '<!['.");
+            ThrowHelper.ThrowFormatException("Invalid markup starting with '<!['.");
 
         long startConsumed = BytesConsumed;
         if (_isSingleSegment)
@@ -1662,7 +1664,7 @@ public ref partial struct Utf8XmlReader
                 int nextSpecial = rem[scan..].IndexOfAnyExcept(s_validCDataAscii);
                 if (nextSpecial < 0)
                 {
-                    if (_isFinalBlock) throw new FormatException("Unterminated CDATA section.");
+                    if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated CDATA section.");
                     return false;
                 }
                 scan += nextSpecial;
@@ -1671,7 +1673,7 @@ public ref partial struct Utf8XmlReader
                 {
                     if (scan + 2 >= rem.Length)
                     {
-                        if (_isFinalBlock) throw new FormatException("Unterminated CDATA section.");
+                        if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated CDATA section.");
                         return false;
                     }
                     if (rem[scan + 1] == (byte)']' && rem[scan + 2] == (byte)'>')
@@ -1686,11 +1688,11 @@ public ref partial struct Utf8XmlReader
                     continue;
                 }
                 if (ch == (byte)'\r') { hasCr = true; scan++; continue; }
-                if (ch < 0x80) throw new FormatException("Invalid XML character in CDATA section.");
+                if (ch < 0x80) ThrowHelper.ThrowFormatException("Invalid XML character in CDATA section.");
                 if (!ValidateUtf8ScalarInSpan(rem, ref scan, _isFinalBlock, out bool needMore))
                 {
                     if (needMore) return false;
-                    throw new FormatException("Invalid UTF-8 or XML character in CDATA section.");
+                    ThrowHelper.ThrowFormatException("Invalid UTF-8 or XML character in CDATA section.");
                 }
             }
         }
@@ -1709,7 +1711,7 @@ public ref partial struct Utf8XmlReader
             {
                 if (seqReader.Remaining < 2)
                 {
-                    if (_isFinalBlock) throw new FormatException("Unterminated CDATA section.");
+                    if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated CDATA section.");
                     return false;
                 }
                 var look = seqReader;
@@ -1731,7 +1733,7 @@ public ref partial struct Utf8XmlReader
             if (ch < 0x80)
             {
                 if (ch is not ((byte)'\t' or (byte)'\n') && ch < 0x20)
-                    throw new FormatException("Invalid XML character in CDATA section.");
+                    ThrowHelper.ThrowFormatException("Invalid XML character in CDATA section.");
                 contentLen++;
                 continue;
             }
@@ -1739,11 +1741,11 @@ public ref partial struct Utf8XmlReader
             if (extra < 0)
             {
                 if (needMore) return false;
-                throw new FormatException("Invalid UTF-8 or XML character in CDATA section.");
+                ThrowHelper.ThrowFormatException("Invalid UTF-8 or XML character in CDATA section.");
             }
             contentLen += 1 + extra;
         }
-        if (_isFinalBlock) throw new FormatException("Unterminated CDATA section.");
+        if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated CDATA section.");
         return false;
     }
 
@@ -1757,16 +1759,16 @@ public ref partial struct Utf8XmlReader
             if (targetEnd < 0)
             {
                 if (rem.Length > _options.MaxNameLength)
-                    throw new InvalidOperationException("XML name length quota exceeded.");
-                if (_isFinalBlock) throw new FormatException("Unterminated processing instruction.");
+                    ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
+                if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated processing instruction.");
                 return false;
             }
-            if (targetEnd == 0) throw new FormatException("Empty processing instruction target.");
+            if (targetEnd == 0) ThrowHelper.ThrowFormatException("Empty processing instruction target.");
             ReadOnlySpan<byte> target = rem[..targetEnd];
             if (target.Length > _options.MaxNameLength)
-                throw new InvalidOperationException("XML name length quota exceeded.");
+                ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
             if (!XmlNameCharacters.IsUtf8NCName(target, _fourthEdition))
-                throw new FormatException("Invalid processing instruction target.");
+                ThrowHelper.ThrowFormatException("Invalid processing instruction target.");
 
             bool isXmlDecl = target.Length == 3 &&
                 (target[0] is (byte)'x' or (byte)'X') &&
@@ -1775,7 +1777,7 @@ public ref partial struct Utf8XmlReader
             if (isXmlDecl)
             {
                 if (!target.SequenceEqual("xml"u8) || (_docFlags & (FlagAnyMarkupSeen | FlagAnyContentSeen)) != 0 || _depth != 0)
-                    throw new FormatException("XML declaration must appear only at the start of the document with lowercase 'xml'.");
+                    ThrowHelper.ThrowFormatException("XML declaration must appear only at the start of the document with lowercase 'xml'.");
             }
 
             int pos = targetEnd;
@@ -1784,11 +1786,11 @@ public ref partial struct Utf8XmlReader
             {
                 if (pos + 1 >= rem.Length)
                 {
-                    if (_isFinalBlock) throw new FormatException("Unterminated processing instruction.");
+                    if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated processing instruction.");
                     return false;
                 }
-                if (rem[pos + 1] != (byte)'>') throw new FormatException("Expected '?>' to close processing instruction.");
-                if (isXmlDecl) throw new FormatException("XML declaration requires a version pseudo-attribute.");
+                if (rem[pos + 1] != (byte)'>') ThrowHelper.ThrowFormatException("Expected '?>' to close processing instruction.");
+                if (isXmlDecl) ThrowHelper.ThrowFormatException("XML declaration requires a version pseudo-attribute.");
                 _docFlags |= FlagAnyMarkupSeen;
                 _tokenType = XmlTokenType.ProcessingInstruction;
                 _nameSpan = target;
@@ -1797,7 +1799,7 @@ public ref partial struct Utf8XmlReader
                 return true;
             }
             if (!IsXmlSpace(rem[pos]))
-                throw new FormatException("Whitespace is required after processing instruction target.");
+                ThrowHelper.ThrowFormatException("Whitespace is required after processing instruction target.");
             pos++;
             while (pos < rem.Length && IsXmlSpace(rem[pos])) pos++;
             dataStart = pos;
@@ -1808,7 +1810,7 @@ public ref partial struct Utf8XmlReader
                 int nextSpecial = rem[scan..].IndexOfAnyExcept(s_validPiAscii);
                 if (nextSpecial < 0)
                 {
-                    if (_isFinalBlock) throw new FormatException("Unterminated processing instruction.");
+                    if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated processing instruction.");
                     return false;
                 }
                 scan += nextSpecial;
@@ -1817,7 +1819,7 @@ public ref partial struct Utf8XmlReader
                 {
                     if (scan + 1 >= rem.Length)
                     {
-                        if (_isFinalBlock) throw new FormatException("Unterminated processing instruction.");
+                        if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated processing instruction.");
                         return false;
                     }
                     if (rem[scan + 1] == (byte)'>')
@@ -1836,11 +1838,11 @@ public ref partial struct Utf8XmlReader
                     continue;
                 }
                 if (ch == (byte)'\r') { hasCr = true; scan++; continue; }
-                if (ch < 0x80) throw new FormatException("Invalid XML character in processing instruction.");
+                if (ch < 0x80) ThrowHelper.ThrowFormatException("Invalid XML character in processing instruction.");
                 if (!ValidateUtf8ScalarInSpan(rem, ref scan, _isFinalBlock, out bool needMore))
                 {
                     if (needMore) return false;
-                    throw new FormatException("Invalid UTF-8 or XML character in processing instruction.");
+                    ThrowHelper.ThrowFormatException("Invalid UTF-8 or XML character in processing instruction.");
                 }
             }
         }
@@ -1864,14 +1866,14 @@ public ref partial struct Utf8XmlReader
             }
             targetLen++;
             if (targetLen > _options.MaxNameLength)
-                throw new InvalidOperationException("XML name length quota exceeded.");
+                ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
         }
         if (!foundTerm)
         {
-            if (_isFinalBlock) throw new FormatException("Unterminated processing instruction.");
+            if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated processing instruction.");
             return false;
         }
-        if (targetLen == 0) throw new FormatException("Empty processing instruction target.");
+        if (targetLen == 0) ThrowHelper.ThrowFormatException("Empty processing instruction target.");
         ReadOnlySequence<byte> targetSeq = _sequence.Slice(afterQPos, targetLen);
         Span<byte> targetBuf = stackalloc byte[3];
         bool isXmlDecl = false;
@@ -1882,14 +1884,14 @@ public ref partial struct Utf8XmlReader
                 (targetBuf[1] is (byte)'m' or (byte)'M') &&
                 (targetBuf[2] is (byte)'l' or (byte)'L');
             if (isXmlDecl && (!targetBuf.SequenceEqual("xml"u8) || (_docFlags & (FlagAnyMarkupSeen | FlagAnyContentSeen)) != 0 || _depth != 0))
-                throw new FormatException("XML declaration must appear only at the start of the document with lowercase 'xml'.");
+                ThrowHelper.ThrowFormatException("XML declaration must appear only at the start of the document with lowercase 'xml'.");
         }
         if (targetLen > _options.MaxNameLength)
-            throw new InvalidOperationException("XML name length quota exceeded.");
+            ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
         if (targetSeq.IsSingleSegment)
         {
             if (!XmlNameCharacters.IsUtf8NCName(targetSeq.FirstSpan, _fourthEdition))
-                throw new FormatException("Invalid processing instruction target.");
+                ThrowHelper.ThrowFormatException("Invalid processing instruction target.");
         }
         else
         {
@@ -1899,7 +1901,7 @@ public ref partial struct Utf8XmlReader
                 Span<byte> tmp = stackalloc byte[tLen];
                 targetSeq.CopyTo(tmp);
                 if (!XmlNameCharacters.IsUtf8NCName(tmp, _fourthEdition))
-                    throw new FormatException("Invalid processing instruction target.");
+                    ThrowHelper.ThrowFormatException("Invalid processing instruction target.");
             }
             else
             {
@@ -1908,7 +1910,7 @@ public ref partial struct Utf8XmlReader
                 {
                     targetSeq.CopyTo(rented);
                     if (!XmlNameCharacters.IsUtf8NCName(rented.AsSpan(0, tLen), _fourthEdition))
-                        throw new FormatException("Invalid processing instruction target.");
+                        ThrowHelper.ThrowFormatException("Invalid processing instruction target.");
                 }
                 finally { ArrayPool<byte>.Shared.Return(rented); }
             }
@@ -1918,11 +1920,11 @@ public ref partial struct Utf8XmlReader
         {
             if (!seqReader.TryRead(out byte gt))
             {
-                if (_isFinalBlock) throw new FormatException("Unterminated processing instruction.");
+                if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated processing instruction.");
                 return false;
             }
-            if (gt != (byte)'>') throw new FormatException("Expected '?>' to close processing instruction.");
-            if (isXmlDecl) throw new FormatException("XML declaration requires a version pseudo-attribute.");
+            if (gt != (byte)'>') ThrowHelper.ThrowFormatException("Expected '?>' to close processing instruction.");
+            if (isXmlDecl) ThrowHelper.ThrowFormatException("XML declaration requires a version pseudo-attribute.");
             AdvanceToPosition(seqReader.Position, startConsumed + 2 + seqReader.Consumed);
             _docFlags |= FlagAnyMarkupSeen;
             _tokenType = XmlTokenType.ProcessingInstruction;
@@ -1930,7 +1932,7 @@ public ref partial struct Utf8XmlReader
             return true;
         }
         if (!IsXmlSpace(term))
-            throw new FormatException("Whitespace is required after processing instruction target.");
+            ThrowHelper.ThrowFormatException("Whitespace is required after processing instruction target.");
 
         while (seqReader.TryPeek(out byte ws) && IsXmlSpace(ws)) seqReader.Advance(1);
         SequencePosition dataStartPos = seqReader.Position;
@@ -1942,7 +1944,7 @@ public ref partial struct Utf8XmlReader
             {
                 if (!seqReader.TryPeek(out byte gt))
                 {
-                    if (_isFinalBlock) throw new FormatException("Unterminated processing instruction.");
+                    if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated processing instruction.");
                     return false;
                 }
                 if (gt == (byte)'>')
@@ -1985,7 +1987,7 @@ public ref partial struct Utf8XmlReader
             if (ch < 0x80)
             {
                 if (ch is not ((byte)'\t' or (byte)'\n') && ch < 0x20)
-                    throw new FormatException("Invalid XML character in processing instruction.");
+                    ThrowHelper.ThrowFormatException("Invalid XML character in processing instruction.");
                 dataLen++;
                 continue;
             }
@@ -1993,11 +1995,11 @@ public ref partial struct Utf8XmlReader
             if (extra < 0)
             {
                 if (needMore) return false;
-                throw new FormatException("Invalid UTF-8 or XML character in processing instruction.");
+                ThrowHelper.ThrowFormatException("Invalid UTF-8 or XML character in processing instruction.");
             }
             dataLen += 1 + extra;
         }
-        if (_isFinalBlock) throw new FormatException("Unterminated processing instruction.");
+        if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated processing instruction.");
         return false;
     }
 
@@ -2006,52 +2008,58 @@ public ref partial struct Utf8XmlReader
         // Expect: version = ('1.0' | '1.[0-9]+') [ S encoding = EncName ] [ S standalone = ('yes'|'no') ] S?
         ReadOnlySpan<byte> s = data;
         if (!TryReadDeclAttr(ref s, "version"u8, out ReadOnlySpan<byte> version))
-            throw new FormatException("XML declaration requires a valid version pseudo-attribute.");
+            ThrowHelper.ThrowFormatException("XML declaration requires a valid version pseudo-attribute.");
         if (fourthEdition)
         {
             if (!version.SequenceEqual("1.0"u8))
-                throw new FormatException("XML 1.0 Fourth Edition requires version '1.0'.");
+                ThrowHelper.ThrowFormatException("XML 1.0 Fourth Edition requires version '1.0'.");
         }
         else
         {
             if (version.Length < 3 || version[0] != (byte)'1' || version[1] != (byte)'.' ||
                 version[2..].ContainsAnyExceptInRange((byte)'0', (byte)'9'))
-                throw new FormatException("XML 1.0 Fifth Edition requires version '1.[0-9]+'.");
+                ThrowHelper.ThrowFormatException("XML 1.0 Fifth Edition requires version '1.[0-9]+'.");
         }
         bool hadSpace = SkipDeclSpace(ref s);
         if (!s.IsEmpty && s[0] == (byte)'e')
         {
             if (!hadSpace || !TryReadDeclAttr(ref s, "encoding"u8, out ReadOnlySpan<byte> enc))
-                throw new FormatException("Invalid XML declaration encoding pseudo-attribute.");
+            {
+                ThrowHelper.ThrowFormatException("Invalid XML declaration encoding pseudo-attribute.");
+                return;
+            }
             if (enc.IsEmpty || !((enc[0] is >= (byte)'A' and <= (byte)'Z') || (enc[0] is >= (byte)'a' and <= (byte)'z')))
-                throw new FormatException("Invalid XML declaration encoding name.");
+                ThrowHelper.ThrowFormatException("Invalid XML declaration encoding name.");
             for (int i = 1; i < enc.Length; i++)
             {
                 byte c = enc[i];
                 if (!((c is >= (byte)'A' and <= (byte)'Z') || (c is >= (byte)'a' and <= (byte)'z') ||
                       (c is >= (byte)'0' and <= (byte)'9') || c is (byte)'.' or (byte)'_' or (byte)'-'))
-                    throw new FormatException("Invalid XML declaration encoding name.");
+                    ThrowHelper.ThrowFormatException("Invalid XML declaration encoding name.");
             }
             if (expectUtf16)
             {
                 if (!EqualsAsciiIgnoreCase(enc, "utf-16"u8))
-                    throw new NotSupportedException("UTF-16 stream requires a UTF-16 encoding declaration.");
+                    ThrowHelper.ThrowNotSupportedException("UTF-16 stream requires a UTF-16 encoding declaration.");
             }
             else if (!EqualsAsciiIgnoreCase(enc, "utf-8"u8) && !EqualsAsciiIgnoreCase(enc, "utf8"u8))
             {
-                throw new NotSupportedException("Non-UTF-8 encoding declarations are not supported by Utf8XmlReader.");
+                ThrowHelper.ThrowNotSupportedException("Non-UTF-8 encoding declarations are not supported by Utf8XmlReader.");
             }
             hadSpace = SkipDeclSpace(ref s);
         }
         if (!s.IsEmpty && s[0] == (byte)'s')
         {
             if (!hadSpace || !TryReadDeclAttr(ref s, "standalone"u8, out ReadOnlySpan<byte> sd))
-                throw new FormatException("Invalid XML declaration standalone pseudo-attribute.");
+            {
+                ThrowHelper.ThrowFormatException("Invalid XML declaration standalone pseudo-attribute.");
+                return;
+            }
             if (!sd.SequenceEqual("yes"u8) && !sd.SequenceEqual("no"u8))
-                throw new FormatException("XML declaration standalone must be 'yes' or 'no'.");
+                ThrowHelper.ThrowFormatException("XML declaration standalone must be 'yes' or 'no'.");
             SkipDeclSpace(ref s);
         }
-        if (!s.IsEmpty) throw new FormatException("Unexpected trailing content in XML declaration.");
+        if (!s.IsEmpty) ThrowHelper.ThrowFormatException("Unexpected trailing content in XML declaration.");
     }
 
     private static bool SkipDeclSpace(ref ReadOnlySpan<byte> s)
@@ -2100,20 +2108,20 @@ public ref partial struct Utf8XmlReader
     private readonly void ValidateTagName(ReadOnlySpan<byte> name, out int colonIndex)
     {
         if (name.Length > _options.MaxNameLength)
-            throw new InvalidOperationException("XML name length quota exceeded.");
+            ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
         if (!XmlNameCharacters.TryValidateUtf8QName(name, _fourthEdition, out colonIndex))
-            throw new FormatException("Invalid XML name.");
+            ThrowHelper.ThrowFormatException("Invalid XML name.");
     }
 
     private int ValidateAndPushStartNameSequence(ReadOnlySequence<byte> nameSeq)
     {
         if (nameSeq.Length > _options.MaxNameLength)
-            throw new InvalidOperationException("XML name length quota exceeded.");
+            ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
         if (nameSeq.IsSingleSegment)
         {
             ReadOnlySpan<byte> span = nameSeq.FirstSpan;
             if (!XmlNameCharacters.TryValidateUtf8QName(span, _fourthEdition, out int colonIndex))
-                throw new FormatException("Invalid XML name.");
+                ThrowHelper.ThrowFormatException("Invalid XML name.");
             _elementStack.Push(span);
             return colonIndex;
         }
@@ -2123,7 +2131,7 @@ public ref partial struct Utf8XmlReader
             Span<byte> tmp = stackalloc byte[len];
             nameSeq.CopyTo(tmp);
             if (!XmlNameCharacters.TryValidateUtf8QName(tmp, _fourthEdition, out int colonIndex))
-                throw new FormatException("Invalid XML name.");
+                ThrowHelper.ThrowFormatException("Invalid XML name.");
             _elementStack.Push(tmp);
             return colonIndex;
         }
@@ -2133,7 +2141,7 @@ public ref partial struct Utf8XmlReader
             Span<byte> tmp = rented.AsSpan(0, len);
             nameSeq.CopyTo(tmp);
             if (!XmlNameCharacters.TryValidateUtf8QName(tmp, _fourthEdition, out int colonIndex))
-                throw new FormatException("Invalid XML name.");
+                ThrowHelper.ThrowFormatException("Invalid XML name.");
             _elementStack.Push(tmp);
             return colonIndex;
         }
@@ -2143,16 +2151,16 @@ public ref partial struct Utf8XmlReader
     private int ValidateAndPushAttributeNameSequence(ReadOnlySequence<byte> nameSeq)
     {
         if (nameSeq.Length > _options.MaxNameLength)
-            throw new InvalidOperationException("XML name length quota exceeded.");
+            ThrowHelper.ThrowXmlNameLengthQuotaExceeded();
         if (_attrCount >= _options.MaxAttributes)
-            throw new InvalidOperationException("Attribute quota exceeded.");
+            ThrowHelper.ThrowAttributeQuotaExceeded();
         if (nameSeq.IsSingleSegment)
         {
             ReadOnlySpan<byte> span = nameSeq.FirstSpan;
             if (!XmlNameCharacters.TryValidateUtf8QName(span, _fourthEdition, out int colonIndex))
-                throw new FormatException("Invalid XML name.");
+                ThrowHelper.ThrowFormatException("Invalid XML name.");
             if (_attributeNames.Contains(span))
-                throw new FormatException("Duplicate attribute name.");
+                ThrowHelper.ThrowFormatException("Duplicate attribute name.");
             _attributeNames.Push(span);
             return colonIndex;
         }
@@ -2162,9 +2170,9 @@ public ref partial struct Utf8XmlReader
             Span<byte> tmp = stackalloc byte[len];
             nameSeq.CopyTo(tmp);
             if (!XmlNameCharacters.TryValidateUtf8QName(tmp, _fourthEdition, out int colonIndex))
-                throw new FormatException("Invalid XML name.");
+                ThrowHelper.ThrowFormatException("Invalid XML name.");
             if (_attributeNames.Contains(tmp))
-                throw new FormatException("Duplicate attribute name.");
+                ThrowHelper.ThrowFormatException("Duplicate attribute name.");
             _attributeNames.Push(tmp);
             return colonIndex;
         }
@@ -2174,9 +2182,9 @@ public ref partial struct Utf8XmlReader
             Span<byte> tmp = rented.AsSpan(0, len);
             nameSeq.CopyTo(tmp);
             if (!XmlNameCharacters.TryValidateUtf8QName(tmp, _fourthEdition, out int colonIndex))
-                throw new FormatException("Invalid XML name.");
+                ThrowHelper.ThrowFormatException("Invalid XML name.");
             if (_attributeNames.Contains(tmp))
-                throw new FormatException("Duplicate attribute name.");
+                ThrowHelper.ThrowFormatException("Duplicate attribute name.");
             _attributeNames.Push(tmp);
             return colonIndex;
         }

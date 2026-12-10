@@ -42,7 +42,7 @@ public sealed partial class XmlSerializerGenerator
         var w = new SourceWriter(b);
         using (w.Method("public override bool TryDeserialize(global::System.Type type, global::System.Text.Xml.CoreXmlReader reader, out object? value)"))
         {
-            w.WriteLine("if (reader is null) throw new global::System.ArgumentNullException(nameof(reader));");
+            w.WriteThrowIfNull("reader");
             w.WriteIndented("if (")
                 .Append(editionCheck).Append(readInteropCheck)
                 .AppendLine("Options.Converters.Count != 0 || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.UnmappedMemberHandling != default || Options.MaxDepth != 64 || reader.NodeType != global::System.Text.Xml.CoreXmlNodeType.Element) { value = null; return false; }");
@@ -78,7 +78,7 @@ public sealed partial class XmlSerializerGenerator
         var full = ModelSymbolCache.Get(m).FullyQualifiedName;
         b.Append("private static ").Append(full).Append(" __ReadCore_").Append(FastMethodName(m))
             .AppendLine("(global::System.Text.Xml.CoreXmlReader r, int __depth) {");
-        b.AppendLine("if (__depth >= 64) throw global::System.Text.Xml.Internal.CoreXmlFastHelper.Error(r, \"XML depth exceeds the limit of 64.\");");
+        b.AppendLine("if (__depth >= 64) global::System.Text.Xml.Internal.CoreXmlFastHelper.ThrowError(r, \"XML depth exceeds the limit of 64.\");");
         b.Append("var __res = new ").Append(full).AppendLine("();");
 
         var attrProps = new List<IPropertySymbol>();
@@ -157,7 +157,7 @@ public sealed partial class XmlSerializerGenerator
                 string bitLit = "(1UL << " + bit.ToString(CultureInfo.InvariantCulture) + ")";
 
                 b.Append("case ").Append(Literal(attrName)).AppendLine(":");
-                b.Append("if ((").Append(wordVar).Append(" & ").Append(bitLit).AppendLine(") != 0) throw global::System.Text.Xml.Internal.CoreXmlFastHelper.Error(r, $\"Duplicate member '{r.Name}'.\");");
+                b.Append("if ((").Append(wordVar).Append(" & ").Append(bitLit).AppendLine(") != 0) global::System.Text.Xml.Internal.CoreXmlFastHelper.ThrowDuplicateMember(r);");
                 b.Append(wordVar).Append(" |= ").Append(bitLit).AppendLine(";");
                 EmitCoreReadAttributeAssignment(b, coreAssembly, p, propExpr);
                 b.AppendLine("break;");
@@ -237,7 +237,7 @@ public sealed partial class XmlSerializerGenerator
         }
 
         b.AppendLine("while (r.NodeType != global::System.Text.Xml.CoreXmlNodeType.EndElement) {");
-        b.AppendLine("if (r.EOF || r.NodeType == global::System.Text.Xml.CoreXmlNodeType.None) throw global::System.Text.Xml.Internal.CoreXmlFastHelper.Error(r, \"Unexpected end of XML.\");");
+        b.AppendLine("if (r.EOF || r.NodeType == global::System.Text.Xml.CoreXmlNodeType.None) global::System.Text.Xml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected end of XML.\");");
         b.AppendLine("if (r.NodeType == global::System.Text.Xml.CoreXmlNodeType.Element) {");
         b.AppendLine("string __ln = r.LocalName;");
         b.AppendLine("string __ns = r.NamespaceURI;");
@@ -278,7 +278,7 @@ public sealed partial class XmlSerializerGenerator
                 int bit = trackIdx % 64;
                 string wordVar = "__seen" + word.ToString(CultureInfo.InvariantCulture);
                 string bitLit = "(1UL << " + bit.ToString(CultureInfo.InvariantCulture) + ")";
-                b.Append("if ((").Append(wordVar).Append(" & ").Append(bitLit).AppendLine(") != 0) throw global::System.Text.Xml.Internal.CoreXmlFastHelper.Error(r, $\"Duplicate member '{r.Name}'.\");");
+                b.Append("if ((").Append(wordVar).Append(" & ").Append(bitLit).AppendLine(") != 0) global::System.Text.Xml.Internal.CoreXmlFastHelper.ThrowDuplicateMember(r);");
                 b.Append(wordVar).Append(" |= ").Append(bitLit).AppendLine(";");
 
                 EmitCoreReadElementProperty(b, coreAssembly, module, p, propExpr, readSet, suffix);
@@ -299,9 +299,9 @@ public sealed partial class XmlSerializerGenerator
         b.AppendLine("continue;");
         b.AppendLine("}");
         b.AppendLine("if (r.NodeType is global::System.Text.Xml.CoreXmlNodeType.Text or global::System.Text.Xml.CoreXmlNodeType.CDATA or global::System.Text.Xml.CoreXmlNodeType.Whitespace or global::System.Text.Xml.CoreXmlNodeType.SignificantWhitespace) {");
-        b.AppendLine("if (!global::System.Text.Xml.Internal.CoreXmlFastHelper.IsXmlWhitespaceOrEmpty(r.Value)) throw global::System.Text.Xml.Internal.CoreXmlFastHelper.Error(r, \"Unexpected text in an object element.\");");
+        b.AppendLine("if (!global::System.Text.Xml.Internal.CoreXmlFastHelper.IsXmlWhitespaceOrEmpty(r.Value)) global::System.Text.Xml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected text in an object element.\");");
         b.AppendLine("}");
-        b.AppendLine("if (!r.Read()) throw global::System.Text.Xml.Internal.CoreXmlFastHelper.Error(r, \"Unexpected end of XML.\");");
+        b.AppendLine("if (!r.Read()) global::System.Text.Xml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected end of XML.\");");
         b.AppendLine("}");
         b.AppendLine("r.ReadEndElement();");
 
@@ -322,7 +322,7 @@ public sealed partial class XmlSerializerGenerator
         foreach (var (wordVar, bitLit, xmlName) in requiredChecks)
         {
             b.Append("if ((").Append(wordVar).Append(" & ").Append(bitLit)
-                .Append(") == 0) throw global::System.Text.Xml.Internal.CoreXmlFastHelper.Error(r, ")
+                .Append(") == 0) global::System.Text.Xml.Internal.CoreXmlFastHelper.ThrowError(r, ")
                 .Append(Literal($"Required member '{xmlName}' is missing.")).AppendLine(");");
         }
     }
@@ -363,7 +363,7 @@ public sealed partial class XmlSerializerGenerator
         else
         {
             var typeFull = type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-            b.Append("throw global::System.Text.Xml.Internal.CoreXmlFastHelper.Error(r, $\"Null cannot represent '{typeof(").Append(typeFull).AppendLine(")}'.\");");
+            b.Append("global::System.Text.Xml.Internal.CoreXmlFastHelper.ThrowNullCannotRepresent(r, typeof(").Append(typeFull).AppendLine("));");
         }
         b.AppendLine("} else {");
 
@@ -401,14 +401,14 @@ public sealed partial class XmlSerializerGenerator
                 string itemNs = Literal(customItemNs ?? string.Empty);
                 var itemFull = itemType.ToDisplayString(s_fullyQualifiedNullableFormat);
 
-                b.AppendLine("if (__depth + 1 >= 64) throw global::System.Text.Xml.Internal.CoreXmlFastHelper.Error(r, \"XML depth exceeds the limit of 64.\");");
+                b.AppendLine("if (__depth + 1 >= 64) global::System.Text.Xml.Internal.CoreXmlFastHelper.ThrowError(r, \"XML depth exceeds the limit of 64.\");");
                 b.AppendLine("global::System.Text.Xml.Internal.CoreXmlFastHelper.ValidateScalarAttributes(r, allowNil: true);");
                 b.Append("var __col").Append(suffix).Append(" = new global::System.Collections.Generic.List<").Append(itemFull).AppendLine(">();");
                 b.Append("bool __cEmpty").Append(suffix).AppendLine(" = r.IsEmptyElement;");
                 b.AppendLine("r.ReadStartElement();");
                 b.Append("if (!__cEmpty").Append(suffix).AppendLine(") {");
                 b.AppendLine("while (r.NodeType != global::System.Text.Xml.CoreXmlNodeType.EndElement) {");
-                b.AppendLine("if (r.EOF || r.NodeType == global::System.Text.Xml.CoreXmlNodeType.None) throw global::System.Text.Xml.Internal.CoreXmlFastHelper.Error(r, \"Unexpected end of XML.\");");
+                b.AppendLine("if (r.EOF || r.NodeType == global::System.Text.Xml.CoreXmlNodeType.None) global::System.Text.Xml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected end of XML.\");");
                 b.AppendLine("if (r.NodeType == global::System.Text.Xml.CoreXmlNodeType.Element) {");
                 b.Append("if (!string.Equals(r.LocalName, ").Append(itemName).Append(", global::System.StringComparison.Ordinal) || !string.Equals(r.NamespaceURI, ").Append(itemNs)
                     .AppendLine(", global::System.StringComparison.Ordinal)) { r.Skip(); continue; }");
@@ -418,9 +418,9 @@ public sealed partial class XmlSerializerGenerator
                 b.AppendLine("continue;");
                 b.AppendLine("}");
                 b.AppendLine("if (r.NodeType is global::System.Text.Xml.CoreXmlNodeType.Text or global::System.Text.Xml.CoreXmlNodeType.CDATA or global::System.Text.Xml.CoreXmlNodeType.Whitespace or global::System.Text.Xml.CoreXmlNodeType.SignificantWhitespace) {");
-                b.AppendLine("if (!global::System.Text.Xml.Internal.CoreXmlFastHelper.IsXmlWhitespaceOrEmpty(r.Value)) throw global::System.Text.Xml.Internal.CoreXmlFastHelper.Error(r, \"Unexpected text in a collection element.\");");
+                b.AppendLine("if (!global::System.Text.Xml.Internal.CoreXmlFastHelper.IsXmlWhitespaceOrEmpty(r.Value)) global::System.Text.Xml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected text in a collection element.\");");
                 b.AppendLine("}");
-                b.AppendLine("if (!r.Read()) throw global::System.Text.Xml.Internal.CoreXmlFastHelper.Error(r, \"Unexpected end of XML.\");");
+                b.AppendLine("if (!r.Read()) global::System.Text.Xml.Internal.CoreXmlFastHelper.ThrowError(r, \"Unexpected end of XML.\");");
                 b.AppendLine("}");
                 b.AppendLine("r.ReadEndElement();");
                 b.AppendLine("}");
@@ -450,8 +450,8 @@ public sealed partial class XmlSerializerGenerator
         else
         {
             b.Append("global::System.Text.Xml.Internal.CoreXmlFastHelper.IsNilElement(r) ? ((global::System.Func<global::System.Text.Xml.CoreXmlReader, ").Append(itemFull)
-                .Append(">)(static __r => { global::System.Text.Xml.Internal.CoreXmlFastHelper.ConsumeNilElement(__r); throw global::System.Text.Xml.Internal.CoreXmlFastHelper.Error(__r, $\"Null cannot represent '{typeof(")
-                .Append(itemFull).Append(")}'.\"); }))(r) : ");
+                .Append(">)(static __r => { global::System.Text.Xml.Internal.CoreXmlFastHelper.ConsumeNilElement(__r); global::System.Text.Xml.Internal.CoreXmlFastHelper.ThrowNullCannotRepresent(__r, typeof(")
+                .Append(itemFull).Append(")); return default!; }))(r) : ");
         }
 
         if (unwrapped.SpecialType == SpecialType.System_String)
