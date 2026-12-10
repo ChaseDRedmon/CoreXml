@@ -186,7 +186,7 @@ public sealed class Utf8XmlWriter
         _namespaceScope = namespaceMode ? new Utf8XmlNamespaceScope(fourthEdition) : null;
         if (deferAutomaticDeclarations)
         {
-            if (!namespaceMode) throw new ArgumentException("Deferred declarations require namespace mode.", nameof(namespaceMode));
+            if (!namespaceMode) ThrowHelper.ThrowArgumentException("Deferred declarations require namespace mode.", nameof(namespaceMode));
             _deferAutomaticDeclarations = true;
         }
     }
@@ -203,16 +203,16 @@ public sealed class Utf8XmlWriter
         {
             byte[] utf8 = name.RawUtf8Bytes;
             if (utf8.Length == 0 || name.Utf16Length > _maxNameLength)
-                throw new ArgumentException("Empty name or name length quota exceeded.", nameof(name));
+                ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(name));
             bool allowQName = _namespaceScope is not null;
             if (allowQName ? !name.IsValidQName(_fourthEdition) : !name.IsValidNcName(_fourthEdition))
-                throw new ArgumentException(_fourthEdition
+                ThrowHelper.ThrowArgumentException(_fourthEdition
                     ? (allowQName ? "An XML 1.0 Fourth Edition QName is required." : "An XML 1.0 Fourth Edition NCName is required.")
                     : (allowQName ? "An XML 1.0 Fifth Edition QName is required." : "An XML 1.0 Fifth Edition NCName is required."), nameof(name));
             if (_elements.Count == _maxDepth)
-                throw new InvalidOperationException("Element depth quota exceeded.");
+                ThrowHelper.ThrowElementDepthQuotaExceeded();
             if (_rootStarted && _elements.Count == 0)
-                throw new InvalidOperationException("Only one root element is allowed.");
+                ThrowHelper.ThrowInvalidOperationException("Only one root element is allowed.");
             CloseStart();
             if (_flatChildLayout is not null && _elements.Count == 1) Write(_flatChildLayout);
             if (_namespaceScope is null)
@@ -242,13 +242,13 @@ public sealed class Utf8XmlWriter
         try
         {
             if (utf8Name.IsEmpty)
-                throw new ArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
+                ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
             int colonIndex = -1;
             bool validQName = true;
             if (_namespaceScope is null)
             {
                 if (!XmlNameCharacters.IsUtf8NCName(utf8Name, _fourthEdition))
-                    throw new ArgumentException(_fourthEdition
+                    ThrowHelper.ThrowArgumentException(_fourthEdition
                         ? "An XML 1.0 Fourth Edition NCName is required."
                         : "An XML 1.0 Fifth Edition NCName is required.", nameof(utf8Name));
             }
@@ -256,7 +256,7 @@ public sealed class Utf8XmlWriter
             {
                 validQName = XmlNameCharacters.TryValidateUtf8QName(utf8Name, _fourthEdition, out int utf8Colon);
                 if (!validQName)
-                    throw new ArgumentException(_fourthEdition
+                    ThrowHelper.ThrowArgumentException(_fourthEdition
                         ? "An XML 1.0 Fourth Edition QName is required."
                         : "An XML 1.0 Fifth Edition QName is required.", nameof(utf8Name));
                 colonIndex = utf8Colon;
@@ -264,11 +264,11 @@ public sealed class Utf8XmlWriter
             bool isAscii = Ascii.IsValid(utf8Name);
             int charCount = isAscii ? utf8Name.Length : Utf8.GetCharCount(utf8Name);
             if (charCount > _maxNameLength)
-                throw new ArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
+                ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
             if (_elements.Count == _maxDepth)
-                throw new InvalidOperationException("Element depth quota exceeded.");
+                ThrowHelper.ThrowElementDepthQuotaExceeded();
             if (_rootStarted && _elements.Count == 0)
-                throw new InvalidOperationException("Only one root element is allowed.");
+                ThrowHelper.ThrowInvalidOperationException("Only one root element is allowed.");
             CloseStart();
             if (_flatChildLayout is not null && _elements.Count == 1) Write(_flatChildLayout);
             byte[] copied = utf8Name.ToArray();
@@ -315,9 +315,9 @@ public sealed class Utf8XmlWriter
                 nameBytes = isAscii ? name.Length : Utf8.GetByteCount(name);
             }
             if (_elements.Count == _maxDepth)
-                throw new InvalidOperationException("Element depth quota exceeded.");
+                ThrowHelper.ThrowElementDepthQuotaExceeded();
             if (_rootStarted && _elements.Count == 0)
-                throw new InvalidOperationException("Only one root element is allowed.");
+                ThrowHelper.ThrowInvalidOperationException("Only one root element is allowed.");
             CloseStart();
             if (_flatChildLayout is not null && _elements.Count == 1) Write(_flatChildLayout);
             if (_namespaceScope is null)
@@ -347,13 +347,13 @@ public sealed class Utf8XmlWriter
         try
         {
             if (!_startOpen)
-                throw new InvalidOperationException("Attributes require an open start tag.");
+                ThrowHelper.ThrowInvalidOperationException("Attributes require an open start tag.");
             if (value.Length > _maxDocumentBytes - _bytesWritten - _pendingTagBytes ||
                 (_namespaceScope is not null && value.Length > _maxPendingTagBytes - _pendingTagBytes))
-                throw new InvalidOperationException("Attribute value byte quota exceeded.");
+                ThrowHelper.ThrowInvalidOperationException("Attribute value byte quota exceeded.");
             ValidateName(name, allowQName: true, out int colonIndex, out bool validQName, out bool isAsciiName);
             if (_namespaceScope is null && string.Equals(name, "xmlns", StringComparison.Ordinal))
-                throw new ArgumentException("Namespace declarations are not supported.", nameof(name));
+                ThrowHelper.ThrowArgumentException("Namespace declarations are not supported.", nameof(name));
             if (_namespaceScope is not null)
             {
                 long escapedBytes = ValidateAndMeasureUtf8Attribute(value);
@@ -388,25 +388,25 @@ public sealed class Utf8XmlWriter
         try
         {
             if (!_startOpen)
-                throw new InvalidOperationException("Attributes require an open start tag.");
+                ThrowHelper.ThrowInvalidOperationException("Attributes require an open start tag.");
             if (utf8Name.IsEmpty)
-                throw new ArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
+                ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
             if (utf8Value.Length > _maxDocumentBytes - _bytesWritten - _pendingTagBytes ||
                 (_namespaceScope is not null && utf8Value.Length > _maxPendingTagBytes - _pendingTagBytes))
-                throw new InvalidOperationException("Attribute value byte quota exceeded.");
+                ThrowHelper.ThrowInvalidOperationException("Attribute value byte quota exceeded.");
             int utf8Colon = -1;
             if (_namespaceScope is null)
             {
                 if (!XmlNameCharacters.IsUtf8NCName(utf8Name, _fourthEdition))
-                    throw new ArgumentException(_fourthEdition
+                    ThrowHelper.ThrowArgumentException(_fourthEdition
                         ? "An XML 1.0 Fourth Edition NCName is required."
                         : "An XML 1.0 Fifth Edition NCName is required.", nameof(utf8Name));
                 if (utf8Name.SequenceEqual("xmlns"u8))
-                    throw new ArgumentException("Namespace declarations are not supported.", nameof(utf8Name));
+                    ThrowHelper.ThrowArgumentException("Namespace declarations are not supported.", nameof(utf8Name));
                 bool isAsciiName = Ascii.IsValid(utf8Name);
                 int charCount = isAsciiName ? utf8Name.Length : Utf8.GetCharCount(utf8Name);
                 if (charCount > _maxNameLength)
-                    throw new ArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
+                    ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
                 ValidateUtf8XmlCharacters(utf8Value);
                 string decodedName = Utf8.GetString(utf8Name);
                 CheckAndTrackNonNamespaceAttribute(decodedName);
@@ -419,13 +419,13 @@ public sealed class Utf8XmlWriter
             else
             {
                 if (!XmlNameCharacters.TryValidateUtf8QName(utf8Name, _fourthEdition, out utf8Colon))
-                    throw new ArgumentException(_fourthEdition
+                    ThrowHelper.ThrowArgumentException(_fourthEdition
                         ? "An XML 1.0 Fourth Edition QName is required."
                         : "An XML 1.0 Fifth Edition QName is required.", nameof(utf8Name));
                 bool isAsciiName = Ascii.IsValid(utf8Name);
                 int charCount = isAsciiName ? utf8Name.Length : Utf8.GetCharCount(utf8Name);
                 if (charCount > _maxNameLength)
-                    throw new ArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
+                    ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(utf8Name));
                 long escapedBytes = ValidateAndMeasureUtf8Attribute(utf8Value);
                 string decodedName = Utf8.GetString(utf8Name);
                 CheckAndTrackNamespaceAttribute(decodedName);
@@ -449,18 +449,18 @@ public sealed class Utf8XmlWriter
         try
         {
             if (!_startOpen)
-                throw new InvalidOperationException("Attributes require an open start tag.");
+                ThrowHelper.ThrowInvalidOperationException("Attributes require an open start tag.");
             byte[] nameUtf8 = name.RawUtf8Bytes;
             if (nameUtf8.Length == 0 || name.Utf16Length > _maxNameLength)
-                throw new ArgumentException("Empty name or name length quota exceeded.", nameof(name));
+                ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(name));
             bool allowQName = _namespaceScope is not null;
             if (allowQName ? !name.IsValidQName(_fourthEdition) : !name.IsValidNcName(_fourthEdition))
-                throw new ArgumentException(_fourthEdition
+                ThrowHelper.ThrowArgumentException(_fourthEdition
                     ? (allowQName ? "An XML 1.0 Fourth Edition QName is required." : "An XML 1.0 Fourth Edition NCName is required.")
                     : (allowQName ? "An XML 1.0 Fifth Edition QName is required." : "An XML 1.0 Fifth Edition NCName is required."), nameof(name));
             string nameStr = name.Value;
             if (!allowQName && string.Equals(nameStr, "xmlns", StringComparison.Ordinal))
-                throw new ArgumentException("Namespace declarations are not supported.", nameof(name));
+                ThrowHelper.ThrowArgumentException("Namespace declarations are not supported.", nameof(name));
             ArgumentNullException.ThrowIfNull(value);
             if (allowQName)
             {
@@ -490,20 +490,20 @@ public sealed class Utf8XmlWriter
         try
         {
             if (!_startOpen)
-                throw new InvalidOperationException("Attributes require an open start tag.");
+                ThrowHelper.ThrowInvalidOperationException("Attributes require an open start tag.");
             byte[] nameUtf8 = name.RawUtf8Bytes;
             if (nameUtf8.Length == 0 || name.Utf16Length > _maxNameLength)
-                throw new ArgumentException("Empty name or name length quota exceeded.", nameof(name));
+                ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(name));
             if (!value.IsPreEscapedAttribute)
-                throw new ArgumentException("A pre-encoded XML attribute value is required (use XmlEncodedText.EncodeAttributeValue).", nameof(value));
+                ThrowHelper.ThrowArgumentException("A pre-encoded XML attribute value is required (use XmlEncodedText.EncodeAttributeValue).", nameof(value));
             bool allowQName = _namespaceScope is not null;
             if (allowQName ? !name.IsValidQName(_fourthEdition) : !name.IsValidNcName(_fourthEdition))
-                throw new ArgumentException(_fourthEdition
+                ThrowHelper.ThrowArgumentException(_fourthEdition
                     ? (allowQName ? "An XML 1.0 Fourth Edition QName is required." : "An XML 1.0 Fourth Edition NCName is required.")
                     : (allowQName ? "An XML 1.0 Fifth Edition QName is required." : "An XML 1.0 Fifth Edition NCName is required."), nameof(name));
             string nameStr = name.Value;
             if (!allowQName && string.Equals(nameStr, "xmlns", StringComparison.Ordinal))
-                throw new ArgumentException("Namespace declarations are not supported.", nameof(name));
+                ThrowHelper.ThrowArgumentException("Namespace declarations are not supported.", nameof(name));
             byte[] valUtf8 = value.RawUtf8Bytes;
             if (allowQName)
             {
@@ -557,9 +557,10 @@ public sealed class Utf8XmlWriter
         EnsureActive();
         try
         {
+            int index = 0;
             if (!_startOpen || _automaticDeclarations is null ||
-                !_automaticDeclarations.Remove(name, out int index))
-                throw new InvalidOperationException("No automatic declaration is pending.");
+                !_automaticDeclarations.Remove(name, out index))
+                ThrowHelper.ThrowInvalidOperationException("No automatic declaration is pending.");
             (_explicitAttributeOrder ??= new List<int>()).Add(index);
         }
         catch { _faulted = true; throw; }
@@ -571,10 +572,10 @@ public sealed class Utf8XmlWriter
         try
         {
             if (!_startOpen)
-                throw new InvalidOperationException("Attributes require an open start tag.");
+                ThrowHelper.ThrowInvalidOperationException("Attributes require an open start tag.");
             ValidateNameCached(name, out int colonIndex, out bool validQName, out bool isAsciiName, out int nameBytes, out bool isDeclaration);
             if (_namespaceScope is null && string.Equals(name, "xmlns", StringComparison.Ordinal))
-                throw new ArgumentException("Namespace declarations are not supported.", nameof(name));
+                ThrowHelper.ThrowArgumentException("Namespace declarations are not supported.", nameof(name));
             ArgumentNullException.ThrowIfNull(value);
             if (_namespaceScope is not null)
             {
@@ -606,11 +607,11 @@ public sealed class Utf8XmlWriter
         var pending = _pendingAttributes;
         int count = pending?.Count ?? 0;
         if (count == _maxAttributes)
-            throw new InvalidOperationException("Attribute quota exceeded.");
+            ThrowHelper.ThrowAttributeQuotaExceeded();
         if (_attributes is not null)
         {
             if (!_attributes.Add(name))
-                throw new ArgumentException("Duplicate attribute name.", nameof(name));
+                ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
             return;
         }
         if (count < 8)
@@ -621,7 +622,7 @@ public sealed class Utf8XmlWriter
                 for (int i = 0; i < span.Length; i++)
                 {
                     if (string.Equals(span[i].Name, name, StringComparison.Ordinal))
-                        throw new ArgumentException("Duplicate attribute name.", nameof(name));
+                        ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
                 }
             }
             return;
@@ -632,7 +633,7 @@ public sealed class Utf8XmlWriter
             foreach (var existing in pending) attrs.Add(existing.Name);
         }
         if (!attrs.Add(name))
-            throw new ArgumentException("Duplicate attribute name.", nameof(name));
+            ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
     }
 
     private void CheckAndTrackNonNamespaceAttribute(string name)
@@ -640,18 +641,18 @@ public sealed class Utf8XmlWriter
         if (_attributes is not null)
         {
             if (_attributes.Count == _maxAttributes)
-                throw new InvalidOperationException("Attribute quota exceeded.");
+                ThrowHelper.ThrowAttributeQuotaExceeded();
             if (!_attributes.Add(name))
-                throw new ArgumentException("Duplicate attribute name.", nameof(name));
+                ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
             return;
         }
         var small = _smallAttributes ??= new List<string>(8);
         if (small.Count == _maxAttributes)
-            throw new InvalidOperationException("Attribute quota exceeded.");
+            ThrowHelper.ThrowAttributeQuotaExceeded();
         for (int i = 0; i < small.Count; i++)
         {
             if (string.Equals(small[i], name, StringComparison.Ordinal))
-                throw new ArgumentException("Duplicate attribute name.", nameof(name));
+                ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
         }
         if (small.Count < 8)
         {
@@ -661,7 +662,7 @@ public sealed class Utf8XmlWriter
         var attrs = _attributes = new HashSet<string>(small, StringComparer.Ordinal);
         small.Clear();
         if (!attrs.Add(name))
-            throw new ArgumentException("Duplicate attribute name.", nameof(name));
+            ThrowHelper.ThrowArgumentException("Duplicate attribute name.", nameof(name));
     }
 
     public void Text(string value) => Text(value, 0, value?.Length ?? 0);
@@ -673,12 +674,12 @@ public sealed class Utf8XmlWriter
         try
         {
             if (_elements.Count == 0)
-                throw new InvalidOperationException("Text requires an element.");
+                ThrowHelper.ThrowInvalidOperationException("Text requires an element.");
             ArgumentNullException.ThrowIfNull(value);
             if (index < 0 || index > value.Length)
-                throw new ArgumentOutOfRangeException(nameof(index));
+                ThrowHelper.ThrowArgumentOutOfRangeException(nameof(index));
             if (count < 0 || count > value.Length - index)
-                throw new ArgumentOutOfRangeException(nameof(count));
+                ThrowHelper.ThrowArgumentOutOfRangeException(nameof(count));
             if (count == 0)
             {
                 CloseStart();
@@ -706,7 +707,7 @@ public sealed class Utf8XmlWriter
         try
         {
             if (_elements.Count == 0)
-                throw new InvalidOperationException("Text requires an element.");
+                ThrowHelper.ThrowInvalidOperationException("Text requires an element.");
             ValidateCharacters(text);
             CloseStart();
             WriteEscaped(text, attribute: false);
@@ -722,17 +723,17 @@ public sealed class Utf8XmlWriter
         try
         {
             if (_elements.Count == 0)
-                throw new InvalidOperationException("Text requires an element.");
+                ThrowHelper.ThrowInvalidOperationException("Text requires an element.");
             CloseStart();
             if (ascii.IsEmpty) return;
             if (ascii.Length > _maxDocumentBytes - _bytesWritten)
-                throw new InvalidOperationException("Document byte quota exceeded.");
+                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
             _inSinkCallback = true;
             try
             {
                 Span<byte> destination = _sink.GetSpan(ascii.Length);
                 if (destination.Length < ascii.Length)
-                    throw new InvalidOperationException("The sink returned an undersized buffer.");
+                    ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
                 ascii.CopyTo(destination);
                 _sink.Advance(ascii.Length);
                 _bytesWritten += ascii.Length;
@@ -750,13 +751,13 @@ public sealed class Utf8XmlWriter
         try
         {
             if (_elements.Count == 0)
-                throw new InvalidOperationException("Text requires an element.");
+                ThrowHelper.ThrowInvalidOperationException("Text requires an element.");
             if (!value.IsPreEscapedText)
-                throw new ArgumentException("A pre-encoded XML text value is required (use XmlEncodedText.EncodeText).", nameof(value));
+                ThrowHelper.ThrowArgumentException("A pre-encoded XML text value is required (use XmlEncodedText.EncodeText).", nameof(value));
             byte[] utf8 = value.RawUtf8Bytes;
             long pendingBytes = _startOpen ? (_namespaceScope is not null ? _pendingTagBytes - 1 : 1) : 0;
             if (utf8.Length > _maxDocumentBytes - _bytesWritten - pendingBytes)
-                throw new InvalidOperationException("Document byte quota exceeded.");
+                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
             CloseStart();
             if (utf8.Length != 0) WriteUtf8Direct(utf8);
         }
@@ -839,10 +840,10 @@ public sealed class Utf8XmlWriter
         try
         {
             if (_elements.Count == 0)
-                throw new InvalidOperationException("TextUtf8 requires an element.");
+                ThrowHelper.ThrowInvalidOperationException("TextUtf8 requires an element.");
             long pendingBytes = _startOpen ? (_namespaceScope is not null ? _pendingTagBytes - 1 : 1) : 0;
             if (value.Length > _maxDocumentBytes - _bytesWritten - pendingBytes)
-                throw new InvalidOperationException("Document byte quota exceeded.");
+                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
             ValidateUtf8XmlCharacters(value);
             CloseStart();
             WriteEscapedUtf8(value, attribute: false);
@@ -858,13 +859,13 @@ public sealed class Utf8XmlWriter
             if (idx < 0) return;
             value = value[idx..];
             if (value[0] < 0x80)
-                throw new ArgumentException("An invalid XML character was supplied.", nameof(value));
+                ThrowHelper.ThrowArgumentException("An invalid XML character was supplied.", nameof(value));
             while (!value.IsEmpty && value[0] >= 0x80)
             {
                 if (Rune.DecodeFromUtf8(value, out Rune scalar, out int consumed) != OperationStatus.Done)
-                    throw new ArgumentException("Invalid or incomplete UTF-8 was supplied.", nameof(value));
+                    ThrowHelper.ThrowArgumentException("Invalid or incomplete UTF-8 was supplied.", nameof(value));
                 if (scalar.Value is 0xFFFE or 0xFFFF)
-                    throw new ArgumentException("An invalid XML character was supplied.", nameof(value));
+                    ThrowHelper.ThrowArgumentException("An invalid XML character was supplied.", nameof(value));
                 value = value[consumed..];
             }
         }
@@ -897,9 +898,9 @@ public sealed class Utf8XmlWriter
                 while (!value.IsEmpty && value[0] >= 0x80)
                 {
                     if (Rune.DecodeFromUtf8(value, out Rune scalar, out int consumed) != OperationStatus.Done)
-                        throw new ArgumentException("Invalid or incomplete UTF-8 was supplied.", nameof(value));
+                        ThrowHelper.ThrowArgumentException("Invalid or incomplete UTF-8 was supplied.", nameof(value));
                     if (scalar.Value is 0xFFFE or 0xFFFF)
-                        throw new ArgumentException("An invalid XML character was supplied.", nameof(value));
+                        ThrowHelper.ThrowArgumentException("An invalid XML character was supplied.", nameof(value));
                     escapedBytes += consumed;
                     value = value[consumed..];
                 }
@@ -968,13 +969,13 @@ public sealed class Utf8XmlWriter
     private void FlushEscapedUtf8Chunk(ReadOnlySpan<byte> chunk)
     {
         if (chunk.Length > _maxDocumentBytes - _bytesWritten)
-            throw new InvalidOperationException("Document byte quota exceeded.");
+            ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
         _inSinkCallback = true;
         try
         {
             Span<byte> destination = _sink.GetSpan(chunk.Length);
             if (destination.Length < chunk.Length)
-                throw new InvalidOperationException("The sink returned an undersized buffer.");
+                ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
             chunk.CopyTo(destination);
             _sink.Advance(chunk.Length);
             _bytesWritten += chunk.Length;
@@ -1006,7 +1007,7 @@ public sealed class Utf8XmlWriter
         try
         {
             if (_elements.Count == 0)
-                throw new InvalidOperationException(base64 ? "Base64Value requires an element." : "BinHex requires an element.");
+                ThrowHelper.ThrowInvalidOperationException(base64 ? "Base64Value requires an element." : "BinHex requires an element.");
             CloseStart();
             Span<byte> scratch = stackalloc byte[1024];
             while (!value.IsEmpty)
@@ -1015,23 +1016,23 @@ public sealed class Utf8XmlWriter
                 int length = Math.Min(value.Length, base64 ? 768 : scratch.Length / 2);
                 int bytes = base64 ? 4 * ((length + 2) / 3) : length * 2;
                 if (bytes > _maxDocumentBytes - _bytesWritten)
-                    throw new InvalidOperationException("Document byte quota exceeded.");
+                    ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
                 // Encode before callbacks: even an aliasing sink cannot alter this chunk's bytes.
                 if (base64)
                 {
                     OperationStatus status = Base64.EncodeToUtf8(value[..length], scratch,
                         out int consumed, out int base64Written, isFinalBlock: true);
                     if (status != OperationStatus.Done || consumed != length || base64Written != bytes)
-                        throw new InvalidOperationException("Base64 formatting failed.");
+                        ThrowHelper.ThrowInvalidOperationException("Base64 formatting failed.");
                 }
                 else if (!Convert.TryToHexString(value[..length], scratch, out int written) || written != bytes)
-                    throw new InvalidOperationException("Hexadecimal formatting failed.");
+                    ThrowHelper.ThrowInvalidOperationException("Hexadecimal formatting failed.");
                 _inSinkCallback = true;
                 try
                 {
                     Span<byte> destination = _sink.GetSpan(bytes);
                     if (destination.Length < bytes)
-                        throw new InvalidOperationException("The sink returned an undersized buffer.");
+                        ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
                     scratch[..bytes].CopyTo(destination);
                     _sink.Advance(bytes);
                     _bytesWritten += bytes;
@@ -1052,13 +1053,13 @@ public sealed class Utf8XmlWriter
         {
             EnsureLexicalMode();
             if (_elements.Count == 0)
-                throw new InvalidOperationException("Character references require an element.");
+                ThrowHelper.ThrowInvalidOperationException("Character references require an element.");
             if (!IsXmlCharacter(scalar))
-                throw new ArgumentOutOfRangeException(nameof(scalar), "An XML 1.0 character is required.");
+                ThrowHelper.ThrowArgumentOutOfRangeException(nameof(scalar), "An XML 1.0 character is required.");
             Span<char> reference = stackalloc char[10];
             "&#x".AsSpan().CopyTo(reference);
             if (!scalar.TryFormat(reference[3..^1], out int digits, "X", CultureInfo.InvariantCulture))
-                throw new InvalidOperationException("Character reference formatting failed.");
+                ThrowHelper.ThrowInvalidOperationException("Character reference formatting failed.");
             reference[3 + digits] = ';';
             CloseStart();
             Write(reference[..(4 + digits)]);
@@ -1074,7 +1075,7 @@ public sealed class Utf8XmlWriter
         {
             EnsureLexicalMode();
             if (_elements.Count == 0)
-                throw new InvalidOperationException("Entity references require an element.");
+                ThrowHelper.ThrowInvalidOperationException("Entity references require an element.");
             ArgumentNullException.ThrowIfNull(name);
             string reference = name.Length switch
             {
@@ -1099,14 +1100,14 @@ public sealed class Utf8XmlWriter
         {
             EnsureLexicalMode();
             if (_elements.Count != 0)
-                throw new InvalidOperationException("Document whitespace requires depth zero.");
+                ThrowHelper.ThrowInvalidOperationException("Document whitespace requires depth zero.");
             ArgumentNullException.ThrowIfNull(value);
             if (value.Length == 0)
-                throw new ArgumentException("Nonempty XML whitespace is required.", nameof(value));
+                ThrowHelper.ThrowArgumentException("Nonempty XML whitespace is required.", nameof(value));
             foreach (char character in value)
             {
                 if (character is not (' ' or '\t' or '\r' or '\n'))
-                    throw new ArgumentException("Only XML S whitespace is allowed.", nameof(value));
+                    ThrowHelper.ThrowArgumentException("Only XML S whitespace is allowed.", nameof(value));
             }
             Write(value);
         }
@@ -1124,13 +1125,13 @@ public sealed class Utf8XmlWriter
         {
             EnsureLexicalMode();
             if (_elements.Count == 0)
-                throw new InvalidOperationException("Literal element whitespace requires an element.");
+                ThrowHelper.ThrowInvalidOperationException("Literal element whitespace requires an element.");
             if (value.IsEmpty)
-                throw new ArgumentException("Nonempty XML whitespace is required.", nameof(value));
+                ThrowHelper.ThrowArgumentException("Nonempty XML whitespace is required.", nameof(value));
             foreach (char character in value)
             {
                 if (character is not (' ' or '\t' or '\r' or '\n'))
-                    throw new ArgumentException("Only XML S whitespace is allowed.", nameof(value));
+                    ThrowHelper.ThrowArgumentException("Only XML S whitespace is allowed.", nameof(value));
             }
             CloseStart();
             Write(value);
@@ -1150,24 +1151,24 @@ public sealed class Utf8XmlWriter
     {
         EnsureLexicalMode();
         if (_elements.Count == 0 || _namespaceScope is null)
-            throw new InvalidOperationException("Raw XML requires an active namespace-aware element.");
+            ThrowHelper.ThrowInvalidOperationException("Raw XML requires an active namespace-aware element.");
         ArgumentNullException.ThrowIfNull(value);
         if (value.Length == 0 || value.Length > RawXmlFragmentValidator.MaxContentLength)
-            throw new ArgumentException("A bounded nonempty raw XML fragment is required.", nameof(value));
+            ThrowHelper.ThrowArgumentException("A bounded nonempty raw XML fragment is required.", nameof(value));
         int pendingCount = _pendingAttributes?.Count ?? 0;
         if (_pendingTagBytes > RawXmlFragmentValidator.MaxContextLength ||
             pendingCount > RawXmlFragmentValidator.MaxBindings)
-            throw new InvalidOperationException("Raw XML pending tag quota exceeded.");
+            ThrowHelper.ThrowInvalidOperationException("Raw XML pending tag quota exceeded.");
         long depthLimit = 1L + _maxDepth - _elements.Count;
         if (depthLimit is < 1 or > 1024)
-            throw new InvalidOperationException("Raw XML combined depth must be between 1 and 1024.");
+            ThrowHelper.ThrowInvalidOperationException("Raw XML combined depth must be between 1 and 1024.");
         var validator = _rawValidator ??= new RawXmlFragmentValidator();
         validator.Charge(value.Length);
         // Strict UTF-16 and exact remaining wire bytes are checked before committing the tag.
         int bytes = Utf8.GetByteCount(value);
         long pendingBytes = _startOpen ? _pendingTagBytes - 1 : 0; // reserved /> becomes >
         if (bytes > _maxDocumentBytes - _bytesWritten - pendingBytes)
-            throw new InvalidOperationException("Raw XML document byte quota exceeded.");
+            ThrowHelper.ThrowInvalidOperationException("Raw XML document byte quota exceeded.");
         // Charge both tentative and final pending-tag inspections before namespace validation.
         validator.Charge(2L * (_pendingTagBytes + pendingCount));
         validator.InspectScope(_namespaceScope);
@@ -1200,7 +1201,7 @@ public sealed class Utf8XmlWriter
         {
             ValidateLiteral(value, allowCarriageReturn);
             if (value.Contains("--", StringComparison.Ordinal) || value.EndsWith('-'))
-                throw new ArgumentException("Comments cannot contain -- or end in a hyphen.", nameof(value));
+                ThrowHelper.ThrowArgumentException("Comments cannot contain -- or end in a hyphen.", nameof(value));
             CloseStart();
             Write("<!--");
             Write(value);
@@ -1220,10 +1221,10 @@ public sealed class Utf8XmlWriter
             ValidateLiteral(value, allowCarriageReturn);
             ValidateName(target, allowQName: false, out _, out _, out _);
             if (string.Equals(target, "xml", StringComparison.OrdinalIgnoreCase))
-                throw new ArgumentException("The PI target xml is reserved.", nameof(target));
+                ThrowHelper.ThrowArgumentException("The PI target xml is reserved.", nameof(target));
             if (value.Contains("?>", StringComparison.Ordinal) ||
                 (!allowLeadingWhitespace && value.Length != 0 && value[0] is ' ' or '\t' or '\n' or '\r'))
-                throw new ArgumentException("PI data cannot contain ?> or start with XML whitespace.", nameof(value));
+                ThrowHelper.ThrowArgumentException("PI data cannot contain ?> or start with XML whitespace.", nameof(value));
             CloseStart();
             Write("<?");
             Write(target);
@@ -1253,9 +1254,9 @@ public sealed class Utf8XmlWriter
         {
             ValidateLiteral(value, allowCarriageReturn);
             if (_elements.Count == 0)
-                throw new InvalidOperationException("CDATA requires an element.");
+                ThrowHelper.ThrowInvalidOperationException("CDATA requires an element.");
             if (!split && value.Contains("]]>", StringComparison.Ordinal))
-                throw new ArgumentException("CDATA cannot contain ]]>.", nameof(value));
+                ThrowHelper.ThrowArgumentException("CDATA cannot contain ]]>.", nameof(value));
             CloseStart();
             Write("<![CDATA[");
             ReadOnlySpan<char> remaining = value.AsSpan();
@@ -1282,7 +1283,7 @@ public sealed class Utf8XmlWriter
         {
             EnsureLexicalMode();
             if (_operationStarted || _bytesWritten != 0)
-                throw new InvalidOperationException("The UTF-8 preamble must precede all grammar operations and output.");
+                ThrowHelper.ThrowInvalidOperationException("The UTF-8 preamble must precede all grammar operations and output.");
             Write("\uFEFF");
         }
         catch { _faulted = true; throw; }
@@ -1305,12 +1306,12 @@ public sealed class Utf8XmlWriter
         {
             EnsureLexicalMode();
             if (_operationStarted)
-                throw new InvalidOperationException("The declaration must be the first operation.");
+                ThrowHelper.ThrowInvalidOperationException("The declaration must be the first operation.");
             ArgumentNullException.ThrowIfNull(version);
             if (_fourthEdition ? !string.Equals(version, "1.0", StringComparison.Ordinal) :
                 version.Length < 3 || version[0] != '1' || version[1] != '.' ||
                 version.AsSpan(2).ContainsAnyExceptInRange('0', '9'))
-                throw new ArgumentException(_fourthEdition
+                ThrowHelper.ThrowArgumentException(_fourthEdition
                     ? "An XML 1.0 Fourth Edition VersionNum (1.0) is required."
                     : "An XML 1.0 Fifth Edition VersionNum (1.[0-9]+) is required.", nameof(version));
             _operationStarted = true;
@@ -1332,7 +1333,7 @@ public sealed class Utf8XmlWriter
     private void EnsureLexicalMode()
     {
         if (!_lexicalMode)
-            throw new InvalidOperationException("Lexical mode is not enabled.");
+            ThrowHelper.ThrowInvalidOperationException("Lexical mode is not enabled.");
     }
 
     private void ValidateLiteral(string value, bool allowCarriageReturn)
@@ -1341,7 +1342,7 @@ public sealed class Utf8XmlWriter
         ArgumentNullException.ThrowIfNull(value);
         ValidateCharacters(value);
         if (!allowCarriageReturn && value.Contains('\r', StringComparison.Ordinal))
-            throw new ArgumentException("Literal lexical data cannot contain CR.", nameof(value));
+            ThrowHelper.ThrowArgumentException("Literal lexical data cannot contain CR.", nameof(value));
     }
 
     public void EndElement() => EndElement(full: false);
@@ -1355,7 +1356,7 @@ public sealed class Utf8XmlWriter
         try
         {
             if (_elements.Count == 0)
-                throw new InvalidOperationException("There is no element to close.");
+                ThrowHelper.ThrowInvalidOperationException("There is no element to close.");
             if (_flatChildLayout is not null && _elements.Count == 1 && !_startOpen)
             {
                 // The prepared child layout begins with the actual LF or CRLF option.
@@ -1390,13 +1391,13 @@ public sealed class Utf8XmlWriter
         {
             int total = entry.Utf8ByteCount + 3;
             if (total > _maxDocumentBytes - _bytesWritten)
-                throw new InvalidOperationException("Document byte quota exceeded.");
+                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
             _inSinkCallback = true;
             try
             {
                 Span<byte> destination = _sink.GetSpan(total);
                 if (destination.Length < total)
-                    throw new InvalidOperationException("The sink returned an undersized buffer.");
+                    ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
                 destination[0] = (byte)'<';
                 destination[1] = (byte)'/';
                 int pos = CopyElementNameUtf8(entry, destination, 2);
@@ -1421,7 +1422,7 @@ public sealed class Utf8XmlWriter
         if (!_rootStarted || _elements.Count != 0)
         {
             _faulted = true;
-            throw new InvalidOperationException("A complete root element is required.");
+            ThrowHelper.ThrowInvalidOperationException("A complete root element is required.");
         }
         _completed = true;
     }
@@ -1429,9 +1430,9 @@ public sealed class Utf8XmlWriter
     private void EnsureActive(bool declaration = false)
     {
         if (_inSinkCallback)
-            throw new InvalidOperationException("Sink callbacks cannot reenter the writer.");
+            ThrowHelper.ThrowInvalidOperationException("Sink callbacks cannot reenter the writer.");
         if (_faulted || _completed)
-            throw new InvalidOperationException("The writer is faulted or completed.");
+            ThrowHelper.ThrowInvalidOperationException("The writer is faulted or completed.");
         if (!declaration) _operationStarted = true;
     }
 
@@ -1477,13 +1478,13 @@ public sealed class Utf8XmlWriter
         {
             int exactBytes = (int)wireTagBytes;
             if (exactBytes > _maxDocumentBytes - _bytesWritten)
-                throw new InvalidOperationException("Document byte quota exceeded.");
+                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
             _inSinkCallback = true;
             try
             {
                 Span<byte> destination = _sink.GetSpan(exactBytes);
                 if (destination.Length < exactBytes)
-                    throw new InvalidOperationException("The sink returned an undersized buffer.");
+                    ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
                 int pos = 0;
                 destination[pos++] = (byte)'<';
                 pos = CopyElementNameUtf8(entry, destination, pos);
@@ -1660,13 +1661,13 @@ public sealed class Utf8XmlWriter
         {
             int total = nameBytes + 1;
             if (total > _maxDocumentBytes - _bytesWritten)
-                throw new InvalidOperationException("Document byte quota exceeded.");
+                ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
             _inSinkCallback = true;
             try
             {
                 Span<byte> destination = _sink.GetSpan(total);
                 if (destination.Length < total)
-                    throw new InvalidOperationException("The sink returned an undersized buffer.");
+                    ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
                 destination[0] = (byte)'<';
                 if (isAscii) Ascii.FromUtf16(name, destination[1..], out _);
                 else System.Text.Unicode.Utf8.FromUtf16(name, destination[1..], out _, out _, replaceInvalidSequences: false);
@@ -1755,13 +1756,13 @@ public sealed class Utf8XmlWriter
     {
         if (bytes.IsEmpty) return;
         if (bytes.Length > _maxDocumentBytes - _bytesWritten)
-            throw new InvalidOperationException("Document byte quota exceeded.");
+            ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
         _inSinkCallback = true;
         try
         {
             Span<byte> destination = _sink.GetSpan(bytes.Length);
             if (destination.Length < bytes.Length)
-                throw new InvalidOperationException("The sink returned an undersized buffer.");
+                ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
             bytes.CopyTo(destination);
             _sink.Advance(bytes.Length);
             _bytesWritten += bytes.Length;
@@ -1775,7 +1776,7 @@ public sealed class Utf8XmlWriter
     {
         if (bytes > _maxPendingTagBytes - _pendingTagBytes ||
             bytes > _maxDocumentBytes - _bytesWritten - _pendingTagBytes)
-            throw new InvalidOperationException("Pending start tag byte quota exceeded.");
+            ThrowHelper.ThrowInvalidOperationException("Pending start tag byte quota exceeded.");
         _pendingTagBytes += bytes;
     }
 
@@ -1791,7 +1792,7 @@ public sealed class Utf8XmlWriter
                 byte kind = kinds[c];
                 if (kind == 1) { total++; continue; }
                 if (kind == 0)
-                    throw new ArgumentException("An invalid XML character was supplied.", nameof(value));
+                    ThrowHelper.ThrowArgumentException("An invalid XML character was supplied.", nameof(value));
                 total += c switch
                 {
                     '&' => 5,
@@ -1807,13 +1808,13 @@ public sealed class Utf8XmlWriter
             else if (!char.IsSurrogate(c))
             {
                 if (c is '\uFFFE' or '\uFFFF')
-                    throw new ArgumentException("An invalid XML character was supplied.", nameof(value));
+                    ThrowHelper.ThrowArgumentException("An invalid XML character was supplied.", nameof(value));
                 total += 3;
             }
             else
             {
                 if (!char.IsHighSurrogate(c) || i + 1 == value.Length || !char.IsLowSurrogate(value[i + 1]))
-                    throw new ArgumentException("Unpaired UTF-16 surrogate.", nameof(value));
+                    ThrowHelper.ThrowArgumentException("Unpaired UTF-16 surrogate.", nameof(value));
                 i++;
                 total += 4;
             }
@@ -1862,7 +1863,7 @@ public sealed class Utf8XmlWriter
     {
         ArgumentNullException.ThrowIfNull(name);
         if (name.Length == 0 || name.Length > _maxNameLength)
-            throw new ArgumentException("Empty name or name length quota exceeded.", nameof(name));
+            ThrowHelper.ThrowArgumentException("Empty name or name length quota exceeded.", nameof(name));
         bool allowColon = allowQName && _namespaceScope is not null;
         colonIndex = -1;
         validQName = true;
@@ -1876,7 +1877,7 @@ public sealed class Utf8XmlWriter
                 if (c == ':')
                 {
                     if (!allowColon)
-                        throw new ArgumentException(_fourthEdition
+                        ThrowHelper.ThrowArgumentException(_fourthEdition
                             ? "An XML 1.0 Fourth Edition NCName is required."
                             : "An XML 1.0 Fifth Edition NCName is required.", nameof(name));
                     if (colonIndex < 0 && !needStart && i + 1 < name.Length)
@@ -1896,7 +1897,7 @@ public sealed class Utf8XmlWriter
                     : XmlNameCharacters.IsAsciiNcNameCharacterByte((byte)c);
                 if (!ok)
                 {
-                    throw new ArgumentException(_fourthEdition
+                    ThrowHelper.ThrowArgumentException(_fourthEdition
                         ? "An XML 1.0 Fourth Edition NCName is required."
                         : "An XML 1.0 Fifth Edition NCName is required.", nameof(name));
                 }
@@ -1923,7 +1924,7 @@ public sealed class Utf8XmlWriter
             if (scalar == ':')
             {
                 if (!allowColon)
-                    throw new ArgumentException(_fourthEdition
+                    ThrowHelper.ThrowArgumentException(_fourthEdition
                         ? "An XML 1.0 Fourth Edition NCName is required."
                         : "An XML 1.0 Fifth Edition NCName is required.", nameof(name));
                 if (colonIndex < 0 && !needStart && i < name.Length)
@@ -1942,7 +1943,7 @@ public sealed class Utf8XmlWriter
                 ? XmlNameCharacters.IsStart(scalar, _fourthEdition)
                 : XmlNameCharacters.IsCharacter(scalar, _fourthEdition);
             if (!ok)
-                throw new ArgumentException(_fourthEdition
+                ThrowHelper.ThrowArgumentException(_fourthEdition
                     ? "An XML 1.0 Fourth Edition NCName is required."
                     : "An XML 1.0 Fifth Edition NCName is required.", nameof(name));
             if (needStart && !first && !XmlNameCharacters.IsStart(scalar, _fourthEdition))
@@ -1959,7 +1960,7 @@ public sealed class Utf8XmlWriter
         {
             int scalar = ReadScalar(value, ref i);
             if (!IsXmlCharacter(scalar))
-                throw new ArgumentException("An invalid XML character was supplied.", nameof(value));
+                ThrowHelper.ThrowArgumentException("An invalid XML character was supplied.", nameof(value));
         }
     }
 
@@ -1970,7 +1971,7 @@ public sealed class Utf8XmlWriter
         char first = value[index++];
         if (!char.IsSurrogate(first)) return first;
         if (!char.IsHighSurrogate(first) || index == value.Length || !char.IsLowSurrogate(value[index]))
-            throw new ArgumentException("Unpaired UTF-16 surrogate.", nameof(value));
+            ThrowHelper.ThrowArgumentException("Unpaired UTF-16 surrogate.", nameof(value));
         return char.ConvertToUtf32(first, value[index++]);
     }
 
@@ -2147,7 +2148,7 @@ public sealed class Utf8XmlWriter
                 }
                 else
                 {
-                    throw new ArgumentException("An invalid XML character was supplied.", nameof(value));
+                    ThrowHelper.ThrowArgumentException("An invalid XML character was supplied.", nameof(value));
                 }
             }
             else if (c < 0x800)
@@ -2158,7 +2159,7 @@ public sealed class Utf8XmlWriter
             else if (!char.IsSurrogate(c))
             {
                 if (c is '\uFFFE' or '\uFFFF')
-                    throw new ArgumentException("An invalid XML character was supplied.", nameof(value));
+                    ThrowHelper.ThrowArgumentException("An invalid XML character was supplied.", nameof(value));
                 dst[pos++] = (byte)(0xE0 | (c >> 12));
                 dst[pos++] = (byte)(0x80 | ((c >> 6) & 0x3F));
                 dst[pos++] = (byte)(0x80 | (c & 0x3F));
@@ -2166,7 +2167,7 @@ public sealed class Utf8XmlWriter
             else
             {
                 if (!char.IsHighSurrogate(c) || i + 1 == value.Length || !char.IsLowSurrogate(value[i + 1]))
-                    throw new ArgumentException("Unpaired UTF-16 surrogate.", nameof(value));
+                    ThrowHelper.ThrowArgumentException("Unpaired UTF-16 surrogate.", nameof(value));
                 int cp = char.ConvertToUtf32(c, value[++i]);
                 dst[pos++] = (byte)(0xF0 | (cp >> 18));
                 dst[pos++] = (byte)(0x80 | ((cp >> 12) & 0x3F));
@@ -2219,13 +2220,13 @@ public sealed class Utf8XmlWriter
             if (Ascii.IsValid(run))
             {
                 if (length > _maxDocumentBytes - _bytesWritten)
-                    throw new InvalidOperationException("Document byte quota exceeded.");
+                    ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
                 _inSinkCallback = true;
                 try
                 {
                     Span<byte> destination = _sink.GetSpan(length);
                     if (destination.Length < length)
-                        throw new InvalidOperationException("The sink returned an undersized buffer.");
+                        ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
                     Ascii.FromUtf16(run, destination, out _);
                     _sink.Advance(length);
                     _bytesWritten += length;
@@ -2241,13 +2242,13 @@ public sealed class Utf8XmlWriter
                     : (_writeScratch.Length >= length * 4 ? _writeScratch : (_writeScratch = new byte[length * 4])).AsSpan(0, length * 4);
                 int written = Utf8.GetBytes(run, scratch);
                 if (written > _maxDocumentBytes - _bytesWritten)
-                    throw new InvalidOperationException("Document byte quota exceeded.");
+                    ThrowHelper.ThrowInvalidOperationException("Document byte quota exceeded.");
                 _inSinkCallback = true;
                 try
                 {
                     Span<byte> destination = _sink.GetSpan(written);
                     if (destination.Length < written)
-                        throw new InvalidOperationException("The sink returned an undersized buffer.");
+                        ThrowHelper.ThrowInvalidOperationException("The sink returned an undersized buffer.");
                     scratch[..written].CopyTo(destination);
                     _sink.Advance(written);
                     _bytesWritten += written;

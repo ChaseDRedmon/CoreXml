@@ -23,7 +23,7 @@ internal static class Scalar
 
     internal static bool IsDefault(object value, Type type)
     {
-        if (!IsSupported(type)) throw new NotSupportedException($"Default comparison for '{type}' requires a supported XML scalar value type.");
+        if (!IsSupported(type)) ThrowHelper.ThrowNotSupportedException($"Default comparison for '{type}' requires a supported XML scalar value type.");
         if (type.IsEnum) return ContractFor(type).ZeroBox.Equals(value);
         if (type == typeof(bool)) return value is false;
         if (type == typeof(int)) return value is 0;
@@ -51,19 +51,16 @@ internal static class Scalar
         if (type == typeof(ReadOnlyMemory<byte>)) return value is ReadOnlyMemory<byte> rmem && rmem.Equals(default);
         if (Nullable.GetUnderlyingType(type) is not null)
         {
-#pragma warning disable CA2201, MA0012 // Preserves BCL unbox/nullable default-check exception parity.
-            throw new NullReferenceException();
-#pragma warning restore CA2201, MA0012
+            ThrowHelper.ThrowNullReferenceException();
         }
-        throw new ArgumentException($"Type '{type}' must be a value type.", nameof(type));
+        ThrowHelper.ThrowArgumentException($"Type '{type}' must be a value type.", nameof(type));
+        return false;
     }
 
     internal static string FormatDeclared(object value, Type type)
     {
         var actualType = Nullable.GetUnderlyingType(type) ?? type;
-#pragma warning disable MA0015 // Contract pins ParamName == null for malformed property-getter assignability failures.
-        if (!actualType.IsInstanceOfType(value)) throw new ArgumentException($"Value is not assignable to '{type}'.");
-#pragma warning restore MA0015
+        if (!actualType.IsInstanceOfType(value)) ThrowHelper.ThrowArgumentException($"Value is not assignable to '{type}'.");
         return Format(value, type);
     }
 
@@ -168,11 +165,17 @@ internal static class Scalar
             Memory<byte> v => Convert.ToBase64String(v.Span), ReadOnlyMemory<byte> v => Convert.ToBase64String(v.Span),
             Uri v => v.OriginalString, DateOnly v => v.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
             TimeOnly v => v.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture), Version v => v.ToString(),
-            _ => throw new NotSupportedException($"'{type}' is not a scalar XML value.")
+            _ => FormatUnsupported(type)
         };
         // Retain a custom memory manager while its borrowed span is encoded.
         GC.KeepAlive(value);
         return result;
+    }
+
+    private static string FormatUnsupported(Type type)
+    {
+        ThrowHelper.ThrowNotAScalarXmlValue(type);
+        return string.Empty;
     }
 
     // Stock-aligned enum wire contract (#365). Reads accept exact member names only for ordinary
@@ -192,7 +195,7 @@ internal static class Scalar
     internal static string FormatEnum(Type enumType, object value)
     {
         EnumContract contract = ContractFor(enumType);
-        if (contract.OversizedMessage is not null) throw new OverflowException(contract.OversizedMessage);
+        if (contract.OversizedMessage is not null) ThrowHelper.ThrowOverflowException(contract.OversizedMessage);
         // Stock converts through IConvertible.ToInt64 too, so ulong-backed values beyond Int64 overflow in both.
         long bits = Convert.ToInt64(value, CultureInfo.InvariantCulture);
         string[] names = contract.Names;
@@ -200,7 +203,7 @@ internal static class Scalar
         for (int i = 0; i < names.Length; i++)
             if (values[i] == bits) return names[i];
         if (!contract.IsFlags)
-            throw new InvalidOperationException($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
+            ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
 
         var parts = new List<string>();
         long covered = 0;
@@ -214,7 +217,7 @@ internal static class Scalar
             }
         }
         if (covered != bits)
-            throw new InvalidOperationException($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
+            ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
 
         // Zero with no zero-valued member formats as empty text; stock serializes that as an empty element.
         return string.Join(' ', parts);
@@ -224,7 +227,7 @@ internal static class Scalar
     {
         ArgumentNullException.ThrowIfNull(text);
         EnumContract contract = ContractFor(enumType);
-        if (contract.OversizedMessage is not null) throw new OverflowException(contract.OversizedMessage); // stock rejects oversized-member ulong enums on reads too (oracle run 7)
+        if (contract.OversizedMessage is not null) ThrowHelper.ThrowOverflowException(contract.OversizedMessage); // stock rejects oversized-member ulong enums on reads too (oracle run 7)
         string[] names = contract.Names;
         long[] values = contract.Values;
         if (!contract.IsFlags)
@@ -233,7 +236,7 @@ internal static class Scalar
             // Ordinary read errors name the bare type name even for nested enums (stock-observed: "for Inner.").
             for (int i = 0; i < names.Length; i++)
                 if (string.Equals(text, names[i], StringComparison.Ordinal)) return Enum.ToObject(enumType, values[i]);
-            throw new InvalidOperationException($"Instance validation error: '{text}' is not a valid value for {enumType.Name}.");
+            ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{text}' is not a valid value for {enumType.Name}.");
         }
 
         // [Flags]: whitespace-separated exact member names, OR-combined; duplicates and padding fine.
@@ -246,7 +249,7 @@ internal static class Scalar
             for (int i = 0; i < names.Length; i++)
                 if (string.Equals(token, names[i], StringComparison.Ordinal)) { match = i; break; }
             if (match < 0)
-                throw new InvalidOperationException($"Instance validation error: '{token}' is not a valid value for global::{contract.WriteDisplay}.");
+                ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{token}' is not a valid value for global::{contract.WriteDisplay}.");
             result |= values[match];
         }
         return Enum.ToObject(enumType, result);
@@ -341,12 +344,14 @@ internal static class Scalar
         return result == 0 && value[0] == '-' ? -0d : result;
     }
 
-    internal static bool ParseBoolean(string text) => text.AsSpan().Trim(" \t\r\n") switch
+    internal static bool ParseBoolean(string text)
     {
-        "true" or "1" => true,
-        "false" or "0" => false,
-        _ => throw new FormatException($"The string '{text}' is not a valid Boolean value.")
-    };
+        ReadOnlySpan<char> trimmed = text.AsSpan().Trim(" \t\r\n");
+        if (trimmed is "true" or "1") return true;
+        if (trimmed is "false" or "0") return false;
+        ThrowHelper.ThrowInvalidBooleanFormat(text);
+        return false;
+    }
 
     internal static object Parse(string text, Type type)
     {
@@ -390,6 +395,7 @@ internal static class Scalar
         if (type == typeof(DateOnly)) return DateOnly.ParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         if (type == typeof(TimeOnly)) return TimeOnly.ParseExact(text, ["HH:mm:ss", "HH:mm:ss.FFFFFFF"], CultureInfo.InvariantCulture);
         if (type.IsEnum) return ParseEnum(text, type);
-        throw new NotSupportedException($"'{type}' is not a scalar XML value.");
+        ThrowHelper.ThrowNotAScalarXmlValue(type);
+        return null!;
     }
 }

@@ -222,9 +222,9 @@ public sealed partial class XmlSerializerGenerator
             }
             if (string.Equals(GetKind(coreAssembly, property), "Text", StringComparison.Ordinal))
             {
-                b.Append("if (member is null) throw new global::System.Text.Xml.XmlProcessingException(")
-                    .Append(Literal($"Null text '{GetMemberName(coreAssembly, property)}' has no unambiguous XML representation; use an element member."))
-                    .Append(", null, 0, 0, null); writer.Text(member); }");
+                b.Append("if (member is null) global::System.Text.Xml.Internal.XmlThrowHelper.ThrowNullTextMember(")
+                    .Append(Literal(GetMemberName(coreAssembly, property)))
+                    .Append("); writer.Text(member); }");
                 continue;
             }
             bool omitNull = GetIgnoreCondition(coreAssembly, property) == 3;

@@ -412,7 +412,7 @@ public sealed partial class XmlSerializerGenerator
                 if (canBufferWriter)
                 {
                     b.AppendLine("public override bool TrySerialize(global::System.Type type, global::System.Object? value, global::System.Buffers.IBufferWriter<byte> destination) {");
-                    b.AppendLine("if (destination is null) throw new global::System.ArgumentNullException(nameof(destination));");
+                    b.AppendLine("global::System.ArgumentNullException.ThrowIfNull(destination);");
                     b.AppendLine("global::System.Span<byte> __init = stackalloc byte[512];");
                     b.AppendLine("var sb = new global::System.Text.Xml.Internal.FastUtf8Buffer(__init);");
                     b.AppendLine("try {");
@@ -424,7 +424,7 @@ public sealed partial class XmlSerializerGenerator
                 if (canStream)
                 {
                     b.AppendLine("public override bool TrySerialize(global::System.Type type, global::System.Object? value, global::System.IO.Stream destination) {");
-                    b.AppendLine("if (destination is null) throw new global::System.ArgumentNullException(nameof(destination));");
+                    b.AppendLine("global::System.ArgumentNullException.ThrowIfNull(destination);");
                     b.AppendLine("global::System.Span<byte> __init = stackalloc byte[512];");
                     b.AppendLine("var sb = new global::System.Text.Xml.Internal.FastUtf8Buffer(__init);");
                     b.AppendLine("try {");

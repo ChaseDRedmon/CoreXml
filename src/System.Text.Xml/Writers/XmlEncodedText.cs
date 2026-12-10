@@ -74,7 +74,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
     {
         bool fourth = XmlEditionPolicy.IsFourth(edition);
         if (!XmlNameCharacters.IsUtf8NCName(utf8Value, fourth))
-            throw new ArgumentException(fourth
+            ThrowHelper.ThrowArgumentException(fourth
                 ? "An XML 1.0 Fourth Edition NCName is required."
                 : "An XML 1.0 Fifth Edition NCName is required.", nameof(utf8Value));
         bool isAscii = Ascii.IsValid(utf8Value);
@@ -103,7 +103,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
     {
         bool fourth = XmlEditionPolicy.IsFourth(edition);
         if (!XmlNameCharacters.TryValidateUtf8QName(utf8Value, fourth, out int utf8Colon))
-            throw new ArgumentException(fourth
+            ThrowHelper.ThrowArgumentException(fourth
                 ? "An XML 1.0 Fourth Edition QName is required."
                 : "An XML 1.0 Fifth Edition QName is required.", nameof(utf8Value));
         bool isAscii = Ascii.IsValid(utf8Value);
@@ -159,7 +159,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
     {
         bool fourth = XmlEditionPolicy.IsFourth(edition);
         if (!XmlNameCharacters.IsNCName(value, fourth))
-            throw new ArgumentException(fourth
+            ThrowHelper.ThrowArgumentException(fourth
                 ? "An XML 1.0 Fourth Edition NCName is required."
                 : "An XML 1.0 Fifth Edition NCName is required.", nameof(value));
         bool isAscii = Ascii.IsValid(value);
@@ -182,7 +182,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
               XmlNameCharacters.IsNCName(value[..colon], fourth) &&
               XmlNameCharacters.IsNCName(value[(colon + 1)..], fourth);
         if (!valid)
-            throw new ArgumentException(fourth
+            ThrowHelper.ThrowArgumentException(fourth
                 ? "An XML 1.0 Fourth Edition QName is required."
                 : "An XML 1.0 Fifth Edition QName is required.", nameof(value));
         bool isAscii = Ascii.IsValid(value);

@@ -47,7 +47,7 @@ internal static partial class ReflectionFastWrite
         CoreXmlWriter writer, bool ignoreNull, bool ignoreDefault, bool legacyIgnoreNull)
     {
         if (value.GetType() != plan.Type)
-            throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
+            XmlThrowHelper.ThrowPolymorphismNotSupported();
 
         writer.WriteStartElement(elemName, elemNs);
 
@@ -89,9 +89,7 @@ internal static partial class ReflectionFastWrite
                 if (val is null) continue;
                 if (a.AutoProp is null && !a.ActualType.IsInstanceOfType(val))
                 {
-#pragma warning disable MA0015 // Contract pins ParamName == null for malformed getter assignability failures.
-                    throw new ArgumentException($"Value is not assignable to '{a.PropertyType}'.");
-#pragma warning restore MA0015
+                    ThrowHelper.ThrowValueNotAssignable(a.PropertyType);
                 }
                 if (ignoreDefault && !a.IsNullableValueType && IsDefaultScalar(a.Scalar, val)) continue;
                 if (a.Scalar == FastScalarKind.String)
@@ -111,13 +109,11 @@ internal static partial class ReflectionFastWrite
             if (val is null)
             {
                 if (tp.IsNullableValueType) return;
-                throw new XmlProcessingException($"Null text '{tp.Name}' has no unambiguous XML representation; use an element member.");
+                XmlThrowHelper.ThrowNullTextMember(tp.Name);
             }
             if (tp.AutoProp is null && !tp.ActualType.IsInstanceOfType(val))
             {
-#pragma warning disable MA0015 // Contract pins ParamName == null for malformed getter assignability failures.
-                throw new ArgumentException($"Value is not assignable to '{tp.PropertyType}'.");
-#pragma warning restore MA0015
+                ThrowHelper.ThrowValueNotAssignable(tp.PropertyType);
             }
             if (tp.Scalar == FastScalarKind.String)
                 CoreXmlFastHelper.WriteTextString(writer, (string)val);
@@ -138,7 +134,7 @@ internal static partial class ReflectionFastWrite
                 if (p.IsUnwrapped) continue;
                 if (legacyIgnoreNull) continue;
                 if (p.MemberType.IsValueType && !p.IsNullableValueType)
-                    throw new InvalidOperationException($"Null cannot represent '{p.MemberType}'.");
+                    ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
                 if (ignoreNull) continue;
                 CoreXmlFastHelper.WriteNilElement(writer, p.Name, p.NamespaceUri);
                 continue;
@@ -148,9 +144,7 @@ internal static partial class ReflectionFastWrite
             {
                 if (p.AutoProp is null && !p.ActualType.IsInstanceOfType(member))
                 {
-#pragma warning disable MA0015 // Contract pins ParamName == null for malformed getter assignability failures.
-                    throw new ArgumentException($"Value is not assignable to '{p.MemberType}'.");
-#pragma warning restore MA0015
+                    ThrowHelper.ThrowValueNotAssignable(p.MemberType);
                 }
                 if (ignoreDefault && !p.IsNullableValueType && IsDefaultScalar(p.Scalar, member)) continue;
                 WriteScalarElementToCoreWriter(writer, p.Name, p.NamespaceUri, p.Scalar, p.ActualType, member);
@@ -161,13 +155,13 @@ internal static partial class ReflectionFastWrite
             {
                 FastWritePlan child = p.ChildPlan!;
                 if (p.AutoProp is null && !child.Type.IsInstanceOfType(member))
-                    throw new ArgumentException($"Value is not assignable to '{p.MemberType}'.", nameof(value));
+                    ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
                 WriteObjectToCoreWriter(child, p.Name, p.NamespaceUri, member, writer, ignoreNull, ignoreDefault, legacyIgnoreNull);
                 continue;
             }
 
             if (p.AutoProp is null && !p.MemberType.IsInstanceOfType(member))
-                throw new ArgumentException($"Value is not assignable to '{p.MemberType}'.", nameof(value));
+                ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
             WriteCollectionToCoreWriter(p, member, writer, ignoreNull, ignoreDefault, legacyIgnoreNull);
         }
     }

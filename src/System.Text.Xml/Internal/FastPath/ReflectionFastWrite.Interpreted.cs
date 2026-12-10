@@ -79,7 +79,7 @@ internal static partial class ReflectionFastWrite
         int depth, XmlSerializerOptions? options, bool indented, bool ignoreNull, bool ignoreDefault)
     {
         if (value.GetType() != plan.Type)
-            throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
+            XmlThrowHelper.ThrowPolymorphismNotSupported();
 
         bool wrote = false;
         FastWriteProp[] elems = plan.Elements;
@@ -95,7 +95,7 @@ internal static partial class ReflectionFastWrite
                 // non-nullable value types and must throw InvalidOperationException (XmlSerializer.cs:1504-1505).
                 if (options is not null && options.IgnoreNullValues) continue;
                 if (p.MemberType.IsValueType && !p.IsNullableValueType)
-                    throw new InvalidOperationException($"Null cannot represent '{p.MemberType}'.");
+                    ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
                 if (ignoreNull) continue;
                 if (indented) AppendLayout(ref sb, options, depth + 1);
                 sb.WriteBytes(string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal) ? p.NilTag : p.NilWithNsTag);
@@ -107,9 +107,7 @@ internal static partial class ReflectionFastWrite
             {
                 if (p.AutoProp is null && !p.ActualType.IsInstanceOfType(member))
                 {
-#pragma warning disable MA0015 // Contract pins ParamName == null for malformed getter assignability failures.
-                    throw new ArgumentException($"Value is not assignable to '{p.MemberType}'.");
-#pragma warning restore MA0015
+                    ThrowHelper.ThrowValueNotAssignable(p.MemberType);
                 }
                 if (ignoreDefault && !p.IsNullableValueType && IsDefaultScalar(p.Scalar, member)) continue;
                 if (indented) AppendLayout(ref sb, options, depth + 1);
@@ -157,9 +155,9 @@ internal static partial class ReflectionFastWrite
             {
                 FastWritePlan child = p.ChildPlan!;
                 if (p.AutoProp is null && !child.Type.IsInstanceOfType(member))
-                    throw new ArgumentException($"Value is not assignable to '{p.MemberType}'.", nameof(value));
+                    ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
                 if (member.GetType() != child.Type)
-                    throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
+                    XmlThrowHelper.ThrowPolymorphismNotSupported();
                 if (indented) AppendLayout(ref sb, options, depth + 1);
                 bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
                 sb.WriteBytes(p.OpenPrefix);
@@ -183,7 +181,7 @@ internal static partial class ReflectionFastWrite
 
             // Collections: ScalarArray, ScalarList, NestedArray, NestedList
             if (p.AutoProp is null && !p.MemberType.IsInstanceOfType(member))
-                throw new ArgumentException($"Value is not assignable to '{p.MemberType}'.", nameof(value));
+                ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
             if (WriteCollectionProperty(p, member, ref sb, parentNs, depth, options, indented, ignoreNull, ignoreDefault))
                 wrote = true;
         }
@@ -333,7 +331,7 @@ internal static partial class ReflectionFastWrite
             return;
         }
         if (item.GetType() != child.Type)
-            throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
+            XmlThrowHelper.ThrowPolymorphismNotSupported();
         sb.WriteBytes(p.ItemOpenPrefix);
         if (child.HasAttributes) WriteAttributes(child, item, ref sb, ignoreDefault);
         if (!itemSameNs) sb.WriteBytes(p.ItemNsDecl);
@@ -362,13 +360,11 @@ internal static partial class ReflectionFastWrite
                 sb.Write(" />"u8);
                 return false;
             }
-            throw new XmlProcessingException($"Null text '{tp.Name}' has no unambiguous XML representation; use an element member.");
+            XmlThrowHelper.ThrowNullTextMember(tp.Name);
         }
         if (tp.AutoProp is null && !tp.ActualType.IsInstanceOfType(val))
         {
-#pragma warning disable MA0015 // Contract pins ParamName == null for malformed getter assignability failures.
-            throw new ArgumentException($"Value is not assignable to '{tp.PropertyType}'.");
-#pragma warning restore MA0015
+            ThrowHelper.ThrowValueNotAssignable(tp.PropertyType);
         }
         sb.WriteByte((byte)'>');
         if (tp.Scalar == FastScalarKind.String)
@@ -402,9 +398,7 @@ internal static partial class ReflectionFastWrite
             if (val is null) continue;
             if (a.AutoProp is null && !a.ActualType.IsInstanceOfType(val))
             {
-#pragma warning disable MA0015 // Contract pins ParamName == null for malformed getter assignability failures.
-                throw new ArgumentException($"Value is not assignable to '{a.PropertyType}'.");
-#pragma warning restore MA0015
+                ThrowHelper.ThrowValueNotAssignable(a.PropertyType);
             }
             if (ignoreDefault && !a.IsNullableValueType && IsDefaultScalar(a.Scalar, val)) continue;
             sb.WriteBytes(a.Prefix);

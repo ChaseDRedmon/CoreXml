@@ -217,8 +217,11 @@ public ref partial struct Utf8XmlReader
         return Utf8Parser.TryParse(span, out value, out int consumed) && consumed == span.Length;
     }
 
-    public readonly int GetInt32() =>
-        TryGetInt32(out int value) ? value : throw new FormatException("The XML token value is not a valid Int32.");
+    public readonly int GetInt32()
+    {
+        if (!TryGetInt32(out int value)) ThrowHelper.ThrowFormatException("The XML token value is not a valid Int32.");
+        return value;
+    }
 
     public readonly bool TryGetInt64(out long value)
     {
@@ -227,8 +230,11 @@ public ref partial struct Utf8XmlReader
         return Utf8Parser.TryParse(span, out value, out int consumed) && consumed == span.Length;
     }
 
-    public readonly long GetInt64() =>
-        TryGetInt64(out long value) ? value : throw new FormatException("The XML token value is not a valid Int64.");
+    public readonly long GetInt64()
+    {
+        if (!TryGetInt64(out long value)) ThrowHelper.ThrowFormatException("The XML token value is not a valid Int64.");
+        return value;
+    }
 
     public readonly bool TryGetBoolean(out bool value)
     {
@@ -240,8 +246,11 @@ public ref partial struct Utf8XmlReader
         return false;
     }
 
-    public readonly bool GetBoolean() =>
-        TryGetBoolean(out bool value) ? value : throw new FormatException("The XML token value is not a valid XML Schema Boolean.");
+    public readonly bool GetBoolean()
+    {
+        if (!TryGetBoolean(out bool value)) ThrowHelper.ThrowFormatException("The XML token value is not a valid XML Schema Boolean.");
+        return value;
+    }
 
     public readonly bool TryGetDouble(out double value)
     {
@@ -260,8 +269,11 @@ public ref partial struct Utf8XmlReader
         return Utf8Parser.TryParse(span, out value, out int consumed) && consumed == span.Length;
     }
 
-    public readonly double GetDouble() =>
-        TryGetDouble(out double value) ? value : throw new FormatException("The XML token value is not a valid XML Schema Double.");
+    public readonly double GetDouble()
+    {
+        if (!TryGetDouble(out double value)) ThrowHelper.ThrowFormatException("The XML token value is not a valid XML Schema Double.");
+        return value;
+    }
 
     public readonly bool TryGetDecimal(out decimal value)
     {
@@ -272,8 +284,11 @@ public ref partial struct Utf8XmlReader
         return Utf8Parser.TryParse(span, out value, out int consumed) && consumed == span.Length;
     }
 
-    public readonly decimal GetDecimal() =>
-        TryGetDecimal(out decimal value) ? value : throw new FormatException("The XML token value is not a valid Decimal.");
+    public readonly decimal GetDecimal()
+    {
+        if (!TryGetDecimal(out decimal value)) ThrowHelper.ThrowFormatException("The XML token value is not a valid Decimal.");
+        return value;
+    }
 
     public readonly bool TryGetGuid(out Guid value)
     {
@@ -282,8 +297,11 @@ public ref partial struct Utf8XmlReader
         return Utf8Parser.TryParse(span, out value, out int consumed) && consumed == span.Length;
     }
 
-    public readonly Guid GetGuid() =>
-        TryGetGuid(out Guid value) ? value : throw new FormatException("The XML token value is not a valid Guid.");
+    public readonly Guid GetGuid()
+    {
+        if (!TryGetGuid(out Guid value)) ThrowHelper.ThrowFormatException("The XML token value is not a valid Guid.");
+        return value;
+    }
 
     public readonly bool TryGetDateTime(out DateTime value)
     {
@@ -292,8 +310,11 @@ public ref partial struct Utf8XmlReader
         return ScalarCalendar.TryParseDateTimeUtf8(span, out value);
     }
 
-    public readonly DateTime GetDateTime() =>
-        TryGetDateTime(out DateTime value) ? value : throw new FormatException("The XML token value is not a valid DateTime.");
+    public readonly DateTime GetDateTime()
+    {
+        if (!TryGetDateTime(out DateTime value)) ThrowHelper.ThrowFormatException("The XML token value is not a valid DateTime.");
+        return value;
+    }
 
     public readonly bool TryGetDateTimeOffset(out DateTimeOffset value)
     {
@@ -302,8 +323,11 @@ public ref partial struct Utf8XmlReader
         return ScalarCalendar.TryParseDateTimeOffsetUtf8(span, out value);
     }
 
-    public readonly DateTimeOffset GetDateTimeOffset() =>
-        TryGetDateTimeOffset(out DateTimeOffset value) ? value : throw new FormatException("The XML token value is not a valid DateTimeOffset.");
+    public readonly DateTimeOffset GetDateTimeOffset()
+    {
+        if (!TryGetDateTimeOffset(out DateTimeOffset value)) ThrowHelper.ThrowFormatException("The XML token value is not a valid DateTimeOffset.");
+        return value;
+    }
 
     public readonly bool TryGetTimeSpan(out TimeSpan value)
     {
@@ -312,8 +336,11 @@ public ref partial struct Utf8XmlReader
         return ScalarDuration.TryParseUtf8(span, out value);
     }
 
-    public readonly TimeSpan GetTimeSpan() =>
-        TryGetTimeSpan(out TimeSpan value) ? value : throw new FormatException("The XML token value is not a valid XML Schema Duration.");
+    public readonly TimeSpan GetTimeSpan()
+    {
+        if (!TryGetTimeSpan(out TimeSpan value)) ThrowHelper.ThrowFormatException("The XML token value is not a valid XML Schema Duration.");
+        return value;
+    }
 
     /// <summary>
     /// Skips the children of the current <see cref="XmlTokenType.StartElement"/> (or current attribute's enclosing element)

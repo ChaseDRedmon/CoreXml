@@ -207,7 +207,7 @@ public sealed partial class XmlSerializerGenerator
         var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         b.Append("global::System.Object? ").Append(localName).Append(" = ").Append(sourceExpr).Append(';');
         b.AppendLine();
-        b.Append("if (").Append(localName).Append(" is not null && ").Append(localName).Append(".GetType() != typeof(").Append(full).Append(")) throw new global::System.NotSupportedException(\"Polymorphism requires an explicit converter (not implicit type truncation).\");");
+        b.Append("if (").Append(localName).Append(" is not null && ").Append(localName).Append(".GetType() != typeof(").Append(full).Append(")) global::System.Text.Xml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();");
         b.AppendLine();
     }
 
@@ -267,7 +267,7 @@ public sealed partial class XmlSerializerGenerator
         }
         else
         {
-            b.Append("var __tx = o.").Append(prop).Append("; if (__tx is null) throw new global::System.Text.Xml.XmlProcessingException(").Append(Literal("Null text '" + p.Name + "' has no unambiguous XML representation; use an element member.")).Append(");");
+            b.Append("var __tx = o.").Append(prop).Append("; if (__tx is null) global::System.Text.Xml.Internal.XmlThrowHelper.ThrowNullTextMember(").Append(Literal(p.Name)).Append(");");
             b.AppendLine();
             if (t is IArrayTypeSymbol textArr && IsByteArray(textArr))
                 b.Append("sb.WriteBase64(__tx);");
@@ -489,7 +489,7 @@ public sealed partial class XmlSerializerGenerator
             if (isNullable)
             {
                 if (isRequired)
-                    b.Append("var ").Append(local).Append(" = o.").Append(prop).Append("; if (").Append(local).Append(" is null) throw new global::System.Text.Xml.XmlProcessingException(").Append(Literal("Required attribute '" + xmlName + "' is null.")).Append("); { ").Append(body).Append(" }");
+                    b.Append("var ").Append(local).Append(" = o.").Append(prop).Append("; if (").Append(local).Append(" is null) global::System.Text.Xml.Internal.XmlThrowHelper.ThrowRequiredAttributeNull(").Append(Literal(xmlName)).Append("); { ").Append(body).Append(" }");
                 else
                     b.Append("var ").Append(local).Append(" = o.").Append(prop).Append("; if (").Append(local).Append(" is not null) { ").Append(body).Append(" }");
             }
@@ -819,7 +819,7 @@ public sealed partial class XmlSerializerGenerator
                 EmitWriteUnwrappedCollection(b, coreAssembly, module, p, writeModels, nsModels, model, supportIndentation, cvVar, supportsUtf8Literals);
                 b.Append('}');
                 if (Find(coreAssembly, p, Required) is not null)
-                    b.Append(" else throw new global::System.Text.Xml.XmlProcessingException(").Append(Literal("Required member '" + xmlName + "' is null.")).Append(");");
+                    b.Append(" else global::System.Text.Xml.Internal.XmlThrowHelper.ThrowRequiredMemberNull(").Append(Literal(xmlName)).Append(");");
                 b.AppendLine();
                 return;
             }

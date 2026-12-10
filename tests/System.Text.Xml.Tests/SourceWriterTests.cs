@@ -139,4 +139,33 @@ public sealed class SourceWriterTests
         Assert.Contains("catch (global::System.Exception)", text, StringComparison.Ordinal);
         Assert.Contains("                // handled", text, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public void WriteThrowIfNull_EmitsBclThrowHelperCall()
+    {
+        var w = new SourceWriter();
+        using (w.Method("public static void Run(object? value)"))
+        {
+            w.WriteThrowIfNull("value");
+        }
+
+        Assert.Equal(0, w.Indentation);
+        Assert.Contains("    global::System.ArgumentNullException.ThrowIfNull(value);", w.ToString(), StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void XmlThrowHelper_ThrowsExactContractExceptions()
+    {
+        var reqAttr = Assert.Throws<XmlProcessingException>(static () => System.Text.Xml.Internal.XmlThrowHelper.ThrowRequiredAttributeNull("id"));
+        Assert.Equal("Required attribute 'id' is null.", reqAttr.Message);
+
+        var reqMember = Assert.Throws<XmlProcessingException>(static () => System.Text.Xml.Internal.XmlThrowHelper.ThrowRequiredMemberNull("Items"));
+        Assert.Equal("Required member 'Items' is null.", reqMember.Message);
+
+        var nullText = Assert.Throws<XmlProcessingException>(static () => System.Text.Xml.Internal.XmlThrowHelper.ThrowNullTextMember("Body"));
+        Assert.Equal("Null text 'Body' has no unambiguous XML representation; use an element member.", nullText.Message);
+
+        var poly = Assert.Throws<NotSupportedException>(static () => System.Text.Xml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported());
+        Assert.Equal("Polymorphism requires an explicit converter (not implicit type truncation).", poly.Message);
+    }
 }

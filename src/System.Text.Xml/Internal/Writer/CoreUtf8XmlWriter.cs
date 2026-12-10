@@ -101,16 +101,16 @@ internal sealed class CoreUtf8XmlWriter : CoreXmlWriter
         _binHexContent = binHexContent;
         _base64Content = base64Content;
         if (qualifiedNameContent && !namespaceAware)
-            throw new ArgumentException("Qualified-name content requires namespace-aware mode.", nameof(qualifiedNameContent));
+            ThrowHelper.ThrowArgumentException("Qualified-name content requires namespace-aware mode.", nameof(qualifiedNameContent));
         _qualifiedNameContent = qualifiedNameContent;
         if (explicitNamespaceDeclarations && !namespaceAware)
-            throw new ArgumentException("Explicit namespace declarations require namespace-aware mode.", nameof(explicitNamespaceDeclarations));
+            ThrowHelper.ThrowArgumentException("Explicit namespace declarations require namespace-aware mode.", nameof(explicitNamespaceDeclarations));
         _explicitNamespaceDeclarations = explicitNamespaceDeclarations;
         if (scalarRawText && !documentOperations)
-            throw new ArgumentException("Scalar raw text requires document operations.", nameof(scalarRawText));
+            ThrowHelper.ThrowArgumentException("Scalar raw text requires document operations.", nameof(scalarRawText));
         _scalarRawText = scalarRawText;
         if (autoAttributePrefixes && !namespaceAware)
-            throw new ArgumentException("Automatic attribute prefixes require namespace-aware mode.", nameof(autoAttributePrefixes));
+            ThrowHelper.ThrowArgumentException("Automatic attribute prefixes require namespace-aware mode.", nameof(autoAttributePrefixes));
         _autoAttributePrefixes = autoAttributePrefixes;
         _documentOperations = documentOperations;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxAttributes);
@@ -139,7 +139,7 @@ internal sealed class CoreUtf8XmlWriter : CoreXmlWriter
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(options);
-        if (!options.IsReadOnly) throw new InvalidOperationException("Writer qualification requires frozen options.");
+        if (!options.IsReadOnly) ThrowHelper.ThrowInvalidOperationException("Writer qualification requires frozen options.");
         return Create(new BorrowedSink(output, null), options.MaxDepth,
             options.FourthEdition ? s_fourthSyncUtf8 : s_fifthSyncUtf8, options.FourthEdition);
     }
@@ -148,7 +148,7 @@ internal sealed class CoreUtf8XmlWriter : CoreXmlWriter
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(options);
-        if (!options.IsReadOnly) throw new InvalidOperationException("Writer qualification requires frozen options.");
+        if (!options.IsReadOnly) ThrowHelper.ThrowInvalidOperationException("Writer qualification requires frozen options.");
         // TextWriter owns encoding; expose its actual encoding, not the stream UTF-8 policy.
         return Create(new BorrowedSink(null, output), options.MaxDepth,
             CreateSettings(output.Encoding, options.XmlEdition), options.FourthEdition);
@@ -158,7 +158,7 @@ internal sealed class CoreUtf8XmlWriter : CoreXmlWriter
     internal static CoreUtf8XmlWriter Create(IBufferWriter<byte> output, XmlSerializerOptions options)
     {
         ArgumentNullException.ThrowIfNull(output);
-        if (!options.IsReadOnly) throw new InvalidOperationException("Writer qualification requires frozen options.");
+        if (!options.IsReadOnly) ThrowHelper.ThrowInvalidOperationException("Writer qualification requires frozen options.");
         return Create(output, options.MaxDepth,
             options.FourthEdition ? s_fourthSyncUtf8 : s_fifthSyncUtf8, options.FourthEdition, borrowedSink: null);
     }
@@ -168,7 +168,7 @@ internal sealed class CoreUtf8XmlWriter : CoreXmlWriter
     {
         ArgumentNullException.ThrowIfNull(sink);
         ArgumentNullException.ThrowIfNull(options);
-        if (!options.IsReadOnly) throw new InvalidOperationException("Writer qualification requires frozen options.");
+        if (!options.IsReadOnly) ThrowHelper.ThrowInvalidOperationException("Writer qualification requires frozen options.");
         return Create(sink, options.MaxDepth,
             options.FourthEdition ? s_fourthAsyncUtf8 : s_fifthAsyncUtf8, options.FourthEdition, borrowedSink: null);
     }
@@ -303,20 +303,20 @@ internal sealed class CoreUtf8XmlWriter : CoreXmlWriter
     {
         if (_busy) _failed = true;
         if (_closed || _failed)
-            throw new InvalidOperationException("The writer is closed, faulted or active in a sink callback.");
+            ThrowHelper.ThrowWriterClosedOrFaulted();
         _busy = true;
         try
         {
             if (_completed && !allowCompleted)
-                throw new InvalidOperationException("The document is complete.");
+                ThrowHelper.ThrowDocumentComplete();
             if (_base64Active && !allowBase64)
             {
                 if (_settings is not null) SettleBase64();
                 else
-                    throw new InvalidOperationException("Only base64 slices or the element end are allowed during base64 content.");
+                    ThrowHelper.ThrowBase64ContentRestricted();
             }
             TResult result = action(this, state);
-            if (_failed) throw new InvalidOperationException("A sink callback attempted to reenter the writer.");
+            if (_failed) ThrowHelper.ThrowSinkReentered();
             return result;
         }
         catch { _failed = true; ClearAttribute(); _contexts?.Clear(); _contextsActive = false; throw; }
@@ -330,22 +330,22 @@ internal sealed class CoreUtf8XmlWriter : CoreXmlWriter
     {
         if (_busy) _failed = true;
         if (_closed || _failed)
-            throw new InvalidOperationException("The writer is closed, faulted or active in a sink callback.");
+            ThrowHelper.ThrowWriterClosedOrFaulted();
         _busy = true;
         try
         {
             if (_completed && !allowCompleted)
-                throw new InvalidOperationException("The document is complete.");
+                ThrowHelper.ThrowDocumentComplete();
             if (_base64Active && !allowBase64)
             {
                 // Settle before the next mutating operation, including its argument checks.
                 // Observations and contiguous slices opt out; the direct-constructor profile stays modal.
                 if (_settings is not null) SettleBase64();
                 else
-                    throw new InvalidOperationException("Only base64 slices or the element end are allowed during base64 content.");
+                    ThrowHelper.ThrowBase64ContentRestricted();
             }
             action(this, state);
-            if (_failed) throw new InvalidOperationException("A sink callback attempted to reenter the writer.");
+            if (_failed) ThrowHelper.ThrowSinkReentered();
         }
         catch { _failed = true; ClearAttribute(); _contexts?.Clear(); _contextsActive = false; throw; }
         finally { _busy = false; }
@@ -354,7 +354,7 @@ internal sealed class CoreUtf8XmlWriter : CoreXmlWriter
     private void CheckSink()
     {
         if (_failed || _closed)
-            throw new InvalidOperationException("A sink callback attempted to reenter the writer.");
+            ThrowHelper.ThrowSinkReentered();
     }
 
     // Check on both sides: a callback may catch a nested operation's rejection.
@@ -399,7 +399,7 @@ internal sealed class CoreUtf8XmlWriter : CoreXmlWriter
     }
     private void NoAttribute()
     {
-        if (_attribute is not null) throw new InvalidOperationException("An attribute is still open.");
+        if (_attribute is not null) ThrowHelper.ThrowInvalidOperationException("An attribute is still open.");
     }
 
     private void Name(string? prefix, string localName, string? ns, bool attribute)
@@ -410,11 +410,11 @@ internal sealed class CoreUtf8XmlWriter : CoreXmlWriter
             return;
         }
         if (!string.IsNullOrEmpty(prefix) || !string.IsNullOrEmpty(ns))
-            throw new NotSupportedException("Namespaces are not supported.");
+            ThrowHelper.ThrowNotSupportedException("Namespaces are not supported.");
         ArgumentNullException.ThrowIfNull(localName);
         if (localName.Length == 0 || localName.Length > _maxNameLength || localName.Contains(':', StringComparison.Ordinal))
-            throw new ArgumentException("A bounded, unqualified NCName is required.", nameof(localName));
-        if (attribute && string.Equals(localName, "xmlns", StringComparison.Ordinal)) throw new NotSupportedException("Namespace declarations are not supported.");
+            ThrowHelper.ThrowArgumentException("A bounded, unqualified NCName is required.", nameof(localName));
+        if (attribute && string.Equals(localName, "xmlns", StringComparison.Ordinal)) ThrowHelper.ThrowNotSupportedException("Namespace declarations are not supported.");
         // Attribute events are buffered, so validate the name before accepting value fragments.
         if (attribute)
             for (int i = 0; i < localName.Length; i++)
@@ -422,7 +422,7 @@ internal sealed class CoreUtf8XmlWriter : CoreXmlWriter
                 bool first = i == 0;
                 int scalar = char.ConvertToUtf32(localName, i);
                 if (!(first ? XmlNameCharacters.IsStart(scalar, _fourthEdition) : XmlNameCharacters.IsCharacter(scalar, _fourthEdition)))
-                    throw new ArgumentException("Invalid XML attribute name.", nameof(localName));
+                    ThrowHelper.ThrowArgumentException("Invalid XML attribute name.", nameof(localName));
                 if (scalar > char.MaxValue) i++;
             }
     }
@@ -436,7 +436,7 @@ internal sealed class CoreUtf8XmlWriter : CoreXmlWriter
     private void CheckUri(string uri)
     {
         if (uri.Length > _maxNamespaceUriLength)
-            throw new ArgumentException("Namespace URI exceeds the document bound.", nameof(uri));
+            ThrowHelper.ThrowArgumentException("Namespace URI exceeds the document bound.", nameof(uri));
     }
 
     private bool SameUri(string inherited, string supplied)
@@ -450,7 +450,7 @@ internal sealed class CoreUtf8XmlWriter : CoreXmlWriter
     {
         // Shared cumulative UTF-16 work policy, independent of emitted-byte accounting.
         if (count > _maxNamespaceWork - _uriWorkCharacters)
-            throw new InvalidOperationException("Namespace work quota exceeded.");
+            ThrowHelper.ThrowInvalidOperationException("Namespace work quota exceeded.");
         _uriWorkCharacters += count;
     }
 
@@ -460,14 +460,14 @@ internal sealed class CoreUtf8XmlWriter : CoreXmlWriter
         NcName(localName);
         if (prefix.Length != 0) NcName(prefix);
         if (QNameLength(prefix, localName) > _maxNameLength)
-            throw new ArgumentException("QName exceeds the name quota.", nameof(localName));
+            ThrowHelper.ThrowArgumentException("QName exceeds the name quota.", nameof(localName));
         bool inferPrefix = _autoAttributePrefixes && attribute && prefix.Length == 0;
         if (string.Equals(prefix, "xmlns", StringComparison.Ordinal) || (attribute && prefix.Length == 0 && string.Equals(localName, "xmlns", StringComparison.Ordinal)) ||
 string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
             (string.Equals(prefix, "xml", StringComparison.Ordinal) ? !string.Equals(uri, XmlNamespace, StringComparison.Ordinal) : string.Equals(uri, XmlNamespace, StringComparison.Ordinal) && !inferPrefix) ||
             (prefix.Length != 0 && uri.Length == 0) ||
             (attribute && prefix.Length == 0 && uri.Length != 0 && !inferPrefix))
-            throw new ArgumentException("Invalid namespace binding or explicit namespace declaration.", nameof(uri));
+            ThrowHelper.ThrowArgumentException("Invalid namespace binding or explicit namespace declaration.", nameof(uri));
     }
 
     private void NcName(string name)
@@ -479,9 +479,9 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     private void NcName(ReadOnlySpan<char> name)
     {
         if (name.Length == 0 || name.Length > _maxNameLength)
-            throw new ArgumentException("A bounded NCName is required.", nameof(name));
+            ThrowHelper.ThrowArgumentException("A bounded NCName is required.", nameof(name));
         if (!XmlNameCharacters.IsNCName(name, _fourthEdition))
-            throw new ArgumentException("Invalid NCName.", nameof(name));
+            ThrowHelper.ThrowArgumentException("Invalid NCName.", nameof(name));
     }
 
     private void MaterializeNamespaces(int existingDepth)
@@ -597,7 +597,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         if (_asyncStage) ChargeUriWork(checked(prefix.Length + 1));
         if (TryGetScopeBinding(currentIdx, prefix, out string? used))
         {
-            if (!SameUri(used!, uri)) throw new ArgumentException("Conflicting prefix use on one start tag.", nameof(prefix));
+            if (!SameUri(used!, uri)) ThrowHelper.ThrowArgumentException("Conflicting prefix use on one start tag.", nameof(prefix));
             return;
         }
         string? inherited = string.Equals(prefix, "xml", StringComparison.Ordinal) ? XmlNamespace : prefix.Length == 0 ? string.Empty : null;
@@ -611,7 +611,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         if (inherited is not null && SameUri(inherited, uri)) return;
         long declarationNameLength = prefix.Length == 0 ? 5L : 6L + prefix.Length;
         if (_asyncStage && declarationNameLength > _maxNameLength)
-            throw new ArgumentException("Namespace declaration name exceeds the name quota.", nameof(prefix));
+            ThrowHelper.ThrowArgumentException("Namespace declaration name exceeds the name quota.", nameof(prefix));
         Reserve((long)uri.Length + (_asyncStage ? declarationNameLength : 0L));
         if (_asyncStage) ChargeUriWork(uri.Length); // Core's retained declaration hashes this URI too.
         string name = prefix.Length == 0 ? "xmlns" : "xmlns:" + prefix;
@@ -628,10 +628,10 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         bool named = string.Equals(prefix, "xmlns", StringComparison.Ordinal);
         if (!defaultName && !named && !string.Equals(ns, XmlnsNamespace, StringComparison.Ordinal)) return false;
         if ((!defaultName && !named) || (!string.IsNullOrEmpty(ns) && !string.Equals(ns, XmlnsNamespace, StringComparison.Ordinal)))
-            throw new ArgumentException("Invalid namespace declaration name or namespace URI.", nameof(ns));
+            ThrowHelper.ThrowArgumentException("Invalid namespace declaration name or namespace URI.", nameof(ns));
         NcName(localName);
         if (QNameLength(prefix, localName) > _maxNameLength)
-            throw new ArgumentException("QName exceeds the name quota.", nameof(localName));
+            ThrowHelper.ThrowArgumentException("QName exceeds the name quota.", nameof(localName));
         _declarationPrefix = defaultName ? string.Empty : localName;
         return true;
     }
@@ -645,9 +645,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
             (string.Equals(prefix, "xml", StringComparison.Ordinal) ? !string.Equals(uri, XmlNamespace, StringComparison.Ordinal) : string.Equals(uri, XmlNamespace, StringComparison.Ordinal)) ||
             (prefix.Length != 0 && uri.Length == 0))
         {
-#pragma warning disable MA0015 // Reached via zero-parameter WriteEndAttribute(); preserve ParamName == null.
-            throw new ArgumentException("Illegal reserved namespace binding.");
-#pragma warning restore MA0015
+            ThrowHelper.ThrowArgumentException("Illegal reserved namespace binding.");
         }
         MaterializeNamespaces(_depth);
         int currentIdx = _scopeFrames!.Count - 1;
@@ -655,9 +653,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         bool exists = TryGetScopeBinding(currentIdx, prefix, out string? used);
         if (exists && !SameUri(used!, uri))
         {
-#pragma warning disable MA0015 // Reached via zero-parameter WriteEndAttribute(); preserve ParamName == null.
-            throw new ArgumentException("Conflicting prefix use on one start tag.");
-#pragma warning restore MA0015
+            ThrowHelper.ThrowArgumentException("Conflicting prefix use on one start tag.");
         }
         // An automatic declaration is already pending in Core. An inherited use is not:
         // explicit redundant declarations must still be preserved on this tag.
@@ -862,7 +858,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         }
         bool declaration = DeclarationName(prefix, localName, ns);
         if (!declaration) Name(prefix, localName, ns, true);
-        if (!_startOpen) throw new InvalidOperationException("Attributes require an open start tag.");
+        if (!_startOpen) ThrowHelper.ThrowInvalidOperationException("Attributes require an open start tag.");
         if (!declaration && _autoAttributePrefixes && string.IsNullOrEmpty(prefix) && !string.IsNullOrEmpty(ns))
         {
             prefix = AttributePrefix(ns);
@@ -872,7 +868,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         string name = QName(prefix, localName);
         var attrs = _attributes ??= new HashSet<string>(StringComparer.Ordinal);
         if (attrs.Count == _maxAttributes || !attrs.Add(name))
-            throw new ArgumentException("Duplicate attribute or attribute quota exceeded.", nameof(localName));
+            ThrowHelper.ThrowArgumentException("Duplicate attribute or attribute quota exceeded.", nameof(localName));
         if (!_asyncStage) Reserve(name.Length);
         if (!declaration && _namespaceAware && !string.IsNullOrEmpty(prefix))
         {
@@ -899,14 +895,14 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     private void CheckStaging(long count)
     {
         if (count > _maxStagedCharacters - _stagedCharacters)
-            throw new InvalidOperationException("Attribute staging quota exceeded.");
+            ThrowHelper.ThrowInvalidOperationException("Attribute staging quota exceeded.");
     }
 
     public override void WriteEndAttribute() => Run(this, static (_, writer) => writer.EndAttributeCore());
 
     private void EndAttributeCore()
     {
-        if (_attribute is null) throw new InvalidOperationException("No attribute is open.");
+        if (_attribute is null) ThrowHelper.ThrowInvalidOperationException("No attribute is open.");
         string value = _value is { Length: > 0 } ? _value.ToString() : _attributeValue ?? string.Empty;
         if (_asyncStage && _declarationPrefix is not null) ChargeUriWork(value.Length);
         if (_declarationPrefix is not null)
@@ -934,9 +930,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
             }
             else
             {
-#pragma warning disable MA0015 // EndAttributeCore has no parameters; validates accumulated xml:space attribute text.
-                throw new ArgumentException("xml:space must be 'default' or 'preserve'.");
-#pragma warning restore MA0015
+                ThrowHelper.ThrowArgumentException("xml:space must be 'default' or 'preserve'.");
             }
         }
         _writer.Attribute(_attribute, value);
@@ -957,21 +951,21 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     {
         if (_busy) _failed = true;
         if (_closed || _failed)
-            throw new InvalidOperationException("The writer is closed, faulted or active in a sink callback.");
+            ThrowHelper.ThrowWriterClosedOrFaulted();
         _busy = true;
         try
         {
-            if (_completed) throw new InvalidOperationException("The document is complete.");
+            if (_completed) ThrowHelper.ThrowDocumentComplete();
             if (_base64Active)
             {
                 if (_settings is not null) SettleBase64();
-                else throw new InvalidOperationException("Only base64 slices or the element end are allowed during base64 content.");
+                else ThrowHelper.ThrowBase64ContentRestricted();
             }
-            if (_attribute is not null) throw new InvalidOperationException("Unexpected validated ASCII write during an open attribute.");
+            if (_attribute is not null) ThrowHelper.ThrowInvalidOperationException("Unexpected validated ASCII write during an open attribute.");
             _writer.TextValidatedAscii(ascii);
             _startOpen = false;
             _state = CoreXmlWriteState.Content;
-            if (_failed) throw new InvalidOperationException("A sink callback attempted to reenter the writer.");
+            if (_failed) ThrowHelper.ThrowSinkReentered();
         }
         catch { _failed = true; ClearAttribute(); _contexts?.Clear(); _contextsActive = false; throw; }
         finally { _busy = false; }
@@ -1046,7 +1040,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(count, buffer.Length - index);
         if (count > _maxDocumentBytes || (_attribute is not null && count > _maxStagedCharacters - _stagedCharacters))
-            throw new InvalidOperationException("Character buffer exceeds the document or staging quota.");
+            ThrowHelper.ThrowInvalidOperationException("Character buffer exceeds the document or staging quota.");
         TextSpan(buffer.AsSpan(index, count));
     }
 
@@ -1066,7 +1060,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         }
         if (_asyncStage && _attribute is not null) CheckStaging(ws.Length);
         foreach (char c in ws)
-            if (c is not (' ' or '\t' or '\r' or '\n')) throw new ArgumentException("XML whitespace required.", nameof(ws));
+            if (c is not (' ' or '\t' or '\r' or '\n')) ThrowHelper.ThrowArgumentException("XML whitespace required.", nameof(ws));
         Text(ws);
     }
 
@@ -1129,9 +1123,9 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     private void WriteXmlDeclarationProcessingInstruction(string? text)
     {
         if (_state != CoreXmlWriteState.Start)
-            throw new ArgumentException("Cannot write XML declaration. WriteStartDocument method has already written it.", nameof(text));
+            ThrowHelper.ThrowArgumentException("Cannot write XML declaration. WriteStartDocument method has already written it.", nameof(text));
         if (text is null)
-            throw new ArgumentException("Invalid XML declaration.", nameof(text));
+            ThrowHelper.ThrowArgumentException("Invalid XML declaration.", nameof(text));
         ReadOnlySpan<char> span = text.AsSpan();
         Utf8XmlWriter.ValidateCharacters(span);
         static bool IsSpace(char c) => c is ' ' or '\t' or '\r' or '\n';
@@ -1176,46 +1170,46 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         }
         span = SkipSpace(span);
         if (!TryReadField(ref span, "version", out ReadOnlySpan<char> version, out string? fieldError))
-            throw new ArgumentException(fieldError, nameof(text));
+            ThrowHelper.ThrowArgumentException(fieldError, nameof(text));
         if (_fourthEdition ? !(version is "1.0") :
             version.Length < 3 || version[0] != '1' || version[1] != '.' ||
             version[2..].ContainsAnyExceptInRange('0', '9'))
-            throw new ArgumentException("Invalid XML declaration version.", nameof(text));
+            ThrowHelper.ThrowArgumentException("Invalid XML declaration version.", nameof(text));
         bool hasEncoding = false;
         bool? standalone = null;
         if (!span.IsEmpty)
         {
             if (!IsSpace(span[0]))
-                throw new ArgumentException("Expected whitespace in XML declaration.", nameof(text));
+                ThrowHelper.ThrowArgumentException("Expected whitespace in XML declaration.", nameof(text));
             span = SkipSpace(span);
             if (!span.IsEmpty && span[0] == 'e')
             {
                 if (!TryReadField(ref span, "encoding", out ReadOnlySpan<char> encoding, out fieldError))
-                    throw new ArgumentException(fieldError, nameof(text));
+                    ThrowHelper.ThrowArgumentException(fieldError, nameof(text));
                 if (encoding.Length == 0 || !char.IsAsciiLetter(encoding[0]))
-                    throw new ArgumentException("Invalid XML declaration encoding.", nameof(text));
+                    ThrowHelper.ThrowArgumentException("Invalid XML declaration encoding.", nameof(text));
                 foreach (char ch in encoding)
                     if (!char.IsAsciiLetterOrDigit(ch) && ch is not ('.' or '_' or '-'))
-                        throw new ArgumentException("Invalid XML declaration encoding.", nameof(text));
+                        ThrowHelper.ThrowArgumentException("Invalid XML declaration encoding.", nameof(text));
                 hasEncoding = true;
                 if (!span.IsEmpty)
                 {
                     if (!IsSpace(span[0]))
-                        throw new ArgumentException("Expected whitespace in XML declaration.", nameof(text));
+                        ThrowHelper.ThrowArgumentException("Expected whitespace in XML declaration.", nameof(text));
                     span = SkipSpace(span);
                 }
             }
             if (!span.IsEmpty && span[0] == 's')
             {
                 if (!TryReadField(ref span, "standalone", out ReadOnlySpan<char> sd, out fieldError))
-                    throw new ArgumentException(fieldError, nameof(text));
+                    ThrowHelper.ThrowArgumentException(fieldError, nameof(text));
                 if (sd is "yes") standalone = true;
                 else if (sd is "no") standalone = false;
-                else throw new ArgumentException("Invalid XML declaration standalone value.", nameof(text));
+                else ThrowHelper.ThrowArgumentException("Invalid XML declaration standalone value.", nameof(text));
                 span = SkipSpace(span);
             }
             if (!span.IsEmpty)
-                throw new ArgumentException("Unexpected XML declaration content.", nameof(text));
+                ThrowHelper.ThrowArgumentException("Unexpected XML declaration content.", nameof(text));
         }
         if (!_settings!.OmitXmlDeclaration)
             _writer.Xml10Declaration(new string(version), hasEncoding, standalone);
@@ -1228,7 +1222,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         if (_busy)
         {
             _failed = true;
-            throw new InvalidOperationException("Cannot close during a sink callback.");
+            ThrowHelper.ThrowInvalidOperationException("Cannot close during a sink callback.");
         }
         if (_failed)
         {
@@ -1277,12 +1271,12 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         }
     }
 
-    private void Unsupported() => Run(this, static (_, _) => throw new NotSupportedException("Operation is outside the experimental writer contract."));
+    private void Unsupported() => Run(this, static (_, _) => ThrowHelper.ThrowNotSupportedException("Operation is outside the experimental writer contract."));
     public override string? LookupPrefix(string ns) =>
         Run(ns, static (writer, value) => writer.LookupPrefixCore(value, chargeVisits: false), allowBase64: true);
     private string? LookupPrefixCore(string ns, bool chargeVisits)
     {
-        if (!_namespaceAware) throw new NotSupportedException("Namespace lookup is not supported.");
+        if (!_namespaceAware) ThrowHelper.ThrowNotSupportedException("Namespace lookup is not supported.");
         ArgumentNullException.ThrowIfNull(ns);
         CheckUri(ns);
         chargeVisits |= _asyncStage; // Async queries must not bypass cumulative scan accounting.
@@ -1372,9 +1366,9 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     internal void WriteXml10StartDocument(string version, bool? standalone = null) => Run((version, standalone), static (writer, args) =>
     {
         if (!writer._documentOperations)
-            throw new NotSupportedException("Document operations are not enabled.");
+            ThrowHelper.ThrowNotSupportedException("Document operations are not enabled.");
         if (writer._settings is not null && writer._state != CoreXmlWriteState.Start)
-            throw new InvalidOperationException("The declaration must be the first operation.");
+            ThrowHelper.ThrowInvalidOperationException("The declaration must be the first operation.");
         writer._writer.Xml10Declaration(args.version, true, args.standalone);
         writer._state = CoreXmlWriteState.Prolog;
     });
@@ -1386,7 +1380,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
             {
                 writer.NoAttribute();
                 if (writer._state != CoreXmlWriteState.Start)
-                    throw new InvalidOperationException("The document must start before any content.");
+                    ThrowHelper.ThrowInvalidOperationException("The document must start before any content.");
                 // Consume the declaration transition, but emit no encoding/standalone bytes.
                 writer._state = CoreXmlWriteState.Prolog;
             });
@@ -1399,7 +1393,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     public override void WriteEndDocument() => Run(this, static (writer, _) =>
     {
         if (!writer._documentOperations)
-            throw new NotSupportedException("Document operations are not enabled.");
+            ThrowHelper.ThrowNotSupportedException("Document operations are not enabled.");
         if (writer._settings is not null)
         {
             writer.FinishDocumentCore(requireRoot: true);
@@ -1416,7 +1410,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     private void WriteEntityRefCore(string name)
     {
         if (!_predefinedEntityReferenceContent)
-            throw new NotSupportedException("Predefined-entity-reference content is not enabled.");
+            ThrowHelper.ThrowNotSupportedException("Predefined-entity-reference content is not enabled.");
         RequireNameContentContext("Predefined-entity-reference");
         if (_settings is not null && _attribute is not null)
         {
@@ -1442,7 +1436,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     public override void WriteCharEntity(char ch) => Run(ch, static (writer, ch) =>
     {
         if (!writer._characterReferenceContent)
-            throw new NotSupportedException("Character-reference content is not enabled.");
+            ThrowHelper.ThrowNotSupportedException("Character-reference content is not enabled.");
         writer.RequireNameContentContext("Character-reference");
         if (writer._settings is not null && writer._attribute is not null)
         {
@@ -1460,13 +1454,13 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     private void WriteSurrogateCharEntityCore(char lowChar, char highChar)
     {
         if (!_characterReferenceContent)
-            throw new NotSupportedException("Character-reference content is not enabled.");
+            ThrowHelper.ThrowNotSupportedException("Character-reference content is not enabled.");
         RequireNameContentContext("Character-reference");
         // XmlWriter takes low first; validate both operands before Core can commit the tag.
         if (!char.IsHighSurrogate(highChar))
-            throw new ArgumentException("A high surrogate is required.", nameof(highChar));
+            ThrowHelper.ThrowArgumentException("A high surrogate is required.", nameof(highChar));
         if (!char.IsLowSurrogate(lowChar))
-            throw new ArgumentException("A low surrogate is required.", nameof(lowChar));
+            ThrowHelper.ThrowArgumentException("A low surrogate is required.", nameof(lowChar));
         if (_settings is not null && _attribute is not null)
         {
             // Every well-formed surrogate pair denotes a legal XML 1.0 scalar.
@@ -1482,16 +1476,16 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     private void RequireScalarTextContext()
     {
         if (!_scalarRawText)
-            throw new NotSupportedException("Scalar raw text is not enabled.");
+            ThrowHelper.ThrowNotSupportedException("Scalar raw text is not enabled.");
         NoAttribute();
         if (_depth == 0)
-            throw new InvalidOperationException("Scalar raw text requires an active element.");
+            ThrowHelper.ThrowInvalidOperationException("Scalar raw text requires an active element.");
     }
 
     private void WriteScalarToken(string data)
     {
         if (data is null || data.Length == 0 || data.Length > MaxScalarTokenLength || !IsScalarToken(data))
-            throw new ArgumentException("A bounded ASCII boolean or decimal token is required.", nameof(data));
+            ThrowHelper.ThrowArgumentException("A bounded ASCII boolean or decimal token is required.", nameof(data));
         Text(data); // Validated, escaped Core text only; never raw XML.
     }
 
@@ -1598,7 +1592,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     private void WriteBase64Core(byte[] buffer, int index, int count)
     {
         if (!_base64Content)
-            throw new NotSupportedException("Base64 content is not enabled.");
+            ThrowHelper.ThrowNotSupportedException("Base64 content is not enabled.");
         ArgumentNullException.ThrowIfNull(buffer);
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
@@ -1606,7 +1600,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         if (_settings is null || _declarationPrefix is not null)
             NoAttribute();
         if (_depth == 0)
-            throw new InvalidOperationException("Base64 content requires an active element.");
+            ThrowHelper.ThrowInvalidOperationException("Base64 content requires an active element.");
 
         int idx = index;
         int cnt = count;
@@ -1647,7 +1641,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     private void WriteBinHexCore(byte[] buffer, int index, int count)
     {
         if (!_binHexContent)
-            throw new NotSupportedException("BinHex content is not enabled.");
+            ThrowHelper.ThrowNotSupportedException("BinHex content is not enabled.");
         ArgumentNullException.ThrowIfNull(buffer);
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
@@ -1655,7 +1649,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         if (_settings is null || _declarationPrefix is not null)
             NoAttribute();
         if (_depth == 0)
-            throw new InvalidOperationException("BinHex content requires an active element.");
+            ThrowHelper.ThrowInvalidOperationException("BinHex content requires an active element.");
 
         int idx = index;
         int cnt = count;
@@ -1692,7 +1686,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         if (_settings is null || _declarationPrefix is not null)
             NoAttribute();
         if (_depth == 0)
-            throw new InvalidOperationException(kind + " content requires an active element.");
+            ThrowHelper.ThrowInvalidOperationException(kind + " content requires an active element.");
     }
 
     public override void WriteName(string name) => Run(name, static (writer, value) => writer.WriteNameCore(value));
@@ -1700,11 +1694,11 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     private void WriteNameCore(string name)
     {
         if (!_nameContent)
-            throw new NotSupportedException("Name content is not enabled.");
+            ThrowHelper.ThrowNotSupportedException("Name content is not enabled.");
         RequireNameContentContext("Name");
         ArgumentNullException.ThrowIfNull(name);
         if (name.Length == 0 || name.Length > _maxNameLength)
-            throw new ArgumentException("A bounded lexical QName is required.", nameof(name));
+            ThrowHelper.ThrowArgumentException("A bounded lexical QName is required.", nameof(name));
         int colon = name.IndexOf(':', StringComparison.Ordinal);
         if (colon < 0) NcName(name);
         else
@@ -1720,16 +1714,16 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     private void WriteNmTokenCore(string nmToken)
     {
         if (!_nmTokenContent)
-            throw new NotSupportedException("NMTOKEN content is not enabled.");
+            ThrowHelper.ThrowNotSupportedException("NMTOKEN content is not enabled.");
         RequireNameContentContext("NMTOKEN");
         ArgumentNullException.ThrowIfNull(nmToken);
         if (nmToken.Length == 0 || nmToken.Length > _maxNameLength)
-            throw new ArgumentException("A bounded, nonempty NMTOKEN is required.", nameof(nmToken));
+            ThrowHelper.ThrowArgumentException("A bounded, nonempty NMTOKEN is required.", nameof(nmToken));
         for (int i = 0; i < nmToken.Length; i++)
         {
             int scalar = char.ConvertToUtf32(nmToken, i);
             if (!XmlNameCharacters.IsCharacter(scalar, _fourthEdition) && scalar != ':')
-                throw new ArgumentException("Invalid XML NMTOKEN.", nameof(nmToken));
+                ThrowHelper.ThrowArgumentException("Invalid XML NMTOKEN.", nameof(nmToken));
             if (scalar > char.MaxValue) i++;
         }
         Text(nmToken); // Validate the entire NameChar+ value before committing any output.
@@ -1740,13 +1734,13 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     private void WriteQualifiedNameCore(string localName, string? ns)
     {
         if (!_qualifiedNameContent)
-            throw new NotSupportedException("Qualified-name content is not enabled.");
+            ThrowHelper.ThrowNotSupportedException("Qualified-name content is not enabled.");
         RequireNameContentContext("Qualified-name");
         NcName(localName);
         string uri = ns ?? string.Empty;
         CheckUri(uri);
         if (string.Equals(uri, XmlnsNamespace, StringComparison.Ordinal))
-            throw new ArgumentException("The namespace-declaration URI cannot qualify content.", nameof(ns));
+            ThrowHelper.ThrowArgumentException("The namespace-declaration URI cannot qualify content.", nameof(ns));
         string? prefix =
             // Native no-namespace calls emit the local name, even under a nonempty default.
             _settings is not null && uri.Length == 0 ? string.Empty :
@@ -1756,18 +1750,18 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         {
             prefix = GenerateNativePrefix();
             if (QNameLength("xmlns", prefix) > _maxNameLength)
-                throw new ArgumentException("Namespace declaration name exceeds the name quota.", nameof(ns));
+                ThrowHelper.ThrowArgumentException("Namespace declaration name exceeds the name quota.", nameof(ns));
             declarationCharacters = checked(uri.Length + (_asyncStage ? 6 + prefix.Length : 0));
         }
         if (prefix is null)
-            throw new ArgumentException("No visible namespace binding qualifies the value.", nameof(ns));
+            ThrowHelper.ThrowArgumentException("No visible namespace binding qualifies the value.", nameof(ns));
         if (prefix.Length != 0) NcName(prefix);
         long length = QNameLength(prefix, localName);
         if (length > _maxNameLength || length > _maxDocumentBytes)
-            throw new ArgumentException("Qualified-name content exceeds the name or document quota.", nameof(localName));
+            ThrowHelper.ThrowArgumentException("Qualified-name content exceeds the name or document quota.", nameof(localName));
         // Check the complete value and any synthesized URI before mutating pending scope.
         if (_attribute is not null && length + declarationCharacters > _maxStagedCharacters - _stagedCharacters)
-            throw new InvalidOperationException("Attribute staging quota exceeded.");
+            ThrowHelper.ThrowInvalidOperationException("Attribute staging quota exceeded.");
         // Attribute content does not commit the tag: retain its binding against later rebinding.
         if (_attribute is not null && uri.Length != 0) Bind(prefix, uri);
         Text(QName(prefix, localName));
