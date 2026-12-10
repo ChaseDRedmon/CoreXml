@@ -102,17 +102,8 @@ internal static class XmlNameCharacters
         or 0x3005 or >= 0x302A and <= 0x302F or >= 0x3031 and <= 0x3035 or >= 0x3099 and <= 0x309A
         or >= 0x309D and <= 0x309E or >= 0x30FC and <= 0x30FE;
 
-    internal static bool IsFourthEditionNCName(string name)
-    {
-        if (name.Length == 0) return false;
-        for (int i = 0; i < name.Length; i++)
-        {
-            int c = name[i];
-            if (c == ':' || !(i == 0 ? IsFourthEditionStart(c) : IsFourthEditionCharacter(c)))
-                return false;
-        }
-        return true;
-    }
+    internal static bool IsFourthEditionNCName(string name) =>
+        IsNCName(System.MemoryExtensions.AsSpan(name), fourthEdition: true);
 
     // CLR default local names retain the Fourth Edition repertoire independently of the selected XML edition.
     // Preserve the original reference (including null/empty) unless escaping is necessary.
@@ -232,13 +223,20 @@ internal static class XmlNameCharacters
         IsStart(scalar) ||
         scalar is 0xB7 or >= 0x300 and <= 0x36F or >= 0x203F and <= 0x2040;
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     internal static bool IsAsciiStartByte(byte b) => b < 128 && IsStartTable[b] != 0;
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     internal static bool IsAsciiCharacterByte(byte b) => b < 128 && IsCharacterTable[b] != 0;
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     internal static bool IsAsciiNcNameStartByte(byte b) => b < 128 && b != (byte)':' && IsStartTable[b] != 0;
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     internal static bool IsAsciiNcNameCharacterByte(byte b) => b < 128 && b != (byte)':' && IsCharacterTable[b] != 0;
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    internal static bool IsPotentialUtf8NameByte(byte b) => b >= 128 || IsCharacterTable[b] != 0;
 
     internal static bool IsUtf8NCName(System.ReadOnlySpan<byte> utf8, bool fourthEdition)
     {

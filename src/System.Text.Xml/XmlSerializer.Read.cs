@@ -1,0 +1,818 @@
+using System.Buffers;
+using System.Collections;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+using System.Text.Xml.Internal.Reader;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
+
+namespace System.Text.Xml;
+
+public static partial class XmlSerializer
+{
+    private static void ThrowIfReaderFailed(CoreXmlReader reader)
+    {
+        switch (reader)
+        {
+            case DepthLimitedXmlReader candidate:
+                candidate.ThrowIfFailed();
+                break;
+            case Internal.Reader.XmlByteReader byteReader:
+                byteReader.ThrowIfFailed();
+                break;
+            default:
+                if (reader.ReadState == CoreXmlReadState.Error)
+                    ThrowError(reader, "The XML reader is in an error state.");
+                if (reader.ReadState == CoreXmlReadState.Closed)
+                    ThrowHelper.ThrowInvalidOperationException("The XML reader is closed.");
+                break;
+        }
+    }
+
+    // O(n) SIMD pre-screen for the synchronous byte reader (#490): avoids a full second XML
+    // tokenization pass while guaranteeing that any valid XML document requiring StandardXmlReader
+    // (non-UTF-8 BOM/encoding, XML 1.1, DTDs, xml:space, or MaxCharactersInDocument) is routed to
+    // StandardXmlReader before any user constructors, setters, converters, or callbacks execute.
+    private static bool ByteReaderEligibleCore(ReadOnlySpan<byte> bytes, XmlSerializerOptions options)
+    {
+        if (bytes.IsEmpty) return false;
+        bool utf8Bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+        if (!utf8Bom)
+        {
+            // Defer UTF-16/UTF-32 BOMs, NUL-padded UTF-16/UTF-32 without BOM, and EBCDIC to StandardXmlReader.
+            if (bytes[0] is 0x00 or 0x4C ||
+                (bytes.Length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) ||
+                                       (bytes[0] == 0xFE && bytes[1] == 0xFF) ||
+                                       bytes[1] == 0x00)))
+                return false;
+        }
+
+        ReadOnlySpan<byte> payload = utf8Bom ? bytes.Slice(3) : bytes;
+        if (payload.IsEmpty) return false;
+        if (payload.Length > options.MaxCharactersInDocument &&
+            Encoding.UTF8.GetCharCount(payload) > options.MaxCharactersInDocument)
+            return false;
+
+        // Validate UTF-8 once via SIMD (XmlByteReader skips repeating Utf8.IsValid via validatedUtf8: true)
+        // so invalid UTF-8 defers to StandardXmlReader for exact ParserErrorCode.InvalidEncoding diagnostics.
+        if (!System.Text.Unicode.Utf8.IsValid(payload))
+            return false;
+
+        // Defer DTDs (and any DTD-declared named entities) and xml:space handling to StandardXmlReader.
+        if (payload.IndexOf("<!D"u8) >= 0 || payload.IndexOf("xml:space"u8) >= 0)
+            return false;
+
+        // Validate any leading XML declaration (version 1.0, UTF-8 encoding, well-formed syntax) in O(1).
+        if (payload.Length >= 5 && payload[0] == (byte)'<' && payload[1] == (byte)'?' &&
+            (payload[2] | 0x20) == (byte)'x' && (payload[3] | 0x20) == (byte)'m' && (payload[4] | 0x20) == (byte)'l' &&
+            (payload.Length == 5 || Internal.Utf8XmlPrimitives.IsXmlSpace(payload[5]) || payload[5] == (byte)'?'))
+        {
+            if (!IsLeadingXmlDeclarationCompatible(payload, options.XmlEdition == Xml10Edition.Fourth))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsLeadingXmlDeclarationCompatible(ReadOnlySpan<byte> payload, bool fourthEdition)
+    {
+        if (payload[2] != (byte)'x' || payload[3] != (byte)'m' || payload[4] != (byte)'l')
+            return false;
+        int searchLen = Math.Min(payload.Length, 256);
+        int closeIdx = payload.Slice(0, searchLen).IndexOf("?>"u8);
+        if (closeIdx < 5) return false;
+        ReadOnlySpan<byte> s = payload.Slice(5, closeIdx - 5);
+        if (!SkipDeclWs(ref s)) return false;
+        if (!TryReadDeclPseudoAttr(ref s, "version"u8, out ReadOnlySpan<byte> version))
+            return false;
+        if (fourthEdition)
+        {
+            if (!version.SequenceEqual("1.0"u8)) return false;
+        }
+        else
+        {
+            if (version.Length < 3 || version[0] != (byte)'1' || version[1] != (byte)'.' ||
+                version.Slice(2).ContainsAnyExceptInRange((byte)'0', (byte)'9') ||
+                version.SequenceEqual("1.1"u8))
+                return false;
+        }
+
+        bool hadWs = SkipDeclWs(ref s);
+        if (!s.IsEmpty && s[0] == (byte)'e')
+        {
+            if (!hadWs || !TryReadDeclPseudoAttr(ref s, "encoding"u8, out ReadOnlySpan<byte> enc))
+                return false;
+            if (enc.Length != 5 ||
+                (enc[0] | 0x20) != (byte)'u' || (enc[1] | 0x20) != (byte)'t' ||
+                (enc[2] | 0x20) != (byte)'f' || enc[3] != (byte)'-' || enc[4] != (byte)'8')
+                return false;
+            hadWs = SkipDeclWs(ref s);
+        }
+
+        if (!s.IsEmpty && s[0] == (byte)'s')
+        {
+            if (!hadWs || !TryReadDeclPseudoAttr(ref s, "standalone"u8, out ReadOnlySpan<byte> sd))
+                return false;
+            if (!sd.SequenceEqual("yes"u8) && !sd.SequenceEqual("no"u8))
+                return false;
+            SkipDeclWs(ref s);
+        }
+
+        return s.IsEmpty;
+
+        static bool SkipDeclWs(ref ReadOnlySpan<byte> span)
+        {
+            int i = 0;
+            while (i < span.Length && Internal.Utf8XmlPrimitives.IsXmlSpace(span[i])) i++;
+            if (i == 0) return false;
+            span = span.Slice(i);
+            return true;
+        }
+
+        static bool TryReadDeclPseudoAttr(ref ReadOnlySpan<byte> span, ReadOnlySpan<byte> name, out ReadOnlySpan<byte> value)
+        {
+            value = default;
+            if (!span.StartsWith(name)) return false;
+            span = span.Slice(name.Length);
+            SkipDeclWs(ref span);
+            if (span.IsEmpty || span[0] != (byte)'=') return false;
+            span = span.Slice(1);
+            SkipDeclWs(ref span);
+            if (span.IsEmpty) return false;
+            byte quote = span[0];
+            if (quote is not ((byte)'"' or (byte)'\'')) return false;
+            span = span.Slice(1);
+            int close = span.IndexOf(quote);
+            if (close < 0) return false;
+            value = span.Slice(0, close);
+            span = span.Slice(close + 1);
+            return true;
+        }
+    }
+
+    private static bool IsByteReaderDeclarationCompatible(ReadOnlySpan<byte> decl, bool expectUtf16 = false)
+    {
+        if (decl.IndexOf("1.1"u8) >= 0) return false;
+        int encIdx = decl.IndexOf("encoding"u8);
+        if (encIdx < 0) return true;
+        int i = encIdx + 8;
+        while (i < decl.Length && decl[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n') i++;
+        if (i >= decl.Length || decl[i] != (byte)'=') return false;
+        i++;
+        while (i < decl.Length && decl[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n') i++;
+        if (i >= decl.Length || (decl[i] != (byte)'"' && decl[i] != (byte)'\'')) return false;
+        byte quote = decl[i++];
+        int start = i;
+        while (i < decl.Length && decl[i] != quote) i++;
+        if (i >= decl.Length) return false;
+        ReadOnlySpan<byte> enc = decl.Slice(start, i - start);
+        if (expectUtf16)
+        {
+            return enc.Length == 6 &&
+                   (enc[0] | 0x20) == (byte)'u' &&
+                   (enc[1] | 0x20) == (byte)'t' &&
+                   (enc[2] | 0x20) == (byte)'f' &&
+                   enc[3] == (byte)'-' &&
+                   enc[4] == (byte)'1' &&
+                   enc[5] == (byte)'6';
+        }
+        return enc.Length == 5 &&
+               (enc[0] | 0x20) == (byte)'u' &&
+               (enc[1] | 0x20) == (byte)'t' &&
+               (enc[2] | 0x20) == (byte)'f' &&
+               enc[3] == (byte)'-' &&
+               enc[4] == (byte)'8';
+    }
+
+    // Shared production binding seam; callers supply prepared options and either an owned reader or a caller-owned CoreXmlReader.
+    private static object? ReadRootCore(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
+    {
+        ValidateRootContract(options, rootInfo);
+        var root = RootName(type, options, ref rootInfo);
+        ThrowIfReaderFailed(reader);
+        VerifySelectedEditionName(root.Name, options);
+        bool checkTrailingContent = reader.NodeType == CoreXmlNodeType.None || reader.Depth == 0;
+        if (reader.MoveToContent() != CoreXmlNodeType.Element || !string.Equals(reader.LocalName, root.Name, StringComparison.Ordinal) || !string.Equals(reader.NamespaceURI, root.Namespace, StringComparison.Ordinal))
+            ThrowError(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
+        bool participating = rootInfo?.PolymorphicBase is not null;
+        if (participating)
+        {
+            string discriminatorNs = GetDiscriminatorNamespace(options);
+            var token = reader.GetAttribute("type", discriminatorNs);
+            var nil = reader.GetAttribute("nil", Xsi);
+            bool isNil = nil is not null && Scalar.ParseBoolean(nil);
+            var selected = rootInfo!.PolymorphicBase!;
+            if (token is not null)
+            {
+                if (isNil) ThrowError(reader, "A nil root cannot carry a discriminator.");
+                selected = ResolveDiscriminator(reader, rootInfo, token, options);
+            }
+            else if (!isNil && selected.Type.IsAbstract) ThrowError(reader, "An abstract root requires a discriminator.");
+            ValidatePolymorphicConverter(options, selected);
+            rootInfo = selected;
+            type = selected.Type;
+        }
+        object? result = ReadElement(reader, type, options, rootInfo, participating, isOperationRoot: true);
+        ThrowIfReaderFailed(reader);
+        if (checkTrailingContent)
+        {
+            var trailing = reader.MoveToContent();
+            ThrowIfReaderFailed(reader);
+            if (trailing != CoreXmlNodeType.None) ThrowError(reader, "Content after the root element.");
+        }
+        return result;
+    }
+
+    private static string GetDiscriminatorNamespace(XmlSerializerOptions options) =>
+        options.UseXsiTypeDiscriminator ? Xsi : XmlTypeInfo.DiscriminatorNamespace;
+
+    private static XmlTypeInfo ResolveDiscriminator(CoreXmlReader reader, XmlTypeInfo polyInfo, string token, XmlSerializerOptions options)
+    {
+        if (token.Length == 0) ThrowError(reader, "Unknown root discriminator.");
+        if (!options.UseXsiTypeDiscriminator)
+        {
+            Internal.XmlNameValidation.VerifyFourthEditionNCName(token);
+            if (!polyInfo.DerivedTypes!.TryGetValue(token, out var selected))
+                ThrowError(reader, "Unknown root discriminator.");
+            return selected!;
+        }
+        string local = token;
+        string? ns = null;
+        int colon = token.IndexOf(':', StringComparison.Ordinal);
+        if (colon >= 0)
+        {
+            if (colon == 0 || colon == token.Length - 1) ThrowError(reader, "Unknown root discriminator.");
+            string prefix = token[..colon];
+            local = token[(colon + 1)..];
+            Internal.XmlNameValidation.VerifyFourthEditionNCName(prefix);
+            Internal.XmlNameValidation.VerifyFourthEditionNCName(local);
+            ns = reader.LookupNamespace(prefix) ?? throw Error(reader, "Unknown root discriminator.");
+        }
+        else
+        {
+            Internal.XmlNameValidation.VerifyFourthEditionNCName(local);
+        }
+        if (polyInfo.DerivedTypes!.TryGetValue(local, out var derived) &&
+            (ns is null || derived.RootName.Namespace.Length == 0 || string.Equals(ns, derived.RootName.Namespace, StringComparison.Ordinal) || string.Equals(ns, reader.NamespaceURI, StringComparison.Ordinal)))
+            return derived;
+        var baseInfo = polyInfo.PolymorphicBase!;
+        if (!baseInfo.Type.IsAbstract && string.Equals(local, baseInfo.RootName.Name, StringComparison.Ordinal) &&
+            (ns is null || baseInfo.RootName.Namespace.Length == 0 || string.Equals(ns, baseInfo.RootName.Namespace, StringComparison.Ordinal) || string.Equals(ns, reader.NamespaceURI, StringComparison.Ordinal)))
+            return baseInfo;
+        ThrowError(reader, "Unknown root discriminator.");
+        return null!;
+    }
+
+    private static bool MatchesExpandedDiscriminator(CoreXmlReader reader, string token, XmlExpandedName target)
+    {
+        if (token.Length == 0) return false;
+        string local = token;
+        string? ns = null;
+        int colon = token.IndexOf(':', StringComparison.Ordinal);
+        if (colon >= 0)
+        {
+            if (colon == 0 || colon == token.Length - 1) return false;
+            string prefix = token[..colon];
+            local = token[(colon + 1)..];
+            Internal.XmlNameValidation.VerifyFourthEditionNCName(prefix);
+            Internal.XmlNameValidation.VerifyFourthEditionNCName(local);
+            ns = reader.LookupNamespace(prefix);
+            if (ns is null) return false;
+        }
+        else
+        {
+            Internal.XmlNameValidation.VerifyFourthEditionNCName(local);
+        }
+        return string.Equals(local, target.Name, StringComparison.Ordinal) && (ns is null || target.Namespace.Length == 0 || string.Equals(ns, target.Namespace, StringComparison.Ordinal) || string.Equals(ns, reader.NamespaceURI, StringComparison.Ordinal));
+    }
+
+    private static byte[] ReadElementBase64(CoreXmlReader reader)
+    {
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(8192);
+        int total = 0;
+        try
+        {
+            while (true)
+            {
+                if (buffer.Length - total < 4096)
+                {
+                    byte[] grown = ArrayPool<byte>.Shared.Rent(checked(buffer.Length * 2));
+                    buffer.AsSpan(0, total).CopyTo(grown);
+                    ArrayPool<byte>.Shared.Return(buffer);
+                    buffer = grown;
+                }
+                int read = reader.ReadElementContentAsBase64(buffer, total, buffer.Length - total);
+                if (read == 0) break;
+                total += read;
+            }
+            if (total == 0) return [];
+            byte[] result = new byte[total];
+            buffer.AsSpan(0, total).CopyTo(result);
+            return result;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static void ReadContentBase64Chunked(CoreXmlReader reader, ref byte[]? buffer, ref int total)
+    {
+        buffer ??= ArrayPool<byte>.Shared.Rent(8192);
+        while (true)
+        {
+            if (buffer.Length - total < 4096)
+            {
+                byte[] grown = ArrayPool<byte>.Shared.Rent(checked(buffer.Length * 2));
+                buffer.AsSpan(0, total).CopyTo(grown);
+                ArrayPool<byte>.Shared.Return(buffer);
+                buffer = grown;
+            }
+            int read = reader.ReadContentAsBase64(buffer, total, buffer.Length - total);
+            if (read == 0) break;
+            total += read;
+        }
+    }
+
+    private static bool IsXmlWhitespaceOrEmpty(ReadOnlySpan<char> value) => value.Trim(" \t\r\n").IsEmpty;
+
+    // Drain this value even after non-S text is detected so late reader faults win.
+    // Do not advance: nil and object binding have different next-node error ordering.
+    private static bool DrainWhitespaceChunks(CoreXmlReader reader, ref char[]? buffer, bool whitespace = true)
+    {
+        buffer ??= new char[1024];
+        int count;
+        while ((count = reader.ReadValueChunk(buffer, 0, buffer.Length)) != 0)
+            if (whitespace) whitespace = IsXmlWhitespaceOrEmpty(buffer.AsSpan(0, count));
+        return whitespace;
+    }
+
+    private static bool ReadNilContentIsXmlWhitespace(CoreXmlReader reader)
+    {
+        if (!reader.CanReadValueChunk)
+        {
+            string text = reader.ReadElementContentAsString();
+            ThrowIfReaderFailed(reader);
+            return IsXmlWhitespaceOrEmpty(text);
+        }
+
+        bool empty = reader.IsEmptyElement;
+        bool hasContent = reader.Read();
+        ThrowIfReaderFailed(reader);
+        if (empty) return true;
+        bool whitespace = true;
+        char[]? buffer = null;
+        while (hasContent)
+        {
+            switch (reader.NodeType)
+            {
+                case CoreXmlNodeType.EndElement:
+                    // Match ReadElementContentAsString: reader failure past the close wins.
+                    reader.Read();
+                    ThrowIfReaderFailed(reader);
+                    return whitespace;
+                case CoreXmlNodeType.Element:
+                    ThrowError(reader, "A nil element must not contain child elements.");
+                    break;
+                case CoreXmlNodeType.Text:
+                case CoreXmlNodeType.CDATA:
+                case CoreXmlNodeType.Whitespace:
+                case CoreXmlNodeType.SignificantWhitespace:
+                    whitespace = DrainWhitespaceChunks(reader, ref buffer, whitespace);
+                    break;
+                case CoreXmlNodeType.Comment:
+                case CoreXmlNodeType.ProcessingInstruction:
+                    break;
+                default:
+                    ThrowError(reader, "Unexpected node in a nil element.");
+                    break;
+            }
+            // Drain all values and parse later nodes even after finding non-S text.
+            hasContent = reader.Read();
+            ThrowIfReaderFailed(reader);
+        }
+        ThrowError(reader, "Unexpected end of XML.");
+        return false;
+    }
+
+    private static object? ReadElement(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false,
+        string? collectionItemName = null, string? collectionItemNamespace = null, bool isOperationRoot = false)
+    {
+        var nil = reader.GetAttribute("nil", Xsi);
+        if (nil is not null && Scalar.ParseBoolean(nil))
+        {
+            if (type.IsValueType && Nullable.GetUnderlyingType(type) is null) ThrowError(reader, $"Null cannot represent '{type}'.");
+            if (options.UseXsiTypeDiscriminator && reader.GetAttribute("type", Xsi) is not null)
+                ThrowError(reader, "A nil element cannot carry a discriminator.");
+            ValidateAttributes(reader, options, allowKey: false, allowNil: true);
+            if (!ReadNilContentIsXmlWhitespace(reader)) ThrowError(reader, "A nil element must not contain text.");
+            return null;
+        }
+        var converter = options.FindConverter(type);
+        if (converter is not null)
+        {
+            // Limit consumption so a converter cannot read sibling elements accidentally.
+            ThrowIfReaderFailed(reader);
+            object? result;
+            using (var subtree = reader.ReadSubtree())
+            {
+                subtree.Read();
+                result = converter.ReadCore(subtree, options);
+                ThrowIfReaderFailed(reader);
+                if (!subtree.EOF) ThrowError(subtree, "Converter must consume exactly one complete element.");
+            }
+            // Successful callbacks and subtree cleanup cannot hide a reader failure.
+            ThrowIfReaderFailed(reader);
+            reader.Read();
+            ThrowIfReaderFailed(reader);
+            return result;
+        }
+        if (Scalar.IsSupported(type))
+        {
+            ValidateAttributes(reader, options, allowKey: false, allowNil: true);
+            Type actualScalar = Nullable.GetUnderlyingType(type) ?? type;
+            if (reader.CanReadBinaryContent &&
+                (actualScalar == typeof(byte[]) || actualScalar == typeof(Memory<byte>) || actualScalar == typeof(ReadOnlyMemory<byte>)))
+            {
+                byte[] decoded = ReadElementBase64(reader);
+                ThrowIfReaderFailed(reader);
+                if (actualScalar == typeof(byte[])) return decoded;
+                if (actualScalar == typeof(Memory<byte>)) return new Memory<byte>(decoded);
+                return new ReadOnlyMemory<byte>(decoded);
+            }
+            string text = reader.ReadElementContentAsString();
+            ThrowIfReaderFailed(reader);
+            return Scalar.Parse(text, type);
+        }
+        var shape = options.GetCollection(type);
+        if (shape.ItemType is not null)
+            return ReadCollection(reader, shape, options, rootInfo, collectionItemName: collectionItemName, collectionItemNamespace: collectionItemNamespace);
+        if (!participatingRoot && options.UseXsiTypeDiscriminator && type != typeof(object))
+        {
+            var token = reader.GetAttribute("type", Xsi);
+            if (token is not null || type.IsAbstract)
+            {
+                var polyCandidate = rootInfo is not null && rootInfo.Type == type ? rootInfo : options.GetTypeInfoCore(type);
+                if (polyCandidate.PolymorphicBase is not null)
+                {
+                    var selected = token is not null
+                        ? ResolveDiscriminator(reader, polyCandidate, token, options)
+                        : throw Error(reader, "An abstract element requires a discriminator.");
+                    ValidatePolymorphicConverter(options, selected);
+                    rootInfo = selected;
+                    type = selected.Type;
+                    participatingRoot = true;
+                }
+                else if (token is not null && !MatchesExpandedDiscriminator(reader, token, polyCandidate.RootName))
+                {
+                    ThrowError(reader, "Unknown root discriminator.");
+                }
+            }
+        }
+        return ReadObject(reader, type, options, rootInfo, participatingRoot, isOperationRoot);
+    }
+
+    private static object ReadObject(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false, bool isOperationRoot = false)
+    {
+        var info = ResolveTypeInfo(type, options, rootInfo);
+        if (participatingRoot) rootInfo = null;
+        if (info.ConstructorParameterIndices is not null && !isOperationRoot && reader.Depth != 0 && !ReferenceEquals(info, rootInfo))
+            ThrowHelper.ThrowNotSupportedException("Parameterized creation is supported only for the selected document root.");
+        foreach (var property in info.Properties)
+            if (property.ObjectCreationHandling == XmlObjectCreationHandling.Populate &&
+                options.FindConverter(property.PropertyType) is not null)
+                ThrowHelper.ThrowNotSupportedException("Populate cannot bypass a selected list converter.");
+        var lookup = options.PropertyNameCaseInsensitive ? info.GetCaseInsensitiveLookup() : info.Lookup;
+        var unmapped = info.UnmappedMemberHandling ?? options.UnmappedMemberHandling;
+        object? value = null;
+        object?[]? gathered = null;
+        if (info.ConstructorParameterIndices is not null) gathered = new object?[info.Properties.Count];
+        else
+        {
+            value = info.CreateObject?.Invoke() ?? throw new NotSupportedException($"'{type}' needs a public parameterless constructor.");
+            if (participatingRoot ? value.GetType() != type : !type.IsInstanceOfType(value)) ThrowHelper.ThrowInvalidOperationException("Contract factory produced a different type.");
+            info.OnDeserializing?.Invoke(value);
+        }
+        var assignmentOrder = gathered is null ? null : new List<int>(info.Properties.Count);
+        var seen = new bool[info.Properties.Count];
+        if (reader.MoveToFirstAttribute())
+        {
+            do
+            {
+                if (string.Equals(reader.NamespaceURI, Xmlns, StringComparison.Ordinal) || (string.Equals(reader.NamespaceURI, Xsi, StringComparison.Ordinal) && string.Equals(reader.LocalName, "nil", StringComparison.Ordinal))) continue;
+                if (participatingRoot && string.Equals(reader.NamespaceURI, GetDiscriminatorNamespace(options), StringComparison.Ordinal) && string.Equals(reader.LocalName, "type", StringComparison.Ordinal)) continue;
+                if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Attribute), out int index))
+                {
+                    var p = info.Properties[index];
+                    if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
+                    {
+                        if (seen[index]) ThrowError(reader, $"Duplicate member '{reader.Name}'.");
+                        seen[index] = true;
+                    }
+                    else Assign(value, p, Scalar.Parse(reader.Value, p.PropertyType), reader, options, seen, index, gathered, assignmentOrder);
+                }
+                else if (options.UseXsiTypeDiscriminator && string.Equals(reader.NamespaceURI, Xsi, StringComparison.Ordinal) && string.Equals(reader.LocalName, "type", StringComparison.Ordinal)) continue;
+                else Unknown(reader, unmapped);
+            } while (reader.MoveToNextAttribute());
+            reader.MoveToElement();
+        }
+        bool empty = reader.IsEmptyElement;
+        reader.ReadStartElement();
+        ThrowIfReaderFailed(reader);
+        bool binaryText = info.TextIndex >= 0 && reader.CanReadBinaryContent &&
+            info.Properties[info.TextIndex].PropertyType is var textPropType &&
+            (textPropType == typeof(byte[]) || textPropType == typeof(Memory<byte>) || textPropType == typeof(ReadOnlyMemory<byte>));
+        var text = info.TextIndex >= 0 && !binaryText ? new StringBuilder() : null;
+        byte[]? binaryBuf = null;
+        int binaryLen = 0;
+        Dictionary<int, (CollectionShape Shape, object Builder)>? unwrappedBuilders = null;
+        char[]? valueBuffer = null;
+        try
+        {
+            if (!empty)
+            {
+                while (reader.NodeType != CoreXmlNodeType.EndElement)
+                {
+                    ThrowIfReaderFailed(reader);
+                    if (reader.EOF || reader.NodeType == CoreXmlNodeType.None) ThrowError(reader, "Unexpected end of XML.");
+                    if (reader.NodeType == CoreXmlNodeType.Element)
+                    {
+                        if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Element), out int index))
+                        {
+                            var p = info.Properties[index];
+                            if (p.IsUnwrappedCollection)
+                            {
+                                if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
+                                {
+                                    reader.Skip();
+                                    ThrowIfReaderFailed(reader);
+                                    seen[index] = true;
+                                }
+                                else
+                                {
+                                    var shape = options.GetCollection(p.PropertyType);
+                                    if (shape.ItemType is null || shape.IsDictionary)
+                                        ThrowHelper.ThrowNotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
+                                    unwrappedBuilders ??= new Dictionary<int, (CollectionShape, object)>();
+                                    if (!unwrappedBuilders.TryGetValue(index, out var entry))
+                                    {
+                                        object builder;
+                                        if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
+                                        {
+                                            if (gathered is not null) ThrowHelper.ThrowNotSupportedException("Populate cannot use gathered creation.");
+                                            builder = p.Get(value!) ?? throw new NotSupportedException("Populate requires an existing collection instance.");
+                                        }
+                                        else
+                                        {
+                                            builder = shape.Create!();
+                                        }
+                                        entry = (shape, builder);
+                                        unwrappedBuilders[index] = entry;
+                                    }
+                                    object? item = ReadElement(reader, shape.ItemType, options, rootInfo);
+                                    if (shape.Add is { } add) add(entry.Builder, item);
+                                    else ((IList)entry.Builder).Add(item);
+                                    if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) seen[index] = true;
+                                }
+                            }
+                            else if (seen[index]) ThrowError(reader, $"Duplicate member '{reader.Name}'.");
+                            else if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
+                            {
+                                // Skip through the guarded reader, retaining lexical, depth and quota validation.
+                                reader.Skip();
+                                ThrowIfReaderFailed(reader);
+                                seen[index] = true;
+                            }
+                            else if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
+                            {
+                                if (gathered is not null) ThrowHelper.ThrowNotSupportedException("Populate cannot use gathered creation.");
+                                var nil = reader.GetAttribute("nil", Xsi);
+                                if (nil is not null && Scalar.ParseBoolean(nil)) ThrowError(reader, "Populate does not accept nil.");
+                                var target = p.Get(value!);
+                                if (target is null || target.GetType() != typeof(List<int>))
+                                    ThrowHelper.ThrowNotSupportedException("Populate requires an existing exact List<int>.");
+                                string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
+                                string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
+                                ReadCollection(reader, options.GetCollection(typeof(List<int>)), options, rootInfo, target, itemName, itemNs);
+                                seen[index] = true;
+                            }
+                            else
+                            {
+                                string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
+                                string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
+                                Assign(value, p, ReadElement(reader, p.PropertyType, options, rootInfo, collectionItemName: itemName, collectionItemNamespace: itemNs), reader, options, seen, index, gathered, assignmentOrder);
+                            }
+                        }
+                        else { Unknown(reader, unmapped); reader.Skip(); ThrowIfReaderFailed(reader); }
+                    }
+                    else
+                    {
+                        if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
+                        {
+                            if (binaryText)
+                            {
+                                ReadContentBase64Chunked(reader, ref binaryBuf, ref binaryLen);
+                                ThrowIfReaderFailed(reader);
+                                continue;
+                            }
+                            if (text is not null && reader.NodeType == CoreXmlNodeType.Text &&
+                                reader.CanReadValueChunk)
+                            {
+                                // Consume the current text value through the reader's guarded chunk path.
+                                valueBuffer ??= new char[1024];
+                                int count;
+                                while ((count = reader.ReadValueChunk(valueBuffer, 0, valueBuffer.Length)) != 0)
+                                    text.Append(valueBuffer, 0, count);
+                            }
+                            else if (text is not null) text.Append(reader.Value);
+                            else if (!(reader.CanReadValueChunk
+                                ? DrainWhitespaceChunks(reader, ref valueBuffer)
+                                : IsXmlWhitespaceOrEmpty(reader.Value)))
+                                ThrowError(reader, "Unexpected text in an object element.");
+                        }
+                        if (!reader.Read())
+                        {
+                            ThrowIfReaderFailed(reader);
+                            ThrowError(reader, "Unexpected end of XML.");
+                        }
+                        ThrowIfReaderFailed(reader);
+                    }
+                }
+                ThrowIfReaderFailed(reader);
+                reader.ReadEndElement();
+                ThrowIfReaderFailed(reader);
+            }
+            if (unwrappedBuilders is not null)
+            {
+                foreach (var (index, (shape, builder)) in unwrappedBuilders)
+                {
+                    var p = info.Properties[index];
+                    if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) continue;
+                    object finalized = shape.Complete is { } complete ? complete(builder) : builder;
+                    Assign(value, p, finalized, reader, options, seen, index, gathered, assignmentOrder);
+                }
+            }
+            if (binaryText)
+            {
+                var p = info.Properties[info.TextIndex];
+                byte[] decoded;
+                if (binaryLen == 0)
+                {
+                    decoded = [];
+                }
+                else
+                {
+                    decoded = new byte[binaryLen];
+                    binaryBuf.AsSpan(0, binaryLen).CopyTo(decoded);
+                }
+                object content;
+                if (p.PropertyType == typeof(byte[])) content = decoded;
+                else if (p.PropertyType == typeof(Memory<byte>)) content = new Memory<byte>(decoded);
+                else content = new ReadOnlyMemory<byte>(decoded);
+                Assign(value, p, content, reader, options, seen, info.TextIndex, gathered, assignmentOrder);
+            }
+            else if (text is not null)
+            {
+                var p = info.Properties[info.TextIndex];
+                // Empty text is a present value, including an empty string.
+                object? content = text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null
+                    ? null : Scalar.Parse(text.ToString(), p.PropertyType);
+                Assign(value, p, content, reader, options, seen, info.TextIndex, gathered, assignmentOrder);
+            }
+        }
+        finally
+        {
+            if (binaryBuf is not null) ArrayPool<byte>.Shared.Return(binaryBuf);
+        }
+        for (int i = 0; i < seen.Length; i++)
+            if (info.Properties[i].IsRequired && !seen[i]) ThrowError(reader, $"Required member '{info.Properties[i].Name}' is missing.");
+        if (options.RespectRequiredConstructorParameters)
+            foreach (int index in info.RequiredConstructorParameterIndices)
+                if (!seen[index]) ThrowError(reader, $"Required constructor parameter member '{info.Properties[index].Name}' is missing.");
+        if (gathered is not null)
+        {
+            var indices = info.ConstructorParameterIndices!;
+            var arguments = new object?[indices.Length];
+            for (int i = 0; i < indices.Length; i++)
+                arguments[i] = seen[indices[i]] ? gathered[indices[i]] : info.ConstructorParameterDefaults[i];
+            // The creator may retain this array, including when it throws. Never pool, clear or reuse it.
+            value = info.CreateObjectWithArgs!(arguments);
+            if (value is null || !type.IsInstanceOfType(value)) ThrowHelper.ThrowInvalidOperationException("Contract factory produced a null or different type.");
+            info.OnDeserializing?.Invoke(value);
+            foreach (int index in assignmentOrder!)
+                if (!indices.Contains(index)) info.Properties[index].Set!(value, gathered[index]);
+        }
+        info.OnDeserialized?.Invoke(value!);
+        return value!;
+    }
+
+    private static void Assign(object? target, XmlPropertyInfo property, object? value, CoreXmlReader reader, XmlSerializerOptions options, bool[] seen, int index, object?[]? gathered = null, List<int>? assignmentOrder = null)
+    {
+        if (seen[index]) ThrowError(reader, $"Duplicate member '{property.Name}'.");
+        if (value is null && options.RespectNullableAnnotations && !property.IsSetNullable)
+            ThrowError(reader, $"Member '{property.Name}' does not allow a null input.");
+        if (gathered is not null) { gathered[index] = value; assignmentOrder!.Add(index); seen[index] = true; return; }
+        if (property.Set is null) ThrowHelper.ThrowNotSupportedException($"'{property.Name}' has no public setter; populate semantics are not yet supported.");
+        property.Set(target!, value);
+        seen[index] = true;
+    }
+
+    private static object ReadCollection(CoreXmlReader reader, CollectionShape shape, XmlSerializerOptions options, XmlTypeInfo? rootInfo, object? existing = null,
+        string? collectionItemName = null, string? collectionItemNamespace = null)
+    {
+        ValidateAttributes(reader, options, allowKey: false, allowNil: true);
+        var target = existing ?? shape.Create!();
+        bool empty = reader.IsEmptyElement;
+        reader.ReadStartElement();
+        ThrowIfReaderFailed(reader);
+        if (!empty)
+        {
+            while (true)
+            {
+                CoreXmlNodeType content = reader.MoveToContent();
+                ThrowIfReaderFailed(reader);
+                if (content == CoreXmlNodeType.EndElement)
+                    break;
+                if (content != CoreXmlNodeType.Element) ThrowError(reader, "Expected a collection item.");
+                string expected = shape.IsDictionary ? "Entry" : (collectionItemName ?? "Item");
+                string expectedNs = shape.IsDictionary ? "" : (collectionItemNamespace ?? "");
+                if (!string.Equals(reader.LocalName, expected, StringComparison.Ordinal) || !string.Equals(reader.NamespaceURI, expectedNs, StringComparison.Ordinal))
+                {
+                    Unknown(reader, options);
+                    reader.Skip();
+                    ThrowIfReaderFailed(reader);
+                    continue;
+                }
+                if (shape.IsDictionary)
+                {
+                    var key = reader.GetAttribute("key") ?? throw Error(reader, "A dictionary entry needs a key attribute.");
+                    ValidateAttributes(reader, options, allowKey: true, allowNil: false);
+                    var dictionary = (IDictionary)target;
+                    if (dictionary.Contains(key)) ThrowError(reader, $"Duplicate dictionary key '{key}'.");
+                    if (reader.IsEmptyElement) ThrowError(reader, "A dictionary entry needs one Value element.");
+                    reader.ReadStartElement();
+                    ThrowIfReaderFailed(reader);
+                    CoreXmlNodeType valueNode = reader.MoveToContent();
+                    ThrowIfReaderFailed(reader);
+                    if (valueNode != CoreXmlNodeType.Element || !string.Equals(reader.LocalName, "Value", StringComparison.Ordinal) || reader.NamespaceURI.Length != 0)
+                        ThrowError(reader, "A dictionary entry needs one Value element.");
+                    object? item = ReadElement(reader, shape.ItemType!, options, rootInfo);
+                    CoreXmlNodeType endNode = reader.MoveToContent();
+                    ThrowIfReaderFailed(reader);
+                    if (endNode != CoreXmlNodeType.EndElement) ThrowError(reader, "A dictionary entry needs exactly one Value.");
+                    reader.ReadEndElement();
+                    ThrowIfReaderFailed(reader);
+                    dictionary.Add(key, item);
+                }
+                else
+                {
+                    var item = ReadElement(reader, shape.ItemType!, options, rootInfo);
+                    if (shape.Add is { } add) add(target, item);
+                    else ((IList)target).Add(item);
+                }
+            }
+            reader.ReadEndElement();
+            ThrowIfReaderFailed(reader);
+        }
+        return shape.Complete is { } complete ? complete(target) : target;
+    }
+
+    private static void ValidateAttributes(CoreXmlReader reader, XmlSerializerOptions options, bool allowKey, bool allowNil)
+    {
+        if (!reader.MoveToFirstAttribute()) return;
+        do
+        {
+            if (string.Equals(reader.NamespaceURI, Xmlns, StringComparison.Ordinal)) continue;
+            if (string.Equals(reader.NamespaceURI, Xsi, StringComparison.Ordinal) && string.Equals(reader.LocalName, "nil", StringComparison.Ordinal))
+            {
+                if (!allowNil) ThrowError(reader, "The xsi:nil attribute is not supported on this element.");
+                continue;
+            }
+            if (allowKey && reader.NamespaceURI.Length == 0 && string.Equals(reader.LocalName, "key", StringComparison.Ordinal)) continue;
+            Unknown(reader, options);
+        } while (reader.MoveToNextAttribute());
+        reader.MoveToElement();
+    }
+
+    private static void Unknown(CoreXmlReader reader, XmlSerializerOptions options) => Unknown(reader, options.UnmappedMemberHandling);
+
+    private static void Unknown(CoreXmlReader reader, XmlUnmappedMemberHandling handling)
+    {
+        if (handling == XmlUnmappedMemberHandling.Disallow)
+            ThrowError(reader, $"Unmapped XML member '{{{reader.NamespaceURI}}}{reader.LocalName}'.");
+    }
+
+    private static XmlProcessingException Error(CoreXmlReader reader, string message)
+    {
+        bool hasLineInfo = reader.HasLineInfo();
+        return new XmlProcessingException(message, null, hasLineInfo ? reader.LineNumber : 0, hasLineInfo ? reader.LinePosition : 0);
+    }
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowError(CoreXmlReader reader, string message)
+    {
+        bool hasLineInfo = reader.HasLineInfo();
+        throw new XmlProcessingException(message, null, hasLineInfo ? reader.LineNumber : 0, hasLineInfo ? reader.LinePosition : 0);
+    }
+}

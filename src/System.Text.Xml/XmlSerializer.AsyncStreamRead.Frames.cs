@@ -1,0 +1,650 @@
+using System.Buffers;
+using System.Collections;
+using System.Diagnostics.CodeAnalysis;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
+
+namespace System.Text.Xml;
+
+public static partial class XmlSerializer
+{
+    private sealed partial class StreamingDeserializer
+    {
+        [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+        [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+        private StreamingReadPlan GetOrBuildPlan(Type type)
+        {
+            if (_options.StreamingReadPlans.TryGetValue(type, out object? cached))
+                return (StreamingReadPlan)cached;
+
+            StreamingReadPlan built = BuildPlan(type, explicitInfo: null);
+            return (StreamingReadPlan)_options.StreamingReadPlans.GetOrAdd(type, built);
+        }
+
+        [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+        [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+        private StreamingReadPlan BuildPlan(Type type, XmlTypeInfo? explicitInfo)
+        {
+            if (_options.FindConverter(type) is not null)
+                return new StreamingReadPlan(StreamingReadPlan.Kind.UnsupportedConverter, type, null, null, null, _options.UnmappedMemberHandling, null);
+
+            if (Scalar.IsSupported(type))
+                return new StreamingReadPlan(StreamingReadPlan.Kind.Scalar, type, null, null, null, _options.UnmappedMemberHandling, null);
+
+            CollectionShape shape = _options.GetCollection(type);
+            if (shape.ItemType is not null)
+            {
+                return new StreamingReadPlan(
+                    shape.IsDictionary ? StreamingReadPlan.Kind.Dictionary : StreamingReadPlan.Kind.Collection,
+                    type, shape, null, null, _options.UnmappedMemberHandling, null);
+            }
+
+            XmlTypeInfo info = explicitInfo ?? ResolveTypeInfo(type, _options, rootInfo: null);
+            VerifySelectedEditionMemberNames(info, _options);
+            if (info.HasPopulateProperties)
+            {
+                XmlPropertyInfo[] props = info.PropertyArray;
+                for (int i = 0; i < props.Length; i++)
+                {
+                    if (props[i].ObjectCreationHandling == XmlObjectCreationHandling.Populate &&
+                        _options.FindConverter(props[i].PropertyType) is not null)
+                        ThrowHelper.ThrowNotSupportedException("Populate cannot bypass a selected list converter.");
+                }
+            }
+            Utf8MemberLookup utf8Lookup = info.GetUtf8MemberLookup(_options.PropertyNameCaseInsensitive);
+            XmlUnmappedMemberHandling unmapped = info.UnmappedMemberHandling ?? _options.UnmappedMemberHandling;
+            XmlPropertyInfo[] members = info.PropertyArray;
+            StreamingPropertyPlan[] propPlans = members.Length == 0 ? [] : new StreamingPropertyPlan[members.Length];
+            for (int i = 0; i < members.Length; i++)
+            {
+                XmlPropertyInfo mp = members[i];
+                if (mp.Kind != XmlMemberKind.Element) continue;
+                if (mp.IsUnwrappedCollection)
+                {
+                    propPlans[i].UnwrappedShape = _options.GetCollection(mp.PropertyType);
+                }
+                else
+                {
+                    string? cItemName = mp.CollectionItemName ?? (_options.UseCollectionPropertyNameAsItemName ? mp.Name : null);
+                    string? cItemNs = mp.CollectionItemNamespace ?? (_options.UseCollectionPropertyNameAsItemName ? mp.NamespaceUri : null);
+                    propPlans[i].CollectionItemNameUtf8 = cItemName is null ? null : Encoding.UTF8.GetBytes(cItemName);
+                    propPlans[i].CollectionItemNsUtf8 = cItemNs is null ? null : (cItemNs.Length == 0 ? [] : Encoding.UTF8.GetBytes(cItemNs));
+                }
+            }
+            return new StreamingReadPlan(StreamingReadPlan.Kind.Object, type, null, info, utf8Lookup, unmapped, propPlans);
+        }
+
+        [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+        [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+        private void PushElementFrame(Type type, StreamingReadPlan? cachedPlan, StreamingPropertyPlan[]? parentProps, int parentPropSlot,
+            XmlTypeInfo? rootInfo, ReadOnlySpan<byte> elemNsUtf8, bool isOperationRoot, int parentPropertyIndex,
+            object? existingCollection, bool populateExisting, byte[]? itemNameUtf8, byte[]? itemNsUtf8, bool parentIsUnwrappedItem = false)
+        {
+            if (cachedPlan is null)
+            {
+                if (_options.FindConverter(type) is not null)
+                    ThrowHelper.ThrowNotSupportedException("Asynchronous reading does not support custom converters.");
+            }
+            else if (cachedPlan.PlanKind == StreamingReadPlan.Kind.UnsupportedConverter)
+            {
+                ThrowHelper.ThrowNotSupportedException("Asynchronous reading does not support custom converters.");
+            }
+
+            bool hasAttrs = _pendingAttrs.Count > 0;
+            bool isNil = hasAttrs && TryFindAttributeUtf8("nil"u8, s_xsiUtf8, out ReadOnlySpan<byte> nilUtf8) && ParseBooleanUtf8(nilUtf8);
+
+            bool participatingRoot = false;
+            XmlTypeInfo? selectedInfo = null;
+            if (isOperationRoot && rootInfo?.PolymorphicBase is not null)
+            {
+                string? token = hasAttrs && TryFindAttributeUtf8("type"u8, _discNsUtf8, out ReadOnlySpan<byte> tokenUtf8)
+                    ? Encoding.UTF8.GetString(tokenUtf8) : null;
+                XmlTypeInfo selected = rootInfo.PolymorphicBase;
+                if (token is not null)
+                {
+                    if (isNil)
+                        ThrowHelper.ThrowXmlProcessingException("A nil root cannot carry a discriminator.");
+                    selected = ResolveStreamingDiscriminator(rootInfo, token, Encoding.UTF8.GetString(elemNsUtf8));
+                }
+                else if (!isNil && selected.Type.IsAbstract)
+                {
+                    ThrowHelper.ThrowXmlProcessingException("An abstract root requires a discriminator.");
+                }
+                ValidatePolymorphicConverter(_options, selected);
+                selectedInfo = selected;
+                type = selected.Type;
+                cachedPlan = null;
+                participatingRoot = true;
+            }
+
+            if (isNil)
+            {
+                if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
+                    ThrowHelper.ThrowXmlProcessingException($"Null cannot represent '{type}'.");
+                if (!participatingRoot && _options.UseXsiTypeDiscriminator && hasAttrs && TryFindAttributeUtf8("type"u8, s_xsiUtf8, out _))
+                    ThrowHelper.ThrowXmlProcessingException("A nil element cannot carry a discriminator.");
+                if (hasAttrs) ValidateSimpleAttributes(allowKey: false, allowNil: true);
+                ref ReadFrame nilFrame = ref PushFrameSlot();
+                nilFrame.Kind = FrameKind.Scalar;
+                nilFrame.TargetType = type;
+                nilFrame.IsNil = true;
+                nilFrame.ParentPropertyIndex = parentPropertyIndex;
+                nilFrame.ParentIsUnwrappedItem = parentIsUnwrappedItem;
+                nilFrame.IsOperationRoot = isOperationRoot;
+                return;
+            }
+
+            // Polymorphic nested element check when UseXsiTypeDiscriminator is enabled.
+            if (!participatingRoot && _options.UseXsiTypeDiscriminator && type != typeof(object) &&
+                ((hasAttrs && TryFindAttributeUtf8("type"u8, s_xsiUtf8, out _)) || type.IsAbstract))
+            {
+                if (!Scalar.IsSupported(type) && _options.GetCollection(type).ItemType is null)
+                {
+                    string? token = hasAttrs && TryFindAttributeUtf8("type"u8, s_xsiUtf8, out ReadOnlySpan<byte> tokenUtf8)
+                        ? Encoding.UTF8.GetString(tokenUtf8) : null;
+                    XmlTypeInfo polyCandidate = rootInfo is not null && rootInfo.Type == type ? rootInfo : _options.GetTypeInfoCore(type);
+                    string elemNsStr = elemNsUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(elemNsUtf8);
+                    if (polyCandidate.PolymorphicBase is not null)
+                    {
+                        XmlTypeInfo selected = token is not null
+                            ? ResolveStreamingDiscriminator(polyCandidate, token, elemNsStr)
+                            : throw new XmlProcessingException("An abstract element requires a discriminator.");
+                        ValidatePolymorphicConverter(_options, selected);
+                        selectedInfo = selected;
+                        type = selected.Type;
+                        cachedPlan = null;
+                        participatingRoot = true;
+                    }
+                    else if (token is not null && !MatchesStreamingExpandedDiscriminator(token, polyCandidate.RootName, elemNsStr))
+                    {
+                        ThrowHelper.ThrowXmlProcessingException("Unknown root discriminator.");
+                    }
+                }
+            }
+
+            StreamingReadPlan plan;
+            if (selectedInfo is not null)
+            {
+                plan = BuildPlan(type, selectedInfo);
+            }
+            else if (cachedPlan is not null)
+            {
+                plan = cachedPlan;
+            }
+            else if (rootInfo is not null && rootInfo.Type == type)
+            {
+                plan = _explicitRootPlan ??= BuildPlan(type, rootInfo.PolymorphicBase ?? rootInfo);
+            }
+            else
+            {
+                plan = GetOrBuildPlan(type);
+                if (parentProps is not null && parentPropSlot >= 0)
+                {
+                    if (parentIsUnwrappedItem)
+                        Volatile.Write(ref parentProps[parentPropSlot].UnwrappedItemPlan, plan);
+                    else
+                        Volatile.Write(ref parentProps[parentPropSlot].ChildPlan, plan);
+                }
+            }
+
+            switch (plan.PlanKind)
+            {
+                case StreamingReadPlan.Kind.UnsupportedConverter:
+                    ThrowHelper.ThrowNotSupportedException("Asynchronous reading does not support custom converters.");
+                    break;
+
+                case StreamingReadPlan.Kind.Scalar:
+                {
+                    if (hasAttrs) ValidateSimpleAttributes(allowKey: false, allowNil: true);
+                    ref ReadFrame scalarFrame = ref PushFrameSlot();
+                    scalarFrame.Kind = FrameKind.Scalar;
+                    scalarFrame.TargetType = type;
+                    scalarFrame.Plan = plan;
+                    scalarFrame.ParentPropertyIndex = parentPropertyIndex;
+                    scalarFrame.ParentIsUnwrappedItem = parentIsUnwrappedItem;
+                    scalarFrame.IsOperationRoot = isOperationRoot;
+                    scalarFrame.CollectText = true;
+                    scalarFrame.TextStart = _textBuffer.Length;
+                    if (plan.IsByteArrayLike)
+                    {
+                        scalarFrame.CollectBase64 = true;
+                        _base64.Reset();
+                    }
+                    return;
+                }
+
+                case StreamingReadPlan.Kind.Collection:
+                case StreamingReadPlan.Kind.Dictionary:
+                {
+                    if (hasAttrs) ValidateSimpleAttributes(allowKey: false, allowNil: true);
+                    object target = existingCollection ?? plan.Collection!.Create!();
+                    ref ReadFrame colFrame = ref PushFrameSlot();
+                    colFrame.Kind = plan.PlanKind == StreamingReadPlan.Kind.Dictionary ? FrameKind.Dictionary : FrameKind.Collection;
+                    colFrame.TargetType = type;
+                    colFrame.Plan = plan;
+                    colFrame.Collection = plan.Collection;
+                    colFrame.Instance = target;
+                    colFrame.ParentPropertyIndex = parentPropertyIndex;
+                    colFrame.ParentIsUnwrappedItem = parentIsUnwrappedItem;
+                    colFrame.IsOperationRoot = isOperationRoot;
+                    colFrame.PopulateExisting = populateExisting;
+                    colFrame.CollectionItemNameUtf8 = itemNameUtf8;
+                    colFrame.CollectionItemNsUtf8 = itemNsUtf8;
+                    return;
+                }
+
+                case StreamingReadPlan.Kind.Object:
+                {
+                    XmlTypeInfo info = plan.TypeInfo!;
+                    if (info.ConstructorParameterIndices is not null && !isOperationRoot)
+                        ThrowHelper.ThrowNotSupportedException("Parameterized creation is supported only for the selected document root.");
+
+                    object? instance = null;
+                    object?[]? gathered = null;
+                    List<int>? assignmentOrder = null;
+                    if (info.ConstructorParameterIndices is not null)
+                    {
+                        gathered = new object?[info.PropertyArray.Length];
+                        assignmentOrder = new List<int>(info.PropertyArray.Length);
+                    }
+                    else
+                    {
+                        instance = info.CreateObject?.Invoke() ?? throw new NotSupportedException($"'{type}' needs a public parameterless constructor.");
+                        if (participatingRoot ? instance.GetType() != type : !type.IsInstanceOfType(instance))
+                            ThrowHelper.ThrowInvalidOperationException("Contract factory produced a different type.");
+                        info.OnDeserializing?.Invoke(instance);
+                    }
+
+                    ref ReadFrame objFrame = ref PushFrameSlot();
+                    objFrame.Kind = FrameKind.Object;
+                    objFrame.TargetType = type;
+                    objFrame.Plan = plan;
+                    objFrame.TypeInfo = info;
+                    objFrame.Instance = instance;
+                    objFrame.Gathered = gathered;
+                    objFrame.AssignmentOrder = assignmentOrder;
+                    objFrame.SeenOverflow = info.PropertyArray.Length > 64 ? new bool[info.PropertyArray.Length - 64] : null;
+                    objFrame.Unmapped = plan.Unmapped;
+                    objFrame.ParticipatingRoot = participatingRoot;
+                    objFrame.IsOperationRoot = isOperationRoot;
+                    objFrame.ParentPropertyIndex = parentPropertyIndex;
+                    objFrame.ParentIsUnwrappedItem = parentIsUnwrappedItem;
+                    objFrame.UnwrappedStart = _unwrappedStack.Count;
+                    objFrame.CollectText = info.TextIndex >= 0;
+                    objFrame.TextStart = _textBuffer.Length;
+                    if (plan.HasTextByteArray)
+                    {
+                        objFrame.CollectBase64 = true;
+                        _base64.Reset();
+                    }
+
+                    if (hasAttrs)
+                    {
+                        BindObjectAttributes(ref objFrame, info, plan.Utf8Members!);
+                    }
+                    return;
+                }
+            }
+        }
+
+        private void BindObjectAttributes(ref ReadFrame frame, XmlTypeInfo info, Utf8MemberLookup utf8Members)
+        {
+            ReadOnlySpan<byte> scratch = _tagScratch;
+            XmlPropertyInfo[] props = info.PropertyArray;
+            int count = _pendingAttrs.Count;
+            for (int i = 0; i < count; i++)
+            {
+                PendingAttrSlice attr = _pendingAttrs[i];
+                if (attr.IsXmlns) continue;
+                ReadOnlySpan<byte> attrNs = attr.PrefixLen == 0
+                    ? ReadOnlySpan<byte>.Empty
+                    : ResolveAttributeNamespaceUtf8(scratch.Slice(attr.PrefixOff, attr.PrefixLen));
+                ReadOnlySpan<byte> attrLocal = scratch.Slice(attr.LocalOff, attr.LocalLen);
+
+                if (attrNs.Length == s_xsiUtf8.Length && attrNs.SequenceEqual(s_xsiUtf8) && attrLocal.SequenceEqual("nil"u8))
+                    continue;
+                if (frame.ParticipatingRoot && attrNs.Length == _discNsUtf8.Length && attrNs.SequenceEqual(_discNsUtf8) && attrLocal.SequenceEqual("type"u8))
+                    continue;
+
+                bool found = utf8Members.TryGetAttribute(attrLocal, attrNs, out int index, out bool needsFallback);
+                if (needsFallback)
+                {
+                    string localStr = Encoding.UTF8.GetString(attrLocal);
+                    string nsStr = attrNs.IsEmpty ? string.Empty : Encoding.UTF8.GetString(attrNs);
+                    found = info.GetCaseInsensitiveLookup().TryGetValue((localStr, nsStr, XmlMemberKind.Attribute), out index);
+                }
+
+                if (found)
+                {
+                    XmlPropertyInfo p = props[index];
+                    if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
+                    {
+                        if (IsSeen(in frame, index))
+                            ThrowHelper.ThrowXmlProcessingException($"Duplicate member '{FormatAttrFullName(attr)}'.");
+                        MarkSeen(ref frame, index);
+                    }
+                    else
+                    {
+                        ReadOnlySpan<byte> valUtf8 = scratch.Slice(attr.ValOff, attr.ValLen);
+                        object? parsed = ParseScalarUtf8(valUtf8, p.PropertyType);
+                        AssignStreaming(ref frame, p, parsed, index);
+                    }
+                }
+                else if (_options.UseXsiTypeDiscriminator && attrNs.Length == s_xsiUtf8.Length && attrNs.SequenceEqual(s_xsiUtf8) && attrLocal.SequenceEqual("type"u8))
+                {
+                    continue;
+                }
+                else if (frame.Unmapped == XmlUnmappedMemberHandling.Disallow)
+                {
+                    ThrowHelper.ThrowXmlProcessingException($"Unmapped XML member '{{{Encoding.UTF8.GetString(attrNs)}}}{Encoding.UTF8.GetString(attrLocal)}'.");
+                }
+            }
+        }
+
+        private void HandleTextToken(ref Utf8XmlReader reader, XmlTokenType token)
+        {
+            if (_depth == 0)
+            {
+                if (token != XmlTokenType.Whitespace)
+                    ThrowHelper.ThrowXmlProcessingException("Only whitespace is allowed outside the document element.");
+                return;
+            }
+
+            ref ReadFrame top = ref _frames[_depth - 1];
+            if (top.Kind == FrameKind.Skip) return;
+
+            if (top.IsNil)
+            {
+                if (token != XmlTokenType.Whitespace)
+                {
+                    InReaderPhase = true;
+                    bool wsOnly = IsXmlWhitespaceOrEmptyUtf8(ref reader);
+                    InReaderPhase = false;
+                    if (!wsOnly)
+                        ThrowHelper.ThrowXmlProcessingException("A nil element must not contain text.");
+                }
+                return;
+            }
+
+            if (top.CollectBase64)
+            {
+                if (token == XmlTokenType.Whitespace)
+                {
+                    _base64.MarkSawWhitespace();
+                    return;
+                }
+                if (!reader.ValueIsEscaped)
+                {
+                    if (!reader.HasValueSequence)
+                    {
+                        _base64.AppendUtf8(reader.ValueSpan);
+                    }
+                    else
+                    {
+                        foreach (ReadOnlyMemory<byte> seg in reader.ValueSequence)
+                            _base64.AppendUtf8(seg.Span);
+                    }
+                }
+                else
+                {
+                    int rawLen = checked((int)(reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length));
+                    if (rawLen > 0)
+                    {
+                        byte[] rented = ArrayPool<byte>.Shared.Rent(rawLen);
+                        try
+                        {
+                            InReaderPhase = true;
+                            bool copied = reader.TryCopyValueTo(rented.AsSpan(0, rawLen), out int written);
+                            string? fallbackStr = copied ? null : reader.GetString();
+                            InReaderPhase = false;
+                            if (copied)
+                                _base64.AppendUtf8(rented.AsSpan(0, written));
+                            else
+                                _base64.AppendUtf8(Encoding.UTF8.GetBytes(fallbackStr!));
+                        }
+                        finally
+                        {
+                            ArrayPool<byte>.Shared.Return(rented);
+                        }
+                    }
+                }
+                return;
+            }
+
+            if (top.CollectText)
+            {
+                InReaderPhase = true;
+                string s = reader.GetString();
+                InReaderPhase = false;
+                if (!top.HasTextChunk)
+                {
+                    top.SingleText = s;
+                    top.HasTextChunk = true;
+                }
+                else
+                {
+                    if (top.SingleText is not null)
+                    {
+                        _textBuffer.Append(top.SingleText);
+                        top.SingleText = null;
+                    }
+                    _textBuffer.Append(s);
+                }
+                return;
+            }
+
+            if (token != XmlTokenType.Whitespace)
+            {
+                InReaderPhase = true;
+                bool wsOnly = IsXmlWhitespaceOrEmptyUtf8(ref reader);
+                InReaderPhase = false;
+                if (!wsOnly)
+                    ThrowHelper.ThrowXmlProcessingException("Unexpected text in an object element.");
+            }
+        }
+
+        private void HandleEndElement()
+        {
+            // Pop namespace scope for the closing element.
+            if (_nsScopeWatermarks.Count == 0)
+                ThrowHelper.ThrowXmlProcessingException("Unexpected end element.");
+            int watermark = _nsScopeWatermarks[^1];
+            _nsScopeWatermarks.RemoveAt(_nsScopeWatermarks.Count - 1);
+            if (_nsBindings.Count > watermark)
+                _nsBindings.RemoveRange(watermark, _nsBindings.Count - watermark);
+
+            if (_depth == 0)
+                ThrowHelper.ThrowXmlProcessingException("Unexpected end element.");
+
+            int topIdx = _depth - 1;
+            if (_frames[topIdx].Kind == FrameKind.Skip)
+            {
+                _frames[topIdx].SkipDepth--;
+                if (_frames[topIdx].SkipDepth == 0)
+                    _frames[--_depth] = default;
+                return;
+            }
+
+            ReadFrame frame = _frames[topIdx];
+            _frames[--_depth] = default;
+            object? completedValue = CompleteFrame(ref frame);
+
+            if (_depth == 0)
+            {
+                _rootCompleted = true;
+                _rootResult = completedValue;
+                return;
+            }
+
+            ref ReadFrame parent = ref _frames[_depth - 1];
+            switch (parent.Kind)
+            {
+                case FrameKind.Object:
+                    if (frame.ParentIsUnwrappedItem && frame.ParentPropertyIndex >= 0)
+                    {
+                        for (int i = parent.UnwrappedStart; i < _unwrappedStack.Count; i++)
+                        {
+                            if (_unwrappedStack[i].PropIndex == frame.ParentPropertyIndex)
+                            {
+                                var (_, shape, builder) = _unwrappedStack[i];
+                                if (shape.Add is { } addUnwrapped) addUnwrapped(builder, completedValue);
+                                else ((IList)builder).Add(completedValue);
+                                break;
+                            }
+                        }
+                    }
+                    else if (!frame.PopulateExisting && frame.ParentPropertyIndex >= 0)
+                    {
+                        XmlPropertyInfo p = parent.TypeInfo!.PropertyArray[frame.ParentPropertyIndex];
+                        AssignStreaming(ref parent, p, completedValue, frame.ParentPropertyIndex);
+                    }
+                    break;
+
+                case FrameKind.Collection:
+                    if (parent.Collection!.Add is { } add) add(parent.Instance!, completedValue);
+                    else ((IList)parent.Instance!).Add(completedValue);
+                    break;
+
+                case FrameKind.DictionaryEntry:
+                    // DictionaryEntry is immediately inside a Dictionary frame.
+                    if (_depth < 2 || _frames[_depth - 2].Kind != FrameKind.Dictionary)
+                        ThrowHelper.ThrowXmlProcessingException("Malformed dictionary entry.");
+                    ((IDictionary)_frames[_depth - 2].Instance!).Add(parent.EntryKey!, completedValue);
+                    break;
+            }
+        }
+
+        private object? CompleteFrame(ref ReadFrame frame)
+        {
+            switch (frame.Kind)
+            {
+                case FrameKind.Scalar:
+                    if (frame.IsNil) return null;
+                    if (frame.CollectBase64)
+                        return _base64.Finish(frame.TargetType, allowNullOnEmpty: false);
+                    string text = ExtractFrameText(in frame);
+                    return Scalar.Parse(text, frame.TargetType);
+
+                case FrameKind.Object:
+                    return CompleteObjectFrame(ref frame);
+
+                case FrameKind.Collection:
+                case FrameKind.Dictionary:
+                    return frame.Collection!.Complete is { } complete ? complete(frame.Instance!) : frame.Instance;
+
+                case FrameKind.DictionaryEntry:
+                    if (!frame.EntryValueSeen)
+                        ThrowHelper.ThrowXmlProcessingException("A dictionary entry needs one Value element.");
+                    return null;
+
+                default:
+                    return null;
+            }
+        }
+
+        private object CompleteObjectFrame(ref ReadFrame frame)
+        {
+            XmlTypeInfo info = frame.TypeInfo!;
+            XmlPropertyInfo[] props = info.PropertyArray;
+
+            if (_unwrappedStack.Count > frame.UnwrappedStart)
+            {
+                int start = frame.UnwrappedStart;
+                int count = _unwrappedStack.Count;
+                for (int i = start; i < count; i++)
+                {
+                    var (index, shape, builder) = _unwrappedStack[i];
+                    XmlPropertyInfo up = props[index];
+                    if (up.ObjectCreationHandling == XmlObjectCreationHandling.Populate) continue;
+                    object finalized = shape.Complete is { } complete ? complete(builder) : builder;
+                    AssignStreaming(ref frame, up, finalized, index);
+                }
+                _unwrappedStack.RemoveRange(start, count - start);
+            }
+
+            if (info.TextIndex >= 0)
+            {
+                XmlPropertyInfo tp = props[info.TextIndex];
+                object? content;
+                if (frame.CollectBase64)
+                {
+                    content = _base64.Finish(tp.PropertyType, allowNullOnEmpty: true);
+                }
+                else
+                {
+                    string contentText = ExtractFrameText(in frame);
+                    content = contentText.Length == 0 && Nullable.GetUnderlyingType(tp.PropertyType) is not null
+                        ? null : Scalar.Parse(contentText, tp.PropertyType);
+                }
+                AssignStreaming(ref frame, tp, content, info.TextIndex);
+            }
+
+            if (info.HasRequiredProperties)
+            {
+                for (int i = 0; i < props.Length; i++)
+                {
+                    if (props[i].IsRequired && !IsSeen(in frame, i))
+                        ThrowHelper.ThrowXmlProcessingException($"Required member '{props[i].Name}' is missing.");
+                }
+            }
+            if (_options.RespectRequiredConstructorParameters && info.RequiredConstructorParameterIndices.Length > 0)
+            {
+                foreach (int index in info.RequiredConstructorParameterIndices)
+                {
+                    if (!IsSeen(in frame, index))
+                        ThrowHelper.ThrowXmlProcessingException($"Required constructor parameter member '{props[index].Name}' is missing.");
+                }
+            }
+
+            object? value = frame.Instance;
+            if (frame.Gathered is not null)
+            {
+                int[] indices = info.ConstructorParameterIndices!;
+                object?[] arguments = new object?[indices.Length];
+                for (int i = 0; i < indices.Length; i++)
+                    arguments[i] = IsSeen(in frame, indices[i]) ? frame.Gathered[indices[i]] : info.ConstructorParameterDefaults[i];
+                value = info.CreateObjectWithArgs!(arguments);
+                if (value is null || !frame.TargetType.IsInstanceOfType(value))
+                    ThrowHelper.ThrowInvalidOperationException("Contract factory produced a null or different type.");
+                info.OnDeserializing?.Invoke(value);
+                foreach (int index in frame.AssignmentOrder!)
+                {
+                    if (!indices.Contains(index))
+                        props[index].Set!(value, frame.Gathered[index]);
+                }
+            }
+            info.OnDeserialized?.Invoke(value!);
+            return value!;
+        }
+
+        private void AssignStreaming(ref ReadFrame frame, XmlPropertyInfo property, object? value, int index)
+        {
+            if (IsSeen(in frame, index))
+                ThrowHelper.ThrowXmlProcessingException($"Duplicate member '{property.Name}'.");
+            if (value is null && _options.RespectNullableAnnotations && !property.IsSetNullable)
+                ThrowHelper.ThrowXmlProcessingException($"Member '{property.Name}' does not allow a null input.");
+            if (frame.Gathered is not null)
+            {
+                frame.Gathered[index] = value;
+                frame.AssignmentOrder!.Add(index);
+                MarkSeen(ref frame, index);
+                return;
+            }
+            if (property.Set is null)
+                ThrowHelper.ThrowNotSupportedException($"'{property.Name}' has no public setter; populate semantics are not yet supported.");
+            property.Set(frame.Instance!, value);
+            MarkSeen(ref frame, index);
+        }
+
+        private string ExtractFrameText(in ReadFrame frame)
+        {
+            if (frame.SingleText is not null)
+                return frame.SingleText;
+            int len = _textBuffer.Length - frame.TextStart;
+            if (len <= 0) return string.Empty;
+            string result = _textBuffer.ToString(frame.TextStart, len);
+            _textBuffer.Length = frame.TextStart;
+            return result;
+        }
+    }
+}
