@@ -1,0 +1,1377 @@
+using System.Globalization;
+using System.Text;
+using Microsoft.CodeAnalysis;
+
+namespace System.Text.Xml.SourceGeneration;
+
+public sealed partial class XmlSerializerGenerator
+{
+    // Emits a one-pass deserializer for each model whose entire type graph is supported by the fast
+    // path (scalars, nested objects, arrays, and List<T> collections). Returns the supported models so
+    // Generate can emit the TryDeserialize override; reports a warning for each unsupported model.
+    // See issue #279.
+    private static List<INamedTypeSymbol> ComputeReadSupportedModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models)
+    {
+        var supported = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        var inProgress = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        foreach (var model in models)
+        {
+            var reason = IsReadSupportedModel(coreAssembly, module, models, supported, inProgress, model);
+            if (reason is null)
+                supported.Add(model);
+        }
+        return models.Where(m => supported.Contains(m)).ToList();
+    }
+
+    private static bool HasXmlOnCallback(IAssemblySymbol coreAssembly, INamedTypeSymbol model) =>
+        s_xmlOnCallbackNames.Any(name => model.AllInterfaces.Any(i =>
+            SymbolEqualityComparer.Default.Equals(i, coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.IXmlOn" + name))));
+
+    private static IPropertySymbol? GetTextMember(IAssemblySymbol coreAssembly, INamedTypeSymbol model) =>
+        Properties(model).FirstOrDefault(p => string.Equals(GetKind(coreAssembly, p), "Text", StringComparison.Ordinal));
+
+    private static bool IsNullableValueType(ITypeSymbol type) =>
+        type is INamedTypeSymbol named && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
+
+    private static string? IsReadSupportedModel(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models,
+        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, INamedTypeSymbol model)
+    {
+        if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsRecord ||
+            model.ContainingType is not null || model.IsGenericType ||
+            model.DeclaredAccessibility != Accessibility.Public ||
+            model.BaseType?.SpecialType != SpecialType.System_Object ||
+            model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable))
+            return "model is not an ordinary public nonnested nongeneric class";
+        if (MappedFields(coreAssembly, model).Any()) return "model has mapped fields";
+        if (UnmappedAttribute(model, coreAssembly) is not null) return "model has XmlUnmappedMemberHandling";
+        var rootNs = GetRootNamespace(coreAssembly, model);
+        if (rootNs.Length != 0 && (string.Equals(rootNs, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
+            string.Equals(rootNs, "http://www.w3.org/XML/1998/namespace", StringComparison.Ordinal) ||
+            rootNs.Any(c => c < 0x20 || char.IsSurrogate(c) || c is '\uFFFE' or '\uFFFF')))
+            return "model has an unsupported root namespace";
+        if (ScalarConstructor(coreAssembly, module, model, out _) is not null) return "model has a scalar constructor";
+        if (model.InstanceConstructors.Any(c => Find(coreAssembly, c, Constructor) is not null)) return "model has an XmlConstructor";
+        if (model.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0 &&
+            c.DeclaredAccessibility == Accessibility.Public && !c.IsVararg && !IsObsolete(c)) is null)
+            return "no public parameterless constructor";
+        if (HasXmlOnCallback(coreAssembly, model)) return "model implements an IXmlOn lifecycle callback";
+        if (Find(coreAssembly, model, Include) is not null) return "model has XmlInclude";
+        var textMember = GetTextMember(coreAssembly, model);
+        if (textMember is not null)
+        {
+            if (Properties(model).Any(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal)))
+                return "a model with a text member cannot also have element members";
+            if (GetNamespace(coreAssembly, textMember).Length != 0) return $"property '{textMember.Name}' has a namespace";
+            if (textMember.IsRequired) return $"property '{textMember.Name}' is required";
+            if (textMember.SetMethod is null) return $"property '{textMember.Name}' has no setter";
+            if (textMember.SetMethod!.DeclaredAccessibility != Accessibility.Public) return $"property '{textMember.Name}' has a non-public setter";
+            if (IsObsolete(textMember) || (textMember.GetMethod is not null && IsObsolete(textMember.GetMethod)) || (textMember.SetMethod is not null && IsObsolete(textMember.SetMethod))) return $"property '{textMember.Name}' has an obsolete member";
+            if (textMember.SetMethod?.IsInitOnly == true) return $"property '{textMember.Name}' is init-only";
+            if (GetCreationHandling(coreAssembly, textMember) is not null) return $"property '{textMember.Name}' has creation handling";
+            if (GetIgnoreCondition(coreAssembly, textMember) is not (null or 0)) return $"property '{textMember.Name}' has an ignore condition";
+            if (GetArrayItemError(coreAssembly, module, textMember, "Text") is { } textArrayItemError) return textArrayItemError;
+            var tt = UnwrapNullable(coreAssembly, textMember.Type);
+            if (!(tt is INamedTypeSymbol namedScalar && IsReadSupportedScalar(coreAssembly, namedScalar)))
+                return $"property '{textMember.Name}' type is unsupported: text members must be scalars";
+        }
+        foreach (var p in Properties(model))
+        {
+            var kind = GetKind(coreAssembly, p);
+            if (kind is null) continue; // ignored member: not part of the serialized shape
+            if (string.Equals(kind, "Text", StringComparison.Ordinal)) continue; // text member validated above
+            if (!string.Equals(kind, "Element", StringComparison.Ordinal) && !string.Equals(kind, "Attribute", StringComparison.Ordinal)) return $"property '{p.Name}' is not an element or attribute member";
+            if (string.Equals(kind, "Attribute", StringComparison.Ordinal) && GetNamespace(coreAssembly, p).Length != 0) return $"property '{p.Name}' has a namespace";
+            if (p.IsRequired) return $"property '{p.Name}' is required";
+            if (p.SetMethod is null) return $"property '{p.Name}' has no setter";
+            if (p.SetMethod!.DeclaredAccessibility != Accessibility.Public) return $"property '{p.Name}' has a non-public setter";
+            if (IsObsolete(p) || (p.GetMethod is not null && IsObsolete(p.GetMethod)) || (p.SetMethod is not null && IsObsolete(p.SetMethod))) return $"property '{p.Name}' has an obsolete member";
+            if (p.SetMethod?.IsInitOnly == true) return $"property '{p.Name}' is init-only";
+            if (GetCreationHandling(coreAssembly, p) is not null) return $"property '{p.Name}' has creation handling";
+            if (GetIgnoreCondition(coreAssembly, p) is not (null or 0)) return $"property '{p.Name}' has an ignore condition";
+            if (GetArrayItemError(coreAssembly, module, p, kind) is { } arrayItemError) return arrayItemError;
+            if (kind is "Attribute")
+            {
+                var t = UnwrapNullable(coreAssembly, p.Type);
+                if (!(t is INamedTypeSymbol namedScalar && IsReadSupportedScalar(coreAssembly, namedScalar)))
+                    return $"property '{p.Name}' type is unsupported: attribute members must be scalars";
+                continue;
+            }
+            var tr = IsReadSupportedType(coreAssembly, module, models, supported, inProgress, p.Type);
+            if (tr is not null) return $"property '{p.Name}' type is unsupported: {tr}";
+        }
+        return null;
+    }
+
+    private static string? IsReadSupportedType(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models,
+        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol type)
+    {
+        type = UnwrapNullable(coreAssembly, type);
+        if (type is IArrayTypeSymbol array)
+        {
+            if (array.Rank == 1 && array.ElementType.SpecialType == SpecialType.System_Byte)
+                return "byte[] is serialized as base64 by the reflection path; not supported by the fast path";
+            return IsReadSupportedCollectionItem(coreAssembly, module, models, supported, inProgress, array.ElementType);
+        }
+        if (type is INamedTypeSymbol named)
+        {
+            if (IsReadSupportedScalar(coreAssembly, named)) return null;
+            if (IsSupportedCollectionType(module, named))
+                return IsReadSupportedCollectionItem(coreAssembly, module, models, supported, inProgress, named.TypeArguments[0]);
+            if (named.TypeKind == TypeKind.Class && models.Exists(m => SymbolEqualityComparer.Default.Equals(m, named)))
+            {
+                if (inProgress.Contains(named)) return "reference cycle";
+                if (supported.Contains(named)) return null;
+                inProgress.Add(named);
+                var r = IsReadSupportedModel(coreAssembly, module, models, supported, inProgress, named);
+                inProgress.Remove(named);
+                if (r is null) supported.Add(named);
+                return r;
+            }
+        }
+        return "type '" + type.ToDisplayString() + "' (metadataName=" + (type is INamedTypeSymbol n ? n.MetadataName : "<none>") + ") is not a supported scalar, collection, or registered model";
+    }
+
+    private static ITypeSymbol UnwrapNullable(IAssemblySymbol coreAssembly, ITypeSymbol type)
+    {
+        // Use the compiler-recognized SpecialType so only the real System.Nullable<T> is unwrapped;
+        // a name/namespace match would wrongly accept a user struct named Nullable (see NestedContainer).
+        if (IsNullableValueType(type) && type is INamedTypeSymbol nullable)
+            return nullable.TypeArguments[0];
+        return type;
+    }
+
+    /// <summary>Derives a unique C# identifier from a model's fully-qualified name so same-simple-name models in different
+    /// namespaces each get a distinct generated method name.</summary>
+    private static string FastMethodName(INamedTypeSymbol model)
+    {
+        var name = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var sb = new StringBuilder();
+        // Issue #361: mapping every non-alphanumeric character to '_' collided distinct fully qualified
+        // names (class C in namespace A_B vs class B_C in namespace A both became global__A_B_C, emitting
+        // duplicate pending classes and members). Each non-alphanumeric UTF-16 unit now escapes as a fixed-
+        // width hexadecimal token — the same per-unit convention as SafeHint — so distinct names always map
+        // to distinct identifiers and no shared state or emission-order disambiguation is needed.
+        foreach (var c in name)
+        {
+            if (char.IsLetterOrDigit(c)) sb.Append(c);
+            else sb.Append('_').Append(((int)c).ToString("X4", System.Globalization.CultureInfo.InvariantCulture));
+        }
+        if (sb.Length == 0 || char.IsDigit(sb[0])) sb.Insert(0, '_');
+        return sb.ToString();
+    }
+
+    /// <summary>Supported collection container types (single-generic list/interface types); arrays are handled by callers.</summary>
+    private static bool IsSupportedCollectionType(IModuleSymbol module, INamedTypeSymbol named)
+    {
+        if (!named.IsGenericType || named.TypeArguments.Length != 1) return false;
+        return IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.List`1")
+            || IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.IList`1")
+            || IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.IReadOnlyList`1")
+            || IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.ICollection`1")
+            || IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.IEnumerable`1");
+    }
+
+    /// <summary>Collection element types: non-nullable scalars or registered models (null elements cannot be represented in a non-nullable element type).</summary>
+    private static string? IsReadSupportedCollectionItem(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models,
+        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol itemType)
+    {
+        if (UnwrapNullable(coreAssembly, itemType) != itemType) return "collection item type is nullable; use a non-nullable element type";
+        if (itemType is INamedTypeSymbol named)
+        {
+            if (IsReadSupportedScalar(coreAssembly, named)) return null;
+            if (named.TypeKind == TypeKind.Class && models.Exists(m => SymbolEqualityComparer.Default.Equals(m, named)))
+            {
+                if (inProgress.Contains(named)) return "reference cycle";
+                if (supported.Contains(named)) return null;
+                inProgress.Add(named);
+                var r = IsReadSupportedModel(coreAssembly, module, models, supported, inProgress, named);
+                inProgress.Remove(named);
+                if (r is null) supported.Add(named);
+                return r;
+            }
+        }
+        return "collection item type '" + itemType.ToDisplayString() + "' is not a supported scalar or registered model";
+    }
+
+    private static string? IsWriteSupportedCollectionItem(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models,
+        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol itemType, bool extendedWriteScalars)
+    {
+        if (UnwrapNullable(coreAssembly, itemType) != itemType) return "collection item type is nullable; use a non-nullable element type";
+        if (itemType is INamedTypeSymbol named)
+        {
+            if (IsWriteSupportedScalar(coreAssembly, named, extendedWriteScalars)) return null;
+            if (named.TypeKind == TypeKind.Class && models.Exists(m => SymbolEqualityComparer.Default.Equals(m, named)))
+            {
+                if (inProgress.Contains(named)) return "reference cycle";
+                if (supported.Contains(named)) return null;
+                inProgress.Add(named);
+                var r = IsWriteSupportedModel(coreAssembly, module, models, supported, inProgress, named, extendedWriteScalars);
+                inProgress.Remove(named);
+                if (r is null) supported.Add(named);
+                return r;
+            }
+        }
+        return "collection item type '" + itemType.ToDisplayString() + "' is not a supported scalar or registered model";
+    }
+
+    /// <summary>XML-escape the characters that are significant inside an attribute value (a namespace URI).</summary>
+    private static string EscapeXmlAttribute(string s) =>
+        s.Replace("&", "&amp;", StringComparison.Ordinal).Replace("\"", "&quot;", StringComparison.Ordinal).Replace("<", "&lt;", StringComparison.Ordinal).Replace(">", "&gt;", StringComparison.Ordinal);
+
+    /// <summary>C# string literal for a self-closing xsi:nil element, matching the reflection writer's byte-for-byte output.
+    /// When the element belongs to a namespace the default-namespace declaration is appended after the xsi declaration,
+    /// in the same order the reflection writer emits it.</summary>
+    private static string NilElementLiteral(string name, string? ns = null) =>
+        Literal("<" + name + " xsi:nil=" + (char)34 + "true" + (char)34 + " xmlns:xsi=" + (char)34 + "http://www.w3.org/2001/XMLSchema-instance" + (char)34 +
+            (ns is null ? "" : " xmlns=\"" + EscapeXmlAttribute(ns) + "\"") + " />");
+
+    /// <summary>Emit a self-closing xsi:nil element for a null member, declaring the element's namespace only when it
+    /// differs from the parent's, matching the reflection writer.</summary>
+    private static string Utf8BytesExpr(string value, bool supportsUtf8Literals)
+    {
+        if (supportsUtf8Literals) return Literal(value) + "u8";
+        var bytes = Encoding.UTF8.GetBytes(value);
+        if (bytes.Length == 0) return "global::System.ReadOnlySpan<byte>.Empty";
+        return "new byte[] { " + string.Join(", ", bytes) + " }";
+    }
+
+    private static string TagEqualsExpr(string varName, string xmlName, bool supportsUtf8Literals) =>
+        supportsUtf8Literals
+            ? "global::System.MemoryExtensions.SequenceEqual(" + varName + ", " + Literal(xmlName) + "u8)"
+            : "global::System.Text.Xml.Internal.FastXmlReader.IsName(" + varName + ", " + Literal(xmlName) + ")";
+
+    private static void EmitNilElement(StringBuilder b, string xmlName, string? childNs, INamedTypeSymbol model, HashSet<INamedTypeSymbol> nsModels, bool supportsUtf8Literals)
+    {
+        if (nsModels.Contains(model))
+        {
+            b.Append("    if (").Append(NamespaceCondition(childNs)).Append(") sb.Write(").Append(Utf8BytesExpr(NilElementText(xmlName, childNs ?? ""), supportsUtf8Literals)).Append("); else sb.Write(").Append(Utf8BytesExpr(NilElementText(xmlName), supportsUtf8Literals)).Append(");");
+        }
+        else
+        {
+            b.Append("    sb.Write(").Append(Utf8BytesExpr(NilElementText(xmlName), supportsUtf8Literals)).Append(");");
+        }
+    }
+
+    private static string NilElementText(string name, string? ns = null) =>
+        "<" + name + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"" +
+        (ns is null ? "" : " xmlns=\"" + EscapeXmlAttribute(ns) + "\"") + " />";
+
+    private static bool CanEmitExtendedWriteScalars(IAssemblySymbol coreAssembly)
+    {
+        var buf = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastUtf8Buffer");
+        if (buf is not INamedTypeSymbol bufType) return false;
+        var paramTypes = bufType.GetMembers("WriteFormat").OfType<IMethodSymbol>()
+            .Where(m => !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 1)
+            .Select(m => m.Parameters[0].Type)
+            .ToArray();
+        return paramTypes.Any(t => t.SpecialType == SpecialType.System_Int64) &&
+               paramTypes.Any(t => t.SpecialType == SpecialType.System_Single) &&
+               paramTypes.Any(t => t.SpecialType == SpecialType.System_Decimal) &&
+               paramTypes.Any(t => string.Equals(t.ToDisplayString(), "System.DateTime", StringComparison.Ordinal)) &&
+               paramTypes.Any(t => string.Equals(t.ToDisplayString(), "System.DateTimeOffset", StringComparison.Ordinal)) &&
+               paramTypes.Any(t => string.Equals(t.ToDisplayString(), "System.TimeSpan", StringComparison.Ordinal)) &&
+               paramTypes.Any(t => string.Equals(t.ToDisplayString(), "System.Guid", StringComparison.Ordinal));
+    }
+
+    private static bool CanEmitTrySkipElement(IAssemblySymbol coreAssembly)
+    {
+        var reader = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastXmlReader");
+        if (reader is not INamedTypeSymbol readerType) return false;
+        return readerType.GetMembers("TrySkipElement").OfType<IMethodSymbol>().Any(m =>
+            !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+            m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+            m.Parameters.Length == 1 &&
+            m.Parameters[0].Type is INamedTypeSymbol { Name: "ReadOnlySpan", TypeArguments.Length: 1 } span &&
+string.Equals(span.ContainingNamespace.ToDisplayString(), "System", StringComparison.Ordinal) &&
+            span.TypeArguments[0].SpecialType == SpecialType.System_Byte);
+    }
+
+    private static bool CanEmitSupportsFastDeserialize(IAssemblySymbol coreAssembly)
+    {
+        var ctx = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializerContext");
+        if (ctx is not INamedTypeSymbol ctxType) return false;
+        return ctxType.GetMembers("SupportsFastDeserialize").OfType<IMethodSymbol>().Any(m =>
+            !m.IsStatic && m.IsVirtual && m.DeclaredAccessibility == Accessibility.Protected &&
+            m.Parameters.Length == 0 && m.ReturnType.SpecialType == SpecialType.System_Boolean);
+    }
+
+    private static bool CanEmitFastScalarReads(IAssemblySymbol coreAssembly)
+    {
+        var reader = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastXmlReader");
+        if (reader is not INamedTypeSymbol readerType) return false;
+        return readerType.GetMembers("TryReadInt32").OfType<IMethodSymbol>().Any(m =>
+            !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+            m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+            m.Parameters.Length == 1 && m.Parameters[0].RefKind == RefKind.Out &&
+            m.Parameters[0].Type.SpecialType == SpecialType.System_Int32);
+    }
+
+    private static string? TryGetFastScalarReaderMethod(IAssemblySymbol coreAssembly, ITypeSymbol type)
+    {
+        var t = UnwrapNullable(coreAssembly, type);
+        if (t is not INamedTypeSymbol named) return null;
+        return named.SpecialType switch
+        {
+            SpecialType.System_Int32 => "TryReadInt32",
+            SpecialType.System_Int64 => "TryReadInt64",
+            SpecialType.System_Boolean => "TryReadBoolean",
+            SpecialType.System_Double => "TryReadDouble",
+            SpecialType.System_Single => "TryReadFloat",
+            SpecialType.System_Decimal => "TryReadDecimal",
+            SpecialType.System_DateTime => "TryReadDateTime",
+            _ => named.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) switch
+            {
+                "global::System.Guid" => "TryReadGuid",
+                "global::System.DateTimeOffset" => "TryReadDateTimeOffset",
+                _ => null
+            }
+        };
+    }
+
+    private static bool CanEmitPendingBuffer(IAssemblySymbol coreAssembly) =>
+        coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.PendingBuffer`1") is INamedTypeSymbol;
+
+    private static HashSet<INamedTypeSymbol> ComputeStructPendingModels(
+        IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> readModels, bool canPendingBuffer)
+    {
+        var readSet = new HashSet<INamedTypeSymbol>(readModels, SymbolEqualityComparer.Default);
+        var structModels = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        foreach (var m in readModels)
+        {
+            if (GetTextMember(coreAssembly, m) is null)
+            {
+                int elemCount = Properties(m).Count(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal));
+                if (elemCount > 16) continue;
+            }
+            if (!CanReachSelfInStructLayout(coreAssembly, module, m, readSet, canPendingBuffer))
+                structModels.Add(m);
+        }
+        return structModels;
+    }
+
+    private static bool CanReachSelfInStructLayout(
+        IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol start, HashSet<INamedTypeSymbol> readSet, bool canPendingBuffer)
+    {
+        var visited = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        var stack = new Stack<INamedTypeSymbol>();
+        stack.Push(start);
+        while (stack.Count > 0)
+        {
+            var cur = stack.Pop();
+            foreach (var p in Properties(cur))
+            {
+                if (!string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal)) continue;
+                var t = UnwrapNullable(coreAssembly, p.Type);
+                if (t is INamedTypeSymbol nested && nested.TypeKind == TypeKind.Class && readSet.Contains(nested))
+                {
+                    if (SymbolEqualityComparer.Default.Equals(nested, start)) return true;
+                    if (visited.Add(nested)) stack.Push(nested);
+                }
+                else if (canPendingBuffer && TryGetCollectionItemModel(coreAssembly, module, t, readSet) is { } itemModel)
+                {
+                    // CoreCLR / NativeAOT rejects generic value-type layout cycles S -> PendingBuffer<S>.
+                    if (SymbolEqualityComparer.Default.Equals(itemModel, start)) return true;
+                    if (visited.Add(itemModel)) stack.Push(itemModel);
+                }
+            }
+        }
+        return false;
+    }
+
+    private static HashSet<INamedTypeSymbol> ComputeModelsWithBuffers(
+        IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> readModels,
+        HashSet<INamedTypeSymbol> structModels, bool canPendingBuffer)
+    {
+        var hasBuffers = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        if (!canPendingBuffer) return hasBuffers;
+        var readSet = new HashSet<INamedTypeSymbol>(readModels, SymbolEqualityComparer.Default);
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+            foreach (var m in readModels)
+            {
+                if (hasBuffers.Contains(m) || GetTextMember(coreAssembly, m) is not null) continue;
+                foreach (var p in Properties(m))
+                {
+                    if (!string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal)) continue;
+                    var t = UnwrapNullable(coreAssembly, p.Type);
+                    if (t is INamedTypeSymbol nested && nested.TypeKind == TypeKind.Class && readSet.Contains(nested) && hasBuffers.Contains(nested))
+                    {
+                        hasBuffers.Add(m);
+                        changed = true;
+                        break;
+                    }
+                    if (TryGetCollectionItemModel(coreAssembly, module, t, readSet) is { } itemModel &&
+                        (structModels.Contains(itemModel) || hasBuffers.Contains(itemModel)))
+                    {
+                        hasBuffers.Add(m);
+                        changed = true;
+                        break;
+                    }
+                }
+            }
+        }
+        return hasBuffers;
+    }
+
+    private static INamedTypeSymbol? TryGetCollectionItemModel(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol unwrappedType, HashSet<INamedTypeSymbol> readSet)
+    {
+        ITypeSymbol? itemType = unwrappedType switch
+        {
+            IArrayTypeSymbol arr => arr.ElementType,
+            INamedTypeSymbol listed when IsSupportedCollectionType(module, listed) => listed.TypeArguments[0],
+            _ => null
+        };
+        if (itemType is null) return null;
+        var itemNamed = UnwrapNullable(coreAssembly, itemType);
+        return itemNamed is INamedTypeSymbol nn && nn.TypeKind == TypeKind.Class && readSet.Contains(nn) ? nn : null;
+    }
+
+    private static bool UsesPendingBuffer(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol propType, HashSet<INamedTypeSymbol> structModels, bool canPendingBuffer)
+    {
+        if (!canPendingBuffer) return false;
+        var t = UnwrapNullable(coreAssembly, propType);
+        ITypeSymbol? itemType = t switch
+        {
+            IArrayTypeSymbol arr => arr.ElementType,
+            INamedTypeSymbol listed when IsSupportedCollectionType(module, listed) => listed.TypeArguments[0],
+            _ => null
+        };
+        if (itemType is null) return false;
+        var itemNamed = UnwrapNullable(coreAssembly, itemType);
+        return itemNamed is INamedTypeSymbol nn && nn.TypeKind == TypeKind.Class && structModels.Contains(nn);
+    }
+
+    private static bool CanEmitTryConsumeNilElementBody(IAssemblySymbol coreAssembly)
+    {
+        var reader = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastXmlReader");
+        if (reader is not INamedTypeSymbol readerType) return false;
+        return readerType.GetMembers("TryConsumeNilElementBody").OfType<IMethodSymbol>().Any(m =>
+            !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+            m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+            m.Parameters.Length == 0);
+    }
+
+    private static bool CanEmitTrySerializeBufferWriter(IAssemblySymbol coreAssembly)
+    {
+        var ctx = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializerContext");
+        var buf = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastUtf8Buffer");
+        if (ctx is not INamedTypeSymbol ctxType || buf is not INamedTypeSymbol bufType) return false;
+        bool hasCtxMethod = ctxType.GetMembers("TrySerialize").OfType<IMethodSymbol>().Any(m =>
+            !m.IsStatic && m.IsVirtual && m.DeclaredAccessibility == Accessibility.Public &&
+            m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+            m.Parameters.Length == 3 &&
+            m.Parameters[2].RefKind == RefKind.None &&
+            m.Parameters[2].Type is INamedTypeSymbol { Name: "IBufferWriter", TypeArguments.Length: 1 } bw &&
+string.Equals(bw.ContainingNamespace.ToDisplayString(), "System.Buffers", StringComparison.Ordinal) &&
+            bw.TypeArguments[0].SpecialType == SpecialType.System_Byte);
+        bool hasBufCopyTo = bufType.GetMembers("CopyTo").OfType<IMethodSymbol>().Any(m =>
+            !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+            m.Parameters.Length == 1 &&
+            m.Parameters[0].Type is INamedTypeSymbol { Name: "IBufferWriter", TypeArguments.Length: 1 } bw &&
+string.Equals(bw.ContainingNamespace.ToDisplayString(), "System.Buffers", StringComparison.Ordinal) &&
+            bw.TypeArguments[0].SpecialType == SpecialType.System_Byte);
+        return hasCtxMethod && hasBufCopyTo;
+    }
+
+    private static bool CanEmitTrySerializeStream(IAssemblySymbol coreAssembly)
+    {
+        var ctx = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializerContext");
+        var buf = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastUtf8Buffer");
+        if (ctx is not INamedTypeSymbol ctxType || buf is not INamedTypeSymbol bufType) return false;
+        bool hasCtxMethod = ctxType.GetMembers("TrySerialize").OfType<IMethodSymbol>().Any(m =>
+            !m.IsStatic && m.IsVirtual && m.DeclaredAccessibility == Accessibility.Public &&
+            m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+            m.Parameters.Length == 3 &&
+            m.Parameters[2].RefKind == RefKind.None &&
+string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", StringComparison.Ordinal));
+        bool hasBufSpan = bufType.GetMembers("WrittenSpan").OfType<IPropertySymbol>().Any(p =>
+            !p.IsStatic && p.DeclaredAccessibility == Accessibility.Public && p.GetMethod is not null);
+        return hasCtxMethod && hasBufSpan;
+    }
+
+    private static bool CanEmitTrySerializeToString(IAssemblySymbol coreAssembly)
+    {
+        var ctx = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializerContext");
+        var buf = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastUtf8Buffer");
+        if (ctx is not INamedTypeSymbol ctxType || buf is not INamedTypeSymbol bufType) return false;
+        bool hasCtxMethod = ctxType.GetMembers("TrySerializeToString").OfType<IMethodSymbol>().Any(m =>
+            !m.IsStatic && m.IsVirtual && m.DeclaredAccessibility == Accessibility.Public &&
+            m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+            m.Parameters.Length == 3 &&
+            m.Parameters[2].RefKind == RefKind.Out &&
+            m.Parameters[2].Type.SpecialType == SpecialType.System_String);
+        bool hasBufMethod = bufType.GetMembers("ToUtf16String").OfType<IMethodSymbol>().Any(m =>
+            !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+            m.ReturnType.SpecialType == SpecialType.System_String &&
+            m.Parameters.Length == 0);
+        return hasCtxMethod && hasBufMethod;
+    }
+
+    private static bool IsWriteSupportedScalar(IAssemblySymbol coreAssembly, INamedTypeSymbol named, bool extendedWriteScalars)
+    {
+        if (named.SpecialType is SpecialType.System_String or SpecialType.System_Boolean or
+            SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or
+            SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32 or
+            SpecialType.System_UInt64 or SpecialType.System_Double)
+            return true;
+        if (!extendedWriteScalars) return false;
+        if (named.SpecialType is SpecialType.System_Int64 or SpecialType.System_Single or SpecialType.System_Decimal)
+            return true;
+        string name = named.ToDisplayString();
+        return name is ("System.DateTime" or "System.DateTimeOffset" or "System.TimeSpan" or "System.Guid") &&
+            coreAssembly.Modules.SelectMany(m => m.ReferencedAssemblySymbols).Any(a =>
+                SymbolEqualityComparer.Default.Equals(named, a.GetTypeByMetadataName(name) ?? a.ResolveForwardedType(name)));
+    }
+
+
+    private static bool IsReadSupportedScalar(IAssemblySymbol coreAssembly, INamedTypeSymbol named)
+    {
+        if (named.SpecialType is SpecialType.System_String or SpecialType.System_Boolean or SpecialType.System_Byte or SpecialType.System_SByte or
+            SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32 or
+            SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Single or SpecialType.System_Double or
+            SpecialType.System_Decimal)
+            return true;
+        string name = named.ToDisplayString();
+        return name is ("System.DateTime" or "System.DateTimeOffset" or "System.TimeSpan" or "System.Guid") &&
+            coreAssembly.Modules.SelectMany(m => m.ReferencedAssemblySymbols).Any(a =>
+                SymbolEqualityComparer.Default.Equals(named, a.GetTypeByMetadataName(name) ?? a.ResolveForwardedType(name)));
+    }
+
+    /// <summary>Models whose generated read/write methods must handle namespaces: those that declare a namespaced element member, or
+    /// those referenced (as a nested model or collection item) by a namespaced element member and so serialized in a namespace context.
+    /// Models outside this set keep their existing generated bytes (so golden-file expectations are unchanged).</summary>
+    private static HashSet<INamedTypeSymbol> ComputeNamespaceModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models)
+    {
+        var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
+        foreach (var m in models)
+            if (GetRootNamespace(coreAssembly, m).Length != 0 ||
+                Properties(m).Any(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal) &&
+                    (GetNamespace(coreAssembly, p).Length != 0 ||
+                     (GetArrayItem(coreAssembly, p, out _, out var itemNs) && !string.IsNullOrEmpty(itemNs)))))
+                set.Add(m);
+        bool changed = true;
+        while (changed)
+        {
+            changed = false;
+            foreach (var m in set.ToArray())
+            {
+                foreach (var p in Properties(m))
+                {
+                    if (!string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal)) continue;
+                    var t = UnwrapNullable(coreAssembly, p.Type);
+                    if (t is IArrayTypeSymbol array) t = array.ElementType;
+                    else if (t is INamedTypeSymbol listed && IsSupportedCollectionType(module, listed)) t = listed.TypeArguments[0];
+                    if (t is INamedTypeSymbol named && models.Exists(x => SymbolEqualityComparer.Default.Equals(x, named)) && set.Add(named))
+                        changed = true;
+                }
+            }
+        }
+        return set;
+    }
+
+    /// <summary>The namespace of an element property, or <see langword="null"/> when the property is not namespaced.</summary>
+    private static string? PropertyNamespace(IAssemblySymbol coreAssembly, IPropertySymbol p)
+    {
+        var ns = GetNamespace(coreAssembly, p);
+        return ns.Length == 0 ? null : ns;
+    }
+
+    /// <summary>The C# literal for the xmlns attribute of an element whose namespace is <paramref name="ns"/> (empty string breaks the default namespace).</summary>
+    private static string NamespaceDeclLiteral(string? ns) => Literal(" xmlns=\"" + (ns is null ? "" : EscapeXmlAttribute(ns)) + "\"");
+
+    /// <summary>A condition on the parent-namespace parameter that is true when an element in namespace <paramref name="ns"/> must declare its xmlns.</summary>
+    private static string NamespaceCondition(string? ns) => ns is null ? "parentNs != null" : "parentNs != " + Literal(ns);
+
+    /// <summary>The C# argument (null or a literal) to pass as the child's parent namespace for an element in namespace <paramref name="ns"/>.</summary>
+    private static string NamespaceArgument(string? ns) => ns is null ? "null" : Literal(ns);
+
+    /// <summary>Emits an opening element tag for a property with no attributes of its own: "&lt;name" then a conditional xmlns then "&gt;".</summary>
+    private static void EmitOpenTag(StringBuilder b, IAssemblySymbol coreAssembly, IPropertySymbol p, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model, bool supportsUtf8Literals, string? emptyCloseVar = null)
+    {
+        var xmlName = GetMemberName(coreAssembly, p);
+        if (nsModels.Contains(model))
+        {
+            b.Append("sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append(");");
+            b.AppendLine();
+            var ns = PropertyNamespace(coreAssembly, p);
+            b.Append("if (").Append(NamespaceCondition(ns)).Append(") sb.Write(").Append(Utf8BytesExpr(" xmlns=\"" + (ns is null ? "" : EscapeXmlAttribute(ns)) + "\"", supportsUtf8Literals)).Append(");");
+            b.AppendLine();
+            if (emptyCloseVar is not null)
+            {
+                b.Append("int ").Append(emptyCloseVar).Append(" = sb.Length;");
+                b.AppendLine();
+            }
+            b.Append("sb.WriteByte((byte)'>');");
+            b.AppendLine();
+        }
+        else if (emptyCloseVar is not null)
+        {
+            b.Append("sb.Write(").Append(Utf8BytesExpr("<" + xmlName, supportsUtf8Literals)).Append(");");
+            b.AppendLine();
+            b.Append("int ").Append(emptyCloseVar).Append(" = sb.Length;");
+            b.AppendLine();
+            b.Append("sb.WriteByte((byte)'>');");
+            b.AppendLine();
+        }
+        else
+        {
+            b.Append("sb.Write(").Append(Utf8BytesExpr("<" + xmlName + ">", supportsUtf8Literals)).Append(");");
+            b.AppendLine();
+        }
+    }
+
+    private static void EmitPendingClass(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
+        List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> hasBuffers, bool canPendingBuffer)
+    {
+        var simple = FastMethodName(model);
+        var pending = "Pending" + simple;
+        bool isStruct = structModels.Contains(model);
+        b.Append(isStruct ? "private struct " : "private sealed class ").Append(pending).Append(" {");
+        b.AppendLine();
+        var attrProps = Properties(model).Where(p => string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal)).ToArray();
+        for (int i = 0; i < attrProps.Length; i++)
+        {
+            var attrType = attrProps[i].Type;
+            b.Append("    public ").Append(attrType.ToDisplayString(NullableFullyQualifiedFormat)).Append(" A").Append(i);
+            if (!isStruct) b.Append(" = ").Append(attrType.IsReferenceType ? "null!" : "default");
+            b.Append(';');
+            b.AppendLine();
+            b.Append("    public bool A").Append(i).Append("Seen;");
+            b.AppendLine();
+        }
+        var textMember = GetTextMember(coreAssembly, model);
+        if (textMember is not null)
+        {
+            b.Append("    public ").Append(textMember.Type.ToDisplayString(NullableFullyQualifiedFormat)).Append(" B0");
+            if (!isStruct) b.Append(" = ").Append(textMember.Type.IsReferenceType ? "null!" : "default");
+            b.Append(';');
+            b.AppendLine();
+        }
+        else
+        {
+            var props = Properties(model)
+                .Where(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal))
+                .OrderBy(p => Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0)
+                .ToArray();
+            for (int i = 0; i < props.Length; i++)
+            {
+                var pType = props[i].Type;
+                bool isBufField = UsesPendingBuffer(coreAssembly, module, pType, structModels, canPendingBuffer);
+                var unwrapped = UnwrapNullable(coreAssembly, pType);
+                bool isNestedStruct = unwrapped is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class && structModels.Contains(nm);
+                b.Append("    public ").Append(PendingType(coreAssembly, module, pType, readModels, structModels, canPendingBuffer)).Append(" B").Append(i);
+                if (!isStruct && !isBufField && !isNestedStruct)
+                    b.Append(" = ").Append(pType.IsReferenceType ? "null!" : "default");
+                b.Append(';');
+                b.AppendLine();
+                b.Append("    public bool B").Append(i).Append("Seen;");
+                b.AppendLine();
+                if ((isBufField || isNestedStruct) && MemberNullable(props[i], pType, output: false))
+                {
+                    b.Append("    public bool B").Append(i).Append("Null;");
+                    b.AppendLine();
+                }
+            }
+            if (props.Length > 0)
+            {
+                if (props.Length <= 16)
+                    b.Append("    public ulong Ord;");
+                else
+                    b.Append("    public readonly int[] Ord = new int[").Append(props.Length.ToString(CultureInfo.InvariantCulture)).Append("];");
+                b.AppendLine();
+                b.Append("    public int OrdN;");
+                b.AppendLine();
+            }
+            if (hasBuffers.Contains(model))
+            {
+                b.Append("    public void Dispose() {");
+                b.AppendLine();
+                var readSet = new HashSet<INamedTypeSymbol>(readModels, SymbolEqualityComparer.Default);
+                for (int i = 0; i < props.Length; i++)
+                {
+                    var unwrapped = UnwrapNullable(coreAssembly, props[i].Type);
+                    if (unwrapped is INamedTypeSymbol nested && nested.TypeKind == TypeKind.Class && hasBuffers.Contains(nested))
+                    {
+                        if (structModels.Contains(nested))
+                            b.Append("        B").Append(i).Append(".Dispose();");
+                        else
+                            b.Append("        B").Append(i).Append("?.Dispose();");
+                        b.AppendLine();
+                    }
+                    else if (UsesPendingBuffer(coreAssembly, module, props[i].Type, structModels, canPendingBuffer))
+                    {
+                        var itemModel = TryGetCollectionItemModel(coreAssembly, module, unwrapped, readSet);
+                        if (itemModel is not null && hasBuffers.Contains(itemModel))
+                        {
+                            b.Append("        var __s").Append(i).Append(" = B").Append(i).Append(".MutableSpan;");
+                            b.AppendLine();
+                            b.Append("        for (int __i = 0; __i < __s").Append(i).Append(".Length; __i++) __s").Append(i).Append("[__i].Dispose();");
+                            b.AppendLine();
+                        }
+                        b.Append("        B").Append(i).Append(".Dispose();");
+                        b.AppendLine();
+                    }
+                    else if (TryGetCollectionItemModel(coreAssembly, module, unwrapped, readSet) is { } clsItem && hasBuffers.Contains(clsItem))
+                    {
+                        b.Append("        if (B").Append(i).Append(" is not null) foreach (var __x in B").Append(i).Append(") __x.Dispose();");
+                        b.AppendLine();
+                    }
+                }
+                b.Append("    }");
+                b.AppendLine();
+            }
+        }
+        b.Append('}');
+        b.AppendLine();
+    }
+
+    private static string PendingType(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol type,
+        List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, bool canPendingBuffer)
+    {
+        var t = UnwrapNullable(coreAssembly, type);
+        if (t is INamedTypeSymbol named)
+        {
+            if (IsReadSupportedScalar(coreAssembly, named)) return type.ToDisplayString(NullableFullyQualifiedFormat);
+            if (named.TypeKind == TypeKind.Class && readModels.Contains(named)) return "Pending" + FastMethodName(named);
+        }
+        if (t is IArrayTypeSymbol array)
+        {
+            var itemNamed = UnwrapNullable(coreAssembly, array.ElementType);
+            if (canPendingBuffer && itemNamed is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class && structModels.Contains(nm))
+                return "global::System.Text.Xml.Internal.PendingBuffer<Pending" + FastMethodName(nm) + ">";
+            return "System.Collections.Generic.List<" + PendingType(coreAssembly, module, array.ElementType, readModels, structModels, canPendingBuffer) + ">";
+        }
+        if (t is INamedTypeSymbol listed && IsSupportedCollectionType(module, listed))
+        {
+            var itemNamed = UnwrapNullable(coreAssembly, listed.TypeArguments[0]);
+            if (canPendingBuffer && itemNamed is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class && structModels.Contains(nm))
+                return "global::System.Text.Xml.Internal.PendingBuffer<Pending" + FastMethodName(nm) + ">";
+            return "System.Collections.Generic.List<" + PendingType(coreAssembly, module, listed.TypeArguments[0], readModels, structModels, canPendingBuffer) + ">";
+        }
+        return type.ToDisplayString(NullableFullyQualifiedFormat);
+    }
+
+    private static void EmitReadMethod(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
+        List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> hasBuffers,
+        HashSet<INamedTypeSymbol> nsModels, bool supportsUtf8Literals, bool canSkipElement, bool canConsumeNilBody, bool canFastScalars, bool canPendingBuffer)
+    {
+        var simple = FastMethodName(model);
+        var pending = "Pending" + simple;
+        bool isStruct = structModels.Contains(model);
+        bool needsDispose = hasBuffers.Contains(model);
+        string failStmt = needsDispose ? "goto __fail;" : (isStruct ? "return false;" : "return null;");
+        if (isStruct)
+        {
+            b.Append("private static bool Read").Append(simple).Append("(ref global::System.Text.Xml.Internal.FastXmlReader r, out ").Append(pending).Append(" p) {");
+            b.AppendLine();
+            b.Append("p = default;");
+            b.AppendLine();
+            b.Append("if (r.StructuralError) ").Append(failStmt);
+            b.AppendLine();
+        }
+        else
+        {
+            b.Append("private static ").Append(pending).Append("? Read").Append(simple).Append("(ref global::System.Text.Xml.Internal.FastXmlReader r) {");
+            b.AppendLine();
+            if (!needsDispose)
+            {
+                b.Append("if (r.StructuralError) return null;");
+                b.AppendLine();
+            }
+            b.Append("var p = new ").Append(pending).Append("();");
+            b.AppendLine();
+            if (needsDispose)
+            {
+                b.Append("try {");
+                b.AppendLine();
+                b.Append("if (r.StructuralError) goto __fail;");
+                b.AppendLine();
+            }
+        }
+        var attrProps = Properties(model).Where(p => string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal)).ToArray();
+        var textMember = GetTextMember(coreAssembly, model);
+        if (attrProps.Length > 0)
+        {
+            for (int i = 0; i < attrProps.Length; i++)
+                b.Append("var __a").Append(i).Append(" = r.ReadAttribute(").Append(Literal(GetMemberName(coreAssembly, attrProps[i]))).Append(");").AppendLine();
+            b.Append("if (r.StructuralError) ").Append(failStmt);
+            b.AppendLine();
+            for (int i = 0; i < attrProps.Length; i++)
+                if (Find(coreAssembly, attrProps[i], Required) is not null)
+                    b.Append("if (__a").Append(i).Append(" is null) ").Append(failStmt).AppendLine();
+            for (int i = 0; i < attrProps.Length; i++)
+                b.Append("if (__a").Append(i).Append(" is not null) { p.A").Append(i).Append(" = ").Append(EmitScalarParse(coreAssembly, attrProps[i].Type, string.Create(CultureInfo.InvariantCulture, $"__a{i}"))).Append("; p.A").Append(i).Append("Seen = true; }").AppendLine();
+        }
+        if (textMember is not null)
+        {
+            b.Append("var __t0 = r.ReadText();");
+            b.AppendLine();
+            b.Append("if (r.StructuralError) ").Append(failStmt);
+            b.AppendLine();
+            if (IsNullableValueType(textMember.Type))
+                b.Append("p.B0 = __t0.Length == 0 ? null : ").Append(EmitScalarParse(coreAssembly, textMember.Type, "__t0")).Append(';');
+            else
+                b.Append("p.B0 = ").Append(EmitScalarParse(coreAssembly, textMember.Type, "__t0")).Append(';');
+            b.AppendLine();
+            b.Append(isStruct ? "return true;" : "return p;");
+            b.AppendLine();
+        }
+        else
+        {
+            var props = Properties(model)
+                .Where(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal))
+                .OrderBy(p => Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0)
+                .ToArray();
+            bool packedOrd = props.Length <= 16;
+            if (attrProps.Length > 0)
+            {
+                bool hasRequiredElement = props.Any(pr => Find(coreAssembly, pr, Required) is not null);
+                if (hasRequiredElement)
+                    b.Append("if (r.IsSelfClosing) ").Append(failStmt);
+                else
+                    b.Append("if (r.IsSelfClosing) return ").Append(isStruct ? "true;" : "p;");
+                b.AppendLine();
+            }
+            b.Append("while (true) {");
+            b.AppendLine();
+            b.Append("    if (!r.NextTag(out var __tag)) {");
+            b.AppendLine();
+            b.Append("        if (__tag.Length == 0 || r.StructuralError) ").Append(failStmt);
+            b.AppendLine();
+            for (int i = 0; i < props.Length; i++)
+                if (Find(coreAssembly, props[i], Required) is not null)
+                    b.Append("        if (!p.B").Append(i).Append("Seen) ").Append(failStmt).AppendLine();
+            b.Append("        return ").Append(isStruct ? "true;" : "p;");
+            b.AppendLine();
+            b.Append("    }");
+            b.AppendLine();
+            b.Append("    if (r.HasNamespacePrefix) ").Append(failStmt);
+            b.AppendLine();
+            for (int i = 0; i < props.Length; i++)
+                EmitReadProperty(b, coreAssembly, module, props[i], readModels, structModels, nsModels, model, string.Create(CultureInfo.InvariantCulture, $"p.B{i}"), i, supportsUtf8Literals, canConsumeNilBody, canFastScalars, packedOrd, canPendingBuffer, failStmt);
+            if (canSkipElement)
+            {
+                b.Append("    if (!r.TrySkipElement(__tag)) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("    continue;");
+                b.AppendLine();
+            }
+            else
+            {
+                b.Append("    ").Append(failStmt);
+                b.AppendLine();
+            }
+            b.Append('}');
+            b.AppendLine();
+        }
+        if (needsDispose)
+        {
+            if (isStruct)
+            {
+                b.Append("__fail: p.Dispose(); return false;");
+                b.AppendLine();
+            }
+            else
+            {
+                b.Append("__fail: p.Dispose(); return null;");
+                b.AppendLine();
+                b.Append("} catch { p.Dispose(); throw; }");
+                b.AppendLine();
+            }
+        }
+        b.Append('}');
+        b.AppendLine();
+    }
+
+    private static void EmitMaterialize(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module,
+        List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, bool canPendingBuffer)
+    {
+        var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var simple = FastMethodName(model);
+        var pending = "Pending" + simple;
+        bool isStruct = structModels.Contains(model);
+        b.Append("private static ").Append(full).Append(" Materialize").Append(simple).Append('(').Append(isStruct ? "in " : "").Append(pending).Append(" p) {");
+        b.AppendLine();
+        b.Append("    var m = new ").Append(full).Append("();");
+        b.AppendLine();
+        var attrProps = Properties(model).Where(p => string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal)).ToArray();
+        for (int i = 0; i < attrProps.Length; i++)
+        {
+            var p = attrProps[i];
+            var force = IsNullableValueType(p.Type) || (p.Type.IsReferenceType && p.Type.NullableAnnotation == NullableAnnotation.Annotated && !MemberNullable(p, p.Type, output: false)) ? "!" : "";
+            b.Append("    if (p.A").Append(i).Append("Seen) m.").Append(Escape(p.Name)).Append(" = p.A").Append(i).Append(force).Append(';');
+            b.AppendLine();
+        }
+        var textMember = GetTextMember(coreAssembly, model);
+        if (textMember is not null)
+        {
+            var prop = Escape(textMember.Name);
+            var force = IsNullableValueType(textMember.Type) || (textMember.Type.IsReferenceType && textMember.Type.NullableAnnotation == NullableAnnotation.Annotated && !MemberNullable(textMember, textMember.Type, output: false)) ? "!" : "";
+            b.Append("    m.").Append(prop).Append(" = p.B0").Append(force).Append(';');
+            b.AppendLine();
+            b.Append("    return m;");
+            b.AppendLine();
+        }
+        else
+        {
+            var props = Properties(model)
+                .Where(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal))
+                .OrderBy(p => Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0)
+                .ToArray();
+            if (props.Length > 0)
+            {
+                b.Append("    for (int __k = 0; __k < p.OrdN; __k++)");
+                b.AppendLine();
+                b.Append("    {");
+                b.AppendLine();
+                if (props.Length <= 16)
+                    b.Append("        int __slot = (int)((p.Ord >> (__k * 4)) & 0xFUL);");
+                else
+                    b.Append("        int __slot = p.Ord[__k];");
+                b.AppendLine();
+                b.Append("        switch (__slot)");
+                b.AppendLine();
+                b.Append("        {");
+                b.AppendLine();
+                for (int i = 0; i < props.Length; i++)
+                {
+                    b.Append("            case ").Append(i).Append(": ");
+                    EmitMaterializeProperty(b, coreAssembly, module, props[i], readModels, structModels, canPendingBuffer, i);
+                    b.Append("                break;");
+                    b.AppendLine();
+                }
+                b.Append("        }");
+                b.AppendLine();
+                b.Append("    }");
+                b.AppendLine();
+            }
+            b.Append("    return m;");
+            b.AppendLine();
+        }
+        b.Append('}');
+        b.AppendLine();
+    }
+
+    private static void EmitMaterializeProperty(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
+        List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, bool canPendingBuffer, int i)
+    {
+        var prop = Escape(p.Name);
+        var t = UnwrapNullable(coreAssembly, p.Type);
+        if (t is INamedTypeSymbol named && IsReadSupportedScalar(coreAssembly, named))
+        {
+            var force = IsNullableValueType(p.Type) || (p.Type.IsReferenceType && p.Type.NullableAnnotation == NullableAnnotation.Annotated && !MemberNullable(p, p.Type, output: false)) ? "!" : "";
+            b.Append("    if (p.B").Append(i).Append("Seen) m.").Append(prop).Append(" = p.B").Append(i).Append(force).Append(';');
+            b.AppendLine();
+        }
+        else if (t is INamedTypeSymbol nested && nested.TypeKind == TypeKind.Class && readModels.Contains(nested))
+        {
+            if (structModels.Contains(nested))
+            {
+                if (MemberNullable(p, p.Type, output: false))
+                    b.Append("    if (p.B").Append(i).Append("Seen) m.").Append(prop).Append(" = p.B").Append(i).Append("Null ? null! : Materialize").Append(FastMethodName(nested)).Append("(in p.B").Append(i).Append(");");
+                else
+                    b.Append("    if (p.B").Append(i).Append("Seen) m.").Append(prop).Append(" = Materialize").Append(FastMethodName(nested)).Append("(in p.B").Append(i).Append(");");
+            }
+            else
+            {
+                b.Append("    if (p.B").Append(i).Append("Seen) m.").Append(prop).Append(" = p.B").Append(i).Append(" is null ? null! : Materialize").Append(FastMethodName(nested)).Append("(p.B").Append(i).Append(");");
+            }
+            b.AppendLine();
+        }
+        else if (t is IArrayTypeSymbol || (t is INamedTypeSymbol listed && IsSupportedCollectionType(module, listed)))
+        {
+            EmitMaterializeCollection(b, coreAssembly, module, p, readModels, structModels, canPendingBuffer, i);
+        }
+    }
+
+    private static void EmitMaterializeCollection(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
+        List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, bool canPendingBuffer, int i)
+    {
+        var prop = Escape(p.Name);
+        var t = UnwrapNullable(coreAssembly, p.Type);
+        var itemType = t is IArrayTypeSymbol array ? array.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
+        var isList = t is INamedTypeSymbol listed && listed.IsGenericType;
+        var itemNamed = UnwrapNullable(coreAssembly, itemType);
+        var isNestedPending = itemNamed is INamedTypeSymbol nn && nn.TypeKind == TypeKind.Class && readModels.Contains(nn);
+        if (isNestedPending)
+        {
+            bool isStructItem = structModels.Contains((INamedTypeSymbol)itemNamed);
+            bool usesBuf = canPendingBuffer && isStructItem;
+            b.Append("    if (p.B").Append(i).Append("Seen) {");
+            b.AppendLine();
+            if (usesBuf)
+            {
+                bool hasNullFlag = MemberNullable(p, p.Type, output: false);
+                if (hasNullFlag)
+                {
+                    b.Append("        if (p.B").Append(i).Append("Null) m.").Append(prop).Append(" = null!;");
+                    b.AppendLine();
+                    b.Append("        else {");
+                    b.AppendLine();
+                }
+                b.Append("            var __span = p.B").Append(i).Append(".Span;");
+                b.AppendLine();
+                if (isList)
+                {
+                    b.Append("            var __items = new System.Collections.Generic.List<").Append(itemType.ToDisplayString(NullableFullyQualifiedFormat)).Append(">(__span.Length);");
+                    b.AppendLine();
+                    b.Append("            for (int __j = 0; __j < __span.Length; __j++) __items.Add(Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(in __span[__j]));");
+                    b.AppendLine();
+                    b.Append("            m.").Append(prop).Append(" = __items;");
+                    b.AppendLine();
+                }
+                else
+                {
+                    b.Append("            if (__span.Length == 0) m.").Append(prop).Append(" = global::System.Array.Empty<").Append(itemType.ToDisplayString(NullableFullyQualifiedFormat)).Append(">();");
+                    b.AppendLine();
+                    b.Append("            else {");
+                    b.AppendLine();
+                    b.Append("                var __arr = new ").Append(itemType.ToDisplayString(NullableFullyQualifiedFormat)).Append("[__span.Length];");
+                    b.AppendLine();
+                    b.Append("                for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(in __span[__j]);");
+                    b.AppendLine();
+                    b.Append("                m.").Append(prop).Append(" = __arr;");
+                    b.AppendLine();
+                    b.Append("            }");
+                    b.AppendLine();
+                }
+                if (hasNullFlag)
+                {
+                    b.Append("        }");
+                    b.AppendLine();
+                }
+            }
+            else
+            {
+                b.Append("        if (p.B").Append(i).Append(" is not null) {");
+                b.AppendLine();
+                if (isList)
+                {
+                    b.Append("            var __items = new System.Collections.Generic.List<").Append(itemType.ToDisplayString(NullableFullyQualifiedFormat)).Append(">(p.B").Append(i).Append(".Count);");
+                    b.AppendLine();
+                    if (isStructItem)
+                        b.Append("            for (int __j = 0; __j < p.B").Append(i).Append(".Count; __j++) { var __it = p.B").Append(i).Append("[__j]; __items.Add(Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(in __it)); }");
+                    else
+                        b.Append("            foreach (var __it in p.B").Append(i).Append(") __items.Add(Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(__it));");
+                    b.AppendLine();
+                    b.Append("            m.").Append(prop).Append(" = __items;");
+                    b.AppendLine();
+                }
+                else
+                {
+                    b.Append("            var __arr = new ").Append(itemType.ToDisplayString(NullableFullyQualifiedFormat)).Append("[p.B").Append(i).Append(".Count];");
+                    b.AppendLine();
+                    if (isStructItem)
+                        b.Append("            for (int __j = 0; __j < __arr.Length; __j++) { var __it = p.B").Append(i).Append("[__j]; __arr[__j] = Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(in __it); }");
+                    else
+                        b.Append("            for (int __j = 0; __j < __arr.Length; __j++) __arr[__j] = Materialize").Append(FastMethodName((INamedTypeSymbol)itemNamed)).Append("(p.B").Append(i).Append("[__j]);");
+                    b.AppendLine();
+                    b.Append("            m.").Append(prop).Append(" = __arr;");
+                    b.AppendLine();
+                }
+                b.Append("        } else m.").Append(prop).Append(" = null!;");
+                b.AppendLine();
+            }
+            b.Append("    }");
+            b.AppendLine();
+        }
+        else
+        {
+            if (isList)
+                b.Append("    if (p.B").Append(i).Append("Seen) m.").Append(prop).Append(" = p.B").Append(i).Append(';');
+            else
+                b.Append("    if (p.B").Append(i).Append("Seen) m.").Append(prop).Append(" = p.B").Append(i).Append(" is null ? null! : p.B").Append(i).Append(".ToArray();");
+            b.AppendLine();
+        }
+    }
+
+    private static void EmitReadProperty(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
+        List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model,
+        string bufferVar, int slot, bool supportsUtf8Literals, bool canConsumeNilBody, bool canFastScalars, bool packedOrd, bool canPendingBuffer, string failStmt)
+    {
+        var xmlName = GetMemberName(coreAssembly, p);
+        var ns = PropertyNamespace(coreAssembly, p);
+        var nsCheck = " && r.NamespaceUri == " + (ns is null ? "null" : Literal(ns));
+        string ordPush = packedOrd
+            ? string.Create(CultureInfo.InvariantCulture, $"p.Ord |= ((ulong){slot} << (p.OrdN * 4)); p.OrdN++;")
+            : string.Create(CultureInfo.InvariantCulture, $"p.Ord[p.OrdN] = {slot}; p.OrdN++;");
+        var t = UnwrapNullable(coreAssembly, p.Type);
+        var covObj = t as INamedTypeSymbol;
+        bool isNestedStruct = covObj is not null && covObj.TypeKind == TypeKind.Class && structModels.Contains(covObj);
+        bool isBufField = UsesPendingBuffer(coreAssembly, module, p.Type, structModels, canPendingBuffer);
+        b.Append("    if (").Append(TagEqualsExpr("__tag", xmlName, supportsUtf8Literals)).Append(nsCheck).Append(") {");
+        b.AppendLine();
+        if (MemberNullable(p, p.Type, output: false))
+        {
+            b.Append("        if (r.IsNilElement()) {");
+            b.AppendLine();
+            if (canConsumeNilBody)
+                b.Append("            if (!r.TryConsumeNilElementBody()) ").Append(failStmt);
+            else
+                b.Append("            if (!r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
+            b.AppendLine();
+            b.Append("            if (").Append(bufferVar).Append("Seen) ").Append(failStmt);
+            b.AppendLine();
+            if (isNestedStruct || isBufField)
+                b.Append("            ").Append(bufferVar).Append("Null = true;");
+            else
+                b.Append("            ").Append(bufferVar).Append(" = null!;");
+            b.AppendLine();
+            b.Append("            ").Append(ordPush);
+            b.AppendLine();
+            b.Append("            ").Append(bufferVar).Append("Seen = true;");
+            b.AppendLine();
+            b.Append("            continue;");
+            b.AppendLine();
+            b.Append("        }");
+            b.AppendLine();
+        }
+        bool branchModelAttrs = covObj is not null && covObj.TypeKind == TypeKind.Class
+            && readModels.Contains(covObj) && HasAttributeProperties(coreAssembly, covObj);
+        bool branchAttrSelfClosing = branchModelAttrs && GetTextMember(coreAssembly, covObj!) is null;
+        if (covObj is not null && covObj.SpecialType == SpecialType.System_String)
+        {
+            b.Append("        if (!r.HasAttributes && r.IsSelfClosing) {");
+            b.AppendLine();
+            b.Append("            if (").Append(bufferVar).Append("Seen) ").Append(failStmt);
+            b.AppendLine();
+            b.Append("            ").Append(bufferVar).Append(" = string.Empty;");
+            b.AppendLine();
+            b.Append("            ").Append(ordPush);
+            b.AppendLine();
+            b.Append("            ").Append(bufferVar).Append("Seen = true;");
+            b.AppendLine();
+            b.Append("            continue;");
+            b.AppendLine();
+            b.Append("        }");
+            b.AppendLine();
+        }
+        bool covNested = !branchAttrSelfClosing && covObj is not null && covObj.TypeKind == TypeKind.Class && readModels.Contains(covObj)
+            && GetTextMember(coreAssembly, covObj) is null && !HasRequiredMember(coreAssembly, covObj);
+        bool covColl = !covNested && !branchAttrSelfClosing && (t is IArrayTypeSymbol || (t is INamedTypeSymbol covListed && IsSupportedCollectionType(module, covListed)));
+        if (covNested || covColl)
+        {
+            b.Append("        if (!r.HasAttributes && r.IsSelfClosing) {");
+            b.AppendLine();
+            b.Append("            if (").Append(bufferVar).Append("Seen) ").Append(failStmt);
+            b.AppendLine();
+            if (covNested)
+            {
+                if (isNestedStruct)
+                    b.Append("            ").Append(bufferVar).Append(" = default;");
+                else
+                    b.Append("            ").Append(bufferVar).Append(" = new Pending").Append(FastMethodName(covObj!)).Append("();");
+                b.AppendLine();
+            }
+            else if (isBufField)
+            {
+                b.Append("            ").Append(bufferVar).Append(" = default;");
+                b.AppendLine();
+            }
+            else
+            {
+                b.Append("            ").Append(bufferVar).Append(" = new System.Collections.Generic.List<").Append(CollectionItemDisplay(coreAssembly, module, t, readModels)).Append(">();");
+                b.AppendLine();
+            }
+            b.Append("            ").Append(ordPush);
+            b.AppendLine();
+            b.Append("            ").Append(bufferVar).Append("Seen = true;");
+            b.AppendLine();
+            b.Append("            continue;");
+            b.AppendLine();
+            b.Append("        }");
+            b.AppendLine();
+        }
+        if (branchAttrSelfClosing)
+        {
+            b.Append("        if (r.IsNilElement() || r.StructuralError) ").Append(failStmt);
+            b.AppendLine();
+        }
+        else if (branchModelAttrs)
+        {
+            b.Append("        if (r.IsSelfClosing || r.IsNilElement() || r.StructuralError) ").Append(failStmt);
+            b.AppendLine();
+        }
+        else
+        {
+            b.Append("        if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
+            b.AppendLine();
+        }
+        b.Append("        if (").Append(bufferVar).Append("Seen) ").Append(failStmt);
+        b.AppendLine();
+        if (t is INamedTypeSymbol namedScalar && IsReadSupportedScalar(coreAssembly, namedScalar))
+        {
+            string? fastRead = canFastScalars ? TryGetFastScalarReaderMethod(coreAssembly, p.Type) : null;
+            if (fastRead is not null)
+            {
+                b.Append("        if (!r.").Append(fastRead).Append("(out var __sv)) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("        ").Append(bufferVar).Append(" = __sv;");
+                b.AppendLine();
+            }
+            else
+            {
+                b.Append("        var __txt = r.ReadText();");
+                b.AppendLine();
+                b.Append("        if (r.StructuralError) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("        ").Append(bufferVar).Append(" = ").Append(EmitScalarParse(coreAssembly, p.Type, "__txt")).Append(';');
+                b.AppendLine();
+            }
+        }
+        else if (t is INamedTypeSymbol nested && nested.TypeKind == TypeKind.Class && readModels.Contains(nested))
+        {
+            if (isNestedStruct)
+            {
+                b.Append("        if (!Read").Append(FastMethodName(nested)).Append("(ref r, out ").Append(bufferVar).Append(")) ").Append(failStmt);
+                b.AppendLine();
+            }
+            else
+            {
+                b.Append("        var __v = Read").Append(FastMethodName(nested)).Append("(ref r);");
+                b.AppendLine();
+                b.Append("        if (__v is null) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("        ").Append(bufferVar).Append(" = __v;");
+                b.AppendLine();
+            }
+        }
+        else if (t is IArrayTypeSymbol || (t is INamedTypeSymbol listed && IsSupportedCollectionType(module, listed)))
+        {
+            EmitReadCollection(b, coreAssembly, module, p, readModels, structModels, nsModels, model, bufferVar, supportsUtf8Literals, canFastScalars, canPendingBuffer, failStmt);
+        }
+        b.Append("        ").Append(ordPush);
+        b.AppendLine();
+        b.Append("        ").Append(bufferVar).Append("Seen = true;");
+        b.AppendLine();
+        b.Append("        continue;");
+        b.AppendLine();
+        b.Append("    }");
+        b.AppendLine();
+    }
+
+    private static bool HasRequiredMember(IAssemblySymbol coreAssembly, INamedTypeSymbol model) =>
+        Properties(model).Any(pr => Find(coreAssembly, pr, Required) is not null);
+
+    private static string CollectionItemDisplay(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol t, List<INamedTypeSymbol> readModels)
+    {
+        var itemType = t is IArrayTypeSymbol array ? (ITypeSymbol)array.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
+        var itemNamed = UnwrapNullable(coreAssembly, itemType);
+        return itemNamed is INamedTypeSymbol nm && nm.TypeKind == TypeKind.Class && readModels.Contains(nm)
+            ? "Pending" + FastMethodName((INamedTypeSymbol)itemNamed)
+            : itemType.ToDisplayString(NullableFullyQualifiedFormat);
+    }
+
+    private static void EmitReadCollection(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
+        List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels, HashSet<INamedTypeSymbol> nsModels, INamedTypeSymbol model,
+        string bufferVar, bool supportsUtf8Literals, bool canFastScalars, bool canPendingBuffer, string failStmt)
+    {
+        var t = UnwrapNullable(coreAssembly, p.Type);
+        var itemType = t is IArrayTypeSymbol array ? array.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
+        var itemNamed = UnwrapNullable(coreAssembly, itemType);
+        bool isBuf = UsesPendingBuffer(coreAssembly, module, p.Type, structModels, canPendingBuffer);
+        if (!isBuf)
+        {
+            var itemDisplay = CollectionItemDisplay(coreAssembly, module, t, readModels);
+            b.Append("var __list = new System.Collections.Generic.List<").Append(itemDisplay).Append(">();");
+            b.AppendLine();
+            b.Append(bufferVar).Append(" = __list;");
+            b.AppendLine();
+        }
+        b.Append("while (r.NextTag(out var __it)) {");
+        b.AppendLine();
+        GetArrayItem(coreAssembly, p, out var rawItemName, out var rawItemNs);
+        var itemName = rawItemName ?? "Item";
+        var itemNs = string.IsNullOrEmpty(rawItemNs) ? null : rawItemNs;
+        var itemNsCheck = itemNs is null
+            ? " || r.NamespaceUri != null"
+            : " || !string.Equals(r.NamespaceUri, " + Literal(itemNs) + ", global::System.StringComparison.Ordinal)";
+        if (itemNamed is INamedTypeSymbol si && si.SpecialType == SpecialType.System_String)
+        {
+            b.Append("    if (!").Append(TagEqualsExpr("__it", itemName, supportsUtf8Literals)).Append(" || r.HasAttributes || r.HasNamespacePrefix").Append(itemNsCheck).Append(") ").Append(failStmt);
+            b.AppendLine();
+            b.Append("    if (r.IsSelfClosing) { __list.Add(string.Empty); continue; }");
+        }
+        else if (itemNamed is INamedTypeSymbol attrItem && attrItem.TypeKind == TypeKind.Class && readModels.Contains(attrItem)
+            && HasAttributeProperties(coreAssembly, attrItem) && GetTextMember(coreAssembly, attrItem) is null)
+        {
+            b.Append("    if (!").Append(TagEqualsExpr("__it", itemName, supportsUtf8Literals)).Append(" || r.HasNamespacePrefix").Append(itemNsCheck).Append(") ").Append(failStmt);
+            b.AppendLine();
+            b.Append("    if (r.IsNilElement() || r.StructuralError) ").Append(failStmt);
+        }
+        else if (itemNamed is INamedTypeSymbol nmItem && nmItem.TypeKind == TypeKind.Class && readModels.Contains(nmItem)
+            && GetTextMember(coreAssembly, nmItem) is null && !HasRequiredMember(coreAssembly, nmItem))
+        {
+            b.Append("    if (!").Append(TagEqualsExpr("__it", itemName, supportsUtf8Literals)).Append(" || r.HasAttributes || r.HasNamespacePrefix").Append(itemNsCheck).Append(") ").Append(failStmt);
+            b.AppendLine();
+            if (isBuf)
+                b.Append("    if (r.IsSelfClosing) { ").Append(bufferVar).Append(".AddSlot() = default; continue; }");
+            else if (structModels.Contains(nmItem))
+                b.Append("    if (r.IsSelfClosing) { __list.Add(default); continue; }");
+            else
+                b.Append("    if (r.IsSelfClosing) { __list.Add(new Pending").Append(FastMethodName(nmItem)).Append("()); continue; }");
+        }
+        else
+        {
+            bool elseModelAttrs = itemNamed is INamedTypeSymbol enAttr && enAttr.TypeKind == TypeKind.Class
+                && readModels.Contains(enAttr) && HasAttributeProperties(coreAssembly, enAttr);
+            b.Append("    if (!").Append(TagEqualsExpr("__it", itemName, supportsUtf8Literals)).Append(elseModelAttrs ? "" : " || r.HasAttributes").Append(" || r.HasNamespacePrefix || r.IsSelfClosing").Append(itemNsCheck).Append(") ").Append(failStmt);
+            if (elseModelAttrs)
+            {
+                b.AppendLine();
+                b.Append("    if (r.IsNilElement() || r.StructuralError) ").Append(failStmt);
+            }
+        }
+        b.AppendLine();
+        if (itemNamed is INamedTypeSymbol n && IsReadSupportedScalar(coreAssembly, n))
+        {
+            string? fastRead = canFastScalars ? TryGetFastScalarReaderMethod(coreAssembly, itemType) : null;
+            if (fastRead is not null)
+            {
+                b.Append("    if (!r.").Append(fastRead).Append("(out var __isv)) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("    __list.Add(__isv);");
+                b.AppendLine();
+            }
+            else
+            {
+                b.Append("    var __itTxt = r.ReadText();");
+                b.AppendLine();
+                b.Append("    if (r.StructuralError) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("    __list.Add(").Append(EmitScalarParse(coreAssembly, itemType, "__itTxt")).Append(");");
+                b.AppendLine();
+            }
+        }
+        else if (itemNamed is INamedTypeSymbol nn && nn.TypeKind == TypeKind.Class && readModels.Contains(nn))
+        {
+            if (isBuf)
+            {
+                b.Append("    if (!Read").Append(FastMethodName(nn)).Append("(ref r, out ").Append(bufferVar).Append(".AddSlot())) ").Append(failStmt);
+                b.AppendLine();
+            }
+            else if (structModels.Contains(nn))
+            {
+                b.Append("    if (!Read").Append(FastMethodName(nn)).Append("(ref r, out var __iv)) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("    __list.Add(__iv);");
+                b.AppendLine();
+            }
+            else
+            {
+                b.Append("    var __iv = Read").Append(FastMethodName(nn)).Append("(ref r);");
+                b.AppendLine();
+                b.Append("    if (__iv is null) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("    __list.Add(__iv);");
+                b.AppendLine();
+            }
+        }
+        b.Append('}');
+        b.AppendLine();
+        b.Append("if (r.StructuralError) ").Append(failStmt);
+        b.AppendLine();
+    }
+}
