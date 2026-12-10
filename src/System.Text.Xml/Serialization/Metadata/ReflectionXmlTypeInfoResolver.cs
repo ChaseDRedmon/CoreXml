@@ -132,6 +132,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 element?.Namespace ?? attribute?.Namespace ?? "", required, p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0, null,
                 canBeNull && nullable?.ReadState != NullabilityState.NotNull,
                 canBeNull && (parameter is null ? nullable?.WriteState : nullableContext.Create(parameter).WriteState) != NullabilityState.NotNull, ignoreCondition, creation);
+            propertyInfo.ClrProperty = p;
             if (arrayItem is not null)
                 propertyInfo = propertyInfo.WithCollectionItem(arrayItem.ElementName, arrayItem.Namespace);
             properties.Add(propertyInfo);

@@ -2005,7 +2005,11 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             return "model is not an ordinary public nonnested nongeneric class";
         if (MappedFields(coreAssembly, model).Any()) return "model has mapped fields";
         if (UnmappedAttribute(model, coreAssembly) is not null) return "model has XmlUnmappedMemberHandling";
-        if (GetRootNamespace(coreAssembly, model).Length != 0) return "model has a root namespace";
+        var rootNs = GetRootNamespace(coreAssembly, model);
+        if (rootNs.Length != 0 && (string.Equals(rootNs, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
+            string.Equals(rootNs, "http://www.w3.org/XML/1998/namespace", StringComparison.Ordinal) ||
+            rootNs.Any(c => c < 0x20 || char.IsSurrogate(c) || c is '\uFFFE' or '\uFFFF')))
+            return "model has an unsupported root namespace";
         if (ScalarConstructor(coreAssembly, module, model, out _) is not null) return "model has a scalar constructor";
         if (model.InstanceConstructors.Any(c => Find(coreAssembly, c, Constructor) is not null)) return "model has an XmlConstructor";
         if (model.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0 &&
@@ -2198,9 +2202,9 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
 
     private static void EmitNilElement(StringBuilder b, string xmlName, string? childNs, INamedTypeSymbol model, HashSet<INamedTypeSymbol> nsModels, bool supportsUtf8Literals)
     {
-        if (nsModels.Contains(model) && childNs is not null)
+        if (nsModels.Contains(model))
         {
-            b.Append("    if (").Append(NamespaceCondition(childNs)).Append(") sb.Write(").Append(Utf8BytesExpr(NilElementText(xmlName, childNs), supportsUtf8Literals)).Append("); else sb.Write(").Append(Utf8BytesExpr(NilElementText(xmlName), supportsUtf8Literals)).Append(");");
+            b.Append("    if (").Append(NamespaceCondition(childNs)).Append(") sb.Write(").Append(Utf8BytesExpr(NilElementText(xmlName, childNs ?? ""), supportsUtf8Literals)).Append("); else sb.Write(").Append(Utf8BytesExpr(NilElementText(xmlName), supportsUtf8Literals)).Append(");");
         }
         else
         {
@@ -2246,9 +2250,9 @@ string.Equals(span.ContainingNamespace.ToDisplayString(), "System", StringCompar
     {
         var ctx = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializerContext");
         if (ctx is not INamedTypeSymbol ctxType) return false;
-        return ctxType.GetMembers("SupportsFastDeserialize").OfType<IPropertySymbol>().Any(p =>
-            !p.IsStatic && p.IsVirtual && p.DeclaredAccessibility == Accessibility.Protected &&
-            p.Type.SpecialType == SpecialType.System_Boolean);
+        return ctxType.GetMembers("SupportsFastDeserialize").OfType<IMethodSymbol>().Any(m =>
+            !m.IsStatic && m.IsVirtual && m.DeclaredAccessibility == Accessibility.Protected &&
+            m.Parameters.Length == 0 && m.ReturnType.SpecialType == SpecialType.System_Boolean);
     }
 
     private static bool CanEmitFastScalarReads(IAssemblySymbol coreAssembly)
@@ -2502,18 +2506,24 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
     {
         var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var m in models)
-            if (Properties(m).Any(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal) && GetNamespace(coreAssembly, p).Length != 0))
+            if (GetRootNamespace(coreAssembly, m).Length != 0 ||
+                Properties(m).Any(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal) && GetNamespace(coreAssembly, p).Length != 0))
                 set.Add(m);
-        foreach (var m in models)
+        bool changed = true;
+        while (changed)
         {
-            foreach (var p in Properties(m))
+            changed = false;
+            foreach (var m in set.ToArray())
             {
-                if (!string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal) || GetNamespace(coreAssembly, p).Length == 0) continue;
-                var t = UnwrapNullable(coreAssembly, p.Type);
-                if (t is IArrayTypeSymbol array) t = array.ElementType;
-                else if (t is INamedTypeSymbol listed && IsSupportedCollectionType(module, listed)) t = listed.TypeArguments[0];
-                if (t is INamedTypeSymbol named && models.Exists(x => SymbolEqualityComparer.Default.Equals(x, named)))
-                    set.Add(named);
+                foreach (var p in Properties(m))
+                {
+                    if (!string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal)) continue;
+                    var t = UnwrapNullable(coreAssembly, p.Type);
+                    if (t is IArrayTypeSymbol array) t = array.ElementType;
+                    else if (t is INamedTypeSymbol listed && IsSupportedCollectionType(module, listed)) t = listed.TypeArguments[0];
+                    if (t is INamedTypeSymbol named && models.Exists(x => SymbolEqualityComparer.Default.Equals(x, named)) && set.Add(named))
+                        changed = true;
+                }
             }
         }
         return set;
@@ -3343,7 +3353,11 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
             return "model is not an ordinary public nonnested nongeneric class";
         if (MappedFields(coreAssembly, model).Any()) return "model has mapped fields";
         if (UnmappedAttribute(model, coreAssembly) is not null) return "model has XmlUnmappedMemberHandling";
-        if (GetRootNamespace(coreAssembly, model).Length != 0) return "model has a root namespace";
+        var rootNs = GetRootNamespace(coreAssembly, model);
+        if (rootNs.Length != 0 && (string.Equals(rootNs, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
+            string.Equals(rootNs, "http://www.w3.org/XML/1998/namespace", StringComparison.Ordinal) ||
+            rootNs.Any(c => c < 0x20 || char.IsSurrogate(c) || c is '\uFFFE' or '\uFFFF')))
+            return "model has an unsupported root namespace";
         if (ScalarConstructor(coreAssembly, module, model, out _) is not null) return "model has a scalar constructor";
         if (model.InstanceConstructors.Any(c => Find(coreAssembly, c, Constructor) is not null)) return "model has an XmlConstructor";
         if (model.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0 &&
@@ -3419,18 +3433,28 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
 
     private static void EmitRootOpenTag(StringBuilder b, IAssemblySymbol coreAssembly, INamedTypeSymbol m, bool supportsUtf8Literals, string ignoreDefaultExpr)
     {
+        var rootNs = GetRootNamespace(coreAssembly, m);
+        var nsSuffix = rootNs.Length == 0 ? "" : " xmlns=\"" + EscapeXmlAttribute(rootNs) + "\"";
         if (HasAttributeProperties(coreAssembly, m))
         {
             b.Append("sb.Write(").Append(Utf8BytesExpr("<" + GetRoot(coreAssembly, m), supportsUtf8Literals)).Append(");");
             b.AppendLine();
             b.Append("AppendAttributes").Append(FastMethodName(m)).Append("(ref sb, __v, ").Append(ignoreDefaultExpr).Append(");");
             b.AppendLine();
-            b.Append("sb.WriteByte((byte)'>');");
-            b.AppendLine();
+            if (nsSuffix.Length != 0)
+            {
+                b.Append("sb.Write(").Append(Utf8BytesExpr(nsSuffix + ">", supportsUtf8Literals)).Append(");");
+                b.AppendLine();
+            }
+            else
+            {
+                b.Append("sb.WriteByte((byte)'>');");
+                b.AppendLine();
+            }
         }
         else
         {
-            b.Append("sb.Write(").Append(Utf8BytesExpr("<" + GetRoot(coreAssembly, m) + ">", supportsUtf8Literals)).Append(");");
+            b.Append("sb.Write(").Append(Utf8BytesExpr("<" + GetRoot(coreAssembly, m) + nsSuffix + ">", supportsUtf8Literals)).Append(");");
             b.AppendLine();
         }
     }
@@ -3443,18 +3467,20 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
 
     private static void EmitRootSelfCloseTag(StringBuilder b, IAssemblySymbol coreAssembly, INamedTypeSymbol m, bool supportsUtf8Literals, string ignoreDefaultExpr)
     {
+        var rootNs = GetRootNamespace(coreAssembly, m);
+        var nsSuffix = rootNs.Length == 0 ? "" : " xmlns=\"" + EscapeXmlAttribute(rootNs) + "\"";
         if (HasAttributeProperties(coreAssembly, m))
         {
             b.Append("sb.Write(").Append(Utf8BytesExpr("<" + GetRoot(coreAssembly, m), supportsUtf8Literals)).Append(");");
             b.AppendLine();
             b.Append("AppendAttributes").Append(FastMethodName(m)).Append("(ref sb, __v, ").Append(ignoreDefaultExpr).Append(");");
             b.AppendLine();
-            b.Append("sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).Append(");");
+            b.Append("sb.Write(").Append(Utf8BytesExpr(nsSuffix + " />", supportsUtf8Literals)).Append(");");
             b.AppendLine();
         }
         else
         {
-            b.Append("sb.Write(").Append(Utf8BytesExpr("<" + GetRoot(coreAssembly, m) + " />", supportsUtf8Literals)).Append(");");
+            b.Append("sb.Write(").Append(Utf8BytesExpr("<" + GetRoot(coreAssembly, m) + nsSuffix + " />", supportsUtf8Literals)).Append(");");
             b.AppendLine();
         }
     }
@@ -4353,7 +4379,7 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
                 EmitMaterialize(b, m, coreAssembly, module, readModels, structModels, canPendingBuffer);
             }
             if (CanEmitSupportsFastDeserialize(coreAssembly))
-                b.AppendLine("protected override bool SupportsFastDeserialize => true;");
+                b.AppendLine("protected override bool SupportsFastDeserialize() => true;");
             b.AppendLine("public override bool TryDeserialize(global::System.Type type, global::System.ReadOnlySpan<byte> xml, out object? value) {");
             b.Append("if (").Append(editionCheck).Append(readInteropCheck).AppendLine("Options.Converters.Count != 0 || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.UnmappedMemberHandling != default || Options.MaxDepth != 64 || xml.Length > Options.MaxCharactersInDocument) { value = null; return false; }");
             foreach (var m in readModels)
@@ -4370,7 +4396,11 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
                 b.AppendLine();
                 b.Append("if (!").Append(TagEqualsExpr("__root", GetRoot(coreAssembly, m), supportsUtf8Literals)).Append(" || r.IsNilElement() || r.StructuralError || ");
                 if (!HasAttributeProperties(coreAssembly, m)) b.Append("r.HasAttributes || ");
-                b.Append("r.HasNamespacePrefix || r.NamespaceUri != null").Append(rootAttrSelfClose ? "" : " || r.IsSelfClosing").Append(") { value = null; return false; }");
+                var rootNs = GetRootNamespace(coreAssembly, m);
+                b.Append("r.HasNamespacePrefix || ");
+                if (rootNs.Length == 0) b.Append("r.NamespaceUri != null");
+                else b.Append("!string.Equals(r.NamespaceUri, ").Append(Literal(rootNs)).Append(", global::System.StringComparison.Ordinal)");
+                b.Append(rootAttrSelfClose ? "" : " || r.IsSelfClosing").Append(") { value = null; return false; }");
                 b.AppendLine();
                 if (isStruct)
                 {
@@ -4522,6 +4552,9 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
                     b.Append("try {");
                     b.AppendLine();
                 }
+                var rootNs = GetRootNamespace(coreAssembly, m);
+                var rootNsArg = !nsModels.Contains(m) ? "" : (rootNs.Length == 0 ? ", null" : ", " + Literal(rootNs));
+                var rootNsSuffix = rootNs.Length == 0 ? "" : " xmlns=\"" + EscapeXmlAttribute(rootNs) + "\"";
                 var rootTextMember = GetTextMember(coreAssembly, m);
                 if (rootTextMember is not null && IsNullableValueType(rootTextMember.Type))
                 {
@@ -4529,7 +4562,7 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
                     b.Append("if (__v.").Append(rootTextProp).Append(" is not null) {");
                     b.AppendLine();
                     EmitRootOpenTag(b, coreAssembly, m, supportsUtf8Literals, "__ignoreDefault");
-                    b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(nsModels.Contains(m) ? ", null" : "").Append(", __ignoreNull, __ignoreDefault);");
+                    b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(rootNsArg).Append(", __ignoreNull, __ignoreDefault);");
                     b.AppendLine();
                     EmitRootCloseTag(b, coreAssembly, m, supportsUtf8Literals);
                     b.Append("} else {");
@@ -4544,11 +4577,16 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
                     b.AppendLine();
                     b.Append("AppendAttributes").Append(FastMethodName(m)).Append("(ref sb, __v, __ignoreDefault);");
                     b.AppendLine();
+                    if (rootNsSuffix.Length != 0)
+                    {
+                        b.Append("sb.Write(").Append(Utf8BytesExpr(rootNsSuffix, supportsUtf8Literals)).Append(");");
+                        b.AppendLine();
+                    }
                     if (GetTextMember(coreAssembly, m) is not null)
                     {
                         b.Append("sb.WriteByte((byte)'>');");
                         b.AppendLine();
-                        b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(nsModels.Contains(m) ? ", null" : "").Append(", __ignoreNull, __ignoreDefault);");
+                        b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(rootNsArg).Append(", __ignoreNull, __ignoreDefault);");
                         b.AppendLine();
                         b.Append("sb.Write(").Append(Utf8BytesExpr("</" + GetRoot(coreAssembly, m) + ">", supportsUtf8Literals)).Append(");");
                         b.AppendLine();
@@ -4559,7 +4597,7 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
                         b.AppendLine();
                         b.Append("sb.WriteByte((byte)'>');");
                         b.AppendLine();
-                        b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(nsModels.Contains(m) ? ", null" : "").Append(", __ignoreNull, __ignoreDefault);");
+                        b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(rootNsArg).Append(", __ignoreNull, __ignoreDefault);");
                         b.AppendLine();
                         b.Append("if (sb.Length > __tagEnd + 1) sb.Write(").Append(Utf8BytesExpr("</" + GetRoot(coreAssembly, m) + ">", supportsUtf8Literals)).Append(");");
                         b.AppendLine();
@@ -4570,7 +4608,7 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
                 else if (GetTextMember(coreAssembly, m) is not null)
                 {
                     EmitRootOpenTag(b, coreAssembly, m, supportsUtf8Literals, "__ignoreDefault");
-                    b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(nsModels.Contains(m) ? ", null" : "").Append(", __ignoreNull, __ignoreDefault);");
+                    b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(rootNsArg).Append(", __ignoreNull, __ignoreDefault);");
                     b.AppendLine();
                     EmitRootCloseTag(b, coreAssembly, m, supportsUtf8Literals);
                 }
@@ -4579,7 +4617,7 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
                     EmitRootOpenTag(b, coreAssembly, m, supportsUtf8Literals, "__ignoreDefault");
                     b.Append("int __bodyC = sb.Length;");
                     b.AppendLine();
-                    b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(nsModels.Contains(m) ? ", null" : "").Append(", __ignoreNull, __ignoreDefault);");
+                    b.Append("Serialize").Append(FastMethodName(m)).Append("(ref sb, __v").Append(supportIndentation ? ", 0" : "").Append(rootNsArg).Append(", __ignoreNull, __ignoreDefault);");
                     b.AppendLine();
                     b.Append("if (sb.Length > __bodyC) sb.Write(").Append(Utf8BytesExpr("</" + GetRoot(coreAssembly, m) + ">", supportsUtf8Literals)).Append(");");
                     b.AppendLine();

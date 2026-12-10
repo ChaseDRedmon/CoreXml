@@ -740,7 +740,7 @@ internal sealed class XmlByteReader : CoreXmlReader
                 }
             }
             else if (_namespaces.LookupNamespace(ap) is { Length: > 0 } resolvedUri) au = resolvedUri;
-            else throw new ParserFailure(ParserErrorCode.MalformedDocument, "Unrecognized namespace prefix: '" + ap + "'.", Location);
+            else throw new ParserFailure(ParserErrorCode.MalformedDocument, "Undeclared namespace prefix '" + ap + "'.", Location);
 
             string atomLocal = _nameTable.Add(al);
             string atomPrefix = _nameTable.Add(ap);
@@ -1263,7 +1263,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         if (string.Equals(prefix, "xml", StringComparison.Ordinal)) return (local, prefix, XmlNamespaceUri);
         string? uri = _namespaces.LookupNamespace(prefix);
         if (uri is null || uri.Length == 0)
-            throw new ParserFailure(ParserErrorCode.MalformedDocument, "Unrecognized namespace prefix: '" + prefix + "'.", Location);
+            throw new ParserFailure(ParserErrorCode.MalformedDocument, "Undeclared namespace prefix '" + prefix + "'.", Location);
         return (local, prefix, uri);
     }
 
