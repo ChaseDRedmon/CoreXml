@@ -1,21 +1,21 @@
 # Performance probes
 
-## End-to-End ASP.NET Core & CoreWCF Request Pipeline Baseline (`912c56c`, `#456` / `#457` / `#458` / `#459` / `#460` / `#461`)
+## End-to-End ASP.NET Core & CoreWCF Request Pipeline Baseline (`261ff1f`, `#456`–`#461`, `#475`–`#477`)
 
-**Measured source:** `912c56c` (Release build `-c Release`, `0 Warning(s) / 0 Error(s)`, after landing the consolidated two-tier buffered + streaming architecture: `Utf8XmlWriter` + `XmlEncodedText`, zero-alloc `Utf8XmlTokenReader`, incremental `SerializeAsync(PipeWriter)` / `DeserializeAsync(PipeReader)`, direct UTF-8 JIT-compiled `ReflectionFastWrite` / `ReflectionFastRead`, and ASP.NET Core / CoreWCF `PipeReader`/`PipeWriter` + `XmlSerializerContext` wiring).
+**Measured source:** `261ff1f` (Release build `-c Release`, `0 Warning(s) / 0 Error(s)`, including the consolidated two-tier buffered + streaming architecture `#456`–`#461`, chunked UTF-8 streaming fast writer for `>16 KiB` `SerializeAsync(PipeWriter/Stream)` `#475`, `[XmlArrayItem]` source-generator fast-path emission `#476`, and optimized CoreWCF `XmlDictionaryReader`/`Writer` UTF-8 bridges + `>1 MiB` large-buffer pooling `#477`).
 
 **Environment:** SDK `10.0.300`, runtime `.NET 10.0.8` `X64 RyuJIT`, Linux CachyOS `x86_64`, `DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1`, loopback Kestrel HTTP/1.1 (`AllowSynchronousIO = false`) and CoreWCF `BasicHttpBinding` (`MaxReceivedMessageSize = 64 MiB`).
 
 **Reproducible harness & preflight gate:**
 - Preflight correctness gate (runs in CI via `corewcf-adapter`):
   ```bash
-  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -- --e2e-verify
+  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 -- --e2e-verify
   ```
 - Controlled Release measurement run (45 rows):
   ```bash
-  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -- --run-all --commit "$(git rev-parse --short HEAD)" --csv docs/evidence/e2e-aspnetcore-corewcf-summary.csv
+  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 -- --run-all --commit "$(git rev-parse --short HEAD)" --csv docs/evidence/e2e-aspnetcore-corewcf-summary.csv
   ```
-- **Baseline CSV (45 rows):** [e2e-aspnetcore-corewcf-summary.csv](evidence/e2e-aspnetcore-corewcf-summary.csv) (SHA-256 `fadef84f3cf135d1cf912616047bc575e2594897dd0f916703bca19c409a1eaf`).
+- **Baseline CSV (45 rows):** [e2e-aspnetcore-corewcf-summary.csv](evidence/e2e-aspnetcore-corewcf-summary.csv) (SHA-256 `1e4e53aa722f4e1ce9066691b2b0eb79da162b28c4e28b41ff2ea244404dd062`).
 
 ### 1. ASP.NET Core MVC E2E (`Kestrel` loopback HTTP/1.1, `AllowSynchronousIO = false`)
 
@@ -23,16 +23,16 @@ Compares `AddXmlSerializerFormatters()` (**native** `System.Xml`), `AddSystemTex
 
 | Workload | Op (`c`) | Native (`req/s` / `p50` / `B/req`) | STX Reflection (`req/s` / `vs Native` / `p50` / `B/req`) | STX Source-Gen (`req/s` / `vs Native` / `p50` / `B/req`) | Isolated Peak RSS (`Native` / `Refl` / `Gen` KiB) |
 | --- | --- | ---: | ---: | ---: | ---: |
-| `flat` (~200 B) | POST (`c=1`) | `4,908.7` / `0.195 ms` / `38,558 B` | **`14,568.4` (`2.97×`)** / `0.065 ms` / **`6,897 B` (`0.18×`)** | **`18,512.7` (`3.77×`)** / `0.053 ms` / **`7,873 B` (`0.20×`)** | — |
-| `flat` (~200 B) | POST (`c=4`) | `17,029.3` / `0.224 ms` / `38,589 B` | **`58,451.3` (`3.43×`)** / `0.066 ms` / **`6,902 B` (`0.18×`)** | **`64,293.1` (`3.78×`)** / `0.060 ms` / **`7,873 B` (`0.20×`)** | — |
-| `order-10` (~1.7 KB) | POST (`c=1`) | `3,670.2` / `0.263 ms` / `46,562 B` | **`13,571.5` (`3.70×`)** / `0.072 ms` / **`9,451 B` (`0.20×`)** | **`9,065.4` (`2.47×`)** / `0.105 ms` / **`26,195 B` (`0.56×`)** | — |
-| `order-10` (~1.7 KB) | GET (`c=1`) | `6,138.8` / `0.159 ms` / `22,041 B` | **`18,678.9` (`3.04×`)** / `0.053 ms` / **`6,457 B` (`0.29×`)** | **`16,925.7` (`2.76×`)** / `0.059 ms` / **`8,409 B` (`0.38×`)** | — |
-| `order-256` (~38 KB) | POST (`c=1`) | `297.7` / `3.316 ms` / `242,017 B` | **`649.8` (`2.18×`)** / `1.147 ms` / `396,904 B` (`1.64×`) | **`952.3` (`3.20×`)** / `1.004 ms` / `396,867 B` (`1.64×`) | — |
-| `order-256` (~38 KB) | GET (`c=1`) | `1,999.9` / `0.438 ms` / `32,361 B` | **`2,652.1` (`1.33×`)** / `0.362 ms` / **`28,798 B` (`0.89×`)** | **`2,663.2` (`1.33×`)** / `0.352 ms` / **`28,755 B` (`0.89×`)** | — |
-| `order-1mb` (~1.1 MiB) | POST (`c=1`) | `23.6` / `42.142 ms` / `5.51 MB` | **`34.6` (`1.47×`)** / `28.590 ms` / `11.32 MB` (`2.06×`) | **`34.9` (`1.48×`)** / `28.650 ms` / `11.32 MB` (`2.06×`) | `125,468` / `130,424` / `130,004` |
-| `order-1mb` (~1.1 MiB) | GET (`c=1`) | `238.9` / `4.151 ms` / `271 KB` | `111.8` (`0.47×`) / `8.878 ms` / `628 KB` (`2.32×`) | `110.8` (`0.46×`) / `8.895 ms` / `627 KB` (`2.32×`) | `101,312` / `106,356` / `104,396` |
-| `order-10mb` (~11 MiB) | POST (`c=1`) | `2.2` / `451.029 ms` / `55.37 MB` | **`3.2` (`1.41×`)** / `314.161 ms` / `113.91 MB` (`2.06×`) | **`3.3` (`1.47×`)** / `302.771 ms` / `113.92 MB` (`2.06×`) | `232,704` / **`209,932`** / **`210,904`** |
-| `order-10mb` (~11 MiB) | GET (`c=1`) | `24.9` / `40.019 ms` / `2.48 MB` | `11.1` (`0.45×`) / `89.992 ms` / `6.21 MB` (`2.50×`) | `10.9` (`0.44×`) / `90.409 ms` / `6.21 MB` (`2.50×`) | `125,084` / `137,688` / `135,912` |
+| `flat` (~200 B) | POST (`c=1`) | `3,922.3` / `0.217 ms` / `38,670 B` | **`12,589.5` (`3.21×`)** / `0.066 ms` / **`6,898 B` (`0.18×`)** | **`14,276.4` (`3.64×`)** / `0.055 ms` / **`7,085 B` (`0.18×`)** | — |
+| `flat` (~200 B) | POST (`c=4`) | `13,949.5` / `0.234 ms` / `38,591 B` | **`41,985.8` (`3.01×`)** / `0.080 ms` / **`6,927 B` (`0.18×`)** | **`52,282.8` (`3.75×`)** / `0.066 ms` / **`7,107 B` (`0.18×`)** | — |
+| `order-10` (~1.7 KB) | POST (`c=1`) | `2,888.4` / `0.283 ms` / `46,563 B` | **`9,092.2` (`3.15×`)** / `0.092 ms` / **`9,454 B` (`0.20×`)** | **`10,661.7` (`3.69×`)** / `0.076 ms` / **`9,941 B` (`0.21×`)** | — |
+| `order-10` (~1.7 KB) | GET (`c=1`) | `4,814.2` / `0.188 ms` / `22,042 B` | **`14,357.4` (`2.98×`)** / `0.059 ms` / **`6,460 B` (`0.29×`)** | **`14,784.4` (`3.07×`)** / `0.051 ms` / **`7,144 B` (`0.32×`)** | — |
+| `order-256` (~38 KB) | POST (`c=1`) | `256.8` / `3.552 ms` / `242,115 B` | **`483.1` (`1.88×`)** / `2.015 ms` / `375,118 B` (`1.55×`) | **`918.2` (`3.58×`)** / `0.885 ms` / `389,410 B` (`1.61×`) | — |
+| `order-256` (~38 KB) | GET (`c=1`) | `2,216.0` / `0.378 ms` / `32,387 B` | **`6,430.5` (`2.90×`)** / `0.108 ms` / **`7,029 B` (`0.22×`)** | **`6,031.4` (`2.72×`)** / `0.134 ms` / **`21,463 B` (`0.66×`)** | — |
+| `order-1mb` (~1.1 MiB) | POST (`c=1`) | `19.5` / `51.776 ms` / `5.51 MB` | **`36.3` (`1.86×`)** / `27.352 ms` / `10.72 MB` (`1.95×`) | **`35.0` (`1.79×`)** / `28.915 ms` / `11.14 MB` (`2.02×`) | `133,404` / **`125,176`** / **`124,824`** |
+| `order-1mb` (~1.1 MiB) | GET (`c=1`) | `187.5` / `4.692 ms` / `271 KB` | **`577.2` (`3.08×`)** / `1.452 ms` / **`25.7 KB` (`0.10×`)** | **`362.9` (`1.94×`)** / `2.167 ms` / `445 KB` (`1.65×`) | `105,200` / **`96,936`** / **`96,892`** |
+| `order-10mb` (~11 MiB) | GET (`c=1`) | `20.7` / `48.375 ms` / `2.48 MB` | **`58.4` (`2.82×`)** / `17.174 ms` / **`188 KB` (`0.08×`)** | **`43.2` (`2.08×`)** / `23.871 ms` / `4.39 MB` (`1.77×`) | `123,592` / **`109,696`** / **`121,572`** |
+| `order-10mb` (~11 MiB) | POST (`c=1`) | `1.9` / `526.435 ms` / `55.36 MB` | **`3.3` (`1.76×`)** / `301.477 ms` / `107.90 MB` (`1.95×`) | **`4.3` (`2.24×`)** / `235.202 ms` / `112.11 MB` (`2.03×`) | `211,272` / **`199,344`** / **`200,700`** |
 
 ### 2. CoreWCF SOAP E2E (`BasicHttpBinding` loopback HTTP/1.1, `AllowSynchronousIO = false`)
 
@@ -40,19 +40,21 @@ Compares stock CoreWCF `[XmlSerializerFormat]` (**native** `System.Xml`), `[UseS
 
 | Workload | Op (`c`) | Native (`req/s` / `p50` / `B/req`) | STX Reflection (`req/s` / `vs Native` / `p50` / `B/req`) | STX Source-Gen (`req/s` / `vs Native` / `p50` / `B/req`) | Isolated Peak RSS (`Native` / `Refl` / `Gen` KiB) |
 | --- | --- | ---: | ---: | ---: | ---: |
-| `flat` (~367 B) | SOAP (`c=1`) | `8,191.2` / `0.118 ms` / `18,572 B` | **`10,050.4` (`1.23×`)** / `0.098 ms` / **`16,073 B` (`0.87×`)** | **`16,997.4` (`2.08×`)** / `0.058 ms` / **`15,740 B` (`0.85×`)** | — |
-| `flat` (~367 B) | SOAP (`c=4`) | `29,379.3` / `0.128 ms` / `18,698 B` | **`37,010.5` (`1.26×`)** / `0.102 ms` / **`15,900 B` (`0.85×`)** | **`54,862.7` (`1.87×`)** / `0.068 ms` / **`15,637 B` (`0.84×`)** | — |
-| `order-10` (~1.9 KB) | SOAP (`c=1`) | `7,014.2` / `0.140 ms` / `25,583 B` | `6,559.7` (`0.94×`) / `0.147 ms` / `28,654 B` (`1.12×`) | `6,308.6` (`0.90×`) / `0.148 ms` / `34,790 B` (`1.36×`) | — |
-| `order-256` (~39 KB) | SOAP (`c=1`) | `1,646.4` / `0.519 ms` / `204,995 B` | `1,059.7` (`0.64×`) / `0.879 ms` / `300,139 B` (`1.46×`) | `738.8` (`0.45×`) / `1.289 ms` / `348,718 B` (`1.70×`) | — |
-| `order-1mb` (~1.1 MiB) | SOAP (`c=1`) | `85.9` / `10.871 ms` / `10.08 MB` | `41.7` (`0.48×`) / `23.484 ms` / `17.74 MB` (`1.76×`) | `27.5` (`0.32×`) / `36.263 ms` / `18.67 MB` (`1.85×`) | `137,384` / `167,928` / `163,900` |
+| `flat` (~367 B) | SOAP (`c=1`) | `7,941.6` / `0.122 ms` / `18,576 B` | **`10,422.0` (`1.31×`)** / `0.094 ms` / **`15,009 B` (`0.81×`)** | **`13,169.9` (`1.66×`)** / `0.070 ms` / **`15,065 B` (`0.81×`)** | — |
+| `flat` (~367 B) | SOAP (`c=4`) | `29,061.1` / `0.131 ms` / `18,657 B` | **`40,870.0` (`1.41×`)** / `0.093 ms` / **`15,180 B` (`0.81×`)** | **`45,978.8` (`1.58×`)** / `0.078 ms` / **`15,083 B` (`0.81×`)** | — |
+| `order-10` (~1.9 KB) | SOAP (`c=1`) | `6,951.9` / `0.141 ms` / `26,053 B` | **`7,588.8` (`1.09×`)** / `0.126 ms` / **`22,451 B` (`0.86×`)** | **`8,854.1` (`1.27×`)** / `0.107 ms` / **`21,894 B` (`0.84×`)** | — |
+| `order-256` (~39 KB) | SOAP (`c=1`) | `1,547.1` / `0.550 ms` / `204,879 B` | `1,156.3` (`0.75×`) / `0.788 ms` / **`180,875 B` (`0.88×`)** | `1,221.8` (`0.79×`) / `0.763 ms` / **`166,265 B` (`0.81×`)** | — |
+| `order-1mb` (~1.1 MiB) | SOAP (`c=1`) | `88.9` / `11.017 ms` / `10.17 MB` | `48.8` (`0.55×`) / `20.231 ms` / **`9.84 MB` (`0.97×`)** | `48.6` (`0.55×`) / `20.391 ms` / **`9.44 MB` (`0.93×`)** | `136,952` / `142,424` / `147,672` |
 
-### Key E2E Takeaways & Next Optimization Targets
-1. **ASP.NET Core buffered & RPC workloads (`flat`, `order-10`, `order-256`, and `1 MiB` / `10 MiB` POST uploads):** `System.Text.Xml` delivers **`1.33× – 3.78×` higher request throughput** (`64,293 req/s` at `c=4` vs Native's `17,029 req/s`) and **`5×` lower per-request allocations** (`0.18× – 0.29×`) on small/medium HTTP workloads while keeping `AllowSynchronousIO = false`, flat ~`133–134 MiB` isolated peak RSS on `10 MiB` streaming GET responses, and **`~22 MiB` lower isolated peak RSS than Native** on `10 MiB` POST uploads (`205.0–206.0 MiB` vs Native `227.3 MiB`).
-2. **CoreWCF small SOAP RPC (`flat`):** STX delivers **`1.23×–1.26×` (reflection) and `1.87×–2.08×` (source-gen)** higher throughput (`54,863 req/s` at `c=4` vs Native's `29,379 req/s`) at `0.84×–0.87×` Native allocations.
-3. **Identified follow-up optimization hotspots revealed by E2E measurement:**
-   - **Large (>16 KiB) streaming GET responses (`order-1mb`/`order-10mb` GET, `0.44×–0.47×` Native):** Exceeding `DefaultBufferSize` routes from the single-flush fast path into `WriteRootStreamingAsync` (`FifthEditionXmlWriter` + per-scalar `Scalar.FormatDeclared` string allocations). Writing streaming chunks directly through `FastUtf8Buffer`/`Utf8XmlWriter` with `TryFormatAsciiUtf8` will bring 1–10 MiB streaming GETs above Native's `270 MiB/s`.
-   - **Source-generator `[XmlArrayItem]` fast-path emission (`order-10` POST `stx-sourcegen` `2.47×` vs `stx-reflection` `3.70×`):** `XmlSerializerGenerator` currently declines fast-path emission for properties carrying `[XmlArrayItem]`; supporting `[XmlArrayItem]` in generated fast readers/writers will bring `stx-sourcegen` above `stx-reflection` on WCF/BCL-shaped array contracts.
-   - **CoreWCF large SOAP collections (`order-256`/`order-1mb`, `0.32×–0.64×` Native):** Bridging `XmlDictionaryReader`/`XmlDictionaryWriter` through UTF-8 buffers currently decodes UTF-16 element/value strings on every item; streaming UTF-8 directly over CoreWCF's `XmlDictionaryWriter`/`XmlDictionaryReader` byte/raw surfaces (or `Utf8XmlTokenReader` UTF-8 dictionary lookups) will remove the double-pass overhead on multi-thousand-item SOAP payloads.
+### Key E2E Takeaways & Resolved Hotspots (`#475`, `#476`, `#477`)
+1. **ASP.NET Core MVC — faster than Native `System.Xml` on all 10/10 workloads across both reflection and source-gen:**
+   - **Streaming GET (`#475`):** Chunked UTF-8 `ReflectionFastWrite.WriteStreamingRootAsync` flipped `order-1mb` GET from `0.46×–0.47×` Native to **`3.08×` Native (`622.9 MiB/s`, `0.10×` alloc, `94.7 MiB` RSS vs Native `102.7 MiB`)** on reflection and **`1.94×` Native (`391.7 MiB/s`)** on source-gen; `order-10mb` GET flipped from `0.44×–0.45×` Native to **`2.82×` Native (`634.3 MiB/s`, `0.08×` alloc, `13.6 MiB` lower RSS)** on reflection and **`2.08×` Native (`469.3 MiB/s`)** on source-gen.
+   - **Source-gen `[XmlArrayItem]` fast path (`#476`):** `order-10` POST jumped from `2.47×` to **`3.69×` Native** (`0.21×` alloc, surpassing reflection's `3.15×`), `order-256` POST reached **`3.58×` Native**, and `order-10mb` POST reached **`2.24×` Native** with **`~10.3 MiB` lower Peak RSS** than Native (`196.0 MiB` vs `206.3 MiB`).
+   - **Small RPC (`flat` POST):** **`3.01×–3.75×` Native** (`52,283 req/s` at `c=4`) at **`5.5×` lower allocations (`0.18×`)** with `AllowSynchronousIO = false`.
+2. **CoreWCF SOAP (`#476` + `#477`):**
+   - **Lower allocations than Native across every SOAP workload (`0.81×–0.97×`)**, with `0.00` Gen2/1k collections even on `order-1mb`.
+   - **Faster than Native on `flat` (`1.31×–1.66×`, `45,979 req/s` at `c=4`) and `order-10` (`1.09×–1.27×`, flipped from `0.90×–0.94×`)**.
+   - On large multi-thousand-item SOAP collections (`order-256` / `order-1mb`), source-gen throughput improved by **`+65%` to `+77%`** (`739 -> 1,222 req/s` and `27.5 -> 48.6 req/s`) and allocations dropped by **`~50%`** (`18.67 -> 9.44 MB`). Remaining gap on `order-1mb` reflects the inherent two-pass `XmlDictionaryReader`/`XmlDictionaryWriter` public-adapter hop (CoreWCF's stock `XmlSerializer` binds directly to `XmlDictionaryReader` without an intermediate UTF-8 buffer).
 
 ## Post-R3 `DefaultJob` (`N >= 12`) steady-state qualified baseline (`0fb3f61`, `#5` / `#285` / `#450`)
 

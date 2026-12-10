@@ -12,6 +12,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   - Incremental streaming `XmlSerializer.SerializeAsync(PipeWriter/Stream)` and resumable chunked `XmlSerializer.DeserializeAsync(PipeReader/Stream)`.
   - Direct UTF-8 reflection/metadata read & write fast paths (`ReflectionFastWrite` / `ReflectionFastRead`) with lazy JIT-only `DynamicMethod` delegates, dense escaping, and SIMD Unicode/entity decoding.
   - Root-namespace generated `TrySerialize`/`TryDeserialize` fast paths in `System.Text.Xml.SourceGeneration`.
+- **HTTP client extensions (`#10`):**
+  - `System.Net.Http.Xml`: `XmlContent`, `HttpContentXmlExtensions` (`ReadFromXmlAsync`, `ReadFromXmlAsAsyncEnumerable`), and `HttpClientXmlExtensions` (`GetFromXmlAsync`, `PostAsXmlAsync`, `PutAsXmlAsync`, `PatchAsXmlAsync`, `GetFromXmlAsAsyncEnumerable`) with strict charset/BOM handling and `XmlSerializerContext` / `XmlTypeInfo<T>` overloads.
+- **E2E performance hotspot resolutions (`#475`–`#477`):**
+  - Chunked UTF-8 streaming fast writer for `>16 KiB` `XmlSerializer.SerializeAsync(PipeWriter/Stream)` (`#475`), raising `1 MiB` / `10 MiB` ASP.NET Core streaming GET throughput to `623–634 MiB/s` (`2.82×–3.08×` Native) at `0.08×–0.10×` allocations.
+  - `[XmlArrayItem]` fast-path read/write emission in `System.Text.Xml.SourceGeneration` (`#476`), including SOAP same-namespace suppression and namespace propagation.
+  - Optimized CoreWCF `XmlDictionaryReader`/`XmlDictionaryWriter` UTF-8 bridges (`#477`) with `>1 MiB` large-buffer pooling, `XmlUTF8TextWriter` raw inner XML streaming (with WS-Security `StartCanonicalization` and prefix-scope guards), and pooled `IXmlTextWriterInitializer` + `WriteNode` reading.
 - **ASP.NET Core & CoreWCF adapters (`#460`):**
   - `System.Text.Xml.AspNetCore`: `PipeReader`/`PipeWriter` input & output formatters (`Request.BodyReader` / `Response.BodyWriter`), full object graph support, and `XmlSerializerContext` registration via `AddSystemTextXmlFormatters(context)`.
   - `System.Text.Xml.CoreWCF`: `[UseSystemTextXml(typeof(TContext))]` source-generated context support and pooled zero-`MemoryStream` UTF-8 bridges (`net10.0;net11.0`).
