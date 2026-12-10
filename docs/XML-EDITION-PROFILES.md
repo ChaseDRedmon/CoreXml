@@ -232,7 +232,7 @@ exception outcomes; error detail is capped at 2,048 characters.
 Only exact archive-bound ID `rmt-e3e-13`, member
 `xmlconf/eduni/errata-3e/E13.xml`, 252 bytes, SHA-256
 `40470ff5f2281476ed4521e066d85122e9cc240f1fa916f97bd095644540fa14`
-is eligible for the existing [qualified XML 1.0 nonvalidating syntax interpretation](CONFORMANCE-TRIAGE.md#e13-decoded-xml-10-attribution-implementation-only).
+is eligible for the existing qualified XML 1.0 nonvalidating syntax interpretation (historical `E13` conformance triage note).
 It additionally requires true EOF and exactly one actual content EntityReference
 named `ent2`, no attribute reference or other reference, and positive observed
 line/position. Missing/dropped events cannot earn credit. PE history, absent
@@ -547,7 +547,7 @@ constraint (VC), not a well-formedness constraint (WFC). Nonvalidating syntax
 expectation therefore does not require rejection. That distinction does not supply
 replacement text for undeclared `ent2` or authorize a serializer to lose content.
 The retained private decoded E13 syntax observation is a distinct, byte-pinned,
-application-observed unresolved-node exception described [here](CONFORMANCE-TRIAGE.md#e13-decoded-xml-10-attribution-implementation-only);
+application-observed unresolved-node exception described in the historical `E13` conformance triage note;
 it does not establish public complete-value acceptance. Policy exclusion and any
 equal expectation mismatch stay visible without acceptance credit; this comparator
 change neither implements nor adjudicates E13 handling.
@@ -902,7 +902,7 @@ proof of original execution, or retroactive chain-of-custody authentication.
 2,585 cases, raw counts 1390 pass/319 fail/867 not-run/9 harness-error and overlay
 counts 1398 pass/320 fail/867 not-run (zero harness-error). The entire overlay
 correction and nine ordered IDs also match. The earlier
-[initial summary](evidence/conformance-summary.json) is a different stage, not
+initial historical conformance summary (`conformance-summary.json`) is a different stage, not
 this oracle. The tracked suite source is
 [xmlts20130923.zip](https://www.w3.org/XML/Test/xmlts20130923.zip); the retained
 report's absolute Manifest path is metadata only, never an instruction to read it.
@@ -1045,7 +1045,7 @@ document characters, 1 MiB entity characters, element/entity/content-model depth
 content. Content and attribute-value navigation both inspect unresolved entity
 references; their presence, or a ParserFailure carrying unresolved-reference
 metadata, normally yields `unverified`, never normative acceptance or rejection.
-The missing-binding exception below applies to failures. At successful EOF, the exact [E13 original](CONFORMANCE-TRIAGE.md#e13-decoded-xml-10-attribution-implementation-only) is eligible for XML 1.0 syntax-only acceptance only if the application actually observed its single unresolved `ent2` content node and the required internal-subset facts. If the node is missing, the result stays `unverified`. Neither path supplies replacement text or establishes validity.
+The missing-binding exception below applies to failures. At successful EOF, the exact `E13` original (historical conformance triage note) is eligible for XML 1.0 syntax-only acceptance only if the application actually observed its single unresolved `ent2` content node and the required internal-subset facts. If the node is missing, the result stays `unverified`. Neither path supplies replacement text or establishes validity.
 
 `MalformedDocument`, `MalformedSubset`, `TruncatedToken`, `RecursiveEntity` and `InvalidEncoding` are syntax rejections after the unresolved-reference checks. `EntityBoundaryMismatch` additionally requires saved general-entity provenance, a positive invocation ID and positive source coordinates; otherwise it is `unverified`. Quota, external
 resource, prohibited DTD, unsupported encoding/profile, navigation/capacity and

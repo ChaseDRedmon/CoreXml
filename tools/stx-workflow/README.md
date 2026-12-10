@@ -254,7 +254,7 @@ Verification selection: W1 native compiler+jq and bounded failure controls; lock
 argument/checker tests then a separate tool build after functional review. The coordinator selects
 V1 binding/annotation/regression tests and separate solution build at the final gate. D1/G1/P1/X1/B1
 are excluded absent a changed guarantee. See the [warning fixture recipe](../../tests/System.Text.Xml.WarningConsumers/README.md)
-and [shared matrix](../../docs/VERIFICATION.md#shared-verification-matrix-issue-92).
+and [engineering workflow notes](../../docs/ENGINEERING.md).
 
 ## Migration inventory and evidence
 
