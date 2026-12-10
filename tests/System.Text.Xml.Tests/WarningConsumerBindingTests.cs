@@ -46,7 +46,7 @@ public sealed class WarningConsumerBindingTests
         var policy = JsonNode.Parse(ReadResource("WarningConsumers.route-policy.json"))!;
         var sourceTree = ParseResource("WarningConsumers.XmlSerializer.cs");
         var resolverRoot = ParseResource("WarningConsumers.ReflectionXmlTypeInfoResolver.cs").GetRoot();
-        var partialTrees = new[] { "AsyncRead", "AsyncEnumerable", "AsyncWrite", "Candidate", "AsyncStreamWrite", "AsyncStreamRead" }
+        var partialTrees = new[] { "AsyncRead", "AsyncEnumerable", "AsyncWrite", "AsyncStreamWrite", "AsyncStreamRead" }
             .Select(n => ParseResource("WarningConsumers.XmlSerializer." + n + ".cs")).ToArray();
         var source = new RouteSource(compilation, new[] { sourceTree }.Concat(partialTrees).ToArray());
         AssertInventory(policy, expected, root, model, serializer, reflection, source, resolverRoot);
@@ -119,11 +119,8 @@ public sealed class WarningConsumerBindingTests
 
         foreach (var (index, before, after) in new[] {
             (0, "Prepare(options)", "Prepare(null)"),
-            (0, "useCandidate: false", "useCandidate: true"),
-            (0, "useCandidate ? options.CreateCandidateReader(xml) : options.CreatePublicByteReader(xml)",
-                "useCandidate ? options.CreatePublicByteReader(xml) : options.CreateCandidateReader(xml)"),
-            (1, "useCandidate ? options.CreateCandidateReader(input) : options.CreatePublicByteReader(input)",
-                "useCandidate ? options.CreatePublicByteReader(input) : options.CreateCandidateReader(input)"),
+            (0, "options.CreatePublicByteReader(xml)", "options.CreateCandidateReader(xml)"),
+            (1, "options.CreatePublicByteReader(input)", "options.CreateCandidateReader(input)"),
             (2, "CanWriteFlatCandidate(info, options, out int maxAttributes)",
                 "CanWriteFlatCandidate(info, DefaultOptions, out int maxAttributes)"),
             (0, "((DepthLimitedXmlReader)reader).ReadAsync(cancellationToken)",
@@ -718,12 +715,10 @@ string.Equals(Tokens(creation.ArgumentList), "(destination,options.MaxDepth,Asyn
             if (string.Equals(entry.Identifier.ValueText, "DeserializeAsync", StringComparison.Ordinal))
             {
                 Add(Local("DeserializeAsyncCore"), MethodKey(Local("DeserializeAsyncCore")));
-                Add(Local("DeserializeCandidateAsync"), MethodKey(Local("DeserializeCandidateAsync")));
             }
             else if (string.Equals(entry.Identifier.ValueText, "DeserializeAsyncEnumerable", StringComparison.Ordinal))
             {
                 Add(Local("DeserializeAsyncEnumerableCore"), MethodKey(Local("DeserializeAsyncEnumerableCore")));
-                Add(Local("DeserializeCandidateAsyncEnumerable"), MethodKey(Local("DeserializeCandidateAsyncEnumerable")));
                 foreach (var (owner, name) in new[] {
                     ("ScalarAsyncEnumerable", "GetAsyncEnumerator"), ("ScalarAsyncEnumerator", "MoveNextAsync"),
                     ("ScalarAsyncEnumerator", "MoveCore"), ("ScalarAsyncEnumerator", "Content"),

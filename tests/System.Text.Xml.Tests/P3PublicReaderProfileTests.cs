@@ -55,7 +55,8 @@ public sealed class P3PublicReaderProfileTests
         }
         Assert.Equal("éΩ😀", S.Deserialize<string>(wire.AsSpan()));
         using var privateInput = new ShortInput(wire, 1);
-        Assert.Equal("éΩ😀", (string?)S.DeserializeCandidate(privateInput, typeof(string)));
+        using (var privateReader = new XmlSerializerOptions().CreateCandidateReader(privateInput))
+            Assert.Equal("éΩ😀", S.Deserialize<string>(privateReader));
         AssertOpen(privateInput);
     }
 
@@ -106,7 +107,8 @@ public sealed class P3PublicReaderProfileTests
         }
         AssertOpen(privateInput);
         using var privateText = new StringReader(Declaration(declaration) + "<String>" + value + "</String>");
-        Assert.Equal(value, (string?)S.DeserializeCandidate(privateText, typeof(string)));
+        using (var textReader = new XmlSerializerOptions().CreateCandidateReader(privateText))
+            Assert.Equal(value, S.Deserialize<string>(textReader));
 
         using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(10));
         using var scalar = new ShortInput(wire, 1, asyncOnly: true);
@@ -144,7 +146,8 @@ public sealed class P3PublicReaderProfileTests
     {
         byte[] wire = Wire(order, bom, declaration, "<String>" + value + "</String>");
         using var input = new ShortInput(wire, 1);
-        Assert.Equal(value, (string?)S.DeserializeCandidate(input, typeof(string)));
+        using (var privateReader = new XmlSerializerOptions().CreateCandidateReader(input))
+            Assert.Equal(value, S.Deserialize<string>(privateReader));
         AssertOpen(input);
         using var excluded = new ShortInput(wire, 1);
         AssertPublicFailure(Assert.Throws<XmlProcessingException>(() => S.Deserialize<string>(excluded)), Code.UnsupportedEncoding);

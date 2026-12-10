@@ -72,14 +72,6 @@ public sealed class S4SerializerRegressionTests
         }
         Assert.Equal(sync, asyncItems);
 
-        var candidateItems = new List<int>();
-        await using (var ms = new MemoryStream(bytes))
-        {
-            await foreach (var item in S.DeserializeCandidateAsyncEnumerable<int>(ms))
-                candidateItems.Add(item);
-        }
-        Assert.Equal(sync, candidateItems);
-
         var disallow = new XmlSerializerOptions { UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
         await using (var ms = new MemoryStream(bytes))
         {
@@ -560,14 +552,6 @@ public sealed class S4SerializerRegressionTests
                     pub.Add(x);
             }
             Assert.Equal(expected, pub);
-
-            var cand = new List<int>();
-            await using (var s2 = new ChunkedReadStream(utf8, chunkSize))
-            {
-                await foreach (var x in S.DeserializeCandidateAsyncEnumerable<int>(s2))
-                    cand.Add(x);
-            }
-            Assert.Equal(expected, cand);
         }
 
         // Wrong namespace on <Item> must still throw XmlProcessingException even under UnmappedMemberHandling.Skip
@@ -584,13 +568,6 @@ public sealed class S4SerializerRegressionTests
                 await Assert.ThrowsAsync<XmlProcessingException>(async () =>
                 {
                     await foreach (var _ in S.DeserializeAsyncEnumerable<int>(s1, skip)) { }
-                });
-            }
-            await using (var s2 = new MemoryStream(badBytes))
-            {
-                await Assert.ThrowsAsync<XmlProcessingException>(async () =>
-                {
-                    await foreach (var _ in S.DeserializeCandidateAsyncEnumerable<int>(s2, skip)) { }
                 });
             }
         }

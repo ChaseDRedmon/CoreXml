@@ -1569,23 +1569,16 @@
         {
           "entry": "DeserializeAsync<T>(Stream,XmlSerializerOptions?,CancellationToken)",
           "anchors": [
-            "=>DeserializeAsyncCore<T>(xml,options,cancellationToken,useCandidate:false)"
+            "=>DeserializeAsyncCore<T>(xml,options,cancellationToken)"
           ],
-          "forward": "DeserializeAsyncCore<T>(Stream,XmlSerializerOptions?,CancellationToken,bool)"
+          "forward": "DeserializeAsyncCore<T>(Stream,XmlSerializerOptions?,CancellationToken)"
         },
         {
-          "entry": "DeserializeAsyncCore<T>(Stream,XmlSerializerOptions?,CancellationToken,bool)",
+          "entry": "DeserializeAsyncCore<T>(Stream,XmlSerializerOptions?,CancellationToken)",
           "anchors": [
-            "{ArgumentNullException.ThrowIfNull(xml);cancellationToken.ThrowIfCancellationRequested();options=Prepare(options);vartype=ValidateRootType(typeof(T));if(options.AllowDtd||options.MaxCharactersInDocument<=0||options.MaxCharactersFromEntities<=0)thrownewNotSupportedException(\"Asynchronous reading requires prohibited DTDs and finite character quotas.\");if(options.FindConverter(type)isnotnull)thrownewNotSupportedException(\"Asynchronous reading supports only contracts without custom converters.\");if(!Scalar.IsSupported(type)){if(useCandidate)thrownewNotSupportedException(\"Asynchronous candidate reading supports only built-in scalar contracts.\");return(T?)awaitStartStreamingFromStreamAsync(xml,type,options,rootInfo:null,context:null,cancellationToken).ConfigureAwait(false);}XmlTypeInfo?rootInfo=null;varroot=RootName(type,options,refrootInfo);Internal.XmlNameValidation.VerifyFourthEditionNCName(root.Name);if(root.Namespace==Xmlns)thrownewNotSupportedException(\"The reserved xmlns name cannot be an asynchronous scalar root.\");usingvarreader=useCandidate?options.CreateCandidateReader(xml):options.CreatePublicByteReader(xml);ValueTask<bool>ReadNode()=>ReadAsyncNode(reader,cancellationToken);while(awaitReadNode().ConfigureAwait(false)&&reader.NodeTypeisCoreXmlNodeType.XmlDeclarationorCoreXmlNodeType.CommentorCoreXmlNodeType.ProcessingInstructionorCoreXmlNodeType.Whitespace){}if(reader.NodeType!=CoreXmlNodeType.Element||reader.LocalName!=root.Name||reader.NamespaceURI!=root.Namespace)throwError(reader,$\"Expected root '{{{root.Namespace}}}{root.Name}'.\");varvalue=awaitReadAsyncScalar(reader,type,options,cancellationToken).ConfigureAwait(false);boolmore=awaitReadNode().ConfigureAwait(false);T?result=value.IsNil?default:(T?)Scalar.Parse(value.Text,type);while(more){if(reader.NodeTypeisnot(CoreXmlNodeType.CommentorCoreXmlNodeType.ProcessingInstructionorCoreXmlNodeType.Whitespace))throwError(reader,\"Content after the root element.\");more=awaitReadNode().ConfigureAwait(false);}cancellationToken.ThrowIfCancellationRequested();returnresult;}"
+            "{ArgumentNullException.ThrowIfNull(xml);cancellationToken.ThrowIfCancellationRequested();options=Prepare(options);vartype=ValidateRootType(typeof(T));if(options.AllowDtd||options.MaxCharactersInDocument<=0||options.MaxCharactersFromEntities<=0)thrownewNotSupportedException(\"Asynchronous reading requires prohibited DTDs and finite character quotas.\");if(options.FindConverter(type)isnotnull)thrownewNotSupportedException(\"Asynchronous reading supports only contracts without custom converters.\");if(!Scalar.IsSupported(type))return(T?)awaitStartStreamingFromStreamAsync(xml,type,options,rootInfo:null,context:null,cancellationToken).ConfigureAwait(false);XmlTypeInfo?rootInfo=null;varroot=RootName(type,options,refrootInfo);Internal.XmlNameValidation.VerifyFourthEditionNCName(root.Name);if(root.Namespace==Xmlns)thrownewNotSupportedException(\"The reserved xmlns name cannot be an asynchronous scalar root.\");usingvarreader=options.CreatePublicByteReader(xml);ValueTask<bool>ReadNode()=>ReadAsyncNode(reader,cancellationToken);while(awaitReadNode().ConfigureAwait(false)&&reader.NodeTypeisCoreXmlNodeType.XmlDeclarationorCoreXmlNodeType.CommentorCoreXmlNodeType.ProcessingInstructionorCoreXmlNodeType.Whitespace){}if(reader.NodeType!=CoreXmlNodeType.Element||reader.LocalName!=root.Name||reader.NamespaceURI!=root.Namespace)throwError(reader,$\"Expected root '{{{root.Namespace}}}{root.Name}'.\");varvalue=awaitReadAsyncScalar(reader,type,options,cancellationToken).ConfigureAwait(false);boolmore=awaitReadNode().ConfigureAwait(false);T?result=value.IsNil?default:(T?)Scalar.Parse(value.Text,type);while(more){if(reader.NodeTypeisnot(CoreXmlNodeType.CommentorCoreXmlNodeType.ProcessingInstructionorCoreXmlNodeType.Whitespace))throwError(reader,\"Content after the root element.\");more=awaitReadNode().ConfigureAwait(false);}cancellationToken.ThrowIfCancellationRequested();returnresult;}"
           ],
           "forward": null
-        },
-        {
-          "entry": "DeserializeCandidateAsync<T>(Stream,XmlSerializerOptions?,CancellationToken)",
-          "anchors": [
-            "=>DeserializeAsyncCore<T>(xml,options,cancellationToken,useCandidate:true)"
-          ],
-          "forward": "DeserializeAsyncCore<T>(Stream,XmlSerializerOptions?,CancellationToken,bool)"
         },
         {
           "entry": "ReadAsyncNode(CoreXmlReader,CancellationToken)",
@@ -1623,28 +1616,21 @@
         {
           "entry": "DeserializeAsyncEnumerable<T>(Stream,XmlSerializerOptions?,CancellationToken)",
           "anchors": [
-            "=>DeserializeAsyncEnumerableCore<T>(xml,options,cancellationToken,useCandidate:false)"
+            "=>DeserializeAsyncEnumerableCore<T>(xml,options,cancellationToken)"
           ],
-          "forward": "DeserializeAsyncEnumerableCore<T>(Stream,XmlSerializerOptions?,CancellationToken,bool)"
+          "forward": "DeserializeAsyncEnumerableCore<T>(Stream,XmlSerializerOptions?,CancellationToken)"
         },
         {
-          "entry": "DeserializeAsyncEnumerableCore<T>(Stream,XmlSerializerOptions?,CancellationToken,bool)",
+          "entry": "DeserializeAsyncEnumerableCore<T>(Stream,XmlSerializerOptions?,CancellationToken)",
           "anchors": [
-            "{ArgumentNullException.ThrowIfNull(xml);cancellationToken.ThrowIfCancellationRequested();options=Prepare(options);vartype=ValidateRootType(typeof(T));if(!Scalar.IsSupported(type)||options.FindConverter(type)isnotnull||options.FindConverter(typeof(List<T>))isnotnull)thrownewNotSupportedException(\"Asynchronous enumeration supports only built-in scalar items without custom converters.\");if(options.AllowDtd||options.MaxCharactersInDocument<=0||options.MaxCharactersFromEntities<=0)thrownewNotSupportedException(\"Asynchronous reading requires prohibited DTDs and finite character quotas.\");XmlTypeInfo?info=null;varroot=RootName(typeof(List<T>),options,refinfo);returnnewScalarAsyncEnumerable<T>(xml,options,type,root,cancellationToken,useCandidate);}"
+            "{ArgumentNullException.ThrowIfNull(xml);cancellationToken.ThrowIfCancellationRequested();options=Prepare(options);vartype=ValidateRootType(typeof(T));if(!Scalar.IsSupported(type)||options.FindConverter(type)isnotnull||options.FindConverter(typeof(List<T>))isnotnull)thrownewNotSupportedException(\"Asynchronous enumeration supports only built-in scalar items without custom converters.\");if(options.AllowDtd||options.MaxCharactersInDocument<=0||options.MaxCharactersFromEntities<=0)thrownewNotSupportedException(\"Asynchronous reading requires prohibited DTDs and finite character quotas.\");XmlTypeInfo?info=null;varroot=RootName(typeof(List<T>),options,refinfo);returnnewScalarAsyncEnumerable<T>(xml,options,type,root,cancellationToken);}"
           ],
           "forward": null
         },
         {
-          "entry": "DeserializeCandidateAsyncEnumerable<T>(Stream,XmlSerializerOptions?,CancellationToken)",
-          "anchors": [
-            "=>DeserializeAsyncEnumerableCore<T>(xml,options,cancellationToken,useCandidate:true)"
-          ],
-          "forward": "DeserializeAsyncEnumerableCore<T>(Stream,XmlSerializerOptions?,CancellationToken,bool)"
-        },
-        {
           "entry": "ScalarAsyncEnumerable.GetAsyncEnumerator",
           "anchors": [
-            "{if(Interlocked.CompareExchange(refacquired,1,0)!=0)thrownewInvalidOperationException(\"The XML enumerable is single-use.\");returnnewScalarAsyncEnumerator<T>(input,options,type,root,methodToken,cancellationToken,useCandidate);}"
+            "{if(Interlocked.CompareExchange(refacquired,1,0)!=0)thrownewInvalidOperationException(\"The XML enumerable is single-use.\");returnnewScalarAsyncEnumerator<T>(input,options,type,root,methodToken,cancellationToken);}"
           ],
           "forward": null
         },
@@ -1658,7 +1644,7 @@
         {
           "entry": "ScalarAsyncEnumerator.MoveCore",
           "anchors": [
-            "{try{if(terminal)returnfalse;token.ThrowIfCancellationRequested();if(!started){started=true;reader=useCandidate?options.CreateCandidateReader(input):options.CreatePublicByteReader(input);awaitContent().ConfigureAwait(false);if(reader.NodeType!=CoreXmlNodeType.Element||reader.LocalName!=root.Name||reader.NamespaceURI!=root.Namespace)throwError(reader,$\"Expected root '{{{root.Namespace}}}{root.Name}'.\");ValidateAttributes(reader,options,allowKey:false,allowNil:true);string?nil=reader.GetAttribute(\"nil\",Xsi);if(nilisnotnull&&Scalar.ParseBoolean(nil))throwError(reader,\"A collection container cannot be nil.\");containerClosed=reader.IsEmptyElement;}if(!containerClosed){awaitContent().ConfigureAwait(false);while(reader!.NodeType==CoreXmlNodeType.Element&&reader.LocalName!=\"Item\"){Unknown(reader,options);if(!reader.IsEmptyElement){intdepth=reader.Depth;while(awaitReadAsyncNode(reader,token).ConfigureAwait(false)&&reader.Depth>depth){}if(reader.NodeType!=CoreXmlNodeType.EndElement)break;}awaitContent().ConfigureAwait(false);}if(reader.NodeType!=CoreXmlNodeType.EndElement){if(reader.NodeType!=CoreXmlNodeType.Element||reader.LocalName!=\"Item\"||reader.NamespaceURI.Length!=0)throwError(reader,\"Expected collection item '{}Item'.\");varvalue=awaitReadAsyncScalar(reader,type,options,token).ConfigureAwait(false);token.ThrowIfCancellationRequested();Current=value.IsNil?default:(T?)Scalar.Parse(value.Text,type);returntrue;}containerClosed=true;}while(awaitReadAsyncNode(reader!,token).ConfigureAwait(false))if(reader!.NodeTypeisnot(CoreXmlNodeType.CommentorCoreXmlNodeType.ProcessingInstructionorCoreXmlNodeType.Whitespace))throwError(reader,\"Content after the root element.\");token.ThrowIfCancellationRequested();Cleanup();returnfalse;}catch{Cleanup();throw;}finally{Volatile.Write(refbusy,0);}}"
+            "{try{if(terminal)returnfalse;token.ThrowIfCancellationRequested();if(!started){started=true;reader=options.CreatePublicByteReader(input);awaitContent().ConfigureAwait(false);if(reader.NodeType!=CoreXmlNodeType.Element||reader.LocalName!=root.Name||reader.NamespaceURI!=root.Namespace)throwError(reader,$\"Expected root '{{{root.Namespace}}}{root.Name}'.\");ValidateAttributes(reader,options,allowKey:false,allowNil:true);string?nil=reader.GetAttribute(\"nil\",Xsi);if(nilisnotnull&&Scalar.ParseBoolean(nil))throwError(reader,\"A collection container cannot be nil.\");containerClosed=reader.IsEmptyElement;}if(!containerClosed){awaitContent().ConfigureAwait(false);while(reader!.NodeType==CoreXmlNodeType.Element&&reader.LocalName!=\"Item\"){Unknown(reader,options);if(!reader.IsEmptyElement){intdepth=reader.Depth;while(awaitReadAsyncNode(reader,token).ConfigureAwait(false)&&reader.Depth>depth){}if(reader.NodeType!=CoreXmlNodeType.EndElement)break;}awaitContent().ConfigureAwait(false);}if(reader.NodeType!=CoreXmlNodeType.EndElement){if(reader.NodeType!=CoreXmlNodeType.Element||reader.LocalName!=\"Item\"||reader.NamespaceURI.Length!=0)throwError(reader,\"Expected collection item '{}Item'.\");varvalue=awaitReadAsyncScalar(reader,type,options,token).ConfigureAwait(false);token.ThrowIfCancellationRequested();Current=value.IsNil?default:(T?)Scalar.Parse(value.Text,type);returntrue;}containerClosed=true;}while(awaitReadAsyncNode(reader!,token).ConfigureAwait(false))if(reader!.NodeTypeisnot(CoreXmlNodeType.CommentorCoreXmlNodeType.ProcessingInstructionorCoreXmlNodeType.Whitespace))throwError(reader,\"Content after the root element.\");token.ThrowIfCancellationRequested();Cleanup();returnfalse;}catch{Cleanup();throw;}finally{Volatile.Write(refbusy,0);}}"
           ],
           "forward": null
         },
