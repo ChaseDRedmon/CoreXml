@@ -327,6 +327,197 @@ namespace System.Text.Xml.CoreWCF.Tests
             Assert.IsType<CtorOnlyContext>(ctorOnlyAttr.ResolveSerializerContext());
         }
 
+        [Fact]
+        public void RawTextAndBinaryBridges_HandlePrefixedOuterScope_LiteralXmlnsText_AndLargePayloads()
+        {
+            // 1. Prefixed outer element (<ns0:Wrap xmlns:ns0="http://tempuri.org/">) must establish default xmlns on part
+            var part = new StxXmlSerializer.PartInfo("value", typeof(SimpleComplex), 0, "http://tempuri.org/", "http://tempuri.org/");
+            var bareSerializer = new StxXmlSerializer(rootName: null, "http://tempuri.org/", hasReturnValue: false, [part], Array.Empty<StxXmlSerializer.PartInfo>(), isTypedMessage: false, CoreWcfTestXmlContext.Default);
+            var prefixedInput = new SimpleComplex { A = 77, B = "val <&> Ω😀" };
+
+            byte[] prefixedWire;
+            using (var ms = new MemoryStream())
+            {
+                using (var writer = XmlDictionaryWriter.CreateTextWriter(ms, Encoding.UTF8, ownsStream: false))
+                {
+                    writer.WriteStartElement("ns0", "Wrap", "http://tempuri.org/");
+                    bareSerializer.SerializeBody(writer, null, [prefixedInput]);
+                    writer.WriteEndElement();
+                    writer.Flush();
+                }
+                prefixedWire = ms.ToArray();
+            }
+
+            string prefixedXml = Encoding.UTF8.GetString(prefixedWire);
+            Assert.Contains("<ns0:value><ns0:A>77</ns0:A>", prefixedXml, StringComparison.Ordinal);
+            using (var reader = XmlDictionaryReader.CreateTextReader(prefixedWire, XmlDictionaryReaderQuotas.Max))
+            {
+                reader.ReadStartElement("Wrap", "http://tempuri.org/");
+                object[] outParams = new object[1];
+                bareSerializer.DeserializeBody(reader, outParams);
+                var decoded = Assert.IsType<SimpleComplex>(outParams[0]);
+                Assert.Equal(77, decoded.A);
+                Assert.Equal("val <&> Ω😀", decoded.B);
+            }
+
+            // 2. Literal "xmlns=" in text under EmptyToContractNamespace safely falls back and round-trips
+            var wrappedSerializer = new StxXmlSerializer("EchoSimple", "http://tempuri.org/", hasReturnValue: false, [part], Array.Empty<StxXmlSerializer.PartInfo>(), isTypedMessage: false, CoreWcfTestXmlContext.Default);
+            var literalXmlnsInput = new SimpleComplex { A = 88, B = "text xmlns=foo & \"bar\" Ω😀" };
+            foreach (bool binary in new[] { false, true })
+            {
+                byte[] wire;
+                using (var ms = new MemoryStream())
+                {
+                    using var writer = binary
+                        ? XmlDictionaryWriter.CreateBinaryWriter(ms, null, null, ownsStream: false)
+                        : XmlDictionaryWriter.CreateTextWriter(ms, Encoding.UTF8, ownsStream: false);
+                    wrappedSerializer.SerializeBody(writer, null, [literalXmlnsInput]);
+                    writer.Flush();
+                    wire = ms.ToArray();
+                }
+
+                using var reader = binary
+                    ? XmlDictionaryReader.CreateBinaryReader(wire, XmlDictionaryReaderQuotas.Max)
+                    : XmlDictionaryReader.CreateTextReader(wire, XmlDictionaryReaderQuotas.Max);
+                reader.MoveToContent();
+                object[] outParams = new object[1];
+                wrappedSerializer.DeserializeBody(reader, outParams);
+                var decoded = Assert.IsType<SimpleComplex>(outParams[0]);
+                Assert.Equal(88, decoded.A);
+                Assert.Equal("text xmlns=foo & \"bar\" Ω😀", decoded.B);
+            }
+
+            // 3. Large (>1.1 MiB) collection payload round-trips across large-pool buckets, 16 KiB raw chunks, and binary writer
+            var items = new List<SimpleComplex>(9_000);
+            for (int i = 0; i < 9_000; i++)
+            {
+                items.Add(new SimpleComplex
+                {
+                    A = i,
+                    B = string.Create(System.Globalization.CultureInfo.InvariantCulture, $"item-{i:D5} component & assembly Ω😀 payload-padding-to-cross-1mb-pool-threshold")
+                });
+            }
+
+            var listPart = new StxXmlSerializer.PartInfo("items", typeof(List<SimpleComplex>), 0, "http://tempuri.org/", "http://tempuri.org/");
+            var listSerializer = new StxXmlSerializer("EchoItems", "http://tempuri.org/", hasReturnValue: false, [listPart], Array.Empty<StxXmlSerializer.PartInfo>(), isTypedMessage: false);
+            foreach (bool binary in new[] { false, true })
+            {
+                byte[] wire;
+                using (var ms = new MemoryStream())
+                {
+                    using var writer = binary
+                        ? XmlDictionaryWriter.CreateBinaryWriter(ms, null, null, ownsStream: false)
+                        : XmlDictionaryWriter.CreateTextWriter(ms, Encoding.UTF8, ownsStream: false);
+                    listSerializer.SerializeBody(writer, null, [items]);
+                    writer.Flush();
+                    wire = ms.ToArray();
+                }
+
+                if (!binary)
+                {
+                    Assert.True(wire.Length > 1024 * 1024, $"Expected >1 MiB wire payload, got {wire.Length}");
+                }
+
+                using var reader = binary
+                    ? XmlDictionaryReader.CreateBinaryReader(wire, XmlDictionaryReaderQuotas.Max)
+                    : XmlDictionaryReader.CreateTextReader(wire, XmlDictionaryReaderQuotas.Max);
+                reader.MoveToContent();
+                object[] outParams = new object[1];
+                listSerializer.DeserializeBody(reader, outParams);
+                var decoded = Assert.IsType<List<SimpleComplex>>(outParams[0]);
+                Assert.Equal(9_000, decoded.Count);
+                Assert.Equal(items[0].A, decoded[0].A);
+                Assert.Equal(items[0].B, decoded[0].B);
+                Assert.Equal(items[8_999].A, decoded[8_999].A);
+                Assert.Equal(items[8_999].B, decoded[8_999].B);
+            }
+
+            // 4. Active StartCanonicalization (WS-Security signing) on XmlUTF8TextWriter must produce exact C14N output
+            var c14nInput = new SimpleComplex { A = 19, B = "" };
+            byte[] c14nBytes;
+            using (var wireMs = new MemoryStream())
+            using (var canonMs = new MemoryStream())
+            {
+                using (var writer = XmlDictionaryWriter.CreateTextWriter(wireMs, Encoding.UTF8, ownsStream: false))
+                {
+                    writer.WriteStartElement("Envelope", "http://schemas.xmlsoap.org/soap/envelope/");
+                    writer.StartCanonicalization(canonMs, includeComments: false, inclusivePrefixes: null);
+                    wrappedSerializer.SerializeBody(writer, null, [c14nInput]);
+                    writer.EndCanonicalization();
+                    writer.WriteEndElement();
+                    writer.Flush();
+                }
+                c14nBytes = canonMs.ToArray();
+            }
+
+            string c14nXml = Encoding.UTF8.GetString(c14nBytes);
+            // Exclusive C14N expands self-closing <B /> to <B></B> and never escapes raw tags
+            Assert.Contains("<EchoSimple xmlns=\"http://tempuri.org/\"><value><A>19</A><B></B></value></EchoSimple>", c14nXml, StringComparison.Ordinal);
+
+            // 5. ReadValueChunk surrogate-pair carry across 4096-char boundary (XmlReader.Create -> CanReadValueChunk == true)
+            string surrogateText = new string('s', 4095) + "😀" + new string('t', 4100) + "<&>\r\n";
+            string surrogateXml = "<EchoSimple xmlns=\"http://tempuri.org/\"><value><A>55</A><B>"
+                + System.Security.SecurityElement.Escape(surrogateText)
+                + "</B></value></EchoSimple>";
+            using (var sr = new StringReader(surrogateXml))
+            using (var xr = XmlReader.Create(sr))
+            using (var dr = XmlDictionaryReader.CreateDictionaryReader(xr))
+            {
+                Assert.True(dr.CanReadValueChunk);
+                dr.MoveToContent();
+                object[] outParams = new object[1];
+                wrappedSerializer.DeserializeBody(dr, outParams);
+                var decoded = Assert.IsType<SimpleComplex>(outParams[0]);
+                Assert.Equal(55, decoded.A);
+                Assert.Equal(surrogateText.Replace("\r\n", "\n", StringComparison.Ordinal), decoded.B);
+            }
+
+            // 6. ExactNamespaceMatch with rootNameOverride != NativeRootName (non-empty, empty root, and attributed root)
+            var exactPart = new StxXmlSerializer.PartInfo("payload", typeof(ExactNsAttributedModel), 0, "http://tempuri.org/", "http://tempuri.org/");
+            var exactSerializer = new StxXmlSerializer("Op", "http://tempuri.org/", hasReturnValue: false, [exactPart], Array.Empty<StxXmlSerializer.PartInfo>(), isTypedMessage: false);
+            var attributedInput = new ExactNsAttributedModel { Tag = "a>b&c", Name = "hello" };
+            byte[] exactWire;
+            using (var ms = new MemoryStream())
+            {
+                using (var writer = XmlDictionaryWriter.CreateTextWriter(ms, Encoding.UTF8, ownsStream: false))
+                {
+                    exactSerializer.SerializeBody(writer, null, [attributedInput]);
+                    writer.Flush();
+                }
+                exactWire = ms.ToArray();
+            }
+            using (var reader = XmlDictionaryReader.CreateTextReader(exactWire, XmlDictionaryReaderQuotas.Max))
+            {
+                reader.MoveToContent();
+                object[] outParams = new object[1];
+                exactSerializer.DeserializeBody(reader, outParams);
+                var decoded = Assert.IsType<ExactNsAttributedModel>(outParams[0]);
+                Assert.Equal("a>b&c", decoded.Tag);
+                Assert.Equal("hello", decoded.Name);
+            }
+            // Empty root (<payload tag="x" />) round-trip through WriteNode with rootNameOverride
+            string emptyExactXml = "<Op xmlns=\"http://tempuri.org/\"><payload tag=\"empty-root\" /></Op>";
+            using (var reader = XmlDictionaryReader.CreateTextReader(Encoding.UTF8.GetBytes(emptyExactXml), XmlDictionaryReaderQuotas.Max))
+            {
+                reader.MoveToContent();
+                object[] outParams = new object[1];
+                exactSerializer.DeserializeBody(reader, outParams);
+                var decoded = Assert.IsType<ExactNsAttributedModel>(outParams[0]);
+                Assert.Equal("empty-root", decoded.Tag);
+                Assert.Null(decoded.Name);
+            }
+        }
+
+        [XmlRoot("NativeExactRoot", Namespace = "http://tempuri.org/")]
+        public sealed class ExactNsAttributedModel
+        {
+            [XmlAttribute("tag")]
+            public string Tag { get; set; }
+
+            [XmlElement("Name", Namespace = "http://tempuri.org/")]
+            public string Name { get; set; }
+        }
+
         private sealed class SpySerializerContext : XmlSerializerContext
         {
             private readonly XmlSerializerContext _inner;
