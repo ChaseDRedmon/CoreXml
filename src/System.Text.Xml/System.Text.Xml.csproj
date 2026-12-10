@@ -3,10 +3,11 @@
     <TargetFramework>net10.0</TargetFramework>
     <Description>XML-first serialization with cached and generated contracts.</Description>
     <IsPackable>true</IsPackable>
-    <!-- Reserved family version (see README and tools/stx-workflow): pre-1.0 until performance parity with native System.Xml is proven; pack-time injection can still override. -->
-    <Version>0.1.0-preview.1</Version>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <RepositoryUrl>https://github.com/ChaseDRedmon/System.Text.Xml</RepositoryUrl>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
   </PropertyGroup>
 
   <!-- Debug-only conformance seam (issue #287): the Internal/Conformance folder and its test

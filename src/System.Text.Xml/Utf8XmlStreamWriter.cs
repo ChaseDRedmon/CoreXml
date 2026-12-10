@@ -31,7 +31,15 @@ public sealed class Utf8XmlStreamWriter
     private bool _faulted;
     private bool _completed;
 
+    /// <summary>Creates an async streaming UTF-8 XML writer over <paramref name="destination"/>.</summary>
+    /// <param name="destination">Writable output stream receiving UTF-8 XML bytes.</param>
+    /// <param name="maxDepth">Maximum element nesting depth.</param>
+    /// <param name="maxNameLength">Maximum name length in UTF-16 code units.</param>
+    /// <param name="maxAttributes">Maximum attributes per element.</param>
+    /// <param name="maxDocumentBytes">Maximum emitted UTF-8 bytes, including markup and escaping.</param>
     /// <param name="stagingBudget">Per-operation byte budget, from 1 through 1 MiB.</param>
+    /// <param name="namespaceMode">Enables XML namespace validation and prefix tracking.</param>
+    /// <param name="lexicalMode">Enables lexical constructs such as comments, PIs, and CDATA.</param>
     public Utf8XmlStreamWriter(Stream destination, int maxDepth, int maxNameLength,
         int maxAttributes, long maxDocumentBytes, int stagingBudget,
         bool namespaceMode = false, bool lexicalMode = false)
