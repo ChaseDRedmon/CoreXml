@@ -20,8 +20,6 @@ internal sealed class XmlByteReader : CoreXmlReader
 
     private const string XmlNsUri = "http://www.w3.org/2000/xmlns/";
     private const string XmlNamespaceUri = "http://www.w3.org/XML/1998/namespace";
-    private static readonly System.Buffers.SearchValues<byte> s_attrSpecialBytes =
-        System.Buffers.SearchValues.Create([(byte)'&', (byte)'\r', (byte)'\n', (byte)'\t']);
 
     private CoreXmlNodeType _nodeType;
     private CoreXmlReadState _readState;
@@ -952,97 +950,22 @@ internal sealed class XmlByteReader : CoreXmlReader
     }
 
     // ---- Helpers ----
-    private static bool IsNameByte(byte b) =>
-        b == (byte)'-' || b == (byte)':' || b == (byte)'.' || b == (byte)'_' ||
-        (b >= (byte)'0' && b <= (byte)'9') ||
-        (b >= (byte)'A' && b <= (byte)'Z') ||
-        (b >= (byte)'a' && b <= (byte)'z') ||
-        b > (byte)127;
+    private static bool IsNameByte(byte b) => XmlNameCharacters.IsPotentialUtf8NameByte(b);
 
-    private static int FirstWhitespace(string s)
-    {
-        for (int i = 0; i < s.Length; i++)
-        {
-            char c = s[i];
-            if (c == ' ' || c == '\t' || c == '\n' || c == '\r') return i;
-        }
-        return -1;
-    }
+    private static int FirstWhitespace(string s) => s.AsSpan().IndexOfAny(Utf8XmlPrimitives.XmlWhitespaceChars);
 
     private static string DeclarationValue(string content)
     {
         int i = content.StartsWith("xml", StringComparison.Ordinal) ? 3 : 0;
-        while (i < content.Length && IsDeclWs(content[i])) i++;
-        string text = content[i..].TrimEnd(' ', '\t', '\r', '\n');
-        if (text.Contains('\r', StringComparison.Ordinal))
-            text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
-        return text;
+        while (i < content.Length && Utf8XmlPrimitives.IsXmlSpace(content[i])) i++;
+        return Utf8XmlPrimitives.NormalizeLineEndings(content[i..].TrimEnd(' ', '\t', '\r', '\n'));
     }
 
-    private static string DecodeAndUnescapeUtf8(ReadOnlySpan<byte> utf8, bool isAttribute)
+    private string DecodeAndUnescapeUtf8(ReadOnlySpan<byte> utf8, bool isAttribute)
     {
-        if (utf8.IsEmpty) return string.Empty;
-        char[]? rented = utf8.Length > 256 ? System.Buffers.ArrayPool<char>.Shared.Rent(utf8.Length) : null;
-        Span<char> dest = rented is not null ? rented.AsSpan(0, utf8.Length) : stackalloc char[utf8.Length];
-        try
-        {
-            int written = 0;
-            int i = 0;
-            while (i < utf8.Length)
-            {
-                int rel = isAttribute
-                    ? utf8.Slice(i).IndexOfAny(s_attrSpecialBytes)
-                    : utf8.Slice(i).IndexOfAny((byte)'&', (byte)'\r');
-                int segEnd = rel < 0 ? utf8.Length : i + rel;
-                if (segEnd > i)
-                {
-                    ReadOnlySpan<byte> seg = utf8.Slice(i, segEnd - i);
-                    if (Ascii.ToUtf16(seg, dest.Slice(written), out int asciiWritten) == System.Buffers.OperationStatus.Done)
-                        written += asciiWritten;
-                    else
-                        written += Encoding.UTF8.GetChars(seg, dest.Slice(written));
-                    i = segEnd;
-                }
-                if (i >= utf8.Length) break;
-
-                byte b = utf8[i];
-                if (b == (byte)'\r')
-                {
-                    dest[written++] = isAttribute ? ' ' : '\n';
-                    i += (i + 1 < utf8.Length && utf8[i + 1] == (byte)'\n') ? 2 : 1;
-                }
-                else if (isAttribute && (b == (byte)'\n' || b == (byte)'\t'))
-                {
-                    dest[written++] = ' ';
-                    i++;
-                }
-                else
-                {
-                    int semiRel = utf8.Slice(i + 1).IndexOf((byte)';');
-                    if (semiRel < 0)
-                    {
-                        dest[written++] = '&';
-                        i++;
-                        continue;
-                    }
-                    written += WriteEntityTo(utf8.Slice(i + 1, semiRel), dest.Slice(written));
-                    i = i + 1 + semiRel + 1;
-                }
-            }
-            return new string(dest.Slice(0, written));
-        }
-        finally
-        {
-            if (rented is not null) System.Buffers.ArrayPool<char>.Shared.Return(rented);
-        }
-    }
-
-    private static int WriteEntityTo(ReadOnlySpan<byte> entity, Span<char> dest)
-    {
-        int written = 0;
-        if (Utf8XmlPrimitives.TryAppendEntity(entity, dest, ref written))
-            return written;
-        return Encoding.UTF8.GetChars(entity, dest);
+        if (!Utf8XmlPrimitives.TryDecodeAndUnescapeUtf8(utf8, isAttribute, out string value))
+            RequireFallback("Invalid character reference.");
+        return value;
     }
 
     private static string NormalizeLineEndings(string s) => Utf8XmlPrimitives.NormalizeLineEndings(s);
@@ -1059,7 +982,7 @@ internal sealed class XmlByteReader : CoreXmlReader
             if (j < _length && _bytes[j] == (byte)'x') { hex = true; j++; }
             int val = 0;
             int start = j;
-            while (j < _length && (hex ? IsHexDigit(_bytes[j]) : IsDecimalDigit(_bytes[j])))
+            while (j < _length && (hex ? char.IsAsciiHexDigit((char)_bytes[j]) : char.IsAsciiDigit((char)_bytes[j])))
             {
                 if (val <= 0x10FFFF)
                     val = hex ? val * 16 + HexValue(_bytes[j]) : val * 10 + (_bytes[j] - (byte)'0');
@@ -1087,11 +1010,6 @@ internal sealed class XmlByteReader : CoreXmlReader
         }
         return j + 1;
     }
-
-    private static bool IsDecimalDigit(byte b) => b >= (byte)'0' && b <= (byte)'9';
-
-    private static bool IsHexDigit(byte b) =>
-        (b >= (byte)'0' && b <= (byte)'9') || (b >= (byte)'a' && b <= (byte)'f') || (b >= (byte)'A' && b <= (byte)'F');
 
     private static bool HasOnlyValidXmlChars(ReadOnlySpan<char> s) => Utf8XmlPrimitives.HasOnlyValidXmlChars(s);
 
@@ -1143,33 +1061,16 @@ internal sealed class XmlByteReader : CoreXmlReader
         return (local, prefix, uri);
     }
 
-    private static CoreXmlNodeType ClassifyText(string value)
-    {
-        if (value.Length == 0) return CoreXmlNodeType.Text;
-        foreach (char c in value)
-            if (c != ' ' && c != '\t' && c != '\n' && c != '\r') return CoreXmlNodeType.Text;
-        return CoreXmlNodeType.Whitespace;
-    }
+    private static CoreXmlNodeType ClassifyText(string value) =>
+        Utf8XmlPrimitives.IsAllXmlSpace(value.AsSpan()) ? CoreXmlNodeType.Whitespace : CoreXmlNodeType.Text;
 
-    private static bool IsAllWhitespace(string value)
-    {
-        if (value.Length == 0) return false;
-        for (int i = 0; i < value.Length; i++)
-        {
-            char c = value[i];
-            if (c != ' ' && c != '\t' && c != '\n' && c != '\r') return false;
-        }
-        return true;
-    }
+    private static bool IsAllWhitespace(string value) =>
+        Utf8XmlPrimitives.IsAllXmlSpace(value.AsSpan());
 
     private void SkipWhitespace()
     {
-        while (_pos < _length)
-        {
-            byte b = _bytes[_pos];
-            if (b == (byte)' ' || b == (byte)'\t' || b == (byte)'\n' || b == (byte)'\r') _pos++;
-            else break;
-        }
+        while (_pos < _length && Utf8XmlPrimitives.IsXmlSpace(_bytes[_pos]))
+            _pos++;
     }
 
     private void RequireFallback(string reason)
@@ -1241,13 +1142,13 @@ internal sealed class XmlByteReader : CoreXmlReader
         {
             if (string.Equals(a.LocalName, "version", StringComparison.Ordinal))
             {
-                if (!IsValidXmlVersion(a.Value)) RequireFallback("Invalid XML version.");
+                if (!Utf8XmlPrimitives.IsValidXmlVersion(a.Value.AsSpan())) RequireFallback("Invalid XML version.");
                 if (_fourthEdition && !string.Equals(a.Value, "1.0", StringComparison.Ordinal)) RequireFallback("XML 1.0 Fourth Edition requires version=1.0.");
                 if (string.Equals(a.Value, "1.1", StringComparison.Ordinal)) RequireFallback("XML 1.1 declaration requires the candidate reader.");
             }
             else if (string.Equals(a.LocalName, "encoding", StringComparison.Ordinal))
             {
-                if (!IsValidXmlEncoding(a.Value)) RequireFallback("Invalid XML encoding name.");
+                if (!Utf8XmlPrimitives.IsValidXmlEncodingName(a.Value.AsSpan())) RequireFallback("Invalid XML encoding name.");
                 if (!string.Equals(a.Value, "utf-8", StringComparison.OrdinalIgnoreCase))
                     RequireFallback("Non-UTF-8 encoding declaration requires the candidate reader.");
             }
@@ -1258,21 +1159,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         }
     }
 
-    private static bool IsDeclWs(char c) => c == ' ' || c == '\t' || c == '\n' || c == '\r';
-
-    private static bool IsValidXmlVersion(string v) =>
-        v.StartsWith("1.", StringComparison.Ordinal) && v.Length >= 3 && !v.AsSpan(2).ContainsAnyExceptInRange('0', '9');
-
-    private static bool IsValidXmlEncoding(string v)
-    {
-        if (v.Length == 0 || !char.IsAsciiLetter(v[0])) return false;
-        for (int i = 1; i < v.Length; i++)
-        {
-            char c = v[i];
-            if (!char.IsAsciiLetterOrDigit(c) && c is not ('.' or '_' or '-')) return false;
-        }
-        return true;
-    }
+    private static bool IsDeclWs(char c) => Utf8XmlPrimitives.IsXmlSpace(c);
 
     private void ResetAttributeCursor()
     {

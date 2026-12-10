@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Buffers.Text;
 using System.Globalization;
+using System.Text.Xml.Internal;
 
 namespace System.Text.Xml;
 
@@ -240,10 +241,7 @@ public ref partial struct Utf8XmlReader
     {
         Span<byte> scratch = stackalloc byte[64];
         if (!TryGetTrimmedScalarUtf8(scratch, out ReadOnlySpan<byte> span)) { value = false; return false; }
-        if (span.SequenceEqual("true"u8) || span.SequenceEqual("1"u8)) { value = true; return true; }
-        if (span.SequenceEqual("false"u8) || span.SequenceEqual("0"u8)) { value = false; return true; }
-        value = false;
-        return false;
+        return Utf8XmlPrimitives.TryParseXmlBoolean(span, out value);
     }
 
     public readonly bool GetBoolean()
@@ -256,17 +254,7 @@ public ref partial struct Utf8XmlReader
     {
         Span<byte> scratch = stackalloc byte[128];
         if (!TryGetTrimmedScalarUtf8(scratch, out ReadOnlySpan<byte> span)) { value = 0; return false; }
-        if (span.SequenceEqual("INF"u8) || span.SequenceEqual("+INF"u8)) { value = double.PositiveInfinity; return true; }
-        if (span.SequenceEqual("-INF"u8)) { value = double.NegativeInfinity; return true; }
-        if (span.SequenceEqual("NaN"u8)) { value = double.NaN; return true; }
-        // Reject non-XSD case-insensitive "infinity"/"inf"/"nan" accepted by Utf8Parser.
-        if (span[0] is (byte)'I' or (byte)'i' or (byte)'N' or (byte)'n' ||
-            (span.Length > 1 && span[0] is (byte)'+' or (byte)'-' && span[1] is (byte)'I' or (byte)'i' or (byte)'N' or (byte)'n'))
-        {
-            value = 0;
-            return false;
-        }
-        return Utf8Parser.TryParse(span, out value, out int consumed) && consumed == span.Length;
+        return Utf8XmlPrimitives.TryParseXmlDouble(span, out value, allowPositiveInf: true);
     }
 
     public readonly double GetDouble()
@@ -279,9 +267,7 @@ public ref partial struct Utf8XmlReader
     {
         Span<byte> scratch = stackalloc byte[128];
         if (!TryGetTrimmedScalarUtf8(scratch, out ReadOnlySpan<byte> span)) { value = 0; return false; }
-        // XSD xs:decimal forbids scientific notation ('e'/'E').
-        if (span.IndexOfAny((byte)'e', (byte)'E') >= 0) { value = 0; return false; }
-        return Utf8Parser.TryParse(span, out value, out int consumed) && consumed == span.Length;
+        return Utf8XmlPrimitives.TryParseXmlDecimal(span, out value);
     }
 
     public readonly decimal GetDecimal()
@@ -390,12 +376,7 @@ public ref partial struct Utf8XmlReader
             try
             {
                 if (!TryCopyValueTo(rented.AsSpan(0, ilen), out int copied)) { trimmed = default; return false; }
-                ReadOnlySpan<byte> full = rented.AsSpan(0, copied);
-                int s = 0;
-                while (s < full.Length && IsXmlSpace(full[s])) s++;
-                int e = full.Length;
-                while (e > s && IsXmlSpace(full[e - 1])) e--;
-                ReadOnlySpan<byte> slice = full[s..e];
+                ReadOnlySpan<byte> slice = Utf8XmlPrimitives.TrimXmlSpace(rented.AsSpan(0, copied));
                 if (slice.IsEmpty || slice.Length > scratch.Length) { trimmed = default; return false; }
                 slice.CopyTo(scratch);
                 trimmed = scratch[..slice.Length];
@@ -403,11 +384,7 @@ public ref partial struct Utf8XmlReader
             }
             finally { ArrayPool<byte>.Shared.Return(rented); }
         }
-        int start = 0;
-        while (start < raw.Length && IsXmlSpace(raw[start])) start++;
-        int end = raw.Length;
-        while (end > start && IsXmlSpace(raw[end - 1])) end--;
-        trimmed = raw[start..end];
+        trimmed = Utf8XmlPrimitives.TrimXmlSpace(raw);
         return !trimmed.IsEmpty;
     }
 
@@ -436,53 +413,10 @@ public ref partial struct Utf8XmlReader
         finally { ArrayPool<byte>.Shared.Return(rented); }
     }
 
-    internal static int UnescapeToUtf8(ReadOnlySpan<byte> raw, XmlTokenType tokenType, Span<byte> destination)
-    {
-        bool expandEntities = tokenType is XmlTokenType.Text or XmlTokenType.Attribute;
-        bool attribute = tokenType == XmlTokenType.Attribute;
-        int dst = 0;
-        for (int i = 0; i < raw.Length;)
-        {
-            byte b = raw[i];
-            if (expandEntities && b == (byte)'&')
-            {
-                int semi = raw[(i + 1)..].IndexOf((byte)';');
-                ReadOnlySpan<byte> body = raw.Slice(i + 1, semi);
-                if (body[0] == (byte)'#')
-                {
-                    TryDecodeCharacterReference(body[1..], out int scalar);
-                    var rune = new Rune(scalar);
-                    dst += rune.EncodeToUtf8(destination[dst..]);
-                }
-                else
-                {
-                    destination[dst++] = body[0] switch
-                    {
-                        (byte)'a' => body[1] == (byte)'m' ? (byte)'&' : (byte)'\'',
-                        (byte)'l' => (byte)'<',
-                        (byte)'g' => (byte)'>',
-                        _ => (byte)'"'
-                    };
-                }
-                i += semi + 2;
-                continue;
-            }
-            if (b == (byte)'\r')
-            {
-                if (i + 1 < raw.Length && raw[i + 1] == (byte)'\n') i++;
-                destination[dst++] = attribute ? (byte)' ' : (byte)'\n';
-                i++;
-                continue;
-            }
-            if (attribute && b is (byte)'\t' or (byte)'\n')
-            {
-                destination[dst++] = (byte)' ';
-                i++;
-                continue;
-            }
-            destination[dst++] = b;
-            i++;
-        }
-        return dst;
-    }
+    internal static int UnescapeToUtf8(ReadOnlySpan<byte> raw, XmlTokenType tokenType, Span<byte> destination) =>
+        Utf8XmlPrimitives.UnescapeToUtf8(
+            raw,
+            expandEntities: tokenType is XmlTokenType.Text or XmlTokenType.Attribute,
+            isAttribute: tokenType == XmlTokenType.Attribute,
+            destination);
 }

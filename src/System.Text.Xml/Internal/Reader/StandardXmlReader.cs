@@ -461,9 +461,8 @@ internal sealed partial class StandardXmlReader
 
     private static bool IsXmlWhitespace(StringBuilder value)
     {
-        ReadOnlySpan<char> xmlWhitespace = [' ', '\t', '\r', '\n'];
         foreach (var chunk in value.GetChunks())
-            if (chunk.Span.IndexOfAnyExcept(xmlWhitespace) >= 0) return false;
+            if (chunk.Span.IndexOfAnyExcept(Utf8XmlPrimitives.XmlWhitespaceChars) >= 0) return false;
         return true;
     }
 
@@ -723,14 +722,12 @@ string.Equals(attribute.Prefix, "xml", StringComparison.Ordinal) && (attribute.L
         string text = _input.EndCapture().TrimEnd(' ', '\t', '\r', '\n');
         await ExpectAsync('?', asynchronous, cancellationToken).ConfigureAwait(false); await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         string version = attributes[0].Value;
-        if (!version.StartsWith("1.", StringComparison.Ordinal) || version.Length < 3 ||
-            version.AsSpan(2).ContainsAnyExceptInRange('0', '9')) Error("Invalid XML version.");
+        if (!Utf8XmlPrimitives.IsValidXmlVersion(version.AsSpan())) Error("Invalid XML version.");
         int index = 1;
         if (index < attributes.Count && string.Equals(attributes[index].Name, "encoding", StringComparison.Ordinal))
         {
             string encoding = attributes[index++].Value;
-            if (encoding.Length == 0 || !char.IsAsciiLetter(encoding[0]) ||
-                encoding.Any(ch => !char.IsAsciiLetterOrDigit(ch) && ch is not ('.' or '_' or '-')))
+            if (!Utf8XmlPrimitives.IsValidXmlEncodingName(encoding.AsSpan()))
                 Error("Invalid XML encoding name.");
         }
         if (index < attributes.Count && attributes[index].Value is not ("yes" or "no"))
@@ -743,8 +740,8 @@ string.Equals(attribute.Prefix, "xml", StringComparison.Ordinal) && (attribute.L
         _input.Xml11DeclarationComplete = true;
         Standalone = string.Equals(attributes[^1].Name, "standalone", StringComparison.Ordinal) ? string.Equals(attributes[^1].Value, "yes", global::System.StringComparison.Ordinal) : null;
         // XML 1.0 §2.11 applies to physical separators retained in the declaration value.
-        if (!_input.Xml11 && text.Contains('\r', StringComparison.Ordinal))
-            text = text.Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        if (!_input.Xml11)
+            text = Utf8XmlPrimitives.NormalizeLineEndings(text);
         _node = new Node(CoreXmlNodeType.XmlDeclaration, "xml", "xml", Value: text, Location: origin) { Attributes = attributes };
 
         async ValueTask ReadFieldAsync(string name)

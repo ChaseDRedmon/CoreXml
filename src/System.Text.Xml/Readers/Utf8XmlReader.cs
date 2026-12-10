@@ -289,8 +289,8 @@ public ref partial struct Utf8XmlReader
     private const byte FlagAnyMarkupSeen = 1 << 3;
     private const byte FlagAnyContentSeen = 1 << 4;
 
-    private static readonly UTF8Encoding s_utf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
-    private static readonly SearchValues<byte> s_xmlWhitespace = SearchValues.Create(" \t\r\n"u8);
+    private static readonly UTF8Encoding s_utf8 = Utf8XmlPrimitives.StrictUtf8;
+    private static readonly SearchValues<byte> s_xmlWhitespace = Utf8XmlPrimitives.XmlWhitespaceBytes;
     private static readonly SearchValues<byte> s_nameTerminators = SearchValues.Create(" \t\r\n/>=?"u8);
     private static readonly SearchValues<byte> s_validPlainTextAscii = CreateValidPlainTextAscii();
     private static readonly SearchValues<byte> s_validPlainAttrDoubleQuote = CreateValidPlainAttrAscii((byte)'"');
@@ -1235,10 +1235,8 @@ public ref partial struct Utf8XmlReader
                 if (_isFinalBlock) ThrowHelper.ThrowFormatException("Unterminated end tag.");
                 return false;
             }
-            int nameEnd = gtIdx;
-            while (nameEnd > 0 && IsXmlSpace(rem[nameEnd - 1])) nameEnd--;
-            if (nameEnd == 0) ThrowHelper.ThrowFormatException("Empty end tag name.");
-            ReadOnlySpan<byte> name = rem[..nameEnd];
+            ReadOnlySpan<byte> name = Utf8XmlPrimitives.TrimEndXmlSpace(rem[..gtIdx]);
+            if (name.IsEmpty) ThrowHelper.ThrowFormatException("Empty end tag name.");
             if (!_elementStack.TopEquals(name))
                 ThrowHelper.ThrowFormatException("Mismatched end tag name.");
             _elementStack.Pop();
@@ -1482,7 +1480,7 @@ public ref partial struct Utf8XmlReader
             }
             if (ch < 0x80)
             {
-                if (ch is not ((byte)'\t' or (byte)'\n') && ch < 0x20)
+                if (!Utf8XmlPrimitives.IsLegalXmlByte(ch))
                     ThrowHelper.ThrowFormatException("Invalid XML character in text.");
                 safeLen++;
                 continue;
@@ -1625,7 +1623,7 @@ public ref partial struct Utf8XmlReader
             if (ch == (byte)'\r') { hasCr = true; contentLen++; continue; }
             if (ch < 0x80)
             {
-                if (ch is not ((byte)'\t' or (byte)'\n') && ch < 0x20)
+                if (!Utf8XmlPrimitives.IsLegalXmlByte(ch))
                     ThrowHelper.ThrowFormatException("Invalid XML character in comment.");
                 contentLen++;
                 continue;
@@ -1732,7 +1730,7 @@ public ref partial struct Utf8XmlReader
             if (ch == (byte)'\r') { hasCr = true; contentLen++; continue; }
             if (ch < 0x80)
             {
-                if (ch is not ((byte)'\t' or (byte)'\n') && ch < 0x20)
+                if (!Utf8XmlPrimitives.IsLegalXmlByte(ch))
                     ThrowHelper.ThrowFormatException("Invalid XML character in CDATA section.");
                 contentLen++;
                 continue;
@@ -1770,10 +1768,7 @@ public ref partial struct Utf8XmlReader
             if (!XmlNameCharacters.IsUtf8NCName(target, _fourthEdition))
                 ThrowHelper.ThrowFormatException("Invalid processing instruction target.");
 
-            bool isXmlDecl = target.Length == 3 &&
-                (target[0] is (byte)'x' or (byte)'X') &&
-                (target[1] is (byte)'m' or (byte)'M') &&
-                (target[2] is (byte)'l' or (byte)'L');
+            bool isXmlDecl = Ascii.EqualsIgnoreCase(target, "xml"u8);
             if (isXmlDecl)
             {
                 if (!target.SequenceEqual("xml"u8) || (_docFlags & (FlagAnyMarkupSeen | FlagAnyContentSeen)) != 0 || _depth != 0)
@@ -1880,9 +1875,7 @@ public ref partial struct Utf8XmlReader
         if (targetLen == 3)
         {
             targetSeq.CopyTo(targetBuf);
-            isXmlDecl = (targetBuf[0] is (byte)'x' or (byte)'X') &&
-                (targetBuf[1] is (byte)'m' or (byte)'M') &&
-                (targetBuf[2] is (byte)'l' or (byte)'L');
+            isXmlDecl = Ascii.EqualsIgnoreCase(targetBuf, "xml"u8);
             if (isXmlDecl && (!targetBuf.SequenceEqual("xml"u8) || (_docFlags & (FlagAnyMarkupSeen | FlagAnyContentSeen)) != 0 || _depth != 0))
                 ThrowHelper.ThrowFormatException("XML declaration must appear only at the start of the document with lowercase 'xml'.");
         }
@@ -1986,7 +1979,7 @@ public ref partial struct Utf8XmlReader
             if (ch == (byte)'\r') { hasCr = true; dataLen++; continue; }
             if (ch < 0x80)
             {
-                if (ch is not ((byte)'\t' or (byte)'\n') && ch < 0x20)
+                if (!Utf8XmlPrimitives.IsLegalXmlByte(ch))
                     ThrowHelper.ThrowFormatException("Invalid XML character in processing instruction.");
                 dataLen++;
                 continue;
@@ -2016,8 +2009,7 @@ public ref partial struct Utf8XmlReader
         }
         else
         {
-            if (version.Length < 3 || version[0] != (byte)'1' || version[1] != (byte)'.' ||
-                version[2..].ContainsAnyExceptInRange((byte)'0', (byte)'9'))
+            if (!Utf8XmlPrimitives.IsValidXmlVersion(version))
                 ThrowHelper.ThrowFormatException("XML 1.0 Fifth Edition requires version '1.[0-9]+'.");
         }
         bool hadSpace = SkipDeclSpace(ref s);
@@ -2028,21 +2020,14 @@ public ref partial struct Utf8XmlReader
                 ThrowHelper.ThrowFormatException("Invalid XML declaration encoding pseudo-attribute.");
                 return;
             }
-            if (enc.IsEmpty || !((enc[0] is >= (byte)'A' and <= (byte)'Z') || (enc[0] is >= (byte)'a' and <= (byte)'z')))
+            if (!Utf8XmlPrimitives.IsValidXmlEncodingName(enc))
                 ThrowHelper.ThrowFormatException("Invalid XML declaration encoding name.");
-            for (int i = 1; i < enc.Length; i++)
-            {
-                byte c = enc[i];
-                if (!((c is >= (byte)'A' and <= (byte)'Z') || (c is >= (byte)'a' and <= (byte)'z') ||
-                      (c is >= (byte)'0' and <= (byte)'9') || c is (byte)'.' or (byte)'_' or (byte)'-'))
-                    ThrowHelper.ThrowFormatException("Invalid XML declaration encoding name.");
-            }
             if (expectUtf16)
             {
-                if (!EqualsAsciiIgnoreCase(enc, "utf-16"u8))
+                if (!Ascii.EqualsIgnoreCase(enc, "utf-16"u8))
                     ThrowHelper.ThrowNotSupportedException("UTF-16 stream requires a UTF-16 encoding declaration.");
             }
-            else if (!EqualsAsciiIgnoreCase(enc, "utf-8"u8) && !EqualsAsciiIgnoreCase(enc, "utf8"u8))
+            else if (!Ascii.EqualsIgnoreCase(enc, "utf-8"u8) && !Ascii.EqualsIgnoreCase(enc, "utf8"u8))
             {
                 ThrowHelper.ThrowNotSupportedException("Non-UTF-8 encoding declarations are not supported by Utf8XmlReader.");
             }
@@ -2088,20 +2073,6 @@ public ref partial struct Utf8XmlReader
         if (close < 0) return false;
         value = s[..close];
         s = s[(close + 1)..];
-        return true;
-    }
-
-    private static bool EqualsAsciiIgnoreCase(ReadOnlySpan<byte> a, ReadOnlySpan<byte> b)
-    {
-        if (a.Length != b.Length) return false;
-        for (int i = 0; i < a.Length; i++)
-        {
-            byte x = a[i];
-            byte y = b[i];
-            if (x is >= (byte)'A' and <= (byte)'Z') x = (byte)(x + 32);
-            if (y is >= (byte)'A' and <= (byte)'Z') y = (byte)(y + 32);
-            if (x != y) return false;
-        }
         return true;
     }
 
@@ -2204,7 +2175,7 @@ public ref partial struct Utf8XmlReader
         }
         if (semi > 64) return false;
         ReadOnlySpan<byte> body = data.Slice(index + 1, semi);
-        if (!IsValidEntityBody(body)) return false;
+        if (!Utf8XmlPrimitives.IsValidEntityBody(body)) return false;
         index += semi + 2;
         return true;
     }
@@ -2218,7 +2189,7 @@ public ref partial struct Utf8XmlReader
         {
             if (b == (byte)';')
             {
-                if (!IsValidEntityBody(body[..len])) return -1;
+                if (!Utf8XmlPrimitives.IsValidEntityBody(body[..len])) return -1;
                 return len + 1;
             }
             if (len >= body.Length) return -1;
@@ -2227,12 +2198,6 @@ public ref partial struct Utf8XmlReader
         if (!isFinalBlock) needMore = true;
         return -1;
     }
-
-    internal static bool IsValidEntityBody(ReadOnlySpan<byte> body) =>
-        Internal.Utf8XmlPrimitives.IsValidEntityBody(body);
-
-    internal static bool TryDecodeCharacterReference(ReadOnlySpan<byte> digits, out int scalar) =>
-        Internal.Utf8XmlPrimitives.TryDecodeCharacterReference(digits, out scalar);
 
     private static bool ValidateUtf8ScalarInSpan(ReadOnlySpan<byte> data, ref int index, bool isFinalBlock, out bool needMore)
     {

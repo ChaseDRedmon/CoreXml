@@ -432,7 +432,7 @@ internal sealed class ParserInput : IDisposable
         RequireActive();
         var capture = _capture ?? throw new InvalidOperationException("No input capture is active.");
         _capture = null;
-        return capture.ToString().Replace("\r\n", "\n", StringComparison.Ordinal).Replace('\r', '\n');
+        return Utf8XmlPrimitives.NormalizeLineEndings(capture.ToString());
     }
 
     internal void Fault()
