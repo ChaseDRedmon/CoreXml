@@ -217,7 +217,7 @@ internal static partial class ReflectionFastWrite
 
     [DoesNotReturn]
     private static void ThrowPolymorphism() =>
-        throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
+        XmlThrowHelper.ThrowPolymorphismNotSupported();
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void WriteStringElementHelper(ref FastUtf8Buffer sb, string? value, byte[] openTag, byte[] closeTag, byte[] emptyTag, byte[] nilTag, bool ignoreNull)

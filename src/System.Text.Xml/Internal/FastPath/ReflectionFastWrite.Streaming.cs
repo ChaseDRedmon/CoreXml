@@ -93,7 +93,7 @@ internal static partial class ReflectionFastWrite
         private void GrowBuffer(long required)
         {
             if (required > Array.MaxLength)
-                throw new InvalidOperationException("Streaming XML buffer capacity exceeded.");
+                ThrowHelper.ThrowInvalidOperationException("Streaming XML buffer capacity exceeded.");
             long doubled = (long)Buffer.Length * 2;
             int next = (int)Math.Min(Math.Max(doubled, required), Array.MaxLength);
             byte[] rented = ArrayPool<byte>.Shared.Rent(next);
@@ -328,7 +328,7 @@ internal static partial class ReflectionFastWrite
         CancellationToken cancellationToken)
     {
         if (value.GetType() != plan.Type)
-            throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
+            XmlThrowHelper.ThrowPolymorphismNotSupported();
 
         bool wrote = false;
         FastWriteProp[] elems = plan.Elements;
@@ -344,7 +344,7 @@ internal static partial class ReflectionFastWrite
                 if (p.IsUnwrapped) continue;
                 if (options.IgnoreNullValues) continue;
                 if (p.MemberType.IsValueType && !p.IsNullableValueType)
-                    throw new InvalidOperationException($"Null cannot represent '{p.MemberType}'.");
+                    ThrowHelper.ThrowNullCannotRepresentInvalidOp(p.MemberType);
                 if (ignoreNull) continue;
                 if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
                 if (indented) WriteLayoutToStage(stage, options, depth + 1);
@@ -361,9 +361,7 @@ internal static partial class ReflectionFastWrite
             {
                 if (p.AutoProp is null && !p.ActualType.IsInstanceOfType(member))
                 {
-#pragma warning disable MA0015 // Contract pins ParamName == null for malformed getter assignability failures.
-                    throw new ArgumentException($"Value is not assignable to '{p.MemberType}'.");
-#pragma warning restore MA0015
+                    ThrowHelper.ThrowValueNotAssignable(p.MemberType);
                 }
                 if (ignoreDefault && !p.IsNullableValueType && IsDefaultScalar(p.Scalar, member)) continue;
                 if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
@@ -421,9 +419,9 @@ internal static partial class ReflectionFastWrite
             {
                 FastWritePlan child = p.ChildPlan!;
                 if (p.AutoProp is null && !child.Type.IsInstanceOfType(member))
-                    throw new ArgumentException($"Value is not assignable to '{p.MemberType}'.", nameof(value));
+                    ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
                 if (member.GetType() != child.Type)
-                    throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
+                    XmlThrowHelper.ThrowPolymorphismNotSupported();
                 if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
                 if (indented) WriteLayoutToStage(stage, options, depth + 1);
                 bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
@@ -448,7 +446,7 @@ internal static partial class ReflectionFastWrite
 
             // Collections: ScalarArray, ScalarList, NestedArray, NestedList
             if (p.AutoProp is null && !p.MemberType.IsInstanceOfType(member))
-                throw new ArgumentException($"Value is not assignable to '{p.MemberType}'.", nameof(value));
+                ThrowHelper.ThrowValueNotAssignable(p.MemberType, nameof(value));
             if (p.IsUnwrapped)
             {
                 bool isArr = p.Kind is FastPropKind.ScalarArray or FastPropKind.NestedArray;
@@ -771,7 +769,7 @@ internal static partial class ReflectionFastWrite
             else
             {
                 if (item.GetType() != child.Type)
-                    throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
+                    XmlThrowHelper.ThrowPolymorphismNotSupported();
                 await WriteNestedElementStreamingAsync(
                     stage, child, item, itemOpenPrefix, itemNsDecl, itemCloseTag, itemNamespace, itemSameNs,
                     itemDepth, options, indented, ignoreNull, ignoreDefault, cancellationToken).ConfigureAwait(false);
@@ -813,7 +811,7 @@ internal static partial class ReflectionFastWrite
                 else
                 {
                     if (item.GetType() != child.Type)
-                        throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
+                        XmlThrowHelper.ThrowPolymorphismNotSupported();
                     sb.WriteBytes(itemOpenPrefix);
                     if (child.HasAttributes) WriteAttributes(child, item, ref sb, ignoreDefault);
                     if (!itemSameNs) sb.WriteBytes(itemNsDecl);

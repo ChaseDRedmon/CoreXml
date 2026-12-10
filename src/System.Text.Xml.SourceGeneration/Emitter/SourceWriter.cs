@@ -180,6 +180,9 @@ internal sealed class SourceWriter
         return this;
     }
 
+    public SourceWriter WriteThrowIfNull(string argumentExpression) =>
+        WriteLine("global::System.ArgumentNullException.ThrowIfNull(" + argumentExpression + ");");
+
     public SourceWriter WriteCall(string target, params ReadOnlySpan<string> arguments)
     {
         WriteIndent();

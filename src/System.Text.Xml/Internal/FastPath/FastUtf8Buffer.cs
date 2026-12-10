@@ -71,7 +71,7 @@ public ref struct FastUtf8Buffer
         Span<byte> dst = GetSpan(maxLen);
         OperationStatus status = Base64.EncodeToUtf8(bytes, dst, out _, out int written);
         if (status != OperationStatus.Done)
-            throw new InvalidOperationException("Failed to Base64-encode bytes.");
+            ThrowHelper.ThrowInvalidOperationException("Failed to Base64-encode bytes.");
         _pos += written;
     }
 
@@ -406,7 +406,7 @@ public ref struct FastUtf8Buffer
         {
             Span<byte> dst = destination.GetSpan(remaining.Length);
             if (dst.IsEmpty)
-                throw new InvalidOperationException("The destination buffer writer returned an empty span.");
+                ThrowHelper.ThrowInvalidOperationException("The destination buffer writer returned an empty span.");
             int toCopy = Math.Min(remaining.Length, dst.Length);
             remaining.Slice(0, toCopy).CopyTo(dst);
             destination.Advance(toCopy);

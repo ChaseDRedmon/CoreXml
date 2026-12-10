@@ -82,7 +82,7 @@ internal sealed class Utf8XmlNamespaceScope
     {
         if (!elementValidQName) elementColon = ValidateQName(elementName.AsSpan());
         ReadOnlySpan<char> prefix = elementColon < 0 ? ReadOnlySpan<char>.Empty : elementName.AsSpan(0, elementColon);
-        if (prefix is "xmlns") throw new FormatException("Reserved element prefix.");
+        if (prefix is "xmlns") ThrowHelper.ThrowFormatException("Reserved element prefix.");
         if (attributes.IsEmpty)
         {
             if (elementColon < 0 && activePrefixes is null && (frames is null || frames.Count == 0))
@@ -125,7 +125,7 @@ internal sealed class Utf8XmlNamespaceScope
                 string declared = colon < 0 ? "" : attribute.Name[(colon + 1)..];
                 string uri = attribute.Value;
                 if (InvalidBinding(declared, uri))
-                    throw new FormatException("Invalid namespace declaration.");
+                    ThrowHelper.ThrowFormatException("Invalid namespace declaration.");
                 activePrefixes ??= new Dictionary<string, Binding>(StringComparer.Ordinal);
                 activePrefixes.TryGetValue(declared, out Binding? previous);
                 Binding binding = Acquire(uri);
@@ -178,13 +178,13 @@ internal sealed class Utf8XmlNamespaceScope
                             var prior = prefixed[j];
                             if (ReferenceEquals(prior.Binding, binding) &&
                                 prior.Key.AsSpan(prior.Colon + 1).SequenceEqual(local))
-                                throw new FormatException("Duplicate expanded attribute.");
+                                ThrowHelper.ThrowFormatException("Duplicate expanded attribute.");
                         }
                         prefixed.Add((binding, attribute.Name, colon));
                     }
                     else if (!expanded!.Add((binding, attribute.Name[(colon + 1)..])))
                     {
-                        throw new FormatException("Duplicate expanded attribute.");
+                        ThrowHelper.ThrowFormatException("Duplicate expanded attribute.");
                     }
                 }
             }
@@ -211,7 +211,7 @@ internal sealed class Utf8XmlNamespaceScope
     {
         int elementColon = ValidateQName(elementName.AsSpan());
         ReadOnlySpan<char> prefix = elementColon < 0 ? ReadOnlySpan<char>.Empty : elementName.AsSpan(0, elementColon);
-        if (prefix is "xmlns") throw new FormatException("Reserved element prefix.");
+        if (prefix is "xmlns") ThrowHelper.ThrowFormatException("Reserved element prefix.");
         if (attributes.Count == 0)
         {
             if (elementColon < 0 && activePrefixes is null && (frames is null || frames.Count == 0))
@@ -242,13 +242,13 @@ internal sealed class Utf8XmlNamespaceScope
                 int colon = ValidateQName(attribute.Key.AsSpan());
                 if (lexical is not null)
                 {
-                    if (!lexical.Add(attribute.Key)) throw new FormatException("Duplicate attribute.");
+                    if (!lexical.Add(attribute.Key)) ThrowHelper.ThrowFormatException("Duplicate attribute.");
                 }
                 else
                 {
                     for (int j = 0; j < i; j++)
                         if (string.Equals(attributes[j].Key, attribute.Key, StringComparison.Ordinal))
-                            throw new FormatException("Duplicate attribute.");
+                            ThrowHelper.ThrowFormatException("Duplicate attribute.");
                 }
                 if (!IsDeclaration(attribute.Key))
                 {
@@ -258,7 +258,7 @@ internal sealed class Utf8XmlNamespaceScope
                 string declared = colon < 0 ? "" : attribute.Key[(colon + 1)..];
                 string uri = attribute.Value;
                 if (InvalidBinding(declared, uri))
-                    throw new FormatException("Invalid namespace declaration.");
+                    ThrowHelper.ThrowFormatException("Invalid namespace declaration.");
                 activePrefixes ??= new Dictionary<string, Binding>(StringComparer.Ordinal);
                 activePrefixes.TryGetValue(declared, out Binding? previous);
                 Binding binding = Acquire(uri);
@@ -313,14 +313,14 @@ internal sealed class Utf8XmlNamespaceScope
                             var prior = prefixed[j];
                             if (ReferenceEquals(prior.Binding, binding) &&
                                 prior.Key.AsSpan(prior.Colon + 1).SequenceEqual(local))
-                                throw new FormatException("Duplicate expanded attribute.");
+                                ThrowHelper.ThrowFormatException("Duplicate expanded attribute.");
                         }
                         prefixed.Add((binding, attribute.Key, colon));
                     }
                     else if (!expanded!.Add((binding, attribute.Key[(colon + 1)..])))
                     {
                         // Unprefixed duplicates are lexical; ordinary prefixes cannot bind Empty.
-                        throw new FormatException("Duplicate expanded attribute.");
+                        ThrowHelper.ThrowFormatException("Duplicate expanded attribute.");
                     }
                 }
             }
@@ -417,7 +417,8 @@ internal sealed class Utf8XmlNamespaceScope
         if (prefix is "xml") return XmlBinding;
         if (activePrefixes != null && activePrefixes.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(prefix, out Binding? value)) return value;
         if (prefix.Length == 0) return Empty;
-        throw new FormatException("Unbound namespace prefix.");
+        ThrowHelper.ThrowFormatException("Unbound namespace prefix.");
+        return Empty;
     }
 
     private int ValidateQName(ReadOnlySpan<char> qname)
@@ -425,7 +426,7 @@ internal sealed class Utf8XmlNamespaceScope
         int colon = qname.IndexOf(':');
         if ((colon >= 0 && !XmlNameCharacters.IsNCName(qname[..colon], fourthEdition)) ||
             !XmlNameCharacters.IsNCName(colon < 0 ? qname : qname[(colon + 1)..], fourthEdition))
-            throw new FormatException("Invalid QName.");
+            ThrowHelper.ThrowFormatException("Invalid QName.");
         return colon;
     }
 }
