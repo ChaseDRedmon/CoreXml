@@ -35,14 +35,14 @@ public sealed class P3PrivateSerializerRouteTests
         object? result = null;
         switch (route)
         {
-            case 0: S.SerializeCandidate(stream, value, typeof(Payload), options); break;
-            case 1: S.SerializeCandidate(output, value, typeof(Payload), options); break;
-            case 2: S.SerializeCandidate(stream, value, options, info); break;
-            case 3: S.SerializeCandidate(output, value, options, info); break;
-            case 4: result = S.DeserializeCandidate(stream, typeof(Payload), options); break;
-            case 5: result = S.DeserializeCandidate(text, typeof(Payload), options); break;
-            case 6: result = S.DeserializeCandidate(stream, options, info); break;
-            case 7: result = S.DeserializeCandidate(text, options, info); break;
+            case 0: S.Serialize(stream, value, typeof(Payload), options); break;
+            case 1: using (var w = options.CreateCandidateWriter(output)) S.Serialize(w, value, typeof(Payload), options); break;
+            case 2: S.Serialize(stream, value, options, info); break;
+            case 3: using (var w = options.CreateCandidateWriter(output)) S.Serialize(w, value, options, info); break;
+            case 4: result = S.Deserialize(stream, typeof(Payload), options); break;
+            case 5: using (var r = options.CreateReader(text)) result = S.Deserialize(r, typeof(Payload), options); break;
+            case 6: result = S.Deserialize(stream, options, info); break;
+            case 7: using (var r = options.CreateReader(text)) result = S.Deserialize(r, options, info); break;
         }
         if (route < 4)
         {
@@ -88,11 +88,11 @@ public sealed class P3PrivateSerializerRouteTests
     {
         var gates = new P3RefillGates();
         using var input = new P3AwaitedStream("<route/>", gates);
-        var options = new XmlSerializerOptions();
+        var options = list ? new XmlSerializerOptions() : new XmlSerializerOptions { AllowDtd = true };
         if (list)
-            Assert.Throws<NotSupportedException>(() => S.DeserializeCandidateAsyncEnumerable<Payload>(input, options));
+            Assert.Throws<NotSupportedException>(() => S.DeserializeAsyncEnumerable<Payload>(input, options));
         else
-            await Assert.ThrowsAsync<NotSupportedException>(() => S.DeserializeCandidateAsync<Payload>(input, options).AsTask());
+            await Assert.ThrowsAsync<NotSupportedException>(() => S.DeserializeAsync<Payload>(input, options).AsTask());
         Assert.True(options.IsReadOnly);
         Assert.Equal(0, gates.Reads);
         Assert.False(input.Closed);
@@ -107,8 +107,8 @@ public sealed class P3PrivateSerializerRouteTests
         using var input = new P3AwaitedStream(list ? "<List><Item>7</Item></List>" : "<Int32>7</Int32>", gates);
         using var cancellation = new CancellationTokenSource();
         var options = new XmlSerializerOptions();
-        var iterator = list ? S.DeserializeCandidateAsyncEnumerable<int>(input, options, cancellation.Token).GetAsyncEnumerator() : null;
-        Task pending = iterator is null ? S.DeserializeCandidateAsync<int>(input, options, cancellation.Token).AsTask()
+        var iterator = list ? S.DeserializeAsyncEnumerable<int>(input, options, cancellation.Token).GetAsyncEnumerator() : null;
+        Task pending = iterator is null ? S.DeserializeAsync<int>(input, options, cancellation.Token).AsTask()
             : iterator.MoveNextAsync().AsTask();
         var release = await gates.Next();
         try
@@ -132,7 +132,7 @@ public sealed class P3PrivateSerializerRouteTests
         var gates = new P3RefillGates();
         using var input = new P3AwaitedStream(xml, gates);
         var options = new XmlSerializerOptions();
-        var operation = S.DeserializeCandidateAsync<T>(input, options).AsTask();
+        var operation = S.DeserializeAsync<T>(input, options).AsTask();
         await gates.Drive(operation);
         Assert.Equal(expected, await operation);
         Assert.True(gates.Eof);
@@ -146,7 +146,7 @@ public sealed class P3PrivateSerializerRouteTests
         var gates = new P3RefillGates();
         using var input = new P3AwaitedStream(xml, gates);
         var options = new XmlSerializerOptions();
-        var source = S.DeserializeCandidateAsyncEnumerable<T>(input, options);
+        var source = S.DeserializeAsyncEnumerable<T>(input, options);
         Assert.Equal(0, gates.Reads); // Cold until the first pull.
         var iterator = source.GetAsyncEnumerator();
         Assert.Throws<InvalidOperationException>(() => source.GetAsyncEnumerator());

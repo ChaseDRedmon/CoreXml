@@ -1,4 +1,4 @@
-#pragma warning disable CA1068, MA0006 // Preserves exact method signatures and body tokens pinned by tests/System.Text.Xml.WarningConsumers/route-policy.json (route-42).
+#pragma warning disable MA0006 // Preserves exact method signatures and body tokens pinned by tests/System.Text.Xml.WarningConsumers/route-policy.json (route-42).
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Xml.Serialization.Metadata;
 
@@ -12,19 +12,12 @@ public static partial class XmlSerializer
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static ValueTask<T?> DeserializeAsync<T>(Stream xml, XmlSerializerOptions? options = null,
         CancellationToken cancellationToken = default) =>
-        DeserializeAsyncCore<T>(xml, options, cancellationToken, useCandidate: false);
-
-    // Explicit private-backend qualification only; admission and binding remain shared.
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    internal static ValueTask<T?> DeserializeCandidateAsync<T>(Stream xml, XmlSerializerOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        DeserializeAsyncCore<T>(xml, options, cancellationToken, useCandidate: true);
+        DeserializeAsyncCore<T>(xml, options, cancellationToken);
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static async ValueTask<T?> DeserializeAsyncCore<T>(Stream xml, XmlSerializerOptions? options,
-        CancellationToken cancellationToken, bool useCandidate)
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(xml);
         cancellationToken.ThrowIfCancellationRequested();
@@ -35,20 +28,15 @@ public static partial class XmlSerializer
         if (options.FindConverter(type) is not null)
             throw new NotSupportedException("Asynchronous reading supports only contracts without custom converters.");
         if (!Scalar.IsSupported(type))
-        {
-            if (useCandidate)
-                throw new NotSupportedException("Asynchronous candidate reading supports only built-in scalar contracts.");
             return (T?)await StartStreamingFromStreamAsync(xml, type, options, rootInfo: null, context: null, cancellationToken).ConfigureAwait(false);
-        }
         // Match the synchronous built-in scalar route: resolver metadata does not override its root.
         XmlTypeInfo? rootInfo = null;
         var root = RootName(type, options, ref rootInfo);
         Internal.XmlNameValidation.VerifyFourthEditionNCName(root.Name);
         if (root.Namespace == Xmlns)
             throw new NotSupportedException("The reserved xmlns name cannot be an asynchronous scalar root.");
-        // Both owned factories are lazy: no synchronous transport read or initial prime.
-        // Private qualification keeps its full finite byte profile and raw parser failures.
-        using var reader = useCandidate ? options.CreateCandidateReader(xml) : options.CreatePublicByteReader(xml);
+        // Lazy owned reader factory: no synchronous transport read or initial prime.
+        using var reader = options.CreatePublicByteReader(xml);
 
         ValueTask<bool> ReadNode() => ReadAsyncNode(reader, cancellationToken);
         while (await ReadNode().ConfigureAwait(false) && reader.NodeType is CoreXmlNodeType.XmlDeclaration or
