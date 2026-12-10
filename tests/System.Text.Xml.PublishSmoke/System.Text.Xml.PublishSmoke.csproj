@@ -13,6 +13,9 @@
     <IlcTreatWarningsAsErrors>false</IlcTreatWarningsAsErrors>
   </PropertyGroup>
   <ItemGroup>
+    <Compile Remove="Cases/**/*.cs" />
+  </ItemGroup>
+  <ItemGroup>
     <!-- Use selected existing binaries, never rebuild the library or choose another configuration. -->
     <Reference Include="System.Text.Xml" HintPath="../../src/System.Text.Xml/bin/$(StxLibraryConfiguration)/net10.0/System.Text.Xml.dll" />
     <Analyzer Include="../../src/System.Text.Xml.SourceGeneration/bin/$(StxLibraryConfiguration)/net10.0/System.Text.Xml.SourceGeneration.dll" />
