@@ -1,8 +1,12 @@
+using System.Buffers;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
 using System.Text.Xml.CoreWCF;
 using System.Text.Xml.Healthcare.Contracts.Tefca;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
+using System.Xml;
 using System.Xml.Linq;
 using CoreWCF;
 using CoreWCF.Channels;
@@ -310,5 +314,126 @@ public sealed class TefcaSoap12Tests
             .Build();
         host.Start();
         return host;
+    }
+
+    [Fact]
+    public void MultiNamespace_healthcare_dtos_use_ExactNamespaceMatch_fast_path_root_attributes_and_canonicalization()
+    {
+        var spy = new SpyTefcaContext(TefcaXmlContext.Default);
+
+        // 1. ITI-38 AdhocQueryResponse: root attribute status="..." + multi-namespace RimRegistryObjectList child
+        var iti38 = TefcaSyntheticFixtures.CreateIti38Response(5);
+        var iti38Part = new StxXmlSerializer.PartInfo("AdhocQueryResponse", typeof(Iti38AdhocQueryResponse), 0, TefcaNamespaces.EbXmlQuery, TefcaNamespaces.EbXmlQuery);
+        var iti38Ser = new StxXmlSerializer(null, null, hasReturnValue: false, [iti38Part], Array.Empty<StxXmlSerializer.PartInfo>(), isTypedMessage: true, spy);
+
+        byte[] textWire = WritePart(iti38Ser, iti38, binary: false, canonicalize: false);
+        byte[] binWire = WritePart(iti38Ser, iti38, binary: true, canonicalize: false);
+        byte[] c14nBytes = WritePart(iti38Ser, iti38, binary: false, canonicalize: true);
+
+        Assert.True(spy.TrySerializeCalls >= 3, $"Expected multi-namespace Iti38AdhocQueryResponse to hit TrySerialize fast path, saw {spy.TrySerializeCalls}.");
+        string c14nXml = Encoding.UTF8.GetString(c14nBytes);
+        Assert.Contains("status=\"urn:oasis:names:tc:ebxml-regrep:ResponseStatusType:Success\"", c14nXml, StringComparison.Ordinal);
+        Assert.Contains("RegistryObjectList", c14nXml, StringComparison.Ordinal);
+
+        // Unprefixed text wire + binary wire + prefixed SOAP root all round-trip via ExactNamespaceMatch fast path
+        var decodedText = Assert.IsType<Iti38AdhocQueryResponse>(ReadPart(iti38Ser, textWire, binary: false));
+        Assert.Equal(iti38.Status, decodedText.Status);
+        Assert.Equal(5, decodedText.RegistryObjectList.ExtrinsicObjects.Count);
+
+        var decodedBin = Assert.IsType<Iti38AdhocQueryResponse>(ReadPart(iti38Ser, binWire, binary: true));
+        Assert.Equal(iti38.Status, decodedBin.Status);
+        Assert.Equal(5, decodedBin.RegistryObjectList.ExtrinsicObjects.Count);
+
+        string textXml = Encoding.UTF8.GetString(textWire);
+        Assert.StartsWith("<AdhocQueryResponse ", textXml, StringComparison.Ordinal);
+        string prefixedXml = "<q:AdhocQueryResponse " + textXml.Substring("<AdhocQueryResponse ".Length)
+            .Replace("xmlns=\"urn:oasis:names:tc:ebxml-regrep:xsd:query:3.0\"",
+                     "xmlns:q=\"urn:oasis:names:tc:ebxml-regrep:xsd:query:3.0\"", StringComparison.Ordinal)
+            .Replace("</AdhocQueryResponse>", "</q:AdhocQueryResponse>", StringComparison.Ordinal);
+        var decodedPrefixed = Assert.IsType<Iti38AdhocQueryResponse>(ReadPart(iti38Ser, Encoding.UTF8.GetBytes(prefixedXml), binary: false));
+        Assert.Equal(iti38.Status, decodedPrefixed.Status);
+        Assert.Equal(5, decodedPrefixed.RegistryObjectList.ExtrinsicObjects.Count);
+        Assert.True(spy.TryDeserializeCalls >= 3, $"Expected Iti38AdhocQueryResponse to hit TryDeserialize fast path, saw {spy.TryDeserializeCalls}.");
+
+        // 2. ITI-39 RetrieveDocumentSetResponse (rs:3.0 + xds-b:2007 Base64) & ITI-80 ProvideAndRegisterDocumentSetRequest (lcm:3.0 + xds-b:2007 [XmlText] byte[])
+        int serBefore = spy.TrySerializeCalls;
+        int deserBefore = spy.TryDeserializeCalls;
+        var iti39 = TefcaSyntheticFixtures.CreateIti39Response(8_192);
+        var iti39Part = new StxXmlSerializer.PartInfo("RetrieveDocumentSetResponse", typeof(Iti39RetrieveDocumentSetResponse), 0, TefcaNamespaces.XdsB, TefcaNamespaces.XdsB);
+        var iti39Ser = new StxXmlSerializer(null, null, hasReturnValue: false, [iti39Part], Array.Empty<StxXmlSerializer.PartInfo>(), isTypedMessage: true, spy);
+        byte[] iti39Wire = WritePart(iti39Ser, iti39, binary: false, canonicalize: false);
+        var decoded39 = Assert.IsType<Iti39RetrieveDocumentSetResponse>(ReadPart(iti39Ser, iti39Wire, binary: false));
+        Assert.Equal(iti39.DocumentResponses[0].Document, decoded39.DocumentResponses[0].Document);
+
+        var iti80 = TefcaSyntheticFixtures.CreateIti80Request(8_192);
+        var iti80Part = new StxXmlSerializer.PartInfo("ProvideAndRegisterDocumentSetRequest", typeof(Iti80ProvideAndRegisterDocumentSetRequest), 0, TefcaNamespaces.XdsB, TefcaNamespaces.XdsB);
+        var iti80Ser = new StxXmlSerializer(null, null, hasReturnValue: false, [iti80Part], Array.Empty<StxXmlSerializer.PartInfo>(), isTypedMessage: true, spy);
+        byte[] iti80Wire = WritePart(iti80Ser, iti80, binary: false, canonicalize: false);
+        var decoded80 = Assert.IsType<Iti80ProvideAndRegisterDocumentSetRequest>(ReadPart(iti80Ser, iti80Wire, binary: false));
+        Assert.Equal(iti80.Documents[0].Content, decoded80.Documents[0].Content);
+        Assert.Equal(serBefore + 2, spy.TrySerializeCalls);
+        Assert.Equal(deserBefore + 2, spy.TryDeserializeCalls);
+
+        // 3. Self-closing attributed root (<RegistryResponse status="..."/>) and entity-escaped root attribute (status="a&amp;b")
+        var regPart = new StxXmlSerializer.PartInfo("RegistryResponse", typeof(EbXmlRegistryResponse), 0, TefcaNamespaces.EbXmlRs, TefcaNamespaces.EbXmlRs);
+        var regSer = new StxXmlSerializer(null, null, hasReturnValue: false, [regPart], Array.Empty<StxXmlSerializer.PartInfo>(), isTypedMessage: true, spy);
+        foreach (string status in new[] { "urn:ok", "a&b<c" })
+        {
+            var reg = new EbXmlRegistryResponse { Status = status };
+            byte[] wire = WritePart(regSer, reg, binary: false, canonicalize: false);
+            var decodedReg = Assert.IsType<EbXmlRegistryResponse>(ReadPart(regSer, wire, binary: false));
+            Assert.Equal(status, decodedReg.Status);
+        }
+    }
+
+    private static byte[] WritePart(StxXmlSerializer serializer, object value, bool binary, bool canonicalize)
+    {
+        using var wire = new MemoryStream();
+        using var c14n = new MemoryStream();
+        using XmlDictionaryWriter writer = binary
+            ? XmlDictionaryWriter.CreateBinaryWriter(wire, null, null, ownsStream: false)
+            : XmlDictionaryWriter.CreateTextWriter(wire, Encoding.UTF8, ownsStream: false);
+        if (canonicalize)
+        {
+            writer.WriteStartElement("Envelope", "http://www.w3.org/2003/05/soap-envelope");
+            writer.StartCanonicalization(c14n, includeComments: false, inclusivePrefixes: null);
+            serializer.SerializeBody(writer, null, [value]);
+            writer.EndCanonicalization();
+            writer.WriteEndElement();
+        }
+        else
+        {
+            serializer.SerializeBody(writer, null, [value]);
+        }
+        writer.Flush();
+        return canonicalize ? c14n.ToArray() : wire.ToArray();
+    }
+
+    private static object ReadPart(StxXmlSerializer serializer, byte[] payload, bool binary)
+    {
+        using XmlDictionaryReader reader = binary
+            ? XmlDictionaryReader.CreateBinaryReader(payload, XmlDictionaryReaderQuotas.Max)
+            : XmlDictionaryReader.CreateTextReader(payload, XmlDictionaryReaderQuotas.Max);
+        reader.MoveToContent();
+        object[] outParams = new object[1];
+        serializer.DeserializeBody(reader, outParams);
+        return outParams[0];
+    }
+
+    private sealed class SpyTefcaContext(XmlSerializerContext inner) : XmlSerializerContext
+    {
+        public int TrySerializeCalls { get; private set; }
+        public int TryDeserializeCalls { get; private set; }
+        public override XmlTypeInfo GetTypeInfo(Type type) => inner.GetTypeInfo(type);
+        public override bool TrySerialize(Type type, object value, IBufferWriter<byte> destination)
+        {
+            TrySerializeCalls++;
+            return inner.TrySerialize(type, value, destination);
+        }
+        public override bool TryDeserialize(Type type, ReadOnlySpan<byte> xml, out object value)
+        {
+            TryDeserializeCalls++;
+            return inner.TryDeserialize(type, xml, out value);
+        }
     }
 }

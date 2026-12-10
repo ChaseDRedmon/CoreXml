@@ -395,19 +395,114 @@ namespace System.Text.Xml.CoreWCF
             bool selfClosing = gt > nameEnd && utf8[gt - 1] == (byte)'/';
             ReadOnlySpan<byte> attrRegion = utf8.Slice(nameEnd, (selfClosing ? gt - 1 : gt) - nameEnd).Trim(" \t\r\n"u8);
             string rootXmlns = string.Empty;
+            bool sawRootXmlns = false;
+            const int MaxRootAttrs = 16;
+            Span<int> attrBounds = stackalloc int[MaxRootAttrs * 4];
+            int attrCount = 0;
+
             if (!attrRegion.IsEmpty)
             {
-                // Admit at most a single unescaped default xmlns="..." attribute on the root element.
-                if (attrRegion.Length < 8 || !attrRegion.StartsWith("xmlns=\""u8) || attrRegion[^1] != (byte)'"')
+                // Admit optional default xmlns="..." plus unprefixed root attributes without entity escapes
+                // or whitespace characters needing XML attribute normalization. Prefixed attributes and
+                // xmlns:prefix declarations fall back to structured token replay.
+                int pos = 0;
+                while (pos < attrRegion.Length)
                 {
-                    return false;
+                    while (pos < attrRegion.Length && attrRegion[pos] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+                    {
+                        pos++;
+                    }
+                    if (pos >= attrRegion.Length)
+                    {
+                        break;
+                    }
+
+                    int aNameStart = pos;
+                    while (pos < attrRegion.Length)
+                    {
+                        byte b = attrRegion[pos];
+                        if (b == (byte)':')
+                        {
+                            return false;
+                        }
+                        if (b is (byte)'=' or (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+                        {
+                            break;
+                        }
+                        pos++;
+                    }
+                    int aNameLen = pos - aNameStart;
+                    if (aNameLen == 0)
+                    {
+                        return false;
+                    }
+
+                    while (pos < attrRegion.Length && attrRegion[pos] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+                    {
+                        pos++;
+                    }
+                    if (pos >= attrRegion.Length || attrRegion[pos] != (byte)'=')
+                    {
+                        return false;
+                    }
+                    pos++;
+
+                    while (pos < attrRegion.Length && attrRegion[pos] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+                    {
+                        pos++;
+                    }
+                    if (pos >= attrRegion.Length)
+                    {
+                        return false;
+                    }
+                    byte q = attrRegion[pos];
+                    if (q != (byte)'"' && q != (byte)'\'')
+                    {
+                        return false;
+                    }
+                    pos++;
+
+                    int aValStart = pos;
+                    int closeRel = attrRegion.Slice(pos).IndexOf(q);
+                    if (closeRel < 0)
+                    {
+                        return false;
+                    }
+                    ReadOnlySpan<byte> valSpan = attrRegion.Slice(aValStart, closeRel);
+                    if (valSpan.IndexOfAny((byte)'&', (byte)'<') >= 0 || valSpan.IndexOfAny((byte)'\r', (byte)'\n', (byte)'\t') >= 0)
+                    {
+                        return false;
+                    }
+                    pos += closeRel + 1;
+                    if (pos < attrRegion.Length && attrRegion[pos] is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
+                    {
+                        return false;
+                    }
+
+                    ReadOnlySpan<byte> nameSpan = attrRegion.Slice(aNameStart, aNameLen);
+                    if (nameSpan.SequenceEqual("xmlns"u8))
+                    {
+                        if (sawRootXmlns)
+                        {
+                            return false;
+                        }
+                        sawRootXmlns = true;
+                        rootXmlns = valSpan.IsEmpty ? string.Empty : Encoding.UTF8.GetString(valSpan);
+                    }
+                    else
+                    {
+                        if (attrCount >= MaxRootAttrs)
+                        {
+                            return false;
+                        }
+                        int slot = attrCount * 4;
+                        attrBounds[slot] = aNameStart;
+                        attrBounds[slot + 1] = aNameLen;
+                        attrBounds[slot + 2] = aValStart;
+                        attrBounds[slot + 3] = closeRel;
+                        attrCount++;
+                    }
                 }
-                ReadOnlySpan<byte> nsVal = attrRegion.Slice(7, attrRegion.Length - 8);
-                if (nsVal.IndexOfAny((byte)'"', (byte)'&') >= 0)
-                {
-                    return false;
-                }
-                rootXmlns = nsVal.IsEmpty ? string.Empty : Encoding.UTF8.GetString(nsVal);
             }
 
             string outRootName = rootNameOverride ?? Encoding.UTF8.GetString(rootNameBytes);
@@ -428,6 +523,7 @@ namespace System.Text.Xml.CoreWCF
                     return false;
                 }
                 writer.WriteStartElement(string.Empty, outRootName, outRootNs);
+                WriteRootAttributes(writer, attrRegion, attrBounds, attrCount);
                 writer.WriteEndElement();
                 return true;
             }
@@ -475,12 +571,29 @@ namespace System.Text.Xml.CoreWCF
             }
 
             writer.WriteStartElement(string.Empty, outRootName, outRootNs);
+            WriteRootAttributes(writer, attrRegion, attrBounds, attrCount);
             if (!inner.IsEmpty)
             {
                 WriteRawUtf8Chunks(writer, inner);
             }
             writer.WriteEndElement();
             return true;
+        }
+
+        private static void WriteRootAttributes(
+            XmlDictionaryWriter writer,
+            ReadOnlySpan<byte> attrRegion,
+            ReadOnlySpan<int> attrBounds,
+            int attrCount)
+        {
+            for (int i = 0; i < attrCount; i++)
+            {
+                int slot = i * 4;
+                string attrName = Encoding.UTF8.GetString(attrRegion.Slice(attrBounds[slot], attrBounds[slot + 1]));
+                int valLen = attrBounds[slot + 3];
+                string attrVal = valLen == 0 ? string.Empty : Encoding.UTF8.GetString(attrRegion.Slice(attrBounds[slot + 2], valLen));
+                writer.WriteAttributeString(attrName, string.Empty, attrVal);
+            }
         }
 
         private static void WriteRawUtf8Chunks(XmlDictionaryWriter writer, ReadOnlySpan<byte> utf8)

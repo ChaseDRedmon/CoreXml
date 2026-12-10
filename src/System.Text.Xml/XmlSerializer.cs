@@ -3,6 +3,7 @@ using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.InteropServices;
 using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
@@ -1417,10 +1418,50 @@ public static partial class XmlSerializer
                         {
                             if (member is not null)
                             {
-                                string text = Scalar.FormatDeclared(member, p.PropertyType);
-                                if (text.Length == 0 && p.IsNullableValueType)
-                                    throw new XmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
-                                writer.WriteString(text);
+                                if (p.ActualType == typeof(byte[]) || p.ActualType == typeof(Memory<byte>) || p.ActualType == typeof(ReadOnlyMemory<byte>))
+                                {
+#pragma warning disable MA0015 // Contract pins ParamName == null for malformed getter assignability failures.
+                                    if (!p.ActualType.IsInstanceOfType(member)) throw new ArgumentException($"Value is not assignable to '{p.PropertyType}'.");
+#pragma warning restore MA0015
+                                    if (member is byte[] textBytes)
+                                    {
+                                        if (textBytes.Length > 0) writer.WriteBase64(textBytes, 0, textBytes.Length);
+                                        else writer.WriteString(string.Empty);
+                                    }
+                                    else if (member is ReadOnlyMemory<byte> textRom)
+                                    {
+                                        if (textRom.IsEmpty)
+                                        {
+                                            if (p.IsNullableValueType)
+                                                throw new XmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
+                                            writer.WriteString(string.Empty);
+                                        }
+                                        else
+                                        {
+                                            WriteBase64Memory(writer, textRom);
+                                        }
+                                    }
+                                    else if (member is Memory<byte> textMem)
+                                    {
+                                        if (textMem.IsEmpty)
+                                        {
+                                            if (p.IsNullableValueType)
+                                                throw new XmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
+                                            writer.WriteString(string.Empty);
+                                        }
+                                        else
+                                        {
+                                            WriteBase64Memory(writer, textMem);
+                                        }
+                                    }
+                                }
+                                else
+                                {
+                                    string text = Scalar.FormatDeclared(member, p.PropertyType);
+                                    if (text.Length == 0 && p.IsNullableValueType)
+                                        throw new XmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
+                                    writer.WriteString(text);
+                                }
                             }
                             else if (p.IsRequired || !p.IsNullableValueType)
                                 throw new XmlProcessingException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
@@ -1513,6 +1554,21 @@ public static partial class XmlSerializer
             if (s.Length > 0) writer.WriteString(s);
             return;
         }
+        if (value is byte[] bytes)
+        {
+            if (bytes.Length > 0) writer.WriteBase64(bytes, 0, bytes.Length);
+            return;
+        }
+        if (value is ReadOnlyMemory<byte> rom)
+        {
+            WriteBase64Memory(writer, rom);
+            return;
+        }
+        if (value is Memory<byte> mem)
+        {
+            WriteBase64Memory(writer, mem);
+            return;
+        }
         if (writer is Internal.Writer.CoreUtf8XmlWriter feWriter && !actualType.IsEnum)
         {
             Span<byte> buf = stackalloc byte[64];
@@ -1524,6 +1580,82 @@ public static partial class XmlSerializer
         }
         string scalarText = Scalar.Format(value, actualType);
         if (scalarText.Length > 0) writer.WriteString(scalarText);
+    }
+
+    private static void WriteBase64Memory(CoreXmlWriter writer, ReadOnlyMemory<byte> memory)
+    {
+        if (memory.IsEmpty) return;
+        if (MemoryMarshal.TryGetArray(memory, out ArraySegment<byte> seg) && seg.Array is not null)
+        {
+            writer.WriteBase64(seg.Array, seg.Offset, seg.Count);
+            return;
+        }
+        const int ChunkSize = 12288; // Multiple of 3 for padding-free chunked Base64 encoding.
+        byte[] chunk = ArrayPool<byte>.Shared.Rent(Math.Min(memory.Length, ChunkSize));
+        try
+        {
+            ReadOnlySpan<byte> remaining = memory.Span;
+            while (!remaining.IsEmpty)
+            {
+                int take = Math.Min(remaining.Length, ChunkSize);
+                remaining[..take].CopyTo(chunk);
+                writer.WriteBase64(chunk, 0, take);
+                remaining = remaining[take..];
+            }
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(chunk);
+        }
+        GC.KeepAlive(memory);
+    }
+
+    private static byte[] ReadElementBase64(CoreXmlReader reader)
+    {
+        byte[] buffer = ArrayPool<byte>.Shared.Rent(8192);
+        int total = 0;
+        try
+        {
+            while (true)
+            {
+                if (buffer.Length - total < 4096)
+                {
+                    byte[] grown = ArrayPool<byte>.Shared.Rent(checked(buffer.Length * 2));
+                    buffer.AsSpan(0, total).CopyTo(grown);
+                    ArrayPool<byte>.Shared.Return(buffer);
+                    buffer = grown;
+                }
+                int read = reader.ReadElementContentAsBase64(buffer, total, buffer.Length - total);
+                if (read == 0) break;
+                total += read;
+            }
+            if (total == 0) return [];
+            byte[] result = new byte[total];
+            buffer.AsSpan(0, total).CopyTo(result);
+            return result;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(buffer);
+        }
+    }
+
+    private static void ReadContentBase64Chunked(CoreXmlReader reader, ref byte[]? buffer, ref int total)
+    {
+        buffer ??= ArrayPool<byte>.Shared.Rent(8192);
+        while (true)
+        {
+            if (buffer.Length - total < 4096)
+            {
+                byte[] grown = ArrayPool<byte>.Shared.Rent(checked(buffer.Length * 2));
+                buffer.AsSpan(0, total).CopyTo(grown);
+                ArrayPool<byte>.Shared.Return(buffer);
+                buffer = grown;
+            }
+            int read = reader.ReadContentAsBase64(buffer, total, buffer.Length - total);
+            if (read == 0) break;
+            total += read;
+        }
     }
 
     private static string PrepareDictionaryEntryKey(string rawKey, int depth, XmlSerializerOptions options,
@@ -1740,6 +1872,16 @@ public static partial class XmlSerializer
         if (Scalar.IsSupported(type))
         {
             ValidateAttributes(reader, options, allowKey: false, allowNil: true);
+            Type actualScalar = Nullable.GetUnderlyingType(type) ?? type;
+            if (reader.CanReadBinaryContent &&
+                (actualScalar == typeof(byte[]) || actualScalar == typeof(Memory<byte>) || actualScalar == typeof(ReadOnlyMemory<byte>)))
+            {
+                byte[] decoded = ReadElementBase64(reader);
+                ThrowIfReaderFailed(reader);
+                if (actualScalar == typeof(byte[])) return decoded;
+                if (actualScalar == typeof(Memory<byte>)) return new Memory<byte>(decoded);
+                return new ReadOnlyMemory<byte>(decoded);
+            }
             string text = reader.ReadElementContentAsString();
             ThrowIfReaderFailed(reader);
             return Scalar.Parse(text, type);
@@ -1819,133 +1961,170 @@ public static partial class XmlSerializer
         bool empty = reader.IsEmptyElement;
         reader.ReadStartElement();
         ThrowIfReaderFailed(reader);
-        var text = info.TextIndex >= 0 ? new StringBuilder() : null;
+        bool binaryText = info.TextIndex >= 0 && reader.CanReadBinaryContent &&
+            info.Properties[info.TextIndex].PropertyType is var textPropType &&
+            (textPropType == typeof(byte[]) || textPropType == typeof(Memory<byte>) || textPropType == typeof(ReadOnlyMemory<byte>));
+        var text = info.TextIndex >= 0 && !binaryText ? new StringBuilder() : null;
+        byte[]? binaryBuf = null;
+        int binaryLen = 0;
         Dictionary<int, (CollectionShape Shape, object Builder)>? unwrappedBuilders = null;
         char[]? valueBuffer = null;
-        if (!empty)
+        try
         {
-            while (reader.NodeType != CoreXmlNodeType.EndElement)
+            if (!empty)
             {
-                ThrowIfReaderFailed(reader);
-                if (reader.EOF || reader.NodeType == CoreXmlNodeType.None) throw Error(reader, "Unexpected end of XML.");
-                if (reader.NodeType == CoreXmlNodeType.Element)
+                while (reader.NodeType != CoreXmlNodeType.EndElement)
                 {
-                    if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Element), out int index))
+                    ThrowIfReaderFailed(reader);
+                    if (reader.EOF || reader.NodeType == CoreXmlNodeType.None) throw Error(reader, "Unexpected end of XML.");
+                    if (reader.NodeType == CoreXmlNodeType.Element)
                     {
-                        var p = info.Properties[index];
-                        if (p.IsUnwrappedCollection)
+                        if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Element), out int index))
                         {
-                            if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
+                            var p = info.Properties[index];
+                            if (p.IsUnwrappedCollection)
                             {
+                                if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
+                                {
+                                    reader.Skip();
+                                    ThrowIfReaderFailed(reader);
+                                    seen[index] = true;
+                                }
+                                else
+                                {
+                                    var shape = options.GetCollection(p.PropertyType);
+                                    if (shape.ItemType is null || shape.IsDictionary)
+                                        throw new NotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
+                                    unwrappedBuilders ??= new Dictionary<int, (CollectionShape, object)>();
+                                    if (!unwrappedBuilders.TryGetValue(index, out var entry))
+                                    {
+                                        object builder;
+                                        if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
+                                        {
+                                            if (gathered is not null) throw new NotSupportedException("Populate cannot use gathered creation.");
+                                            builder = p.Get(value!) ?? throw new NotSupportedException("Populate requires an existing collection instance.");
+                                        }
+                                        else
+                                        {
+                                            builder = shape.Create!();
+                                        }
+                                        entry = (shape, builder);
+                                        unwrappedBuilders[index] = entry;
+                                    }
+                                    object? item = ReadElement(reader, shape.ItemType, options, rootInfo);
+                                    if (shape.Add is { } add) add(entry.Builder, item);
+                                    else ((IList)entry.Builder).Add(item);
+                                    if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) seen[index] = true;
+                                }
+                            }
+                            else if (seen[index]) throw Error(reader, $"Duplicate member '{reader.Name}'.");
+                            else if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
+                            {
+                                // Skip through the guarded reader, retaining lexical, depth and quota validation.
                                 reader.Skip();
                                 ThrowIfReaderFailed(reader);
                                 seen[index] = true;
                             }
+                            else if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
+                            {
+                                if (gathered is not null) throw new NotSupportedException("Populate cannot use gathered creation.");
+                                var nil = reader.GetAttribute("nil", Xsi);
+                                if (nil is not null && Scalar.ParseBoolean(nil)) throw Error(reader, "Populate does not accept nil.");
+                                var target = p.Get(value!);
+                                if (target is null || target.GetType() != typeof(List<int>))
+                                    throw new NotSupportedException("Populate requires an existing exact List<int>.");
+                                string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
+                                string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
+                                ReadCollection(reader, options.GetCollection(typeof(List<int>)), options, rootInfo, target, itemName, itemNs);
+                                seen[index] = true;
+                            }
                             else
                             {
-                                var shape = options.GetCollection(p.PropertyType);
-                                if (shape.ItemType is null || shape.IsDictionary)
-                                    throw new NotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
-                                unwrappedBuilders ??= new Dictionary<int, (CollectionShape, object)>();
-                                if (!unwrappedBuilders.TryGetValue(index, out var entry))
-                                {
-                                    object builder;
-                                    if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
-                                    {
-                                        if (gathered is not null) throw new NotSupportedException("Populate cannot use gathered creation.");
-                                        builder = p.Get(value!) ?? throw new NotSupportedException("Populate requires an existing collection instance.");
-                                    }
-                                    else
-                                    {
-                                        builder = shape.Create!();
-                                    }
-                                    entry = (shape, builder);
-                                    unwrappedBuilders[index] = entry;
-                                }
-                                object? item = ReadElement(reader, shape.ItemType, options, rootInfo);
-                                if (shape.Add is { } add) add(entry.Builder, item);
-                                else ((IList)entry.Builder).Add(item);
-                                if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) seen[index] = true;
+                                string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
+                                string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
+                                Assign(value, p, ReadElement(reader, p.PropertyType, options, rootInfo, collectionItemName: itemName, collectionItemNamespace: itemNs), reader, options, seen, index, gathered, assignmentOrder);
                             }
                         }
-                        else if (seen[index]) throw Error(reader, $"Duplicate member '{reader.Name}'.");
-                        else if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
-                        {
-                            // Skip through the guarded reader, retaining lexical, depth and quota validation.
-                            reader.Skip();
-                            ThrowIfReaderFailed(reader);
-                            seen[index] = true;
-                        }
-                        else if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
-                        {
-                            if (gathered is not null) throw new NotSupportedException("Populate cannot use gathered creation.");
-                            var nil = reader.GetAttribute("nil", Xsi);
-                            if (nil is not null && Scalar.ParseBoolean(nil)) throw Error(reader, "Populate does not accept nil.");
-                            var target = p.Get(value!);
-                            if (target is null || target.GetType() != typeof(List<int>))
-                                throw new NotSupportedException("Populate requires an existing exact List<int>.");
-                            string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
-                            string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
-                            ReadCollection(reader, options.GetCollection(typeof(List<int>)), options, rootInfo, target, itemName, itemNs);
-                            seen[index] = true;
-                        }
-                        else
-                        {
-                            string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
-                            string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
-                            Assign(value, p, ReadElement(reader, p.PropertyType, options, rootInfo, collectionItemName: itemName, collectionItemNamespace: itemNs), reader, options, seen, index, gathered, assignmentOrder);
-                        }
+                        else { Unknown(reader, unmapped); reader.Skip(); ThrowIfReaderFailed(reader); }
                     }
-                    else { Unknown(reader, unmapped); reader.Skip(); ThrowIfReaderFailed(reader); }
+                    else
+                    {
+                        if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
+                        {
+                            if (binaryText)
+                            {
+                                ReadContentBase64Chunked(reader, ref binaryBuf, ref binaryLen);
+                                ThrowIfReaderFailed(reader);
+                                continue;
+                            }
+                            if (text is not null && reader.NodeType == CoreXmlNodeType.Text &&
+                                reader.CanReadValueChunk)
+                            {
+                                // Consume the current text value through the reader's guarded chunk path.
+                                valueBuffer ??= new char[1024];
+                                int count;
+                                while ((count = reader.ReadValueChunk(valueBuffer, 0, valueBuffer.Length)) != 0)
+                                    text.Append(valueBuffer, 0, count);
+                            }
+                            else if (text is not null) text.Append(reader.Value);
+                            else if (!(reader.CanReadValueChunk
+                                ? DrainWhitespaceChunks(reader, ref valueBuffer)
+                                : IsXmlWhitespaceOrEmpty(reader.Value)))
+                                throw Error(reader, "Unexpected text in an object element.");
+                        }
+                        if (!reader.Read())
+                        {
+                            ThrowIfReaderFailed(reader);
+                            throw Error(reader, "Unexpected end of XML.");
+                        }
+                        ThrowIfReaderFailed(reader);
+                    }
+                }
+                ThrowIfReaderFailed(reader);
+                reader.ReadEndElement();
+                ThrowIfReaderFailed(reader);
+            }
+            if (unwrappedBuilders is not null)
+            {
+                foreach (var (index, (shape, builder)) in unwrappedBuilders)
+                {
+                    var p = info.Properties[index];
+                    if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) continue;
+                    object finalized = shape.Complete is { } complete ? complete(builder) : builder;
+                    Assign(value, p, finalized, reader, options, seen, index, gathered, assignmentOrder);
+                }
+            }
+            if (binaryText)
+            {
+                var p = info.Properties[info.TextIndex];
+                byte[] decoded;
+                if (binaryLen == 0)
+                {
+                    decoded = [];
                 }
                 else
                 {
-                    if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
-                    {
-                        if (text is not null && reader.NodeType == CoreXmlNodeType.Text &&
-                            reader.CanReadValueChunk)
-                        {
-                            // Consume the current text value through the reader's guarded chunk path.
-                            valueBuffer ??= new char[1024];
-                            int count;
-                            while ((count = reader.ReadValueChunk(valueBuffer, 0, valueBuffer.Length)) != 0)
-                                text.Append(valueBuffer, 0, count);
-                        }
-                        else if (text is not null) text.Append(reader.Value);
-                        else if (!(reader.CanReadValueChunk
-                            ? DrainWhitespaceChunks(reader, ref valueBuffer)
-                            : IsXmlWhitespaceOrEmpty(reader.Value)))
-                            throw Error(reader, "Unexpected text in an object element.");
-                    }
-                    if (!reader.Read())
-                    {
-                        ThrowIfReaderFailed(reader);
-                        throw Error(reader, "Unexpected end of XML.");
-                    }
-                    ThrowIfReaderFailed(reader);
+                    decoded = new byte[binaryLen];
+                    binaryBuf.AsSpan(0, binaryLen).CopyTo(decoded);
                 }
+                object content;
+                if (p.PropertyType == typeof(byte[])) content = decoded;
+                else if (p.PropertyType == typeof(Memory<byte>)) content = new Memory<byte>(decoded);
+                else content = new ReadOnlyMemory<byte>(decoded);
+                Assign(value, p, content, reader, options, seen, info.TextIndex, gathered, assignmentOrder);
             }
-            ThrowIfReaderFailed(reader);
-            reader.ReadEndElement();
-            ThrowIfReaderFailed(reader);
-        }
-        if (unwrappedBuilders is not null)
-        {
-            foreach (var (index, (shape, builder)) in unwrappedBuilders)
+            else if (text is not null)
             {
-                var p = info.Properties[index];
-                if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) continue;
-                object finalized = shape.Complete is { } complete ? complete(builder) : builder;
-                Assign(value, p, finalized, reader, options, seen, index, gathered, assignmentOrder);
+                var p = info.Properties[info.TextIndex];
+                // Empty text is a present value, including an empty string.
+                object? content = text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null
+                    ? null : Scalar.Parse(text.ToString(), p.PropertyType);
+                Assign(value, p, content, reader, options, seen, info.TextIndex, gathered, assignmentOrder);
             }
         }
-        if (text is not null)
+        finally
         {
-            var p = info.Properties[info.TextIndex];
-            // Empty text is a present value, including an empty string.
-            object? content = text.Length == 0 && Nullable.GetUnderlyingType(p.PropertyType) is not null
-                ? null : Scalar.Parse(text.ToString(), p.PropertyType);
-            Assign(value, p, content, reader, options, seen, info.TextIndex, gathered, assignmentOrder);
+            if (binaryBuf is not null) ArrayPool<byte>.Shared.Return(binaryBuf);
         }
         for (int i = 0; i < seen.Length; i++)
             if (info.Properties[i].IsRequired && !seen[i]) throw Error(reader, $"Required member '{info.Properties[i].Name}' is missing.");
