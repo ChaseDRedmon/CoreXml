@@ -6,6 +6,8 @@
   </Folder>
   <Folder Name="/tests/">
     <Project Path="tests/System.Text.Xml.AspNetCore.Tests/System.Text.Xml.AspNetCore.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.Conformance.Tests/System.Text.Xml.Conformance.Tests.csproj" />
+    <Project Path="tests/System.Text.Xml.Integration.Tests/System.Text.Xml.Integration.Tests.csproj" />
     <Project Path="tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj" />
   </Folder>
   <Folder Name="/benchmarks/">

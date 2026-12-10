@@ -87,6 +87,10 @@ jobs:
           fixture_root="$(mktemp -d "$RUNNER_TEMP/stx-fixture.XXXXXXXX")"
           tools/stx-workflow/target/release/stx-workflow --root "$fixture_root" fetch-conformance --keep-archive "$RUNNER_TEMP/stx-original.zip"
           printf 'STX_XML5_CORPUS_ROOT=%s\nSTX_XML5_CORPUS_ARCHIVE=%s\n' "$fixture_root/corpus/w3c-20130923/xmlconf" "$RUNNER_TEMP/stx-original.zip" >> "$GITHUB_ENV"
+      - name: Test spec-derived XML 1.0 4e/5e conformance and full-pipeline integration suites
+        run: |
+          dotnet test tests/System.Text.Xml.Conformance.Tests/System.Text.Xml.Conformance.Tests.csproj -c ${{ matrix.configuration }} --no-restore
+          dotnet test tests/System.Text.Xml.Integration.Tests/System.Text.Xml.Integration.Tests.csproj -c ${{ matrix.configuration }} --no-restore
       - name: Run complete regression with pinned corpus and private image root
         shell: bash
         env:
