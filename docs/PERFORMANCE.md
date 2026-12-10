@@ -1,5 +1,74 @@
 # Performance probes
 
+## Healthcare Interoperability E2E Benchmarks (`ebb8127`, Milestone P8: `#485`, `#486`, `#487`)
+
+**Measured source:** `ebb8127` (Release build `-c Release`, `0 Warning(s) / 0 Error(s)`, including unwrapped repeated sibling collections `[XmlElement(..., IsUnwrapped = true)]`, zero-alloc UTF-8 SIMD `byte[]` Base64 fast path in `FastUtf8Buffer`/`FastXmlReader`/SourceGen, compiled JIT IL expansion in `ReflectionFastWrite.Compiled`, CoreWCF `StxXmlSerializer` unwrapped + `DefaultIgnoreCondition` fixes, and clean-room synthetic contracts in `benchmarks/System.Text.Xml.Healthcare.Contracts`).
+
+**Data hygiene:** 100% synthetic/bogus payloads (`urn:oid:2.16.840.1.113883.3.99997.*`, `2.16.840.1.113883.3.99998.*`, `2.16.840.1.113883.3.99999.*`, `https://example.invalid/...`, `555-01xx` phone numbers, zero real PHI/directory data, zero copyrighted XSD/WSDL redistribution).
+
+**Environment:** SDK `10.0.300`, runtime `.NET 10.0.8` `X64 RyuJIT`, Linux CachyOS `x86_64`, `DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1`, loopback Kestrel HTTP/1.1 (`AllowSynchronousIO = false`, `MaxRequestBodySize = 64 MiB`) and CoreWCF SOAP 1.2 (`CustomBinding` `Soap12WSAddressing10`, `MaxReceivedMessageSize = 32 MiB`).
+
+**Reproducible harness & preflight gate:**
+- Preflight correctness gate (TEFCA + Carequality + Sequoia FHIR R4 Directory):
+  ```bash
+  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 -- --e2e-verify --suite healthcare
+  ```
+- Controlled Release measurement run (69 rows):
+  ```bash
+  DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1 \
+  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -p:TargetFrameworks=net10.0 -- --run-all --suite healthcare --commit "$(git rev-parse --short HEAD)" --csv docs/evidence/p8-healthcare-e2e-summary.csv
+  ```
+- **Baseline CSV (69 rows):** [p8-healthcare-e2e-summary.csv](evidence/p8-healthcare-e2e-summary.csv) (SHA-256 `b7f570990e36d6a20f464918ed6490ea6a961d1786337abd1dfc2b1af9ee7b70`).
+
+### 1. TEFCA / QHIN IHE Transactions (`#485` — `ITI-55`, `ITI-38`, `ITI-39`, `ITI-80`)
+
+| Suite & Workload | Op | Native (`req/s` / `MiB/s` / `p50` / `B/req`) | STX Reflection (`req/s` / `vs Native` / `MiB/s` / `p50` / `B/req`) | STX Source-Gen (`req/s` / `vs Native` / `MiB/s` / `p50` / `B/req`) |
+| --- | --- | ---: | ---: | ---: |
+| `tefca-aspnetcore` `iti55-pd` (~2.4 KB / 2.8 KB) | POST | `3,444.8` / `17.5` / `0.276 ms` / `50.4 KB` | **`3,789.0` (`1.10×`)** / `18.9` / `0.255 ms` / **`12.3 KB` (`0.24×`)** | **`4,910.4` (`1.43×`)** / `24.4` / `0.196 ms` / **`11.8 KB` (`0.23×`)** |
+| `tefca-aspnetcore` `iti38-50` (~1 KB / 128 KB) | POST | `469.9` / `57.7` / `2.097 ms` / `49.2 KB` | **`667.1` (`1.42×`)** / `81.8` / `1.463 ms` / **`13.1 KB` (`0.27×`)** | **`816.4` (`1.74×`)** / `100.1` / `1.163 ms` / **`11.6 KB` (`0.24×`)** |
+| `tefca-aspnetcore` `iti39-30k` (~334 B / 40 KB) | POST | `1,634.0` / `63.6` / `0.597 ms` / `39.2 KB` | **`5,422.0` (`3.32×`)** / `210.6` / `0.178 ms` / **`8.0 KB` (`0.20×`)** | **`6,378.2` (`3.90×`)** / `247.7` / `0.152 ms` / **`7.8 KB` (`0.20×`)** |
+| `tefca-aspnetcore` `iti39-250k` (~334 B / 334 KB) | POST | `299.0` / `95.3` / `3.257 ms` / `41.0 KB` | **`3,178.5` (`10.63×`)** / **`1,012.4`** / `0.313 ms` / **`13.1 KB` (`0.32×`)** | **`3,412.5` (`11.41×`)** / **`1,087.0`** / `0.290 ms` / **`13.0 KB` (`0.32×`)** |
+| `tefca-aspnetcore` `iti80-250k` (~337 KB / 238 B) | POST | `288.8` / `93.0` / `3.389 ms` / `3.02 MB` | **`446.0` (`1.54×`)** / `143.5` / `2.289 ms` / **`2.97 MB` (`0.98×`)** | **`525.9` (`1.82×`)** / `169.2` / `1.806 ms` / **`2.96 MB` (`0.98×`)** |
+| `tefca-corewcf` `iti55-pd` (~2.8 KB / 3.1 KB) | SOAP12 | `3,023.7` / `17.1` / `0.327 ms` / `34.9 KB` | `2,900.5` (`0.96×`) / `16.1` / `0.336 ms` / `36.0 KB` (`1.03×`) | **`5,569.8` (`1.84×`)** / `31.0` / `0.179 ms` / `35.4 KB` (`1.01×`) |
+| `tefca-corewcf` `iti38-50` (~1.4 KB / 128 KB) | SOAP12 | `441.5` / `54.3` / `2.244 ms` / `34.3 KB` | `150.9` (`0.34×`) / `18.6` / `6.680 ms` / `785.7 KB` (`22.91×`) | `431.0` (`0.98×`) / `53.0` / `2.237 ms` / `784.3 KB` (`22.87×`) |
+| `tefca-corewcf` `iti39-250k` (~680 B / 334 KB) | SOAP12 | `1,300.0` / `414.9` / `0.759 ms` / `559.8 KB` | `1,270.6` (`0.98×`) / `405.6` / `0.739 ms` / `1.22 MB` (`2.18×`) | **`1,390.4` (`1.07×`)** / **`443.7`** / `0.728 ms` / `1.22 MB` (`2.18×`) |
+| `tefca-corewcf` `iti80-250k` (~338 KB / 491 B) | SOAP12 | `603.7` / `194.8` / `1.456 ms` / `2.20 MB` | `257.6` (`0.43×`) / `83.1` / `3.689 ms` / `4.22 MB` (`1.91×`) | `408.3` (`0.68×`) / `131.7` / `2.422 ms` / `4.20 MB` (`1.91×`) |
+
+### 2. Carequality Network (`#486` — C-CDA R2.1, `ITI-39 -> C-CDA` Unwrap, & CoreWCF SOAP 1.2 + XUA/SAML 2.0)
+
+| Suite & Workload | Op | Native (`req/s` / `MiB/s` / `p50` / `B/req`) | STX Reflection (`req/s` / `vs Native` / `MiB/s` / `p50` / `B/req`) | STX Source-Gen (`req/s` / `vs Native` / `MiB/s` / `p50` / `B/req`) |
+| --- | --- | ---: | ---: | ---: |
+| `cq-aspnetcore` `ccda-30k` (~31 KB) | POST | `808.0` / `47.7` / `1.198 ms` / `150.7 KB` | **`1,294.7` (`1.60×`)** / `76.4` / `0.753 ms` / `272.0 KB` (`1.80×`) | **`1,287.7` (`1.59×`)** / `76.0` / `0.759 ms` / `271.6 KB` (`1.80×`) |
+| `cq-aspnetcore` `ccda-250k` (~252 KB) | POST | `128.5` / `61.8` / `7.552 ms` / `741.9 KB` | **`192.6` (`1.50×`)** / `92.6` / `5.056 ms` / `2.11 MB` (`2.85×`) | **`204.6` (`1.59×`)** / `98.4` / `4.745 ms` / `2.11 MB` (`2.85×`) |
+| `cq-aspnetcore` `ccda-1.5mb` (~1.57 MB) | POST | `22.1` / `66.2` / `44.684 ms` / `4.30 MB` | **`31.5` (`1.43×`)** / `94.5` / `31.667 ms` / `13.12 MB` (`3.05×`) | **`32.7` (`1.48×`)** / `98.2` / `30.456 ms` / `13.11 MB` (`3.05×`) |
+| `cq-aspnetcore` `iti39-unwrap-ccda250k` (~337 KB -> 252 KB) | POST | `213.9` / `120.1` / `4.636 ms` / `1.25 MB` | **`238.9` (`1.12×`)** / `134.1` / `4.102 ms` / `3.65 MB` (`2.92×`) | **`264.2` (`1.24×`)** / `148.3` / `3.765 ms` / `3.57 MB` (`2.86×`) |
+| `cq-corewcf` `xua-iti55` (~6.7 KB + SAML 2.0) | SOAP12 | `4,229.3` / `39.5` / `0.225 ms` / `116.6 KB` | `3,451.2` (`0.82×`) / `31.9` / `0.277 ms` / **`78.6 KB` (`0.67×`)** | `3,627.7` (`0.86×`) / `33.6` / `0.265 ms` / **`78.2 KB` (`0.67×`)** |
+| `cq-corewcf` `xua-iti38-50` (~5.2 KB / 128 KB) | SOAP12 | `1,363.9` / `172.8` / `0.703 ms` / `116.0 KB` | `416.3` (`0.31×`) / `52.8` / `2.389 ms` / `828.6 KB` (`7.14×`) | `434.0` (`0.32×`) / `54.9` / `2.282 ms` / `828.3 KB` (`7.14×`) |
+| `cq-corewcf` `xua-iti39-ccda250k` (~4.5 KB / 337 KB) | SOAP12 | `2,270.5` / `739.5` / `0.421 ms` / `643.0 KB` | `1,376.5` (`0.61×`) / `448.3` / `0.670 ms` / `1.27 MB` (`1.97×`) | `1,379.3` (`0.61×`) / `449.1` / `0.663 ms` / `1.27 MB` (`1.97×`) |
+
+### 3. Sequoia Project Healthcare Directory FHIR R4 XML (`#487` — `application/fhir+xml` & `HttpClient` Sync)
+
+| Suite & Workload | Op | Native (`req/s` / `MiB/s` / `p50` / `TTFB` / `B/req`) | STX Reflection (`req/s` / `vs Native` / `MiB/s` / `p50` / `TTFB` / `B/req`) | STX Source-Gen (`req/s` / `vs Native` / `MiB/s` / `p50` / `TTFB` / `B/req`) |
+| --- | --- | ---: | ---: | ---: |
+| `fhir-aspnetcore` `bundle-50` (~86 KB) | GET | `1,035.7` / `85.4` / `0.954 ms` / `0.926 ms` / `28.4 KB` | **`2,422.2` (`2.34×`)** / `199.5` / `0.407 ms` / **`0.142 ms`** / **`12.5 KB` (`0.44×`)** | **`3,165.9` (`3.06×`)** / **`260.7`** / `0.298 ms` / **`0.114 ms`** / **`11.9 KB` (`0.42×`)** |
+| `fhir-aspnetcore` `bundle-500` (~862 KB) | GET | `126.0` / `103.6` / `7.783 ms` / `7.345 ms` / `50.9 KB` | **`308.4` (`2.45×`)** / `253.5` / `3.199 ms` / **`0.142 ms`** / `50.9 KB` (`1.00×`) | **`443.9` (`3.52×`)** / **`364.9`** / `2.230 ms` / **`0.114 ms`** / `50.8 KB` (`1.00×`) |
+| `fhir-aspnetcore` `bundle-5000` (~8.63 MB) | GET | `13.2` / `108.7` / `75.366 ms` / `71.256 ms` / `270.8 KB` | **`31.6` (`2.39×`)** / `260.3` / `31.270 ms` / **`0.159 ms`** / `440.5 KB` (`1.63×`) | **`43.7` (`3.31×`)** / **`359.4`** / `22.441 ms` / **`0.166 ms`** / `440.2 KB` (`1.63×`) |
+| `fhir-aspnetcore` `bundle-50` (~86 KB) | POST | `299.8` / `49.4` / `3.315 ms` / `3.285 ms` / `307.2 KB` | **`403.8` (`1.35×`)** / `66.5` / `2.422 ms` / `2.091 ms` / `975.7 KB` (`3.18×`) | **`437.4` (`1.46×`)** / `72.0` / `2.233 ms` / `2.010 ms` / `975.1 KB` (`3.17×`) |
+| `fhir-aspnetcore` `bundle-500` (~862 KB) | POST | `33.7` / `55.4` / `29.445 ms` / `29.052 ms` / `2.50 MB` | **`44.4` (`1.32×`)** / `73.1` / `22.331 ms` / `18.835 ms` / `9.63 MB` (`3.85×`) | **`47.6` (`1.41×`)** / `78.3` / `20.504 ms` / `17.984 ms` / `9.63 MB` (`3.85×`) |
+| `fhir-aspnetcore` `bundle-5000` (~8.63 MB) | POST | `3.3` / `54.7` / `299.453 ms` / `295.753 ms` / `24.49 MB` | **`3.7` (`1.11×`)** / `60.7` / `269.278 ms` / `238.893 ms` / `96.30 MB` (`3.93×`) | **`3.9` (`1.16×`)** / `63.7` / `259.987 ms` / `237.976 ms` / `96.31 MB` (`3.93×`) |
+| `fhir-httpclient` `sync-50` (~86 KB) | GET+DESER | `626.8` / `51.6` / `1.577 ms` / — / `489.4 KB` | `532.5` (`0.85×`) / `43.9` / `1.815 ms` / — / `974.5 KB` (`1.99×`) | `598.9` (`0.96×`) / `49.3` / `1.665 ms` / — / `973.9 KB` (`1.99×`) |
+
+### Key Healthcare Interoperability Takeaways (`#485`–`#487`)
+1. **ASP.NET Core raw XML & `application/fhir+xml` — STX beats Native `System.Xml` on all 15/15 server workloads across both reflection and source-gen:**
+   - **SIMD UTF-8 Base64 on `ITI-39` (`tefca-aspnetcore`):** Streaming `byte[]` Base64 directly into `PipeWriter` without intermediate UTF-16 `string` allocation delivers **`10.63×`–`11.41×` Native throughput** on `iti39-250k` (**`1,012`–`1,087 MiB/s`**, `0.29 ms` p50, **`0.32×` allocations**) and **`3.32×`–`3.90×`** on `iti39-30k` (**`0.20×` allocations**).
+   - **Sequoia FHIR R4 Directory streaming GET (`fhir-aspnetcore`):** Chunked `PipeWriter` streaming with pre-encoded UTF-8 literals yields **`2.34×`–`3.52×` Native throughput** (`261–365 MiB/s` on source-gen) and **`~430×` faster TTFB** on the `8.63 MB` 5,000-entry directory snapshot (`0.166 ms` vs Native `71.256 ms`).
+   - **C-CDA R2.1 (`cq-aspnetcore`):** **`1.43×`–`1.60×` Native throughput** from `30 KB` through `1.57 MB` longitudinal documents (`98.2 MiB/s` on `ccda-1.5mb`) and **`1.24×`** on the full `ITI-39` Base64 unwrap -> `ClinicalDocument` parse pipeline.
+2. **CoreWCF SOAP 1.2 & observed follow-up optimization opportunities:**
+   - **Wins:** TEFCA `iti55-pd` source-gen achieves **`1.84×` Native (`5,570 req/s`)** and `iti39-250k` reaches **`1.07×` Native (`443.7 MiB/s`)**; Carequality `xua-iti55` cuts per-request allocations to **`0.67×` Native (`78.2 KB` vs `116.6 KB`)** while carrying `<wsse:Security s:mustUnderstand="1">` SAML 2.0/XMLDSig headers (exclusive C14N `StartCanonicalization` compatibility verified in `CarequalitySoap12Tests`).
+   - **Identified hotspots for future work:**
+     - **Deeply nested multi-namespace/attribute-heavy POST & `HttpClient` deserialization (`fhir-aspnetcore` POST, `fhir-httpclient` `sync-50`, `cq-aspnetcore` C-CDA):** Throughput beats Native on all of these ASP.NET Core POST endpoints (`1.11×`–`1.60×`), while managed allocations are `1.80×`–`3.93×` Native (`975 KB` vs `307 KB` on `bundle-50`, leaving `fhir-httpclient` `sync-50` at `0.96×` Native) because deeply nested `@value` wrapper and HL7 CDA graphs hit the general `PipeReader` metadata deserializer rather than a single-pass compiled/generated UTF-8 pull deserializer.
+     - **CoreWCF SOAP 1.2 large multi-element requests/responses (`iti38-50`, `xua-iti38-50`, `iti80-250k`, `xua-iti39-ccda250k`):** The `XmlDictionaryReader`/`XmlDictionaryWriter` public-adapter hop currently copies large XML payloads through an intermediate UTF-8 buffer (`0.31×`–`0.68×` Native throughput across those large SOAP 1.2 paths, except `tefca-corewcf iti38-50` source-gen at `0.98×` with `22.87×` alloc), motivating direct streaming `XmlDictionaryWriter`/`XmlDictionaryReader` bridging in a future CoreWCF optimization pass.
+
 ## End-to-End ASP.NET Core & CoreWCF Request Pipeline Baseline (`261ff1f`, `#456`–`#461`, `#475`–`#477`)
 
 **Measured source:** `261ff1f` (Release build `-c Release`, `0 Warning(s) / 0 Error(s)`, including the consolidated two-tier buffered + streaming architecture `#456`–`#461`, chunked UTF-8 streaming fast writer for `>16 KiB` `SerializeAsync(PipeWriter/Stream)` `#475`, `[XmlArrayItem]` source-generator fast-path emission `#476`, and optimized CoreWCF `XmlDictionaryReader`/`Writer` UTF-8 bridges + `>1 MiB` large-buffer pooling `#477`).
