@@ -74,7 +74,11 @@ namespace System.Text.Xml.CoreWCF
 
             if (plan.Mode == PartFastMode.ExactNamespaceMatch)
             {
-                CopyReaderElementViaDictionaryWriteNode(reader, buffer, plan.NativeRootName);
+                string rootNameOverride = string.IsNullOrEmpty(reader.Prefix)
+                    && string.Equals(reader.LocalName, plan.NativeRootName, StringComparison.Ordinal)
+                    ? null
+                    : plan.NativeRootName;
+                CopyReaderElementViaDictionaryWriteNode(reader, buffer, rootNameOverride);
                 ReadOnlySpan<byte> utf8 = buffer.WrittenSpan;
                 if (utf8.Length > readHint)
                 {

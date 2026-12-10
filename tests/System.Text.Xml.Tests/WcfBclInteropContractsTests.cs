@@ -474,10 +474,107 @@ public sealed class WcfBclInteropContractsTests
         Assert.Equal("reader", Assert.Throws<ArgumentNullException>(() => S.Deserialize<InteropWireModel>((CoreXmlReader)null!)).ParamName);
     }
 
+    public sealed class BinaryElementAndTextModel
+    {
+        public byte[]? ElemBytes { get; set; }
+        public Memory<byte> ElemMem { get; set; }
+        public ReadOnlyMemory<byte> ElemRom { get; set; }
+        public BinaryTextDoc? TextDoc { get; set; }
+        public BinaryTextDoc? EmptyTextDoc { get; set; }
+        public byte[]? EmptyElemBytes { get; set; }
+    }
+
+    public sealed class BinaryTextDoc
+    {
+        [XmlAttribute("id")]
+        public string Id { get; set; } = string.Empty;
+
+        [XmlText]
+        public byte[] Data { get; set; } = [];
+    }
+
+    [Fact]
+    public void CoreXmlWriter_and_CoreXmlReader_stream_Base64_directly_for_elements_and_XmlText_and_flat_scopes_handle_deep_and_wide_namespaces()
+    {
+        var options = new XmlSerializerOptions();
+        options.MakeReadOnly();
+
+        // 1. WriteBase64 is invoked directly for byte[], Memory<byte>, ReadOnlyMemory<byte>, and [XmlText] byte[]
+        //    without materializing a huge WriteString; empty element stays self-closed while empty [XmlText] commits "".
+        byte[] payload = new byte[20_000];
+        for (int i = 0; i < payload.Length; i++) payload[i] = (byte)(i * 31 + 7);
+        var model = new BinaryElementAndTextModel
+        {
+            ElemBytes = payload,
+            ElemMem = new Memory<byte>(payload, 10, 5_000),
+            ElemRom = new ReadOnlyMemory<byte>(payload, 100, 4_096),
+            TextDoc = new BinaryTextDoc { Id = "doc-1", Data = payload },
+            EmptyTextDoc = new BinaryTextDoc { Id = "empty", Data = [] },
+            EmptyElemBytes = [],
+        };
+
+        var buf = new System.Buffers.ArrayBufferWriter<byte>();
+        using var innerWriter = System.Text.Xml.Internal.Writer.CoreUtf8XmlWriter.Create(buf, options);
+        using var trackingWriter = new TrackingCoreXmlWriter(innerWriter);
+        S.Serialize(trackingWriter, model, options);
+        trackingWriter.Flush();
+
+        Assert.Equal(4, trackingWriter.WriteBase64Calls);
+        Assert.DoesNotContain(trackingWriter.StringsWritten, s => s.Length > 64);
+
+        string xml = Encoding.UTF8.GetString(buf.WrittenSpan);
+        Assert.Contains("<EmptyElemBytes />", xml, StringComparison.Ordinal);
+        Assert.Contains("<EmptyTextDoc id=\"empty\"></EmptyTextDoc>", xml, StringComparison.Ordinal);
+
+        // 2. CanReadBinaryContent=true CoreXmlReader dispatches directly to ReadElementContentAsBase64 & ReadContentAsBase64
+        using var xmlReader = System.Xml.XmlDictionaryReader.CreateTextReader(buf.WrittenSpan.ToArray(), System.Xml.XmlDictionaryReaderQuotas.Max);
+        using var binaryCoreReader = new BinaryCapableXmlReaderAdapter(xmlReader);
+        var decoded = S.Deserialize<BinaryElementAndTextModel>(binaryCoreReader, options)!;
+
+        Assert.Equal(4, binaryCoreReader.ReadElementBase64Calls);
+        Assert.True(binaryCoreReader.ReadContentBase64Calls >= 1);
+        Assert.Equal(payload, decoded.ElemBytes);
+        Assert.Equal(payload.AsSpan(10, 5_000).ToArray(), decoded.ElemMem.ToArray());
+        Assert.Equal(payload.AsSpan(100, 4_096).ToArray(), decoded.ElemRom.ToArray());
+        Assert.Equal("doc-1", decoded.TextDoc!.Id);
+        Assert.Equal(payload, decoded.TextDoc.Data);
+        Assert.Equal("empty", decoded.EmptyTextDoc!.Id);
+        Assert.Empty(decoded.EmptyTextDoc.Data);
+        Assert.Empty(decoded.EmptyElemBytes!);
+
+        // 3. CoreUtf8XmlWriter flat scope stack handles deep nested namespaces (>10 levels) and wide tags (>10 xmlns bindings)
+        var nsBuf = new System.Buffers.ArrayBufferWriter<byte>();
+        using (var w = System.Text.Xml.Internal.Writer.CoreUtf8XmlWriter.Create(nsBuf, options))
+        {
+            w.WriteStartElement("Root", "urn:ns:0");
+            for (int p = 0; p < 12; p++)
+            {
+                w.WriteAttributeString("xmlns", $"p{p}", "http://www.w3.org/2000/xmlns/", $"urn:wide:{p}");
+            }
+            Assert.Equal("p9", w.LookupPrefix("urn:wide:9"));
+            for (int d = 1; d <= 12; d++)
+            {
+                w.WriteStartElement($"L{d}", $"urn:ns:{d % 3}");
+            }
+            Assert.Equal("p11", w.LookupPrefix("urn:wide:11"));
+            for (int d = 1; d <= 12; d++)
+            {
+                w.WriteEndElement();
+            }
+            w.WriteEndElement();
+            w.Flush();
+        }
+        string nsXml = Encoding.UTF8.GetString(nsBuf.WrittenSpan);
+        Assert.Contains("xmlns:p11=\"urn:wide:11\"", nsXml, StringComparison.Ordinal);
+        Assert.Contains("<L12 xmlns=\"urn:ns:0\" />", nsXml, StringComparison.Ordinal);
+    }
+
     private sealed class TrackingCoreXmlWriter(CoreXmlWriter inner) : CoreXmlWriter
     {
         public bool Closed { get; private set; }
         public bool Disposed { get; private set; }
+        public int WriteBase64Calls { get; private set; }
+        public List<string> StringsWritten { get; } = [];
 
         public override CoreXmlWriterSettings? Settings => inner.Settings;
         public override CoreXmlWriteState WriteState => inner.WriteState;
@@ -498,12 +595,12 @@ public sealed class WcfBclInteropContractsTests
         public override void WriteEntityRef(string name) => inner.WriteEntityRef(name);
         public override void WriteCharEntity(char ch) => inner.WriteCharEntity(ch);
         public override void WriteWhitespace(string? ws) => inner.WriteWhitespace(ws);
-        public override void WriteString(string? text) => inner.WriteString(text);
+        public override void WriteString(string? text) { if (text is not null) StringsWritten.Add(text); inner.WriteString(text); }
         public override void WriteSurrogateCharEntity(char lowChar, char highChar) => inner.WriteSurrogateCharEntity(lowChar, highChar);
         public override void WriteChars(char[] buffer, int index, int count) => inner.WriteChars(buffer, index, count);
         public override void WriteRaw(char[] buffer, int index, int count) => inner.WriteRaw(buffer, index, count);
         public override void WriteRaw(string data) => inner.WriteRaw(data);
-        public override void WriteBase64(byte[] buffer, int index, int count) => inner.WriteBase64(buffer, index, count);
+        public override void WriteBase64(byte[] buffer, int index, int count) { WriteBase64Calls++; inner.WriteBase64(buffer, index, count); }
         public override void WriteBinHex(byte[] buffer, int index, int count) => inner.WriteBinHex(buffer, index, count);
         public override void WriteNmToken(string name) => inner.WriteNmToken(name);
         public override void WriteName(string name) => inner.WriteName(name);
@@ -554,6 +651,63 @@ public sealed class WcfBclInteropContractsTests
         public override string? LookupPrefix(string namespaceName) => inner.LookupPrefix(namespaceName);
         public override IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope) => inner.GetNamespacesInScope(scope);
         protected override void Dispose(bool disposing) { Disposed = true; base.Dispose(disposing); }
+    }
+
+    private sealed class BinaryCapableXmlReaderAdapter(System.Xml.XmlReader inner) : CoreXmlReader
+    {
+        private readonly CoreXmlNameTable _nameTable = new System.Text.Xml.Internal.Reader.ReaderAtomTable();
+        public int ReadElementBase64Calls { get; private set; }
+        public int ReadContentBase64Calls { get; private set; }
+
+        public override bool CanReadBinaryContent => inner.CanReadBinaryContent;
+        public override int ReadElementContentAsBase64(byte[] buffer, int index, int count)
+        {
+            int n = inner.ReadElementContentAsBase64(buffer, index, count);
+            if (n == 0) ReadElementBase64Calls++;
+            return n;
+        }
+        public override int ReadContentAsBase64(byte[] buffer, int index, int count)
+        {
+            int n = inner.ReadContentAsBase64(buffer, index, count);
+            if (n == 0) ReadContentBase64Calls++;
+            return n;
+        }
+
+        public override CoreXmlNodeType NodeType => (CoreXmlNodeType)(int)inner.NodeType;
+        public override string Name => inner.Name;
+        public override string LocalName => inner.LocalName;
+        public override string Prefix => inner.Prefix;
+        public override string NamespaceURI => inner.NamespaceURI;
+        public override string Value => inner.Value;
+        public override string BaseURI => inner.BaseURI;
+        public override int Depth => inner.Depth;
+        public override int AttributeCount => inner.AttributeCount;
+        public override bool HasValue => inner.HasValue;
+        public override bool IsEmptyElement => inner.IsEmptyElement;
+        public override bool IsDefault => inner.IsDefault;
+        public override char QuoteChar => inner.QuoteChar;
+        public override string XmlLang => inner.XmlLang;
+        public override CoreXmlSpace XmlSpace => (CoreXmlSpace)(int)inner.XmlSpace;
+        public override bool EOF => inner.EOF;
+        public override CoreXmlReadState ReadState => (CoreXmlReadState)(int)inner.ReadState;
+        public override CoreXmlNameTable NameTable => _nameTable;
+        public override string? GetAttribute(string name) => inner.GetAttribute(name);
+        public override string? GetAttribute(string name, string? namespaceURI) => inner.GetAttribute(name, namespaceURI);
+        public override string GetAttribute(int i) => inner.GetAttribute(i);
+        public override bool MoveToAttribute(string name) => inner.MoveToAttribute(name);
+        public override bool MoveToAttribute(string name, string? ns) => inner.MoveToAttribute(name, ns);
+        public override void MoveToAttribute(int i) => inner.MoveToAttribute(i);
+        public override bool MoveToFirstAttribute() => inner.MoveToFirstAttribute();
+        public override bool MoveToNextAttribute() => inner.MoveToNextAttribute();
+        public override bool MoveToElement() => inner.MoveToElement();
+        public override bool ReadAttributeValue() => inner.ReadAttributeValue();
+        public override bool Read() => inner.Read();
+        public override Task<bool> ReadAsync() => inner.ReadAsync();
+        public override void Close() => inner.Close();
+        public override string? LookupNamespace(string prefix) => inner.LookupNamespace(prefix);
+        public override string? LookupPrefix(string namespaceName) => (inner as System.Xml.IXmlNamespaceResolver)?.LookupPrefix(namespaceName);
+        public override IDictionary<string, string> GetNamespacesInScope(CoreXmlNamespaceScope scope) =>
+            (inner as System.Xml.IXmlNamespaceResolver)?.GetNamespacesInScope((System.Xml.XmlNamespaceScope)(int)scope) ?? new Dictionary<string, string>(StringComparer.Ordinal);
     }
 
     // ---- Challenger probes & regressions (#254-#258) ----

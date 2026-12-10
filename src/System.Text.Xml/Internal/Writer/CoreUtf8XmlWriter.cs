@@ -36,9 +36,16 @@ internal sealed class CoreUtf8XmlWriter : CoreXmlWriter
     private HashSet<string>? _generatedDeclarations;
     private string? _declarationPrefix;
     private int _generatedPrefixNumber;
-    // Only active depth and the current tag are retained, plus at most two small empty spares.
-    private List<Dictionary<string, string>>? _scopes;
-    private Dictionary<string, string>? _spareScope, _secondSpareScope;
+    private struct ScopeFrame
+    {
+        public int Start;
+        public Dictionary<string, string>? WideMap;
+    }
+
+    private const int WideScopeThreshold = 8;
+    // Flat depth-indexed scope stack; wide tags (> 8 bindings) lazily promote a per-frame map discarded on pop.
+    private List<ScopeFrame>? _scopeFrames;
+    private List<(string Prefix, string Uri)>? _scopeEntries;
     private bool _namespacesActive;
     // One snapshot per active element; inherited strings are shared, not copied.
     private List<(string Lang, CoreXmlSpace Space)>? _contexts;
@@ -481,7 +488,8 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     {
         if (_namespacesActive) return;
         _namespacesActive = true;
-        _scopes ??= new List<Dictionary<string, string>>();
+        _scopeFrames ??= new List<ScopeFrame>();
+        _scopeEntries ??= new List<(string Prefix, string Uri)>();
         if (_settings is not null)
         {
             _namespaceHistory ??= new List<(string Prefix, string Uri)>();
@@ -489,14 +497,88 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         }
         for (int i = 0; i < existingDepth; i++)
         {
-            var scope = new Dictionary<string, string>(StringComparer.Ordinal) { [string.Empty] = string.Empty };
-            _scopes.Add(scope);
+            _scopeFrames.Add(new ScopeFrame { Start = _scopeEntries.Count });
+            _scopeEntries.Add((string.Empty, string.Empty));
             if (_settings is not null)
             {
                 _namespaceScopeStarts!.Add(_namespaceHistory!.Count);
                 _namespaceHistory.Add((string.Empty, string.Empty));
             }
         }
+    }
+
+    private bool TryGetScopeBinding(int frameIndex, string prefix, out string? uri)
+    {
+        var frame = _scopeFrames![frameIndex];
+        if (frame.WideMap is not null)
+            return frame.WideMap.TryGetValue(prefix, out uri);
+        int end = frameIndex + 1 < _scopeFrames.Count ? _scopeFrames[frameIndex + 1].Start : _scopeEntries!.Count;
+        var entries = _scopeEntries!;
+        for (int j = frame.Start; j < end; j++)
+        {
+            if (string.Equals(entries[j].Prefix, prefix, StringComparison.Ordinal))
+            {
+                uri = entries[j].Uri;
+                return true;
+            }
+        }
+        uri = null;
+        return false;
+    }
+
+    private void AddCurrentScopeBinding(string prefix, string uri)
+    {
+        int lastIdx = _scopeFrames!.Count - 1;
+        var frame = _scopeFrames[lastIdx];
+        var entries = _scopeEntries!;
+        entries.Add((prefix, uri));
+        if (frame.WideMap is not null)
+        {
+            frame.WideMap.Add(prefix, uri);
+        }
+        else if (entries.Count - frame.Start > WideScopeThreshold)
+        {
+            var map = new Dictionary<string, string>(entries.Count - frame.Start, StringComparer.Ordinal);
+            for (int j = frame.Start; j < entries.Count; j++)
+                map[entries[j].Prefix] = entries[j].Uri;
+            frame.WideMap = map;
+            _scopeFrames[lastIdx] = frame;
+        }
+    }
+
+    private void SetCurrentScopeBinding(string prefix, string uri)
+    {
+        int lastIdx = _scopeFrames!.Count - 1;
+        var frame = _scopeFrames[lastIdx];
+        var entries = _scopeEntries!;
+        if (frame.WideMap is not null)
+        {
+            if (frame.WideMap.ContainsKey(prefix))
+            {
+                frame.WideMap[prefix] = uri;
+                for (int j = frame.Start; j < entries.Count; j++)
+                {
+                    if (string.Equals(entries[j].Prefix, prefix, StringComparison.Ordinal))
+                    {
+                        entries[j] = (prefix, uri);
+                        return;
+                    }
+                }
+                return;
+            }
+            frame.WideMap.Add(prefix, uri);
+            entries.Add((prefix, uri));
+            return;
+        }
+        for (int j = frame.Start; j < entries.Count; j++)
+        {
+            if (string.Equals(entries[j].Prefix, prefix, StringComparison.Ordinal))
+            {
+                entries[j] = (prefix, uri);
+                return;
+            }
+        }
+        AddCurrentScopeBinding(prefix, uri);
     }
 
     private void MaterializeContexts(int existingDepth)
@@ -511,20 +593,20 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
     private void Bind(string prefix, string uri)
     {
         MaterializeNamespaces(_depth);
-        var current = _scopes![^1];
+        int currentIdx = _scopeFrames!.Count - 1;
         if (_asyncStage) ChargeUriWork(checked(prefix.Length + 1));
-        if (current.TryGetValue(prefix, out string? used))
+        if (TryGetScopeBinding(currentIdx, prefix, out string? used))
         {
-            if (!SameUri(used, uri)) throw new ArgumentException("Conflicting prefix use on one start tag.", nameof(prefix));
+            if (!SameUri(used!, uri)) throw new ArgumentException("Conflicting prefix use on one start tag.", nameof(prefix));
             return;
         }
         string? inherited = string.Equals(prefix, "xml", StringComparison.Ordinal) ? XmlNamespace : prefix.Length == 0 ? string.Empty : null;
-        for (int i = _scopes.Count - 2; i >= 0; i--)
+        for (int i = currentIdx - 1; i >= 0; i--)
         {
             if (_asyncStage) ChargeUriWork(checked(prefix.Length + 1));
-            if (_scopes[i].TryGetValue(prefix, out string? binding)) { inherited = binding; break; }
+            if (TryGetScopeBinding(i, prefix, out string? binding)) { inherited = binding; break; }
         }
-        current.Add(prefix, uri); // Record inherited uses too: they cannot be rebound on this tag.
+        AddCurrentScopeBinding(prefix, uri); // Record inherited uses too: they cannot be rebound on this tag.
         if (_settings is not null) _namespaceHistory!.Add((prefix, uri));
         if (inherited is not null && SameUri(inherited, uri)) return;
         long declarationNameLength = prefix.Length == 0 ? 5L : 6L + prefix.Length;
@@ -568,9 +650,10 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
 #pragma warning restore MA0015
         }
         MaterializeNamespaces(_depth);
-        var current = _scopes![^1];
+        int currentIdx = _scopeFrames!.Count - 1;
         if (_asyncStage) ChargeUriWork(checked(prefix.Length + 1));
-        if (current.TryGetValue(prefix, out string? used) && !SameUri(used, uri))
+        bool exists = TryGetScopeBinding(currentIdx, prefix, out string? used);
+        if (exists && !SameUri(used!, uri))
         {
 #pragma warning disable MA0015 // Reached via zero-parameter WriteEndAttribute(); preserve ParamName == null.
             throw new ArgumentException("Conflicting prefix use on one start tag.");
@@ -580,8 +663,8 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         // explicit redundant declarations must still be preserved on this tag.
         if (_generatedDeclarations is null || !_generatedDeclarations.Contains(prefix)) _writer.Attribute(_attribute!, uri);
         else if (_settings is not null) _writer.MakeNamespaceDeclarationExplicit(_attribute!);
-        if (_settings is not null && !current.ContainsKey(prefix)) _namespaceHistory!.Add((prefix, uri));
-        current[prefix] = uri;
+        if (_settings is not null && !exists) _namespaceHistory!.Add((prefix, uri));
+        SetCurrentScopeBinding(prefix, uri);
     }
 
     public override void WriteStartElement(string? prefix, string localName, string? ns) =>
@@ -620,9 +703,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
             else
             {
                 if (!_namespacesActive) MaterializeNamespaces(_depth - 1);
-                _scopes!.Add(_spareScope ?? new Dictionary<string, string>(StringComparer.Ordinal));
-                _spareScope = _secondSpareScope;
-                _secondSpareScope = null;
+                _scopeFrames!.Add(new ScopeFrame { Start = _scopeEntries!.Count });
                 if (_settings is not null) _namespaceScopeStarts!.Add(_namespaceHistory!.Count);
                 Bind(prefix ?? string.Empty, ns ?? string.Empty);
                 if (_contextsActive)
@@ -657,15 +738,9 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
                     _namespaceHistory!.RemoveRange(start, _namespaceHistory.Count - start);
                     _namespaceScopeStarts.RemoveAt(_namespaceScopeStarts.Count - 1);
                 }
-                var retired = _scopes![^1];
-                _scopes.RemoveAt(_scopes.Count - 1);
-                // Retain at most two small dictionaries; wide namespace tags do not enlarge either spare.
-                if (_secondSpareScope is null && retired.Count <= 8)
-                {
-                    retired.Clear();
-                    _secondSpareScope = _spareScope;
-                    _spareScope = retired;
-                }
+                var retired = _scopeFrames![^1];
+                _scopeFrames.RemoveAt(_scopeFrames.Count - 1);
+                _scopeEntries!.RemoveRange(retired.Start, _scopeEntries.Count - retired.Start);
             }
             if (_contextsActive) _contexts!.RemoveAt(_contexts.Count - 1);
         }
@@ -688,11 +763,11 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
             if (_depth > 0) ChargeUriWork((long)_depth * (1L + prefix.Length));
             return string.Equals(prefix, "xml", StringComparison.Ordinal) ? XmlNamespace : string.Equals(prefix, "xmlns", StringComparison.Ordinal) ? XmlnsNamespace : null;
         }
-        for (int i = _scopes!.Count - 1; i >= 0; i--)
+        for (int i = _scopeFrames!.Count - 1; i >= 0; i--)
         {
             ChargeUriWork(1);
             ChargeUriWork(prefix.Length);
-            if (_scopes[i].TryGetValue(prefix, out string? uri)) return uri;
+            if (TryGetScopeBinding(i, prefix, out string? uri)) return uri;
         }
         return string.Equals(prefix, "xml", StringComparison.Ordinal) ? XmlNamespace : string.Equals(prefix, "xmlns", StringComparison.Ordinal) ? XmlnsNamespace : prefix.Length == 0 ? string.Empty : null;
     }
@@ -732,15 +807,18 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         var active = new HashSet<string>(StringComparer.Ordinal) { "xml" };
         // Charge every scope/mapping visit, even identical-reference URI matches and
         // shadowed bindings. The shared document work bound also limits failed probes.
-        for (int i = _scopes!.Count - 1; i >= 0; i--)
+        for (int i = _scopeFrames!.Count - 1; i >= 0; i--)
         {
             ChargeUriWork(1);
-            foreach (var binding in _scopes[i])
+            int start = _scopeFrames[i].Start;
+            int end = i + 1 < _scopeFrames.Count ? _scopeFrames[i + 1].Start : _scopeEntries!.Count;
+            for (int j = start; j < end; j++)
             {
-                ChargeUriWork(binding.Key.Length);
+                var binding = _scopeEntries![j];
+                ChargeUriWork(binding.Prefix.Length);
                 ChargeUriWork(1);
-                if (active.Add(binding.Key) && binding.Key.Length != 0 && SameUri(binding.Value, uri))
-                    return binding.Key;
+                if (active.Add(binding.Prefix) && binding.Prefix.Length != 0 && SameUri(binding.Uri, uri))
+                    return binding.Prefix;
             }
         }
         // Build active names once, rather than rescan all scopes for each collision.
@@ -777,8 +855,8 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
             {
                 if (prefix.Length != 0) NcName(prefix);
                 if (ns.Length == 0) prefix = string.Empty;
-                else if (prefix.Length != 0 && _namespacesActive && _scopes!.Count != 0 &&
-                    _scopes[^1].TryGetValue(prefix, out string? used) && !SameUri(used, ns))
+                else if (prefix.Length != 0 && _namespacesActive && _scopeFrames!.Count != 0 &&
+                    TryGetScopeBinding(_scopeFrames.Count - 1, prefix, out string? used) && !SameUri(used!, ns))
                     prefix = GenerateNativePrefix();
             }
         }
@@ -1232,31 +1310,60 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         if (_settings is not null)
         {
             // An empty history or newest-binding match cannot have a shadowed alias.
-            // Allocate only when a missed binding requires tracking for older entries.
+            // Track empty prefix and first non-empty prefix inline; allocate HashSet only on a 2nd distinct non-empty prefix.
+            bool sawEmptyPrefix = false;
+            string? firstNonEmptyPrefix = null;
             HashSet<string>? shadowed = null;
             for (int i = _namespaceHistory!.Count - 1; i >= 0; i--)
             {
                 var binding = _namespaceHistory[i];
                 if (chargeVisits) { ChargeUriWork(binding.Prefix.Length); ChargeUriWork(1); }
-                bool visible = shadowed?.Add(binding.Prefix) ?? true;
+                bool visible;
+                if (binding.Prefix.Length == 0)
+                {
+                    visible = !sawEmptyPrefix;
+                    sawEmptyPrefix = true;
+                }
+                else if (shadowed is not null)
+                {
+                    visible = shadowed.Add(binding.Prefix);
+                }
+                else if (firstNonEmptyPrefix is null)
+                {
+                    visible = true;
+                    firstNonEmptyPrefix = binding.Prefix;
+                }
+                else if (string.Equals(firstNonEmptyPrefix, binding.Prefix, StringComparison.Ordinal))
+                {
+                    visible = false;
+                }
+                else
+                {
+                    shadowed = new HashSet<string>(StringComparer.Ordinal) { firstNonEmptyPrefix, binding.Prefix };
+                    visible = true;
+                }
                 // Native stops at the newest URI match, even if that alias is shadowed.
                 if (SameUri(binding.Uri, ns)) return visible ? binding.Prefix : null;
-                shadowed ??= new HashSet<string>(StringComparer.Ordinal) { binding.Prefix };
             }
-            if (string.Equals(ns, XmlNamespace, StringComparison.Ordinal)) return shadowed?.Contains("xml") == true ? null : "xml";
-            if (string.Equals(ns, XmlnsNamespace, StringComparison.Ordinal)) return shadowed?.Contains("xmlns") == true ? null : "xmlns";
-            return ns.Length == 0 && shadowed?.Contains(string.Empty) != true ? string.Empty : null;
+            if (string.Equals(ns, XmlNamespace, StringComparison.Ordinal))
+                return (shadowed is not null ? shadowed.Contains("xml") : string.Equals(firstNonEmptyPrefix, "xml", StringComparison.Ordinal)) ? null : "xml";
+            if (string.Equals(ns, XmlnsNamespace, StringComparison.Ordinal))
+                return (shadowed is not null ? shadowed.Contains("xmlns") : string.Equals(firstNonEmptyPrefix, "xmlns", StringComparison.Ordinal)) ? null : "xmlns";
+            return ns.Length == 0 && !sawEmptyPrefix ? string.Empty : null;
         }
         if (string.Equals(ns, XmlNamespace, StringComparison.Ordinal)) return "xml";
         var seen = new HashSet<string>(StringComparer.Ordinal) { "xml" };
         // Only QName emission charges visits; preserve the existing LookupPrefix work policy.
-        for (int i = _scopes!.Count - 1; i >= 0; i--)
+        for (int i = _scopeFrames!.Count - 1; i >= 0; i--)
         {
             if (chargeVisits) ChargeUriWork(1);
-            foreach (var binding in _scopes[i])
+            int start = _scopeFrames[i].Start;
+            int end = i + 1 < _scopeFrames.Count ? _scopeFrames[i + 1].Start : _scopeEntries!.Count;
+            for (int j = start; j < end; j++)
             {
-                if (chargeVisits) { ChargeUriWork(binding.Key.Length); ChargeUriWork(1); }
-                if (seen.Add(binding.Key) && SameUri(binding.Value, ns)) return binding.Key;
+                var binding = _scopeEntries![j];
+                if (chargeVisits) { ChargeUriWork(binding.Prefix.Length); ChargeUriWork(1); }
+                if (seen.Add(binding.Prefix) && SameUri(binding.Uri, ns)) return binding.Prefix;
             }
         }
         return !seen.Contains(string.Empty) && ns.Length == 0 ? string.Empty : null;
