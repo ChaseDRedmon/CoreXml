@@ -2177,60 +2177,11 @@ public ref partial struct Utf8XmlTokenReader
         return -1;
     }
 
-    internal static bool IsValidEntityBody(ReadOnlySpan<byte> body)
-    {
-        if (body.IsEmpty) return false;
-        if (body[0] == (byte)'#')
-        {
-            return TryDecodeCharacterReference(body[1..], out _);
-        }
-        return body.SequenceEqual("amp"u8) ||
-               body.SequenceEqual("lt"u8) ||
-               body.SequenceEqual("gt"u8) ||
-               body.SequenceEqual("quot"u8) ||
-               body.SequenceEqual("apos"u8);
-    }
+    internal static bool IsValidEntityBody(ReadOnlySpan<byte> body) =>
+        Internal.Utf8XmlPrimitives.IsValidEntityBody(body);
 
-    internal static bool TryDecodeCharacterReference(ReadOnlySpan<byte> digits, out int scalar)
-    {
-        scalar = 0;
-        if (digits.IsEmpty) return false;
-        bool hex = digits[0] == (byte)'x';
-        if (hex)
-        {
-            digits = digits[1..];
-            if (digits.IsEmpty) return false;
-            int val = 0;
-            for (int i = 0; i < digits.Length; i++)
-            {
-                byte b = digits[i];
-                int d = b switch
-                {
-                    >= (byte)'0' and <= (byte)'9' => b - '0',
-                    >= (byte)'a' and <= (byte)'f' => b - 'a' + 10,
-                    >= (byte)'A' and <= (byte)'F' => b - 'A' + 10,
-                    _ => -1
-                };
-                if (d < 0) return false;
-                val = (val << 4) | d;
-                if (val > 0x10FFFF) return false;
-            }
-            scalar = val;
-        }
-        else
-        {
-            int val = 0;
-            for (int i = 0; i < digits.Length; i++)
-            {
-                byte b = digits[i];
-                if (b is < (byte)'0' or > (byte)'9') return false;
-                val = val * 10 + (b - '0');
-                if (val > 0x10FFFF) return false;
-            }
-            scalar = val;
-        }
-        return scalar is 0x9 or 0xA or 0xD or >= 0x20 and <= 0xD7FF or >= 0xE000 and <= 0xFFFD or >= 0x10000 and <= 0x10FFFF;
-    }
+    internal static bool TryDecodeCharacterReference(ReadOnlySpan<byte> digits, out int scalar) =>
+        Internal.Utf8XmlPrimitives.TryDecodeCharacterReference(digits, out scalar);
 
     private static bool ValidateUtf8ScalarInSpan(ReadOnlySpan<byte> data, ref int index, bool isFinalBlock, out bool needMore)
     {
@@ -2279,7 +2230,7 @@ public ref partial struct Utf8XmlTokenReader
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsXmlSpace(byte b) => b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n';
+    private static bool IsXmlSpace(byte b) => Internal.Utf8XmlPrimitives.IsXmlSpace(b);
 
     private bool HasMoreData()
     {

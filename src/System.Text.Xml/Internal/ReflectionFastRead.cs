@@ -1785,18 +1785,7 @@ internal static class ReflectionFastRead
     {
         valid4e = false;
         if (string.IsNullOrEmpty(name) || !XmlNameCharacters.IsNCName(name.AsSpan())) return false;
-        valid4e = IsFourthEditionNCName(name);
-        return true;
-    }
-
-    private static bool IsFourthEditionNCName(string name)
-    {
-        for (int i = 0; i < name.Length; i++)
-        {
-            char c = name[i];
-            if (c == ':' || !(i == 0 ? XmlNameCharacters.IsFourthEditionStart(c) : XmlNameCharacters.IsFourthEditionCharacter(c)))
-                return false;
-        }
+        valid4e = XmlNameCharacters.IsFourthEditionNCName(name);
         return true;
     }
 

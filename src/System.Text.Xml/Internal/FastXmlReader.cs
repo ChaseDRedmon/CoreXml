@@ -1474,32 +1474,8 @@ public ref struct FastXmlReader
     private static bool IsNamespaceDeclaration(ReadOnlySpan<byte> name) =>
         name.SequenceEqual("xmlns"u8) || (name.Length >= 6 && name.Slice(0, 6).SequenceEqual("xmlns:"u8));
 
-    private static bool IsValidFourthEditionUtf8NCName(ReadOnlySpan<byte> utf8)
-    {
-        if (utf8.IsEmpty) return false;
-        for (int i = 0; i < utf8.Length;)
-        {
-            byte b = utf8[i];
-            if (b < 0x80)
-            {
-                if (b == (byte)':') return false;
-                bool ok = i == 0
-                    ? (b >= (byte)'A' && b <= (byte)'Z') || (b >= (byte)'a' && b <= (byte)'z') || b == (byte)'_'
-                    : (b >= (byte)'A' && b <= (byte)'Z') || (b >= (byte)'a' && b <= (byte)'z') || b == (byte)'_' ||
-                      (b >= (byte)'0' && b <= (byte)'9') || b == (byte)'-' || b == (byte)'.';
-                if (!ok) return false;
-                i++;
-                continue;
-            }
-            if (Rune.DecodeFromUtf8(utf8.Slice(i), out Rune rune, out int consumed) != OperationStatus.Done)
-                return false;
-            int scalar = rune.Value;
-            if (scalar == ':' || !(i == 0 ? XmlNameCharacters.IsFourthEditionStart(scalar) : XmlNameCharacters.IsFourthEditionCharacter(scalar)))
-                return false;
-            i += consumed;
-        }
-        return true;
-    }
+    private static bool IsValidFourthEditionUtf8NCName(ReadOnlySpan<byte> utf8) =>
+        XmlNameCharacters.IsUtf8NCName(utf8, fourthEdition: true);
 
     private static bool AreAttributeReferencesValid(ReadOnlySpan<byte> val)
     {
@@ -1511,24 +1487,10 @@ public ref struct FastXmlReader
             int refStart = i + amp + 1;
             int semi = val.Slice(refStart).IndexOf((byte)';');
             if (semi < 0) return false;
-            if (!IsValidCharOrPredefinedRef(val.Slice(refStart, semi))) return false;
+            if (!Utf8XmlPrimitives.IsValidEntityBody(val.Slice(refStart, semi))) return false;
             i = refStart + semi + 1;
         }
         return true;
-    }
-
-    private static bool IsValidCharOrPredefinedRef(ReadOnlySpan<byte> entity)
-    {
-        if (entity.SequenceEqual("amp"u8) || entity.SequenceEqual("lt"u8) ||
-            entity.SequenceEqual("gt"u8) || entity.SequenceEqual("quot"u8) ||
-            entity.SequenceEqual("apos"u8))
-            return true;
-        if (entity.Length > 1 && entity[0] == (byte)'#')
-        {
-            bool hex = entity[1] == (byte)'x';
-            return TryParseCodePoint(entity.Slice(hex ? 2 : 1), hex, out long v) && IsLegalCodePoint(v);
-        }
-        return false;
     }
 
     private static readonly UTF8Encoding s_strictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
@@ -1543,7 +1505,7 @@ public ref struct FastXmlReader
             return true;
         }
         ReadOnlySpan<byte> tail = bytes.Slice(firstNonFast);
-        if (!HasNoForbiddenXmlBytes(tail))
+        if (!Utf8XmlPrimitives.HasNoForbiddenXmlBytes(tail))
         {
             text = "";
             StructuralError = true;
@@ -1562,39 +1524,11 @@ public ref struct FastXmlReader
         }
     }
 
-    private static bool HasNoForbiddenXmlBytes(ReadOnlySpan<byte> bytes)
-    {
-        // Reject illegal XML 1.0 control bytes (< 0x20 other than TAB/LF/CR) via SIMD range scan.
-        ReadOnlySpan<byte> ctrlScan = bytes;
-        while (!ctrlScan.IsEmpty)
-        {
-            int idx = ctrlScan.IndexOfAnyExceptInRange((byte)0x20, (byte)0xFF);
-            if (idx < 0) break;
-            if (!IsLegalXmlChar(ctrlScan[idx])) return false;
-            ctrlScan = ctrlScan.Slice(idx + 1);
-        }
+    private static bool HasNoForbiddenXmlBytes(ReadOnlySpan<byte> bytes) =>
+        Utf8XmlPrimitives.HasNoForbiddenXmlBytes(bytes);
 
-        // Reject U+FFFE (EF BF BE) and U+FFFF (EF BF BF) via SIMD 2-byte pattern scan.
-        ReadOnlySpan<byte> ffPrefix = [0xEF, 0xBF];
-        ReadOnlySpan<byte> ffScan = bytes;
-        while (ffScan.Length >= 3)
-        {
-            int idx = ffScan.IndexOf(ffPrefix);
-            if (idx < 0 || idx + 2 >= ffScan.Length) break;
-            if (ffScan[idx + 2] >= 0xBE) return false;
-            ffScan = ffScan.Slice(idx + 2);
-        }
-
-        return true;
-    }
-
-    private static bool IsValidXmlUtf8(ReadOnlySpan<byte> bytes)
-    {
-        int firstNonFast = bytes.IndexOfAnyExceptInRange((byte)0x20, (byte)0x7F);
-        if (firstNonFast < 0) return true;
-        ReadOnlySpan<byte> tail = bytes.Slice(firstNonFast);
-        return System.Text.Unicode.Utf8.IsValid(tail) && HasNoForbiddenXmlBytes(tail);
-    }
+    private static bool IsValidXmlUtf8(ReadOnlySpan<byte> bytes) =>
+        Utf8XmlPrimitives.IsValidXmlUtf8(bytes);
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private readonly int IndexOf(byte b, int from)
@@ -1662,7 +1596,7 @@ public ref struct FastXmlReader
                     }
                     int refStart = i + 1;
                     int semi = text.Slice(refStart).IndexOf((byte)';');
-                    if (semi < 0 || !TryAppendEntity(dest, ref written, text.Slice(refStart, semi)))
+                    if (semi < 0 || !Utf8XmlPrimitives.TryAppendEntity(text.Slice(refStart, semi), dest, ref written))
                     {
                         StructuralError = true;
                         return "";
@@ -1688,62 +1622,4 @@ public ref struct FastXmlReader
             if (rented is not null) ArrayPool<char>.Shared.Return(rented);
         }
     }
-
-    private static bool TryAppendEntity(Span<char> dest, ref int written, ReadOnlySpan<byte> entity)
-    {
-        if (entity.SequenceEqual("amp"u8)) { dest[written++] = '&'; return true; }
-        if (entity.SequenceEqual("lt"u8)) { dest[written++] = '<'; return true; }
-        if (entity.SequenceEqual("gt"u8)) { dest[written++] = '>'; return true; }
-        if (entity.SequenceEqual("quot"u8)) { dest[written++] = '"'; return true; }
-        if (entity.SequenceEqual("apos"u8)) { dest[written++] = '\''; return true; }
-        if (entity.Length > 1 && entity[0] == (byte)'#')
-        {
-            bool hex = entity[1] == (byte)'x';
-            if (!TryParseCodePoint(entity.Slice(hex ? 2 : 1), hex, out long value) || !IsLegalCodePoint(value))
-                return false;
-            if (value < 0x10000)
-            {
-                dest[written++] = (char)value;
-                return true;
-            }
-            dest[written++] = (char)(0xD800 + (int)((value - 0x10000) >> 10));
-            dest[written++] = (char)(0xDC00 + (int)((value - 0x10000) & 0x3FF));
-            return true;
-        }
-        return false;
-    }
-
-    private static bool TryParseCodePoint(ReadOnlySpan<byte> s, bool hex, out long value)
-    {
-        if (s.IsEmpty) { value = 0; return false; }
-        int radix = hex ? 16 : 10;
-        long acc = 0;
-        for (int i = 0; i < s.Length; i++)
-        {
-            byte c = s[i];
-            int d;
-            if (hex)
-            {
-                if (c >= (byte)'0' && c <= (byte)'9') d = c - (byte)'0';
-                else if (c >= (byte)'a' && c <= (byte)'f') d = c - (byte)'a' + 10;
-                else if (c >= (byte)'A' && c <= (byte)'F') d = c - (byte)'A' + 10;
-                else { value = 0; return false; }
-            }
-            else
-            {
-                if (c >= (byte)'0' && c <= (byte)'9') d = c - (byte)'0';
-                else { value = 0; return false; }
-            }
-            if (acc > (long.MaxValue - d) / radix) { value = 0; return false; }
-            acc = acc * radix + d;
-        }
-        value = acc;
-        return true;
-    }
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static bool IsLegalXmlChar(byte b) => b >= 0x20 || b == 0x9 || b == 0xA || b == 0xD;
-
-    private static bool IsLegalCodePoint(long v) =>
-        v == 0x9 || v == 0xA || v == 0xD || (v >= 0x20 && v <= 0xD7FF) || (v >= 0xE000 && v <= 0xFFFD) || (v >= 0x10000 && v <= 0x10FFFF);
 }

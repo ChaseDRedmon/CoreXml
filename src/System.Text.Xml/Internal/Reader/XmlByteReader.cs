@@ -447,21 +447,10 @@ internal sealed class XmlByteReader : CoreXmlReader
         while (pos < _length && IsNameByte(_bytes[pos])) pos++;
         ReadOnlySpan<byte> nameSpan = _bytes.AsSpan(nameStart, pos - nameStart);
         _pos = pos;
-        string fullName;
-        if (TryValidateAsciiQName(nameSpan, out bool hasColon))
-        {
-            fullName = _nameTable.AddUtf8(nameSpan);
-        }
-        else
-        {
-            if (Ascii.IsValid(nameSpan))
-                RequireFallback("Invalid XML name.");
-            string decoded = Encoding.UTF8.GetString(nameSpan);
-            if (!IsValidQName(decoded))
-                RequireFallback("Invalid XML name.");
-            fullName = _nameTable.Add(decoded);
-            hasColon = fullName.Contains(':', StringComparison.Ordinal);
-        }
+        if (!XmlNameCharacters.TryValidateUtf8QName(nameSpan, _fourthEdition, out int nameColon))
+            RequireFallback("Invalid XML name.");
+        string fullName = _nameTable.AddUtf8(nameSpan);
+        bool hasColon = nameColon >= 0;
         if (_elementStack.Count == 0) _rootElementSeen = true;
 
         SkipWhitespace();
@@ -558,20 +547,9 @@ internal sealed class XmlByteReader : CoreXmlReader
             int anStart = _pos;
             while (_pos < _length && IsNameByte(_bytes[_pos])) _pos++;
             ReadOnlySpan<byte> attrNameSpan = _bytes.AsSpan(anStart, _pos - anStart);
-            string attrFullName;
-            if (TryValidateAsciiQName(attrNameSpan, out _))
-            {
-                attrFullName = _nameTable.AddUtf8(attrNameSpan);
-            }
-            else
-            {
-                if (Ascii.IsValid(attrNameSpan))
-                    RequireFallback("Invalid XML attribute name.");
-                string decodedAttr = Encoding.UTF8.GetString(attrNameSpan);
-                if (!IsValidQName(decodedAttr))
-                    RequireFallback("Invalid XML attribute name.");
-                attrFullName = _nameTable.Add(decodedAttr);
-            }
+            if (!XmlNameCharacters.TryValidateUtf8QName(attrNameSpan, _fourthEdition, out _))
+                RequireFallback("Invalid XML attribute name.");
+            string attrFullName = _nameTable.AddUtf8(attrNameSpan);
 
             if (usingLexicalSet)
             {
@@ -800,8 +778,7 @@ internal sealed class XmlByteReader : CoreXmlReader
             return;
         }
 
-        string fullName = Encoding.UTF8.GetString(nameSpan);
-        if (!IsValidQName(fullName))
+        if (!XmlNameCharacters.TryValidateUtf8QName(nameSpan, _fourthEdition, out _))
             RequireFallback("Invalid XML name.");
         SkipWhitespace();
         if (_pos >= _length || _bytes[_pos] != (byte)'>')
@@ -968,49 +945,12 @@ internal sealed class XmlByteReader : CoreXmlReader
     }
 
     // ---- Helpers ----
-    private static bool TryValidateAsciiQName(ReadOnlySpan<byte> utf8, out bool hasColon)
-    {
-        hasColon = false;
-        if (utf8.IsEmpty) return false;
-        int colon = -1;
-        for (int i = 0; i < utf8.Length; i++)
-        {
-            byte b = utf8[i];
-            if (b >= 0x80) return false;
-            if (b == (byte)':')
-            {
-                if (colon >= 0 || i == 0 || i == utf8.Length - 1) return false;
-                colon = i;
-                hasColon = true;
-                continue;
-            }
-            bool isStart = i == 0 || i == colon + 1;
-            bool ok = isStart
-                ? (b >= (byte)'A' && b <= (byte)'Z') || (b >= (byte)'a' && b <= (byte)'z') || b == (byte)'_'
-                : (b >= (byte)'A' && b <= (byte)'Z') || (b >= (byte)'a' && b <= (byte)'z') || b == (byte)'_' ||
-                  (b >= (byte)'0' && b <= (byte)'9') || b == (byte)'-' || b == (byte)'.';
-            if (!ok) return false;
-        }
-        return true;
-    }
-
     private static bool IsNameByte(byte b) =>
         b == (byte)'-' || b == (byte)':' || b == (byte)'.' || b == (byte)'_' ||
         (b >= (byte)'0' && b <= (byte)'9') ||
         (b >= (byte)'A' && b <= (byte)'Z') ||
         (b >= (byte)'a' && b <= (byte)'z') ||
         b > (byte)127;
-
-    private bool IsValidQName(string name)
-    {
-        if (name.Length == 0) return false;
-        int colon = name.IndexOf(':', StringComparison.Ordinal);
-        if (colon < 0)
-            return XmlNameCharacters.IsNCName(name, _fourthEdition);
-        if (name.IndexOf(':', colon + 1) >= 0) return false;
-        return XmlNameCharacters.IsNCName(name.AsSpan(0, colon), _fourthEdition) &&
-               XmlNameCharacters.IsNCName(name.AsSpan(colon + 1), _fourthEdition);
-    }
 
     private static int FirstWhitespace(string s)
     {
@@ -1092,65 +1032,13 @@ internal sealed class XmlByteReader : CoreXmlReader
 
     private static int WriteEntityTo(ReadOnlySpan<byte> entity, Span<char> dest)
     {
-        if (entity.Length > 1 && entity[0] == (byte)'#')
-        {
-            bool hex = entity[1] == (byte)'x';
-            int code = 0;
-            bool ok = true;
-            int start = hex ? 2 : 1;
-            if (start >= entity.Length) ok = false;
-            for (int k = start; k < entity.Length && ok; k++)
-            {
-                byte c = entity[k];
-                if (hex)
-                {
-                    if (!IsHexDigit(c)) { ok = false; break; }
-                    code = code * 16 + HexValue(c);
-                }
-                else
-                {
-                    if (!IsDecimalDigit(c)) { ok = false; break; }
-                    code = code * 10 + (c - (byte)'0');
-                }
-                if (code > 0x10FFFF) { ok = false; break; }
-            }
-            if (ok)
-            {
-                if (code < 0x10000)
-                {
-                    dest[0] = (char)code;
-                    return 1;
-                }
-                int adj = code - 0x10000;
-                dest[0] = (char)(0xD800 + (adj >> 10));
-                dest[1] = (char)(0xDC00 + (adj & 0x3FF));
-                return 2;
-            }
-        }
-        else if (entity.SequenceEqual("amp"u8)) { dest[0] = '&'; return 1; }
-        else if (entity.SequenceEqual("lt"u8)) { dest[0] = '<'; return 1; }
-        else if (entity.SequenceEqual("gt"u8)) { dest[0] = '>'; return 1; }
-        else if (entity.SequenceEqual("quot"u8)) { dest[0] = '"'; return 1; }
-        else if (entity.SequenceEqual("apos"u8)) { dest[0] = '\''; return 1; }
+        int written = 0;
+        if (Utf8XmlPrimitives.TryAppendEntity(entity, dest, ref written))
+            return written;
         return Encoding.UTF8.GetChars(entity, dest);
     }
 
-    private static string NormalizeLineEndings(string s)
-    {
-        if (!s.Contains('\r', StringComparison.Ordinal)) return s;
-        var sb = new StringBuilder(s.Length);
-        for (int i = 0; i < s.Length; i++)
-        {
-            char c = s[i];
-            if (c == '\r')
-            {
-                sb.Append('\n');
-                if (i + 1 < s.Length && s[i + 1] == '\n') i++;
-            }
-            else sb.Append(c);
-        }
-        return sb.ToString();
-    }
+    private static string NormalizeLineEndings(string s) => Utf8XmlPrimitives.NormalizeLineEndings(s);
 
     private int ReadCharReference(int pos, bool inAttribute)
     {
@@ -1181,9 +1069,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         if (j >= _length || _bytes[j] != (byte)';')
             throw new ParserFailure(ParserErrorCode.MalformedSubset, "Malformed character reference.", Location);
         ReadOnlySpan<byte> entityName = _bytes.AsSpan(nameStart, j - nameStart);
-        if (!entityName.SequenceEqual("amp"u8) && !entityName.SequenceEqual("lt"u8) &&
-            !entityName.SequenceEqual("gt"u8) && !entityName.SequenceEqual("quot"u8) &&
-            !entityName.SequenceEqual("apos"u8))
+        if (!Utf8XmlPrimitives.TryDecodePredefinedEntity(entityName, out _))
         {
             string name = Encoding.UTF8.GetString(entityName);
             RequireFallback($"Named entity reference '&{name};' is not supported by the byte reader");
@@ -1196,30 +1082,9 @@ internal sealed class XmlByteReader : CoreXmlReader
     private static bool IsHexDigit(byte b) =>
         (b >= (byte)'0' && b <= (byte)'9') || (b >= (byte)'a' && b <= (byte)'f') || (b >= (byte)'A' && b <= (byte)'F');
 
-    private static bool HasOnlyValidXmlChars(ReadOnlySpan<char> s)
-    {
-        for (int i = 0; i < s.Length; i++)
-        {
-            char c = s[i];
-            if ((uint)(c - 0x20) <= (0xD7FF - 0x20)) continue;
-            if (c is '\t' or '\n' or '\r') continue;
-            if (c >= 0xE000 && c <= 0xFFFD) continue;
-            if (char.IsHighSurrogate(c))
-            {
-                if (i + 1 >= s.Length || !char.IsLowSurrogate(s[i + 1])) return false;
-                i++;
-                continue;
-            }
-            return false;
-        }
-        return true;
-    }
+    private static bool HasOnlyValidXmlChars(ReadOnlySpan<char> s) => Utf8XmlPrimitives.HasOnlyValidXmlChars(s);
 
-    private static bool IsXmlChar(int code) =>
-        code == 0x9 || code == 0xA || code == 0xD
-        || (code >= 0x20 && code <= 0xD7FF)
-        || (code >= 0xE000 && code <= 0xFFFD)
-        || (code >= 0x10000 && code <= 0x10FFFF);
+    private static bool IsXmlChar(int code) => Utf8XmlPrimitives.IsXmlChar(code);
 
     private static (int line, int column) LinePositionOf(byte[] bytes, int startPos, int pos)
     {
