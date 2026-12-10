@@ -1,0 +1,1039 @@
+using System.Text.Xml.Internal;
+using Microsoft.CodeAnalysis;
+using Microsoft.CodeAnalysis.CSharp;
+using Microsoft.CodeAnalysis.CSharp.Syntax;
+
+namespace System.Text.Xml.SourceGeneration;
+
+public sealed partial class XmlSerializerGenerator
+{
+    private static void AddModel(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, List<INamedTypeSymbol> models, Dictionary<INamedTypeSymbol, SortedSet<string>> collections)
+    {
+        if (models.Exists(t => SymbolEqualityComparer.Default.Equals(t, model))) return;
+        models.Add(model);
+        collections[model] = new(StringComparer.Ordinal);
+        if (model.IsGenericType) return;
+        foreach (var property in Properties(model).Where(p => GetKind(coreAssembly, p) is not null))
+            foreach (var nested in ObjectTypes(coreAssembly, module, property.Type, collections[model])) AddModel(coreAssembly, module, nested, models, collections);
+    }
+
+    private static bool Validate(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, INamedTypeSymbol model, DiagnosticBag diagnostics, HashSet<INamedTypeSymbol> validated, bool structural = false)
+    {
+        if (!validated.Add(model) && !structural) return true;
+        string? reason = structural ? ValidateStructuralStruct(coreAssembly, module, binding, model) : null;
+        var parameterized = structural ? null : ScalarConstructor(coreAssembly, module, model, out reason);
+        if (reason is not null)
+        {
+            diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), reason, model);
+            return false;
+        }
+        if (!structural && (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsGenericType || model.ContainingType is not null || model.DeclaredAccessibility != Accessibility.Public))
+            reason = "only public, nonnested, nongeneric concrete classes are supported";
+        else if (parameterized is null && model.InstanceConstructors.All(c => c.Parameters.Length != 0 || c.DeclaredAccessibility != Accessibility.Public))
+            reason = "a public parameterless constructor is required";
+        else if (parameterized is null && model.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public &&
+            IsErrorObsolete(c)))
+            reason = "a public parameterless constructor not marked Obsolete(error: true) is required";
+        else
+        {
+            if (parameterized is null)
+                foreach (var member in AllProperties(model).Cast<ISymbol>().Concat(AllFields(model)))
+                    if (member is IPropertySymbol { IsRequired: true } or IFieldSymbol { IsRequired: true })
+                    { reason = $"required member '{member.Name}' prevents generated construction"; break; }
+            if (reason is null && parameterized is not null && !CanEmitConstructor(coreAssembly, module, binding, model, parameterized))
+                reason = "the scalar constructor or C0 metadata factory cannot be emitted with the expected globally bound identity";
+            for (var level = model; reason is null && level is not null; level = level.BaseType)
+                if (level.GetMembers().OfType<IPropertySymbol>().Any(p => GetCreationHandling(coreAssembly, p) is not null &&
+                    (p.IsStatic || p.IsIndexer || p.GetMethod?.DeclaredAccessibility != Accessibility.Public)))
+                    reason = "creation policy requires a public instance nonindexed getter";
+            if (reason is null)
+                foreach (var property in Properties(model))
+                {
+                    var condition = GetIgnoreCondition(coreAssembly, property);
+                    if (condition is not (null or 0 or 1 or 2 or 3 or 4 or 5))
+                    { reason = $"property '{property.Name}' has an invalid XmlIgnore condition"; break; }
+                    var creation = GetCreationHandling(coreAssembly, property);
+                    if (creation is not (null or 0 or 1))
+                    { reason = $"property '{property.Name}' has an invalid creation policy"; break; }
+                    if (creation == 1 && (condition is 1 or 5 || parameterized is not null ||
+!string.Equals(GetKind(coreAssembly, property), "Element", StringComparison.Ordinal) ||
+                        property.Type is not INamedTypeSymbol list || !IsFrameworkType(module, list.OriginalDefinition, "System.Collections.Generic.List`1") ||
+                        list.TypeArguments.Length != 1 || list.TypeArguments[0].SpecialType != SpecialType.System_Int32))
+                    { reason = $"property '{property.Name}' does not support Populate"; break; }
+                    if (condition == 1)
+                    {
+                        if (Find(coreAssembly, property, Required) is not null) { reason = $"property '{property.Name}' has conflicting XmlIgnore and XmlRequired attributes"; break; }
+                        continue;
+                    }
+                    if (string.Equals(GetKind(coreAssembly, property), "Text", StringComparison.Ordinal) && condition is 2 or 3 or 4 or 5 ||
+                        condition == 3 && !property.Type.IsReferenceType && property.Type.OriginalDefinition.SpecialType != SpecialType.System_Nullable_T)
+                    { reason = $"property '{property.Name}' does not support this XmlIgnore write condition"; break; }
+                    bool bound = ConstructorBound(parameterized, property);
+                    if (condition == 5 && (Find(coreAssembly, property, Required) is not null || bound ||
+                        parameterized is not null && Initializers(coreAssembly, model, parameterized).Contains(property, SymbolEqualityComparer.Default)))
+                    { reason = $"property '{property.Name}' cannot ignore required or creator-associated input"; break; }
+                    if (!bound && parameterized is null && property.SetMethod?.IsInitOnly == true) { reason = $"property '{property.Name}' is init-only"; break; }
+                    if (IsErrorObsolete(property) || IsErrorObsolete(property.GetMethod!) ||
+                        creation != 1 && !bound && property.SetMethod is { DeclaredAccessibility: Accessibility.Public } setter && IsErrorObsolete(setter))
+                    { reason = $"property '{property.Name}' requires generated access not marked Obsolete(error: true)"; break; }
+                    if (string.Equals(GetKind(coreAssembly, property), "Element", StringComparison.Ordinal) && CanEmitOpaqueElement(coreAssembly, module, binding, property.Type)) continue;
+                    if (!ValidateType(coreAssembly, module, binding, property.Type, diagnostics, validated, out reason)) { reason = $"property '{property.Name}': {reason}"; break; }
+                }
+            if (reason is null) reason = ValidateFields(coreAssembly, binding, model, parameterized);
+            bool useFifthEditionNames = SupportsFifthEditionNames(coreAssembly, binding);
+            if (reason is null) reason = ValidateMappings(coreAssembly, model, useFifthEditionNames);
+            if (reason is null && string.Equals(GetRootNamespace(coreAssembly, model), "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal)) reason = "root uses a reserved xmlns name or namespace";
+            if (reason is null)
+            {
+                var root = GetRoot(coreAssembly, model);
+                // Keep implicit CLR spelling and its old admission; reflection encodes Fifth-only CLR names.
+                bool explicitRoot = Find(coreAssembly, model, Root)?.ConstructorArguments.FirstOrDefault().Value is string;
+                reason = ValidateXmlName(root, "root", useFifthEditionNames: useFifthEditionNames && explicitRoot);
+            }
+        }
+        if (reason is null) return true;
+        diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), reason, model);
+        return false;
+    }
+
+    private static string StructReceiver(INamedTypeSymbol model, string box) =>
+        "global::System.Runtime.CompilerServices.Unsafe.Unbox<" + model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">(" + box + ")";
+
+    private static string? ValidateStructuralStruct(IAssemblySymbol coreAssembly, IModuleSymbol module,
+        (SemanticModel Model, int Position) binding, INamedTypeSymbol model)
+    {
+        if (UnmappedAttribute(model, coreAssembly) is not null)
+            return "StructuralStruct does not support a local XmlUnmappedMemberHandling override";
+        if (model.TypeKind != TypeKind.Struct || model.IsRecord || model.IsReadOnly || model.IsRefLikeType ||
+            model.IsGenericType || model.ContainingType is not null || model.DeclaredAccessibility != Accessibility.Public ||
+            IsScalar(coreAssembly, model) || model.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T ||
+            model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
+            model.InstanceConstructors.Any(c => !c.IsImplicitlyDeclared) ||
+            model.GetAttributes().Any(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass?.ContainingAssembly, coreAssembly) &&
+                a.AttributeClass!.Name is not "XmlRootAttribute") ||
+            model.AllInterfaces.Any(i => s_xmlOnCallbackNames.Any(n =>
+                SymbolEqualityComparer.Default.Equals(i, coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.IXmlOn" + n)))) ||
+            AllFields(model).Any(f => f.IsRequired || f.GetAttributes().Any(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass?.ContainingAssembly, coreAssembly))))
+            return "StructuralStruct requires an ordinary public top-level mutable nongeneric struct with implicit construction, no mapped fields or callbacks";
+        var properties = Properties(model).ToArray();
+        if (!properties.Any(p => GetKind(coreAssembly, p) is not null) || AllProperties(model).Any(p => p.IsRequired || p.SetMethod?.IsInitOnly == true ||
+            Find(coreAssembly, p, Required) is not null || GetCreationHandling(coreAssembly, p) is not null ||
+            p.GetAttributes().Any(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass?.ContainingAssembly, coreAssembly) &&
+                (p.IsStatic || p.IsIndexer || p.GetMethod?.DeclaredAccessibility != Accessibility.Public ||
+                 a.AttributeClass!.Name is not ("XmlElementAttribute" or "XmlAttributeAttribute" or "XmlTextAttribute" or "XmlIgnoreAttribute" or "XmlPropertyOrderAttribute")))) || properties.Any(p =>
+                p.RefKind != RefKind.None || p.SetMethod?.DeclaredAccessibility != Accessibility.Public ||
+                !IsScalar(coreAssembly, p.Type) || !SymbolEqualityComparer.Default.Equals(p.ContainingType, model)))
+            return "StructuralStruct requires public ordinary read/write scalar properties without required, init or population semantics";
+        // Framework reference facades may place Unsafe separately from Object. References are trusted
+        // inputs, not authenticated publishers; never admit a source or ambiguous name-only definition.
+        var objectAssembly = binding.Model.Compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
+        var unsafeType = objectAssembly.GetTypeByMetadataName("System.Runtime.CompilerServices.Unsafe") ??
+            objectAssembly.ResolveForwardedType("System.Runtime.CompilerServices.Unsafe");
+        if (unsafeType is null)
+        {
+            var definitions = module.ReferencedAssemblySymbols.Where(a => string.Equals(a.Identity.Name, "System.Runtime.CompilerServices.Unsafe", StringComparison.Ordinal) &&
+                a.Identity.PublicKeyToken.SequenceEqual(new byte[] { 0xb0, 0x3f, 0x5f, 0x7f, 0x11, 0xd5, 0x0a, 0x3a }))
+                .Select(a => a.GetTypeByMetadataName("System.Runtime.CompilerServices.Unsafe") ??
+                    a.ResolveForwardedType("System.Runtime.CompilerServices.Unsafe"))
+                .OfType<INamedTypeSymbol>().Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).Take(2).ToArray();
+            unsafeType = definitions.Length == 1 ? definitions[0] : null;
+        }
+        if (unsafeType is null || !IsFrameworkType(module, unsafeType, "System.Runtime.CompilerServices.Unsafe") ||
+            !CanEmitType(binding, unsafeType) || !CanEmitType(binding, model))
+            return "StructuralStruct requires genuine globally bound framework Unsafe";
+        var methods = unsafeType.GetMembers("Unbox").OfType<IMethodSymbol>().Where(m =>
+            m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && !m.IsVararg && !IsErrorObsolete(m) &&
+            m.Arity == 1 && m.ReturnsByRef && !m.ReturnsByRefReadonly &&
+            SymbolEqualityComparer.Default.Equals(m.ReturnType, m.TypeParameters[0]) &&
+            m.TypeParameters[0].HasValueTypeConstraint && !m.TypeParameters[0].AllowsRefLikeType &&
+            !m.TypeParameters[0].HasUnmanagedTypeConstraint && !m.TypeParameters[0].HasReferenceTypeConstraint &&
+            // Imported struct constraints can include System.ValueType (and the implied new() flag).
+            // Neither is an additional restriction; interfaces and other base constraints are.
+            m.TypeParameters[0].ConstraintTypes.All(t => SymbolEqualityComparer.Default.Equals(t,
+                binding.Model.Compilation.GetSpecialType(SpecialType.System_ValueType))) &&
+            m.Parameters.Length == 1 && m.Parameters[0].RefKind == RefKind.None &&
+            !m.Parameters[0].IsOptional && !m.Parameters[0].IsParams &&
+            m.Parameters[0].Type.SpecialType == SpecialType.System_Object).ToArray();
+        if (methods.Length != 1) return "framework Unsafe.Unbox must return writable ref T from object with the struct constraint";
+        string receiver = StructReceiver(model, "default(object)!");
+        var invocation = SyntaxFactory.ParseExpression(receiver);
+        if (binding.Model.GetSpeculativeSymbolInfo(binding.Position, invocation, SpeculativeBindingOption.BindAsExpression).Symbol is not IMethodSymbol bound ||
+            !SymbolEqualityComparer.Default.Equals(bound.OriginalDefinition, methods[0]) || !bound.ReturnsByRef || bound.ReturnsByRefReadonly ||
+            !SymbolEqualityComparer.Default.Equals(bound.ReturnType, model) ||
+            !SymbolEqualityComparer.Default.Equals(binding.Model.GetSpeculativeTypeInfo(binding.Position, invocation,
+                SpeculativeBindingOption.BindAsExpression).Type, model))
+            return "Unsafe.Unbox receiver cannot be emitted with the expected ref-return identity";
+        foreach (var property in properties)
+        {
+            var access = SyntaxFactory.ParseExpression(receiver + "." + Escape(property.Name));
+            if (!CanEmitType(binding, property.Type) || !SymbolEqualityComparer.Default.Equals(property,
+                binding.Model.GetSpeculativeSymbolInfo(binding.Position, access, SpeculativeBindingOption.BindAsExpression).Symbol))
+                return $"property '{property.Name}' cannot bind on the writable unboxed receiver";
+            string call = "new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(\"v\", typeof(" +
+                property.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "), static o => " + StructReceiver(model, "o") + "." + Escape(property.Name) +
+                ", static (o,v) => " + StructReceiver(model, "o") + "." + Escape(property.Name) + " = (" +
+                property.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")v!, global::System.Text.Xml.Serialization.Metadata.XmlMemberKind.Element, \"\", false, 0, null, false, false)";
+            if (binding.Model.GetSpeculativeSymbolInfo(binding.Position, SyntaxFactory.ParseExpression(call),
+                SpeculativeBindingOption.BindAsExpression).Symbol is not IMethodSymbol constructor ||
+                !IsFieldMetadataConstructor(coreAssembly, binding.Model.Compilation, constructor))
+                return "struct property delegates cannot bind to the expected metadata constructor";
+        }
+        return null;
+    }
+
+    private static bool CanEmitOpaqueElement(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, ITypeSymbol type)
+    {
+        var leaf = type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable &&
+                        IsFrameworkType(module, nullable.OriginalDefinition, "System.Nullable`1") ? nullable.TypeArguments[0] : type;
+        return leaf is INamedTypeSymbol
+                        { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsUnboundGenericType: false, DeclaredAccessibility: Accessibility.Public, SpecialType: SpecialType.None } opaque &&
+                        !IsScalar(coreAssembly, opaque) &&
+                        !(opaque.ContainingType is null && string.Equals(opaque.MetadataName, "Nullable`1", StringComparison.Ordinal) && string.Equals(opaque.ContainingNamespace.ToDisplayString(), "System", StringComparison.Ordinal)) &&
+                        (!opaque.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
+                         opaque.ContainingType is not null || !string.Equals(opaque.MetadataName, "ImmutableArray`1", StringComparison.Ordinal) ||
+!string.Equals(opaque.ContainingNamespace.ToDisplayString(), "System.Collections.Immutable", StringComparison.Ordinal)) &&
+                        IsPubliclyVisible(opaque) && CanEmitType(binding, type);
+    }
+
+    private static bool IsPubliclyVisible(INamedTypeSymbol type)
+    {
+        for (var current = type; current is not null; current = current.ContainingType)
+            if (current.DeclaredAccessibility != Accessibility.Public) return false;
+        return true;
+    }
+
+    private static IEnumerable<IPropertySymbol> AllProperties(INamedTypeSymbol model)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        for (var current = model; current is not null; current = current.BaseType)
+            foreach (var property in current.GetMembers().OfType<IPropertySymbol>())
+                if (seen.Add(property.Name)) yield return property;
+    }
+
+    private static IEnumerable<IPropertySymbol> Properties(INamedTypeSymbol model) => AllProperties(model)
+        .Where(p => !p.IsStatic && !p.IsIndexer && p.GetMethod?.DeclaredAccessibility == Accessibility.Public);
+
+    private static IEnumerable<IFieldSymbol> MappedFields(IAssemblySymbol coreAssembly, INamedTypeSymbol model)
+    {
+        for (var current = model; current is not null; current = current.BaseType)
+            foreach (var field in current.GetMembers().OfType<IFieldSymbol>())
+                if (Find(coreAssembly, field, Element) is not null) yield return field;
+    }
+
+    private static string FieldName(IAssemblySymbol coreAssembly, IFieldSymbol field) =>
+        (string)Find(coreAssembly, field, Element)!.ConstructorArguments[0].Value!;
+
+    private static string FieldNamespace(IAssemblySymbol coreAssembly, IFieldSymbol field) =>
+        Find(coreAssembly, field, Element)!.NamedArguments.FirstOrDefault(a => string.Equals(a.Key, "Namespace", StringComparison.Ordinal)).Value.Value as string ?? "";
+
+    private static string? ValidateFields(IAssemblySymbol coreAssembly, (SemanticModel Model, int Position) binding,
+        INamedTypeSymbol model, IMethodSymbol? constructor)
+    {
+        var fields = MappedFields(coreAssembly, model).ToArray();
+        if (fields.Length == 0) return null;
+        var zero = model.InstanceConstructors.FirstOrDefault(c => c.DeclaredAccessibility == Accessibility.Public &&
+            c.Parameters.Length == 0 && !c.IsVararg && !IsErrorObsolete(c));
+        if (zero is null || !CanEmitConstructor(coreAssembly, binding.Model.Compilation.SourceModule, binding, model, zero))
+            return "XmlElement fields require an emittable public non-vararg parameterless constructor";
+        foreach (var field in fields)
+        {
+            var attributes = field.GetAttributes().Where(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass,
+                coreAssembly.GetTypeByMetadataName(Element))).ToArray();
+            if (attributes.Length != 1 || attributes[0].AttributeConstructor is not { MethodKind: MethodKind.Constructor, DeclaredAccessibility: Accessibility.Public,
+                    IsVararg: false, Parameters.Length: 1 } attributeConstructor ||
+                attributeConstructor.Parameters[0].RefKind != RefKind.None || attributeConstructor.Parameters[0].IsOptional ||
+                attributeConstructor.Parameters[0].IsParams ||
+                attributeConstructor.Parameters[0].Type.SpecialType != SpecialType.System_String ||
+                attributes[0].ConstructorArguments.Length != 1 ||
+                attributes[0].ConstructorArguments[0] is not { Kind: TypedConstantKind.Primitive, Type.SpecialType: SpecialType.System_String, Value: string name } ||
+                name.Length == 0 || attributes[0].NamedArguments.Length > 1 ||
+                attributes[0].NamedArguments.Any(a => !string.Equals(a.Key, "Namespace", StringComparison.Ordinal) ||
+                    a.Value is not { Kind: TypedConstantKind.Primitive, Type.SpecialType: SpecialType.System_String, Value: string }))
+                return $"field '{field.Name}' has an invalid XmlElement payload";
+            if (model.BaseType?.SpecialType != SpecialType.System_Object || constructor is not null ||
+                model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
+                !SymbolEqualityComparer.Default.Equals(field.ContainingType, model) ||
+                field.DeclaredAccessibility != Accessibility.Public || field.IsStatic || field.IsConst || field.IsReadOnly ||
+                field.IsVolatile || field.IsRequired || field.IsImplicitlyDeclared || field.AssociatedSymbol is not null ||
+                field.RefKind != RefKind.None || !IsScalar(coreAssembly, field.Type) || IsErrorObsolete(field))
+                return $"field '{field.Name}' requires a declared public writable nonvolatile nonrequired scalar on a flat ordinary class with parameterless activation";
+            if (!CanEmitType(binding, model) || !CanEmitType(binding, field.Type))
+                return $"field '{field.Name}' type cannot be emitted with the expected globally bound identity";
+            var access = SyntaxFactory.ParseExpression("default(" + model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")!." + Escape(field.Name));
+            if (!SymbolEqualityComparer.Default.Equals(field, binding.Model.GetSpeculativeSymbolInfo(
+                binding.Position, access, SpeculativeBindingOption.BindAsExpression).Symbol))
+                return $"field '{field.Name}' cannot be emitted with the expected globally bound identity";
+            var kind = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlMemberKind");
+            var kindAccess = SyntaxFactory.ParseExpression("global::System.Text.Xml.Serialization.Metadata.XmlMemberKind.Element");
+            if (kind is null || binding.Model.GetSpeculativeSymbolInfo(binding.Position, kindAccess,
+                SpeculativeBindingOption.BindAsExpression).Symbol is not IFieldSymbol kindField ||
+                !SymbolEqualityComparer.Default.Equals(kindField.ContainingType, kind) ||
+                !SymbolEqualityComparer.Default.Equals(kindField.Type, kind) ||
+                kindField.DeclaredAccessibility != Accessibility.Public || !kindField.IsStatic || !kindField.IsConst ||
+                kindField.ConstantValue is not int value || value != 0)
+                return "field element metadata cannot be emitted with the expected globally bound identity";
+            var call = SyntaxFactory.ParseExpression("new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(\"v\", typeof(" +
+                field.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "), static o => ((" +
+                model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")o)." + Escape(field.Name) +
+                ", static (o,v) => ((" + model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")o)." + Escape(field.Name) +
+                " = (" + field.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")v!, global::System.Text.Xml.Serialization.Metadata.XmlMemberKind.Element, \"\", false, 0, null, false, false)");
+            if (binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol is not IMethodSymbol metadataConstructor ||
+                !IsFieldMetadataConstructor(coreAssembly, binding.Model.Compilation, metadataConstructor))
+                return "field metadata constructor cannot be emitted with the expected globally bound identity";
+        }
+        return null;
+    }
+
+    private static bool IsFieldMetadataConstructor(IAssemblySymbol coreAssembly, Compilation compilation, IMethodSymbol constructor)
+    {
+        INamedTypeSymbol? Framework(string name)
+        {
+            var definitions = coreAssembly.Modules.SelectMany(m => m.ReferencedAssemblySymbols)
+                .Select(a => a.GetTypeByMetadataName(name) ?? a.ResolveForwardedType(name)).OfType<INamedTypeSymbol>()
+                .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).Take(2).ToArray();
+            return definitions.Length == 1 ? definitions[0] : null;
+        }
+        var type = Framework("System.Type");
+        var func2 = Framework("System.Func`2");
+        var func3 = Framework("System.Func`3");
+        var action2 = Framework("System.Action`2");
+        var kind = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlMemberKind");
+        if (type is null || func2 is null || func3 is null || action2 is null || kind?.TypeKind != TypeKind.Enum ||
+            !IsFrameworkType(compilation.SourceModule, type, "System.Type") ||
+            !IsFrameworkType(compilation.SourceModule, func2, "System.Func`2") ||
+            !IsFrameworkType(compilation.SourceModule, func3, "System.Func`3") ||
+            !IsFrameworkType(compilation.SourceModule, action2, "System.Action`2")) return false;
+        var obj = compilation.GetSpecialType(SpecialType.System_Object);
+        var text = compilation.GetSpecialType(SpecialType.System_String);
+        var boolean = compilation.GetSpecialType(SpecialType.System_Boolean);
+        ITypeSymbol[] expected = [text, type, func2.Construct(obj, obj), action2.Construct(obj, obj), kind, text,
+            boolean, compilation.GetSpecialType(SpecialType.System_Int32), func3.Construct(obj, obj, boolean), boolean, boolean];
+        return constructor.MethodKind == MethodKind.Constructor && constructor.DeclaredAccessibility == Accessibility.Public &&
+            !constructor.IsStatic && !constructor.IsVararg && !IsErrorObsolete(constructor) &&
+            SymbolEqualityComparer.Default.Equals(constructor.ContainingType,
+                coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlPropertyInfo")) &&
+            constructor.Parameters.All(p => p.RefKind == RefKind.None && !p.IsOptional && !p.IsParams) &&
+            expected.SequenceEqual(constructor.Parameters.Select(p => p.Type), SymbolEqualityComparer.Default);
+    }
+
+    private static bool IsErrorObsolete(ISymbol symbol)
+    {
+        while (symbol is IPropertySymbol { OverriddenProperty: { } property }) symbol = property;
+        while (symbol is IMethodSymbol { OverriddenMethod: { } method }) symbol = method;
+        return symbol.GetAttributes().Any(a => string.Equals(a.AttributeClass?.ToDisplayString(), "System.ObsoleteAttribute", StringComparison.Ordinal) &&
+            a.ConstructorArguments.Length == 2 && a.ConstructorArguments[0].Value is string &&
+            a.ConstructorArguments[1].Value is true);
+    }
+
+    private static bool IsObsolete(ISymbol symbol)
+    {
+        while (symbol is IPropertySymbol { OverriddenProperty: { } property }) symbol = property;
+        while (symbol is IMethodSymbol { OverriddenMethod: { } method }) symbol = method;
+        return symbol.GetAttributes().Any(a => string.Equals(a.AttributeClass?.ToDisplayString(), "System.ObsoleteAttribute", StringComparison.Ordinal));
+    }
+
+    private static IEnumerable<IFieldSymbol> AllFields(INamedTypeSymbol model)
+    {
+        for (var current = model; current is not null; current = current.BaseType)
+            foreach (var field in current.GetMembers().OfType<IFieldSymbol>())
+                if (!field.IsStatic) yield return field;
+    }
+
+    private static bool ValidateType(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, ITypeSymbol type, DiagnosticBag diagnostics, HashSet<INamedTypeSymbol> validated, out string? reason)
+    {
+        reason = null;
+        if (IsScalar(coreAssembly, type))
+        {
+            if (CanEmitType(binding, type)) return true;
+            reason = $"scalar type '{type}' cannot be emitted with the expected globally bound identity";
+            return false;
+        }
+        if (type is IArrayTypeSymbol array)
+        {
+            if (array.Rank != 1 || !array.IsSZArray) { reason = $"unsupported array type '{type}'"; return false; }
+            if (CanEmitOpaqueElement(coreAssembly, module, binding, array.ElementType)) return true;
+            return ValidateType(coreAssembly, module, binding, array.ElementType, diagnostics, validated, out reason);
+        }
+        if (TryCollection(module, type, out var item, out var unsupported))
+        {
+            if (!CanEmitCollection(binding, (INamedTypeSymbol)type, item!))
+            { reason = $"collection type '{type}' or its preservation target cannot be emitted with the expected globally bound identity"; return false; }
+            if (CanEmitOpaqueElement(coreAssembly, module, binding, item!)) return true;
+            return ValidateType(coreAssembly, module, binding, item!, diagnostics, validated, out reason);
+        }
+        if (unsupported) { reason = $"unsupported collection type '{type}'"; return false; }
+        if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class, DeclaredAccessibility: Accessibility.Public } named)
+        { reason = $"unsupported type '{type}'"; return false; }
+        var scalarConstructor = ScalarConstructor(coreAssembly, module, named, out reason);
+        if (reason is not null) return false;
+        if (scalarConstructor is not null)
+        { reason = "constructor-bound scalar objects are supported only as document roots"; return false; }
+        return Validate(coreAssembly, module, binding, named, diagnostics, validated);
+    }
+
+    private static bool ScalarHierarchy(INamedTypeSymbol model)
+    {
+        var names = new HashSet<string>(StringComparer.Ordinal);
+        for (INamedTypeSymbol? current = model; current?.SpecialType != SpecialType.System_Object; current = current.BaseType)
+        {
+            // ponytail: PE symbols can omit private hiders; imported hierarchies need complete declaration facts first.
+            if (current is null || current.DeclaredAccessibility != Accessibility.Public || current.ContainingType is not null ||
+                current.IsGenericType || !current.Locations.Any(l => l.IsInSource)) return false;
+            foreach (string name in current.GetMembers().OfType<IPropertySymbol>().Select(p => p.MetadataName).Distinct(StringComparer.Ordinal))
+                if (!names.Add(name)) return false;
+        }
+        return true;
+    }
+
+    private static bool ConstructorBound(IMethodSymbol? constructor, IPropertySymbol property) =>
+        constructor?.Parameters.Any(p => string.Equals(p.Name, property.Name, StringComparison.OrdinalIgnoreCase) &&
+            SymbolEqualityComparer.Default.Equals(p.Type, property.Type)) == true;
+
+    private static IPropertySymbol[] Initializers(IAssemblySymbol coreAssembly, INamedTypeSymbol model, IMethodSymbol constructor) =>
+        Properties(model).Where(p => GetKind(coreAssembly, p) is not null && !ConstructorBound(constructor, p) &&
+            p.SetMethod is { DeclaredAccessibility: Accessibility.Public } setter &&
+            (setter.IsInitOnly || p.IsRequired && !constructor.GetAttributes().Any(a => string.Equals(a.AttributeClass?.ToDisplayString(), "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute", StringComparison.Ordinal))))
+            .OrderBy(p => p.Name, StringComparer.Ordinal).ToArray();
+
+    private static IMethodSymbol? ScalarConstructor(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, out string? reason)
+    {
+        reason = null;
+        var marked = model.InstanceConstructors.Where(c => Find(coreAssembly, c, Constructor) is not null).Take(2).ToArray();
+        if (marked.Length > 1) { reason = "only one instance constructor may have XmlConstructor"; return null; }
+        if (marked is [var selected] && (selected.DeclaredAccessibility != Accessibility.Public || selected.IsVararg || IsErrorObsolete(selected)))
+        { reason = "XmlConstructor requires a supported public constructor"; return null; }
+        if (marked is [{ Parameters.Length: 0 }]) return null;
+        if (marked.Length != 0) reason = "the XmlConstructor argument plan is not a supported flat scalar root contract";
+        var zero = marked.Length == 0 ? model.InstanceConstructors.FirstOrDefault(c =>
+            c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public) : null;
+        // Public zero without mapped INIT stays entirely on the legacy path.
+        if (zero is not null && !Properties(model).Any(p => GetKind(coreAssembly, p) is not null && p.SetMethod?.IsInitOnly == true)) return null;
+        if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsGenericType || model.ContainingType is not null ||
+            model.DeclaredAccessibility != Accessibility.Public ||
+            IsScalar(coreAssembly, model) || model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
+            AllFields(model).Any(f => f.IsRequired)) return null;
+        var constructors = zero is not null ? new[] { zero } : marked.Length == 0
+            ? model.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public).Take(2).ToArray() : marked;
+        if (constructors.Length != 1 || constructors[0].IsVararg || IsErrorObsolete(constructors[0])) return null;
+        var parameters = constructors[0].Parameters;
+        var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
+        if (parameters.Length == 0 && !properties.Any(p => p.SetMethod?.IsInitOnly == true)) return null;
+        if (parameters.Length > 32 || properties.Length is < 1 or > 32 || parameters.Length > properties.Length ||
+            properties.Any(p => !IsScalar(coreAssembly, p.Type) || p.ReturnsByRef || p.ReturnsByRefReadonly) ||
+            parameters.Any(p => p.RefKind != RefKind.None || p.IsParams || p.IsOptional != p.HasExplicitDefaultValue || ConstructorDefault(p) is null)) return null;
+        if (model.BaseType?.SpecialType != SpecialType.System_Object && !ScalarHierarchy(model)) return null;
+        var required = AllProperties(model).Where(p => p.IsRequired).ToArray();
+        // Hierarchy zero-INIT does not extend the flat source-only required-zero profile.
+        if (parameters.Length == 0 && model.BaseType?.SpecialType != SpecialType.System_Object && required.Length != 0) return null;
+        const string languageRequired = "System.Runtime.CompilerServices.RequiredMemberAttribute";
+        bool setsRequired = constructors[0].GetAttributes().Any(a => a.AttributeClass is { } attribute &&
+            IsFrameworkType(module, attribute, "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute"));
+        bool sourceRequired = ScalarHierarchy(model) &&
+            !constructors[0].GetAttributes().Any(a => string.Equals(a.AttributeClass?.ToDisplayString(), "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute", StringComparison.Ordinal)) &&
+            required.All(p => !ConstructorBound(constructors[0], p));
+        if (parameters.Length == 0 && required.Length != 0 && !sourceRequired) return null;
+        if (required.Length != 0 &&
+            (!setsRequired && !sourceRequired ||
+             module.ContainingAssembly.GetTypeByMetadataName(languageRequired) is not null ||
+             !module.ReferencedAssemblySymbols.Any(a => (a.GetTypeByMetadataName(languageRequired) ?? a.ResolveForwardedType(languageRequired)) is { } attribute &&
+                IsFrameworkType(module, attribute, languageRequired)) ||
+             required.Any(p => !properties.Contains(p, SymbolEqualityComparer.Default) || p.SetMethod?.DeclaredAccessibility != Accessibility.Public))) return null;
+        var seen = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
+        // ponytail: at most 32 members; index CLR keys if the admission limit grows.
+        foreach (var parameter in parameters)
+        {
+            var matches = properties.Where(p => string.Equals(p.Name, parameter.Name, StringComparison.OrdinalIgnoreCase) &&
+                SymbolEqualityComparer.Default.Equals(p.Type, parameter.Type)).Take(2).ToArray();
+            if (matches.Length != 1 || !seen.Add(matches[0])) return null;
+        }
+        if (properties.Any(p => !seen.Contains(p) && p.SetMethod?.DeclaredAccessibility != Accessibility.Public)) return null;
+        reason = null;
+        return constructors[0];
+    }
+
+    private static bool CanEmitConstructor(IAssemblySymbol coreAssembly, IModuleSymbol module,
+        (SemanticModel Model, int Position) binding, INamedTypeSymbol model, IMethodSymbol constructor)
+    {
+        var compilation = binding.Model.Compilation;
+        if (!CanEmitType(binding, model) || Properties(model).Any(p => GetKind(coreAssembly, p) is not null && !CanEmitType(binding, p.ContainingType))) return false;
+        string full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var initializers = Initializers(coreAssembly, model, constructor);
+        foreach (var initializer in initializers)
+        {
+            var access = SyntaxFactory.ParseExpression("default(" + full + ")!." + Escape(initializer.Name));
+            if (!SymbolEqualityComparer.Default.Equals(initializer,
+                binding.Model.GetSpeculativeSymbolInfo(binding.Position, access, SpeculativeBindingOption.BindAsExpression).Symbol)) return false;
+        }
+        var call = SyntaxFactory.ParseExpression("new " + full + "(" +
+            string.Join(", ", constructor.Parameters.Select(p => "default(" + p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")")) + ")" +
+            (initializers.Length == 0 ? "" : " { " + string.Join(", ", initializers.Select(p => Escape(p.Name) + " = default(" +
+                p.Type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ")")) + " }"));
+        if (!SymbolEqualityComparer.Default.Equals(constructor,
+            binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol)) return false;
+        foreach (var parameter in constructor.Parameters)
+        {
+            object? value = parameter.HasExplicitDefaultValue ? parameter.ExplicitDefaultValue : null;
+            if (value is not (float or double or decimal or DateTime)) continue;
+            var expression = SyntaxFactory.ParseExpression(ConstructorDefault(parameter)!);
+            var operation = expression.DescendantNodesAndSelf().OfType<ExpressionSyntax>()
+                .Single(n => n is InvocationExpressionSyntax or ObjectCreationExpressionSyntax);
+            var actual = binding.Model.GetSpeculativeSymbolInfo(binding.Position, operation, SpeculativeBindingOption.BindAsExpression).Symbol as IMethodSymbol;
+            if (value is float or double)
+            {
+                var bits = compilation.GetTypeByMetadataName("System.BitConverter");
+                var input = value is float ? SpecialType.System_Int32 : SpecialType.System_Int64;
+                var output = value is float ? SpecialType.System_Single : SpecialType.System_Double;
+                if (bits is null || !IsFrameworkType(module, bits, "System.BitConverter") || !CanEmitType(binding, bits) ||
+                    actual is not { IsStatic: true, DeclaredAccessibility: Accessibility.Public, Parameters.Length: 1 } ||
+                    !SymbolEqualityComparer.Default.Equals(actual.ContainingType, bits) || actual.Parameters[0].Type.SpecialType != input ||
+                    actual.ReturnType.SpecialType != output) return false;
+            }
+            else
+            {
+                var expectedType = parameter.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullableParameter
+                    ? nullableParameter.TypeArguments[0] : parameter.Type;
+                if (actual is not { MethodKind: MethodKind.Constructor, DeclaredAccessibility: Accessibility.Public } ||
+                    !SymbolEqualityComparer.Default.Equals(actual.ContainingType, expectedType)) return false;
+            }
+        }
+        var info = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo`1");
+        var property = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlPropertyInfo");
+        var policy = coreAssembly.GetTypeByMetadataName("System.Text.Xml.XmlUnmappedMemberHandling");
+        var func = compilation.GetTypeByMetadataName("System.Func`1"); var func2 = compilation.GetTypeByMetadataName("System.Func`2");
+        var action = compilation.GetTypeByMetadataName("System.Action`1");
+        if (info is null || property is null || policy?.TypeKind != TypeKind.Enum || func is null || func2 is null || action is null ||
+            !IsFrameworkType(module, func, "System.Func`1") || !IsFrameworkType(module, func2, "System.Func`2") ||
+            !IsFrameworkType(module, action, "System.Action`1") || !CanEmitType(binding, info.Construct(model))) return false;
+        var obj = compilation.GetSpecialType(SpecialType.System_Object); var text = compilation.GetSpecialType(SpecialType.System_String);
+        var enumerable = compilation.GetSpecialType(SpecialType.System_Collections_Generic_IEnumerable_T);
+        var nullable = compilation.GetSpecialType(SpecialType.System_Nullable_T); var t = info.TypeParameters[0];
+        var members = enumerable.Construct(property); var callback = action.Construct(obj);
+        ITypeSymbol[] expected = [text, func.Construct(t), members, text, callback, callback, callback, callback,
+            nullable.Construct(policy), func2.Construct(compilation.CreateArrayTypeSymbol(obj), t), members, enumerable.Construct(obj), members];
+        return info.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public &&
+            c.Parameters.All(p => p.RefKind == RefKind.None && !p.IsOptional) &&
+            expected.SequenceEqual(c.Parameters.Select(p => p.Type), SymbolEqualityComparer.Default)).Take(2).Count() == 1;
+    }
+
+    private static bool CanEmitCollection((SemanticModel Model, int Position) binding, INamedTypeSymbol type, ITypeSymbol item)
+    {
+        var compilation = binding.Model.Compilation;
+        if (!CanEmitType(binding, type)) return false;
+        type = CollectionType(compilation.SourceModule, type);
+        bool dictionary = type.TypeArguments.Length == 2;
+        bool immutableSortedDictionary = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Immutable.ImmutableSortedDictionary`2");
+        bool set = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Generic.HashSet`1") ||
+            IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Generic.ISet`1");
+        bool sortedSet = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Generic.SortedSet`1");
+        bool queue = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Generic.Queue`1");
+        bool stack = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Generic.Stack`1");
+        bool concurrentQueue = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Concurrent.ConcurrentQueue`1");
+        bool concurrentStack = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Concurrent.ConcurrentStack`1");
+        bool collection = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.ObjectModel.Collection`1");
+        bool linkedList = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Generic.LinkedList`1");
+        string metadataName = linkedList ? "System.Collections.Generic.LinkedList`1" : dictionary ? (IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Concurrent.ConcurrentDictionary`2") ? "System.Collections.Concurrent.ConcurrentDictionary`2" : IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Generic.SortedList`2") ? "System.Collections.Generic.SortedList`2" : (immutableSortedDictionary || IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Generic.SortedDictionary`2")) ? "System.Collections.Generic.SortedDictionary`2" : "System.Collections.Generic.Dictionary`2") : collection ? "System.Collections.ObjectModel.Collection`1" : set ? "System.Collections.Generic.HashSet`1" : sortedSet ? "System.Collections.Generic.SortedSet`1" : queue ? "System.Collections.Generic.Queue`1" : stack ? "System.Collections.Generic.Stack`1" : concurrentQueue ? "System.Collections.Concurrent.ConcurrentQueue`1" : concurrentStack ? "System.Collections.Concurrent.ConcurrentStack`1" : IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.ObjectModel.ObservableCollection`1") ? "System.Collections.ObjectModel.ObservableCollection`1" : "System.Collections.Generic.List`1";
+        var definition = compilation.GetTypeByMetadataName(metadataName);
+        if (definition is null || !IsFrameworkType(compilation.SourceModule, definition, metadataName)) return false;
+        var concrete = dictionary ? definition.Construct(compilation.GetSpecialType(SpecialType.System_String), item) : definition.Construct(item);
+        if (!CanEmitType(binding, type) || !CanEmitType(binding, concrete)) return false;
+        bool immutableSortedSet = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Immutable.ImmutableSortedSet`1");
+        bool immutableArray = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Immutable.ImmutableArray`1");
+        bool immutableHashSet = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Immutable.ImmutableHashSet`1");
+        bool immutableQueue = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Immutable.ImmutableQueue`1");
+        bool immutableStack = IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Immutable.ImmutableStack`1");
+        if (immutableSortedSet || immutableArray || immutableQueue || immutableStack || immutableHashSet || IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Immutable.ImmutableList`1"))
+        {
+            string factoryName = immutableSortedSet ? "System.Collections.Immutable.ImmutableSortedSet" : immutableArray ? "System.Collections.Immutable.ImmutableArray" : immutableQueue ? "System.Collections.Immutable.ImmutableQueue" :
+                immutableStack ? "System.Collections.Immutable.ImmutableStack" :
+                immutableHashSet ? "System.Collections.Immutable.ImmutableHashSet" : "System.Collections.Immutable.ImmutableList";
+            var factoryType = compilation.GetTypeByMetadataName(factoryName);
+            if (factoryType is not { IsStatic: true } || !IsFrameworkType(compilation.SourceModule, factoryType, factoryName) ||
+                !SymbolEqualityComparer.Default.Equals(factoryType.ContainingAssembly, type.ContainingAssembly) ||
+                !CanEmitType(binding, factoryType)) return false;
+            var factories = factoryType.GetMembers("CreateRange").OfType<IMethodSymbol>()
+                .Where(m => m.IsStatic && m.MethodKind == MethodKind.Ordinary && m.DeclaredAccessibility == Accessibility.Public && m.Arity == 1 &&
+                    !m.ReturnsByRef && !m.ReturnsByRefReadonly &&
+                    SymbolEqualityComparer.Default.Equals(m.ContainingType, factoryType) &&
+                    m.Parameters is [{ RefKind: RefKind.None, Type: INamedTypeSymbol argument }] &&
+                    argument.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
+                    SymbolEqualityComparer.Default.Equals(argument.TypeArguments[0], m.TypeParameters[0]) &&
+                    SymbolEqualityComparer.Default.Equals(m.ReturnType, type.OriginalDefinition.Construct(m.TypeParameters[0])))
+                .Take(2).ToArray();
+            if (factories.Length != 1) return false;
+            var call = SyntaxFactory.ParseExpression("global::" + factoryName + ".CreateRange<" +
+                item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">(new " +
+                concrete.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "())");
+            var actual = binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol;
+            if (!SymbolEqualityComparer.Default.Equals(actual, factories[0].Construct(item))) return false;
+        }
+        if (immutableSortedDictionary || IsFrameworkType(compilation.SourceModule, type.OriginalDefinition, "System.Collections.Immutable.ImmutableDictionary`2"))
+        {
+            string factoryName = immutableSortedDictionary ? "System.Collections.Immutable.ImmutableSortedDictionary" : "System.Collections.Immutable.ImmutableDictionary";
+            var factoryType = compilation.GetTypeByMetadataName(factoryName);
+            if (factoryType is not { IsStatic: true } || !IsFrameworkType(compilation.SourceModule, factoryType, factoryName) ||
+                !SymbolEqualityComparer.Default.Equals(factoryType.ContainingAssembly, type.ContainingAssembly) ||
+                !CanEmitType(binding, factoryType)) return false;
+            var factories = factoryType.GetMembers("CreateRange").OfType<IMethodSymbol>()
+                .Where(m => m.IsStatic && m.MethodKind == MethodKind.Ordinary && m.DeclaredAccessibility == Accessibility.Public && m.Arity == 2 &&
+                    !m.ReturnsByRef && !m.ReturnsByRefReadonly && SymbolEqualityComparer.Default.Equals(m.ContainingType, factoryType) &&
+                    m.Parameters is [{ RefKind: RefKind.None, Type: INamedTypeSymbol argument }] &&
+                    argument.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T &&
+                    argument.TypeArguments[0] is INamedTypeSymbol pair &&
+                    IsFrameworkType(compilation.SourceModule, pair.OriginalDefinition, "System.Collections.Generic.KeyValuePair`2") &&
+                    pair.TypeArguments.Length == 2 &&
+                    SymbolEqualityComparer.Default.Equals(pair.TypeArguments[0], m.TypeParameters[0]) &&
+                    SymbolEqualityComparer.Default.Equals(pair.TypeArguments[1], m.TypeParameters[1]) &&
+                    SymbolEqualityComparer.Default.Equals(m.ReturnType, type.OriginalDefinition.Construct(m.TypeParameters[0], m.TypeParameters[1])))
+                .Take(2).ToArray();
+            if (factories.Length != 1) return false;
+            var builder = SyntaxFactory.ParseExpression("new " + concrete.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + "()");
+            if (binding.Model.GetSpeculativeSymbolInfo(binding.Position, builder, SpeculativeBindingOption.BindAsExpression).Symbol is not IMethodSymbol
+                { MethodKind: MethodKind.Constructor, DeclaredAccessibility: Accessibility.Public, Parameters.Length: 0 } constructor ||
+                !SymbolEqualityComparer.Default.Equals(constructor.ContainingType, concrete)) return false;
+            var call = SyntaxFactory.ParseExpression("global::" + factoryName + ".CreateRange<" +
+                string.Join(", ", type.TypeArguments.Select(t => t.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))) + ">(" + builder.ToFullString() + ")");
+            var actual = binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol;
+            if (!SymbolEqualityComparer.Default.Equals(actual, factories[0].Construct(type.TypeArguments.ToArray()))) return false;
+        }
+        return true;
+    }
+
+    private static bool CanEmitMetadata(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, INamedTypeSymbol model)
+    {
+        var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
+        var info = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo`1");
+        if (!CanEmitType(binding, model) || properties.Any(p => !CanEmitType(binding, p.ContainingType)) ||
+            info is null || !CanEmitType(binding, info.Construct(model)) ||
+            !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.Serialization.Metadata.XmlTypeInfo") ||
+            !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.Serialization.Metadata.XmlPropertyInfo") ||
+            (properties.Length != 0 || MappedFields(coreAssembly, model).Any()) && !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.Serialization.Metadata.XmlMemberKind") ||
+            UnmappedAttribute(model, coreAssembly) is not null && !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.XmlUnmappedMemberHandling")) return false;
+        foreach (var property in properties)
+        {
+            if (GetIgnoreCondition(coreAssembly, property) is not null &&
+                !CanEmitMemberCondition(coreAssembly, module, binding, model, property)) return false;
+            if (GetCreationHandling(coreAssembly, property) is not null &&
+                !CanEmitMemberCondition(coreAssembly, module, binding, model, property, creation: true)) return false;
+        }
+        if (!IsScalar(coreAssembly, model) && !TryCollection(module, model, out _, out var unsupported) && !unsupported)
+            foreach (string name in new[] { "Serializing", "Serialized", "Deserializing", "Deserialized" })
+            {
+                var contract = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.IXmlOn" + name);
+                if (contract is not null && model.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i, contract)) &&
+                    !CanEmitType(binding, contract)) return false;
+            }
+        return true;
+    }
+
+    private static bool CanEmitMemberCondition(IAssemblySymbol coreAssembly, IModuleSymbol module,
+        (SemanticModel Model, int Position) binding, INamedTypeSymbol model, IPropertySymbol property, bool creation = false)
+    {
+        var compilation = binding.Model.Compilation;
+        var member = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlPropertyInfo");
+        var condition = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlIgnoreCondition");
+        var kind = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlMemberKind");
+        // Target-typed delegates and typeof do not spell framework names in the consumer.
+        INamedTypeSymbol? Framework(string name)
+        {
+            var definitions = coreAssembly.Modules.SelectMany(m => m.ReferencedAssemblySymbols)
+                .Select(a => a.GetTypeByMetadataName(name) ?? a.ResolveForwardedType(name)).OfType<INamedTypeSymbol>()
+                .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).Take(2).ToArray();
+            return definitions.Length == 1 ? definitions[0] : null;
+        }
+        var type = Framework("System.Type");
+        var func2 = Framework("System.Func`2");
+        var func3 = Framework("System.Func`3");
+        var action2 = Framework("System.Action`2");
+        var nullable = compilation.GetSpecialType(SpecialType.System_Nullable_T);
+        if (member is null || condition?.TypeKind != TypeKind.Enum || kind?.TypeKind != TypeKind.Enum ||
+            type is null || func2 is null || func3 is null || action2 is null ||
+            !IsFrameworkType(module, type, "System.Type") || !IsFrameworkType(module, func2, "System.Func`2") ||
+            !IsFrameworkType(module, func3, "System.Func`3") || !IsFrameworkType(module, action2, "System.Action`2") ||
+            !IsFrameworkType(module, nullable, "System.Nullable`1") || !CanEmitType(binding, condition) ||
+            !CanEmitType(binding, nullable.Construct(condition))) return false;
+        // Only selected conditional metadata needs these literals; unrelated contexts keep their existing binding scope.
+        var policy = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlObjectCreationHandling");
+        if (creation && (policy is null || !CanEmitType(binding, policy))) return false;
+        for (int i = 0; i < (creation ? 2 : 6); i++)
+        {
+            var literal = SyntaxFactory.ParseExpression(creation ? CreationLiteral(i) : ConditionLiteral(i));
+            var field = binding.Model.GetSpeculativeSymbolInfo(binding.Position, literal, SpeculativeBindingOption.BindAsExpression).Symbol as IFieldSymbol;
+            if (field is not { IsStatic: true, IsConst: true, DeclaredAccessibility: Accessibility.Public, HasConstantValue: true } ||
+                !SymbolEqualityComparer.Default.Equals(field.ContainingType, creation ? policy : condition) ||
+                !SymbolEqualityComparer.Default.Equals(field.Type, creation ? policy : condition) || field.ConstantValue is not int value || value != i) return false;
+        }
+        var obj = compilation.GetSpecialType(SpecialType.System_Object);
+        var text = compilation.GetSpecialType(SpecialType.System_String);
+        var boolean = compilation.GetSpecialType(SpecialType.System_Boolean);
+        ITypeSymbol[] expected = [text, type, func2.Construct(obj, obj), action2.Construct(obj, obj), kind, text, boolean,
+            compilation.GetSpecialType(SpecialType.System_Int32), func3.Construct(obj, obj, boolean), boolean, boolean, nullable.Construct(condition)];
+        if (creation) expected = expected.Concat(new ITypeSymbol[] { policy! }).ToArray();
+        var constructors = member.InstanceConstructors.Where(c => c.DeclaredAccessibility == Accessibility.Public &&
+            c.Parameters.All(p => p.RefKind == RefKind.None && !p.IsOptional) &&
+            expected.SequenceEqual(c.Parameters.Select(p => p.Type), SymbolEqualityComparer.Default)).Take(2).ToArray();
+        if (constructors.Length != 1) return false;
+        var format = SymbolDisplayFormat.FullyQualifiedFormat;
+        var castFormat = format.WithMiscellaneousOptions(format.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
+        var declaring = property.ContainingType.ToDisplayString(format);
+        var access = "((" + declaring + ")o)." + Escape(property.Name);
+        var constructor = ScalarConstructor(coreAssembly, module, model, out _);
+        string setter = GetCreationHandling(coreAssembly, property) != 1 && !ConstructorBound(constructor, property) && property.SetMethod is { DeclaredAccessibility: Accessibility.Public, IsInitOnly: false }
+            ? "static (o,v) => " + access + " = (" + property.Type.ToDisplayString(castFormat) + ")v!" : "null";
+        var call = SyntaxFactory.ParseExpression("new global::System.Text.Xml.Serialization.Metadata.XmlPropertyInfo(\"v\", typeof(" +
+            property.Type.ToDisplayString(format) + "), static o => " + access + ", " + setter +
+            ", global::System.Text.Xml.Serialization.Metadata.XmlMemberKind." + GetKind(coreAssembly, property) +
+            ", \"\", false, 0, null, false, false, " + (GetIgnoreCondition(coreAssembly, property) is { } ignore ? ConditionLiteral(ignore) : "null") +
+            (creation ? ", " + CreationLiteral(GetCreationHandling(coreAssembly, property)!.Value) : "") + ")");
+        return SymbolEqualityComparer.Default.Equals(constructors[0],
+            binding.Model.GetSpeculativeSymbolInfo(binding.Position, call, SpeculativeBindingOption.BindAsExpression).Symbol);
+    }
+
+    private static bool CanEmitFormattingSettings(IAssemblySymbol coreAssembly,
+        (SemanticModel Model, int Position) binding, AttributeData[] settings)
+    {
+        foreach (var argument in settings.SelectMany(attribute => attribute.NamedArguments))
+        {
+            var specialType = argument.Key switch
+            {
+                "IndentCharacter" => SpecialType.System_Char,
+                "IndentSize" => SpecialType.System_Int32,
+                "NewLine" => SpecialType.System_String,
+                _ => SpecialType.None
+            };
+            if (specialType == SpecialType.None) continue;
+            var expected = binding.Model.Compilation.GetSpecialType(specialType);
+            foreach (string name in new[] { GenerationOptions, "System.Text.Xml.XmlSerializerOptions" })
+            {
+                var owner = coreAssembly.GetTypeByMetadataName(name);
+                if (owner is not { DeclaredAccessibility: Accessibility.Public } || !CanEmitType(binding, owner)) return false;
+                var members = owner.GetMembers(argument.Key);
+                if (members.Length != 1 || members[0] is not IPropertySymbol
+                    { DeclaredAccessibility: Accessibility.Public, IsStatic: false, IsIndexer: false,
+                      ReturnsByRef: false, ReturnsByRefReadonly: false, Parameters.Length: 0,
+                      GetMethod: { DeclaredAccessibility: Accessibility.Public, IsStatic: false, Parameters.Length: 0 } getter,
+                      SetMethod: { DeclaredAccessibility: Accessibility.Public, IsStatic: false, IsInitOnly: false,
+                          ReturnsVoid: true, Parameters.Length: 1 } setter } property ||
+                    !SymbolEqualityComparer.Default.Equals(property.ContainingType, owner) ||
+                    !SymbolEqualityComparer.Default.Equals(property.Type, expected) ||
+                    !SymbolEqualityComparer.Default.Equals(getter.ContainingType, owner) ||
+                    !SymbolEqualityComparer.Default.Equals(getter.ReturnType, expected) ||
+                    !SymbolEqualityComparer.Default.Equals(setter.ContainingType, owner) ||
+                    setter.Parameters[0].RefKind != RefKind.None ||
+                    !SymbolEqualityComparer.Default.Equals(setter.Parameters[0].Type, expected)) return false;
+                var access = SyntaxFactory.ParseExpression("default(global::" + name + ")!." + argument.Key);
+                if (!SymbolEqualityComparer.Default.Equals(property, binding.Model.GetSpeculativeSymbolInfo(
+                    binding.Position, access, SpeculativeBindingOption.BindAsExpression).Symbol)) return false;
+            }
+        }
+        return true;
+    }
+
+    private static bool CanEmitEditionSettings(IAssemblySymbol coreAssembly,
+        (SemanticModel Model, int Position) binding, AttributeData[] settings)
+    {
+        // Syntax also records explicit requests against an older Core without this property.
+        if (!settings.Any(attribute => attribute.NamedArguments.Any(argument => string.Equals(argument.Key, "XmlEdition", StringComparison.Ordinal)) ||
+            attribute.ApplicationSyntaxReference?.GetSyntax() is AttributeSyntax syntax &&
+            syntax.ArgumentList?.Arguments.Any(argument => string.Equals(argument.NameEquals?.Name.Identifier.ValueText, "XmlEdition", StringComparison.Ordinal)) == true))
+            return true;
+        return CanBindEditionContract(coreAssembly, binding);
+    }
+
+    private static bool CanBindEditionContract(IAssemblySymbol coreAssembly,
+        (SemanticModel Model, int Position) binding)
+    {
+        var edition = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Xml10Edition");
+        if (edition is not { TypeKind: TypeKind.Enum, DeclaredAccessibility: Accessibility.Public,
+                EnumUnderlyingType.SpecialType: SpecialType.System_Int32 } ||
+            !SymbolEqualityComparer.Default.Equals(edition.ContainingAssembly, coreAssembly) ||
+            IsErrorObsolete(edition) || !CanEmitType(binding, edition)) return false;
+        foreach (string name in new[] { "Fourth", "Fifth" })
+        {
+            var fields = edition.GetMembers(name);
+            if (fields.Length != 1 || fields[0] is not IFieldSymbol
+                { DeclaredAccessibility: Accessibility.Public, IsStatic: true, IsConst: true, HasConstantValue: true } field ||
+                !SymbolEqualityComparer.Default.Equals(field.ContainingType, edition) ||
+                !SymbolEqualityComparer.Default.Equals(field.Type, edition) ||
+                field.ConstantValue is not int value || value != (string.Equals(name, "Fourth", StringComparison.Ordinal) ? 4 : 5) ||
+                IsErrorObsolete(field)) return false;
+            var access = SyntaxFactory.ParseExpression("global::System.Text.Xml.Xml10Edition." + name);
+            if (!SymbolEqualityComparer.Default.Equals(field, binding.Model.GetSpeculativeSymbolInfo(
+                binding.Position, access, SpeculativeBindingOption.BindAsExpression).Symbol)) return false;
+        }
+        foreach (string name in new[] { GenerationOptions, "System.Text.Xml.XmlSerializerOptions" })
+        {
+            var owner = coreAssembly.GetTypeByMetadataName(name);
+            if (owner is not { TypeKind: TypeKind.Class, DeclaredAccessibility: Accessibility.Public } ||
+                !SymbolEqualityComparer.Default.Equals(owner.ContainingAssembly, coreAssembly) ||
+                IsErrorObsolete(owner) || !CanEmitType(binding, owner)) return false;
+            var members = owner.GetMembers("XmlEdition");
+            if (members.Length != 1 || members[0] is not IPropertySymbol
+                { DeclaredAccessibility: Accessibility.Public, IsStatic: false, IsIndexer: false,
+                  ReturnsByRef: false, ReturnsByRefReadonly: false, Parameters.Length: 0,
+                  GetMethod: { Name: "get_XmlEdition", MethodKind: MethodKind.PropertyGet,
+                      DeclaredAccessibility: Accessibility.Public, IsStatic: false, Parameters.Length: 0,
+                      ReturnsByRef: false, ReturnsByRefReadonly: false } getter,
+                  SetMethod: { Name: "set_XmlEdition", MethodKind: MethodKind.PropertySet,
+                      DeclaredAccessibility: Accessibility.Public, IsStatic: false, IsInitOnly: false,
+                      ReturnsVoid: true, Parameters.Length: 1 } setter } property ||
+                !SymbolEqualityComparer.Default.Equals(property.ContainingType, owner) ||
+                !SymbolEqualityComparer.Default.Equals(property.Type, edition) ||
+                !SymbolEqualityComparer.Default.Equals(getter.ContainingType, owner) ||
+                !SymbolEqualityComparer.Default.Equals(getter.ReturnType, edition) ||
+                !SymbolEqualityComparer.Default.Equals(setter.ContainingType, owner) ||
+                setter.Parameters[0].RefKind != RefKind.None ||
+                !SymbolEqualityComparer.Default.Equals(setter.Parameters[0].Type, edition) ||
+                IsErrorObsolete(property) || IsErrorObsolete(getter) || IsErrorObsolete(setter)) return false;
+            var access = SyntaxFactory.ParseExpression("default(global::" + name + ")!.XmlEdition");
+            if (!SymbolEqualityComparer.Default.Equals(property, binding.Model.GetSpeculativeSymbolInfo(
+                binding.Position, access, SpeculativeBindingOption.BindAsExpression).Symbol)) return false;
+        }
+        return true;
+    }
+
+    private static bool CanEmitDictionaryKeyPolicy(IAssemblySymbol coreAssembly, (SemanticModel Model, int Position) binding, int selectedPolicy)
+    {
+        var policy = coreAssembly.GetTypeByMetadataName("System.Text.Xml.XmlNamingPolicy");
+        var options = coreAssembly.GetTypeByMetadataName("System.Text.Xml.XmlSerializerOptions");
+        var known = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlKnownNamingPolicy");
+        var keyProperties = options?.GetMembers("DictionaryKeyPolicy").OfType<IPropertySymbol>().Take(2).ToArray() ?? [];
+        var keyPolicy = keyProperties.Length == 1 ? keyProperties[0] : null;
+        if (known is not { TypeKind: TypeKind.Enum } || !CanEmitType(binding, known) || policy is not { TypeKind: TypeKind.Class, IsAbstract: true } || options is null || keyPolicy is null ||
+            keyPolicy.IsStatic || keyPolicy.SetMethod is not { DeclaredAccessibility: Accessibility.Public } setter ||
+            setter.Parameters.Length != 1 || !SymbolEqualityComparer.Default.Equals(setter.Parameters[0].Type, policy) ||
+            !SymbolEqualityComparer.Default.Equals(keyPolicy.Type, policy) || !CanEmitType(binding, policy) || !CanEmitType(binding, options)) return false;
+        var optionsProperty = binding.Model.GetSpeculativeSymbolInfo(binding.Position,
+            SyntaxFactory.ParseExpression("default(global::System.Text.Xml.XmlSerializerOptions)!.DictionaryKeyPolicy"),
+            SpeculativeBindingOption.BindAsExpression).Symbol as IPropertySymbol;
+        if (!SymbolEqualityComparer.Default.Equals(optionsProperty, keyPolicy) || !SymbolEqualityComparer.Default.Equals(setter.ContainingType, options)) return false;
+        string[] enumNames = ["Unspecified", "CamelCase", "SnakeCaseLower", "SnakeCaseUpper", "KebabCaseLower", "KebabCaseUpper"];
+        for (int i = 0; i < enumNames.Length; i++)
+        {
+            var field = known.GetMembers(enumNames[i]).OfType<IFieldSymbol>().Take(2).ToArray();
+            if (field.Length != 1 || field[0].DeclaredAccessibility != Accessibility.Public || !field[0].HasConstantValue ||
+                field[0].ConstantValue is not int value || value != i) return false;
+        }
+        string name = enumNames[selectedPolicy];
+        var properties = policy.GetMembers(name).OfType<IPropertySymbol>().Take(2).ToArray();
+        var property = properties.Length == 1 ? properties[0] : null;
+        if (property is not { IsStatic: true, DeclaredAccessibility: Accessibility.Public, GetMethod.DeclaredAccessibility: Accessibility.Public, Parameters.Length: 0 } ||
+            !SymbolEqualityComparer.Default.Equals(property.Type, policy) || !CanEmitType(binding, property.Type)) return false;
+        var actual = binding.Model.GetSpeculativeSymbolInfo(binding.Position,
+            SyntaxFactory.ParseExpression("global::System.Text.Xml.XmlNamingPolicy." + name),
+            SpeculativeBindingOption.BindAsExpression).Symbol;
+        return SymbolEqualityComparer.Default.Equals(actual, property);
+    }
+
+    // The genuine owned edition contract proves current Fifth Edition metadata admission.
+    // Intermediate Core assemblies predate XmlEdition and retain the earlier capability marker.
+    private static bool SupportsFifthEditionNames(IAssemblySymbol coreAssembly, (SemanticModel Model, int Position) binding) =>
+        CanBindEditionContract(coreAssembly, binding) || SupportsLegacyFifthEditionNames(coreAssembly, binding);
+
+    private static bool SupportsLegacyFifthEditionNames(IAssemblySymbol coreAssembly, (SemanticModel Model, int Position) binding)
+    {
+        const string name = "System.Text.Xml.XmlSerializerOptions";
+        var owner = coreAssembly.GetTypeByMetadataName(name);
+        if (owner is not { TypeKind: TypeKind.Class, DeclaredAccessibility: Accessibility.Public } ||
+            !CanEmitCoreType(coreAssembly, binding, name) || IsErrorObsolete(owner)) return false;
+        var members = owner.GetMembers("UseNativeReader");
+        var boolean = binding.Model.Compilation.GetSpecialType(SpecialType.System_Boolean);
+        if (members.Length != 1 || members[0] is not IPropertySymbol
+            { DeclaredAccessibility: Accessibility.Public, IsStatic: false, IsIndexer: false,
+              ReturnsByRef: false, ReturnsByRefReadonly: false, Parameters.Length: 0,
+              GetMethod: { DeclaredAccessibility: Accessibility.Public, IsStatic: false, Parameters.Length: 0 } getter,
+              SetMethod: { DeclaredAccessibility: Accessibility.Public, IsStatic: false, IsInitOnly: false,
+                  ReturnsVoid: true, Parameters.Length: 1 } setter } property ||
+            !SymbolEqualityComparer.Default.Equals(property.ContainingType, owner) ||
+            !SymbolEqualityComparer.Default.Equals(property.Type, boolean) ||
+            !SymbolEqualityComparer.Default.Equals(getter.ContainingType, owner) ||
+            !SymbolEqualityComparer.Default.Equals(getter.ReturnType, boolean) ||
+            !SymbolEqualityComparer.Default.Equals(setter.ContainingType, owner) ||
+            setter.Parameters[0].RefKind != RefKind.None ||
+            !SymbolEqualityComparer.Default.Equals(setter.Parameters[0].Type, boolean) ||
+            IsErrorObsolete(property) || IsErrorObsolete(getter) || IsErrorObsolete(setter)) return false;
+        var access = SyntaxFactory.ParseExpression("default(global::" + name + ")!.UseNativeReader");
+        return SymbolEqualityComparer.Default.Equals(property, binding.Model.GetSpeculativeSymbolInfo(
+            binding.Position, access, SpeculativeBindingOption.BindAsExpression).Symbol);
+    }
+
+    private static bool CanEmitCoreType(IAssemblySymbol coreAssembly, (SemanticModel Model, int Position) binding, string metadataName) =>
+        coreAssembly.GetTypeByMetadataName(metadataName) is { } expected && CanEmitType(binding, expected);
+
+    private static bool CanEmitType((SemanticModel Model, int Position) binding, ITypeSymbol expected)
+    {
+        var spelling = SyntaxFactory.ParseTypeName(expected.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+        var actual = binding.Model.GetSpeculativeTypeInfo(binding.Position, spelling, SpeculativeBindingOption.BindAsTypeOrNamespace).Type;
+        return actual is not null && actual.TypeKind != TypeKind.Error && SymbolEqualityComparer.Default.Equals(expected, actual);
+    }
+
+    private static bool TryCollection(IModuleSymbol module, ITypeSymbol type, out ITypeSymbol? item, out bool unsupported)
+    {
+        item = null; unsupported = false;
+        if (type is not INamedTypeSymbol named) return false;
+        named = CollectionType(module, named);
+        if (IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Immutable.ImmutableDictionary`2") ||
+            IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Immutable.ImmutableSortedDictionary`2"))
+        {
+            if (named.TypeArguments.Length != 2 || named.TypeArguments[0].SpecialType != SpecialType.System_String)
+            { unsupported = true; return false; }
+            item = named.TypeArguments[1]; return true;
+        }
+        var definitions = named.AllInterfaces.Append(named).Where(i => i.IsGenericType).ToArray();
+        var dictionary = definitions.FirstOrDefault(i => IsFrameworkType(module, i.OriginalDefinition, "System.Collections.Generic.IDictionary`2"))
+            ?? (IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.IReadOnlyDictionary`2") ? named : null);
+        if (dictionary is not null && dictionary.AllInterfaces.Any(i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T))
+        {
+            if (dictionary.TypeArguments[0].SpecialType != SpecialType.System_String ||
+                !SymbolEqualityComparer.Default.Equals(named.OriginalDefinition, dictionary.OriginalDefinition) &&
+                !IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.Dictionary`2") &&
+                !IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.SortedDictionary`2") &&
+                !IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.SortedList`2") &&
+                !IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Concurrent.ConcurrentDictionary`2")) { unsupported = true; return false; }
+            item = dictionary.TypeArguments[1]; return true;
+        }
+        if (named.TypeArguments.Length == 1 &&
+            (IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.HashSet`1") ||
+             IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.SortedSet`1") ||
+             IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.ISet`1")))
+        { item = named.TypeArguments[0]; return true; }
+        var allowed = new[] { "System.Collections.Immutable.ImmutableSortedSet`1", "System.Collections.Immutable.ImmutableArray`1", "System.Collections.Immutable.ImmutableQueue`1", "System.Collections.Immutable.ImmutableStack`1", "System.Collections.Immutable.ImmutableHashSet`1", "System.Collections.Immutable.ImmutableList`1", "System.Collections.ObjectModel.ObservableCollection`1", "System.Collections.ObjectModel.Collection`1", "System.Collections.Generic.LinkedList`1", "System.Collections.Concurrent.ConcurrentStack`1", "System.Collections.Concurrent.ConcurrentQueue`1", "System.Collections.Generic.Stack`1", "System.Collections.Generic.Queue`1", "System.Collections.Generic.List`1", "System.Collections.Generic.IList`1", "System.Collections.Generic.ICollection`1", "System.Collections.Generic.IEnumerable`1", "System.Collections.Generic.IReadOnlyList`1", "System.Collections.Generic.IReadOnlyCollection`1" };
+        if (named.TypeArguments.Length == 1 && allowed.Any(name => IsFrameworkType(module, named.OriginalDefinition, name)))
+        { item = named.TypeArguments[0]; return true; }
+        var any = definitions.Any(i => i.OriginalDefinition.SpecialType == SpecialType.System_Collections_Generic_IEnumerable_T);
+        unsupported = any || named.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable);
+        return false;
+    }
+
+    private static INamedTypeSymbol CollectionType(IModuleSymbol module, INamedTypeSymbol type)
+    {
+        string? concreteName = IsFrameworkType(module, type.OriginalDefinition, "System.Collections.Immutable.IImmutableList`1") ? "System.Collections.Immutable.ImmutableList`1" :
+            IsFrameworkType(module, type.OriginalDefinition, "System.Collections.Immutable.IImmutableQueue`1") ? "System.Collections.Immutable.ImmutableQueue`1" :
+            IsFrameworkType(module, type.OriginalDefinition, "System.Collections.Immutable.IImmutableStack`1") ? "System.Collections.Immutable.ImmutableStack`1" :
+            IsFrameworkType(module, type.OriginalDefinition, "System.Collections.Immutable.IImmutableSet`1") ? "System.Collections.Immutable.ImmutableHashSet`1" :
+            IsFrameworkType(module, type.OriginalDefinition, "System.Collections.Immutable.IImmutableDictionary`2") ? "System.Collections.Immutable.ImmutableDictionary`2" : null;
+        if (type.TypeKind == TypeKind.Interface && concreteName is not null &&
+            type.ContainingAssembly.GetTypeByMetadataName(concreteName) is { TypeKind: TypeKind.Class } concrete &&
+            IsFrameworkType(module, concrete, concreteName) &&
+            concrete.AllInterfaces.Any(i => SymbolEqualityComparer.Default.Equals(i.OriginalDefinition, type.OriginalDefinition)))
+            return concrete.Construct(type.TypeArguments.ToArray());
+        return type.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T &&
+            type.TypeArguments[0] is INamedTypeSymbol underlying &&
+            IsFrameworkType(module, underlying.OriginalDefinition, "System.Collections.Immutable.ImmutableArray`1") ? underlying : type;
+    }
+
+    // ponytail: scan trusted consumer references per classification; precompute only if profiling warrants it.
+    private static bool IsFrameworkType(IModuleSymbol module, INamedTypeSymbol type, string metadataName)
+    {
+        var definitions = module.ReferencedAssemblySymbols
+            .Select(a => a.GetTypeByMetadataName(metadataName) ?? a.ResolveForwardedType(metadataName))
+            .OfType<INamedTypeSymbol>()
+            .Where(t => t.DeclaredAccessibility == Accessibility.Public && t.TypeKind != TypeKind.Error)
+            .Distinct<INamedTypeSymbol>(SymbolEqualityComparer.Default).Take(2).ToArray();
+        return definitions.Length == 1 && SymbolEqualityComparer.Default.Equals(type, definitions[0]);
+    }
+
+    private static IEnumerable<INamedTypeSymbol> ObjectTypes(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol type, SortedSet<string> collections)
+    {
+        if (IsScalar(coreAssembly, type)) yield break;
+        if (type is IArrayTypeSymbol array) { foreach (var nested in ObjectTypes(coreAssembly, module, array.ElementType, collections)) yield return nested; yield break; }
+        if (TryCollection(module, type, out var item, out _))
+        {
+            var collectionType = CollectionType(module, (INamedTypeSymbol)type);
+            var concrete = collectionType.TypeArguments.Length == 2
+                ? IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Concurrent.ConcurrentDictionary`2")
+                    ? "global::System.Collections.Concurrent.ConcurrentDictionary<string, "
+                    : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.SortedList`2")
+                    ? "global::System.Collections.Generic.SortedList<string, "
+                    : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.SortedDictionary`2") ||
+                        IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableSortedDictionary`2")
+                    ? "global::System.Collections.Generic.SortedDictionary<string, " : "global::System.Collections.Generic.Dictionary<string, "
+                : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.ObjectModel.Collection`1")
+                    ? "global::System.Collections.ObjectModel.Collection<"
+                : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.HashSet`1") || IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.ISet`1")
+                    ? "global::System.Collections.Generic.HashSet<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.SortedSet`1") ? "global::System.Collections.Generic.SortedSet<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.LinkedList`1") ? "global::System.Collections.Generic.LinkedList<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.Queue`1") ? "global::System.Collections.Generic.Queue<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Generic.Stack`1") ? "global::System.Collections.Generic.Stack<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Concurrent.ConcurrentQueue`1") ? "global::System.Collections.Concurrent.ConcurrentQueue<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Concurrent.ConcurrentStack`1") ? "global::System.Collections.Concurrent.ConcurrentStack<" : IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.ObjectModel.ObservableCollection`1") ? "global::System.Collections.ObjectModel.ObservableCollection<" : "global::System.Collections.Generic.List<";
+            collections.Add(concrete + item!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+            if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableSortedSet`1"))
+                collections.Add(ImmutableSortedSetPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+            if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableArray`1"))
+                collections.Add(ImmutableArrayPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+            if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableList`1"))
+                collections.Add(ImmutableListPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+            if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableHashSet`1"))
+                collections.Add(ImmutableHashSetPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+            if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableQueue`1"))
+                collections.Add(ImmutableQueuePrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+            if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableStack`1"))
+                collections.Add(ImmutableStackPrefix + item.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) + ">");
+            if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableDictionary`2") ||
+                IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableSortedDictionary`2"))
+                collections.Add(collectionType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
+            foreach (var nested in ObjectTypes(coreAssembly, module, item, collections)) yield return nested;
+            yield break;
+        }
+        if (type is INamedTypeSymbol { TypeKind: TypeKind.Class } named) yield return named;
+    }
+
+    private static string? ValidateXmlName(string name, string kind, string? member = null, bool useFifthEditionNames = false)
+    {
+        if (useFifthEditionNames ? XmlNameCharacters.IsNCName(name) : XmlNameCharacters.IsFourthEditionNCName(name))
+            return null;
+        string subject = member is null ? kind : $"{kind} '{member}'";
+        return XmlNameCharacters.IsNCName(name)
+            ? $"{subject} name '{name}' is a valid XML 1.0 Fifth Edition NCName but is not supported by the native XML backend"
+            : member is null ? $"root name '{name}' is not a valid XML name" : $"{subject} has invalid XML name '{name}'";
+    }
+
+    private static string? ValidateMappings(IAssemblySymbol coreAssembly, INamedTypeSymbol model, bool useFifthEditionNames)
+    {
+        var expanded = new HashSet<(string Name, string Namespace, string Kind)>();
+        var textCount = 0;
+        foreach (var p in Properties(model).Where(p => GetKind(coreAssembly, p) is not null))
+        {
+            var attrs = new[] { Element, Attribute, Text }.Count(name => Find(coreAssembly, p, name) is not null);
+            if (attrs > 1) return $"property '{p.Name}' has conflicting mapping attributes";
+            var kind = GetKind(coreAssembly, p)!;
+            if (string.Equals(kind, "Text", StringComparison.Ordinal))
+            {
+                textCount++;
+                if (!IsScalar(coreAssembly, p.Type)) return $"property '{p.Name}' maps a non-scalar type as Text";
+                continue;
+            }
+            var name = GetMemberName(coreAssembly, p); var ns = GetNamespace(coreAssembly, p);
+            var nameReason = ValidateXmlName(name, "property", p.Name, useFifthEditionNames);
+            if (nameReason is not null) return nameReason;
+            if ((string.Equals(kind, "Attribute", StringComparison.Ordinal) && string.Equals(name, "xmlns", StringComparison.Ordinal)) || string.Equals(ns, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) || (string.Equals(kind, "Attribute", StringComparison.Ordinal) && string.Equals(name, "nil", StringComparison.Ordinal) && string.Equals(ns, "http://www.w3.org/2001/XMLSchema-instance", StringComparison.Ordinal))) return $"property '{p.Name}' uses a reserved XML name or namespace";
+            if (!string.Equals(kind, "Element", StringComparison.Ordinal) && !IsScalar(coreAssembly, p.Type)) return $"property '{p.Name}' maps a non-scalar type as {kind}";
+            if (!expanded.Add((name, ns, kind))) return $"duplicate {kind} mapping '{{{ns}}}{name}'";
+        }
+        foreach (var field in MappedFields(coreAssembly, model))
+        {
+            var name = FieldName(coreAssembly, field); var ns = FieldNamespace(coreAssembly, field);
+            var nameReason = ValidateXmlName(name, "field", field.Name, useFifthEditionNames);
+            if (nameReason is not null) return nameReason;
+            if (string.Equals(ns, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal)) return $"field '{field.Name}' uses a reserved XML namespace";
+            if (!expanded.Add((name, ns, "Element"))) return $"duplicate Element mapping '{{{ns}}}{name}'";
+            if (textCount > 0) return "text and element mappings cannot be combined";
+        }
+        if (textCount > 1) return "only one text-mapped property is supported";
+        if (textCount > 0 && Properties(model).Any(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal))) return "text and element mappings cannot be combined";
+        return null;
+    }
+
+    private static bool IsScalar(IAssemblySymbol coreAssembly, ITypeSymbol type)
+    {
+        if (type is IArrayTypeSymbol { ElementType.SpecialType: SpecialType.System_Byte, Rank: 1, IsSZArray: true }) return true;
+        if (type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable) type = nullable.TypeArguments[0];
+        if (type.TypeKind == TypeKind.Enum || type.SpecialType is SpecialType.System_String or SpecialType.System_Char or SpecialType.System_Boolean or SpecialType.System_Byte or SpecialType.System_SByte or SpecialType.System_Int16 or SpecialType.System_UInt16 or SpecialType.System_Int32 or SpecialType.System_UInt32 or SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Single or SpecialType.System_Double or SpecialType.System_Decimal) return true;
+        if (type is INamedTypeSymbol memory && memory.TypeArguments is [{ SpecialType: SpecialType.System_Byte }] &&
+            memory.OriginalDefinition.MetadataName is "Memory`1" or "ReadOnlyMemory`1")
+        {
+            string metadataName = "System." + memory.OriginalDefinition.MetadataName;
+            return coreAssembly.Modules.SelectMany(m => m.ReferencedAssemblySymbols).Any(a =>
+                SymbolEqualityComparer.Default.Equals(memory.OriginalDefinition, a.GetTypeByMetadataName(metadataName) ?? a.ResolveForwardedType(metadataName)));
+        }
+        string name = type.WithNullableAnnotation(NullableAnnotation.NotAnnotated).ToDisplayString();
+        return name is ("System.DateTime" or "System.DateTimeOffset" or "System.TimeSpan" or "System.Guid" or "System.Uri" or "System.DateOnly" or "System.TimeOnly" or "System.Int128" or "System.UInt128" or "System.Version" or "System.Half") &&
+            coreAssembly.Modules.SelectMany(m => m.ReferencedAssemblySymbols).Any(a =>
+                SymbolEqualityComparer.Default.Equals(type, a.GetTypeByMetadataName(name) ?? a.ResolveForwardedType(name)));
+    }
+}
