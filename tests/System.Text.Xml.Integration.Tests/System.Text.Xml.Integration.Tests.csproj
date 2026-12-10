@@ -12,6 +12,7 @@
   <ItemGroup>
     <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.AspNetCore/System.Text.Xml.AspNetCore.csproj" />
+    <ProjectReference Include="../../src/System.Net.Http.Xml/System.Net.Http.Xml.csproj" />
     <ProjectReference Include="../../benchmarks/System.Text.Xml.Healthcare.Contracts/System.Text.Xml.Healthcare.Contracts.csproj" />
     <ProjectReference Include="../../src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
   </ItemGroup>
