@@ -1,6 +1,6 @@
 # Local engineering workflow
 
-Setup verified 2026-11-25 against main `a8c860d33e9067a000b881db603e46f41e33244f`. This is a tooling/compatibility record, not a second backlog or a product acceptance result. [PLAN](PLAN.md) defines the milestone dependencies; GitHub owns task status; [VERIFICATION](VERIFICATION.md) defines the test and evidence gates. [Project instructions](../AGENTS.md) apply to isolated worktrees as well as the original checkout.
+Setup verified 2026-11-25 against main `a8c860d33e9067a000b881db603e46f41e33244f`. This is a tooling/compatibility record, not a second backlog or a product acceptance result. GitHub Issues and Milestones own task status and milestone dependencies; [CONFORMANCE.md](CONFORMANCE.md) and [PERFORMANCE.md](PERFORMANCE.md) record conformance and performance evidence. [Project instructions](../AGENTS.md) apply to isolated worktrees as well as the original checkout.
 
 ## Supported harness
 
@@ -64,7 +64,7 @@ actually selected patch, not just the requested version or latest installed SDK.
 
 | Host row | Support / evidence boundary |
 |---|---|
-| Local Linux x64, SDK 10.0.300 / Roslyn 5.6, net10.0 | Existing bounded compiler-host acceptance recorded in [PLAN](PLAN.md#remaining-parity-and-release-obligations); not universal host compatibility. |
+| Local Linux x64, SDK 10.0.300 / Roslyn 5.6, net10.0 | Existing bounded compiler-host acceptance (tracked in GitHub Milestones/Issues); not universal host compatibility. |
 | GitHub-hosted `ubuntu-latest`, selected SDK from `global.json`, net10.0, Release/Debug | Configured manual row in [ci.yml](../.github/workflows/ci.yml), **not hosted execution evidence**. The moving image label is not an OS version pin. Actual runner OS/architecture, image OS/version, kernel, selected SDK, compiler version and compiler assembly SHA-256 identities are logged per job before existing checks. |
 | SDK 10.0.108 / Roslyn 5.0 | Existing analyzer rejection; not a supported alternative and not proof of a universal compiler minimum. |
 | Windows/macOS, other SDK/compiler bands or TFMs, Visual Studio/Rider/other IDE hosts | Not verified by this row; no additional matrix or IDE compatibility claim. |
@@ -83,7 +83,7 @@ The workflow remains `workflow_dispatch` only, `contents: read`, checkout withou
 persisted credentials, and the existing Release/Debug configuration matrix. This
 source-only change does not dispatch it, add host rows, authorize hosted spending
 or establish a successful run. Actual checks and their acceptance still require
-separate authorization and matching retained evidence under [VERIFICATION](VERIFICATION.md#shared-verification-matrix-issue-92).
+separate authorization and matching retained evidence (see historical verification gate #92).
 
 ### Pinned audit reference-pack provisioning blocker
 
@@ -172,4 +172,4 @@ successful hosted run on the corrected PR head.
 
 ### Build, package and measurement
 
-Start from `System.Text.Xml.slnx`, [workflow CLI instructions](../tools/stx-workflow/README.md), [shared gate matrix](VERIFICATION.md) and [performance methodology](PERFORMANCE.md). Actual checks are selected per contract and performed only in the final gate. Preserve exact source/PE bindings, current matching local packages, independent expected warnings, literal output and real full-trim/NativeAOT execution if selected. Run regression before a separate solution build. Benchmark actual repeatable warm/cold equivalent-XML runs, not only capability/help probes. No builds, tests, package publication, deployment, benchmarks or new library gate were run for this tooling setup. Prior successful #102 delivery and finite deployment receipts remain separate historical product evidence.
+Start from `System.Text.Xml.slnx`, [workflow CLI instructions](../tools/stx-workflow/README.md), [conformance guide](CONFORMANCE.md), and [performance methodology](PERFORMANCE.md). Actual checks are selected per contract and performed only in the final gate. Preserve exact source/PE bindings, current matching local packages, independent expected warnings, literal output and real full-trim/NativeAOT execution if selected. Run regression before a separate solution build. Benchmark actual repeatable warm/cold equivalent-XML runs, not only capability/help probes. No builds, tests, package publication, deployment, benchmarks or new library gate were run for this tooling setup. Prior successful #102 delivery and finite deployment receipts remain separate historical product evidence.
