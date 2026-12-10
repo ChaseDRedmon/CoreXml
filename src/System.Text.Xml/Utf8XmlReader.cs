@@ -544,17 +544,7 @@ public sealed partial class Utf8XmlReader
         finished = true;
     }
 
-    private static bool IsXmlChar(int c) => (uint)c < 0x80 ? XmlCharTable[c] != 0 :
-        (c >= 0x80 && c <= 0xD7FF || c >= 0xE000 && c <= 0xFFFD || c >= 0x10000 && c <= 0x10FFFF);
-
-    private static readonly byte[] XmlCharTable = CreateXmlCharTable();
-    private static byte[] CreateXmlCharTable()
-    {
-        var table = new byte[128];
-        for (int c = 0x20; c < 0x80; c++) table[c] = 1;
-        table[0x09] = table[0x0A] = table[0x0D] = 1;
-        return table;
-    }
+    private static bool IsXmlChar(int c) => Internal.Utf8XmlPrimitives.IsXmlChar(c);
 
     // Bulk text scan classification: 0 = normal ASCII text, 1 = run-break ('<', '&', ']', '>', or >= 0x80),
     // 2 = forbidden XML character, 3 = CR.

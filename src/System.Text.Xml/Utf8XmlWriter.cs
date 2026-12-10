@@ -1963,9 +1963,7 @@ public sealed class Utf8XmlWriter
         }
     }
 
-    private static bool IsXmlCharacter(int scalar) =>
-        scalar is 0x9 or 0xA or 0xD or >= 0x20 and <= 0xD7FF
-            or >= 0xE000 and <= 0xFFFD or >= 0x10000 and <= 0x10FFFF;
+    private static bool IsXmlCharacter(int scalar) => Internal.Utf8XmlPrimitives.IsXmlChar(scalar);
 
     private static int ReadScalar(ReadOnlySpan<char> value, ref int index)
     {
