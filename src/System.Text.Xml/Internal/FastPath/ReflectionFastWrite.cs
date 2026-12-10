@@ -21,6 +21,7 @@ internal static partial class ReflectionFastWrite
     private static readonly object s_ineligibleSentinel = new();
 
     internal delegate void CompiledBodyWriter(FastWritePlan plan, object instance, ref FastUtf8Buffer sb, string parentNs, bool ignoreNull, bool ignoreDefault);
+    internal delegate void CompiledCoreBodyWriter(FastWritePlan plan, object instance, CoreXmlWriter writer, bool ignoreNull, bool ignoreDefault);
 
     internal sealed class FastWritePlan
     {
@@ -33,7 +34,9 @@ internal static partial class ReflectionFastWrite
         internal readonly bool HasNamespaces;
         internal readonly bool HasNestedChildren;
         internal readonly bool HasCollections;
+        internal readonly bool HasTextProp;
         internal readonly bool AllAutoProperties;
+        internal readonly FastWriteAttr? TextProp;
         internal readonly FastWriteProp[] StringElements;
         internal readonly byte[] RootOpenTag;         // "<Root>" or "<Root xmlns=\"...\">"
         internal readonly byte[] RootOpenPrefix;      // "<Root"
@@ -47,11 +50,14 @@ internal static partial class ReflectionFastWrite
         internal int HitCount;
         internal volatile CompiledBodyWriter? CompiledBody;
         internal int CompilationState;
+        internal int CoreWriterHitCount;
+        internal volatile CompiledCoreBodyWriter? CompiledCoreWriter;
+        internal int CoreWriterCompilationState;
 
         internal FastWritePlan(
             Type type, string rootName, string rootNamespace, bool valid4e, int requiredMaxDepth,
-            bool hasNamespaces, bool hasNestedChildren, bool hasCollections, bool allAutoProperties,
-            FastWriteAttr[] attributes, FastWriteProp[] elements, FastWriteProp[] stringElements,
+            bool hasNamespaces, bool hasNestedChildren, bool hasCollections, bool hasTextProp, bool allAutoProperties,
+            FastWriteAttr? textProp, FastWriteAttr[] attributes, FastWriteProp[] elements, FastWriteProp[] stringElements,
             byte[][] literals, FastWritePlan?[] childPlans)
         {
             Type = type;
@@ -63,7 +69,9 @@ internal static partial class ReflectionFastWrite
             HasNamespaces = hasNamespaces;
             HasNestedChildren = hasNestedChildren;
             HasCollections = hasCollections;
+            HasTextProp = hasTextProp;
             AllAutoProperties = allAutoProperties;
+            TextProp = textProp;
             Attributes = attributes;
             Elements = elements;
             StringElements = stringElements;
@@ -81,6 +89,7 @@ internal static partial class ReflectionFastWrite
 
     internal sealed class FastWriteAttr
     {
+        internal readonly string Name;
         internal readonly Func<object, object?> Getter;
         internal readonly PropertyInfo? AutoProp;
         internal readonly Type ActualType;
@@ -91,6 +100,7 @@ internal static partial class ReflectionFastWrite
 
         internal FastWriteAttr(Func<object, object?> getter, PropertyInfo? autoProp, Type actualType, Type propertyType, FastScalarKind scalar, bool isNullable, string name)
         {
+            Name = name;
             Getter = getter;
             AutoProp = autoProp;
             ActualType = actualType;
@@ -103,6 +113,8 @@ internal static partial class ReflectionFastWrite
 
     internal sealed class FastWriteProp
     {
+        internal readonly string Name;
+        internal readonly string ItemName;
         internal readonly FastPropKind Kind;
         internal readonly FastScalarKind Scalar;
         internal readonly bool IsNullableValueType;
@@ -137,6 +149,8 @@ internal static partial class ReflectionFastWrite
             string name, string namespaceUri, FastWritePlan? childPlan,
             string itemName, string itemNs, int literalBase, bool isUnwrapped = false)
         {
+            Name = name;
+            ItemName = itemName;
             Kind = kind;
             Scalar = scalar;
             IsNullableValueType = isNullable;
@@ -246,8 +260,15 @@ internal static partial class ReflectionFastWrite
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    internal static bool TryGetStreamingPlan(object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out FastWritePlan? plan) =>
-        TryGetEligiblePlan(value, type, options, rootInfo, out plan);
+    internal static bool TryGetStreamingPlan(object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out FastWritePlan? plan)
+    {
+        if (!TryGetEligiblePlan(value, type, options, rootInfo, out plan) || plan!.HasTextProp)
+        {
+            plan = null;
+            return false;
+        }
+        return true;
+    }
 
     internal static bool IsPlanWithinBudget(FastWritePlan plan, object value, int maxBytes)
     {
@@ -337,6 +358,27 @@ internal static partial class ReflectionFastWrite
                 if (64 > remaining) return false;
                 remaining -= 64;
             }
+        }
+
+        if (plan.TextProp is { } tp)
+        {
+            object? tval = tp.Getter(instance);
+            if (tval is string ts)
+            {
+                if (ts.Length > remaining / 5) return false;
+                remaining -= ts.Length * 5;
+            }
+            else if (tval is byte[] tb && tb.Length > 0)
+            {
+                if (tb.Length > (remaining / 4) * 3) return false;
+                remaining -= Base64.GetMaxEncodedToUtf8Length(tb.Length);
+            }
+            else if (tval is not null)
+            {
+                if (64 > remaining) return false;
+                remaining -= 64;
+            }
+            return true;
         }
 
         FastWriteProp[] elems = plan.Elements;
@@ -523,8 +565,10 @@ internal static partial class ReflectionFastWrite
             bool hasNamespaces = rootNs.Length != 0;
             bool hasNestedChildren = false;
             bool hasCollections = false;
+            bool hasTextProp = false;
             bool allAutoProps = true;
             int requiredMaxDepth = 1;
+            FastWriteAttr? textProp = null;
             var attrs = new List<FastWriteAttr>();
             var elems = new List<FastWriteProp>();
             var stringElems = new List<FastWriteProp>();
@@ -549,6 +593,16 @@ internal static partial class ReflectionFastWrite
                     FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType);
                     if (sk == FastScalarKind.None) return null;
                     attrs.Add(new FastWriteAttr(p.Get, autoProp, p.ActualType, p.PropertyType, sk, p.IsNullableValueType, p.Name));
+                    continue;
+                }
+
+                if (p.Kind == XmlMemberKind.Text)
+                {
+                    if (textProp is not null || p.NamespaceUri.Length != 0) return null;
+                    FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType);
+                    if (sk == FastScalarKind.None) return null;
+                    hasTextProp = true;
+                    textProp = new FastWriteAttr(p.Get, autoProp, p.ActualType, p.PropertyType, sk, p.IsNullableValueType, p.Name);
                     continue;
                 }
 
@@ -614,6 +668,7 @@ internal static partial class ReflectionFastWrite
                         hasNamespaces |= cp.HasNamespaces;
                         hasNestedChildren = true;
                         hasCollections = true;
+                        hasTextProp |= cp.HasTextProp;
                         allAutoProps &= cp.AllAutoProperties;
                         int depthNeeded = (isUnwrapped ? 1 : 2) + cp.RequiredMaxDepth;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
@@ -663,6 +718,7 @@ internal static partial class ReflectionFastWrite
                         hasNamespaces |= cp.HasNamespaces;
                         hasNestedChildren = true;
                         hasCollections = true;
+                        hasTextProp |= cp.HasTextProp;
                         allAutoProps &= cp.AllAutoProperties;
                         int depthNeeded = (isUnwrapped ? 1 : 2) + cp.RequiredMaxDepth;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
@@ -689,6 +745,7 @@ internal static partial class ReflectionFastWrite
                     hasNamespaces |= cp.HasNamespaces;
                     hasNestedChildren = true;
                     hasCollections |= cp.HasCollections;
+                    hasTextProp |= cp.HasTextProp;
                     allAutoProps &= cp.AllAutoProperties;
                     int depthNeeded = 1 + cp.RequiredMaxDepth;
                     if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
@@ -703,8 +760,10 @@ internal static partial class ReflectionFastWrite
                 return null;
             }
 
+            if (textProp is not null && elems.Count > 0) return null;
+
             return new FastWritePlan(type, rootName, rootNs, valid4e, requiredMaxDepth, hasNamespaces,
-                hasNestedChildren, hasCollections, allAutoProps, attrs.ToArray(), elems.ToArray(),
+                hasNestedChildren, hasCollections, hasTextProp, allAutoProps, textProp, attrs.ToArray(), elems.ToArray(),
                 stringElems.Count == 0 ? [] : stringElems.ToArray(), literals.ToArray(), childPlans.ToArray());
         }
         finally

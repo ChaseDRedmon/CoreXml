@@ -567,6 +567,124 @@ public sealed class WcfBclInteropContractsTests
         string nsXml = Encoding.UTF8.GetString(nsBuf.WrittenSpan);
         Assert.Contains("xmlns:p11=\"urn:wide:11\"", nsXml, StringComparison.Ordinal);
         Assert.Contains("<L12 xmlns=\"urn:ns:0\" />", nsXml, StringComparison.Ordinal);
+
+        // 4. Source-generated XmlSerializerContext TrySerialize(CoreXmlWriter) & TryDeserialize(CoreXmlReader) direct hooks
+        var wireModel = new InteropWireModel { Id = 42, Label = "direct-sg-core" };
+        var sgBuf = new System.Buffers.ArrayBufferWriter<byte>();
+        using (var sgWriter = System.Text.Xml.Internal.Writer.CoreUtf8XmlWriter.Create(sgBuf, InteropWireContext.Default.Options))
+        {
+            Assert.True(InteropWireContext.Default.TrySerialize(typeof(InteropWireModel), wireModel, sgWriter));
+            sgWriter.Flush();
+        }
+        using (var sgReader = new System.Text.Xml.Internal.Reader.XmlByteReader(sgBuf.WrittenSpan.ToArray(), InteropWireContext.Default.Options, normalizeParserFailures: true))
+        {
+            Assert.Equal(CoreXmlNodeType.Element, sgReader.MoveToContent());
+            Assert.True(InteropWireContext.Default.TryDeserialize(typeof(InteropWireModel), sgReader, out object? sgObj));
+            var sgDecoded = Assert.IsType<InteropWireModel>(sgObj);
+            Assert.Equal(42, sgDecoded.Id);
+            Assert.Equal("direct-sg-core", sgDecoded.Label);
+        }
+        // Public XmlSerializer.Serialize/Deserialize(CoreXmlWriter/CoreXmlReader, XmlSerializerContext) round-trip + trailing content rejection
+        var sgBuf2 = new System.Buffers.ArrayBufferWriter<byte>();
+        using (var sgWriter2 = System.Text.Xml.Internal.Writer.CoreUtf8XmlWriter.Create(sgBuf2, InteropWireContext.Default.Options))
+        {
+            S.Serialize(sgWriter2, wireModel, InteropWireContext.Default);
+            sgWriter2.Flush();
+        }
+        using (var sgReader2 = new System.Text.Xml.Internal.Reader.XmlByteReader(sgBuf2.WrittenSpan.ToArray(), InteropWireContext.Default.Options, normalizeParserFailures: true))
+        {
+            var decoded2 = S.Deserialize<InteropWireModel>(sgReader2, InteropWireContext.Default)!;
+            Assert.Equal(42, decoded2.Id);
+            Assert.Equal("direct-sg-core", decoded2.Label);
+        }
+        using (var trailingSgReader = InteropWireContext.Default.Options.CreateReader(new StringReader("<InteropWireModel><Id>1</Id></InteropWireModel><Extra/>")))
+        {
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<InteropWireModel>(trailingSgReader, InteropWireContext.Default));
+        }
+
+        // 5. CoreXmlReader & CoreXmlWriter contract parity regressions:
+        //    (a) Unmapped attributes (xml:lang, custom) on scalar, nil, and wrapped collection elements are skipped under Skip
+        const string unmappedAttrXml = "<InteropCollectionModel><Numbers count=\"2\"><Item xml:lang=\"en\">10</Item><UnknownChild>x</UnknownChild><Item>20</Item></Numbers></InteropCollectionModel>";
+        foreach (bool useSg in new[] { false, true })
+        {
+            using var r = options.CreateReader(new StringReader(unmappedAttrXml));
+            var col = useSg
+                ? S.Deserialize<InteropCollectionModel>(r, InteropWireContext.Default)!
+                : S.Deserialize<InteropCollectionModel>(r, options)!;
+            Assert.Equal([10, 20], col.Numbers);
+        }
+
+        const string unmappedScalarAttrXml = "<InteropWireModel><Id xml:lang=\"en\" custom=\"1\">9</Id><Label xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:nil=\"true\" custom=\"2\" /></InteropWireModel>";
+        foreach (bool useSg in new[] { false, true })
+        {
+            using var r = options.CreateReader(new StringReader(unmappedScalarAttrXml));
+            var m = useSg
+                ? S.Deserialize<InteropWireModel>(r, InteropWireContext.Default)!
+                : S.Deserialize<InteropWireModel>(r, options)!;
+            Assert.Equal(9, m.Id);
+            Assert.Null(m.Label);
+        }
+
+        //    (b) Custom XmlSerializerOptions with TypeInfoResolver = ctx must NOT be shadowed by ctx.Options
+        var customIndented = new XmlSerializerOptions { TypeInfoResolver = InteropWireContext.Default, WriteIndented = true };
+        customIndented.MakeReadOnly();
+        var indentedBuf = new System.Buffers.ArrayBufferWriter<byte>();
+        using (var w = System.Text.Xml.Internal.Writer.CoreUtf8XmlWriter.Create(indentedBuf, customIndented))
+        {
+            S.Serialize(w, wireModel, customIndented);
+            w.Flush();
+        }
+        Assert.Contains("\n  <Id>", Encoding.UTF8.GetString(indentedBuf.WrittenSpan), StringComparison.Ordinal);
+
+        var customDisallow = new XmlSerializerOptions { TypeInfoResolver = InteropWireContext.Default, UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow };
+        using (var rDisallow = customDisallow.CreateReader(new StringReader("<InteropWireModel><Id>1</Id><Extra>bad</Extra></InteropWireModel>")))
+        {
+            Assert.Throws<XmlProcessingException>(() => S.Deserialize<InteropWireModel>(rDisallow, customDisallow));
+        }
+
+        //    (c) xsi:nil="true" on non-nullable value type throws XmlProcessingException (not InvalidOperationException)
+        const string nilIntXml = "<InteropWireModel><Id xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\" xsi:nil=\"true\" /></InteropWireModel>";
+        foreach (bool useSg in new[] { false, true })
+        {
+            using var r = options.CreateReader(new StringReader(nilIntXml));
+            Assert.Throws<XmlProcessingException>(() => useSg
+                ? S.Deserialize<InteropWireModel>(r, InteropWireContext.Default)
+                : S.Deserialize<InteropWireModel>(r, options));
+        }
+
+        //    (d) SourceGen CoreXmlWriter & CoreXmlReader honor [XmlPropertyOrder], [XmlRequired], and [XmlIgnore(Condition = Never)]
+        var defaultIgnoreCtx = new InteropOrderedRequiredContext(new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault });
+        var orderedObj = new InteropOrderedRequiredModel { Second = 2, First = 0, AttrB = "b", AttrA = "a", OptZero = 0 };
+        var ordBuf = new System.Buffers.ArrayBufferWriter<byte>();
+        using (var w = System.Text.Xml.Internal.Writer.CoreUtf8XmlWriter.Create(ordBuf, defaultIgnoreCtx.Options))
+        {
+            Assert.True(defaultIgnoreCtx.TrySerialize(typeof(InteropOrderedRequiredModel), orderedObj, w));
+            w.Flush();
+        }
+        string ordXml = Encoding.UTF8.GetString(ordBuf.WrittenSpan);
+        Assert.True(ordXml.IndexOf("attrA=\"a\"", StringComparison.Ordinal) < ordXml.IndexOf("attrB=\"b\"", StringComparison.Ordinal));
+        Assert.True(ordXml.IndexOf("<First>0</First>", StringComparison.Ordinal) < ordXml.IndexOf("<Second>2</Second>", StringComparison.Ordinal));
+        Assert.DoesNotContain("<OptZero>", ordXml, StringComparison.Ordinal);
+
+        // Required attribute null throws XmlProcessingException on CoreXmlWriter
+        var nullReqAttrBuf = new System.Buffers.ArrayBufferWriter<byte>();
+        using (var w = System.Text.Xml.Internal.Writer.CoreUtf8XmlWriter.Create(nullReqAttrBuf, defaultIgnoreCtx.Options))
+        {
+            Assert.Throws<XmlProcessingException>(() =>
+                defaultIgnoreCtx.TrySerialize(typeof(InteropOrderedRequiredModel), new InteropOrderedRequiredModel { AttrA = null! }, w));
+        }
+
+        // Missing required member throws XmlProcessingException on CoreXmlReader
+        using (var rMissing = defaultIgnoreCtx.Options.CreateReader(new StringReader("<InteropOrderedRequiredModel attrB=\"b\"><Second>2</Second></InteropOrderedRequiredModel>")))
+        {
+            Assert.Equal(CoreXmlNodeType.Element, rMissing.MoveToContent());
+            Assert.Throws<XmlProcessingException>(() => defaultIgnoreCtx.TryDeserialize(typeof(InteropOrderedRequiredModel), rMissing, out _));
+        }
+        using (var rEmpty = defaultIgnoreCtx.Options.CreateReader(new StringReader("<InteropOrderedRequiredModel />")))
+        {
+            Assert.Equal(CoreXmlNodeType.Element, rEmpty.MoveToContent());
+            Assert.Throws<XmlProcessingException>(() => defaultIgnoreCtx.TryDeserialize(typeof(InteropOrderedRequiredModel), rEmpty, out _));
+        }
     }
 
     private sealed class TrackingCoreXmlWriter(CoreXmlWriter inner) : CoreXmlWriter
@@ -1440,3 +1558,28 @@ public sealed class InteropWirePolyOverrideContext(XmlSerializerOptions? options
         return info;
     }
 }
+
+public sealed class InteropOrderedRequiredModel
+{
+    [XmlAttribute("attrB")]
+    [XmlPropertyOrder(2)]
+    public string? AttrB { get; set; }
+
+    [XmlAttribute("attrA")]
+    [XmlPropertyOrder(1)]
+    [XmlRequired]
+    public string AttrA { get; set; } = string.Empty;
+
+    [XmlPropertyOrder(2)]
+    public int Second { get; set; }
+
+    [XmlPropertyOrder(1)]
+    [XmlIgnore(Condition = XmlIgnoreCondition.Never)]
+    public int First { get; set; }
+
+    [XmlPropertyOrder(3)]
+    public int OptZero { get; set; }
+}
+
+[XmlSerializable(typeof(InteropOrderedRequiredModel))]
+public partial class InteropOrderedRequiredContext : XmlSerializerContext;

@@ -384,6 +384,37 @@ public sealed class TefcaSoap12Tests
             var decodedReg = Assert.IsType<EbXmlRegistryResponse>(ReadPart(regSer, wire, binary: false));
             Assert.Equal(status, decodedReg.Status);
         }
+
+        // 4. XmlBinaryWriter / XmlBinaryReader round-trip for large 64 KiB Base64 payloads (ITI-39 element byte[] and ITI-80 [XmlText] byte[])
+        var large39 = TefcaSyntheticFixtures.CreateIti39Response(65_536);
+        byte[] binWire39 = WritePart(iti39Ser, large39, binary: true, canonicalize: false);
+        var decodedBin39 = Assert.IsType<Iti39RetrieveDocumentSetResponse>(ReadPart(iti39Ser, binWire39, binary: true));
+        Assert.Equal(large39.DocumentResponses[0].Document, decodedBin39.DocumentResponses[0].Document);
+
+        var large80 = TefcaSyntheticFixtures.CreateIti80Request(65_536);
+        byte[] binWire80 = WritePart(iti80Ser, large80, binary: true, canonicalize: false);
+        var decodedBin80 = Assert.IsType<Iti80ProvideAndRegisterDocumentSetRequest>(ReadPart(iti80Ser, binWire80, binary: true));
+        Assert.Equal(large80.Documents[0].Content, decodedBin80.Documents[0].Content);
+
+        // 5. Direct streaming MessageHeader (contentsOnly: true) via CreateMessageHeaders
+        var hdrPart = new StxXmlSerializer.PartInfo("homeCommunityBlock", typeof(XdrHomeCommunityBlock), 0, TefcaNamespaces.Xdr, TefcaNamespaces.Xdr);
+        var hdrSer = new StxXmlSerializer(null, null, hasReturnValue: false, Array.Empty<StxXmlSerializer.PartInfo>(), [hdrPart], isTypedMessage: false, spy);
+        var hdrValue = new XdrHomeCommunityBlock { HomeCommunityId = "urn:oid:2.16.840.1.113883.3.9999.7" };
+        MessageHeader[] headers = hdrSer.CreateMessageHeaders([hdrValue]);
+        Assert.Single(headers);
+        byte[] hdrWire;
+        using (var ms = new MemoryStream())
+        {
+            using (var w = XmlDictionaryWriter.CreateTextWriter(ms, Encoding.UTF8, ownsStream: false))
+            {
+                headers[0].WriteHeader(w, MessageVersion.Soap12WSAddressing10);
+                w.Flush();
+            }
+            hdrWire = ms.ToArray();
+        }
+        string hdrXml = Encoding.UTF8.GetString(hdrWire);
+        Assert.Contains("urn:oid:2.16.840.1.113883.3.9999.7", hdrXml, StringComparison.Ordinal);
+        Assert.Contains("homeCommunityBlock", hdrXml, StringComparison.Ordinal);
     }
 
     private static byte[] WritePart(StxXmlSerializer serializer, object value, bool binary, bool canonicalize)
@@ -425,15 +456,15 @@ public sealed class TefcaSoap12Tests
         public int TrySerializeCalls { get; private set; }
         public int TryDeserializeCalls { get; private set; }
         public override XmlTypeInfo GetTypeInfo(Type type) => inner.GetTypeInfo(type);
-        public override bool TrySerialize(Type type, object value, IBufferWriter<byte> destination)
+        public override bool TrySerialize(Type type, object value, CoreXmlWriter writer)
         {
             TrySerializeCalls++;
-            return inner.TrySerialize(type, value, destination);
+            return inner.TrySerialize(type, value, writer);
         }
-        public override bool TryDeserialize(Type type, ReadOnlySpan<byte> xml, out object value)
+        public override bool TryDeserialize(Type type, CoreXmlReader reader, out object value)
         {
             TryDeserializeCalls++;
-            return inner.TryDeserialize(type, xml, out value);
+            return inner.TryDeserialize(type, reader, out value);
         }
     }
 }

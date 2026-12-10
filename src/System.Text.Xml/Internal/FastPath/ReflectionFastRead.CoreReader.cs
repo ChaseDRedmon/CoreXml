@@ -1,0 +1,350 @@
+using System.Collections;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
+
+namespace System.Text.Xml.Internal;
+
+internal static partial class ReflectionFastRead
+{
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    internal static bool TryDeserializeFromCoreReader(
+        CoreXmlReader reader, Type returnType, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out object? value)
+    {
+        value = null;
+        if (reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.Closed)
+            return false;
+        if (rootInfo is null && options.TypeInfoResolver is null && !XmlSerializerOptions.IsReflectionContractDiscoveryEnabled)
+            return false;
+
+        bool checkTrailing = reader.NodeType == CoreXmlNodeType.None || reader.Depth == 0;
+        if (reader.MoveToContent() != CoreXmlNodeType.Element)
+            return false;
+
+        if (rootInfo is null && options.TypeInfoResolver is XmlSerializerContext ctx &&
+            ReferenceEquals(options, ctx.Options) && ctx.TryDeserialize(returnType, reader, out object? fastCtxValue))
+        {
+            if (reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.Closed)
+                throw CoreXmlFastHelper.Error(reader, "The XML reader is in an error state.");
+            if (checkTrailing && reader.MoveToContent() != CoreXmlNodeType.None)
+                throw CoreXmlFastHelper.Error(reader, "Content after the root element.");
+            value = fastCtxValue;
+            return true;
+        }
+
+        if (!TryGetEligiblePlan(returnType, options, rootInfo, out FastReadPlan? plan))
+            return false;
+        if (!string.Equals(reader.LocalName, plan!.RootName, StringComparison.Ordinal) ||
+            !string.Equals(reader.NamespaceURI, plan.RootNamespace, StringComparison.Ordinal))
+            return false;
+
+        if (CoreXmlFastHelper.IsNilElement(reader))
+        {
+            CoreXmlFastHelper.ConsumeNilElement(reader);
+            if (checkTrailing && reader.MoveToContent() != CoreXmlNodeType.None)
+                throw CoreXmlFastHelper.Error(reader, "Content after the root element.");
+            value = null;
+            return true;
+        }
+
+        object parsed = ReadObjectFromCoreReader(plan, reader, depth: 0, options.MaxDepth);
+        if (reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.Closed)
+            throw CoreXmlFastHelper.Error(reader, "The XML reader is in an error state.");
+        if (checkTrailing && reader.MoveToContent() != CoreXmlNodeType.None)
+            throw CoreXmlFastHelper.Error(reader, "Content after the root element.");
+        value = parsed;
+        return true;
+    }
+
+    [RequiresDynamicCode("XML collection construction may require runtime code generation.")]
+    private static object ReadObjectFromCoreReader(FastReadPlan plan, CoreXmlReader reader, int depth, int maxDepth)
+    {
+        if (depth >= maxDepth)
+            throw CoreXmlFastHelper.Error(reader, string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {maxDepth}."));
+
+        object instance = plan.CreateObject();
+        ulong seenMask = 0;
+
+        if (reader.HasAttributes && reader.MoveToFirstAttribute())
+        {
+            FastReadAttr[] attrs = plan.Attributes;
+            do
+            {
+                string attrNs = reader.NamespaceURI;
+                if (string.Equals(attrNs, CoreXmlFastHelper.XmlnsNamespace, StringComparison.Ordinal))
+                    continue;
+                if (string.Equals(attrNs, CoreXmlFastHelper.XsiNamespace, StringComparison.Ordinal) &&
+                    string.Equals(reader.LocalName, "nil", StringComparison.Ordinal))
+                    continue;
+                if (attrNs.Length == 0)
+                {
+                    string attrName = reader.LocalName;
+                    for (int i = 0; i < attrs.Length; i++)
+                    {
+                        FastReadAttr a = attrs[i];
+                        if (string.Equals(attrName, a.Name, StringComparison.Ordinal))
+                        {
+                            ulong bit = 1UL << a.PropIndex;
+                            if ((seenMask & bit) != 0)
+                                throw CoreXmlFastHelper.Error(reader, $"Duplicate member '{reader.Name}'.");
+                            seenMask |= bit;
+                            object parsed = ParseScalarFromString(reader.Value, a.Scalar, a.AutoProp.PropertyType);
+                            a.Setter(instance, parsed);
+                            break;
+                        }
+                    }
+                }
+            } while (reader.MoveToNextAttribute());
+            reader.MoveToElement();
+        }
+
+        if (plan.TextProp is { } tp)
+        {
+            object? textVal;
+            if (tp.Scalar == FastScalarKind.ByteArray)
+            {
+                textVal = CoreXmlFastHelper.ReadTextElementBase64(reader);
+            }
+            else
+            {
+                string raw = CoreXmlFastHelper.ReadTextElementString(reader);
+                textVal = raw.Length == 0 && tp.IsNullableValueType
+                    ? null
+                    : ParseScalarFromString(raw, tp.Scalar, tp.AutoProp.PropertyType);
+            }
+            tp.Setter(instance, textVal);
+            seenMask |= 1UL << tp.PropIndex;
+            ValidateRequiredMask(plan, seenMask, reader);
+            return instance;
+        }
+
+        bool empty = reader.IsEmptyElement;
+        reader.ReadStartElement();
+        if (empty)
+        {
+            ValidateRequiredMask(plan, seenMask, reader);
+            return instance;
+        }
+
+        FastReadProp[] elems = plan.Elements;
+        IList?[]? unwrappedLists = plan.HasUnwrappedCollections ? new IList?[elems.Length] : null;
+
+        while (reader.NodeType != CoreXmlNodeType.EndElement)
+        {
+            if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
+                throw CoreXmlFastHelper.Error(reader, "Unexpected end of XML.");
+
+            if (reader.NodeType == CoreXmlNodeType.Element)
+            {
+                string local = reader.LocalName;
+                string ns = reader.NamespaceURI;
+                FastReadProp? matched = null;
+                int matchedIdx = -1;
+                for (int i = 0; i < elems.Length; i++)
+                {
+                    FastReadProp cand = elems[i];
+                    if (string.Equals(local, cand.Name, StringComparison.Ordinal) &&
+                        string.Equals(ns, cand.NamespaceUri, StringComparison.Ordinal))
+                    {
+                        matched = cand;
+                        matchedIdx = i;
+                        break;
+                    }
+                }
+
+                if (matched is null)
+                {
+                    reader.Skip();
+                    continue;
+                }
+
+                if (matched.IsUnwrapped)
+                {
+                    IList list = unwrappedLists![matchedIdx] ??= CreateUnwrappedList(matched);
+                    object? item = ReadUnwrappedItemFromCoreReader(matched, reader, depth + 1, maxDepth);
+                    list.Add(item);
+                    seenMask |= 1UL << matched.PropIndex;
+                    continue;
+                }
+
+                ulong bit = 1UL << matched.PropIndex;
+                if ((seenMask & bit) != 0)
+                    throw CoreXmlFastHelper.Error(reader, $"Duplicate member '{reader.Name}'.");
+                seenMask |= bit;
+
+                if (CoreXmlFastHelper.IsNilElement(reader))
+                {
+                    CoreXmlFastHelper.ConsumeNilElement(reader);
+                    if (matched.Kind == FastPropKind.ScalarElement && matched.AutoProp.PropertyType.IsValueType && !matched.IsNullableValueType)
+                        throw CoreXmlFastHelper.Error(reader, $"Null cannot represent '{matched.AutoProp.PropertyType}'.");
+                    matched.Setter(instance, null);
+                    continue;
+                }
+
+                object? elemValue = ReadMatchedElementFromCoreReader(matched, reader, depth + 1, maxDepth);
+                matched.Setter(instance, elemValue);
+                continue;
+            }
+
+            if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
+            {
+                if (!CoreXmlFastHelper.IsXmlWhitespaceOrEmpty(reader.Value))
+                    throw CoreXmlFastHelper.Error(reader, "Unexpected text in an object element.");
+            }
+            if (!reader.Read())
+                throw CoreXmlFastHelper.Error(reader, "Unexpected end of XML.");
+        }
+
+        reader.ReadEndElement();
+
+        if (unwrappedLists is not null)
+        {
+            for (int i = 0; i < elems.Length; i++)
+            {
+                IList? list = unwrappedLists[i];
+                if (list is null) continue;
+                FastReadProp p = elems[i];
+                if (p.Kind is FastPropKind.ScalarArray or FastPropKind.NestedArray)
+                {
+                    Array arr = Array.CreateInstance(p.ItemType, list.Count);
+                    list.CopyTo(arr, 0);
+                    p.Setter(instance, arr);
+                }
+                else
+                {
+                    p.Setter(instance, list);
+                }
+            }
+        }
+
+        ValidateRequiredMask(plan, seenMask, reader);
+        return instance;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static void ValidateRequiredMask(FastReadPlan plan, ulong seenMask, CoreXmlReader reader)
+    {
+        if ((seenMask & plan.RequiredMask) != plan.RequiredMask)
+        {
+            ThrowMissingRequired(plan, seenMask, reader);
+        }
+    }
+
+    private static void ThrowMissingRequired(FastReadPlan plan, ulong seenMask, CoreXmlReader reader)
+    {
+        for (int i = 0; i < plan.Attributes.Length; i++)
+        {
+            if ((plan.RequiredMask & (1UL << plan.Attributes[i].PropIndex)) != 0 &&
+                (seenMask & (1UL << plan.Attributes[i].PropIndex)) == 0)
+                throw CoreXmlFastHelper.Error(reader, $"Required member '{plan.Attributes[i].Name}' is missing.");
+        }
+        for (int i = 0; i < plan.Elements.Length; i++)
+        {
+            if ((plan.RequiredMask & (1UL << plan.Elements[i].PropIndex)) != 0 &&
+                (seenMask & (1UL << plan.Elements[i].PropIndex)) == 0)
+                throw CoreXmlFastHelper.Error(reader, $"Required member '{plan.Elements[i].Name}' is missing.");
+        }
+        throw CoreXmlFastHelper.Error(reader, "A required member is missing.");
+    }
+
+    [RequiresDynamicCode("XML collection construction may require runtime code generation.")]
+    private static IList CreateUnwrappedList(FastReadProp p)
+    {
+        if (p.ItemType == typeof(string)) return new List<string?>();
+        if (p.ItemType == typeof(int)) return new List<int>();
+        if (p.ItemType == typeof(long)) return new List<long>();
+        return (IList)Activator.CreateInstance(typeof(List<>).MakeGenericType(p.ItemType))!;
+    }
+
+    [RequiresDynamicCode("XML collection construction may require runtime code generation.")]
+    private static object? ReadUnwrappedItemFromCoreReader(FastReadProp p, CoreXmlReader reader, int depth, int maxDepth)
+    {
+        if (CoreXmlFastHelper.IsNilElement(reader))
+        {
+            CoreXmlFastHelper.ConsumeNilElement(reader);
+            if (p.ItemType.IsValueType && !p.IsNullableValueType)
+                throw CoreXmlFastHelper.Error(reader, $"Null cannot represent '{p.ItemType}'.");
+            return null;
+        }
+        if (p.Kind is FastPropKind.NestedList or FastPropKind.NestedArray)
+        {
+            return ReadObjectFromCoreReader(p.ChildPlan!, reader, depth, maxDepth);
+        }
+        return ReadScalarElementFromCoreReader(reader, p.Scalar, p.ItemType);
+    }
+
+    [RequiresDynamicCode("XML collection construction may require runtime code generation.")]
+    private static object? ReadMatchedElementFromCoreReader(FastReadProp p, CoreXmlReader reader, int depth, int maxDepth)
+    {
+        if (p.Kind == FastPropKind.ScalarElement)
+        {
+            return ReadScalarElementFromCoreReader(reader, p.Scalar, p.AutoProp.PropertyType);
+        }
+        if (p.Kind == FastPropKind.NestedElement)
+        {
+            return ReadObjectFromCoreReader(p.ChildPlan!, reader, depth, maxDepth);
+        }
+
+        // Wrapped collection: ScalarArray, ScalarList, NestedArray, NestedList
+        if (depth >= maxDepth)
+            throw CoreXmlFastHelper.Error(reader, string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {maxDepth}."));
+        CoreXmlFastHelper.ValidateScalarAttributes(reader, allowNil: true);
+        IList list = CreateUnwrappedList(p);
+        bool empty = reader.IsEmptyElement;
+        reader.ReadStartElement();
+        if (!empty)
+        {
+            while (reader.NodeType != CoreXmlNodeType.EndElement)
+            {
+                if (reader.EOF || reader.NodeType == CoreXmlNodeType.None)
+                    throw CoreXmlFastHelper.Error(reader, "Unexpected end of XML.");
+                if (reader.NodeType == CoreXmlNodeType.Element)
+                {
+                    if (!string.Equals(reader.LocalName, p.ItemName, StringComparison.Ordinal) ||
+                        !string.Equals(reader.NamespaceURI, p.ItemNamespace, StringComparison.Ordinal))
+                    {
+                        reader.Skip();
+                        continue;
+                    }
+                    object? item = ReadUnwrappedItemFromCoreReader(p, reader, depth + 1, maxDepth);
+                    list.Add(item);
+                    continue;
+                }
+                if (reader.NodeType is CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace)
+                {
+                    if (!CoreXmlFastHelper.IsXmlWhitespaceOrEmpty(reader.Value))
+                        throw CoreXmlFastHelper.Error(reader, "Unexpected text in a collection element.");
+                }
+                if (!reader.Read())
+                    throw CoreXmlFastHelper.Error(reader, "Unexpected end of XML.");
+            }
+            reader.ReadEndElement();
+        }
+        if (p.Kind is FastPropKind.ScalarArray or FastPropKind.NestedArray)
+        {
+            Array arr = Array.CreateInstance(p.ItemType, list.Count);
+            list.CopyTo(arr, 0);
+            return arr;
+        }
+        return list;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static object ReadScalarElementFromCoreReader(CoreXmlReader reader, FastScalarKind kind, Type targetType) => kind switch
+    {
+        FastScalarKind.String => CoreXmlFastHelper.ReadElementString(reader),
+        FastScalarKind.Int32 => CoreXmlFastHelper.ReadElementInt32(reader),
+        FastScalarKind.Int64 => CoreXmlFastHelper.ReadElementInt64(reader),
+        FastScalarKind.Boolean => CoreXmlFastHelper.ReadElementBoolean(reader),
+        FastScalarKind.Decimal => CoreXmlFastHelper.ReadElementDecimal(reader),
+        FastScalarKind.ByteArray => CoreXmlFastHelper.ReadElementBase64(reader),
+        _ => CoreXmlFastHelper.ReadElementScalar(reader, targetType),
+    };
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static object ParseScalarFromString(string text, FastScalarKind kind, Type targetType) =>
+        kind == FastScalarKind.String ? text : Scalar.Parse(text, targetType);
+}

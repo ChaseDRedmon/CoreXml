@@ -268,7 +268,7 @@ namespace System.Text.Xml.CoreWCF.Tests
                 wire = ms.ToArray();
             }
 
-            Assert.Equal(1, spy.TrySerializeBufferCalls);
+            Assert.Equal(1, spy.TrySerializeCoreWriterCalls);
 
             using (var reader = XmlDictionaryReader.CreateTextReader(wire, XmlDictionaryReaderQuotas.Max))
             {
@@ -279,7 +279,7 @@ namespace System.Text.Xml.CoreWCF.Tests
                 Assert.Equal("direct", round.B);
             }
 
-            Assert.Equal(1, spy.TryDeserializeCalls);
+            Assert.Equal(1, spy.TryDeserializeCoreReaderCalls);
         }
 
         [Fact]
@@ -521,23 +521,23 @@ namespace System.Text.Xml.CoreWCF.Tests
         private sealed class SpySerializerContext : XmlSerializerContext
         {
             private readonly XmlSerializerContext _inner;
-            public int TrySerializeBufferCalls { get; private set; }
-            public int TryDeserializeCalls { get; private set; }
+            public int TrySerializeCoreWriterCalls { get; private set; }
+            public int TryDeserializeCoreReaderCalls { get; private set; }
 
             public SpySerializerContext(XmlSerializerContext inner) => _inner = inner;
 
             public override XmlTypeInfo GetTypeInfo(Type type) => _inner.GetTypeInfo(type);
 
-            public override bool TrySerialize(Type type, object value, IBufferWriter<byte> destination)
+            public override bool TrySerialize(Type type, object value, CoreXmlWriter writer)
             {
-                TrySerializeBufferCalls++;
-                return _inner.TrySerialize(type, value, destination);
+                TrySerializeCoreWriterCalls++;
+                return _inner.TrySerialize(type, value, writer);
             }
 
-            public override bool TryDeserialize(Type type, ReadOnlySpan<byte> xml, out object value)
+            public override bool TryDeserialize(Type type, CoreXmlReader reader, out object value)
             {
-                TryDeserializeCalls++;
-                return _inner.TryDeserialize(type, xml, out value);
+                TryDeserializeCoreReaderCalls++;
+                return _inner.TryDeserialize(type, reader, out value);
             }
         }
 
