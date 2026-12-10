@@ -115,7 +115,7 @@ public sealed class XmlPropertyInfo
     internal readonly bool IsScalar;
     internal PropertyInfo? ClrProperty;
 
-    private XmlPropertyInfo(XmlPropertyInfo source, string? collectionItemName, string? collectionItemNamespace)
+    private XmlPropertyInfo(XmlPropertyInfo source, string? collectionItemName, string? collectionItemNamespace, bool isUnwrappedCollection)
     {
         Name = source.Name;
         PropertyType = source.PropertyType;
@@ -137,22 +137,38 @@ public sealed class XmlPropertyInfo
         ClrProperty = source.ClrProperty;
         CollectionItemName = collectionItemName;
         CollectionItemNamespace = collectionItemNamespace;
+        IsUnwrappedCollection = isUnwrappedCollection;
     }
 
     /// <summary>Returns an immutable copy with an explicit non-dictionary collection item element name and optional namespace.</summary>
     public XmlPropertyInfo WithCollectionItem(string? elementName, string? namespaceUri = null)
     {
+        if (IsUnwrappedCollection)
+            throw new NotSupportedException("Unwrapped collections cannot also specify a collection item name or namespace.");
         if ((elementName is not null || namespaceUri is not null) && Kind != XmlMemberKind.Element)
             throw new NotSupportedException("Collection item mapping requires an element member.");
         if (elementName is not null && !XmlNameCharacters.IsNCName(elementName.AsSpan()))
             XmlNameValidation.VerifyFourthEditionNCName(elementName);
         if (string.Equals(namespaceUri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal))
             throw new ArgumentException("The xmlns namespace is reserved.", nameof(namespaceUri));
-        return new(this, elementName, namespaceUri);
+        return new(this, elementName, namespaceUri, isUnwrappedCollection: false);
+    }
+
+    /// <summary>Returns an immutable copy configured to serialize and deserialize a non-dictionary collection as unwrapped repeated sibling elements.</summary>
+    public XmlPropertyInfo WithUnwrappedCollection()
+    {
+        if (Kind != XmlMemberKind.Element)
+            throw new NotSupportedException("Unwrapped collection mapping requires an element member.");
+        if (CollectionItemName is not null || CollectionItemNamespace is not null)
+            throw new NotSupportedException("Unwrapped collections cannot also specify a collection item name or namespace.");
+        if (IsScalar)
+            throw new NotSupportedException("Unwrapped collection mapping requires a non-dictionary collection type.");
+        return new(this, null, null, isUnwrappedCollection: true);
     }
 
     public string? CollectionItemName { get; }
     public string? CollectionItemNamespace { get; }
+    public bool IsUnwrappedCollection { get; }
 
     private XmlPropertyInfo(string name,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,

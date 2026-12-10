@@ -409,7 +409,9 @@ public static partial class XmlSerializer
             public bool ParticipatingRoot;
             public bool IsOperationRoot;
             public bool PopulateExisting;
+            public bool ParentIsUnwrappedItem;
             public int ParentPropertyIndex = -1;
+            public Dictionary<int, (CollectionShape Shape, object Builder)>? UnwrappedBuilders;
             public string? CollectionItemName;
             public string? CollectionItemNamespace;
             public string? EntryKey;
@@ -664,9 +666,41 @@ public static partial class XmlSerializer
         {
             if (parent.Lookup!.TryGetValue((local, ns, XmlMemberKind.Element), out int index))
             {
+                XmlPropertyInfo p = parent.TypeInfo!.Properties[index];
+                if (p.IsUnwrappedCollection)
+                {
+                    if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
+                    {
+                        parent.Seen![index] = true;
+                        _stack.Add(new ReadFrame { Kind = FrameKind.Skip, SkipDepth = 1 });
+                        return;
+                    }
+                    CollectionShape shape = _options.GetCollection(p.PropertyType);
+                    if (shape.ItemType is null || shape.IsDictionary)
+                        throw new NotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
+                    parent.UnwrappedBuilders ??= new Dictionary<int, (CollectionShape, object)>();
+                    if (!parent.UnwrappedBuilders.ContainsKey(index))
+                    {
+                        object builder;
+                        if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
+                        {
+                            if (parent.Gathered is not null)
+                                throw new NotSupportedException("Populate cannot use gathered creation.");
+                            builder = p.Get(parent.Instance!) ?? throw new NotSupportedException("Populate requires an existing collection instance.");
+                        }
+                        else
+                        {
+                            builder = shape.Create!();
+                        }
+                        parent.UnwrappedBuilders[index] = (shape, builder);
+                    }
+                    if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) parent.Seen![index] = true;
+                    PushElementFrame(shape.ItemType, rootInfo: _explicitRootInfo, elemNs: ns, isOperationRoot: false, parentPropertyIndex: index,
+                        existingCollection: null, populateExisting: false, itemName: null, itemNs: null, parentIsUnwrappedItem: true);
+                    return;
+                }
                 if (parent.Seen![index])
                     throw new XmlProcessingException($"Duplicate member '{full}'.");
-                XmlPropertyInfo p = parent.TypeInfo!.Properties[index];
                 if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
                 {
                     parent.Seen[index] = true;
@@ -760,7 +794,7 @@ public static partial class XmlSerializer
         [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
         [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
         private void PushElementFrame(Type type, XmlTypeInfo? rootInfo, string elemNs, bool isOperationRoot, int parentPropertyIndex,
-            object? existingCollection, bool populateExisting, string? itemName, string? itemNs)
+            object? existingCollection, bool populateExisting, string? itemName, string? itemNs, bool parentIsUnwrappedItem = false)
         {
             if (_options.FindConverter(type) is not null)
                 throw new NotSupportedException("Asynchronous reading does not support custom converters.");
@@ -804,6 +838,7 @@ public static partial class XmlSerializer
                     TargetType = type,
                     IsNil = true,
                     ParentPropertyIndex = parentPropertyIndex,
+                    ParentIsUnwrappedItem = parentIsUnwrappedItem,
                     IsOperationRoot = isOperationRoot
                 });
                 return;
@@ -817,6 +852,7 @@ public static partial class XmlSerializer
                     Kind = FrameKind.Scalar,
                     TargetType = type,
                     ParentPropertyIndex = parentPropertyIndex,
+                    ParentIsUnwrappedItem = parentIsUnwrappedItem,
                     IsOperationRoot = isOperationRoot,
                     CollectText = true,
                     TextStart = _textBuffer.Length
@@ -836,6 +872,7 @@ public static partial class XmlSerializer
                     Collection = shape,
                     Instance = target,
                     ParentPropertyIndex = parentPropertyIndex,
+                    ParentIsUnwrappedItem = parentIsUnwrappedItem,
                     IsOperationRoot = isOperationRoot,
                     PopulateExisting = populateExisting,
                     CollectionItemName = itemName,
@@ -915,6 +952,7 @@ public static partial class XmlSerializer
                 ParticipatingRoot = participatingRoot,
                 IsOperationRoot = isOperationRoot,
                 ParentPropertyIndex = parentPropertyIndex,
+                ParentIsUnwrappedItem = parentIsUnwrappedItem,
                 CollectText = info.TextIndex >= 0,
                 TextStart = _textBuffer.Length
             });
@@ -1038,7 +1076,13 @@ public static partial class XmlSerializer
             switch (parent.Kind)
             {
                 case FrameKind.Object:
-                    if (!frame.PopulateExisting && frame.ParentPropertyIndex >= 0)
+                    if (frame.ParentIsUnwrappedItem && frame.ParentPropertyIndex >= 0)
+                    {
+                        var (shape, builder) = parent.UnwrappedBuilders![frame.ParentPropertyIndex];
+                        if (shape.Add is { } addUnwrapped) addUnwrapped(builder, completedValue);
+                        else ((IList)builder).Add(completedValue);
+                    }
+                    else if (!frame.PopulateExisting && frame.ParentPropertyIndex >= 0)
                     {
                         XmlPropertyInfo p = parent.TypeInfo!.Properties[frame.ParentPropertyIndex];
                         AssignStreaming(parent.Instance, p, completedValue, parent.Seen!, frame.ParentPropertyIndex, parent.Gathered, parent.AssignmentOrder);
@@ -1089,6 +1133,17 @@ public static partial class XmlSerializer
         {
             XmlTypeInfo info = frame.TypeInfo!;
             bool[] seen = frame.Seen!;
+            if (frame.UnwrappedBuilders is not null)
+            {
+                foreach (var (index, (shape, builder)) in frame.UnwrappedBuilders)
+                {
+                    XmlPropertyInfo up = info.Properties[index];
+                    if (up.ObjectCreationHandling == XmlObjectCreationHandling.Populate) continue;
+                    object finalized = shape.Complete is { } complete ? complete(builder) : builder;
+                    AssignStreaming(frame.Instance, up, finalized, seen, index, frame.Gathered, frame.AssignmentOrder);
+                }
+            }
+
             if (info.TextIndex >= 0)
             {
                 string contentText = ExtractFrameText(frame.TextStart);

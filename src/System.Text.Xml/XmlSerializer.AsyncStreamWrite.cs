@@ -577,6 +577,73 @@ public static partial class XmlSerializer
                                 if (sink.IsCompleted) return;
                             }
                         }
+                        else if (p.IsUnwrappedCollection)
+                        {
+                            var unwrappedShape = options.GetCollection(p.PropertyType);
+                            if (unwrappedShape.ItemType is null || unwrappedShape.IsDictionary)
+                                throw new NotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
+                            if (member is null)
+                            {
+                                if (p.IsRequired) throw new XmlProcessingException($"Required member '{p.Name}' is null.");
+                                continue;
+                            }
+                            if (!p.PropertyType.IsInstanceOfType(member))
+                            {
+#pragma warning disable MA0015 // Contract pins ParamName == null for malformed getter assignability failures.
+                                throw new ArgumentException($"Value is not assignable to '{p.PropertyType}'.");
+#pragma warning restore MA0015
+                            }
+                            bool trackActive = !Scalar.IsSupported(unwrappedShape.ItemType);
+                            bool addedMember = false;
+                            if (trackActive)
+                            {
+                                if (active is not null && active.Contains(member))
+                                {
+                                    if (options.IgnoreReferenceCycles) continue;
+                                    throw new XmlProcessingException("A reference cycle was detected.");
+                                }
+                                active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                                addedMember = active.Add(member);
+                            }
+                            try
+                            {
+                                if (!unwrappedShape.ItemType.IsValueType && member is object[] unwrappedArray)
+                                {
+                                    for (int u = 0; u < unwrappedArray.Length; u++)
+                                    {
+                                        if (sink.IsCompleted) return;
+                                        cancellationToken.ThrowIfCancellationRequested();
+                                        await WriteElementStreamingAsync(writer, sink, p.Name, p.NamespaceUri, unwrappedArray[u],
+                                            unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                        if (sink.IsCompleted) return;
+                                        wroteChild = true;
+                                        if (sink.ShouldFlush)
+                                        {
+                                            await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                                            if (sink.IsCompleted) return;
+                                        }
+                                    }
+                                }
+                                else
+                                {
+                                    foreach (var item in (IEnumerable)member)
+                                    {
+                                        if (sink.IsCompleted) return;
+                                        cancellationToken.ThrowIfCancellationRequested();
+                                        await WriteElementStreamingAsync(writer, sink, p.Name, p.NamespaceUri, item,
+                                            unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                        if (sink.IsCompleted) return;
+                                        wroteChild = true;
+                                        if (sink.ShouldFlush)
+                                        {
+                                            await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
+                                            if (sink.IsCompleted) return;
+                                        }
+                                    }
+                                }
+                            }
+                            finally { if (addedMember) active!.Remove(member); }
+                        }
                         else
                         {
                             if (member is null && p.IgnoreCondition is null && options.IgnoreNullValues && !p.IsRequired) continue;

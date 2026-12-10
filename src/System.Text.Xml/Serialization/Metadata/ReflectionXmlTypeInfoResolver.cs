@@ -100,7 +100,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             var arrayItem = p.GetCustomAttribute<XmlArrayItemAttribute>();
             bool text = p.IsDefined(typeof(XmlTextAttribute));
             if ((element is null ? 0 : 1) + (attribute is null ? 0 : 1) + (text ? 1 : 0) > 1 ||
-                (arrayItem is not null && (attribute is not null || text)))
+                (arrayItem is not null && (attribute is not null || text || element?.IsUnwrapped == true)))
                 throw new InvalidOperationException($"Conflicting XML mapping on '{p.Name}'.");
             bool bound = parameterized is not null && parameterIndices.Contains(properties.Count);
             if (!bound && p.SetMethod?.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)) == true)
@@ -135,6 +135,13 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             propertyInfo.ClrProperty = p;
             if (arrayItem is not null)
                 propertyInfo = propertyInfo.WithCollectionItem(arrayItem.ElementName, arrayItem.Namespace);
+            if (element?.IsUnwrapped == true)
+            {
+                var shape = CollectionShape.Inspect(p.PropertyType);
+                if (shape.ItemType is null || shape.IsDictionary)
+                    throw new NotSupportedException($"XmlElementAttribute.IsUnwrapped requires a supported non-dictionary collection type on '{p.Name}'.");
+                propertyInfo = propertyInfo.WithUnwrappedCollection();
+            }
             properties.Add(propertyInfo);
         }
         foreach (var field in fields.OrderBy(f => f.Name, StringComparer.Ordinal))
