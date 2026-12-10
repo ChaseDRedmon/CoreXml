@@ -19,6 +19,8 @@ internal sealed class CollectionShape
     internal Func<object, object>? Complete { get; private init; }
     internal Func<object, IEnumerable<DictionaryEntry>>? DictionaryEntries { get; private init; }
 
+    [RequiresUnreferencedCode("Collection shape inspection reflects over collection constructors, methods, and interfaces.")]
+    [RequiresDynamicCode("Collection shape inspection may construct generic collection types and invokers at runtime.")]
     internal static CollectionShape Inspect(Type type)
     {
         if (Scalar.IsSupported(type)) return None;
@@ -157,6 +159,7 @@ internal sealed class CollectionShape
         return None;
     }
 
+    [RequiresUnreferencedCode("Set collection inspection reflects over Add and parameterless constructor.")]
     private static CollectionShape SetShape(Type concrete, Type itemType)
     {
         var add = concrete.GetMethod(nameof(HashSet<int>.Add), new[] { itemType })!;
@@ -164,6 +167,7 @@ internal sealed class CollectionShape
         return new() { ItemType = itemType, Create = Factory(concrete), Add = (target, item) => invoker.Invoke(target, item) };
     }
 
+    [RequiresUnreferencedCode("Collection factory lookup reflects over public parameterless constructors.")]
     private static Func<object> Factory(Type type)
     {
         var constructor = type.GetConstructor(Type.EmptyTypes)
@@ -172,6 +176,8 @@ internal sealed class CollectionShape
         return () => invoker.Invoke();
     }
 
+    [RequiresUnreferencedCode("Dictionary enumeration reflects over generic KeyValuePair and IEnumerator members.")]
+    [RequiresDynamicCode("Dictionary enumeration constructs closed generic KeyValuePair and IEnumerable types.")]
     [DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(IEnumerable<>))]
     [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(IEnumerator<>))]
     [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(KeyValuePair<,>))]

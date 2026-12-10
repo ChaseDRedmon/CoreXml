@@ -17,8 +17,6 @@ namespace SystemTextXml.Tests;
 
 public sealed class RuntimeTypeContextSpanTests
 {
-    private const string Ruc = "Nested XML contracts may reflect over members removed by trimming.";
-    private const string Rdc = "XML collection construction and nested contracts may require runtime code generation.";
 
     [Fact]
     public void Public_signature_and_warning_contract_are_exact()
@@ -31,8 +29,8 @@ public sealed class RuntimeTypeContextSpanTests
         var n = new NullabilityInfoContext();
         Assert.Equal(NullabilityState.NotNull, n.Create(p[0]).ReadState); Assert.Equal(NullabilityState.NotNull, n.Create(p[1]).ReadState);
         Assert.Equal(NullabilityState.NotNull, n.Create(p[2]).ReadState); Assert.Equal(NullabilityState.Nullable, n.Create(method.ReturnParameter).ReadState);
-        Assert.Equal(Ruc, method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>()!.Message);
-        Assert.Equal(Rdc, method.GetCustomAttribute<RequiresDynamicCodeAttribute>()!.Message);
+        Assert.Null(method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>());
+        Assert.Null(method.GetCustomAttribute<RequiresDynamicCodeAttribute>());
     }
 
     [Fact]

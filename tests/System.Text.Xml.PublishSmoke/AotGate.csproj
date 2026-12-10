@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <IsPackable>false</IsPackable>
+    <RuntimeFrameworkVersion>10.0.8</RuntimeFrameworkVersion>
+    <TargetLatestRuntimePatch>false</TargetLatestRuntimePatch>
+    <RollForward>Disable</RollForward>
+    <StxLibraryConfiguration Condition="'$(StxLibraryConfiguration)' == ''">Release</StxLibraryConfiguration>
+    <StxRuntimeAssembly Condition="'$(StxRuntimeAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml/bin/$(StxLibraryConfiguration)/net10.0/System.Text.Xml.dll</StxRuntimeAssembly>
+    <StxGeneratorAssembly Condition="'$(StxGeneratorAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.SourceGeneration/bin/$(StxLibraryConfiguration)/net10.0/System.Text.Xml.SourceGeneration.dll</StxGeneratorAssembly>
+    <StxHttpAssembly Condition="'$(StxHttpAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Net.Http.Xml/bin/$(StxLibraryConfiguration)/net10.0/System.Net.Http.Xml.dll</StxHttpAssembly>
+    <StxAspNetCoreAssembly Condition="'$(StxAspNetCoreAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.AspNetCore/bin/$(StxLibraryConfiguration)/net10.0/System.Text.Xml.AspNetCore.dll</StxAspNetCoreAssembly>
+    <!-- P6.4 (#517) strict zero-warning trim & NativeAOT gate for source-generated consumers. -->
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+    <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
+    <EnableAotAnalyzer>true</EnableAotAnalyzer>
+    <ILLinkTreatWarningsAsErrors>true</ILLinkTreatWarningsAsErrors>
+    <IlcTreatWarningsAsErrors>true</IlcTreatWarningsAsErrors>
+    <EnableDefaultCompileItems>false</EnableDefaultCompileItems>
+  </PropertyGroup>
+  <ItemGroup>
+    <!-- ASP.NET Core MVC's ModelMetadata base ctor uses this feature switch to disable dynamic reflection metadata under trimming/AOT. -->
+    <RuntimeHostConfigurationOption Include="Microsoft.AspNetCore.Mvc.ApiExplorer.IsEnhancedModelMetadataSupported" Value="false" Trim="true" />
+  </ItemGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <Reference Include="System.Text.Xml" HintPath="$(StxRuntimeAssembly)" />
+    <Reference Include="System.Net.Http.Xml" HintPath="$(StxHttpAssembly)" />
+    <Reference Include="System.Text.Xml.AspNetCore" HintPath="$(StxAspNetCoreAssembly)" />
+    <Analyzer Include="$(StxGeneratorAssembly)" />
+    <Compile Include="Cases/aot-gate.cs" />
+  </ItemGroup>
+  <Target Name="RequireSelectedBinaries" BeforeTargets="ResolveReferences">
+    <Error Condition="!Exists('$(StxRuntimeAssembly)')" Text="Selected System.Text.Xml DLL is missing." />
+    <Error Condition="!Exists('$(StxGeneratorAssembly)')" Text="Selected System.Text.Xml.SourceGeneration DLL is missing." />
+    <Error Condition="!Exists('$(StxHttpAssembly)')" Text="Selected System.Net.Http.Xml DLL is missing." />
+    <Error Condition="!Exists('$(StxAspNetCoreAssembly)')" Text="Selected System.Text.Xml.AspNetCore DLL is missing." />
+  </Target>
+</Project>

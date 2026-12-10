@@ -33,8 +33,8 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Asynchronously deserializes a UTF-8 XML document from a <see cref="PipeReader"/> using source-generated or custom context metadata.</summary>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static async ValueTask<T?> DeserializeAsync<T>(PipeReader utf8Xml, XmlSerializerContext context,
         CancellationToken cancellationToken = default)
     {
@@ -44,8 +44,8 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Asynchronously deserializes a UTF-8 XML document of <paramref name="returnType"/> from a <see cref="PipeReader"/> using context metadata.</summary>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static ValueTask<object?> DeserializeAsync(PipeReader utf8Xml, Type returnType, XmlSerializerContext context,
         CancellationToken cancellationToken = default)
     {
@@ -97,8 +97,8 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Asynchronously deserializes a UTF-8 XML document from a <see cref="Stream"/> using context metadata, leaving the stream open.</summary>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static async ValueTask<T?> DeserializeAsync<T>(Stream xml, XmlSerializerContext context,
         CancellationToken cancellationToken = default)
     {
@@ -108,8 +108,8 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Asynchronously deserializes a UTF-8 XML document of <paramref name="returnType"/> from a <see cref="Stream"/> using context metadata, leaving the stream open.</summary>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static ValueTask<object?> DeserializeAsync(Stream xml, Type returnType, XmlSerializerContext context,
         CancellationToken cancellationToken = default)
     {

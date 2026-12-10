@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Diagnostics.CodeAnalysis;
 using System.Xml;
 using System.Text.Xml.Serialization;
 
@@ -14,6 +15,8 @@ namespace System.Text.Xml.CoreWCF
             return DeserializePart(reader, part.Type, part.Name, part.DeserializeNamespace, serializerContext);
         }
 
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
+        [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
         internal static object DeserializePart(XmlDictionaryReader reader, Type type, string name, string deserializeNamespace, XmlSerializerContext serializerContext = null)
         {
             if (reader.NodeType == XmlNodeType.None)

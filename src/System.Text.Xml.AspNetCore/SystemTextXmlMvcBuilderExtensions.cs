@@ -26,13 +26,11 @@ public static class SystemTextXmlMvcBuilderExtensions
     /// <summary>
     /// Registers the input and output formatters configured with a source-generated <see cref="XmlSerializerContext"/>.
     /// </summary>
-    [RequiresUnreferencedCode("Asynchronous XML serialization may require types that cannot be statically analyzed.")]
-    [RequiresDynamicCode("Asynchronous XML serialization may require runtime code generation.")]
     public static IMvcBuilder AddSystemTextXmlFormatters(this IMvcBuilder builder, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(context);
-        AddToMvcOptions(builder.Services, new SystemTextXmlOptions(context));
+        AddContextToMvcOptions(builder.Services, context);
         return builder;
     }
 
@@ -52,14 +50,24 @@ public static class SystemTextXmlMvcBuilderExtensions
     /// Registers the input and output formatters on an <see cref="IMvcCoreBuilder"/>
     /// configured with a source-generated <see cref="XmlSerializerContext"/>.
     /// </summary>
-    [RequiresUnreferencedCode("Asynchronous XML serialization may require types that cannot be statically analyzed.")]
-    [RequiresDynamicCode("Asynchronous XML serialization may require runtime code generation.")]
     public static IMvcCoreBuilder AddSystemTextXmlFormatters(this IMvcCoreBuilder builder, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(builder);
         ArgumentNullException.ThrowIfNull(context);
-        AddToMvcOptions(builder.Services, new SystemTextXmlOptions(context));
+        AddContextToMvcOptions(builder.Services, context);
         return builder;
+    }
+
+    private static void AddContextToMvcOptions(IServiceCollection services, XmlSerializerContext context)
+    {
+        var inputFormatter = new SystemTextXmlInputFormatter(context);
+        var outputFormatter = new SystemTextXmlOutputFormatter(context);
+
+        services.Configure<MvcOptions>(mvcOptions =>
+        {
+            mvcOptions.InputFormatters.Add(inputFormatter);
+            mvcOptions.OutputFormatters.Add(outputFormatter);
+        });
     }
 
     [RequiresUnreferencedCode("Asynchronous XML serialization may require types that cannot be statically analyzed.")]

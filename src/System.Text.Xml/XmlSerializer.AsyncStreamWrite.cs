@@ -34,8 +34,8 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Asynchronously serializes a value as UTF-8 XML into a <see cref="PipeWriter"/> using source-generated or custom context metadata.</summary>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static Task SerializeAsync<T>(PipeWriter utf8Xml, T value, XmlSerializerContext context,
         CancellationToken cancellationToken = default)
     {
@@ -45,8 +45,8 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Asynchronously serializes a value of <paramref name="inputType"/> as UTF-8 XML into a <see cref="PipeWriter"/> using context metadata.</summary>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static Task SerializeAsync(PipeWriter utf8Xml, object? value, Type inputType, XmlSerializerContext context,
         CancellationToken cancellationToken = default)
     {
@@ -98,8 +98,8 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Asynchronously serializes a value as UTF-8 XML into a <see cref="Stream"/> using context metadata, leaving the stream open.</summary>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static Task SerializeAsync<T>(Stream utf8Xml, T value, XmlSerializerContext context,
         CancellationToken cancellationToken = default)
     {
@@ -109,8 +109,8 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Asynchronously serializes a value of <paramref name="inputType"/> as UTF-8 XML into a <see cref="Stream"/> using context metadata, leaving the stream open.</summary>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static Task SerializeAsync(Stream utf8Xml, object? value, Type inputType, XmlSerializerContext context,
         CancellationToken cancellationToken = default)
     {

@@ -1,6 +1,7 @@
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 
@@ -43,6 +44,8 @@ internal static class SystemTextXmlValidation
 
     internal static bool IsSupportedScalar(Type type) => Scalar.IsSupported(type);
 
+    [UnconditionalSuppressMessage("Trimming", "IL2070",
+        Justification = "InspectCollection checks parameterless constructors on concrete collection types rooted by source-generated DynamicDependency or reflection-annotated callers.")]
     internal static CollectionStatus InspectCollection(Type type, out Type? itemType)
     {
         itemType = null;
@@ -123,8 +126,7 @@ internal static class SystemTextXmlValidation
 
             if (type.IsInterface)
             {
-                Type concrete = typeof(Dictionary<,>).MakeGenericType(args);
-                if (!type.IsAssignableFrom(concrete))
+                if (!IsDictionaryConcreteInterface(type))
                 {
                     return CollectionStatus.Unsupported;
                 }
@@ -144,8 +146,7 @@ internal static class SystemTextXmlValidation
             Type elementType = enumerable.GetGenericArguments()[0];
             if (type.IsInterface)
             {
-                Type concrete = typeof(List<>).MakeGenericType(elementType);
-                if (!type.IsAssignableFrom(concrete))
+                if (!IsListConcreteInterface(type))
                 {
                     return CollectionStatus.Unsupported;
                 }
@@ -263,6 +264,28 @@ internal static class SystemTextXmlValidation
         return false;
     }
 
+    private static bool IsDictionaryConcreteInterface(Type iface)
+    {
+        if (iface == typeof(IDictionary) || iface == typeof(ICollection) || iface == typeof(IEnumerable))
+            return true;
+        if (!iface.IsGenericType) return false;
+        Type def = iface.GetGenericTypeDefinition();
+        return def == typeof(IDictionary<,>) || def == typeof(IReadOnlyDictionary<,>) ||
+               def == typeof(ICollection<>) || def == typeof(IReadOnlyCollection<>) || def == typeof(IEnumerable<>);
+    }
+
+    private static bool IsListConcreteInterface(Type iface)
+    {
+        if (iface == typeof(IList) || iface == typeof(ICollection) || iface == typeof(IEnumerable))
+            return true;
+        if (!iface.IsGenericType) return false;
+        Type def = iface.GetGenericTypeDefinition();
+        return def == typeof(IList<>) || def == typeof(IReadOnlyList<>) ||
+               def == typeof(ICollection<>) || def == typeof(IReadOnlyCollection<>) || def == typeof(IEnumerable<>);
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070",
+        Justification = "Generic collection interface discovery operates on types preserved by XmlSerializerContext or reflection-annotated callers.")]
     private static Type? FindGenericInterface(Type type, Type genericDefinition)
     {
         if (type.IsGenericType && type.GetGenericTypeDefinition() == genericDefinition)

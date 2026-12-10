@@ -15,8 +15,6 @@ namespace SystemTextXml.Tests;
 
 public sealed class RuntimeTypeContextCharSpanTests
 {
-    private const string Ruc = "Nested XML contracts may reflect over members removed by trimming.";
-    private const string Rdc = "XML collection construction and nested contracts may require runtime code generation.";
 
     [Fact]
     public void Signature_annotations_and_validation_order_are_exact()
@@ -30,8 +28,8 @@ public sealed class RuntimeTypeContextCharSpanTests
         var n = new NullabilityInfoContext();
         Assert.All(p, x => Assert.Equal(NullabilityState.NotNull, n.Create(x).ReadState));
         Assert.Equal(NullabilityState.Nullable, n.Create(method.ReturnParameter).ReadState);
-        Assert.Equal(Ruc, method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>()!.Message);
-        Assert.Equal(Rdc, method.GetCustomAttribute<RequiresDynamicCodeAttribute>()!.Message);
+        Assert.Null(method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>());
+        Assert.Null(method.GetCustomAttribute<RequiresDynamicCodeAttribute>());
         var context = new Context(factory: () => throw new Exception("must not run"));
         Assert.Equal("returnType", Assert.Throws<ArgumentNullException>(() => S.Deserialize("<x/>".AsSpan(), (Type)null!, (XmlSerializerContext)null!)).ParamName);
         Assert.Equal("context", Assert.Throws<ArgumentNullException>(() => S.Deserialize("<x/>".AsSpan(), typeof(void), (XmlSerializerContext)null!)).ParamName);

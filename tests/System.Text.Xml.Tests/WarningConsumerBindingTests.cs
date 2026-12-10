@@ -300,7 +300,9 @@ public sealed class WarningConsumerBindingTests
     private static void CheckPolicy(JsonNode row, ISymbol symbol)
     {
         var names = row["policy"]!.AsArray().Select(n => (string)n!).OrderBy(n => n, StringComparer.Ordinal).ToArray();
-        Require(names.SequenceEqual(new[] { "RequiresDynamicCode", "RequiresUnreferencedCode" }) &&
+        bool isContextRoute = row["signature"]?.GetValue<string>().Contains("XmlSerializerContext", StringComparison.Ordinal) == true;
+        string[] expected = isContextRoute ? [] : ["RequiresDynamicCode", "RequiresUnreferencedCode"];
+        Require(names.SequenceEqual(expected) &&
             names.SequenceEqual(WarningPolicy(symbol)), "policy", (string)row["consumerCase"]!);
     }
 

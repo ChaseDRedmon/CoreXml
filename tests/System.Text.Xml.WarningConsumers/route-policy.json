@@ -188,7 +188,7 @@
       "System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode",
       "System.Diagnostics.CodeAnalysis.RequiresDynamicCode"
     ],
-    "rationale": "Nested contracts and collection construction reached by serializer operations can reflect or require runtime code generation; the existing conservative policy is retained."
+    "rationale": "XmlSerializerOptions and (XmlSerializerOptions, XmlTypeInfo) overloads can fall back to implicit reflection contract discovery and retain [RequiresUnreferencedCode] and [RequiresDynamicCode]; XmlSerializerContext overloads bind a non-null context resolver whose source-generated metadata, collection roots, and enum fields are statically preserved (P6.4, #517)."
   },
   "serializerRoutes": [
     {
@@ -1063,10 +1063,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-29",
@@ -1107,10 +1104,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-30",
@@ -1155,10 +1149,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-31",
@@ -1205,10 +1196,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-32",
@@ -1247,10 +1235,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-33",
@@ -1291,10 +1276,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-34",
@@ -1327,10 +1309,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-35",
@@ -1356,10 +1335,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-36",
@@ -1393,10 +1369,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-37",
@@ -1420,10 +1393,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-38",
@@ -1449,10 +1419,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-39",
@@ -1479,10 +1446,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-40",
@@ -1511,10 +1475,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-41",
@@ -1555,10 +1516,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-42",
@@ -1902,10 +1860,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-49",
@@ -1938,10 +1893,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-50",
@@ -2066,10 +2018,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-55",
@@ -2095,10 +2044,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-56",
@@ -2201,10 +2147,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-61",
@@ -2230,10 +2173,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-62",
@@ -2309,10 +2249,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-66",
@@ -2330,10 +2267,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-67",
@@ -2417,10 +2351,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-71",
@@ -2438,10 +2369,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-72",
@@ -2517,10 +2445,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-76",
@@ -2538,10 +2463,7 @@
           "forward": null
         }
       ],
-      "policy": [
-        "RequiresUnreferencedCode",
-        "RequiresDynamicCode"
-      ]
+      "policy": []
     },
     {
       "consumerCase": "route-77",
@@ -2672,7 +2594,8 @@
     "positiveFixture": "tests/System.Text.Xml.WarningConsumers/PositiveConsumer.cs",
     "patterns": [
       "interface/manual/composed/generated metadata lookup",
-      "reader/freeze operations; no annotated serializer invocation"
+      "XmlSerializerContext serialization/deserialization overloads (26 routes)",
+      "reader/freeze operations; no reflection-annotated serializer invocation"
     ],
     "calibration": "tests/System.Text.Xml.WarningConsumers/NegativeConsumer.cs compiled without ILLink or generator analyzers; zero diagnostics is calibration only."
   }

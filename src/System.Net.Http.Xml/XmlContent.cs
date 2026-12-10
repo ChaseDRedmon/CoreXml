@@ -71,8 +71,6 @@ public sealed class XmlContent : HttpContent
         new(inputValue, inputType, mediaType, options, context: null);
 
     /// <summary>Creates a new <see cref="XmlContent"/> instance using a source-generated <see cref="XmlSerializerContext"/>.</summary>
-    [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
-    [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static XmlContent Create<T>(
         T inputValue,
         XmlSerializerContext context,
@@ -83,8 +81,6 @@ public sealed class XmlContent : HttpContent
     }
 
     /// <summary>Creates a new <see cref="XmlContent"/> instance using a source-generated <see cref="XmlSerializerContext"/>.</summary>
-    [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
-    [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static XmlContent Create(
         object? inputValue,
         Type inputType,

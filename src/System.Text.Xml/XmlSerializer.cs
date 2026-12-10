@@ -516,12 +516,10 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Serializes using the context's owned options and existing XML contracts.</summary>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static string Serialize<T>(T value, XmlSerializerContext context) => Serialize(value, typeof(T), context);
 
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static string Serialize(object? value, Type inputType, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(inputType);
@@ -531,8 +529,8 @@ public static partial class XmlSerializer
         return Serialize(value, inputType, context.Options);
     }
 
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static byte[] SerializeToUtf8Bytes<T>(T value, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -542,8 +540,8 @@ public static partial class XmlSerializer
 
     /// <summary>Serializes to UTF-8 without a BOM using the declared type and the context's actual options.</summary>
     /// <remarks>Failures do not roll back context initialization or model effects. This owned buffer does not bound output size.</remarks>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static byte[] SerializeToUtf8Bytes(object? value, Type inputType, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(inputType);
@@ -554,8 +552,8 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Writes UTF-8 without a BOM using the context's options; leaves the stream open. Failure may leave partial output.</summary>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static void Serialize<T>(Stream utf8Xml, T value, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
@@ -570,8 +568,8 @@ public static partial class XmlSerializer
 
     /// <summary>Writes UTF-8 without a BOM using the declared type and the context's actual options; leaves the stream open.</summary>
     /// <remarks>Failure may initialize the context, leave partial output or retain model effects; no rollback or output bound is implied.</remarks>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static void Serialize(Stream utf8Xml, object? value, Type inputType, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
@@ -586,19 +584,15 @@ public static partial class XmlSerializer
         Serialize(utf8Xml, value, inputType, context.Options);
     }
 
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(string xml, XmlSerializerContext context) => (T?)Deserialize(xml, typeof(T), context);
 
     /// <summary>Reads a complete decoded XML document using the declared generic type and the context's actual options.</summary>
     /// <remarks>Context initialization precedes the owned character copy; no entry-time snapshot, zero-copy, total-memory bound or rollback is implied.</remarks>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>([StringSyntax("Xml")] ReadOnlySpan<char> xml, XmlSerializerContext context)
         => (T?)Deserialize(xml, typeof(T), context);
 
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static object? Deserialize(string xml, Type returnType, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(xml);
@@ -611,8 +605,8 @@ public static partial class XmlSerializer
 
     /// <summary>Reads a complete decoded XML document using the declared type and the context's actual options.</summary>
     /// <remarks>Context initialization precedes the owned character copy; no entry-time snapshot, zero-copy, total-memory bound or rollback is implied.</remarks>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static object? Deserialize([StringSyntax("Xml")] ReadOnlySpan<char> xml, Type returnType, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(returnType);
@@ -623,8 +617,8 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Honors BOMs and encoding declarations using the context's options; leaves the input stream open.</summary>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static T? Deserialize<T>(Stream xml, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(xml);
@@ -635,8 +629,8 @@ public static partial class XmlSerializer
 
     /// <summary>Reads a complete document using the declared type and the context's actual options; leaves the stream open.</summary>
     /// <remarks>The strict UTF-8/UTF-16 byte-reader profile is retained. Failure may retain input consumption, context initialization or model effects.</remarks>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static object? Deserialize(Stream xml, Type returnType, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(xml);
@@ -648,8 +642,8 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Contiguous input convenience API using context options; retains the existing owned-copy behavior.</summary>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
@@ -659,8 +653,8 @@ public static partial class XmlSerializer
 
     /// <summary>Copies the selected bytes to an owned stream, then reads using the declared type and the context's actual options.</summary>
     /// <remarks>The strict UTF-8/UTF-16 byte-reader profile is retained. Context initialization precedes copying; no entry-time snapshot, zero-copy or total-memory bound is implied.</remarks>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static object? Deserialize(ReadOnlySpan<byte> utf8Xml, Type returnType, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(returnType);
@@ -694,8 +688,8 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Writes the XML element for value directly to the caller-owned writer using the context's options without closing or disposing it.</summary>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static void Serialize<T>(CoreXmlWriter writer, T value, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(writer);
@@ -706,8 +700,8 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Writes the XML element for value using the declared input type and context options directly to the caller-owned writer without closing or disposing it.</summary>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static void Serialize(CoreXmlWriter writer, object? value, Type inputType, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(writer);
@@ -766,8 +760,8 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Reads an XML element from the caller-owned reader using the context's options without closing or disposing it.</summary>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static T? Deserialize<T>(CoreXmlReader reader, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(reader);
@@ -778,8 +772,8 @@ public static partial class XmlSerializer
     }
 
     /// <summary>Reads an XML element of the declared return type from the caller-owned reader using the context's options without closing or disposing it.</summary>
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static object? Deserialize(CoreXmlReader reader, Type returnType, XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(reader);
