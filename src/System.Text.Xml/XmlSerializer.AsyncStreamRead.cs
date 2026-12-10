@@ -189,14 +189,14 @@ public static partial class XmlSerializer
         cancellationToken.ThrowIfCancellationRequested();
         _ = ValidateRootType(returnType);
         if (options.AllowDtd || options.MaxCharactersInDocument <= 0 || options.MaxCharactersFromEntities <= 0)
-            throw new NotSupportedException("Asynchronous reading requires prohibited DTDs and finite character quotas.");
+            ThrowHelper.ThrowNotSupportedException("Asynchronous reading requires prohibited DTDs and finite character quotas.");
         if (options.FindConverter(returnType) is not null)
-            throw new NotSupportedException("Asynchronous reading does not support custom converters.");
+            ThrowHelper.ThrowNotSupportedException("Asynchronous reading does not support custom converters.");
         ValidateRootContract(options, rootInfo);
         XmlExpandedName root = RootName(returnType, options, ref rootInfo);
         VerifySelectedEditionName(root.Name, options);
         if (string.Equals(root.Namespace, Xmlns, StringComparison.Ordinal))
-            throw new NotSupportedException("The reserved xmlns name cannot be an asynchronous root.");
+            ThrowHelper.ThrowNotSupportedException("The reserved xmlns name cannot be an asynchronous root.");
         if (!Scalar.IsSupported(returnType) && options.GetCollection(returnType).ItemType is null)
         {
             // Keep the raw (potentially polymorphic) XmlTypeInfo intact so root polymorphism works.
@@ -227,20 +227,20 @@ public static partial class XmlSerializer
         {
             while (true)
             {
-                ReadResult result;
+                ReadResult result = default;
                 try
                 {
                     result = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
                 }
                 catch (DecoderFallbackException ex) when (isUtf16Transcoded)
                 {
-                    throw new XmlProcessingException("Invalid UTF-16 byte sequence.", ex);
+                    ThrowHelper.ThrowXmlProcessingException("Invalid UTF-16 byte sequence.", ex);
                 }
                 ReadOnlySequence<byte> buffer = result.Buffer;
                 if (result.IsCanceled)
                 {
                     reader.AdvanceTo(buffer.Start);
-                    throw new OperationCanceledException(cancellationToken);
+                    ThrowHelper.ThrowOperationCanceledException(cancellationToken);
                 }
 
                 if (firstRead)
@@ -373,7 +373,7 @@ public static partial class XmlSerializer
         }
         catch (Exception ex) when (deserializer.InReaderPhase && ex is FormatException or NotSupportedException or InvalidOperationException)
         {
-            throw new XmlProcessingException(ex.Message, ex);
+            ThrowHelper.ThrowXmlProcessingException(ex.Message, ex);
         }
         consumed = tokenReader.Position;
         examined = buffer.End;
@@ -549,7 +549,7 @@ public static partial class XmlSerializer
                     if (b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
                         continue;
                     if (_sawPadding)
-                        throw new FormatException("The input is not a valid Base-64 string.");
+                        ThrowHelper.ThrowInvalidBase64();
                     _carry |= (uint)b << (_carryLen * 8);
                     _carryLen++;
                     if (_carryLen == 4)
@@ -562,7 +562,7 @@ public static partial class XmlSerializer
                         _carryLen = 0;
                         OperationStatus st = Base64.DecodeFromUtf8(quad, decoded, out int c4, out int w4, isFinalBlock: true);
                         if (st != OperationStatus.Done || c4 != 4)
-                            throw new FormatException("The input is not a valid Base-64 string.");
+                            ThrowHelper.ThrowInvalidBase64();
                         if (quad[3] == (byte)'=')
                             _sawPadding = true;
                         EnsureCapacity(_outLen + w4);
@@ -575,7 +575,7 @@ public static partial class XmlSerializer
             public readonly object? Finish(Type targetType, bool allowNullOnEmpty)
             {
                 if (_carryLen != 0)
-                    throw new FormatException("The input is not a valid Base-64 string.");
+                    ThrowHelper.ThrowInvalidBase64();
                 if (!_sawAnyByte && allowNullOnEmpty && Nullable.GetUnderlyingType(targetType) is not null)
                     return null;
                 byte[] result;
@@ -592,7 +592,8 @@ public static partial class XmlSerializer
                 if (actual == typeof(byte[])) return result;
                 if (actual == typeof(Memory<byte>)) return new Memory<byte>(result);
                 if (actual == typeof(ReadOnlyMemory<byte>)) return new ReadOnlyMemory<byte>(result);
-                throw new NotSupportedException($"'{targetType}' is not a binary scalar type.");
+                ThrowHelper.ThrowNotSupportedException($"'{targetType}' is not a binary scalar type.");
+                return null;
             }
 
             private void EnsureCapacity(int required)
@@ -788,7 +789,7 @@ public static partial class XmlSerializer
             {
                 _charCount += CountUtf16CharsInUtf8(consumedSlice);
                 if (_charCount > _options.MaxCharactersInDocument)
-                    throw new XmlProcessingException("Document exceeds the maximum character limit.");
+                    ThrowHelper.ThrowXmlProcessingException("Document exceeds the maximum character limit.");
             }
             if (!remainingSlice.IsEmpty)
             {
@@ -796,7 +797,7 @@ public static partial class XmlSerializer
                 // so remainingSlice.Length / 3 is a guaranteed lower bound on remaining UTF-16 chars, preventing
                 // unbounded PipeReader buffering of unterminated tokens (e.g., megabyte comments).
                 if (_charCount + (remainingSlice.Length / 3) > _options.MaxCharactersInDocument)
-                    throw new XmlProcessingException("Document exceeds the maximum character limit.");
+                    ThrowHelper.ThrowXmlProcessingException("Document exceeds the maximum character limit.");
             }
         }
 
@@ -827,13 +828,13 @@ public static partial class XmlSerializer
         {
             InReaderPhase = false;
             if (_charCount + (reader.BytesConsumed / 3) > _options.MaxCharactersInDocument)
-                throw new XmlProcessingException("Document exceeds the maximum character limit.");
+                ThrowHelper.ThrowXmlProcessingException("Document exceeds the maximum character limit.");
 
             XmlTokenType token = reader.TokenType;
             if (token == XmlTokenType.Attribute)
             {
                 if (!_hasPendingStart)
-                    throw new XmlProcessingException("Unexpected attribute outside start element.");
+                    ThrowHelper.ThrowXmlProcessingException("Unexpected attribute outside start element.");
                 InReaderPhase = true;
                 int localOff = AppendNamePartsToScratch(ref reader, out int prefixOff, out int prefixLen, out int localLen);
                 int valOff = AppendAttributeValueToScratch(ref reader, out int valLen);
@@ -856,14 +857,14 @@ public static partial class XmlSerializer
             {
                 case XmlTokenType.XmlDeclaration:
                     if (_rootStarted || _rootCompleted)
-                        throw new XmlProcessingException("XML declaration is only permitted at the start of the document.");
+                        ThrowHelper.ThrowXmlProcessingException("XML declaration is only permitted at the start of the document.");
                     if (!IsByteReaderDeclarationCompatible(reader.HasValueSequence ? reader.ValueSequence.ToArray() : reader.ValueSpan, _isUtf16Transcoded))
-                        throw new XmlProcessingException("Unsupported XML declaration version or encoding.");
+                        ThrowHelper.ThrowXmlProcessingException("Unsupported XML declaration version or encoding.");
                     break;
 
                 case XmlTokenType.StartElement:
                     if (_rootCompleted)
-                        throw new XmlProcessingException("Content after the root element.");
+                        ThrowHelper.ThrowXmlProcessingException("Content after the root element.");
                     _tagScratchLen = 0;
                     _pendingAttrs.Clear();
                     _hasPendingXmlns = false;
@@ -893,7 +894,7 @@ public static partial class XmlSerializer
         internal object? CompleteDocument()
         {
             if (_hasPendingStart || _depth != 0 || !_rootCompleted)
-                throw new XmlProcessingException("Unexpected end of XML.");
+                ThrowHelper.ThrowXmlProcessingException("Unexpected end of XML.");
             return _rootResult;
         }
 
@@ -917,25 +918,25 @@ public static partial class XmlSerializer
                     if (attr.PrefixLen == 0)
                     {
                         if (val.SequenceEqual(s_xmlNamespaceUtf8) || val.SequenceEqual(s_xmlnsUtf8))
-                            throw new XmlProcessingException("Reserved namespace URI cannot be bound to the default namespace.");
+                            ThrowHelper.ThrowXmlProcessingException("Reserved namespace URI cannot be bound to the default namespace.");
                         _nsBindings.Add(([], val.IsEmpty ? [] : val.ToArray()));
                     }
                     else
                     {
                         ReadOnlySpan<byte> local = scratch.Slice(attr.LocalOff, attr.LocalLen);
                         if (local.SequenceEqual("xmlns"u8))
-                            throw new XmlProcessingException("The 'xmlns' prefix is reserved and cannot be declared.");
+                            ThrowHelper.ThrowXmlProcessingException("The 'xmlns' prefix is reserved and cannot be declared.");
                         if (local.SequenceEqual("xml"u8))
                         {
                             if (!val.SequenceEqual(s_xmlNamespaceUtf8))
-                                throw new XmlProcessingException("The 'xml' prefix is reserved for the XML namespace.");
+                                ThrowHelper.ThrowXmlProcessingException("The 'xml' prefix is reserved for the XML namespace.");
                         }
                         else
                         {
                             if (val.SequenceEqual(s_xmlNamespaceUtf8) || val.SequenceEqual(s_xmlnsUtf8))
-                                throw new XmlProcessingException("Reserved namespace URI cannot be bound to this prefix.");
+                                ThrowHelper.ThrowXmlProcessingException("Reserved namespace URI cannot be bound to this prefix.");
                             if (val.IsEmpty)
-                                throw new XmlProcessingException("Prefix unbinding is not allowed in XML 1.0.");
+                                ThrowHelper.ThrowXmlProcessingException("Prefix unbinding is not allowed in XML 1.0.");
                         }
                         _nsBindings.Add((local.ToArray(), val.ToArray()));
                     }
@@ -944,7 +945,7 @@ public static partial class XmlSerializer
 
             ReadOnlySpan<byte> elemPrefix = scratch.Slice(_pendingPrefixOff, _pendingPrefixLen);
             if (_pendingPrefixLen == 5 && elemPrefix.SequenceEqual("xmlns"u8))
-                throw new XmlProcessingException("Element names must not have the reserved 'xmlns' prefix.");
+                ThrowHelper.ThrowXmlProcessingException("Element names must not have the reserved 'xmlns' prefix.");
 
             ReadOnlySpan<byte> elemNs = ResolveElementNamespaceUtf8(elemPrefix);
 
@@ -963,7 +964,7 @@ public static partial class XmlSerializer
 
             // Nil elements may not contain child elements.
             if (_depth > 0 && _frames[_depth - 1].IsNil)
-                throw new XmlProcessingException("A nil element must not contain child elements.");
+                ThrowHelper.ThrowXmlProcessingException("A nil element must not contain child elements.");
 
             ReadOnlySpan<byte> elemLocal = scratch.Slice(_pendingLocalOff, _pendingLocalLen);
 
@@ -971,7 +972,7 @@ public static partial class XmlSerializer
             {
                 _rootStarted = true;
                 if (!elemLocal.SequenceEqual(_rootLocalUtf8) || !elemNs.SequenceEqual(_rootNsUtf8))
-                    throw new XmlProcessingException($"Expected root '{{{_rootName.Namespace}}}{_rootName.Name}'.");
+                    ThrowHelper.ThrowXmlProcessingException($"Expected root '{{{_rootName.Namespace}}}{_rootName.Name}'.");
 
                 PushElementFrame(_rootType, cachedPlan: null, parentProps: null, parentPropSlot: -1, _rootInfo, elemNs, isOperationRoot: true, parentPropertyIndex: -1,
                     existingCollection: null, populateExisting: false, itemNameUtf8: null, itemNsUtf8: null);
@@ -982,7 +983,8 @@ public static partial class XmlSerializer
             switch (_frames[parentIdx].Kind)
             {
                 case FrameKind.Scalar:
-                    throw new XmlProcessingException("A scalar element cannot contain child elements.");
+                    ThrowHelper.ThrowXmlProcessingException("A scalar element cannot contain child elements.");
+                    break;
 
                 case FrameKind.Object:
                     HandleObjectChildStart(parentIdx, elemLocal, elemNs);
@@ -1035,7 +1037,7 @@ public static partial class XmlSerializer
                     }
                     CollectionShape shape = propPlan.UnwrappedShape ?? _options.GetCollection(p.PropertyType);
                     if (shape.ItemType is null || shape.IsDictionary)
-                        throw new NotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
+                        ThrowHelper.ThrowNotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
 
                     int builderSlot = -1;
                     for (int i = parent.UnwrappedStart; i < _unwrappedStack.Count; i++)
@@ -1052,7 +1054,7 @@ public static partial class XmlSerializer
                         if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
                         {
                             if (parent.Gathered is not null)
-                                throw new NotSupportedException("Populate cannot use gathered creation.");
+                                ThrowHelper.ThrowNotSupportedException("Populate cannot use gathered creation.");
                             builder = p.Get(parent.Instance!) ?? throw new NotSupportedException("Populate requires an existing collection instance.");
                         }
                         else
@@ -1072,7 +1074,7 @@ public static partial class XmlSerializer
                 }
 
                 if (IsSeen(in parent, index))
-                    throw new XmlProcessingException($"Duplicate member '{FormatPendingFullName()}'.");
+                    ThrowHelper.ThrowXmlProcessingException($"Duplicate member '{FormatPendingFullName()}'.");
                 if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
                 {
                     MarkSeen(ref parent, index);
@@ -1088,14 +1090,14 @@ public static partial class XmlSerializer
                 if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
                 {
                     if (parent.Gathered is not null)
-                        throw new NotSupportedException("Populate cannot use gathered creation.");
+                        ThrowHelper.ThrowNotSupportedException("Populate cannot use gathered creation.");
                     if (_options.FindConverter(p.PropertyType) is not null)
-                        throw new NotSupportedException("Populate cannot bypass a selected list converter.");
+                        ThrowHelper.ThrowNotSupportedException("Populate cannot bypass a selected list converter.");
                     if (TryFindAttributeUtf8("nil"u8, s_xsiUtf8, out ReadOnlySpan<byte> nilUtf8) && ParseBooleanUtf8(nilUtf8))
-                        throw new XmlProcessingException("Populate does not accept nil.");
+                        ThrowHelper.ThrowXmlProcessingException("Populate does not accept nil.");
                     object? target = p.Get(parent.Instance!);
                     if (target is null || target.GetType() != typeof(List<int>))
-                        throw new NotSupportedException("Populate requires an existing exact List<int>.");
+                        ThrowHelper.ThrowNotSupportedException("Populate requires an existing exact List<int>.");
                     MarkSeen(ref parent, index);
                     StreamingReadPlan? popPlan = _explicitRootInfo is null ? Volatile.Read(ref propPlan.ChildPlan) : null;
                     PushElementFrame(typeof(List<int>), popPlan, _explicitRootInfo is null ? propPlans : null, index, _explicitRootInfo, nsUtf8,
@@ -1112,7 +1114,7 @@ public static partial class XmlSerializer
             }
 
             if (parent.Unmapped == XmlUnmappedMemberHandling.Disallow)
-                throw new XmlProcessingException($"Unmapped XML member '{{{Encoding.UTF8.GetString(nsUtf8)}}}{Encoding.UTF8.GetString(localUtf8)}'.");
+                ThrowHelper.ThrowXmlProcessingException($"Unmapped XML member '{{{Encoding.UTF8.GetString(nsUtf8)}}}{Encoding.UTF8.GetString(localUtf8)}'.");
             ref ReadFrame skipUnmapped = ref PushFrameSlot();
             skipUnmapped.Kind = FrameKind.Skip;
             skipUnmapped.SkipDepth = 1;
@@ -1128,7 +1130,7 @@ public static partial class XmlSerializer
             if (!localUtf8.SequenceEqual(expectedItemName) || !nsUtf8.SequenceEqual(expectedItemNs))
             {
                 if (_options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
-                    throw new XmlProcessingException($"Unmapped XML member '{{{Encoding.UTF8.GetString(nsUtf8)}}}{Encoding.UTF8.GetString(localUtf8)}'.");
+                    ThrowHelper.ThrowXmlProcessingException($"Unmapped XML member '{{{Encoding.UTF8.GetString(nsUtf8)}}}{Encoding.UTF8.GetString(localUtf8)}'.");
                 ref ReadFrame skip = ref PushFrameSlot();
                 skip.Kind = FrameKind.Skip;
                 skip.SkipDepth = 1;
@@ -1144,19 +1146,19 @@ public static partial class XmlSerializer
             if (!localUtf8.SequenceEqual("Entry"u8) || !nsUtf8.IsEmpty)
             {
                 if (_options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
-                    throw new XmlProcessingException($"Unmapped XML member '{{{Encoding.UTF8.GetString(nsUtf8)}}}{Encoding.UTF8.GetString(localUtf8)}'.");
+                    ThrowHelper.ThrowXmlProcessingException($"Unmapped XML member '{{{Encoding.UTF8.GetString(nsUtf8)}}}{Encoding.UTF8.GetString(localUtf8)}'.");
                 ref ReadFrame skip = ref PushFrameSlot();
                 skip.Kind = FrameKind.Skip;
                 skip.SkipDepth = 1;
                 return;
             }
             if (!TryFindAttributeUtf8("key"u8, ReadOnlySpan<byte>.Empty, out ReadOnlySpan<byte> keyUtf8))
-                throw new XmlProcessingException("A dictionary entry needs a key attribute.");
+                ThrowHelper.ThrowXmlProcessingException("A dictionary entry needs a key attribute.");
             ValidateSimpleAttributes(allowKey: true, allowNil: false);
             string key = Encoding.UTF8.GetString(keyUtf8);
             var dictionary = (IDictionary)_frames[parentIdx].Instance!;
             if (dictionary.Contains(key))
-                throw new XmlProcessingException($"Duplicate dictionary key '{key}'.");
+                ThrowHelper.ThrowXmlProcessingException($"Duplicate dictionary key '{key}'.");
             Type valueType = _frames[parentIdx].Collection!.ItemType!;
             ref ReadFrame entry = ref PushFrameSlot();
             entry.Kind = FrameKind.DictionaryEntry;
@@ -1170,7 +1172,7 @@ public static partial class XmlSerializer
         {
             ref ReadFrame parent = ref _frames[parentIdx];
             if (parent.EntryValueSeen || !localUtf8.SequenceEqual("Value"u8) || !nsUtf8.IsEmpty)
-                throw new XmlProcessingException("A dictionary entry needs one Value element.");
+                ThrowHelper.ThrowXmlProcessingException("A dictionary entry needs one Value element.");
             parent.EntryValueSeen = true;
             Type targetType = parent.TargetType;
             PushElementFrame(targetType, cachedPlan: null, parentProps: null, parentPropSlot: -1, _explicitRootInfo, nsUtf8, isOperationRoot: false, parentPropertyIndex: -1,
@@ -1215,7 +1217,7 @@ public static partial class XmlSerializer
                 {
                     if (props[i].ObjectCreationHandling == XmlObjectCreationHandling.Populate &&
                         _options.FindConverter(props[i].PropertyType) is not null)
-                        throw new NotSupportedException("Populate cannot bypass a selected list converter.");
+                        ThrowHelper.ThrowNotSupportedException("Populate cannot bypass a selected list converter.");
                 }
             }
             Utf8MemberLookup utf8Lookup = info.GetUtf8MemberLookup(_options.PropertyNameCaseInsensitive);
@@ -1250,11 +1252,11 @@ public static partial class XmlSerializer
             if (cachedPlan is null)
             {
                 if (_options.FindConverter(type) is not null)
-                    throw new NotSupportedException("Asynchronous reading does not support custom converters.");
+                    ThrowHelper.ThrowNotSupportedException("Asynchronous reading does not support custom converters.");
             }
             else if (cachedPlan.PlanKind == StreamingReadPlan.Kind.UnsupportedConverter)
             {
-                throw new NotSupportedException("Asynchronous reading does not support custom converters.");
+                ThrowHelper.ThrowNotSupportedException("Asynchronous reading does not support custom converters.");
             }
 
             bool hasAttrs = _pendingAttrs.Count > 0;
@@ -1270,12 +1272,12 @@ public static partial class XmlSerializer
                 if (token is not null)
                 {
                     if (isNil)
-                        throw new XmlProcessingException("A nil root cannot carry a discriminator.");
+                        ThrowHelper.ThrowXmlProcessingException("A nil root cannot carry a discriminator.");
                     selected = ResolveStreamingDiscriminator(rootInfo, token, Encoding.UTF8.GetString(elemNsUtf8));
                 }
                 else if (!isNil && selected.Type.IsAbstract)
                 {
-                    throw new XmlProcessingException("An abstract root requires a discriminator.");
+                    ThrowHelper.ThrowXmlProcessingException("An abstract root requires a discriminator.");
                 }
                 ValidatePolymorphicConverter(_options, selected);
                 selectedInfo = selected;
@@ -1287,9 +1289,9 @@ public static partial class XmlSerializer
             if (isNil)
             {
                 if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
-                    throw new XmlProcessingException($"Null cannot represent '{type}'.");
+                    ThrowHelper.ThrowXmlProcessingException($"Null cannot represent '{type}'.");
                 if (!participatingRoot && _options.UseXsiTypeDiscriminator && hasAttrs && TryFindAttributeUtf8("type"u8, s_xsiUtf8, out _))
-                    throw new XmlProcessingException("A nil element cannot carry a discriminator.");
+                    ThrowHelper.ThrowXmlProcessingException("A nil element cannot carry a discriminator.");
                 if (hasAttrs) ValidateSimpleAttributes(allowKey: false, allowNil: true);
                 ref ReadFrame nilFrame = ref PushFrameSlot();
                 nilFrame.Kind = FrameKind.Scalar;
@@ -1324,7 +1326,7 @@ public static partial class XmlSerializer
                     }
                     else if (token is not null && !MatchesStreamingExpandedDiscriminator(token, polyCandidate.RootName, elemNsStr))
                     {
-                        throw new XmlProcessingException("Unknown root discriminator.");
+                        ThrowHelper.ThrowXmlProcessingException("Unknown root discriminator.");
                     }
                 }
             }
@@ -1357,7 +1359,8 @@ public static partial class XmlSerializer
             switch (plan.PlanKind)
             {
                 case StreamingReadPlan.Kind.UnsupportedConverter:
-                    throw new NotSupportedException("Asynchronous reading does not support custom converters.");
+                    ThrowHelper.ThrowNotSupportedException("Asynchronous reading does not support custom converters.");
+                    break;
 
                 case StreamingReadPlan.Kind.Scalar:
                 {
@@ -1403,7 +1406,7 @@ public static partial class XmlSerializer
                 {
                     XmlTypeInfo info = plan.TypeInfo!;
                     if (info.ConstructorParameterIndices is not null && !isOperationRoot)
-                        throw new NotSupportedException("Parameterized creation is supported only for the selected document root.");
+                        ThrowHelper.ThrowNotSupportedException("Parameterized creation is supported only for the selected document root.");
 
                     object? instance = null;
                     object?[]? gathered = null;
@@ -1417,7 +1420,7 @@ public static partial class XmlSerializer
                     {
                         instance = info.CreateObject?.Invoke() ?? throw new NotSupportedException($"'{type}' needs a public parameterless constructor.");
                         if (participatingRoot ? instance.GetType() != type : !type.IsInstanceOfType(instance))
-                            throw new InvalidOperationException("Contract factory produced a different type.");
+                            ThrowHelper.ThrowInvalidOperationException("Contract factory produced a different type.");
                         info.OnDeserializing?.Invoke(instance);
                     }
 
@@ -1486,7 +1489,7 @@ public static partial class XmlSerializer
                     if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
                     {
                         if (IsSeen(in frame, index))
-                            throw new XmlProcessingException($"Duplicate member '{FormatAttrFullName(attr)}'.");
+                            ThrowHelper.ThrowXmlProcessingException($"Duplicate member '{FormatAttrFullName(attr)}'.");
                         MarkSeen(ref frame, index);
                     }
                     else
@@ -1502,7 +1505,7 @@ public static partial class XmlSerializer
                 }
                 else if (frame.Unmapped == XmlUnmappedMemberHandling.Disallow)
                 {
-                    throw new XmlProcessingException($"Unmapped XML member '{{{Encoding.UTF8.GetString(attrNs)}}}{Encoding.UTF8.GetString(attrLocal)}'.");
+                    ThrowHelper.ThrowXmlProcessingException($"Unmapped XML member '{{{Encoding.UTF8.GetString(attrNs)}}}{Encoding.UTF8.GetString(attrLocal)}'.");
                 }
             }
         }
@@ -1625,7 +1628,7 @@ public static partial class XmlSerializer
             if (_depth == 0)
             {
                 if (token != XmlTokenType.Whitespace)
-                    throw new XmlProcessingException("Only whitespace is allowed outside the document element.");
+                    ThrowHelper.ThrowXmlProcessingException("Only whitespace is allowed outside the document element.");
                 return;
             }
 
@@ -1640,7 +1643,7 @@ public static partial class XmlSerializer
                     bool wsOnly = IsXmlWhitespaceOrEmptyUtf8(ref reader);
                     InReaderPhase = false;
                     if (!wsOnly)
-                        throw new XmlProcessingException("A nil element must not contain text.");
+                        ThrowHelper.ThrowXmlProcessingException("A nil element must not contain text.");
                 }
                 return;
             }
@@ -1718,7 +1721,7 @@ public static partial class XmlSerializer
                 bool wsOnly = IsXmlWhitespaceOrEmptyUtf8(ref reader);
                 InReaderPhase = false;
                 if (!wsOnly)
-                    throw new XmlProcessingException("Unexpected text in an object element.");
+                    ThrowHelper.ThrowXmlProcessingException("Unexpected text in an object element.");
             }
         }
 
@@ -1726,14 +1729,14 @@ public static partial class XmlSerializer
         {
             // Pop namespace scope for the closing element.
             if (_nsScopeWatermarks.Count == 0)
-                throw new XmlProcessingException("Unexpected end element.");
+                ThrowHelper.ThrowXmlProcessingException("Unexpected end element.");
             int watermark = _nsScopeWatermarks[^1];
             _nsScopeWatermarks.RemoveAt(_nsScopeWatermarks.Count - 1);
             if (_nsBindings.Count > watermark)
                 _nsBindings.RemoveRange(watermark, _nsBindings.Count - watermark);
 
             if (_depth == 0)
-                throw new XmlProcessingException("Unexpected end element.");
+                ThrowHelper.ThrowXmlProcessingException("Unexpected end element.");
 
             int topIdx = _depth - 1;
             if (_frames[topIdx].Kind == FrameKind.Skip)
@@ -1787,7 +1790,7 @@ public static partial class XmlSerializer
                 case FrameKind.DictionaryEntry:
                     // DictionaryEntry is immediately inside a Dictionary frame.
                     if (_depth < 2 || _frames[_depth - 2].Kind != FrameKind.Dictionary)
-                        throw new XmlProcessingException("Malformed dictionary entry.");
+                        ThrowHelper.ThrowXmlProcessingException("Malformed dictionary entry.");
                     ((IDictionary)_frames[_depth - 2].Instance!).Add(parent.EntryKey!, completedValue);
                     break;
             }
@@ -1813,7 +1816,7 @@ public static partial class XmlSerializer
 
                 case FrameKind.DictionaryEntry:
                     if (!frame.EntryValueSeen)
-                        throw new XmlProcessingException("A dictionary entry needs one Value element.");
+                        ThrowHelper.ThrowXmlProcessingException("A dictionary entry needs one Value element.");
                     return null;
 
                 default:
@@ -1863,7 +1866,7 @@ public static partial class XmlSerializer
                 for (int i = 0; i < props.Length; i++)
                 {
                     if (props[i].IsRequired && !IsSeen(in frame, i))
-                        throw new XmlProcessingException($"Required member '{props[i].Name}' is missing.");
+                        ThrowHelper.ThrowXmlProcessingException($"Required member '{props[i].Name}' is missing.");
                 }
             }
             if (_options.RespectRequiredConstructorParameters && info.RequiredConstructorParameterIndices.Length > 0)
@@ -1871,7 +1874,7 @@ public static partial class XmlSerializer
                 foreach (int index in info.RequiredConstructorParameterIndices)
                 {
                     if (!IsSeen(in frame, index))
-                        throw new XmlProcessingException($"Required constructor parameter member '{props[index].Name}' is missing.");
+                        ThrowHelper.ThrowXmlProcessingException($"Required constructor parameter member '{props[index].Name}' is missing.");
                 }
             }
 
@@ -1884,7 +1887,7 @@ public static partial class XmlSerializer
                     arguments[i] = IsSeen(in frame, indices[i]) ? frame.Gathered[indices[i]] : info.ConstructorParameterDefaults[i];
                 value = info.CreateObjectWithArgs!(arguments);
                 if (value is null || !frame.TargetType.IsInstanceOfType(value))
-                    throw new InvalidOperationException("Contract factory produced a null or different type.");
+                    ThrowHelper.ThrowInvalidOperationException("Contract factory produced a null or different type.");
                 info.OnDeserializing?.Invoke(value);
                 foreach (int index in frame.AssignmentOrder!)
                 {
@@ -1899,9 +1902,9 @@ public static partial class XmlSerializer
         private void AssignStreaming(ref ReadFrame frame, XmlPropertyInfo property, object? value, int index)
         {
             if (IsSeen(in frame, index))
-                throw new XmlProcessingException($"Duplicate member '{property.Name}'.");
+                ThrowHelper.ThrowXmlProcessingException($"Duplicate member '{property.Name}'.");
             if (value is null && _options.RespectNullableAnnotations && !property.IsSetNullable)
-                throw new XmlProcessingException($"Member '{property.Name}' does not allow a null input.");
+                ThrowHelper.ThrowXmlProcessingException($"Member '{property.Name}' does not allow a null input.");
             if (frame.Gathered is not null)
             {
                 frame.Gathered[index] = value;
@@ -1910,7 +1913,7 @@ public static partial class XmlSerializer
                 return;
             }
             if (property.Set is null)
-                throw new NotSupportedException($"'{property.Name}' has no public setter; populate semantics are not yet supported.");
+                ThrowHelper.ThrowNotSupportedException($"'{property.Name}' has no public setter; populate semantics are not yet supported.");
             property.Set(frame.Instance!, value);
             MarkSeen(ref frame, index);
         }
@@ -1929,13 +1932,13 @@ public static partial class XmlSerializer
         private XmlTypeInfo ResolveStreamingDiscriminator(XmlTypeInfo polyInfo, string token, string elemNs)
         {
             if (token.Length == 0 || polyInfo.DerivedTypes is null)
-                throw new XmlProcessingException("Unknown root discriminator.");
+                ThrowHelper.ThrowXmlProcessingException("Unknown root discriminator.");
             if (!_options.UseXsiTypeDiscriminator)
             {
                 Internal.XmlNameValidation.VerifyFourthEditionNCName(token);
                 if (!polyInfo.DerivedTypes.TryGetValue(token, out XmlTypeInfo? selected))
-                    throw new XmlProcessingException("Unknown root discriminator.");
-                return selected;
+                    ThrowHelper.ThrowXmlProcessingException("Unknown root discriminator.");
+                return selected!;
             }
             string local = token;
             string? ns = null;
@@ -1943,7 +1946,7 @@ public static partial class XmlSerializer
             if (colon >= 0)
             {
                 if (colon == 0 || colon == token.Length - 1)
-                    throw new XmlProcessingException("Unknown root discriminator.");
+                    ThrowHelper.ThrowXmlProcessingException("Unknown root discriminator.");
                 string prefix = token[..colon];
                 local = token[(colon + 1)..];
                 Internal.XmlNameValidation.VerifyFourthEditionNCName(prefix);
@@ -1965,7 +1968,8 @@ public static partial class XmlSerializer
                  string.Equals(ns, baseInfo.RootName.Namespace, StringComparison.Ordinal) ||
                  string.Equals(ns, elemNs, StringComparison.Ordinal)))
                 return baseInfo;
-            throw new XmlProcessingException("Unknown root discriminator.");
+            ThrowHelper.ThrowXmlProcessingException("Unknown root discriminator.");
+            return null!;
         }
 
         private bool MatchesStreamingExpandedDiscriminator(string token, XmlExpandedName target, string elemNs)
@@ -2021,13 +2025,13 @@ public static partial class XmlSerializer
                 if (attrNs.Length == s_xsiUtf8.Length && attrNs.SequenceEqual(s_xsiUtf8) && attrLocal.SequenceEqual("nil"u8))
                 {
                     if (!allowNil)
-                        throw new XmlProcessingException("The xsi:nil attribute is not supported on this element.");
+                        ThrowHelper.ThrowXmlProcessingException("The xsi:nil attribute is not supported on this element.");
                     continue;
                 }
                 if (allowKey && attrNs.IsEmpty && attrLocal.SequenceEqual("key"u8))
                     continue;
                 if (_options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
-                    throw new XmlProcessingException($"Unmapped XML member '{{{Encoding.UTF8.GetString(attrNs)}}}{Encoding.UTF8.GetString(attrLocal)}'.");
+                    ThrowHelper.ThrowXmlProcessingException($"Unmapped XML member '{{{Encoding.UTF8.GetString(attrNs)}}}{Encoding.UTF8.GetString(attrLocal)}'.");
             }
         }
 
@@ -2059,7 +2063,7 @@ public static partial class XmlSerializer
                     if (aLocal.Length == b.LocalLen && aNs.Length == bNs.Length &&
                         aLocal.SequenceEqual(scratch.Slice(b.LocalOff, b.LocalLen)) &&
                         aNs.SequenceEqual(bNs))
-                        throw new XmlProcessingException($"Duplicate expanded attribute '{{{Encoding.UTF8.GetString(aNs)}}}{Encoding.UTF8.GetString(aLocal)}'.");
+                        ThrowHelper.ThrowXmlProcessingException($"Duplicate expanded attribute '{{{Encoding.UTF8.GetString(aNs)}}}{Encoding.UTF8.GetString(aLocal)}'.");
                 }
             }
         }
@@ -2098,7 +2102,8 @@ public static partial class XmlSerializer
                     return _nsBindings[i].UriUtf8;
             }
             if (prefixUtf8.IsEmpty) return ReadOnlySpan<byte>.Empty;
-            throw new XmlProcessingException($"Unrecognized namespace prefix: '{Encoding.UTF8.GetString(prefixUtf8)}'.");
+            ThrowHelper.ThrowXmlProcessingException($"Unrecognized namespace prefix: '{Encoding.UTF8.GetString(prefixUtf8)}'.");
+            return ReadOnlySpan<byte>.Empty;
         }
 
         private ReadOnlySpan<byte> ResolveAttributeNamespaceUtf8(ReadOnlySpan<byte> prefixUtf8)
@@ -2113,7 +2118,8 @@ public static partial class XmlSerializer
                 if (_nsBindings[i].PrefixUtf8.AsSpan().SequenceEqual(prefixUtf8))
                     return _nsBindings[i].UriUtf8;
             }
-            throw new XmlProcessingException($"Unrecognized namespace prefix: '{Encoding.UTF8.GetString(prefixUtf8)}'.");
+            ThrowHelper.ThrowXmlProcessingException($"Unrecognized namespace prefix: '{Encoding.UTF8.GetString(prefixUtf8)}'.");
+            return ReadOnlySpan<byte>.Empty;
         }
 
         private string FormatPendingFullName()

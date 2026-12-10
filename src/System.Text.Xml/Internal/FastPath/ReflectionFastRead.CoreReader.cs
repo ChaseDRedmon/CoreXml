@@ -233,6 +233,7 @@ internal static partial class ReflectionFastRead
         }
     }
 
+    [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ThrowMissingRequired(FastReadPlan plan, ulong seenMask, CoreXmlReader reader)
     {

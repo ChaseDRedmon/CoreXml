@@ -216,6 +216,7 @@ internal static partial class ReflectionFastWrite
     };
 
     [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ThrowPolymorphism() =>
         XmlThrowHelper.ThrowPolymorphismNotSupported();
 

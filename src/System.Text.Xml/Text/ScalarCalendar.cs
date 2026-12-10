@@ -1,4 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace System.Text.Xml;
 
@@ -128,7 +130,7 @@ internal static class ScalarCalendar
 
         if (!valid || year < 1 || year > 9999 || month < 1 || month > 12
             || day < 1 || day > DateTime.DaysInMonth(year, month))
-            throw BadFormat(s);
+            ThrowBadFormat(s);
 
         int hour = 0, minute = 0, second = 0, fraction = 0;
         if (timeStart >= 0)
@@ -139,17 +141,17 @@ internal static class ScalarCalendar
             second = Digits(time, 6, 2);
             if (time.Length < 8 || time[2] != ':' || time[5] != ':'
                 || hour < 0 || hour > 23 || minute < 0 || minute > 59 || second < 0 || second > 59)
-                throw BadFormat(s);
+                ThrowBadFormat(s);
             if (time.Length > 8)
             {
-                if (time[8] != '.' || time.Length == 9) throw BadFormat(s);
+                if (time[8] != '.' || time.Length == 9) ThrowBadFormat(s);
                 ReadOnlySpan<char> digits = time[9..];
                 int firstDiscarded = 0;
                 bool trailingNonzero = false;
                 for (int i = 0; i < digits.Length; i++)
                 {
                     int digit = digits[i] - '0';
-                    if ((uint)digit > 9) throw BadFormat(s);
+                    if ((uint)digit > 9) ThrowBadFormat(s);
                     if (i < 7) fraction = fraction * 10 + digit;
                     else if (i == 7) firstDiscarded = digit;
                     else trailingNonzero |= digit != 0;
@@ -356,6 +358,8 @@ internal static class ScalarCalendar
         return value;
     }
 
-    private static FormatException BadFormat(string text) =>
-        new($"The string '{text}' is not a valid AllXsd value.");
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowBadFormat(string text) =>
+        throw new FormatException($"The string '{text}' is not a valid AllXsd value.");
 }

@@ -20,6 +20,11 @@ internal static class ThrowHelper
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void ThrowInvalidOperationException() =>
+        throw new InvalidOperationException();
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     internal static void ThrowInvalidOperationException(string message) =>
         throw new InvalidOperationException(message);
 
@@ -71,6 +76,38 @@ internal static class ThrowHelper
 #pragma warning disable CA2201, MA0012 // Preserves BCL unbox/nullable default-check exception parity.
         throw new NullReferenceException();
 #pragma warning restore CA2201, MA0012
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void ThrowIndexOutOfRangeException() =>
+#pragma warning disable CA2201, MA0012 // Preserves BCL XmlNameTable.Add/Get exact IndexOutOfRangeException contract.
+        throw new IndexOutOfRangeException();
+#pragma warning restore CA2201, MA0012
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void ThrowInvalidCastException(string message) =>
+        throw new InvalidCastException(message);
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void ThrowIOException(string message) =>
+        throw new IOException(message);
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void ThrowOperationCanceledException(CancellationToken cancellationToken) =>
+        throw new OperationCanceledException(cancellationToken);
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void ThrowStagingBudgetExceeded() =>
+        throw new InvalidOperationException("Operation staging budget exceeded.");
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    internal static void ThrowInvalidBase64() =>
+        throw new FormatException("The input is not a valid Base-64 string.");
 
     [DoesNotReturn]
     [MethodImpl(MethodImplOptions.NoInlining)]

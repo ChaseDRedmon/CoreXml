@@ -231,7 +231,7 @@ public static partial class XmlSerializer
         {
             FlushResult result = await vt.ConfigureAwait(false);
             if (result.IsCanceled)
-                throw new OperationCanceledException(ct);
+                ThrowHelper.ThrowOperationCanceledException(ct);
             ct.ThrowIfCancellationRequested();
         }
     }
@@ -285,7 +285,7 @@ public static partial class XmlSerializer
         string? collectionItemName, string? collectionItemNamespace, CancellationToken cancellationToken)
     {
         if (depth >= options.MaxDepth)
-            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+            ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         VerifySelectedEditionName(name, options);
         var actualType = Nullable.GetUnderlyingType(type) ?? type;
         bool hasConverters = options.Converters.Count != 0;
@@ -331,14 +331,14 @@ public static partial class XmlSerializer
         if (value is null)
         {
             if (type.IsValueType && actualType == type)
-                throw new InvalidOperationException($"Null cannot represent '{type}'.");
+                ThrowHelper.ThrowInvalidOperationException($"Null cannot represent '{type}'.");
             writer.WriteAttributeString("xsi", "nil", Xsi, "true");
             writer.WriteEndElement();
             if (sink.ShouldFlush) await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
             return;
         }
         if (!actualType.IsInstanceOfType(value))
-            throw new ArgumentException($"Value is not assignable to '{type}'.", nameof(value));
+            ThrowHelper.ThrowArgumentException($"Value is not assignable to '{type}'.", nameof(value));
 
         bool layoutContent = false, wroteChild = false;
         var converter = hasConverters ? options.FindConverter(type) : null;
@@ -354,17 +354,17 @@ public static partial class XmlSerializer
         else
         {
             bool cycle = active is not null && active.Contains(value);
-            if (cycle && !options.IgnoreReferenceCycles) throw new XmlProcessingException("A reference cycle was detected.");
+            if (cycle && !options.IgnoreReferenceCycles) ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
             bool addedToActive = false;
             try
             {
                 var shape = options.GetCollection(type);
                 if (shape.IsConcurrentQueue && value.GetType() != type)
-                    throw new NotSupportedException("ConcurrentQueue snapshot serialization requires an exact runtime type.");
+                    ThrowHelper.ThrowNotSupportedException("ConcurrentQueue snapshot serialization requires an exact runtime type.");
                 if (shape.IsConcurrentStack && value.GetType() != type)
-                    throw new NotSupportedException("ConcurrentStack snapshot serialization requires an exact runtime type.");
+                    ThrowHelper.ThrowNotSupportedException("ConcurrentStack snapshot serialization requires an exact runtime type.");
                 if (shape.ItemType is null && value.GetType() != type)
-                    throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
+                    Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();
                 if (cycle)
                 {
                     writer.WriteAttributeString("xsi", "nil", Xsi, "true");
@@ -409,7 +409,7 @@ public static partial class XmlSerializer
                                 writer.WriteStartElement("Entry", "");
                                 writer.WriteAttributeString("key", attrKey);
                                 if (depth + 2 >= options.MaxDepth)
-                                    throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                                    ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
                                 if (layoutContent) WriteLayout(writer, depth + 2, options);
                                 writer.WriteStartElement("Value", "");
                                 if (kvp.Value is null) writer.WriteAttributeString("xsi", "nil", Xsi, "true");
@@ -527,7 +527,7 @@ public static partial class XmlSerializer
                             if (!ShouldWriteMember(p, value, member, options)) continue;
                             if (member is null)
                             {
-                                if (p.IsRequired) throw new XmlProcessingException($"Required attribute '{p.Name}' is null.");
+                                if (p.IsRequired) ThrowHelper.ThrowXmlProcessingException($"Required attribute '{p.Name}' is null.");
                                 continue;
                             }
                             writer.WriteAttributeString(p.Name, p.NamespaceUri,
@@ -548,23 +548,21 @@ public static partial class XmlSerializer
                             {
                                 string text = Scalar.FormatDeclared(member, p.PropertyType);
                                 if (text.Length == 0 && p.IsNullableValueType)
-                                    throw new XmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
+                                    ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
                                 await WriteStringStreamingAsync(writer, sink, text, cancellationToken).ConfigureAwait(false);
                                 if (sink.IsCompleted) return;
                             }
                             else if (p.IsRequired || !p.IsNullableValueType)
                             {
-                                throw new XmlProcessingException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
+                                ThrowHelper.ThrowXmlProcessingException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
                             }
                         }
                         else if (p.IsScalar && !hasConverters && member is not null)
                         {
                             if (depth + 1 >= options.MaxDepth)
-                                throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                                ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
                             VerifySelectedEditionName(p.Name, options);
-#pragma warning disable MA0015 // Contract pins ParamName == null for malformed getter assignability failures.
-                            if (!p.ActualType.IsInstanceOfType(member)) throw new ArgumentException($"Value is not assignable to '{p.PropertyType}'.");
-#pragma warning restore MA0015
+                            if (!p.ActualType.IsInstanceOfType(member)) ThrowHelper.ThrowValueNotAssignable(p.PropertyType);
                             if (layoutContent) WriteLayout(writer, depth + 1, options);
                             writer.WriteStartElement(p.Name, p.NamespaceUri);
                             await WriteScalarElementContentStreamingAsync(writer, sink, member, p.ActualType, cancellationToken).ConfigureAwait(false);
@@ -581,17 +579,15 @@ public static partial class XmlSerializer
                         {
                             var unwrappedShape = options.GetCollection(p.PropertyType);
                             if (unwrappedShape.ItemType is null || unwrappedShape.IsDictionary)
-                                throw new NotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
+                                ThrowHelper.ThrowNotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
                             if (member is null)
                             {
-                                if (p.IsRequired) throw new XmlProcessingException($"Required member '{p.Name}' is null.");
+                                if (p.IsRequired) ThrowHelper.ThrowXmlProcessingException($"Required member '{p.Name}' is null.");
                                 continue;
                             }
                             if (!p.PropertyType.IsInstanceOfType(member))
                             {
-#pragma warning disable MA0015 // Contract pins ParamName == null for malformed getter assignability failures.
-                                throw new ArgumentException($"Value is not assignable to '{p.PropertyType}'.");
-#pragma warning restore MA0015
+                                ThrowHelper.ThrowValueNotAssignable(p.PropertyType);
                             }
                             bool trackActive = !Scalar.IsSupported(unwrappedShape.ItemType);
                             bool addedMember = false;
@@ -600,7 +596,7 @@ public static partial class XmlSerializer
                                 if (active is not null && active.Contains(member))
                                 {
                                     if (options.IgnoreReferenceCycles) continue;
-                                    throw new XmlProcessingException("A reference cycle was detected.");
+                                    ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
                                 }
                                 active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
                                 addedMember = active.Add(member);
@@ -678,7 +674,7 @@ public static partial class XmlSerializer
         writer.WriteStartElement("Entry", "");
         writer.WriteAttributeString("key", attrKey);
         if (depth + 2 >= options.MaxDepth)
-            throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+            ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         if (layoutContent) WriteLayout(writer, depth + 2, options);
         writer.WriteStartElement("Value", "");
         Span<byte> intBuf = stackalloc byte[16];
@@ -694,7 +690,7 @@ public static partial class XmlSerializer
         int depth, XmlTypeInfo? rootInfo, bool layoutContent, XmlNamingPolicy? keyPolicy, HashSet<string>? keys,
         CancellationToken cancellationToken)
     {
-        if (depth + 1 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
+        if (depth + 1 >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException("XML depth limit exceeded.");
         string? key = null;
         if (keyPolicy is not null)
         {
@@ -703,7 +699,7 @@ public static partial class XmlSerializer
             ArgumentNullException.ThrowIfNull(key);
 #pragma warning restore MA0015
             key = keyPolicy.ConvertName(key) ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
-            if (!keys!.Add(key)) throw new XmlProcessingException($"Dictionary key naming policy produced duplicate key '{key}'.");
+            if (!keys!.Add(key)) ThrowHelper.ThrowXmlProcessingException($"Dictionary key naming policy produced duplicate key '{key}'.");
         }
         if (layoutContent) WriteLayout(writer, depth + 1, options);
         writer.WriteStartElement("Entry", "");
@@ -850,7 +846,7 @@ public static partial class XmlSerializer
             {
                 Span<byte> dst = writer.GetSpan(source.Length);
                 if (dst.IsEmpty)
-                    throw new InvalidOperationException("The destination buffer writer returned an empty span.");
+                    ThrowHelper.ThrowInvalidOperationException("The destination buffer writer returned an empty span.");
                 int toCopy = Math.Min(source.Length, dst.Length);
                 source.Slice(0, toCopy).CopyTo(dst);
                 writer.Advance(toCopy);
@@ -862,7 +858,7 @@ public static partial class XmlSerializer
         {
             FlushResult result = await _pipeWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
             if (result.IsCanceled)
-                throw new OperationCanceledException(cancellationToken);
+                ThrowHelper.ThrowOperationCanceledException(cancellationToken);
             if (result.IsCompleted)
                 _isCompleted = true;
         }
@@ -888,7 +884,7 @@ public static partial class XmlSerializer
         {
             ArgumentOutOfRangeException.ThrowIfNegative(count);
             if (_buffer is null || count > _buffer.Length - _written)
-                throw new InvalidOperationException("Cannot advance past the end of the pooled buffer.");
+                ThrowHelper.ThrowInvalidOperationException("Cannot advance past the end of the pooled buffer.");
             _written += count;
         }
 
@@ -918,7 +914,7 @@ public static partial class XmlSerializer
             if (buf.Length - _written >= required) return;
             long minNeeded = (long)_written + required;
             if (minNeeded > Array.MaxLength)
-                throw new InvalidOperationException("Streaming XML buffer capacity exceeded.");
+                ThrowHelper.ThrowInvalidOperationException("Streaming XML buffer capacity exceeded.");
             int target = (int)Math.Min(Math.Max((long)buf.Length * 2, minNeeded), Array.MaxLength);
             byte[] next = ArrayPool<byte>.Shared.Rent(target);
             buf.AsSpan(0, _written).CopyTo(next);

@@ -3,6 +3,9 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 // See src/System.Text.Xml/DOTNET-LICENSE.txt.
 
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+
 namespace System.Text.Xml;
 
 // Common navigation uses only the primitive cursor; no parser or framework fallback.
@@ -34,7 +37,7 @@ public abstract partial class CoreXmlReader
 
             if (!ReadNavigationNode())
             {
-                throw new InvalidOperationException("Operation is not valid due to the current state of the object.");
+                ThrowHelper.ThrowInvalidOperationException("Operation is not valid due to the current state of the object.");
             }
             if (NodeType == CoreXmlNodeType.EndElement)
             {
@@ -78,7 +81,7 @@ public abstract partial class CoreXmlReader
     {
         if (MoveToContent() != CoreXmlNodeType.Element)
         {
-            throw NavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
+            ThrowNavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
         }
         ReadNavigationNode();
     }
@@ -87,7 +90,7 @@ public abstract partial class CoreXmlReader
     {
         if (MoveToContent() != CoreXmlNodeType.Element)
         {
-            throw NavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
+            ThrowNavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
         }
         if (string.Equals(Name, name, StringComparison.Ordinal))
         {
@@ -95,7 +98,7 @@ public abstract partial class CoreXmlReader
         }
         else
         {
-            throw NavigationShapeError($"Element '{name}' was not found.");
+            ThrowNavigationShapeError($"Element '{name}' was not found.");
         }
     }
 
@@ -103,7 +106,7 @@ public abstract partial class CoreXmlReader
     {
         if (MoveToContent() != CoreXmlNodeType.Element)
         {
-            throw NavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
+            ThrowNavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
         }
         if (string.Equals(LocalName, localname, StringComparison.Ordinal) && string.Equals(NamespaceURI, ns, StringComparison.Ordinal))
         {
@@ -111,7 +114,7 @@ public abstract partial class CoreXmlReader
         }
         else
         {
-            throw NavigationShapeError($"Element '{localname}' with namespace name '{ns}' was not found.");
+            ThrowNavigationShapeError($"Element '{localname}' with namespace name '{ns}' was not found.");
         }
     }
 
@@ -122,7 +125,7 @@ public abstract partial class CoreXmlReader
 
         if (MoveToContent() != CoreXmlNodeType.Element)
         {
-            throw NavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
+            ThrowNavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
         }
         if (!IsEmptyElement)
         {
@@ -130,7 +133,7 @@ public abstract partial class CoreXmlReader
             result = ReadString();
             if (NodeType != CoreXmlNodeType.EndElement)
             {
-                throw NavigationShapeError($"Unexpected node type {NodeType}. ReadElementString method can only be called on elements with simple or empty content.");
+                ThrowNavigationShapeError($"Unexpected node type {NodeType}. ReadElementString method can only be called on elements with simple or empty content.");
             }
             ReadNavigationNode();
         }
@@ -148,11 +151,11 @@ public abstract partial class CoreXmlReader
 
         if (MoveToContent() != CoreXmlNodeType.Element)
         {
-            throw NavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
+            ThrowNavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
         }
         if (!string.Equals(Name, name, StringComparison.Ordinal))
         {
-            throw NavigationShapeError($"Element '{name}' was not found.");
+            ThrowNavigationShapeError($"Element '{name}' was not found.");
         }
 
         if (!IsEmptyElement)
@@ -160,7 +163,7 @@ public abstract partial class CoreXmlReader
             result = ReadString();
             if (NodeType != CoreXmlNodeType.EndElement)
             {
-                throw NavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
+                ThrowNavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
             }
             ReadNavigationNode();
         }
@@ -177,11 +180,11 @@ public abstract partial class CoreXmlReader
         string result = string.Empty;
         if (MoveToContent() != CoreXmlNodeType.Element)
         {
-            throw NavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
+            ThrowNavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
         }
         if (!string.Equals(LocalName, localname, StringComparison.Ordinal) || !string.Equals(NamespaceURI, ns, StringComparison.Ordinal))
         {
-            throw NavigationShapeError($"Element '{localname}' with namespace name '{ns}' was not found.");
+            ThrowNavigationShapeError($"Element '{localname}' with namespace name '{ns}' was not found.");
         }
 
         if (!IsEmptyElement)
@@ -189,7 +192,7 @@ public abstract partial class CoreXmlReader
             result = ReadString();
             if (NodeType != CoreXmlNodeType.EndElement)
             {
-                throw NavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
+                ThrowNavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
             }
             ReadNavigationNode();
         }
@@ -205,7 +208,7 @@ public abstract partial class CoreXmlReader
     {
         if (MoveToContent() != CoreXmlNodeType.EndElement)
         {
-            throw NavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
+            ThrowNavigationShapeError($"'{NodeType}' is an invalid XmlNodeType.");
         }
         ReadNavigationNode();
     }
@@ -388,9 +391,11 @@ public abstract partial class CoreXmlReader
         return Read();
     }
 
-    private XmlProcessingException NavigationShapeError(string message)
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ThrowNavigationShapeError(string message)
     {
         CheckContentOperation();
-        return new XmlProcessingException(message, null, LineNumber, LinePosition, BaseURI);
+        throw new XmlProcessingException(message, null, LineNumber, LinePosition, BaseURI);
     }
 }

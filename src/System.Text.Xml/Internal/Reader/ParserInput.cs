@@ -236,7 +236,7 @@ internal sealed class ParserInput : IDisposable
         {
             var frame = _current!;
             if (frame.Entity is not null || frame.Position != frame.Length || frame.SourceExhausted)
-                throw new InvalidOperationException("Async refill requires an exhausted, nonterminal physical frame.");
+                ThrowHelper.ThrowInvalidOperationException("Async refill requires an exhausted, nonterminal physical frame.");
             int request = GetPhysicalReadRequest();
             int count;
             _inCallback = true;
@@ -264,7 +264,7 @@ internal sealed class ParserInput : IDisposable
     {
         if (State != ParserInputState.Active || !ReferenceEquals(_current, frame))
             Throw(ParserErrorCode.ReentrantOperation, "TextReader callback changed parser input state.");
-        if (count < 0 || count > request) throw new IOException("TextReader returned an invalid character count.");
+        if (count < 0 || count > request) ThrowHelper.ThrowIOException("TextReader returned an invalid character count.");
         if (!Budget.TryCharge(count, false, out var error)) Throw(error, "XML document character limit exceeded.");
         frame.Position = 0;
         frame.Buffer = _readBuffer.AsMemory(0, count);
@@ -275,13 +275,13 @@ internal sealed class ParserInput : IDisposable
     // These adapters never wait, and an incomplete operation is an invariant violation.
     internal static T Complete<T>(ValueTask<T> operation)
     {
-        if (!operation.IsCompleted) throw new InvalidOperationException("Synchronous parser operation suspended.");
+        if (!operation.IsCompleted) ThrowHelper.ThrowInvalidOperationException("Synchronous parser operation suspended.");
         return operation.GetAwaiter().GetResult();
     }
 
     internal static void Complete(ValueTask operation)
     {
-        if (!operation.IsCompleted) throw new InvalidOperationException("Synchronous parser operation suspended.");
+        if (!operation.IsCompleted) ThrowHelper.ThrowInvalidOperationException("Synchronous parser operation suspended.");
         operation.GetAwaiter().GetResult();
     }
 
@@ -334,7 +334,7 @@ internal sealed class ParserInput : IDisposable
         ArgumentException.ThrowIfNullOrEmpty(entity.Name, nameof(entity));
         ArgumentNullException.ThrowIfNull(entity.Text, nameof(entity));
         ArgumentNullException.ThrowIfNull(entity.BaseUri, nameof(entity));
-        if (entity.Line <= 0 || entity.Column <= 0) throw new ArgumentOutOfRangeException(nameof(entity));
+        if (entity.Line <= 0 || entity.Column <= 0) ThrowHelper.ThrowArgumentOutOfRangeException(nameof(entity));
         if (entity.IsUnparsed) Throw(ParserErrorCode.MalformedSubset, "Unparsed entities cannot be referenced as parsed XML.");
         if (entity.IsExternal) RejectExternal();
         if (_activeEntities.Contains((entity.Name, entity.IsParameter)))
@@ -363,7 +363,7 @@ internal sealed class ParserInput : IDisposable
     {
         RequireActive();
         if (!InEntity || _current!.Position != _current.Length)
-            throw new InvalidOperationException("Only a completely consumed entity may be popped.");
+            ThrowHelper.ThrowInvalidOperationException("Only a completely consumed entity may be popped.");
         _activeEntities.Remove((_current.Entity!.Name, _current.Entity.IsParameter));
         _current = _parents.Pop();
     }
@@ -415,14 +415,14 @@ internal sealed class ParserInput : IDisposable
     private void RequireActive()
     {
         RejectReentrancy();
-        if (State != ParserInputState.Active) throw new InvalidOperationException("Parser input is not active.");
+        if (State != ParserInputState.Active) ThrowHelper.ThrowInvalidOperationException("Parser input is not active.");
     }
 
     // Captures consumed physical subset text only, never expanded entity frames or quota probes.
     internal void BeginCapture()
     {
         RequireActive();
-        if (_capture is not null) throw new InvalidOperationException("Input capture is already active.");
+        if (_capture is not null) ThrowHelper.ThrowInvalidOperationException("Input capture is already active.");
         _captureEntityId = Location.EntityId;
         _capture = new StringBuilder();
     }

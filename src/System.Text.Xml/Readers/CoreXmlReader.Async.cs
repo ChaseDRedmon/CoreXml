@@ -3,7 +3,9 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 // See src/System.Text.Xml/DOTNET-LICENSE.txt.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace System.Text.Xml;
 
@@ -99,8 +101,9 @@ public abstract partial class CoreXmlReader
             try { typeLabel = returnType.ToString(); }
             catch { ThrowIfReaderFailed(); throw; }
             ThrowIfReaderFailed();
-            throw new XmlProcessingException($"Content cannot be converted to the type {typeLabel}.",
+            ThrowHelper.ThrowXmlProcessingException($"Content cannot be converted to the type {typeLabel}.",
                 error, LineNumber, LinePosition);
+            return null!;
         }
         return value;
     }
@@ -118,14 +121,16 @@ public abstract partial class CoreXmlReader
         if (NodeType is not (CoreXmlNodeType.Attribute or CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or
             CoreXmlNodeType.EntityReference or CoreXmlNodeType.ProcessingInstruction or CoreXmlNodeType.Comment or
             CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace or CoreXmlNodeType.EndElement or CoreXmlNodeType.EndEntity))
-            throw CompoundNodeError(methodName, elementContent: false);
+            ThrowCompoundNodeError(methodName, elementContent: false);
     }
 
-    private InvalidOperationException CompoundNodeError(string methodName, bool elementContent)
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ThrowCompoundNodeError(string methodName, bool elementContent)
     {
         string message = $"The {methodName} method is not supported on node type {NodeType}.";
         if (!elementContent) message += " If you want to read typed content of an element, use the ReadElementContentAs method.";
-        return new InvalidOperationException(message + string.Create(CultureInfo.InvariantCulture, $" Line {LineNumber}, position {LinePosition}."));
+        throw new InvalidOperationException(message + string.Create(CultureInfo.InvariantCulture, $" Line {LineNumber}, position {LinePosition}."));
     }
 
     private async ValueTask<string> CollectCompoundContentAsync(string methodName)
@@ -161,7 +166,7 @@ public abstract partial class CoreXmlReader
 
     private async ValueTask<bool> StartCompoundElementAsync(string methodName)
     {
-        if (NodeType != CoreXmlNodeType.Element) throw CompoundNodeError(methodName, elementContent: true);
+        if (NodeType != CoreXmlNodeType.Element) ThrowCompoundNodeError(methodName, elementContent: true);
         bool empty = IsEmptyElement;
         await ReadCompoundNodeAsync().ConfigureAwait(false);
         if (empty) return false;
@@ -171,7 +176,7 @@ public abstract partial class CoreXmlReader
             return false;
         }
         if (NodeType == CoreXmlNodeType.Element)
-            throw new XmlProcessingException("ReadElementContentAs() methods cannot be called on an element that has child elements.",
+            ThrowHelper.ThrowXmlProcessingException("ReadElementContentAs() methods cannot be called on an element that has child elements.",
                 null, LineNumber, LinePosition, BaseURI);
         return true;
     }
@@ -180,7 +185,7 @@ public abstract partial class CoreXmlReader
     {
         ThrowIfReaderFailed();
         if (NodeType != CoreXmlNodeType.EndElement)
-            throw new XmlProcessingException($"'{NodeType}' is an invalid XmlNodeType.");
+            ThrowHelper.ThrowXmlProcessingException($"'{NodeType}' is an invalid XmlNodeType.");
         await ReadCompoundNodeAsync().ConfigureAwait(false);
     }
 
