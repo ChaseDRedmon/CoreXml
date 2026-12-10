@@ -1,0 +1,117 @@
+using System.Diagnostics;
+
+namespace System.Text.Xml.IntegrationBenchmarks;
+
+internal static class Program
+{
+    internal static async Task<int> Main(string[] args)
+    {
+        if (args.Length >= 5 && string.Equals(args[0], "--rss-child", StringComparison.Ordinal))
+        {
+            string suite = args[1];
+            string mode = args[2];
+            string payloadTag = args[3];
+            string operation = args[4];
+            if (string.Equals(suite, "aspnetcore", StringComparison.Ordinal))
+            {
+                await AspNetCoreBenchmarks.RunIsolatedRssChildAsync(mode, payloadTag, operation).ConfigureAwait(false);
+                return 0;
+            }
+            if (string.Equals(suite, "corewcf", StringComparison.Ordinal))
+            {
+                await CoreWcfBenchmarks.RunIsolatedRssChildAsync(mode, payloadTag).ConfigureAwait(false);
+                return 0;
+            }
+            Console.Error.WriteLine($"Unknown RSS child suite '{suite}'.");
+            return 2;
+        }
+
+        bool verifyOnly = false;
+        bool runAll = false;
+        string suiteFilter = "all";
+        string? csvPath = null;
+        string commitSha = "unknown";
+
+        for (int i = 0; i < args.Length; i++)
+        {
+            string arg = args[i];
+            if (string.Equals(arg, "--e2e-verify", StringComparison.Ordinal))
+            {
+                verifyOnly = true;
+            }
+            else if (string.Equals(arg, "--run-all", StringComparison.Ordinal))
+            {
+                runAll = true;
+            }
+            else if (string.Equals(arg, "--suite", StringComparison.Ordinal))
+            {
+                if (i + 1 >= args.Length) { Console.Error.WriteLine("Missing value for --suite."); return 2; }
+                suiteFilter = args[++i];
+            }
+            else if (string.Equals(arg, "--csv", StringComparison.Ordinal))
+            {
+                if (i + 1 >= args.Length) { Console.Error.WriteLine("Missing value for --csv."); return 2; }
+                csvPath = args[++i];
+            }
+            else if (string.Equals(arg, "--commit", StringComparison.Ordinal))
+            {
+                if (i + 1 >= args.Length) { Console.Error.WriteLine("Missing value for --commit."); return 2; }
+                commitSha = args[++i];
+            }
+            else
+            {
+                Console.Error.WriteLine($"Unknown argument: '{arg}'. Usage: --e2e-verify | --run-all [--suite all|aspnetcore|corewcf] [--csv <path>] [--commit <sha>]");
+                return 2;
+            }
+        }
+
+        if (!verifyOnly && !runAll)
+        {
+            verifyOnly = true;
+        }
+
+        if (verifyOnly)
+        {
+            var sw = Stopwatch.StartNew();
+            if (suiteFilter is "all" or "aspnetcore")
+            {
+                await AspNetCoreBenchmarks.VerifyAllAsync().ConfigureAwait(false);
+            }
+            if (suiteFilter is "all" or "corewcf")
+            {
+                await CoreWcfBenchmarks.VerifyAllAsync().ConfigureAwait(false);
+            }
+            Console.WriteLine($"[e2e-verify] ALL PASSED in {sw.Elapsed.TotalSeconds:F2}s.");
+            return 0;
+        }
+
+        // Always run correctness preflight before timed measurement.
+        if (suiteFilter is "all" or "aspnetcore")
+        {
+            await AspNetCoreBenchmarks.VerifyAllAsync().ConfigureAwait(false);
+        }
+        if (suiteFilter is "all" or "corewcf")
+        {
+            await CoreWcfBenchmarks.VerifyAllAsync().ConfigureAwait(false);
+        }
+
+        var allRows = new List<E2eBenchmarkRow>();
+        if (suiteFilter is "all" or "aspnetcore")
+        {
+            allRows.AddRange(await AspNetCoreBenchmarks.RunBenchmarksAsync().ConfigureAwait(false));
+        }
+        if (suiteFilter is "all" or "corewcf")
+        {
+            allRows.AddRange(await CoreWcfBenchmarks.RunBenchmarksAsync().ConfigureAwait(false));
+        }
+
+        BenchmarkMetrics.PrintSummaryTable(allRows);
+        if (!string.IsNullOrEmpty(csvPath))
+        {
+            BenchmarkMetrics.WriteCsv(csvPath, allRows, commitSha);
+            Console.WriteLine($"\nWrote {allRows.Count} rows to {csvPath}");
+        }
+
+        return 0;
+    }
+}

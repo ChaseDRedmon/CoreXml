@@ -24,6 +24,8 @@ jobs:
         run: dotnet test tests/System.Text.Xml.CoreWCF.Tests/System.Text.Xml.CoreWCF.Tests.csproj -c Release -f net10.0
       - name: Test the adapter on net11.0
         run: dotnet test tests/System.Text.Xml.CoreWCF.Tests/System.Text.Xml.CoreWCF.Tests.csproj -c Release -f net11.0
+      - name: Verify E2E ASP.NET Core and CoreWCF integration benchmark harness (no timings)
+        run: dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -- --e2e-verify
   aspnetcore-adapter:
     runs-on: ubuntu-latest
     strategy:

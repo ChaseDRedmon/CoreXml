@@ -1,5 +1,59 @@
 # Performance probes
 
+## End-to-End ASP.NET Core & CoreWCF Request Pipeline Baseline (`912c56c`, `#456` / `#457` / `#458` / `#459` / `#460` / `#461`)
+
+**Measured source:** `912c56c` (Release build `-c Release`, `0 Warning(s) / 0 Error(s)`, after landing the consolidated two-tier buffered + streaming architecture: `Utf8XmlWriter` + `XmlEncodedText`, zero-alloc `Utf8XmlTokenReader`, incremental `SerializeAsync(PipeWriter)` / `DeserializeAsync(PipeReader)`, direct UTF-8 JIT-compiled `ReflectionFastWrite` / `ReflectionFastRead`, and ASP.NET Core / CoreWCF `PipeReader`/`PipeWriter` + `XmlSerializerContext` wiring).
+
+**Environment:** SDK `10.0.300`, runtime `.NET 10.0.8` `X64 RyuJIT`, Linux CachyOS `x86_64`, `DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1`, loopback Kestrel HTTP/1.1 (`AllowSynchronousIO = false`) and CoreWCF `BasicHttpBinding` (`MaxReceivedMessageSize = 64 MiB`).
+
+**Reproducible harness & preflight gate:**
+- Preflight correctness gate (runs in CI via `corewcf-adapter`):
+  ```bash
+  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -- --e2e-verify
+  ```
+- Controlled Release measurement run (45 rows):
+  ```bash
+  dotnet run --project benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj -c Release -- --run-all --commit "$(git rev-parse --short HEAD)" --csv docs/evidence/e2e-aspnetcore-corewcf-summary.csv
+  ```
+- **Baseline CSV (45 rows):** [e2e-aspnetcore-corewcf-summary.csv](evidence/e2e-aspnetcore-corewcf-summary.csv) (SHA-256 `fadef84f3cf135d1cf912616047bc575e2594897dd0f916703bca19c409a1eaf`).
+
+### 1. ASP.NET Core MVC E2E (`Kestrel` loopback HTTP/1.1, `AllowSynchronousIO = false`)
+
+Compares `AddXmlSerializerFormatters()` (**native** `System.Xml`), `AddSystemTextXmlFormatters()` (**stx-reflection**), and `AddSystemTextXmlFormatters(E2eXmlContext.Default)` (**stx-sourcegen**) across identical XML wire payloads (`E2eFlatDto` ~200 B, `E2eOrderDto` with 10 / 256 / 7,500 (~1.1 MiB) / 75,000 (~11 MiB) lines). Peak RSS (`VmHWM` KiB) is measured in separate isolated child processes per `(mode, payload, operation)`.
+
+| Workload | Op (`c`) | Native (`req/s` / `p50` / `B/req`) | STX Reflection (`req/s` / `vs Native` / `p50` / `B/req`) | STX Source-Gen (`req/s` / `vs Native` / `p50` / `B/req`) | Isolated Peak RSS (`Native` / `Refl` / `Gen` KiB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `flat` (~200 B) | POST (`c=1`) | `4,908.7` / `0.195 ms` / `38,558 B` | **`14,568.4` (`2.97×`)** / `0.065 ms` / **`6,897 B` (`0.18×`)** | **`18,512.7` (`3.77×`)** / `0.053 ms` / **`7,873 B` (`0.20×`)** | — |
+| `flat` (~200 B) | POST (`c=4`) | `17,029.3` / `0.224 ms` / `38,589 B` | **`58,451.3` (`3.43×`)** / `0.066 ms` / **`6,902 B` (`0.18×`)** | **`64,293.1` (`3.78×`)** / `0.060 ms` / **`7,873 B` (`0.20×`)** | — |
+| `order-10` (~1.7 KB) | POST (`c=1`) | `3,670.2` / `0.263 ms` / `46,562 B` | **`13,571.5` (`3.70×`)** / `0.072 ms` / **`9,451 B` (`0.20×`)** | **`9,065.4` (`2.47×`)** / `0.105 ms` / **`26,195 B` (`0.56×`)** | — |
+| `order-10` (~1.7 KB) | GET (`c=1`) | `6,138.8` / `0.159 ms` / `22,041 B` | **`18,678.9` (`3.04×`)** / `0.053 ms` / **`6,457 B` (`0.29×`)** | **`16,925.7` (`2.76×`)** / `0.059 ms` / **`8,409 B` (`0.38×`)** | — |
+| `order-256` (~38 KB) | POST (`c=1`) | `297.7` / `3.316 ms` / `242,017 B` | **`649.8` (`2.18×`)** / `1.147 ms` / `396,904 B` (`1.64×`) | **`952.3` (`3.20×`)** / `1.004 ms` / `396,867 B` (`1.64×`) | — |
+| `order-256` (~38 KB) | GET (`c=1`) | `1,999.9` / `0.438 ms` / `32,361 B` | **`2,652.1` (`1.33×`)** / `0.362 ms` / **`28,798 B` (`0.89×`)** | **`2,663.2` (`1.33×`)** / `0.352 ms` / **`28,755 B` (`0.89×`)** | — |
+| `order-1mb` (~1.1 MiB) | POST (`c=1`) | `23.6` / `42.142 ms` / `5.51 MB` | **`34.6` (`1.47×`)** / `28.590 ms` / `11.32 MB` (`2.06×`) | **`34.9` (`1.48×`)** / `28.650 ms` / `11.32 MB` (`2.06×`) | `125,468` / `130,424` / `130,004` |
+| `order-1mb` (~1.1 MiB) | GET (`c=1`) | `238.9` / `4.151 ms` / `271 KB` | `111.8` (`0.47×`) / `8.878 ms` / `628 KB` (`2.32×`) | `110.8` (`0.46×`) / `8.895 ms` / `627 KB` (`2.32×`) | `101,312` / `106,356` / `104,396` |
+| `order-10mb` (~11 MiB) | POST (`c=1`) | `2.2` / `451.029 ms` / `55.37 MB` | **`3.2` (`1.41×`)** / `314.161 ms` / `113.91 MB` (`2.06×`) | **`3.3` (`1.47×`)** / `302.771 ms` / `113.92 MB` (`2.06×`) | `232,704` / **`209,932`** / **`210,904`** |
+| `order-10mb` (~11 MiB) | GET (`c=1`) | `24.9` / `40.019 ms` / `2.48 MB` | `11.1` (`0.45×`) / `89.992 ms` / `6.21 MB` (`2.50×`) | `10.9` (`0.44×`) / `90.409 ms` / `6.21 MB` (`2.50×`) | `125,084` / `137,688` / `135,912` |
+
+### 2. CoreWCF SOAP E2E (`BasicHttpBinding` loopback HTTP/1.1, `AllowSynchronousIO = false`)
+
+Compares stock CoreWCF `[XmlSerializerFormat]` (**native** `System.Xml`), `[UseSystemTextXml]` (**stx-reflection**), and `[UseSystemTextXml(typeof(E2eXmlContext))]` (**stx-sourcegen**) with isolated single-mode hosts and server-isolated SOAP 1.1 HTTP POST requests (plus stock `System.ServiceModel.ChannelFactory<T>` interop verified in `--e2e-verify`).
+
+| Workload | Op (`c`) | Native (`req/s` / `p50` / `B/req`) | STX Reflection (`req/s` / `vs Native` / `p50` / `B/req`) | STX Source-Gen (`req/s` / `vs Native` / `p50` / `B/req`) | Isolated Peak RSS (`Native` / `Refl` / `Gen` KiB) |
+| --- | --- | ---: | ---: | ---: | ---: |
+| `flat` (~367 B) | SOAP (`c=1`) | `8,191.2` / `0.118 ms` / `18,572 B` | **`10,050.4` (`1.23×`)** / `0.098 ms` / **`16,073 B` (`0.87×`)** | **`16,997.4` (`2.08×`)** / `0.058 ms` / **`15,740 B` (`0.85×`)** | — |
+| `flat` (~367 B) | SOAP (`c=4`) | `29,379.3` / `0.128 ms` / `18,698 B` | **`37,010.5` (`1.26×`)** / `0.102 ms` / **`15,900 B` (`0.85×`)** | **`54,862.7` (`1.87×`)** / `0.068 ms` / **`15,637 B` (`0.84×`)** | — |
+| `order-10` (~1.9 KB) | SOAP (`c=1`) | `7,014.2` / `0.140 ms` / `25,583 B` | `6,559.7` (`0.94×`) / `0.147 ms` / `28,654 B` (`1.12×`) | `6,308.6` (`0.90×`) / `0.148 ms` / `34,790 B` (`1.36×`) | — |
+| `order-256` (~39 KB) | SOAP (`c=1`) | `1,646.4` / `0.519 ms` / `204,995 B` | `1,059.7` (`0.64×`) / `0.879 ms` / `300,139 B` (`1.46×`) | `738.8` (`0.45×`) / `1.289 ms` / `348,718 B` (`1.70×`) | — |
+| `order-1mb` (~1.1 MiB) | SOAP (`c=1`) | `85.9` / `10.871 ms` / `10.08 MB` | `41.7` (`0.48×`) / `23.484 ms` / `17.74 MB` (`1.76×`) | `27.5` (`0.32×`) / `36.263 ms` / `18.67 MB` (`1.85×`) | `137,384` / `167,928` / `163,900` |
+
+### Key E2E Takeaways & Next Optimization Targets
+1. **ASP.NET Core buffered & RPC workloads (`flat`, `order-10`, `order-256`, and `1 MiB` / `10 MiB` POST uploads):** `System.Text.Xml` delivers **`1.33× – 3.78×` higher request throughput** (`64,293 req/s` at `c=4` vs Native's `17,029 req/s`) and **`5×` lower per-request allocations** (`0.18× – 0.29×`) on small/medium HTTP workloads while keeping `AllowSynchronousIO = false`, flat ~`133–134 MiB` isolated peak RSS on `10 MiB` streaming GET responses, and **`~22 MiB` lower isolated peak RSS than Native** on `10 MiB` POST uploads (`205.0–206.0 MiB` vs Native `227.3 MiB`).
+2. **CoreWCF small SOAP RPC (`flat`):** STX delivers **`1.23×–1.26×` (reflection) and `1.87×–2.08×` (source-gen)** higher throughput (`54,863 req/s` at `c=4` vs Native's `29,379 req/s`) at `0.84×–0.87×` Native allocations.
+3. **Identified follow-up optimization hotspots revealed by E2E measurement:**
+   - **Large (>16 KiB) streaming GET responses (`order-1mb`/`order-10mb` GET, `0.44×–0.47×` Native):** Exceeding `DefaultBufferSize` routes from the single-flush fast path into `WriteRootStreamingAsync` (`FifthEditionXmlWriter` + per-scalar `Scalar.FormatDeclared` string allocations). Writing streaming chunks directly through `FastUtf8Buffer`/`Utf8XmlWriter` with `TryFormatAsciiUtf8` will bring 1–10 MiB streaming GETs above Native's `270 MiB/s`.
+   - **Source-generator `[XmlArrayItem]` fast-path emission (`order-10` POST `stx-sourcegen` `2.47×` vs `stx-reflection` `3.70×`):** `XmlSerializerGenerator` currently declines fast-path emission for properties carrying `[XmlArrayItem]`; supporting `[XmlArrayItem]` in generated fast readers/writers will bring `stx-sourcegen` above `stx-reflection` on WCF/BCL-shaped array contracts.
+   - **CoreWCF large SOAP collections (`order-256`/`order-1mb`, `0.32×–0.64×` Native):** Bridging `XmlDictionaryReader`/`XmlDictionaryWriter` through UTF-8 buffers currently decodes UTF-16 element/value strings on every item; streaming UTF-8 directly over CoreWCF's `XmlDictionaryWriter`/`XmlDictionaryReader` byte/raw surfaces (or `Utf8XmlTokenReader` UTF-8 dictionary lookups) will remove the double-pass overhead on multi-thousand-item SOAP payloads.
+
 ## Post-R3 `DefaultJob` (`N >= 12`) steady-state qualified baseline (`0fb3f61`, `#5` / `#285` / `#450`)
 
 **Measured source:** `0fb3f6108f3b8040d35b82b07d92d6527f32f4b3` (Release build `System.Text.Xml.slnx -c Release`, 0 warnings / 0 errors; all 7 benchmark verify switches pass).

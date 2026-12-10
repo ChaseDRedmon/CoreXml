@@ -8,4 +8,7 @@
   <Folder Name="/samples/">
     <Project Path="samples/System.Text.Xml.CoreWCF.Sample/System.Text.Xml.CoreWCF.Sample.csproj" />
   </Folder>
+  <Folder Name="/benchmarks/">
+    <Project Path="benchmarks/System.Text.Xml.IntegrationBenchmarks/System.Text.Xml.IntegrationBenchmarks.csproj" />
+  </Folder>
 </Solution>
