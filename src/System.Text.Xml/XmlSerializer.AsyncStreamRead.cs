@@ -355,7 +355,7 @@ public static partial class XmlSerializer
         out SequencePosition consumed, out SequencePosition examined)
     {
         deserializer.BeginReaderPhase();
-        var tokenReader = new Utf8XmlTokenReader(buffer, isFinalBlock, state);
+        var tokenReader = new Utf8XmlReader(buffer, isFinalBlock, state);
         try
         {
             while (tokenReader.Read())
@@ -489,7 +489,7 @@ public static partial class XmlSerializer
 
         [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
         [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-        internal void ProcessToken(ref Utf8XmlTokenReader reader)
+        internal void ProcessToken(ref Utf8XmlReader reader)
         {
             InReaderPhase = false;
             if (_charCount + (reader.BytesConsumed / 3) > _options.MaxCharactersInDocument)
@@ -958,7 +958,7 @@ public static partial class XmlSerializer
             }
         }
 
-        private void HandleTextToken(ref Utf8XmlTokenReader reader, XmlTokenType token)
+        private void HandleTextToken(ref Utf8XmlReader reader, XmlTokenType token)
         {
             if (_stack.Count == 0)
             {

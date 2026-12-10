@@ -709,12 +709,13 @@ internal static class EditionMatrix
                 try { _ = new System.Text.UTF8Encoding(false, true).GetCharCount(input); }
                 catch (System.Text.DecoderFallbackException) { return ("policy-excluded", "Unsupported non-UTF8 or invalid UTF8 transport."); }
                 if (input.Contains((byte)0)) return ("policy-excluded", "Possible UTF16/32 transport; not evaluated as UTF8.");
-                var tokens = new Utf8XmlReader(new Utf8XmlReader.Limits(MaxDepth: 64,
-                    MaxOutputCharacters: CaseCharacters, MaxDocumentBytes: MatrixSnapshot.FileLimit),
-                    namespaceAware: true, lexicalMode: true, allowXml10VersionNumbers: tokenXml10VersionNumbers);
-                for (int offset = 0; offset < input.Length; offset += 4096)
-                    tokens.Feed(input.AsSpan(offset, Math.Min(4096, input.Length - offset)), false, out _);
-                tokens.Feed([], true, out _);
+                var opts = new Utf8XmlReaderOptions
+                {
+                    Edition = tokenXml10VersionNumbers ? Xml10Edition.Fifth : Xml10Edition.Fourth,
+                    MaxDepth = 64
+                };
+                var reader = new Utf8XmlReader(input.AsSpan(), isFinalBlock: true, new Utf8XmlReaderState(opts));
+                while (reader.Read()) { }
             }
             else
             {
@@ -759,7 +760,7 @@ internal static class EditionMatrix
             outcome = ObserveProduction(productionStructuredOutcomes, engine, "rejected", e);
             accepted = false; detail = e.Message;
         }
-        catch (Utf8XmlReader.PolicyException e) { return ("policy-excluded", e.Kind + ": " + e.Message); }
+        catch (InvalidOperationException e) { return ("policy-excluded", "ResourceLimit: " + e.Message); }
         catch (FormatException e)
         { outcome = ObserveProduction(productionStructuredOutcomes, engine, "rejected", e); accepted = false; detail = e.Message; }
         // Unsupported encodings/features are not evidence that negative XML is malformed.

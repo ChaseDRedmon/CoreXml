@@ -5,7 +5,6 @@ using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Internal.Writer;
 using System.Xml;
 using Xunit;
-using R = System.Text.Xml.Utf8XmlReader;
 
 namespace SystemTextXml.Tests;
 
@@ -258,12 +257,9 @@ public sealed class FifthEditionNamespaceWriterTests
         Assert.Equal(expected, trace, StringComparer.Ordinal);
         for (int split = 0; split <= bytes.Length; split++)
         {
-            var r = new R(namespaceAware: true);
-            var tokens = r.Feed(bytes.AsSpan(0, split), false, out int first).ToList();
-            tokens.AddRange(r.Feed(bytes.AsSpan(split), true, out int second));
-            Assert.Equal(split, first); Assert.Equal(bytes.Length - split, second);
-            Assert.Equal(expected, tokens.Where(t => t.Kind is R.TokenKind.StartElement or R.TokenKind.Attribute or R.TokenKind.Text)
-                .Select(t => $"{(t.Kind == R.TokenKind.StartElement ? "E" : t.Kind == R.TokenKind.Attribute ? "A" : "T")}|{t.Name[(t.Name.IndexOf(':') + 1)..]}|{t.NamespaceUri}|{t.Value}"), StringComparer.Ordinal);
+            var tokens = PullTokenTestHelper.ReadSplit(bytes, split);
+            Assert.Equal(expected, tokens.Where(t => t.Kind is PullTokenKind.StartElement or PullTokenKind.Attribute or PullTokenKind.Text)
+                .Select(t => $"{(t.Kind == PullTokenKind.StartElement ? "E" : t.Kind == PullTokenKind.Attribute ? "A" : "T")}|{t.Name[(t.Name.IndexOf(':') + 1)..]}|{t.NamespaceUri}|{t.Value}"), StringComparer.Ordinal);
         }
     }
 }

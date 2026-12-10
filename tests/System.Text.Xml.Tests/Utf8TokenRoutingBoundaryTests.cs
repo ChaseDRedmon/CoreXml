@@ -64,7 +64,7 @@ public sealed class Utf8TokenRoutingBoundaryTests
             }
             Assert.True(historicalInput.CanRead);
         }
-        RejectTokens(bytes);
+        Assert.Throws<NotSupportedException>(() => PullTokenTestHelper.ReadAll(bytes));
     }
 
     [Theory]
@@ -104,13 +104,7 @@ public sealed class Utf8TokenRoutingBoundaryTests
         using var asyncInput = new MemoryStream(bytes, writable: false);
         await Assert.ThrowsAsync<XmlProcessingException>(() => S.DeserializeAsync<string>(asyncInput).AsTask());
         Assert.True(asyncInput.CanRead);
-        RejectTokens(bytes);
-    }
-
-    private static void RejectTokens(byte[] bytes)
-    {
-        var reader = new Utf8XmlReader(lexicalMode: true);
-        Assert.ThrowsAny<FormatException>(() => reader.Feed(bytes, true, out _));
+        Assert.Throws<FormatException>(() => PullTokenTestHelper.ReadAll(bytes));
     }
 
     public sealed class Message

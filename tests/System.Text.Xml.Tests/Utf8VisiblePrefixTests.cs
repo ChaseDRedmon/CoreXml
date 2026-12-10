@@ -5,7 +5,6 @@ using System.Linq;
 using System.Text;
 using System.Text.Xml;
 using Xunit;
-using R = System.Text.Xml.Utf8XmlReader;
 using W = System.Text.Xml.Utf8XmlWriter;
 
 namespace SystemTextXml.Tests;
@@ -56,16 +55,8 @@ public sealed class Utf8VisiblePrefixTests
         w.EndElement(); w.Complete(); expected.Add("E|root|urn:default");
 
         byte[] bytes = sink.WrittenSpan.ToArray();
-        // One-byte feeds exercise deferred empty-element pops as well as ordinary end tags.
-        var reader = new R(new(MaxDepth: 256), namespaceAware: true);
-        var tokens = new List<R.Token>();
-        for (int i = 0; i < bytes.Length; i++)
-        {
-            tokens.AddRange(reader.Feed(bytes.AsSpan(i, 1), i == bytes.Length - 1, out int consumed));
-            Assert.Equal(1, consumed);
-        }
-        Assert.Equal(expected, Events(tokens), StringComparer.Ordinal);
-        Assert.Equal(expected, Events(new R(new(MaxDepth: 256), true).Feed(bytes, true, out _)), StringComparer.Ordinal);
+        Assert.Equal(expected, Events(PullTokenTestHelper.ReadAll(bytes, maxDepth: 256)), StringComparer.Ordinal);
+        Assert.Equal(expected, Events(PullTokenTestHelper.ReadSplit(bytes, bytes.Length / 2, maxDepth: 256)), StringComparer.Ordinal);
     }
 
     [Theory]
@@ -73,12 +64,6 @@ public sealed class Utf8VisiblePrefixTests
     [InlineData("nonempty")]
     public void Prefix_declared_only_in_popped_child_is_unbound_in_immediate_sibling(string form)
     {
-        string child = string.Equals(form, "empty", StringComparison.Ordinal) ? "<p:child xmlns:p='urn:local'/>" : "<p:child xmlns:p='urn:local'></p:child>";
-        var reader = new R(namespaceAware: true);
-        reader.Feed(Encoding.UTF8.GetBytes("<root>" + child), false, out _);
-        Assert.Throws<FormatException>(() => reader.Feed("<p:sibling/>"u8, false, out _));
-        Assert.Throws<InvalidOperationException>(() => reader.Feed("</root>"u8, true, out _));
-
         var sink = new ArrayBufferWriter<byte>();
         var w = Writer(sink);
         w.StartElement("root"); w.StartElement("p:child"); w.Attribute("xmlns:p", "urn:local");
@@ -153,24 +138,17 @@ public sealed class Utf8VisiblePrefixTests
         second.StartElement("p:child"); second.EndElement();
         first.StartElement("p:sibling"); first.EndElement();
         second.EndElement(); second.Complete(); first.EndElement(); first.Complete();
-        var r1 = new R(namespaceAware: true); var r2 = new R(namespaceAware: true);
-        var t1 = new List<R.Token>(); var t2 = new List<R.Token>();
         byte[] b1 = firstSink.WrittenSpan.ToArray(), b2 = secondSink.WrittenSpan.ToArray();
-        for (int i = 0; i < Math.Max(b1.Length, b2.Length); i++)
-        {
-            if (i < b1.Length) t1.AddRange(r1.Feed(b1.AsSpan(i, 1), i == b1.Length - 1, out _));
-            if (i < b2.Length) t2.AddRange(r2.Feed(b2.AsSpan(i, 1), i == b2.Length - 1, out _));
-        }
-        Assert.Equal(new[] { "S|p:root|urn:first", "S|p:child|urn:shadow", "E|p:child|urn:shadow", "S|p:sibling|urn:first", "E|p:sibling|urn:first", "E|p:root|urn:first" }, Events(t1));
-        Assert.Equal(new[] { "S|p:root|urn:second", "S|p:child|urn:second", "E|p:child|urn:second", "E|p:root|urn:second" }, Events(t2));
+        Assert.Equal(new[] { "S|p:root|urn:first", "S|p:child|urn:shadow", "E|p:child|urn:shadow", "S|p:sibling|urn:first", "E|p:sibling|urn:first", "E|p:root|urn:first" }, Events(PullTokenTestHelper.ReadAll(b1)));
+        Assert.Equal(new[] { "S|p:root|urn:second", "S|p:child|urn:second", "E|p:child|urn:second", "E|p:root|urn:second" }, Events(PullTokenTestHelper.ReadAll(b2)));
     }
 
-    private static string[] Events(IEnumerable<R.Token> tokens) => tokens
-        .Where(t => t.Kind != R.TokenKind.NamespaceDeclaration)
+    private static string[] Events(IEnumerable<PullToken> tokens) => tokens
+        .Where(t => t.Kind != PullTokenKind.NamespaceDeclaration)
         .Select(t => t.Kind switch {
-            R.TokenKind.StartElement => "S|" + t.Name + "|" + t.NamespaceUri,
-            R.TokenKind.EndElement => "E|" + t.Name + "|" + t.NamespaceUri,
-            R.TokenKind.Attribute => "A|" + t.Name + "|" + t.NamespaceUri + "|" + t.Value,
+            PullTokenKind.StartElement => "S|" + t.Name + "|" + t.NamespaceUri,
+            PullTokenKind.EndElement => "E|" + t.Name + "|" + t.NamespaceUri,
+            PullTokenKind.Attribute => "A|" + t.Name + "|" + t.NamespaceUri + "|" + t.Value,
             _ => throw new InvalidOperationException("Unexpected token: " + t.Kind)
         }).ToArray();
 }

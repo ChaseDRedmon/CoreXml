@@ -1,17 +1,31 @@
 using System.Text;
 using System.Text.Xml.Internal.Reader;
 using System.Text.Xml;
-using Token = System.Text.Xml.Utf8XmlReader.Token;
-using TokenKind = System.Text.Xml.Utf8XmlReader.TokenKind;
+using Token = XmlConformance.CanonicalToken;
+using TokenKind = XmlConformance.CanonicalTokenKind;
 
 namespace XmlConformance;
+
+internal enum CanonicalTokenKind
+{
+    StartElement,
+    Attribute,
+    NamespaceDeclaration,
+    Text,
+    EndElement,
+    XmlDeclaration,
+    Comment,
+    ProcessingInstruction,
+    CData
+}
+
+internal readonly record struct CanonicalToken(CanonicalTokenKind Kind, string Name, string Value, string NamespaceUri = "");
 
 /// <summary>Finite xmltest second canonical form, not W3C C14N.</summary>
 internal static class CandidateCanonicalOutput
 {
     // Keep the candidate's finite grammar, depth, attribute, token and character quotas.
     private const int MaxInputBytes = 64 * 1024 * 1024;
-    private const int ChunkBytes = 4096;
 
     public static byte[] Render(ReadOnlyMemory<byte> input, int maxOutputBytes, bool dtdAware = false,
         string? documentFileName = null, Uri? documentUri = null)
@@ -19,9 +33,6 @@ internal static class CandidateCanonicalOutput
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxOutputBytes);
         if (input.Length > MaxInputBytes) throw new CanonicalResourceLimitException("Canonical input byte limit.");
 
-        var reader = new Utf8XmlReader(
-            new Utf8XmlReader.Limits(MaxDocumentBytes: MaxInputBytes),
-            namespaceAware: true, lexicalMode: true);
         using var output = new MemoryStream();
         var attributes = new List<Token>();
         string? startName = null;
@@ -195,17 +206,30 @@ internal static class CandidateCanonicalOutput
         }
         else
         {
-        int position = 0;
-        do
-        {
-            int length = Math.Min(ChunkBytes, input.Length - position);
-            bool final = position + length == input.Length;
-            Token[] tokens = reader.Feed(input.Span.Slice(position, length), final, out int consumed);
-            if (consumed != length) throw new InvalidDataException("Incomplete candidate consumption.");
-            foreach (Token token in tokens) Emit(token);
-            position += length;
-            if (final) break;
-        } while (true);
+            var reader = new Utf8XmlReader(input.Span, isFinalBlock: true, new Utf8XmlReaderState(
+                new Utf8XmlReaderOptions { MaxDepth = 64, MaxAttributes = 256, SkipWhitespace = true }));
+            while (reader.Read())
+            {
+                if (reader.TokenType == XmlTokenType.XmlDeclaration && !IsXml10ZeroVersion(reader.GetString()))
+                    throw new NotSupportedException("Only XML 1.0 version declarations are supported in canonical profile.");
+                Token token = reader.TokenType switch
+                {
+                    XmlTokenType.StartElement => new(TokenKind.StartElement, reader.GetName(), ""),
+                    XmlTokenType.EndElement => new(TokenKind.EndElement, reader.GetName(), ""),
+                    XmlTokenType.Attribute => new(
+                        reader.NameEquals("xmlns"u8) || reader.PrefixEquals("xmlns"u8)
+                            ? TokenKind.NamespaceDeclaration : TokenKind.Attribute,
+                        reader.GetName(), reader.GetString()),
+                    XmlTokenType.Text => new(TokenKind.Text, "", reader.GetString()),
+                    XmlTokenType.CData => new(TokenKind.CData, "", reader.GetString()),
+                    XmlTokenType.ProcessingInstruction => new(TokenKind.ProcessingInstruction, reader.GetName(), reader.GetString()),
+                    XmlTokenType.Comment => new(TokenKind.Comment, "", reader.GetString()),
+                    XmlTokenType.XmlDeclaration => new(TokenKind.XmlDeclaration, "xml", reader.GetString()),
+                    _ => throw new NotSupportedException("Unsupported canonical token: " + reader.TokenType)
+                };
+                Emit(token);
+            }
+            if (reader.BytesConsumed != input.Length) throw new InvalidDataException("Incomplete candidate consumption.");
         }
         FinishStart();
         // Earlier events are provisional: only successful final EOF exposes any bytes.
@@ -355,6 +379,18 @@ internal static class CandidateCanonicalOutput
                     or '-' or '.' or '_' or '~')) return false;
         }
         return true;
+    }
+
+    private static bool IsXml10ZeroVersion(string decl)
+    {
+        ReadOnlySpan<char> span = decl.AsSpan().TrimStart(" \t\r\n");
+        if (!span.StartsWith("version", StringComparison.Ordinal)) return false;
+        span = span[7..].TrimStart(" \t\r\n");
+        if (span.IsEmpty || span[0] != '=') return false;
+        span = span[1..].TrimStart(" \t\r\n");
+        if (span.Length < 5 || (span[0] != '\'' && span[0] != '"')) return false;
+        char q = span[0];
+        return span[1..4].SequenceEqual("1.0") && span[4] == q;
     }
 
     private static int CompareNames(string left, string right)

@@ -91,7 +91,6 @@ internal sealed class Utf8TokenWalker : IXmlReader
 {
     private readonly byte[] _input;
     private readonly StringBuilder _log;
-    private readonly Utf8XmlReader _reader = new();
     private bool _walked;
 
     public Utf8TokenWalker(ReadOnlySpan<byte> input, StringBuilder log)
@@ -104,9 +103,9 @@ internal sealed class Utf8TokenWalker : IXmlReader
     {
         if (_walked) return false;
         _walked = true;
-        Utf8XmlReader.Token[] tokens = _reader.Feed(_input, true, out _);
-        foreach (var token in tokens)
-            _log.Append(token.Kind).Append(' ').Append(token.Name).Append('\n');
+        var reader = new Utf8XmlReader(_input, isFinalBlock: true, new Utf8XmlReaderState());
+        while (reader.Read())
+            _log.Append(reader.TokenType).Append(' ').Append(reader.GetName()).Append('\n');
         return false; // walk complete after the single pull
     }
 

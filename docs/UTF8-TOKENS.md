@@ -1,4 +1,6 @@
-# Bounded UTF-8 XML tokens (#155)
+# Bounded UTF-8 XML tokens (#155 / #491)
+
+> **API update (`#491`):** The earlier push-based `Utf8XmlReader` (`Feed(...)` / `Token[]`) and `Utf8XmlStreamReader` wrapper were retired in `#491`. `System.Text.Xml.Utf8XmlReader` is now the zero-allocation, resumable `ref struct` pull reader (formerly `Utf8XmlTokenReader`), accepting `ReadOnlySpan<byte>` and `ReadOnlySequence<byte>` with `Utf8XmlReaderOptions` and `Utf8XmlReaderState` (alongside `Utf8XmlWriter` and `Utf8XmlStreamWriter`). Historical `#155` design notes below are retained for provenance.
 
 **Implemented in Core; not a published release or a serializer backend switch.**
 [#155](https://github.com/ChaseDRedmon/System.Text.Xml/issues/155), child of

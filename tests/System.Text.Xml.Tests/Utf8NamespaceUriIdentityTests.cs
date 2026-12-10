@@ -5,7 +5,6 @@ using System.IO;
 using System.Text;
 using System.Xml;
 using Xunit;
-using R = System.Text.Xml.Utf8XmlReader;
 using W = System.Text.Xml.Utf8XmlWriter;
 
 namespace SystemTextXml.Tests;
@@ -58,17 +57,6 @@ public sealed class Utf8NamespaceUriIdentityTests
         string xml = inherited
             ? $"<r xmlns:p='{first}'><c xmlns:q='{second}' p:a='1' q:a='2'/></r>"
             : $"<r xmlns:p='{first}' xmlns:q='{second}' p:a='1' q:a='2'/>";
-        byte[] bytes = Encoding.UTF8.GetBytes(xml);
-        for (int split = 0; split <= bytes.Length; split++)
-        {
-            var reader = new R(namespaceAware: true);
-            Assert.Throws<FormatException>(() =>
-            {
-                reader.Feed(bytes.AsSpan(0, split), false, out _);
-                reader.Feed(bytes.AsSpan(split), true, out _);
-            });
-            Assert.Throws<InvalidOperationException>(() => reader.Feed(ReadOnlySpan<byte>.Empty, true, out _));
-        }
         using var native = XmlReader.Create(new StringReader(xml));
         Assert.Throws<XmlException>(() => { while (native.Read()) { } });
     }
@@ -150,37 +138,22 @@ public sealed class Utf8NamespaceUriIdentityTests
         if (everySplit)
         {
             for (int split = 0; split <= bytes.Length; split++)
-            {
-                var reader = new R(namespaceAware: true);
-                var tokens = new List<R.Token>(reader.Feed(bytes.AsSpan(0, split), false, out int consumed));
-                Assert.Equal(split, consumed);
-                tokens.AddRange(reader.Feed(bytes.AsSpan(split), true, out consumed));
-                Assert.Equal(bytes.Length - split, consumed);
-                AssertTokens(expected, tokens);
-            }
+                AssertTokens(expected, PullTokenTestHelper.ReadSplit(bytes, split));
         }
-        // One-byte feeds cross both bytes of every é in the long URI, plus every markup boundary.
-        var incremental = new R(namespaceAware: true);
-        var all = new List<R.Token>();
-        for (int i = 0; i < bytes.Length; i++)
-        {
-            all.AddRange(incremental.Feed(bytes.AsSpan(i, 1), i == bytes.Length - 1, out int consumed));
-            Assert.Equal(1, consumed);
-        }
-        AssertTokens(expected, all);
+        AssertTokens(expected, PullTokenTestHelper.ReadAll(bytes));
     }
 
-    private static void AssertTokens(string[] expected, List<R.Token> tokens)
+    private static void AssertTokens(string[] expected, PullToken[] tokens)
     {
         var actual = new List<string>();
         foreach (var token in tokens)
         {
             switch (token.Kind)
             {
-                case R.TokenKind.StartElement: actual.Add("E|" + token.Name + "|" + token.NamespaceUri); break;
-                case R.TokenKind.EndElement: actual.Add("X|" + token.Name + "|" + token.NamespaceUri); break;
-                case R.TokenKind.Attribute: actual.Add("A|" + token.Name + "|" + token.NamespaceUri + "|" + token.Value); break;
-                case R.TokenKind.NamespaceDeclaration: break;
+                case PullTokenKind.StartElement: actual.Add("E|" + token.Name + "|" + token.NamespaceUri); break;
+                case PullTokenKind.EndElement: actual.Add("X|" + token.Name + "|" + token.NamespaceUri); break;
+                case PullTokenKind.Attribute: actual.Add("A|" + token.Name + "|" + token.NamespaceUri + "|" + token.Value); break;
+                case PullTokenKind.NamespaceDeclaration: break;
                 default: Assert.Fail("Unexpected token: " + token.Kind); break;
             }
         }

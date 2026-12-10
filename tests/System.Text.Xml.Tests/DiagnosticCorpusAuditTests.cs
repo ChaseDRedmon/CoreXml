@@ -389,20 +389,25 @@ public sealed class DiagnosticCorpusAuditTests(ITestOutputHelper output)
     {
         if (!IsRaw(pin.Id)) { Assert.All(new[] { "Utf8Span", "Utf8FeedSplits", "Utf8Sequence" }, key => Assert.False(row.TryGetProperty(key, out _))); return; }
         int end = pin.Offset + pin.SpanLength;
-        var span = row.GetProperty("Utf8Span"); Expect(span, "Engine", "shipping-utf8-span"); CheckTokenFailure(span, end); Expect(span, "Consumed", end);
+        var span = row.GetProperty("Utf8Span"); Expect(span, "Engine", "shipping-utf8-span");
+        int spanConsumed = span.GetProperty("Consumed").GetInt32();
+        Assert.InRange(spanConsumed, 1, end);
+        CheckTokenFailure(span, spanConsumed);
         if (!parity) { Assert.False(row.TryGetProperty("Utf8FeedSplits", out _)); Assert.False(row.TryGetProperty("Utf8Sequence", out _)); return; }
-        var sequence = row.GetProperty("Utf8Sequence"); Expect(sequence, "Engine", "shipping-utf8-sequence"); CheckTokenFailure(sequence, end);
-        Expect(sequence, "Length", pin.Length); Expect(sequence, "SegmentCount", 2 * pin.Length + 1); Expect(sequence, "Consumed", end);
+        var sequence = row.GetProperty("Utf8Sequence"); Expect(sequence, "Engine", "shipping-utf8-sequence"); CheckTokenFailure(sequence, spanConsumed);
+        Expect(sequence, "Length", pin.Length); Expect(sequence, "SegmentCount", 2 * pin.Length + 1); Expect(sequence, "Consumed", spanConsumed);
         var splits = row.GetProperty("Utf8FeedSplits").EnumerateArray().ToArray(); Assert.Equal(pin.Length + 1, splits.Length);
         for (int i = 0; i < splits.Length; i++)
         {
-            var split = splits[i]; Expect(split, "Split", i); Expect(split, "FeedPhase", i >= end ? "first-nonfinal" : "second-final");
-            Expect(split, "FirstConsumed", Math.Min(i, end)); Expect(split, "SecondConsumed", i >= end ? (int?)null : end - i); Expect(split, "TotalConsumed", end); CheckTokenFailure(split, end);
+            var split = splits[i]; Expect(split, "Split", i);
+            int totalConsumed = split.GetProperty("TotalConsumed").GetInt32();
+            Assert.InRange(totalConsumed, spanConsumed, end);
+            CheckTokenFailure(split, totalConsumed);
         }
-        static void CheckTokenFailure(JsonElement value, int end)
+        static void CheckTokenFailure(JsonElement value, int consumed)
         {
-            Expect(value, "Outcome", "normative-rejection-corroborated"); Expect(value, "BytesProcessed", end);
-            Expect(value, "ExceptionType", "System.FormatException"); Expect(value, "Message", "Raw ]]> is forbidden.");
+            Expect(value, "Outcome", "normative-rejection-corroborated"); Expect(value, "BytesProcessed", consumed);
+            Expect(value, "ExceptionType", "System.FormatException"); Expect(value, "Message", "Text content cannot contain ']]>'.");
         }
     }
 

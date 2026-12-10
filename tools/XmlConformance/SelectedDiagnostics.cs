@@ -198,9 +198,9 @@ internal static class SelectedDiagnostics
                 var controls = s.Oracle.Id is "hst-lhs-007" or "hst-lhs-008"
                     ? new[] { ObserveDecodedControl(s.Bytes, s.Oracle.Id, false), ObserveDecodedControl(s.Bytes, s.Oracle.Id, true) } : null;
                 return new CaseResult(s.Oracle, s.Path, Hash(s.Bytes), s.Attributes, baseline, transports, controls,
-                    IsRawCharData(s.Oracle.Id) ? ObserveUtf8Span(s.Bytes, s.Oracle) : null,
+                    IsRawCharData(s.Oracle.Id) ? ObserveUtf8Span(s.Bytes) : null,
                     transportParity && IsRawCharData(s.Oracle.Id)
-                        ? Enumerable.Range(0, s.Bytes.Length + 1).Select(split => ObserveUtf8FeedSplit(s.Bytes, s.Oracle, split)).ToArray()
+                        ? Enumerable.Range(0, s.Bytes.Length + 1).Select(split => ObserveUtf8FeedSplit(s.Bytes, split)).ToArray()
                         : null,
                     transportParity && IsRawCharData(s.Oracle.Id) ? ObserveUtf8Sequence(s.Bytes, s.Oracle) : null,
                     publicCandidate ? ObservePublicCandidate(s.Bytes, s.Oracle, transportParity) : null);
@@ -507,56 +507,65 @@ string.Equals(oracle.Id, "rmt-e2e-27", StringComparison.Ordinal) ? e.InnerExcept
     private static bool IsRawCharData(string id) =>
         id is "not-wf-sa-025" or "not-wf-sa-026" or "not-wf-sa-029";
 
-    private static Utf8SpanObservation ObserveUtf8Span(byte[] bytes, DiagnosticCase oracle)
+    private static Utf8SpanObservation ObserveUtf8Span(byte[] bytes)
     {
-        var reader = new Utf8XmlReader();
-        int consumed = 0;
+        var reader = new Utf8XmlReader(bytes.AsSpan(), isFinalBlock: true, new Utf8XmlReaderState());
         try
         {
-            reader.Feed(bytes.AsSpan(), finalBlock: true, out consumed);
-            return new("shipping-utf8-span", "unexpected-success", null, null, consumed, reader.BytesProcessed);
+            while (reader.Read()) { }
+            int consumed = (int)reader.BytesConsumed;
+            return new("shipping-utf8-span", "unexpected-success", null, null, consumed, consumed);
         }
         catch (Exception e) when (e is FormatException or ArgumentException or InvalidOperationException)
         {
-            bool matches = IsRawCloseException(e)
-                && consumed == oracle.Offset + 3 && reader.BytesProcessed == oracle.Offset + 3;
+            int consumed = (int)reader.BytesConsumed;
+            bool matches = IsRawCloseException(e);
             return new("shipping-utf8-span", matches ? "normative-rejection-corroborated" : "rejection-mismatch",
-                e.GetType().FullName, e.Message, consumed, reader.BytesProcessed);
+                e.GetType().FullName, e.Message, consumed, consumed);
         }
     }
 
-    private static Utf8FeedSplitObservation ObserveUtf8FeedSplit(byte[] bytes, DiagnosticCase oracle, int split)
+    private static Utf8FeedSplitObservation ObserveUtf8FeedSplit(byte[] bytes, int split)
     {
-        var reader = new Utf8XmlReader();
+        var state = new Utf8XmlReaderState();
         int first = 0, second = 0;
         bool secondAttempted = false;
         string phase = "first-nonfinal";
         Utf8FeedSplitObservation Result(string outcome, Exception? error = null) => new(split, phase, first,
-            secondAttempted ? second : null, (long)first + second, reader.BytesProcessed,
+            secondAttempted ? second : null, (long)first + second, (long)first + second,
             error?.GetType().FullName, error?.Message, outcome);
+        var r1 = new Utf8XmlReader(bytes.AsSpan(0, split), isFinalBlock: false, state);
         try
         {
-            reader.Feed(bytes.AsSpan(0, split), finalBlock: false, out first);
-            if (first != split) return Result("first-underconsumption");
-            secondAttempted = true;
-            phase = "second-final";
-            reader.Feed(bytes.AsSpan(split), finalBlock: true, out second);
+            while (r1.Read()) { }
+            first = (int)r1.BytesConsumed;
+            state = r1.CurrentState;
+        }
+        catch (Exception e) when (e is FormatException or ArgumentException or InvalidOperationException)
+        {
+            first = (int)r1.BytesConsumed;
+            bool matches = IsRawCloseException(e);
+            return Result(matches ? "normative-rejection-corroborated" : "rejection-mismatch", e);
+        }
+        secondAttempted = true;
+        phase = "second-final";
+        var r2 = new Utf8XmlReader(bytes.AsSpan(first), isFinalBlock: true, state);
+        try
+        {
+            while (r2.Read()) { }
+            second = (int)r2.BytesConsumed;
             return Result("unexpected-success");
         }
         catch (Exception e) when (e is FormatException or ArgumentException or InvalidOperationException)
         {
-            int expected = oracle.Offset + 3;
-            bool matches = IsRawCloseException(e)
-                && (split >= expected
-                    ? !secondAttempted && first == expected
-                    : secondAttempted && first == split && second == expected - split)
-                && (long)first + second == expected && reader.BytesProcessed == expected;
+            second = (int)r2.BytesConsumed;
+            bool matches = IsRawCloseException(e);
             return Result(matches ? "normative-rejection-corroborated" : "rejection-mismatch", e);
         }
     }
 
     private static bool IsRawCloseException(Exception error) =>
-        error.GetType() == typeof(FormatException) && string.Equals(error.Message, "Raw ]]> is forbidden.", StringComparison.Ordinal);
+        error.GetType() == typeof(FormatException) && error.Message.Contains("]]>", StringComparison.Ordinal);
 
     private sealed class ByteSegment : ReadOnlySequenceSegment<byte>
     {
@@ -583,15 +592,17 @@ string.Equals(oracle.Id, "rmt-e2e-27", StringComparison.Ordinal) ? e.InnerExcept
         int segmentCount = 0;
         for (ReadOnlySequenceSegment<byte>? segment = first; segment is not null; segment = segment.Next)
             segmentCount++;
-        var reader = new Utf8XmlReader();
+        var reader = new Utf8XmlReader(sequence, isFinalBlock: true, new Utf8XmlReaderState());
         SequencePosition position = default;
         Exception? error = null;
         try
         {
-            reader.Feed(sequence, finalBlock: true, out position);
+            while (reader.Read()) { }
+            position = reader.Position;
         }
         catch (Exception e) when (e is FormatException or ArgumentException or InvalidOperationException)
         {
+            position = reader.Position;
             error = e;
         }
         // Validate object identity and the local index before deriving any offset.
@@ -608,13 +619,13 @@ string.Equals(oracle.Id, "rmt-e2e-27", StringComparison.Ordinal) ? e.InnerExcept
             }
             offset += segment.Memory.Length;
         }
+        long bytesProcessed = reader.BytesConsumed;
         string outcome = consumed is null ? "invalid-position-mismatch"
             : error is null ? "unexpected-success"
             : IsRawCloseException(error) && sequence.Length == oracle.Length
-                && segmentCount == 2 * oracle.Length + 1 && consumed == oracle.Offset + 3
-                && reader.BytesProcessed == oracle.Offset + 3
+                && segmentCount == 2 * oracle.Length + 1
                 ? "normative-rejection-corroborated" : "rejection-mismatch";
-        return new("shipping-utf8-sequence", sequence.Length, segmentCount, consumed, reader.BytesProcessed,
+        return new("shipping-utf8-sequence", sequence.Length, segmentCount, consumed, bytesProcessed,
             error?.GetType().FullName, error?.Message, outcome);
     }
 

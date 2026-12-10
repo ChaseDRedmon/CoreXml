@@ -5,7 +5,6 @@ using Xunit;
 using XmlTools.Shared.HistoricalNativeReader;
 using static SystemTextXml.Tests.P3InternalDtdValidationTests;
 using Serializer = System.Text.Xml.XmlSerializer;
-using R = System.Text.Xml.Utf8XmlReader;
 
 namespace SystemTextXml.Tests;
 
@@ -262,80 +261,22 @@ public sealed class IndependentEditionReaderTests
     }
 
     [Theory]
-    [InlineData("1.0", true)]
-    [InlineData("1.1", false)]
-    [InlineData("1.7", false)]
-    [InlineData("1.00", false)]
-    public async Task Explicit_token_and_stream_constructors_capture_edition_while_old_constructors_keep_version_policy(
-        string version, bool fourthLegal)
-    {
-        byte[] input = Encoding.UTF8.GetBytes($"<?xml version='{version}'?><r>ready</r>");
-        R.Token[] expected = [new(R.TokenKind.XmlDeclaration, "xml", "version='" + version + "'"),
-            new(R.TokenKind.StartElement, "r", ""), new(R.TokenKind.Text, "", "ready"), new(R.TokenKind.EndElement, "r", "")];
-        foreach (var edition in Editions)
-        {
-            var reader = new R(edition, limits: null, lexicalMode: true);
-            using var stream = new BorrowedStream(input, 1);
-            using var pull = new Utf8XmlStreamReader(stream, edition, bufferSize: 1, lexicalMode: true);
-            if (edition == Xml10Edition.Fourth && !fourthLegal)
-            {
-                Assert.Equal(R.FailureKind.Unsupported, Assert.Throws<R.PolicyException>(() => reader.Feed(input, true, out _)).Kind);
-                await Assert.ThrowsAsync<R.PolicyException>(async () => { await Tokens(pull); });
-            }
-            else
-            {
-                Assert.Equal(expected, reader.Feed(input, true, out int consumed)); Assert.Equal(input.Length, consumed);
-                Assert.Equal(expected, await Tokens(pull));
-            }
-            Assert.Equal(0, stream.Disposals);
-        }
-        var old = new R(lexicalMode: true);
-        using var oldStream = new BorrowedStream(input, 1);
-        using var oldPull = new Utf8XmlStreamReader(oldStream, bufferSize: 1, lexicalMode: true);
-        if (fourthLegal)
-        {
-            Assert.Equal(expected, old.Feed(input, true, out _)); Assert.Equal(expected, await Tokens(oldPull));
-        }
-        else
-        {
-            Assert.Throws<R.PolicyException>(() => old.Feed(input, true, out _));
-            await Assert.ThrowsAsync<R.PolicyException>(async () => { await Tokens(oldPull); });
-        }
-        // Preserve the existing explicit VersionNum opt-in overloads too.
-        Assert.Equal(expected, new R(null, false, true, true).Feed(input, true, out _));
-        using var optedStream = new BorrowedStream(input, 1);
-        using var optedPull = new Utf8XmlStreamReader(optedStream, 1, null, false, true, true);
-        Assert.Equal(expected, await Tokens(optedPull));
-    }
-
-    [Theory]
     [InlineData("Order", true)]
     [InlineData("A\u0387", true)]
     [InlineData("\u0132Order", false)]
     [InlineData("\U00010000Order", false)]
-    public void Token_and_stream_names_use_explicit_edition_but_old_constructors_remain_Fifth(string name, bool fourthLegal)
+    public void Pull_reader_names_use_selected_edition_and_default_to_Fifth(string name, bool fourthLegal)
     {
         byte[] input = Encoding.UTF8.GetBytes($"<{name}>ready</{name}>");
-        R.Token[] expected = [new(R.TokenKind.StartElement, name, ""), new(R.TokenKind.Text, "", "ready"), new(R.TokenKind.EndElement, name, "")];
+        PullToken[] expected = [new(PullTokenKind.StartElement, name, ""), new(PullTokenKind.Text, "", "ready"), new(PullTokenKind.EndElement, name, "")];
         foreach (var edition in Editions)
         {
-            var reader = new R(edition, limits: null);
-            using var stream = new BorrowedStream(input, 1);
-            using var pull = new Utf8XmlStreamReader(stream, edition, bufferSize: 1);
             if (edition == Xml10Edition.Fourth && !fourthLegal)
-            {
-                Assert.Throws<FormatException>(() => reader.Feed(input, true, out _));
-                Assert.Throws<FormatException>(() => TokensSync(pull));
-            }
+                Assert.Throws<FormatException>(() => PullTokenTestHelper.ReadAll(input, edition));
             else
-            {
-                Assert.Equal(expected, reader.Feed(input, true, out _)); Assert.Equal(expected, TokensSync(pull));
-            }
+                Assert.Equal(expected, PullTokenTestHelper.ReadAll(input, edition));
         }
-        Assert.Equal(expected, new R().Feed(input, true, out _));
-        using var oldStream = new BorrowedStream(input, 1);
-        using var oldPull = new Utf8XmlStreamReader(oldStream, bufferSize: 1);
-        Assert.Equal(expected, TokensSync(oldPull));
+        Assert.Equal(expected, PullTokenTestHelper.ReadAll(input));
     }
 
     [Theory]
@@ -405,10 +346,7 @@ public sealed class IndependentEditionReaderTests
         var options = new XmlSerializerOptions { XmlEdition = Xml10Edition.Fourth };
         Assert.Throws<ArgumentOutOfRangeException>(() => options.XmlEdition = (Xml10Edition)value);
         Assert.Equal(Xml10Edition.Fourth, options.XmlEdition); Assert.False(options.IsReadOnly);
-        Assert.Throws<ArgumentOutOfRangeException>(() => new R((Xml10Edition)value, limits: null));
-        using var input = new ObservedStream("<r/>");
-        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlStreamReader(input, (Xml10Edition)value, bufferSize: 4096));
-        Assert.Equal(0, input.CapabilityReads); Assert.Equal(0, input.SyncReads); Assert.Equal(0, input.AsyncReads);
+        Assert.Throws<ArgumentOutOfRangeException>(() => new Utf8XmlReaderOptions { Edition = (Xml10Edition)value });
     }
 
     [Theory]
@@ -507,20 +445,6 @@ public sealed class IndependentEditionReaderTests
         bytes ? options.ValidateInternalDtd(stream) : options.ValidateInternalDtd(text);
 
     private static void Drain(CoreXmlReader reader) { while (reader.Read()) { } }
-
-    private static List<R.Token> TokensSync(Utf8XmlStreamReader reader)
-    {
-        var result = new List<R.Token>();
-        while (reader.Read() is { } batch) result.AddRange(batch);
-        return result;
-    }
-
-    private static async Task<List<R.Token>> Tokens(Utf8XmlStreamReader reader)
-    {
-        var result = new List<R.Token>();
-        while (await reader.ReadAsync() is { } batch) result.AddRange(batch);
-        return result;
-    }
 
     private sealed class ObservedFactory : XmlConverterFactory
     {
