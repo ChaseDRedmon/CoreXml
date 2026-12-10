@@ -11,6 +11,8 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text;
+using System.Text.Unicode;
+using System.Threading;
 using System.Xml;
 using CoreWCF.Channels;
 using System.Text.Xml;
@@ -38,11 +40,21 @@ namespace System.Text.Xml.CoreWCF
         internal const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
         private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
         private const string UnqualifiedMismatchNamespace = "urn:stx-corewcf:unqualified-mismatch";
-        private const int MaxRetainedBufferCapacity = 64 * 1024;
+        private const int MaxRetainedStreamCapacity = 2 * 1024 * 1024;
+        private const int MaxPooledHelpers = 8;
+        private const int LargePoolThreshold = 1024 * 1024;
+        private const int MaxSizeHint = 4 * 1024 * 1024;
+        private static readonly ArrayPool<byte> s_largeBufferPool = ArrayPool<byte>.Create(maxArrayLength: 16 * 1024 * 1024, maxArraysPerBucket: 8);
+        private static readonly ConcurrentQueue<MemoryStream> s_streamPool = new();
+        private static int s_streamPoolCount;
+        private static readonly ConcurrentQueue<XmlDictionaryWriter> s_textWriterPool = new();
+        private static int s_textWriterPoolCount;
         private const NumberStyles FloatingStyle = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
         private const NumberStyles UnsignedStyle = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
 
         private static readonly string[] s_timeOnlyFormats = ["HH:mm:ss", "HH:mm:ss.FFFFFFF"];
+        private static readonly SearchValues<char> s_textEscapables = SearchValues.Create("&<>\r");
+        private static readonly SearchValues<char> s_attrEscapables = SearchValues.Create("&<>\r\"\n\t");
         private static readonly XmlSerializerOptions s_plainReflectionOptions = CreatePlainReflectionOptions();
         private static readonly Utf8XmlReaderOptions s_tokenReaderOptions = new()
         {
@@ -50,9 +62,6 @@ namespace System.Text.Xml.CoreWCF
             MaxNameLength = 65536,
             MaxAttributes = 256
         };
-
-        [ThreadStatic]
-        private static ArrayBufferWriter<byte> t_buffer;
 
         private readonly string _rootName;
         private readonly string _rootNamespace;
@@ -74,12 +83,16 @@ namespace System.Text.Xml.CoreWCF
             public PartFastMode Mode { get; }
             public string NativeRootName { get; }
             public XmlSerializerOptions RebuildOptions { get; }
+            internal int WriteSizeHint;
+            internal int ReadSizeHint;
 
             public PartFastPlan(PartFastMode mode, string nativeRootName, XmlSerializerOptions rebuildOptions)
             {
                 Mode = mode;
                 NativeRootName = nativeRootName;
                 RebuildOptions = rebuildOptions;
+                WriteSizeHint = 4096;
+                ReadSizeHint = 4096;
             }
         }
 
@@ -324,8 +337,20 @@ namespace System.Text.Xml.CoreWCF
         {
             if (IsCollectionType(part.Type))
             {
-                byte[] collectionUtf8 = SerializeNonScalarPartToUtf8Bytes(value, part, serializerContext);
-                WriteUtf8XmlToDictionaryWriter(collectionUtf8, writer, rootNameOverride: null, rootNamespaceOverride: null, defaultEmptyElementNamespace: null, contentsOnly);
+                MemoryStream colStream = RentStream();
+                try
+                {
+                    var typeInfo = GetCollectionTypeInfo(part.Name, part.Type, part.SerializeNamespace);
+                    var collectionOptions = serializerContext is not null
+                        ? GetContextCollectionOptions(serializerContext)
+                        : s_collectionPartOptions;
+                    XmlSerializer.Serialize(colStream, value, collectionOptions, typeInfo);
+                    WriteUtf8XmlToDictionaryWriter(GetWrittenSpan(colStream), writer, rootNameOverride: null, rootNamespaceOverride: null, defaultEmptyElementNamespace: null, contentsOnly);
+                }
+                finally
+                {
+                    ReturnStream(colStream);
+                }
                 return;
             }
 
@@ -335,32 +360,55 @@ namespace System.Text.Xml.CoreWCF
                 string promoteNs = plan.Mode == PartFastMode.EmptyToContractNamespace ? part.SerializeNamespace : null;
                 if (serializerContext is not null)
                 {
-                    ArrayBufferWriter<byte> buffer = RentBuffer();
+                    int writeHint = Math.Clamp(Volatile.Read(ref plan.WriteSizeHint), 4096, MaxSizeHint);
+                    using var buffer = new PooledByteBufferWriter(writeHint);
+                    if (serializerContext.TrySerialize(part.Type, value, buffer))
+                    {
+                        ReadOnlySpan<byte> written = buffer.WrittenSpan;
+                        if (written.Length > writeHint)
+                        {
+                            Volatile.Write(ref plan.WriteSizeHint, (int)Math.Min((long)written.Length + (written.Length >> 3), MaxSizeHint));
+                        }
+                        WriteUtf8XmlToDictionaryWriter(written, writer, part.Name, part.SerializeNamespace, promoteNs, contentsOnly);
+                        return;
+                    }
+
+                    MemoryStream ctxStream = RentStream();
                     try
                     {
-                        if (serializerContext.TrySerialize(part.Type, value, buffer))
-                        {
-                            WriteUtf8XmlToDictionaryWriter(buffer.WrittenSpan, writer, part.Name, part.SerializeNamespace, promoteNs, contentsOnly);
-                            return;
-                        }
+                        XmlSerializer.Serialize(ctxStream, value, part.Type, serializerContext);
+                        WriteUtf8XmlToDictionaryWriter(GetWrittenSpan(ctxStream), writer, part.Name, part.SerializeNamespace, promoteNs, contentsOnly);
                     }
                     finally
                     {
-                        ReturnBuffer(buffer);
+                        ReturnStream(ctxStream);
                     }
-
-                    byte[] ctxUtf8 = XmlSerializer.SerializeToUtf8Bytes(value, part.Type, serializerContext);
-                    WriteUtf8XmlToDictionaryWriter(ctxUtf8, writer, part.Name, part.SerializeNamespace, promoteNs, contentsOnly);
                     return;
                 }
 
-                byte[] fastUtf8 = XmlSerializer.SerializeToUtf8Bytes(value, part.Type, s_plainReflectionOptions);
-                WriteUtf8XmlToDictionaryWriter(fastUtf8, writer, part.Name, part.SerializeNamespace, promoteNs, contentsOnly);
+                MemoryStream fastStream = RentStream();
+                try
+                {
+                    XmlSerializer.Serialize(fastStream, value, part.Type, s_plainReflectionOptions);
+                    WriteUtf8XmlToDictionaryWriter(GetWrittenSpan(fastStream), writer, part.Name, part.SerializeNamespace, promoteNs, contentsOnly);
+                }
+                finally
+                {
+                    ReturnStream(fastStream);
+                }
                 return;
             }
 
-            byte[] utf8 = XmlSerializer.SerializeToUtf8Bytes(value, part.Type, plan.RebuildOptions);
-            WriteUtf8XmlToDictionaryWriter(utf8, writer, rootNameOverride: null, rootNamespaceOverride: null, defaultEmptyElementNamespace: null, contentsOnly);
+            MemoryStream rebuildStream = RentStream();
+            try
+            {
+                XmlSerializer.Serialize(rebuildStream, value, part.Type, plan.RebuildOptions);
+                WriteUtf8XmlToDictionaryWriter(GetWrittenSpan(rebuildStream), writer, rootNameOverride: null, rootNamespaceOverride: null, defaultEmptyElementNamespace: null, contentsOnly);
+            }
+            finally
+            {
+                ReturnStream(rebuildStream);
+            }
         }
 
         internal static byte[] SerializeNonScalarPartToUtf8Bytes(object value, PartInfo part, XmlSerializerContext serializerContext = null)
@@ -699,105 +747,414 @@ namespace System.Text.Xml.CoreWCF
 
             if (IsCollectionType(type))
             {
-                ArrayBufferWriter<byte> colBuf = RentBuffer();
-                try
-                {
-                    CopyReaderElementToUtf8Buffer(reader, colBuf, rootNameOverride: null, stripContractNamespace: null);
-                    reader.Read();
-                    var typeInfo = GetCollectionTypeInfo(name, type, deserializeNamespace);
-                    var collectionOptions = serializerContext is not null
-                        ? GetContextCollectionOptions(serializerContext)
-                        : s_collectionPartOptions;
-                    return XmlSerializer.Deserialize(colBuf.WrittenSpan, collectionOptions, typeInfo);
-                }
-                finally
-                {
-                    ReturnBuffer(colBuf);
-                }
+                using var colBuf = new PooledByteBufferWriter(4096);
+                CopyReaderElementViaDictionaryWriteNode(reader, colBuf, rootNameOverride: null);
+                var typeInfo = GetCollectionTypeInfo(name, type, deserializeNamespace);
+                var collectionOptions = serializerContext is not null
+                    ? GetContextCollectionOptions(serializerContext)
+                    : s_collectionPartOptions;
+                return XmlSerializer.Deserialize(colBuf.WrittenSpan, collectionOptions, typeInfo);
             }
 
             PartFastPlan plan = GetPartFastPlan(type, name, deserializeNamespace, serializerContext);
-            ArrayBufferWriter<byte> buffer = RentBuffer();
+            int readHint = Math.Clamp(Volatile.Read(ref plan.ReadSizeHint), 4096, MaxSizeHint);
+            using var buffer = new PooledByteBufferWriter(readHint);
+            if (plan.Mode == PartFastMode.EmptyToContractNamespace)
+            {
+                CopyReaderElementToUtf8Buffer(reader, buffer, plan.NativeRootName, deserializeNamespace ?? string.Empty);
+                reader.Read();
+                ReadOnlySpan<byte> utf8 = buffer.WrittenSpan;
+                if (utf8.Length > readHint)
+                {
+                    Volatile.Write(ref plan.ReadSizeHint, (int)Math.Min((long)utf8.Length + (utf8.Length >> 3), MaxSizeHint));
+                }
+                if (serializerContext is not null)
+                {
+                    if (serializerContext.TryDeserialize(type, utf8, out object fastResult))
+                    {
+                        return fastResult;
+                    }
+                    return XmlSerializer.Deserialize(utf8, type, serializerContext);
+                }
+                return XmlSerializer.Deserialize(utf8, type, s_plainReflectionOptions);
+            }
+
+            if (plan.Mode == PartFastMode.ExactNamespaceMatch)
+            {
+                CopyReaderElementViaDictionaryWriteNode(reader, buffer, plan.NativeRootName);
+                ReadOnlySpan<byte> utf8 = buffer.WrittenSpan;
+                if (utf8.Length > readHint)
+                {
+                    Volatile.Write(ref plan.ReadSizeHint, (int)Math.Min((long)utf8.Length + (utf8.Length >> 3), MaxSizeHint));
+                }
+                if (serializerContext is not null)
+                {
+                    if (serializerContext.TryDeserialize(type, utf8, out object fastResult))
+                    {
+                        return fastResult;
+                    }
+                    return XmlSerializer.Deserialize(utf8, type, serializerContext);
+                }
+                return XmlSerializer.Deserialize(utf8, type, s_plainReflectionOptions);
+            }
+
+            CopyReaderElementViaDictionaryWriteNode(reader, buffer, rootNameOverride: null);
+            ReadOnlySpan<byte> rebuildUtf8 = buffer.WrittenSpan;
+            if (rebuildUtf8.Length > readHint)
+            {
+                Volatile.Write(ref plan.ReadSizeHint, (int)Math.Min((long)rebuildUtf8.Length + (rebuildUtf8.Length >> 3), MaxSizeHint));
+            }
+            return XmlSerializer.Deserialize(rebuildUtf8, type, plan.RebuildOptions);
+        }
+
+        private static XmlDictionaryWriter RentTextWriter(Stream stream)
+        {
+            if (s_textWriterPool.TryDequeue(out XmlDictionaryWriter writer))
+            {
+                Interlocked.Decrement(ref s_textWriterPoolCount);
+                if (writer is IXmlTextWriterInitializer initializer)
+                {
+                    initializer.SetOutput(stream, Encoding.UTF8, ownsStream: false);
+                    return writer;
+                }
+            }
+            return XmlDictionaryWriter.CreateTextWriter(stream, Encoding.UTF8, ownsStream: false);
+        }
+
+        private static void ReturnTextWriter(XmlDictionaryWriter writer)
+        {
+            if (writer is IXmlTextWriterInitializer initializer)
+            {
+                initializer.SetOutput(Stream.Null, Encoding.UTF8, ownsStream: false);
+                if (Interlocked.Increment(ref s_textWriterPoolCount) <= MaxPooledHelpers)
+                {
+                    s_textWriterPool.Enqueue(writer);
+                    return;
+                }
+                Interlocked.Decrement(ref s_textWriterPoolCount);
+            }
+        }
+
+        private static void CopyReaderElementViaDictionaryWriteNode(
+            XmlDictionaryReader reader,
+            PooledByteBufferWriter destination,
+            string rootNameOverride)
+        {
+            using var stream = new PooledBufferStream(destination);
+            XmlDictionaryWriter writer = RentTextWriter(stream);
             try
             {
-                if (plan.Mode != PartFastMode.RebuildOptions)
+                if (rootNameOverride is null)
                 {
-                    string stripNs = plan.Mode == PartFastMode.EmptyToContractNamespace ? (deserializeNamespace ?? string.Empty) : null;
-                    CopyReaderElementToUtf8Buffer(reader, buffer, plan.NativeRootName, stripNs);
-                    reader.Read();
-                    if (serializerContext is not null)
-                    {
-                        if (serializerContext.TryDeserialize(type, buffer.WrittenSpan, out object fastResult))
-                        {
-                            return fastResult;
-                        }
-                        return XmlSerializer.Deserialize(buffer.WrittenSpan, type, serializerContext);
-                    }
-                    return XmlSerializer.Deserialize(buffer.WrittenSpan, type, s_plainReflectionOptions);
+                    writer.WriteNode(reader, defattr: false);
+                    writer.Flush();
+                    return;
                 }
 
-                CopyReaderElementToUtf8Buffer(reader, buffer, rootNameOverride: null, stripContractNamespace: null);
+                string rootNs = reader.NamespaceURI ?? string.Empty;
+                bool isEmpty = reader.IsEmptyElement;
+                writer.WriteStartElement(string.Empty, rootNameOverride, rootNs);
+                if (reader.AttributeCount > 0)
+                {
+                    while (reader.MoveToNextAttribute())
+                    {
+                        string attrNs = reader.NamespaceURI ?? string.Empty;
+                        if (string.Equals(attrNs, XmlnsNamespace, StringComparison.Ordinal))
+                        {
+                            continue;
+                        }
+                        if (string.Equals(attrNs, XmlNamespace, StringComparison.Ordinal))
+                        {
+                            writer.WriteAttributeString("xml", reader.LocalName, null, reader.Value);
+                        }
+                        else
+                        {
+                            writer.WriteAttributeString(reader.LocalName, attrNs, reader.Value);
+                        }
+                    }
+                    reader.MoveToElement();
+                }
+
+                if (!isEmpty)
+                {
+                    reader.Read();
+                    while (reader.NodeType != XmlNodeType.EndElement && reader.NodeType != XmlNodeType.None)
+                    {
+                        writer.WriteNode(reader, defattr: false);
+                    }
+                }
+
+                writer.WriteEndElement();
+                writer.Flush();
                 reader.Read();
-                return XmlSerializer.Deserialize(buffer.WrittenSpan, type, plan.RebuildOptions);
             }
             finally
             {
-                ReturnBuffer(buffer);
+                ReturnTextWriter(writer);
             }
         }
 
-        private static ArrayBufferWriter<byte> RentBuffer()
+        private static MemoryStream RentStream()
         {
-            ArrayBufferWriter<byte> buf = t_buffer;
-            if (buf is not null)
+            if (s_streamPool.TryDequeue(out MemoryStream stream))
             {
-                t_buffer = null;
-                buf.ResetWrittenCount();
-                return buf;
+                Interlocked.Decrement(ref s_streamPoolCount);
+                stream.Position = 0;
+                stream.SetLength(0);
+                return stream;
             }
-            return new ArrayBufferWriter<byte>(4096);
+            return new MemoryStream(4096);
         }
 
-        private static void ReturnBuffer(ArrayBufferWriter<byte> buf)
+        private static void ReturnStream(MemoryStream stream)
         {
-            if (buf.Capacity <= MaxRetainedBufferCapacity)
+            if (stream.Capacity <= MaxRetainedStreamCapacity)
             {
-                buf.ResetWrittenCount();
-                t_buffer = buf;
+                if (Interlocked.Increment(ref s_streamPoolCount) <= MaxPooledHelpers)
+                {
+                    stream.Position = 0;
+                    stream.SetLength(0);
+                    s_streamPool.Enqueue(stream);
+                    return;
+                }
+                Interlocked.Decrement(ref s_streamPoolCount);
+            }
+        }
+
+        private sealed class PooledBufferStream : Stream
+        {
+            private readonly PooledByteBufferWriter _target;
+
+            public PooledBufferStream(PooledByteBufferWriter target) => _target = target;
+
+            public override bool CanRead => false;
+            public override bool CanSeek => false;
+            public override bool CanWrite => true;
+            public override long Length => throw new NotSupportedException();
+            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+            public override void Flush() { }
+            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+            public override void SetLength(long value) => throw new NotSupportedException();
+            public override void Write(byte[] buffer, int offset, int count) => _target.Write(buffer.AsSpan(offset, count));
+            public override void Write(ReadOnlySpan<byte> buffer) => _target.Write(buffer);
+            public override void WriteByte(byte value) => _target.WriteByte(value);
+        }
+
+        private static ReadOnlySpan<byte> GetWrittenSpan(MemoryStream stream)
+        {
+            if (stream.TryGetBuffer(out ArraySegment<byte> segment))
+            {
+                return segment.AsSpan();
+            }
+            return stream.ToArray();
+        }
+
+        private sealed class PooledByteBufferWriter : IBufferWriter<byte>, IDisposable
+        {
+            private byte[] _buffer;
+            private int _written;
+
+            public PooledByteBufferWriter(int initialCapacity)
+            {
+                _buffer = RentBytes(initialCapacity);
+                _written = 0;
+            }
+
+            private static byte[] RentBytes(int minLength) =>
+                (minLength > LargePoolThreshold ? s_largeBufferPool : ArrayPool<byte>.Shared).Rent(minLength);
+
+            private static void ReturnBytes(byte[] buf) =>
+                (buf.Length > LargePoolThreshold ? s_largeBufferPool : ArrayPool<byte>.Shared).Return(buf);
+
+            public ReadOnlySpan<byte> WrittenSpan => _buffer.AsSpan(0, _written);
+
+            public void Advance(int count)
+            {
+                ArgumentOutOfRangeException.ThrowIfNegative(count);
+                if (count > _buffer.Length - _written)
+                {
+                    throw new InvalidOperationException("Cannot advance past the end of the pooled buffer.");
+                }
+                _written += count;
+            }
+
+            public Memory<byte> GetMemory(int sizeHint = 0)
+            {
+                EnsureCapacity(sizeHint);
+                return _buffer.AsMemory(_written);
+            }
+
+            public Span<byte> GetSpan(int sizeHint = 0)
+            {
+                EnsureCapacity(sizeHint);
+                return _buffer.AsSpan(_written);
+            }
+
+            public void WriteByte(byte value)
+            {
+                if (_written >= _buffer.Length)
+                {
+                    Grow(1);
+                }
+                _buffer[_written++] = value;
+            }
+
+            public void Write(ReadOnlySpan<byte> data)
+            {
+                if (data.Length > _buffer.Length - _written)
+                {
+                    Grow(data.Length);
+                }
+                data.CopyTo(_buffer.AsSpan(_written));
+                _written += data.Length;
+            }
+
+            private void EnsureCapacity(int sizeHint)
+            {
+                int needed = sizeHint > 0 ? sizeHint : 1;
+                if (needed > _buffer.Length - _written)
+                {
+                    Grow(needed);
+                }
+            }
+
+            private void Grow(int additional)
+            {
+                long required = (long)_written + additional;
+                if (required > Array.MaxLength)
+                {
+                    throw new InvalidOperationException("Pooled XML buffer capacity exceeded.");
+                }
+                int next = (int)Math.Min(Math.Max((long)_buffer.Length * 2, required), Array.MaxLength);
+                byte[] rented = RentBytes(next);
+                _buffer.AsSpan(0, _written).CopyTo(rented);
+                ReturnBytes(_buffer);
+                _buffer = rented;
+            }
+
+            public void Dispose()
+            {
+                byte[] buf = _buffer;
+                _buffer = null;
+                _written = 0;
+                if (buf is not null)
+                {
+                    ReturnBytes(buf);
+                }
+            }
+        }
+
+        private struct StringToUtf8Cache
+        {
+            private const int MaxEntries = 32;
+            private readonly string[] _keys;
+            private readonly byte[][] _values;
+            private int _count;
+
+            public StringToUtf8Cache(string[] keys, byte[][] values)
+            {
+                _keys = keys;
+                _values = values;
+                _count = 0;
+            }
+
+            public byte[] GetOrAdd(string name)
+            {
+                for (int i = 0; i < _count; i++)
+                {
+                    if (ReferenceEquals(_keys[i], name))
+                    {
+                        return _values[i];
+                    }
+                }
+                byte[] utf8 = Encoding.UTF8.GetBytes(name);
+                if (_count < MaxEntries)
+                {
+                    _keys[_count] = name;
+                    _values[_count] = utf8;
+                    _count++;
+                }
+                return utf8;
+            }
+        }
+
+        private struct Utf8ToStringCache
+        {
+            private const int MaxEntries = 32;
+            private readonly byte[][] _keys;
+            private readonly string[] _values;
+            private int _count;
+
+            public Utf8ToStringCache(byte[][] keys, string[] values)
+            {
+                _keys = keys;
+                _values = values;
+                _count = 0;
+            }
+
+            public string GetOrAdd(ReadOnlySpan<byte> utf8)
+            {
+                for (int i = 0; i < _count; i++)
+                {
+                    if (utf8.SequenceEqual(_keys[i]))
+                    {
+                        return _values[i];
+                    }
+                }
+                string decoded = Encoding.UTF8.GetString(utf8);
+                if (_count < MaxEntries)
+                {
+                    _keys[_count] = utf8.ToArray();
+                    _values[_count] = decoded;
+                    _count++;
+                }
+                return decoded;
             }
         }
 
         private static void CopyReaderElementToUtf8Buffer(
             XmlDictionaryReader reader,
-            ArrayBufferWriter<byte> destination,
+            PooledByteBufferWriter destination,
             string rootNameOverride,
             string stripContractNamespace)
         {
-            var utf8Writer = new Utf8XmlWriter(
-                destination,
-                maxDepth: 256,
-                maxNameLength: 65536,
-                maxAttributes: 256,
-                maxDocumentBytes: long.MaxValue,
-                namespaceMode: true,
-                lexicalMode: true);
-            CopyElementToUtf8Writer(reader, utf8Writer, depth: 0, parentDefaultNs: string.Empty, rootNameOverride, stripContractNamespace);
-            utf8Writer.Complete();
+            string[] nameKeys = ArrayPool<string>.Shared.Rent(32);
+            byte[][] nameValues = ArrayPool<byte[]>.Shared.Rent(32);
+            char[] charBuf = reader.CanReadValueChunk ? ArrayPool<char>.Shared.Rent(4096) : null;
+            try
+            {
+                var nameCache = new StringToUtf8Cache(nameKeys, nameValues);
+                CopyElementToFastBuffer(reader, destination, depth: 0, parentDefaultNs: string.Empty, rootNameOverride, stripContractNamespace, ref nameCache, charBuf);
+            }
+            finally
+            {
+                Array.Clear(nameKeys, 0, 32);
+                Array.Clear(nameValues, 0, 32);
+                ArrayPool<string>.Shared.Return(nameKeys);
+                ArrayPool<byte[]>.Shared.Return(nameValues);
+                if (charBuf is not null)
+                {
+                    ArrayPool<char>.Shared.Return(charBuf);
+                }
+            }
         }
 
-        private static void CopyElementToUtf8Writer(
+        private static void CopyElementToFastBuffer(
             XmlDictionaryReader reader,
-            Utf8XmlWriter writer,
+            PooledByteBufferWriter destination,
             int depth,
             string parentDefaultNs,
             string rootNameOverride,
-            string stripContractNamespace)
+            string stripContractNamespace,
+            ref StringToUtf8Cache nameCache,
+            char[] charBuf)
         {
             string rawNs = reader.NamespaceURI ?? string.Empty;
             string effectiveNs;
             if (stripContractNamespace is not null)
             {
-                if (string.Equals(rawNs, stripContractNamespace, StringComparison.Ordinal))
+                if (ReferenceEquals(rawNs, stripContractNamespace) || string.Equals(rawNs, stripContractNamespace, StringComparison.Ordinal))
                 {
                     effectiveNs = string.Empty;
                 }
@@ -816,103 +1173,440 @@ namespace System.Text.Xml.CoreWCF
             }
 
             string localName = (depth == 0 && rootNameOverride is not null) ? rootNameOverride : reader.LocalName;
-            writer.StartElement(localName);
-            if (!string.Equals(effectiveNs, parentDefaultNs, StringComparison.Ordinal))
+            byte[] localNameUtf8 = nameCache.GetOrAdd(localName);
+            destination.WriteByte((byte)'<');
+            destination.Write(localNameUtf8);
+
+            if (!ReferenceEquals(effectiveNs, parentDefaultNs) && !string.Equals(effectiveNs, parentDefaultNs, StringComparison.Ordinal))
             {
-                writer.Attribute("xmlns", effectiveNs);
+                destination.Write(" xmlns=\""u8);
+                WriteEscapedAttributeUtf8(destination, effectiveNs.AsSpan());
+                destination.WriteByte((byte)'"');
             }
 
             bool isEmpty = reader.IsEmptyElement;
-            bool declaredXsi = false;
-            List<(string Prefix, string Uri)> extraNs = null;
-            int prefixSeq = 0;
-
-            while (reader.MoveToNextAttribute())
+            if (reader.AttributeCount > 0)
             {
-                string attrNs = reader.NamespaceURI ?? string.Empty;
-                if (string.Equals(attrNs, XmlnsNamespace, StringComparison.Ordinal))
-                {
-                    continue;
-                }
+                bool declaredXsi = false;
+                List<(string Prefix, string Uri)> extraNs = null;
+                int prefixSeq = 0;
 
-                if (attrNs.Length == 0)
+                while (reader.MoveToNextAttribute())
                 {
-                    writer.Attribute(reader.LocalName, reader.Value);
-                }
-                else if (string.Equals(attrNs, XmlNamespace, StringComparison.Ordinal))
-                {
-                    writer.Attribute("xml:" + reader.LocalName, reader.Value);
-                }
-                else if (string.Equals(attrNs, XsiNamespace, StringComparison.Ordinal))
-                {
-                    if (!declaredXsi)
+                    string attrNs = reader.NamespaceURI ?? string.Empty;
+                    if (string.Equals(attrNs, XmlnsNamespace, StringComparison.Ordinal))
                     {
-                        writer.Attribute("xmlns:xsi", XsiNamespace);
-                        declaredXsi = true;
+                        continue;
                     }
-                    writer.Attribute("xsi:" + reader.LocalName, reader.Value);
-                }
-                else
-                {
-                    string prefix = null;
-                    if (extraNs is not null)
+
+                    if (attrNs.Length == 0)
                     {
-                        for (int i = 0; i < extraNs.Count; i++)
+                        destination.WriteByte((byte)' ');
+                        destination.Write(nameCache.GetOrAdd(reader.LocalName));
+                        destination.Write("=\""u8);
+                        WriteEscapedAttributeUtf8(destination, reader.Value.AsSpan());
+                        destination.WriteByte((byte)'"');
+                    }
+                    else if (string.Equals(attrNs, XmlNamespace, StringComparison.Ordinal))
+                    {
+                        destination.Write(" xml:"u8);
+                        destination.Write(nameCache.GetOrAdd(reader.LocalName));
+                        destination.Write("=\""u8);
+                        WriteEscapedAttributeUtf8(destination, reader.Value.AsSpan());
+                        destination.WriteByte((byte)'"');
+                    }
+                    else if (string.Equals(attrNs, XsiNamespace, StringComparison.Ordinal))
+                    {
+                        if (!declaredXsi)
                         {
-                            if (string.Equals(extraNs[i].Uri, attrNs, StringComparison.Ordinal))
-                            {
-                                prefix = extraNs[i].Prefix;
-                                break;
-                            }
+                            destination.Write(" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\""u8);
+                            declaredXsi = true;
                         }
-                    }
-
-                    if (prefix is null)
-                    {
-                        prefix = "p" + (++prefixSeq).ToString(CultureInfo.InvariantCulture);
-                        extraNs ??= new List<(string, string)>(2);
-                        extraNs.Add((prefix, attrNs));
-                        writer.Attribute("xmlns:" + prefix, attrNs);
-                    }
-                    writer.Attribute(prefix + ":" + reader.LocalName, reader.Value);
-                }
-            }
-
-            reader.MoveToElement();
-            if (!isEmpty)
-            {
-                reader.Read();
-                while (reader.NodeType != XmlNodeType.EndElement && reader.NodeType != XmlNodeType.None)
-                {
-                    if (reader.NodeType == XmlNodeType.Element)
-                    {
-                        CopyElementToUtf8Writer(reader, writer, depth + 1, effectiveNs, rootNameOverride: null, stripContractNamespace);
-                        reader.Read();
-                    }
-                    else if (reader.NodeType == XmlNodeType.Text || reader.NodeType == XmlNodeType.CDATA
-                        || reader.NodeType == XmlNodeType.Whitespace || reader.NodeType == XmlNodeType.SignificantWhitespace)
-                    {
-                        writer.Text(reader.Value);
-                        reader.Read();
-                    }
-                    else if (reader.NodeType == XmlNodeType.Comment)
-                    {
-                        writer.Comment(reader.Value);
-                        reader.Read();
-                    }
-                    else if (reader.NodeType == XmlNodeType.ProcessingInstruction)
-                    {
-                        writer.ProcessingInstruction(reader.Name, reader.Value);
-                        reader.Read();
+                        destination.Write(" xsi:"u8);
+                        destination.Write(nameCache.GetOrAdd(reader.LocalName));
+                        destination.Write("=\""u8);
+                        WriteEscapedAttributeUtf8(destination, reader.Value.AsSpan());
+                        destination.WriteByte((byte)'"');
                     }
                     else
                     {
-                        reader.Read();
+                        string prefix = null;
+                        if (extraNs is not null)
+                        {
+                            for (int i = 0; i < extraNs.Count; i++)
+                            {
+                                if (string.Equals(extraNs[i].Uri, attrNs, StringComparison.Ordinal))
+                                {
+                                    prefix = extraNs[i].Prefix;
+                                    break;
+                                }
+                            }
+                        }
+
+                        if (prefix is null)
+                        {
+                            prefix = "p" + (++prefixSeq).ToString(CultureInfo.InvariantCulture);
+                            extraNs ??= new List<(string, string)>(2);
+                            extraNs.Add((prefix, attrNs));
+                            destination.Write(" xmlns:"u8);
+                            WriteUnescapedUtf8(destination, prefix.AsSpan());
+                            destination.Write("=\""u8);
+                            WriteEscapedAttributeUtf8(destination, attrNs.AsSpan());
+                            destination.WriteByte((byte)'"');
+                        }
+                        destination.WriteByte((byte)' ');
+                        WriteUnescapedUtf8(destination, prefix.AsSpan());
+                        destination.WriteByte((byte)':');
+                        destination.Write(nameCache.GetOrAdd(reader.LocalName));
+                        destination.Write("=\""u8);
+                        WriteEscapedAttributeUtf8(destination, reader.Value.AsSpan());
+                        destination.WriteByte((byte)'"');
                     }
+                }
+
+                reader.MoveToElement();
+            }
+
+            if (isEmpty)
+            {
+                destination.Write(" />"u8);
+                return;
+            }
+
+            destination.WriteByte((byte)'>');
+            reader.Read();
+            XmlNodeType nodeType;
+            while ((nodeType = reader.NodeType) != XmlNodeType.EndElement && nodeType != XmlNodeType.None)
+            {
+                if (nodeType == XmlNodeType.Element)
+                {
+                    CopyElementToFastBuffer(reader, destination, depth + 1, effectiveNs, rootNameOverride: null, stripContractNamespace, ref nameCache, charBuf);
+                    reader.Read();
+                }
+                else if (nodeType == XmlNodeType.Text || nodeType == XmlNodeType.CDATA
+                    || nodeType == XmlNodeType.Whitespace || nodeType == XmlNodeType.SignificantWhitespace)
+                {
+                    if (charBuf is not null)
+                    {
+                        CopyValueChunksToUtf8(reader, destination, charBuf);
+                    }
+                    else
+                    {
+                        WriteEscapedTextUtf8(destination, reader.Value.AsSpan());
+                    }
+                    reader.Read();
+                }
+                else if (nodeType == XmlNodeType.Comment)
+                {
+                    destination.Write("<!--"u8);
+                    WriteUnescapedUtf8(destination, reader.Value.AsSpan());
+                    destination.Write("-->"u8);
+                    reader.Read();
+                }
+                else if (nodeType == XmlNodeType.ProcessingInstruction)
+                {
+                    destination.Write("<?"u8);
+                    WriteUnescapedUtf8(destination, reader.Name.AsSpan());
+                    string piVal = reader.Value;
+                    if (!string.IsNullOrEmpty(piVal))
+                    {
+                        destination.WriteByte((byte)' ');
+                        WriteUnescapedUtf8(destination, piVal.AsSpan());
+                    }
+                    destination.Write("?>"u8);
+                    reader.Read();
+                }
+                else
+                {
+                    reader.Read();
                 }
             }
 
-            writer.EndElement();
+            destination.Write("</"u8);
+            destination.Write(localNameUtf8);
+            destination.WriteByte((byte)'>');
+        }
+
+        private static void CopyValueChunksToUtf8(XmlDictionaryReader reader, PooledByteBufferWriter destination, char[] charBuf)
+        {
+            int pendingHigh = 0;
+            while (true)
+            {
+                int read = reader.ReadValueChunk(charBuf, pendingHigh, charBuf.Length - pendingHigh);
+                int total = pendingHigh + read;
+                if (read == 0)
+                {
+                    if (pendingHigh > 0)
+                    {
+                        WriteEscapedTextUtf8(destination, charBuf.AsSpan(0, pendingHigh));
+                    }
+                    return;
+                }
+                if (char.IsHighSurrogate(charBuf[total - 1]))
+                {
+                    if (total > 1)
+                    {
+                        WriteEscapedTextUtf8(destination, charBuf.AsSpan(0, total - 1));
+                    }
+                    charBuf[0] = charBuf[total - 1];
+                    pendingHigh = 1;
+                }
+                else
+                {
+                    WriteEscapedTextUtf8(destination, charBuf.AsSpan(0, total));
+                    pendingHigh = 0;
+                }
+            }
+        }
+
+        private static void WriteUnescapedUtf8(PooledByteBufferWriter destination, ReadOnlySpan<char> span)
+        {
+            if (span.IsEmpty) return;
+            Span<byte> dst = destination.GetSpan(checked(span.Length * 3));
+            OperationStatus status = Utf8.FromUtf16(span, dst, out _, out int written, replaceInvalidSequences: false);
+            if (status != OperationStatus.Done)
+            {
+                int byteCount = Encoding.UTF8.GetByteCount(span);
+                dst = destination.GetSpan(byteCount);
+                written = Encoding.UTF8.GetBytes(span, dst);
+            }
+            destination.Advance(written);
+        }
+
+        private static void WriteEscapedTextUtf8(PooledByteBufferWriter destination, ReadOnlySpan<char> span)
+        {
+            while (!span.IsEmpty)
+            {
+                int idx = span.IndexOfAny(s_textEscapables);
+                if (idx < 0)
+                {
+                    WriteUnescapedUtf8(destination, span);
+                    return;
+                }
+                if (idx > 0)
+                {
+                    WriteUnescapedUtf8(destination, span.Slice(0, idx));
+                }
+                destination.Write(span[idx] switch
+                {
+                    '&' => "&amp;"u8,
+                    '<' => "&lt;"u8,
+                    '>' => "&gt;"u8,
+                    _ => "&#xD;"u8
+                });
+                span = span.Slice(idx + 1);
+            }
+        }
+
+        private static void WriteEscapedAttributeUtf8(PooledByteBufferWriter destination, ReadOnlySpan<char> span)
+        {
+            while (!span.IsEmpty)
+            {
+                int idx = span.IndexOfAny(s_attrEscapables);
+                if (idx < 0)
+                {
+                    WriteUnescapedUtf8(destination, span);
+                    return;
+                }
+                if (idx > 0)
+                {
+                    WriteUnescapedUtf8(destination, span.Slice(0, idx));
+                }
+                destination.Write(span[idx] switch
+                {
+                    '&' => "&amp;"u8,
+                    '<' => "&lt;"u8,
+                    '>' => "&gt;"u8,
+                    '\r' => "&#xD;"u8,
+                    '"' => "&quot;"u8,
+                    '\n' => "&#xA;"u8,
+                    _ => "&#x9;"u8
+                });
+                span = span.Slice(idx + 1);
+            }
+        }
+
+        private static bool IsRawTextWriter(XmlDictionaryWriter writer)
+        {
+            // Only take the raw-inner-XML shortcut on standard UTF-8 text dictionary writers
+            // (XmlUTF8TextWriter from XmlDictionaryWriter.CreateTextWriter / CoreWCF TextMessageEncoder).
+            // Binary writers, MTOM writers, and custom XmlDictionaryWriter subclasses stay on token replay.
+            return string.Equals(writer.GetType().FullName, "System.Xml.XmlUTF8TextWriter", StringComparison.Ordinal);
+        }
+
+        private static bool TryWriteRawInnerXml(
+            ReadOnlySpan<byte> utf8,
+            XmlDictionaryWriter writer,
+            string rootNameOverride,
+            string rootNamespaceOverride,
+            string defaultEmptyElementNamespace)
+        {
+            if (utf8.Length < 3 || utf8[0] != (byte)'<')
+            {
+                return false;
+            }
+            byte second = utf8[1];
+            if (second == (byte)'?' || second == (byte)'!' || second == (byte)'/')
+            {
+                return false;
+            }
+
+            int nameEnd = 1;
+            while (nameEnd < utf8.Length)
+            {
+                byte b = utf8[nameEnd];
+                if (b == (byte)':' ) return false; // prefixed root: fall back to structured replay
+                if (b == (byte)'>' || b == (byte)'/' || b == (byte)' ' || b == (byte)'\t' || b == (byte)'\r' || b == (byte)'\n')
+                    break;
+                nameEnd++;
+            }
+            if (nameEnd == 1 || nameEnd >= utf8.Length)
+            {
+                return false;
+            }
+
+            ReadOnlySpan<byte> rootNameBytes = utf8.Slice(1, nameEnd - 1);
+
+            // Scan to the closing '>' of the root open tag, skipping quoted attribute values.
+            int gt = -1;
+            byte quote = 0;
+            for (int i = nameEnd; i < utf8.Length; i++)
+            {
+                byte b = utf8[i];
+                if (quote != 0)
+                {
+                    if (b == quote) quote = 0;
+                }
+                else if (b == (byte)'"' || b == (byte)'\'')
+                {
+                    quote = b;
+                }
+                else if (b == (byte)'>')
+                {
+                    gt = i;
+                    break;
+                }
+            }
+            if (gt < 0)
+            {
+                return false;
+            }
+
+            bool selfClosing = gt > nameEnd && utf8[gt - 1] == (byte)'/';
+            ReadOnlySpan<byte> attrRegion = utf8.Slice(nameEnd, (selfClosing ? gt - 1 : gt) - nameEnd).Trim(" \t\r\n"u8);
+            string rootXmlns = string.Empty;
+            if (!attrRegion.IsEmpty)
+            {
+                // Admit at most a single unescaped default xmlns="..." attribute on the root element.
+                if (attrRegion.Length < 8 || !attrRegion.StartsWith("xmlns=\""u8) || attrRegion[^1] != (byte)'"')
+                {
+                    return false;
+                }
+                ReadOnlySpan<byte> nsVal = attrRegion.Slice(7, attrRegion.Length - 8);
+                if (nsVal.IndexOfAny((byte)'"', (byte)'&') >= 0)
+                {
+                    return false;
+                }
+                rootXmlns = nsVal.IsEmpty ? string.Empty : Encoding.UTF8.GetString(nsVal);
+            }
+
+            string outRootName = rootNameOverride ?? Encoding.UTF8.GetString(rootNameBytes);
+            string outRootNs = rootNamespaceOverride
+                ?? (rootXmlns.Length == 0 && defaultEmptyElementNamespace is not null ? defaultEmptyElementNamespace : rootXmlns);
+
+            if (outRootNs.Length != 0 && !string.IsNullOrEmpty(writer.LookupPrefix(outRootNs)))
+            {
+                // XmlUTF8TextWriter reuses a non-empty ancestor prefix even when prefix=="" is passed,
+                // which would leave raw unprefixed inner elements in the wrong default namespace.
+                return false;
+            }
+
+            if (selfClosing)
+            {
+                if (gt + 1 != utf8.Length)
+                {
+                    return false;
+                }
+                writer.WriteStartElement(string.Empty, outRootName, outRootNs);
+                writer.WriteEndElement();
+                return true;
+            }
+
+            int closeLen = rootNameBytes.Length + 3;
+            int closeStart = utf8.Length - closeLen;
+            if (closeStart <= gt
+                || utf8[closeStart] != (byte)'<'
+                || utf8[closeStart + 1] != (byte)'/'
+                || utf8[^1] != (byte)'>'
+                || !utf8.Slice(closeStart + 2, rootNameBytes.Length).SequenceEqual(rootNameBytes))
+            {
+                return false;
+            }
+
+            ReadOnlySpan<byte> inner = utf8.Slice(gt + 1, closeStart - (gt + 1));
+            if (defaultEmptyElementNamespace is not null)
+            {
+                if (rootXmlns.Length != 0
+                    || !string.Equals(outRootNs, defaultEmptyElementNamespace, StringComparison.Ordinal)
+                    || inner.IndexOf("xmlns="u8) >= 0)
+                {
+                    return false;
+                }
+            }
+            else if (!string.Equals(outRootNs, rootXmlns, StringComparison.Ordinal))
+            {
+                return false;
+            }
+
+            // Require Element/Content state and probe WriteRaw before opening the element:
+            // XmlBaseWriter throws NotSupportedException on WriteRaw when WS-Security canonicalization
+            // (StartCanonicalization) is active. Fall back cleanly to structured token replay if so.
+            if (writer.WriteState is not (WriteState.Element or WriteState.Content))
+            {
+                return false;
+            }
+            try
+            {
+                writer.WriteRaw(Array.Empty<char>(), 0, 0);
+            }
+            catch (NotSupportedException)
+            {
+                return false;
+            }
+
+            writer.WriteStartElement(string.Empty, outRootName, outRootNs);
+            if (!inner.IsEmpty)
+            {
+                WriteRawUtf8Chunks(writer, inner);
+            }
+            writer.WriteEndElement();
+            return true;
+        }
+
+        private static void WriteRawUtf8Chunks(XmlDictionaryWriter writer, ReadOnlySpan<byte> utf8)
+        {
+            char[] charBuf = ArrayPool<char>.Shared.Rent(16384);
+            try
+            {
+                ReadOnlySpan<byte> remaining = utf8;
+                while (!remaining.IsEmpty)
+                {
+                    OperationStatus status = Utf8.ToUtf16(remaining, charBuf, out int bytesRead, out int charsWritten, replaceInvalidSequences: false, isFinalBlock: true);
+                    if (status is OperationStatus.InvalidData or OperationStatus.NeedMoreData)
+                    {
+                        throw new InvalidOperationException("Serialized UTF-8 XML contained invalid UTF-8 bytes.");
+                    }
+                    if (charsWritten > 0)
+                    {
+                        writer.WriteRaw(charBuf, 0, charsWritten);
+                    }
+                    remaining = remaining.Slice(bytesRead);
+                }
+            }
+            finally
+            {
+                ArrayPool<char>.Shared.Return(charBuf);
+            }
         }
 
         private static void WriteUtf8XmlToDictionaryWriter(
@@ -923,9 +1617,19 @@ namespace System.Text.Xml.CoreWCF
             string defaultEmptyElementNamespace,
             bool contentsOnly)
         {
+            if (!contentsOnly && IsRawTextWriter(writer) &&
+                TryWriteRawInnerXml(utf8, writer, rootNameOverride, rootNamespaceOverride, defaultEmptyElementNamespace))
+            {
+                return;
+            }
+
             var reader = new Utf8XmlTokenReader(utf8, isFinalBlock: true, new Utf8XmlReaderState(s_tokenReaderOptions));
             var nsBindings = new List<(int Depth, string Prefix, string Uri)>(4);
             List<(string Prefix, string LocalName, string Value)> pendingAttrs = null;
+            byte[][] nameKeys = ArrayPool<byte[]>.Shared.Rent(32);
+            string[] nameValues = ArrayPool<string>.Shared.Rent(32);
+            char[] textCharBuf = ArrayPool<char>.Shared.Rent(4096);
+            var localNameCache = new Utf8ToStringCache(nameKeys, nameValues);
 
             bool hasPendingStart = false;
             string pendingPrefix = null;
@@ -977,74 +1681,110 @@ namespace System.Text.Xml.CoreWCF
                 }
             }
 
-            while (reader.Read())
+            try
             {
-                switch (reader.TokenType)
+                while (reader.Read())
                 {
-                    case XmlTokenType.StartElement:
-                        FlushPendingStart();
-                        hasPendingStart = true;
-                        pendingDepth = reader.CurrentDepth - 1;
-                        pendingPrefix = reader.PrefixSpan.IsEmpty ? string.Empty : reader.GetPrefix();
-                        pendingLocalName = reader.GetLocalName();
-                        break;
+                    switch (reader.TokenType)
+                    {
+                        case XmlTokenType.StartElement:
+                            FlushPendingStart();
+                            hasPendingStart = true;
+                            pendingDepth = reader.CurrentDepth - 1;
+                            pendingPrefix = reader.PrefixSpan.IsEmpty ? string.Empty : localNameCache.GetOrAdd(reader.PrefixSpan);
+                            pendingLocalName = localNameCache.GetOrAdd(reader.LocalNameSpan);
+                            break;
 
-                    case XmlTokenType.Attribute:
-                        if (reader.PrefixSpan.IsEmpty && reader.LocalNameEquals("xmlns"u8))
-                        {
-                            nsBindings.Add((pendingDepth, string.Empty, reader.GetString()));
-                        }
-                        else if (reader.PrefixEquals("xmlns"u8))
-                        {
-                            nsBindings.Add((pendingDepth, reader.GetLocalName(), reader.GetString()));
-                        }
-                        else
-                        {
-                            pendingAttrs ??= new List<(string, string, string)>(4);
-                            pendingAttrs.Add((
-                                reader.PrefixSpan.IsEmpty ? string.Empty : reader.GetPrefix(),
-                                reader.GetLocalName(),
-                                reader.GetString()));
-                        }
-                        break;
-
-                    case XmlTokenType.Text:
-                    case XmlTokenType.Whitespace:
-                    case XmlTokenType.CData:
-                        FlushPendingStart();
-                        writer.WriteString(reader.GetString());
-                        break;
-
-                    case XmlTokenType.Comment:
-                        FlushPendingStart();
-                        writer.WriteComment(reader.GetString());
-                        break;
-
-                    case XmlTokenType.ProcessingInstruction:
-                        FlushPendingStart();
-                        writer.WriteProcessingInstruction(reader.GetName(), reader.GetString());
-                        break;
-
-                    case XmlTokenType.EndElement:
-                        FlushPendingStart();
-                        int endDepth = reader.CurrentDepth;
-                        for (int i = nsBindings.Count - 1; i >= 0; i--)
-                        {
-                            if (nsBindings[i].Depth >= endDepth)
+                        case XmlTokenType.Attribute:
+                            if (reader.PrefixSpan.IsEmpty && reader.LocalNameEquals("xmlns"u8))
                             {
-                                nsBindings.RemoveAt(i);
+                                nsBindings.Add((pendingDepth, string.Empty, reader.GetString()));
+                            }
+                            else if (reader.PrefixEquals("xmlns"u8))
+                            {
+                                nsBindings.Add((pendingDepth, localNameCache.GetOrAdd(reader.LocalNameSpan), reader.GetString()));
                             }
                             else
                             {
-                                break;
+                                pendingAttrs ??= new List<(string, string, string)>(4);
+                                pendingAttrs.Add((
+                                    reader.PrefixSpan.IsEmpty ? string.Empty : localNameCache.GetOrAdd(reader.PrefixSpan),
+                                    localNameCache.GetOrAdd(reader.LocalNameSpan),
+                                    reader.GetString()));
                             }
-                        }
-                        if (!(contentsOnly && endDepth == 0))
-                        {
-                            writer.WriteEndElement();
-                        }
-                        break;
+                            break;
+
+                        case XmlTokenType.Text:
+                        case XmlTokenType.Whitespace:
+                        case XmlTokenType.CData:
+                            FlushPendingStart();
+                            if (reader.TokenType != XmlTokenType.CData && reader.ValueSpan.IndexOfAny((byte)'&', (byte)'\r') < 0)
+                            {
+                                WriteUtf8TextToWriter(writer, reader.ValueSpan, textCharBuf);
+                            }
+                            else
+                            {
+                                writer.WriteString(reader.GetString());
+                            }
+                            break;
+
+                        case XmlTokenType.Comment:
+                            FlushPendingStart();
+                            writer.WriteComment(reader.GetString());
+                            break;
+
+                        case XmlTokenType.ProcessingInstruction:
+                            FlushPendingStart();
+                            writer.WriteProcessingInstruction(reader.GetName(), reader.GetString());
+                            break;
+
+                        case XmlTokenType.EndElement:
+                            FlushPendingStart();
+                            int endDepth = reader.CurrentDepth;
+                            for (int i = nsBindings.Count - 1; i >= 0; i--)
+                            {
+                                if (nsBindings[i].Depth >= endDepth)
+                                {
+                                    nsBindings.RemoveAt(i);
+                                }
+                                else
+                                {
+                                    break;
+                                }
+                            }
+                            if (!(contentsOnly && endDepth == 0))
+                            {
+                                writer.WriteEndElement();
+                            }
+                            break;
+                    }
                 }
+            }
+            finally
+            {
+                Array.Clear(nameKeys, 0, 32);
+                Array.Clear(nameValues, 0, 32);
+                ArrayPool<byte[]>.Shared.Return(nameKeys);
+                ArrayPool<string>.Shared.Return(nameValues);
+                ArrayPool<char>.Shared.Return(textCharBuf);
+            }
+        }
+
+        private static void WriteUtf8TextToWriter(XmlDictionaryWriter writer, ReadOnlySpan<byte> utf8, char[] charBuf)
+        {
+            ReadOnlySpan<byte> remaining = utf8;
+            while (!remaining.IsEmpty)
+            {
+                OperationStatus status = Utf8.ToUtf16(remaining, charBuf, out int bytesRead, out int charsWritten, replaceInvalidSequences: false, isFinalBlock: true);
+                if (status is OperationStatus.InvalidData or OperationStatus.NeedMoreData)
+                {
+                    throw new InvalidOperationException("Serialized UTF-8 XML text contained invalid UTF-8 bytes.");
+                }
+                if (charsWritten > 0)
+                {
+                    writer.WriteChars(charBuf, 0, charsWritten);
+                }
+                remaining = remaining.Slice(bytesRead);
             }
         }
 
