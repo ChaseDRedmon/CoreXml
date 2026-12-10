@@ -206,7 +206,13 @@ namespace System.Text.Xml.CoreWCF
                 return RebuildTypeInfo(info, isRoot ? rootName : info.RootName.Name, isRoot ? namespaceUri : info.RootName.Namespace, namespaceUri);
             });
 
-            var options = new XmlSerializerOptions { TypeInfoResolver = resolver, UseXsiTypeDiscriminator = true };
+            var options = new XmlSerializerOptions
+            {
+                TypeInfoResolver = resolver,
+                UseXsiTypeDiscriminator = true,
+                DefaultIgnoreCondition = serializerContext?.Options.DefaultIgnoreCondition ?? default,
+                IgnoreNullValues = serializerContext?.Options.IgnoreNullValues ?? false,
+            };
             options.MakeReadOnly();
             return options;
         }
@@ -220,7 +226,11 @@ namespace System.Text.Xml.CoreWCF
                     p.Kind == XmlMemberKind.Element && p.NamespaceUri.Length == 0 ? memberNamespace : p.NamespaceUri,
                     p.IsRequired, p.Order, p.ShouldSerialize,
                     p.IsGetNullable, p.IsSetNullable, p.IgnoreCondition, p.ObjectCreationHandling);
-                if (p.CollectionItemName is not null || p.CollectionItemNamespace is not null)
+                if (p.IsUnwrappedCollection)
+                {
+                    rebuilt = rebuilt.WithUnwrappedCollection();
+                }
+                else if (p.CollectionItemName is not null || p.CollectionItemNamespace is not null)
                 {
                     rebuilt = rebuilt.WithCollectionItem(p.CollectionItemName, p.CollectionItemNamespace);
                 }
