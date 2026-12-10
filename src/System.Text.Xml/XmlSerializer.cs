@@ -366,19 +366,24 @@ public static partial class XmlSerializer
     public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions? options = null)
     {
         options = Prepare(options);
-        var bytes = utf8Xml.ToArray();
-        if (ByteReaderEligible(bytes, options))
+        if (ByteReaderEligible(utf8Xml, options))
         {
-            using var byteReader = new Internal.Reader.XmlByteReader(bytes, options, normalizeParserFailures: true);
-            return (T?)ReadRoot(byteReader, typeof(T), options);
+            byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
+            try
+            {
+                utf8Xml.CopyTo(rented);
+                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true);
+                return (T?)ReadRoot(byteReader, typeof(T), options);
+            }
+            finally { ArrayPool<byte>.Shared.Return(rented); }
         }
-        using var stream = new MemoryStream(bytes, false);
+        using var stream = new MemoryStream(utf8Xml.ToArray(), false);
         using var reader = options.CreateReader(stream);
         return (T?)ReadRoot(reader, typeof(T), options);
     }
 
-    /// <summary>Copies the selected bytes to an owned stream, then reads a complete document using the declared type and selected byte-reader profile.</summary>
-    /// <remarks>Null options use the shared defaults. No zero-copy or total-memory bound is implied; failures do not roll back model effects.</remarks>
+    /// <summary>Reads a complete document from UTF-8 bytes using the declared type and selected byte-reader profile.</summary>
+    /// <remarks>Null options use the shared defaults. Failures do not roll back model effects.</remarks>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static object? Deserialize(ReadOnlySpan<byte> utf8Xml, Type returnType, XmlSerializerOptions? options = null)
@@ -386,18 +391,23 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(returnType);
         _ = ValidateRootType(returnType);
         options = Prepare(options);
-        var bytes = utf8Xml.ToArray();
-        if (ByteReaderEligible(bytes, options))
+        if (ByteReaderEligible(utf8Xml, options))
         {
-            using var byteReader = new Internal.Reader.XmlByteReader(bytes, options, normalizeParserFailures: true);
-            return ReadRoot(byteReader, returnType, options);
+            byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
+            try
+            {
+                utf8Xml.CopyTo(rented);
+                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true);
+                return ReadRoot(byteReader, returnType, options);
+            }
+            finally { ArrayPool<byte>.Shared.Return(rented); }
         }
-        using var stream = new MemoryStream(bytes, false);
+        using var stream = new MemoryStream(utf8Xml.ToArray(), false);
         using var reader = options.CreateReader(stream);
         return ReadRoot(reader, returnType, options);
     }
 
-    /// <summary>Copies input to an owned stream, then reads with explicit options and metadata using the selected byte-reader profile. No zero-copy or total-memory bound is implied.</summary>
+    /// <summary>Reads UTF-8 bytes with explicit options and metadata using the selected byte-reader profile.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo)
@@ -405,18 +415,23 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         options = Prepare(options);
-        var bytes = utf8Xml.ToArray();
-        if (ByteReaderEligible(bytes, options))
+        if (ByteReaderEligible(utf8Xml, options))
         {
-            using var byteReader = new Internal.Reader.XmlByteReader(bytes, options, normalizeParserFailures: true);
-            return (T?)ReadRoot(byteReader, typeof(T), options, typeInfo);
+            byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
+            try
+            {
+                utf8Xml.CopyTo(rented);
+                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true);
+                return (T?)ReadRoot(byteReader, typeof(T), options, typeInfo);
+            }
+            finally { ArrayPool<byte>.Shared.Return(rented); }
         }
-        using var stream = new MemoryStream(bytes, false);
+        using var stream = new MemoryStream(utf8Xml.ToArray(), false);
         using var reader = options.CreateReader(stream);
         return (T?)ReadRoot(reader, typeof(T), options, typeInfo);
     }
 
-    /// <summary>Copies input to an owned stream, then reads using metadata.Type and explicit options with the selected byte-reader profile. No zero-copy or total-memory bound is implied.</summary>
+    /// <summary>Reads UTF-8 bytes using metadata.Type and explicit options with the selected byte-reader profile.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static object? Deserialize(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions options, XmlTypeInfo typeInfo)
@@ -425,13 +440,18 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(options);
         _ = ValidateRootType(typeInfo.Type);
         options = Prepare(options);
-        var bytes = utf8Xml.ToArray();
-        if (ByteReaderEligible(bytes, options))
+        if (ByteReaderEligible(utf8Xml, options))
         {
-            using var byteReader = new Internal.Reader.XmlByteReader(bytes, options, normalizeParserFailures: true);
-            return ReadRoot(byteReader, typeInfo.Type, options, typeInfo);
+            byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
+            try
+            {
+                utf8Xml.CopyTo(rented);
+                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true);
+                return ReadRoot(byteReader, typeInfo.Type, options, typeInfo);
+            }
+            finally { ArrayPool<byte>.Shared.Return(rented); }
         }
-        using var stream = new MemoryStream(bytes, false);
+        using var stream = new MemoryStream(utf8Xml.ToArray(), false);
         using var reader = options.CreateReader(stream);
         return ReadRoot(reader, typeInfo.Type, options, typeInfo);
     }
@@ -526,6 +546,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(returnType);
         ArgumentNullException.ThrowIfNull(context);
         _ = ValidateRootType(returnType);
+        if (context.TryDeserializeChars(returnType, xml.AsSpan(), out object? value)) return value;
         return Deserialize(xml, returnType, context.Options);
     }
 
@@ -538,6 +559,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(returnType);
         ArgumentNullException.ThrowIfNull(context);
         _ = ValidateRootType(returnType);
+        if (context.TryDeserializeChars(returnType, xml, out object? value)) return value;
         return Deserialize(xml, returnType, context.Options);
     }
 
@@ -548,6 +570,7 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(xml);
         ArgumentNullException.ThrowIfNull(context);
+        if (context.TryDeserializeStream(typeof(T), xml, out object? value)) return (T?)value;
         return Deserialize<T>(xml, context.Options);
     }
 
@@ -561,6 +584,7 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(returnType);
         ArgumentNullException.ThrowIfNull(context);
         _ = ValidateRootType(returnType);
+        if (context.TryDeserializeStream(returnType, xml, out object? value)) return value;
         return Deserialize(xml, returnType, context.Options);
     }
 
@@ -816,25 +840,82 @@ public static partial class XmlSerializer
     // invoking any serializer side effects; returns true only when the byte reader completes without
     // falling back, so the real parse is guaranteed to succeed with the byte reader and a fallback
     // never repeats user-visible side effects (constructors, setters, converters or callbacks).
-    private static bool ByteReaderEligible(byte[] bytes, XmlSerializerOptions options)
+    private static bool ByteReaderEligible(ReadOnlySpan<byte> bytes, XmlSerializerOptions options)
     {
+        if (bytes.IsEmpty || (bytes.Length > options.MaxCharactersInDocument && Encoding.UTF8.GetCharCount(bytes) > options.MaxCharactersInDocument))
+            return false;
         try
         {
-            using var reader = new Internal.Reader.XmlByteReader(bytes, options);
+            var reader = new Utf8XmlTokenReader(bytes, isFinalBlock: true, new Utf8XmlReaderState(
+                new Utf8XmlReaderOptions { Edition = options.XmlEdition, MaxDepth = options.MaxDepth }));
             while (reader.Read())
             {
-                // Structural pass only: no converters, constructors, setters or lifecycle callbacks.
+                XmlTokenType kind = reader.TokenType;
+                if (kind == XmlTokenType.XmlDeclaration)
+                {
+                    // XmlByteReader defers XML 1.1 declarations and non-"utf-8" (e.g. "utf8") encodings to CandidateXmlReader.
+                    if (!IsByteReaderDeclarationCompatible(reader.ValueSpan)) return false;
+                }
+                else if (kind == XmlTokenType.StartElement)
+                {
+                    if (reader.PrefixEquals("xmlns"u8)) return false;
+                }
+                else if (kind == XmlTokenType.Attribute)
+                {
+                    // Defer reserved xml:/xmlns: namespace edge cases to CandidateXmlReader for exact diagnostics.
+                    if (reader.PrefixEquals("xml"u8) && reader.LocalNameEquals("space"u8))
+                    {
+                        if (!reader.ValueTextEquals("default"u8))
+                            return false;
+                    }
+                    else if (reader.NameEquals("xmlns"u8))
+                    {
+                        if (reader.ValueTextEquals("http://www.w3.org/XML/1998/namespace"u8) ||
+                            reader.ValueTextEquals("http://www.w3.org/2000/xmlns/"u8))
+                            return false;
+                    }
+                    else if (reader.PrefixEquals("xmlns"u8))
+                    {
+                        if (reader.LocalNameEquals("xmlns"u8) ||
+                            reader.ValueTextEquals(""u8) ||
+                            (reader.LocalNameEquals("xml"u8)
+                                ? !reader.ValueTextEquals("http://www.w3.org/XML/1998/namespace"u8)
+                                : (reader.ValueTextEquals("http://www.w3.org/XML/1998/namespace"u8) ||
+                                   reader.ValueTextEquals("http://www.w3.org/2000/xmlns/"u8))))
+                            return false;
+                    }
+                }
             }
             return true;
         }
-        catch (Internal.Reader.XmlByteReaderFallbackException)
+        catch (Exception ex) when (ex is FormatException or NotSupportedException or InvalidOperationException)
         {
             return false;
         }
-        catch (Internal.Reader.ParserFailure)
-        {
-            return false;
-        }
+    }
+
+    private static bool IsByteReaderDeclarationCompatible(ReadOnlySpan<byte> decl)
+    {
+        if (decl.IndexOf("1.1"u8) >= 0) return false;
+        int encIdx = decl.IndexOf("encoding"u8);
+        if (encIdx < 0) return true;
+        int i = encIdx + 8;
+        while (i < decl.Length && decl[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n') i++;
+        if (i >= decl.Length || decl[i] != (byte)'=') return false;
+        i++;
+        while (i < decl.Length && decl[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n') i++;
+        if (i >= decl.Length || (decl[i] != (byte)'"' && decl[i] != (byte)'\'')) return false;
+        byte quote = decl[i++];
+        int start = i;
+        while (i < decl.Length && decl[i] != quote) i++;
+        if (i >= decl.Length) return false;
+        ReadOnlySpan<byte> enc = decl.Slice(start, i - start);
+        return enc.Length == 5 &&
+               (enc[0] | 0x20) == (byte)'u' &&
+               (enc[1] | 0x20) == (byte)'t' &&
+               (enc[2] | 0x20) == (byte)'f' &&
+               enc[3] == (byte)'-' &&
+               enc[4] == (byte)'8';
     }
 
     // Shared production binding seam; callers supply prepared options and either an owned reader or a caller-owned CoreXmlReader.

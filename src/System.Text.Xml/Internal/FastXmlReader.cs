@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Text;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -268,6 +269,149 @@ public ref struct FastXmlReader
             i = segEnd;
         }
         return text.ToString();
+    }
+
+    private bool TryReadSimpleElementUtf8(out ReadOnlySpan<byte> trimmed)
+    {
+        int start = _i;
+        int lt = _bytes.Slice(start).IndexOf((byte)'<');
+        if (lt < 0 || start + lt + 1 >= _bytes.Length || _bytes[start + lt + 1] != (byte)'/')
+        {
+            StructuralError = true;
+            trimmed = default;
+            return false;
+        }
+        int closeTagStart = start + lt;
+        int gt = IndexOf((byte)'>', closeTagStart + 2);
+        if (gt < 0 || !NameMatchesTop(CloseName(closeTagStart + 2, gt)))
+        {
+            StructuralError = true;
+            trimmed = default;
+            return false;
+        }
+        PopName();
+        PopNamespace();
+        _i = gt + 1;
+
+        ReadOnlySpan<byte> raw = _bytes.Slice(start, lt);
+        int s = 0;
+        while (s < raw.Length && raw[s] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n') s++;
+        int e = raw.Length;
+        while (e > s && raw[e - 1] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n') e--;
+        trimmed = raw.Slice(s, e - s);
+        if (trimmed.IsEmpty)
+        {
+            StructuralError = true;
+            return false;
+        }
+        return true;
+    }
+
+    public bool TryReadInt32(out int value)
+    {
+        if (TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s) &&
+            Utf8Parser.TryParse(s, out value, out int c) && c == s.Length)
+            return true;
+        value = 0;
+        StructuralError = true;
+        return false;
+    }
+
+    public bool TryReadInt64(out long value)
+    {
+        if (TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s) &&
+            Utf8Parser.TryParse(s, out value, out int c) && c == s.Length)
+            return true;
+        value = 0;
+        StructuralError = true;
+        return false;
+    }
+
+    public bool TryReadBoolean(out bool value)
+    {
+        if (TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s))
+        {
+            if (s.SequenceEqual("true"u8) || s.SequenceEqual("1"u8)) { value = true; return true; }
+            if (s.SequenceEqual("false"u8) || s.SequenceEqual("0"u8)) { value = false; return true; }
+        }
+        value = false;
+        StructuralError = true;
+        return false;
+    }
+
+    public bool TryReadDouble(out double value)
+    {
+        if (TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s))
+        {
+            if (s.SequenceEqual("INF"u8)) { value = double.PositiveInfinity; return true; }
+            if (s.SequenceEqual("-INF"u8)) { value = double.NegativeInfinity; return true; }
+            if (s.SequenceEqual("NaN"u8)) { value = double.NaN; return true; }
+            if (!(s[0] is (byte)'I' or (byte)'i' or (byte)'N' or (byte)'n' ||
+                  (s.Length > 1 && s[0] is (byte)'+' or (byte)'-' && s[1] is (byte)'I' or (byte)'i' or (byte)'N' or (byte)'n')) &&
+                Utf8Parser.TryParse(s, out value, out int c) && c == s.Length)
+                return true;
+        }
+        value = 0;
+        StructuralError = true;
+        return false;
+    }
+
+    public bool TryReadFloat(out float value)
+    {
+        if (TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s))
+        {
+            if (s.SequenceEqual("INF"u8)) { value = float.PositiveInfinity; return true; }
+            if (s.SequenceEqual("-INF"u8)) { value = float.NegativeInfinity; return true; }
+            if (s.SequenceEqual("NaN"u8)) { value = float.NaN; return true; }
+            if (!(s[0] is (byte)'I' or (byte)'i' or (byte)'N' or (byte)'n' ||
+                  (s.Length > 1 && s[0] is (byte)'+' or (byte)'-' && s[1] is (byte)'I' or (byte)'i' or (byte)'N' or (byte)'n')) &&
+                Utf8Parser.TryParse(s, out value, out int c) && c == s.Length)
+                return true;
+        }
+        value = 0;
+        StructuralError = true;
+        return false;
+    }
+
+    public bool TryReadDecimal(out decimal value)
+    {
+        if (TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s) &&
+            s.IndexOfAny((byte)'e', (byte)'E') < 0 &&
+            Utf8Parser.TryParse(s, out value, out int c) && c == s.Length)
+            return true;
+        value = 0;
+        StructuralError = true;
+        return false;
+    }
+
+    public bool TryReadGuid(out Guid value)
+    {
+        if (TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s) &&
+            Utf8Parser.TryParse(s, out value, out int c) && c == s.Length)
+            return true;
+        value = default;
+        StructuralError = true;
+        return false;
+    }
+
+    public bool TryReadDateTime(out DateTime value)
+    {
+        if (TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s) &&
+            ScalarCalendar.TryParseDateTimeUtf8(s, out value))
+            return true;
+        value = default;
+        StructuralError = true;
+        return false;
+    }
+
+    public bool TryReadDateTimeOffset(out DateTimeOffset value)
+    {
+        if (TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s) &&
+            ScalarCalendar.TryParseDateTimeOffsetUtf8(s, out value))
+            return true;
+        value = default;
+        StructuralError = true;
+        return false;
     }
 
     private readonly int FindNextMarkupInText(int from, int limit)
@@ -1346,47 +1490,66 @@ public ref struct FastXmlReader
     {
         int firstAmp = text.IndexOf((byte)'&');
         if (firstAmp < 0) return TryDecodeValue(text, out var plain) ? plain : "";
-        var sb = new StringBuilder(text.Length);
-        int i = 0;
-        while (i < text.Length)
+        char[]? rented = text.Length > 256 ? ArrayPool<char>.Shared.Rent(text.Length) : null;
+        try
         {
-            int amp = text.Slice(i).IndexOf((byte)'&');
-            if (amp < 0)
+            Span<char> dest = rented is not null ? rented.AsSpan(0, text.Length) : stackalloc char[text.Length];
+            int written = 0;
+            int i = 0;
+            while (i < text.Length)
             {
-                if (!TryDecodeValue(text.Slice(i), out var tail)) return "";
-                sb.Append(tail);
-                break;
+                int amp = text.Slice(i).IndexOf((byte)'&');
+                if (amp < 0)
+                {
+                    ReadOnlySpan<byte> tail = text.Slice(i);
+                    if (!IsValidXmlUtf8(tail))
+                    {
+                        StructuralError = true;
+                        return "";
+                    }
+                    written += Encoding.UTF8.GetChars(tail, dest.Slice(written));
+                    break;
+                }
+                if (amp > 0)
+                {
+                    ReadOnlySpan<byte> run = text.Slice(i, amp);
+                    if (!IsValidXmlUtf8(run))
+                    {
+                        StructuralError = true;
+                        return "";
+                    }
+                    written += Encoding.UTF8.GetChars(run, dest.Slice(written));
+                }
+                int refStart = i + amp + 1;
+                int semi = text.Slice(refStart).IndexOf((byte)';');
+                if (semi < 0)
+                {
+                    StructuralError = true;
+                    return "";
+                }
+                ReadOnlySpan<byte> entity = text.Slice(refStart, semi);
+                if (!TryAppendEntity(dest, ref written, entity))
+                {
+                    StructuralError = true;
+                    return "";
+                }
+                i = refStart + semi + 1;
             }
-            if (amp > 0)
-            {
-                if (!TryDecodeValue(text.Slice(i, amp), out var run)) return "";
-                sb.Append(run);
-            }
-            int refStart = i + amp + 1;
-            int semi = text.Slice(refStart).IndexOf((byte)';');
-            if (semi < 0)
-            {
-                StructuralError = true;
-                return "";
-            }
-            ReadOnlySpan<byte> entity = text.Slice(refStart, semi);
-            if (!TryAppendEntity(sb, entity))
-            {
-                StructuralError = true;
-                return "";
-            }
-            i = refStart + semi + 1;
+            return written == 0 ? "" : new string(dest.Slice(0, written));
         }
-        return sb.ToString();
+        finally
+        {
+            if (rented is not null) ArrayPool<char>.Shared.Return(rented);
+        }
     }
 
-    private static bool TryAppendEntity(StringBuilder sb, ReadOnlySpan<byte> entity)
+    private static bool TryAppendEntity(Span<char> dest, ref int written, ReadOnlySpan<byte> entity)
     {
-        if (entity.SequenceEqual("amp"u8)) { sb.Append('&'); return true; }
-        if (entity.SequenceEqual("lt"u8)) { sb.Append('<'); return true; }
-        if (entity.SequenceEqual("gt"u8)) { sb.Append('>'); return true; }
-        if (entity.SequenceEqual("quot"u8)) { sb.Append('"'); return true; }
-        if (entity.SequenceEqual("apos"u8)) { sb.Append('\''); return true; }
+        if (entity.SequenceEqual("amp"u8)) { dest[written++] = '&'; return true; }
+        if (entity.SequenceEqual("lt"u8)) { dest[written++] = '<'; return true; }
+        if (entity.SequenceEqual("gt"u8)) { dest[written++] = '>'; return true; }
+        if (entity.SequenceEqual("quot"u8)) { dest[written++] = '"'; return true; }
+        if (entity.SequenceEqual("apos"u8)) { dest[written++] = '\''; return true; }
         if (entity.Length > 1 && entity[0] == (byte)'#')
         {
             bool hex = entity[1] == (byte)'x';
@@ -1394,13 +1557,11 @@ public ref struct FastXmlReader
                 return false;
             if (value < 0x10000)
             {
-                sb.Append((char)value);
+                dest[written++] = (char)value;
                 return true;
             }
-            int high = 0xD800 + (int)((value - 0x10000) >> 10);
-            int low = 0xDC00 + (int)((value - 0x10000) & 0x3FF);
-            sb.Append((char)high);
-            sb.Append((char)low);
+            dest[written++] = (char)(0xD800 + (int)((value - 0x10000) >> 10));
+            dest[written++] = (char)(0xDC00 + (int)((value - 0x10000) & 0x3FF));
             return true;
         }
         return false;

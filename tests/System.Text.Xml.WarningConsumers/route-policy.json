@@ -936,9 +936,9 @@
           "entry": "Deserialize<T>(ReadOnlySpan<byte>,XmlSerializerOptions?)",
           "anchors": [
             "Prepare(options)",
-            "ByteReaderEligible(bytes,options)",
+            "ByteReaderEligible(utf8Xml,options)",
             "ReadRoot(byteReader,typeof(T),options)",
-            "newMemoryStream(bytes,false)",
+            "newMemoryStream(utf8Xml.ToArray(),false)",
             "ReadRoot(reader,typeof(T),options)"
           ],
           "forward": null
@@ -959,9 +959,9 @@
           "anchors": [
             "ValidateRootType(returnType)",
             "Prepare(options)",
-            "ByteReaderEligible(bytes,options)",
+            "ByteReaderEligible(utf8Xml,options)",
             "ReadRoot(byteReader,returnType,options)",
-            "newMemoryStream(bytes,false)",
+            "newMemoryStream(utf8Xml.ToArray(),false)",
             "ReadRoot(reader,returnType,options)"
           ],
           "forward": null
@@ -981,9 +981,9 @@
           "entry": "Deserialize<T>(ReadOnlySpan<byte>,XmlSerializerOptions,XmlTypeInfo<T>)",
           "anchors": [
             "Prepare(options)",
-            "ByteReaderEligible(bytes,options)",
+            "ByteReaderEligible(utf8Xml,options)",
             "ReadRoot(byteReader,typeof(T),options,typeInfo)",
-            "newMemoryStream(bytes,false)",
+            "newMemoryStream(utf8Xml.ToArray(),false)",
             "ReadRoot(reader,typeof(T),options,typeInfo)"
           ],
           "forward": null
@@ -1004,9 +1004,9 @@
           "anchors": [
             "ValidateRootType(typeInfo.Type)",
             "Prepare(options)",
-            "ByteReaderEligible(bytes,options)",
+            "ByteReaderEligible(utf8Xml,options)",
             "ReadRoot(byteReader,typeInfo.Type,options,typeInfo)",
-            "newMemoryStream(bytes,false)",
+            "newMemoryStream(utf8Xml.ToArray(),false)",
             "ReadRoot(reader,typeInfo.Type,options,typeInfo)"
           ],
           "forward": null
@@ -1471,9 +1471,9 @@
           "entry": "Deserialize<T>(ReadOnlySpan<byte>,XmlSerializerOptions?)",
           "anchors": [
             "Prepare(options)",
-            "ByteReaderEligible(bytes,options)",
+            "ByteReaderEligible(utf8Xml,options)",
             "ReadRoot(byteReader,typeof(T),options)",
-            "newMemoryStream(bytes,false)",
+            "newMemoryStream(utf8Xml.ToArray(),false)",
             "ReadRoot(reader,typeof(T),options)"
           ],
           "forward": null
@@ -1503,9 +1503,9 @@
           "anchors": [
             "ValidateRootType(returnType)",
             "Prepare(options)",
-            "ByteReaderEligible(bytes,options)",
+            "ByteReaderEligible(utf8Xml,options)",
             "ReadRoot(byteReader,returnType,options)",
-            "newMemoryStream(bytes,false)",
+            "newMemoryStream(utf8Xml.ToArray(),false)",
             "ReadRoot(reader,returnType,options)"
           ],
           "forward": null
