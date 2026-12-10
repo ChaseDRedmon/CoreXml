@@ -8,7 +8,6 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Xml;
 using Xunit;
-using R = System.Text.Xml.Utf8XmlReader;
 using W = System.Text.Xml.Utf8XmlWriter;
 
 namespace SystemTextXml.Tests;
@@ -331,13 +330,19 @@ public sealed class P3TokenClosureTests
         await writer.DocumentWhitespaceAsync("\r\n"); await writer.StartElementAsync("r");
         await writer.FullEndElementAsync(); await writer.DocumentWhitespaceAsync("\t"); await writer.CompleteAsync();
         Assert.Equal(expected, stream.ToArray()); Assert.Equal(stream.Length, writer.CompletedWriteBytes);
-        var reader = new R(null, false, true, true, true);
-        var tokens = reader.Feed(expected, true, out int consumed);
-        Assert.Equal(expected.Length, consumed); Assert.Equal((long)expected.Length, reader.BytesProcessed);
-        Assert.True(reader.HasUtf8Preamble);
-        Assert.Equal(new[] { R.TokenKind.XmlDeclaration, R.TokenKind.DocumentWhitespace, R.TokenKind.StartElement,
-            R.TokenKind.EndElement, R.TokenKind.DocumentWhitespace }, tokens.Select(t => t.Kind));
-        Assert.Equal("\n", tokens[1].Value); Assert.Equal("\t", tokens[^1].Value);
+        var reader = new Utf8XmlReader(expected, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions { Edition = Xml10Edition.Fifth }));
+        var kinds = new List<XmlTokenType>();
+        var wsValues = new List<string>();
+        while (reader.Read())
+        {
+            kinds.Add(reader.TokenType);
+            if (reader.TokenType == XmlTokenType.Whitespace)
+                wsValues.Add(reader.GetString());
+        }
+        Assert.Equal(expected.Length, reader.BytesConsumed);
+        Assert.Equal(new[] { XmlTokenType.XmlDeclaration, XmlTokenType.Whitespace, XmlTokenType.StartElement,
+            XmlTokenType.EndElement, XmlTokenType.Whitespace }, kinds);
+        Assert.Equal(new[] { "\n", "\t" }, wsValues, StringComparer.Ordinal);
     }
 
     [Theory]
@@ -361,67 +366,6 @@ public sealed class P3TokenClosureTests
     }
 
     [Fact]
-    public void Physical_preamble_observation_changes_only_on_admitted_prefix_bytes()
-    {
-        var reader = new R(); Assert.Null(reader.HasUtf8Preamble);
-        reader.Feed(new byte[] { 0xEF }, false, out _); Assert.Null(reader.HasUtf8Preamble);
-        reader.Feed(new byte[] { 0xBB }, false, out _); Assert.Null(reader.HasUtf8Preamble);
-        reader.Feed(new byte[] { 0xBF }, false, out _); Assert.True(reader.HasUtf8Preamble);
-        reader.Feed("<r>\uFEFF</r>"u8, true, out _); Assert.True(reader.HasUtf8Preamble);
-        var limited = new R(new(MaxDocumentBytes: 2));
-        Assert.Throws<R.PolicyException>(() => limited.Feed(new byte[] { 0xEF, 0xBB, 0xBF }, false, out _));
-        Assert.Equal(2L, limited.BytesProcessed); Assert.Null(limited.HasUtf8Preamble);
-        var mismatch = new R();
-        Assert.Throws<FormatException>(() => mismatch.Feed(new byte[] { 0xFF }, false, out _));
-        Assert.False(mismatch.HasUtf8Preamble); Assert.Equal(1L, mismatch.BytesProcessed);
-    }
-
-    [Fact]
-    public async Task Sync_and_async_short_reads_share_namespaces_preamble_and_eof()
-    {
-        byte[] bytes = "\uFEFF<r xmlns='u' xmlns:p='v'><p:c a='é😀'/><c/></r>"u8.ToArray();
-        var expected = new R(namespaceAware: true).Feed(bytes, true, out _);
-        using var stream = new ShortReads(bytes);
-        using var reader = new Utf8XmlStreamReader(stream, 7, new(MaxDocumentBytes: bytes.Length), true, false, false, false, true);
-        var actual = new List<R.Token>(); bool eof = false;
-        for (int call = 0; call <= bytes.Length + 1; call++)
-        {
-            var batch = call % 2 == 0 ? reader.Read() : await reader.ReadAsync();
-            if (batch is null) { eof = true; break; }
-            actual.AddRange(batch);
-        }
-        Assert.True(eof); Assert.Equal(expected, actual.ToArray());
-        Assert.Equal((long)bytes.Length, reader.BytesProcessed); Assert.Equal((ulong)bytes.Length, reader.CompletedReadBytes);
-        Assert.True(reader.HasUtf8Preamble); int reads = stream.Requests.Count;
-        Assert.Null(reader.Read()); Assert.Null(await reader.ReadAsync()); Assert.Equal(reads, stream.Requests.Count);
-        Assert.True(stream.SyncReads > 0); Assert.True(stream.AsyncReads > 0);
-        Assert.Equal(Enumerable.Range(0, bytes.Length + 1).Select(i => Math.Min(7, bytes.Length - i + 1)), stream.Requests);
-        Assert.True(actual.Single(t => t.Kind == R.TokenKind.StartElement && string.Equals(t.Name, "p:c", StringComparison.Ordinal)).HasExpandedName("c", "v"));
-        Assert.True(actual.Last().HasExpandedName("r", "u"));
-    }
-
-    [Fact]
-    public async Task Completed_reads_distinguish_transport_read_ahead_from_scalar_detection_and_quota_admission()
-    {
-        byte[] original = [60, 114, 62, 0xED, 0xA0, 0x80];
-        foreach (bool asynchronous in new[] { false, true })
-        {
-            using var stream = new MemoryStream(original, writable: false);
-            using var reader = new Utf8XmlStreamReader(stream, 16);
-            if (asynchronous) await Assert.ThrowsAsync<FormatException>(() => reader.ReadAsync().AsTask());
-            else Assert.Throws<FormatException>(() => reader.Read());
-            Assert.Equal(6UL, reader.CompletedReadBytes); Assert.Equal(5L, reader.BytesProcessed);
-            Assert.True(stream.CanRead);
-        }
-        using var quotaStream = new MemoryStream("<r/> "u8.ToArray(), writable: false);
-        using var quotaReader = new Utf8XmlStreamReader(quotaStream, 16, new(MaxDocumentBytes: 4), false, false, false, false, true);
-        var error = Assert.Throws<R.PolicyException>(() => quotaReader.Read());
-        Assert.Equal(R.FailureKind.ResourceLimit, error.Kind);
-        Assert.Equal(5UL, quotaReader.CompletedReadBytes); Assert.Equal(4L, quotaReader.BytesProcessed);
-        Assert.Throws<InvalidOperationException>(() => quotaReader.Read());
-    }
-
-    [Fact]
     public void Supplementary_names_and_nested_prefix_rebinding_restore_parent_identity()
     {
         var sink = new ArrayBufferWriter<byte>(); var writer = Writer(sink, ns: true);
@@ -430,30 +374,10 @@ public sealed class P3TokenClosureTests
         writer.StartElement("p:d"); writer.EndElement(); writer.FullEndElement(); writer.Complete();
         byte[] expected = "<p:\U00010000 xmlns:p=\"u\"><p:c xmlns:p=\"v\"></p:c><p:d/></p:\U00010000>"u8.ToArray();
         Assert.Equal(expected, sink.WrittenSpan.ToArray());
-        var tokens = new R(namespaceAware: true).Feed(expected, true, out int consumed);
-        Assert.Equal(expected.Length, consumed);
-        var elements = tokens.Where(t => t.Kind is R.TokenKind.StartElement or R.TokenKind.EndElement).ToArray();
+        var tokens = PullTokenTestHelper.ReadAll(expected);
+        var elements = tokens.Where(t => t.Kind is PullTokenKind.StartElement or PullTokenKind.EndElement).ToArray();
         Assert.Equal(new[] { "p:\U00010000", "p:c", "p:c", "p:d", "p:d", "p:\U00010000" }, elements.Select(t => t.Name), StringComparer.Ordinal);
         Assert.Equal(new[] { "u", "v", "v", "u", "u", "u" }, elements.Select(t => t.NamespaceUri), StringComparer.Ordinal);
-        Assert.True(elements[0].HasExpandedName("\U00010000", "u"));
-        Assert.True(elements[1].HasExpandedName("c", "v")); // Stored identity survives the subsequent pop.
-        Assert.True(elements[^1].HasExpandedName("\U00010000", "u"));
-    }
-
-    [Theory]
-    [InlineData("StartElement", "p:c", "c", "u", true)]
-    [InlineData("Attribute", "a", "a", "", true)]
-    [InlineData("NamespaceDeclaration", "xmlns:p", "p", "http://www.w3.org/2000/xmlns/", true)]
-    [InlineData("ProcessingInstruction", "p", "p", "", false)]
-    [InlineData("XmlDeclaration", "xml", "xml", "", false)]
-    [InlineData("StartElement", "a:b:c", "c", "u", false)]
-    [InlineData("StartElement", ":c", "c", "u", false)]
-    public void Expanded_name_matching_uses_stored_identity_not_lexical_prefix(string kind, string name, string local, string uri, bool matches)
-    {
-        var token = new R.Token(Enum.Parse<R.TokenKind>(kind), name, "") { NamespaceUri = uri };
-        Assert.Equal(matches, token.HasExpandedName(("!" + local + "!").AsSpan(1, local.Length), uri));
-        Assert.False(token.HasExpandedName("", uri)); Assert.False(token.HasExpandedName(local, uri + "x"));
-        Assert.Equal(token, token with { });
     }
 
     [Fact]
@@ -506,10 +430,9 @@ public sealed class P3TokenClosureTests
         await asynchronous.StartElementAsync("r"); await asynchronous.CDataSectionsAsync(value);
         await asynchronous.EndElementAsync(); await asynchronous.CompleteAsync();
         Assert.Equal(expected, stream.ToArray());
-        var tokens = new R(lexicalMode: true).Feed(expected, true, out int consumed);
-        Assert.Equal(expected.Length, consumed);
-        Assert.Equal(R.TokenKind.StartElement, tokens[0].Kind); Assert.Equal(R.TokenKind.EndElement, tokens[^1].Kind);
-        Assert.All(tokens[1..^1], token => Assert.Equal(R.TokenKind.CData, token.Kind));
+        var tokens = PullTokenTestHelper.ReadAll(expected, resolveNamespaces: false);
+        Assert.Equal(PullTokenKind.StartElement, tokens[0].Kind); Assert.Equal(PullTokenKind.EndElement, tokens[^1].Kind);
+        Assert.All(tokens[1..^1], token => Assert.Equal(PullTokenKind.CData, token.Kind));
         string[] sections = string.Equals(value, "a]]>b]]>c", StringComparison.Ordinal) ? new[] { "a]]", ">b]]", ">c" } : new[] { value };
         Assert.Equal(sections, tokens[1..^1].Select(token => token.Value), StringComparer.Ordinal);
         using var native = Native(expected); native.MoveToContent();
@@ -529,93 +452,18 @@ public sealed class P3TokenClosureTests
         await asynchronous.DocumentWhitespaceAsync(prolog); await asynchronous.StartElementAsync("r");
         await asynchronous.EndElementAsync(); await asynchronous.DocumentWhitespaceAsync(epilog); await asynchronous.CompleteAsync();
         Assert.Equal(expected, output.ToArray());
-        var reader = new R(null, false, true, false, true);
-        var tokens = new List<R.Token>();
-        for (int i = 0; i < expected.Length; i++)
-        {
-            tokens.AddRange(reader.Feed(expected.AsSpan(i, 1), i == expected.Length - 1, out int consumed));
-            Assert.Equal(1, consumed);
-        }
-        Assert.Equal(new[] { R.TokenKind.DocumentWhitespace, R.TokenKind.StartElement,
-            R.TokenKind.EndElement, R.TokenKind.DocumentWhitespace }, tokens.Select(token => token.Kind));
-        Assert.Equal(" \t\n\n", tokens[0].Value); Assert.Equal("\n\t ", tokens[^1].Value);
-        Assert.All(tokens.Where(token => token.Kind == R.TokenKind.DocumentWhitespace), token =>
-        { Assert.Equal("", token.Name); Assert.Equal("", token.NamespaceUri); });
-        Assert.Equal((long)expected.Length, reader.BytesProcessed);
-        Assert.Equal(new[] { R.TokenKind.StartElement, R.TokenKind.EndElement },
-            new R(lexicalMode: true).Feed(expected, true, out _).Select(token => token.Kind));
-        Assert.Equal(9, (int)R.TokenKind.DocumentWhitespace);
-        Assert.Throws<ArgumentException>(() => new R(null, false, false, false, true));
-        var constructor = typeof(R).GetConstructor(new[] { typeof(R.Limits), typeof(bool), typeof(bool), typeof(bool), typeof(bool) });
-        Assert.NotNull(constructor); Assert.All(constructor!.GetParameters(), parameter => Assert.False(parameter.IsOptional));
-        using var input = new ShortReads(expected);
-        using (var streamed = new Utf8XmlStreamReader(input, 7, null, false, true, false, true))
-        {
-            var actual = new List<R.Token>(); R.Token[]? last = null;
-            while (await streamed.ReadAsync() is { } batch) { last = batch; actual.AddRange(batch); }
-            Assert.Equal(tokens.ToArray(), actual.ToArray());
-            Assert.NotNull(last); Assert.Equal(R.TokenKind.DocumentWhitespace, last![^1].Kind);
-            Assert.Null(streamed.Read()); Assert.Equal((long)expected.Length, streamed.BytesProcessed);
-        }
-        Assert.True(input.CanRead);
-    }
 
-    [Fact]
-    public void Namespace_aliases_default_attributes_and_delayed_tokens_keep_owned_identity()
-    {
-        var reader = new R(namespaceAware: true);
-        Assert.Empty(reader.Feed("<p:r a='v' q:id='7' xmlns='d' xmlns:p='u'"u8, false, out _));
-        var first = reader.Feed(" xmlns:q='u'>"u8, false, out _);
-        var rest = reader.Feed("<q:c xmlns:q='v'/><q:c/></p:r>"u8, true, out _);
-        Assert.Equal(new[] { R.TokenKind.StartElement, R.TokenKind.Attribute, R.TokenKind.Attribute,
-            R.TokenKind.NamespaceDeclaration, R.TokenKind.NamespaceDeclaration, R.TokenKind.NamespaceDeclaration }, first.Select(token => token.Kind));
-        Assert.True(first[0].HasExpandedName("r", "u"));
-        Assert.True(first[1].HasExpandedName("a", "")); Assert.False(first[1].HasExpandedName("a", "d"));
-        Assert.True(first[2].HasExpandedName("id", "u"));
-        Assert.True(first[3].HasExpandedName("xmlns", "http://www.w3.org/2000/xmlns/"));
-        Assert.True(first[4].HasExpandedName("p", "http://www.w3.org/2000/xmlns/"));
-        Assert.True(first[5].HasExpandedName("q", "http://www.w3.org/2000/xmlns/"));
-        Assert.Equal(new[] { "v", "v", "u", "u", "u" },
-            rest.Where(token => token.Kind is R.TokenKind.StartElement or R.TokenKind.EndElement).Select(token => token.NamespaceUri), StringComparer.Ordinal);
-        Assert.True(first[2].HasExpandedName("!id!".AsSpan(1, 2), "!u!".AsSpan(1, 1)));
-        Assert.False(first[2].HasExpandedName("ID", "u")); Assert.False(first[2].HasExpandedName("id", "U"));
-    }
+        var rKeep = new Utf8XmlReader(expected, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions { SkipWhitespace = false }));
+        var kept = new List<(XmlTokenType Kind, string Value)>();
+        while (rKeep.Read()) kept.Add((rKeep.TokenType, rKeep.TokenType == XmlTokenType.Whitespace ? rKeep.GetString() : ""));
+        Assert.Equal(new[] { XmlTokenType.Whitespace, XmlTokenType.StartElement, XmlTokenType.EndElement, XmlTokenType.Whitespace }, kept.Select(t => t.Kind));
+        Assert.Equal(" \t\n\n", kept[0].Value); Assert.Equal("\n\t ", kept[^1].Value);
+        Assert.Equal(expected.Length, rKeep.BytesConsumed);
 
-    [Theory]
-    [InlineData("<!DOCTYPE r><r/>", true)]
-    [InlineData("<r><!DOCTYPE c></r>", false)]
-    [InlineData("<r/><!DOCTYPE r>", false)]
-    public void Normal_doctype_placement_distinguishes_prolog_policy_from_document_grammar(string xml, bool prolog)
-    {
-        var reader = new R(lexicalMode: true);
-        if (prolog)
-        {
-            var error = Assert.Throws<R.PolicyException>(() => reader.Feed(Encoding.UTF8.GetBytes(xml), true, out _));
-            Assert.Equal(R.FailureKind.Unsupported, error.Kind);
-        }
-        else Assert.Throws<FormatException>(() => reader.Feed(Encoding.UTF8.GetBytes(xml), true, out _));
-    }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task Ordinary_short_reads_preserve_legacy_requests_and_optional_quota_eof_probe(bool asynchronous, bool limited)
-    {
-        byte[] bytes = "<r/>"u8.ToArray();
-        using var stream = new ShortReads(bytes);
-        using (var reader = new Utf8XmlStreamReader(stream, 7, new(MaxDocumentBytes: bytes.Length), false, false, false, false, limited))
-        {
-            var tokens = new List<R.Token>();
-            while ((asynchronous ? await reader.ReadAsync() : reader.Read()) is { } batch) tokens.AddRange(batch);
-            Assert.Equal(new[] { R.TokenKind.StartElement, R.TokenKind.EndElement }, tokens.Select(token => token.Kind));
-            Assert.Equal(limited ? new[] { 5, 4, 3, 2, 1 } : new[] { 7, 7, 7, 7, 7 }, stream.Requests);
-            Assert.Equal(4L, reader.BytesProcessed); Assert.Equal(4UL, reader.CompletedReadBytes);
-            int reads = stream.Requests.Count;
-            Assert.Null(reader.Read()); Assert.Null(await reader.ReadAsync()); Assert.Equal(reads, stream.Requests.Count);
-        }
-        Assert.True(stream.CanRead);
+        var rSkip = new Utf8XmlReader(expected, isFinalBlock: true, new Utf8XmlReaderState(new Utf8XmlReaderOptions { SkipWhitespace = true }));
+        var skipped = new List<XmlTokenType>();
+        while (rSkip.Read()) skipped.Add(rSkip.TokenType);
+        Assert.Equal(new[] { XmlTokenType.StartElement, XmlTokenType.EndElement }, skipped);
     }
 
     private static XmlReader Native(byte[] bytes) => XmlReader.Create(new MemoryStream(bytes, writable: false),
@@ -641,24 +489,6 @@ public sealed class P3TokenClosureTests
             await Release.Task;
             base.Write(buffer.Span);
             afterWrite(); // A successful transport return must count even if it makes cancellation visible.
-        }
-    }
-
-    private sealed class ShortReads(byte[] bytes) : MemoryStream(bytes, writable: false)
-    {
-        public readonly List<int> Requests = new();
-        public int SyncReads, AsyncReads;
-        public override int Read(byte[] buffer, int offset, int count)
-        {
-            SyncReads++; Requests.Add(count); return base.Read(buffer, offset, Math.Min(count, 1));
-        }
-        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
-        {
-            cancellationToken.ThrowIfCancellationRequested(); AsyncReads++; Requests.Add(buffer.Length);
-            byte[] one = new byte[1];
-            int count = base.Read(one, 0, Math.Min(buffer.Length, 1));
-            if (count != 0) buffer.Span[0] = one[0];
-            return ValueTask.FromResult(count);
         }
     }
 }

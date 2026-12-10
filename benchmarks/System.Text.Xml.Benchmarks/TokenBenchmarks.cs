@@ -7,8 +7,8 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml;
 using System.Xml;
-using Token = System.Text.Xml.Utf8XmlReader.Token;
-using Kind = System.Text.Xml.Utf8XmlReader.TokenKind;
+using Token = P4Performance.BenchToken;
+using Kind = P4Performance.BenchTokenKind;
 
 internal static class TokenBenchmarks
 {
@@ -264,10 +264,20 @@ internal static class TokenBenchmarks
 
     private static Token[] ReadPublic(byte[] wire)
     {
-        var reader = new Utf8XmlReader();
-        var events = reader.Feed(wire.AsSpan(), finalBlock: true, out int consumed);
-        if (consumed != wire.Length) throw new InvalidOperationException("Incomplete consumption.");
-        return events;
+        var events = new List<Token>();
+        var reader = new Utf8XmlReader(wire.AsSpan(), isFinalBlock: true, new Utf8XmlReaderState());
+        while (reader.Read())
+        {
+            switch (reader.TokenType)
+            {
+                case XmlTokenType.StartElement: events.Add(new(Kind.StartElement, reader.GetName(), "")); break;
+                case XmlTokenType.Attribute: events.Add(new(Kind.Attribute, reader.GetName(), reader.GetString())); break;
+                case XmlTokenType.Text: events.Add(new(Kind.Text, "", reader.GetString())); break;
+                case XmlTokenType.EndElement: events.Add(new(Kind.EndElement, reader.GetName(), "")); break;
+            }
+        }
+        if (reader.BytesConsumed != wire.Length) throw new InvalidOperationException("Incomplete consumption.");
+        return events.ToArray();
     }
 
     private static Token[] ReadNative(byte[] wire)

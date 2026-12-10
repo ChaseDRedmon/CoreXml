@@ -118,8 +118,7 @@ internal static class CanonicalComparison
                     }
                 }
                 catch (CanonicalResourceLimitException e) { status = "resource-limit"; detail = e.Message; }
-                catch (Utf8XmlReader.PolicyException e)
-                { status = e.Kind == Utf8XmlReader.FailureKind.ResourceLimit ? "resource-limit" : "unsupported"; detail = e.Message; }
+                catch (InvalidOperationException e) { status = "resource-limit"; detail = e.Message; }
                 catch (ParserFailure e)
                 {
                     status = e.Code switch

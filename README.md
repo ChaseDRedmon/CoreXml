@@ -8,7 +8,7 @@ High-performance, UTF-8-first XML 1.0 (Fourth & Fifth Edition) serialization lib
 
 - **Zero `System.Xml` dependency** in `System.Text.Xml` and `System.Text.Xml.SourceGeneration`, with zero runtime NuGet dependencies.
 - **Two-tier buffered & streaming execution architecture:**
-  - **Buffered fast paths:** Stack-only UTF-8 pull reader (`Utf8XmlTokenReader`), SIMD escaping/decoding, direct UTF-8 `ReflectionFastWrite`/`ReflectionFastRead` with lazy JIT `DynamicMethod` delegates, and zero-allocation pooled UTF-8 buffers.
+  - **Buffered fast paths:** Stack-only UTF-8 pull reader (`Utf8XmlReader`), SIMD escaping/decoding, direct UTF-8 `ReflectionFastWrite`/`ReflectionFastRead` with lazy JIT `DynamicMethod` delegates, and zero-allocation pooled UTF-8 buffers.
   - **Incremental async streaming:** Resumable chunked `XmlSerializer.DeserializeAsync(PipeReader/Stream)` and incremental `XmlSerializer.SerializeAsync(PipeWriter/Stream)` with backpressure.
 - **Roslyn Source Generator (`[XmlSerializable]`):** Compile-time `XmlSerializerContext` metadata and direct UTF-8 fast paths for AOT/trimmed scenarios and low startup latency.
 - **XML 1.0 Fourth & Fifth Edition compliance:** Selectable `Xml10Edition.Fourth` / `Xml10Edition.Fifth`, secure defaults (`AllowDtd = false`, external DTD/entity refusal, depth and entity-expansion quotas), and strict UTF-8 / UTF-16 validation.
@@ -111,7 +111,7 @@ See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for full BenchmarkDotNet (`Defaul
 | Attributes, namespaces, text-only contracts, custom `XmlConverter<T>`, `WriteIndented` layout, frozen options | Implemented |
 | Arrays, lists, linked lists, sets, queues, stacks, concurrent collections, string-key dictionaries | Implemented |
 | Roslyn Source Generator (`[XmlSerializable]`, `XmlSerializerContext`) with direct UTF-8 fast paths | Implemented |
-| Owned XML 1.0 Fourth & Fifth Edition reader/writer + UTF-8 token APIs (`Utf8XmlTokenReader`, `Utf8XmlWriter`) | Implemented |
+| Owned XML 1.0 Fourth & Fifth Edition reader/writer + UTF-8 token APIs (`Utf8XmlReader`, `Utf8XmlWriter`) | Implemented |
 | HTTP client extensions (`System.Net.Http.Xml`), ASP.NET Core MVC formatters (`System.Text.Xml.AspNetCore`) & CoreWCF SOAP adapter (`System.Text.Xml.CoreWCF`) | Implemented (preview) |
 | XML 1.1 (`#304`), XSD export, reference preservation, `.NET 11` P7 runtime-async, public NuGet release | Tracked in [GitHub Issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues) |
 
@@ -129,7 +129,7 @@ See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for full BenchmarkDotNet (`Defaul
 
 - [Getting Started](docs/GETTING-STARTED.md) — contracts, options, and source generation walkthrough
 - [Feature Guide](docs/FEATURE-GUIDE.md) — collections, namespaces, null/nil handling, layout, and scalars
-- [UTF-8 Token APIs](docs/UTF8-TOKENS.md) — low-level `Utf8XmlWriter` and `Utf8XmlReader`/`Utf8XmlTokenReader`
+- [UTF-8 Token APIs](docs/UTF8-TOKENS.md) — low-level `Utf8XmlWriter` and `Utf8XmlReader`
 - [Performance](docs/PERFORMANCE.md) — BenchmarkDotNet and E2E ASP.NET Core / CoreWCF baselines
 - [Conformance](docs/CONFORMANCE.md) — XML 1.0 Fourth & Fifth Edition conformance and W3C corpus policy
 - [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Third-Party Notices](THIRD-PARTY-NOTICES.md)

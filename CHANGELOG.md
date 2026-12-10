@@ -8,7 +8,7 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Added
 - **Consolidated two-tier buffered & streaming architecture (`#456`–`#461`):**
-  - Native UTF-8 `Utf8XmlWriter` + pre-encoded `XmlEncodedText` literals and zero-allocation `ref struct` pull reader (`Utf8XmlTokenReader`).
+  - Native UTF-8 `Utf8XmlWriter` + pre-encoded `XmlEncodedText` literals and zero-allocation `ref struct` pull reader (`Utf8XmlReader`).
   - Incremental streaming `XmlSerializer.SerializeAsync(PipeWriter/Stream)` and resumable chunked `XmlSerializer.DeserializeAsync(PipeReader/Stream)`.
   - Direct UTF-8 reflection/metadata read & write fast paths (`ReflectionFastWrite` / `ReflectionFastRead`) with lazy JIT-only `DynamicMethod` delegates, dense escaping, and SIMD Unicode/entity decoding.
   - Root-namespace generated `TrySerialize`/`TryDeserialize` fast paths in `System.Text.Xml.SourceGeneration`.

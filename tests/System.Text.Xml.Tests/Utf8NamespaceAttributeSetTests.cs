@@ -3,7 +3,6 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.Text;
 using Xunit;
-using R = System.Text.Xml.Utf8XmlReader;
 using W = System.Text.Xml.Utf8XmlWriter;
 using Scope = System.Text.Xml.Utf8XmlNamespaceScope;
 
@@ -33,10 +32,10 @@ public sealed class Utf8NamespaceAttributeSetTests
         writer.EndElement(); writer.EndElement(); writer.Complete();
         const string xml = "<r xmlns=\"urn:default\" xmlns:p=\"urn:p\"><c a=\"plain\" p:a=\"qualified\"/></r>";
         Assert.Equal(xml, Encoding.UTF8.GetString(sink.WrittenSpan));
-        var tokens = new R(namespaceAware: true).Feed(Encoding.UTF8.GetBytes(xml), true, out _);
+        var tokens = PullTokenTestHelper.ReadAll(Encoding.UTF8.GetBytes(xml));
         Assert.Equal("urn:default", tokens[3].NamespaceUri);
-        Assert.Equal(new R.Token(R.TokenKind.Attribute, "a", "plain") { NamespaceUri = "" }, tokens[4]);
-        Assert.Equal(new R.Token(R.TokenKind.Attribute, "p:a", "qualified") { NamespaceUri = "urn:p" }, tokens[5]);
+        Assert.Equal(new PullToken(PullTokenKind.Attribute, "a", "plain", ""), tokens[4]);
+        Assert.Equal(new PullToken(PullTokenKind.Attribute, "p:a", "qualified", "urn:p"), tokens[5]);
     }
 
     [Fact]
@@ -45,7 +44,7 @@ public sealed class Utf8NamespaceAttributeSetTests
         KeyValuePair<string, string>[] attributes = [new("first", "0"), new("p:a", "1"), new("middle", "0"),
             new("q:a", "2"), new("last", "0"), new("xmlns:p", "urn:same"), new("xmlns:q", "urn:same")];
         Assert.Throws<FormatException>(() => new Scope().Push("r", attributes));
-        AssertInvalidPublic("<r first='0' p:a='1' middle='0' q:a='2' last='0' xmlns:p='urn:same' xmlns:q='urn:same'/>", attributes);
+        AssertInvalidWriter(attributes);
     }
 
     [Theory]
@@ -57,7 +56,7 @@ public sealed class Utf8NamespaceAttributeSetTests
     {
         KeyValuePair<string, string>[] attributes = [new(name, "1")];
         Assert.Throws<FormatException>(() => new Scope().Push("r", attributes));
-        AssertInvalidPublic($"<r {name}='1'/>", attributes);
+        AssertInvalidWriter(attributes);
     }
 
     [Fact]
@@ -68,7 +67,7 @@ public sealed class Utf8NamespaceAttributeSetTests
         var error = Assert.Throws<FormatException>(() => scope.Push("c", [new("xmlns:p", "urn:inner"),
             new("missing:a", "1"), new("missing:a", "2")]));
         Assert.Contains("Duplicate attribute", error.Message);
-        AssertInvalidPublic("<r missing:a='1' missing:a='2'/>", [new("missing:a", "1"), new("missing:a", "2")]);
+        AssertInvalidWriter([new("missing:a", "1"), new("missing:a", "2")]);
         Assert.Equal("urn:outer", scope.AttributeNamespace("p:a"));
         Assert.Equal("", scope.ElementNamespace);
         scope.Pop();
@@ -103,9 +102,7 @@ public sealed class Utf8NamespaceAttributeSetTests
         byte[] bytes = Encoding.UTF8.GetBytes(xml);
         for (int split = 0; split <= bytes.Length; split++)
         {
-            var reader = new R(namespaceAware: true);
-            var tokens = new List<R.Token>(reader.Feed(bytes.AsSpan(0, split), false, out _));
-            tokens.AddRange(reader.Feed(bytes.AsSpan(split), true, out _));
+            var tokens = PullTokenTestHelper.ReadSplit(bytes, split);
             Assert.Equal("urn:inner", tokens[2].NamespaceUri);
             Assert.Equal("urn:inner", tokens[3].NamespaceUri);
             Assert.Equal("urn:outer", tokens[6].NamespaceUri);
@@ -141,18 +138,8 @@ public sealed class Utf8NamespaceAttributeSetTests
 
     private static W Writer(ArrayBufferWriter<byte> sink) => new(sink, 16, 64, 64, 1_000_000, namespaceMode: true);
 
-    private static void AssertInvalidPublic(string xml, KeyValuePair<string, string>[] attributes)
+    private static void AssertInvalidWriter(KeyValuePair<string, string>[] attributes)
     {
-        byte[] bytes = Encoding.UTF8.GetBytes(xml);
-        for (int split = 0; split <= bytes.Length; split++)
-        {
-            var reader = new R(namespaceAware: true);
-            Assert.Throws<FormatException>(() =>
-            {
-                reader.Feed(bytes.AsSpan(0, split), false, out _);
-                reader.Feed(bytes.AsSpan(split), true, out _);
-            });
-        }
         var sink = new ArrayBufferWriter<byte>();
         var writer = Writer(sink);
         writer.StartElement("r");

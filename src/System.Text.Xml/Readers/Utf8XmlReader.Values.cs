@@ -4,7 +4,7 @@ using System.Globalization;
 
 namespace System.Text.Xml;
 
-public ref partial struct Utf8XmlTokenReader
+public ref partial struct Utf8XmlReader
 {
     /// <summary>Returns true if the current token's full name equals <paramref name="utf8Name"/> (works across single- and multi-segment tokens with zero allocations).</summary>
     public readonly bool NameEquals(ReadOnlySpan<byte> utf8Name)
@@ -324,7 +324,7 @@ public ref partial struct Utf8XmlTokenReader
     {
         if (_tokenType is not (XmlTokenType.StartElement or XmlTokenType.Attribute))
             return true;
-        Utf8XmlTokenReader snapshot = this;
+        Utf8XmlReader snapshot = this;
         Utf8XmlReaderState.InlineNameStack savedElements = _elementStack.CloneIfOverflow();
         Utf8XmlReaderState.InlineNameStack savedAttrs = _attributeNames.CloneIfOverflow();
         int targetDepth = _depth - 1;

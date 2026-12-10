@@ -208,49 +208,152 @@ internal static class NamespaceCopy
             writer.BytesWritten, writer.CompletedWriteBytes, destination.Length, tokenReread, synchronousReread);
     }
 
-    private static async Task<TokenRereadResult> RereadTokensAsync(MemoryStream destination, Event[] expected, bool synchronous = false)
+    private static Task<TokenRereadResult> RereadTokensAsync(MemoryStream destination, Event[] expected, bool synchronous = false)
     {
         destination.Position = 0;
-        using var reader = new Utf8XmlStreamReader(destination, bufferSize: 3,
-            limits: new Utf8XmlReader.Limits(MaxDepth: 8, MaxAttributes: 8, MaxNameCharacters: 128,
-                MaxTokenScalars: 4096, MaxOutputCharacters: 16384, MaxTokens: 4096, MaxDocumentBytes: 4096),
-            namespaceAware: true, lexicalMode: false);
-        var tokens = new List<Utf8XmlReader.Token>();
+        byte[] bytes = destination.ToArray();
+        var tokens = new List<(CanonicalTokenKind Kind, string Name, string LocalName, string Value, string NamespaceUri)>();
+        var bindings = new List<(int Depth, string Prefix, string Uri)>();
+        var pendingAttrs = new List<(string Name, string LocalName, string Prefix, string Value, bool IsNs)>();
+        string? pendingElemName = null;
+        string? pendingElemLocal = null;
+        string? pendingElemPrefix = null;
+        int pendingDepth = 0;
+
+        string ResolveNs(string prefix, bool isAttr)
+        {
+            if (isAttr && prefix.Length == 0) return "";
+            if (string.Equals(prefix, "xml", StringComparison.Ordinal)) return "http://www.w3.org/XML/1998/namespace";
+            for (int i = bindings.Count - 1; i >= 0; i--)
+                if (string.Equals(bindings[i].Prefix, prefix, StringComparison.Ordinal))
+                    return bindings[i].Uri;
+            return "";
+        }
+
+        void FlushStart()
+        {
+            if (pendingElemName is null) return;
+            tokens.Add((CanonicalTokenKind.StartElement, pendingElemName, pendingElemLocal!, "", ResolveNs(pendingElemPrefix!, isAttr: false)));
+            foreach (var attr in pendingAttrs)
+            {
+                tokens.Add(attr.IsNs
+                    ? (CanonicalTokenKind.NamespaceDeclaration, attr.Name, attr.LocalName, attr.Value, Xmlns)
+                    : (CanonicalTokenKind.Attribute, attr.Name, attr.LocalName, attr.Value, ResolveNs(attr.Prefix, isAttr: true)));
+            }
+            pendingElemName = null;
+            pendingElemLocal = null;
+            pendingElemPrefix = null;
+            pendingAttrs.Clear();
+        }
+
         bool eof = false;
         string? fault = null;
+        long bytesProcessed = 0;
+        bool hasPreamble = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
         try
         {
-            while ((synchronous ? reader.Read() : await reader.ReadAsync()) is { } batch) tokens.AddRange(batch);
-            eof = true; // Only the actual terminal null establishes successful EOF.
+            var opts = new Utf8XmlReaderOptions { MaxDepth = 8, MaxAttributes = 8, MaxNameLength = 128 };
+            var state = new Utf8XmlReaderState(opts);
+            var buf = new byte[Math.Max(bytes.Length, 3)];
+            int buffered = 0;
+            int offset = 0;
+            while (true)
+            {
+                int take = Math.Min(3, bytes.Length - offset);
+                if (take > 0)
+                {
+                    bytes.AsSpan(offset, take).CopyTo(buf.AsSpan(buffered));
+                    offset += take;
+                    buffered += take;
+                }
+                bool final = offset == bytes.Length;
+                var reader = new Utf8XmlReader(buf.AsSpan(0, buffered), isFinalBlock: final, state);
+                while (reader.Read())
+                {
+                    switch (reader.TokenType)
+                    {
+                        case XmlTokenType.StartElement:
+                            FlushStart();
+                            pendingElemName = reader.GetName();
+                            pendingElemLocal = reader.GetLocalName();
+                            pendingElemPrefix = reader.GetPrefix();
+                            pendingDepth = reader.CurrentDepth;
+                            pendingAttrs.Clear();
+                            break;
+                        case XmlTokenType.Attribute:
+                            string attrName = reader.GetName();
+                            string attrLocal = reader.GetLocalName();
+                            string attrPrefix = reader.GetPrefix();
+                            string attrVal = reader.GetString();
+                            bool isNs = string.Equals(attrName, "xmlns", StringComparison.Ordinal) ||
+                                string.Equals(attrPrefix, "xmlns", StringComparison.Ordinal);
+                            if (isNs)
+                            {
+                                string declPrefix = string.Equals(attrName, "xmlns", StringComparison.Ordinal) ? "" : attrLocal;
+                                bindings.Add((pendingDepth, declPrefix, attrVal));
+                            }
+                            pendingAttrs.Add((attrName, attrLocal, attrPrefix, attrVal, isNs));
+                            break;
+                        case XmlTokenType.EndElement:
+                            FlushStart();
+                            string endName = reader.GetName();
+                            string endLocal = reader.GetLocalName();
+                            string endPrefix = reader.GetPrefix();
+                            tokens.Add((CanonicalTokenKind.EndElement, endName, endLocal, "", ResolveNs(endPrefix, isAttr: false)));
+                            int poppedDepth = reader.CurrentDepth + 1;
+                            while (bindings.Count > 0 && bindings[^1].Depth >= poppedDepth)
+                                bindings.RemoveAt(bindings.Count - 1);
+                            break;
+                        case XmlTokenType.Text:
+                        case XmlTokenType.Whitespace when reader.CurrentDepth > 0:
+                            FlushStart();
+                            string text = reader.GetString();
+                            if (tokens.Count > 0 && tokens[^1].Kind == CanonicalTokenKind.Text)
+                                tokens[^1] = tokens[^1] with { Value = tokens[^1].Value + text };
+                            else
+                                tokens.Add((CanonicalTokenKind.Text, "", "", text, ""));
+                            break;
+                    }
+                }
+                if (final) FlushStart();
+                int consumed = (int)reader.BytesConsumed;
+                bytesProcessed += consumed;
+                state = reader.CurrentState;
+                int leftover = buffered - consumed;
+                if (leftover > 0 && consumed > 0) buf.AsSpan(consumed, leftover).CopyTo(buf);
+                buffered = leftover;
+                if (final) break;
+            }
+            eof = true;
         }
         catch (Exception e) when (e is XmlProcessingException or XmlException or InvalidOperationException or ArgumentException or IOException or InvalidDataException or NotSupportedException or FormatException)
         {
             fault = e.Message;
         }
-        // Project only the independently transcribed oracle, never source or native reread events.
-        var projection = expected.Select(item => new Utf8XmlReader.Token(item.Kind switch
+        var projection = expected.Select(item => (item.Kind switch
         {
-            "element" => Utf8XmlReader.TokenKind.StartElement,
-            "end" => Utf8XmlReader.TokenKind.EndElement,
-            "text" => Utf8XmlReader.TokenKind.Text,
-            "attribute" when string.Equals(item.Namespace, Xmlns, StringComparison.Ordinal) => Utf8XmlReader.TokenKind.NamespaceDeclaration,
-            "attribute" => Utf8XmlReader.TokenKind.Attribute,
+            "element" => CanonicalTokenKind.StartElement,
+            "end" => CanonicalTokenKind.EndElement,
+            "text" => CanonicalTokenKind.Text,
+            "attribute" when string.Equals(item.Namespace, Xmlns, StringComparison.Ordinal) => CanonicalTokenKind.NamespaceDeclaration,
+            "attribute" => CanonicalTokenKind.Attribute,
             _ => throw new InvalidDataException("Unexpected expected event: " + item.Kind)
-        }, item.Name, item.Value) { NamespaceUri = item.Namespace }).ToArray();
+        }, item.Name, item.LocalName, item.Value, item.Namespace)).ToArray();
         var observations = tokens.Select((token, index) => new TokenObservation(
             token.Kind.ToString(), token.Name, token.Value, token.NamespaceUri,
-            token.Kind is Utf8XmlReader.TokenKind.StartElement or Utf8XmlReader.TokenKind.EndElement
-                or Utf8XmlReader.TokenKind.Attribute or Utf8XmlReader.TokenKind.NamespaceDeclaration
-                ? index < expected.Length && token.HasExpandedName(expected[index].LocalName, expected[index].Namespace)
+            token.Kind is CanonicalTokenKind.StartElement or CanonicalTokenKind.EndElement
+                or CanonicalTokenKind.Attribute or CanonicalTokenKind.NamespaceDeclaration
+                ? index < expected.Length && string.Equals(token.LocalName, expected[index].LocalName, StringComparison.Ordinal) &&
+                  string.Equals(token.NamespaceUri, expected[index].Namespace, StringComparison.Ordinal)
                 : (bool?)null)).ToArray();
         bool matched = eof && tokens.SequenceEqual(projection)
             && observations.All(token => token.HasExpandedName is not false)
-            && reader.BytesProcessed == destination.Length
-            && reader.CompletedReadBytes == (ulong)destination.Length
-            && reader.HasUtf8Preamble == false;
-        return new(matched, fault ?? (matched ? "Independent token oracle, expanded names and byte counters matched through terminal null."
+            && bytesProcessed == destination.Length
+            && !hasPreamble;
+        _ = synchronous;
+        return Task.FromResult(new TokenRereadResult(matched, fault ?? (matched ? "Independent token oracle, expanded names and byte counters matched through terminal null."
             : "Independent token oracle, expanded name, byte counter or preamble mismatch."), eof,
-            observations, reader.BytesProcessed, reader.CompletedReadBytes, reader.HasUtf8Preamble);
+            observations, bytesProcessed, (ulong)bytesProcessed, hasPreamble));
     }
 
     private static void Capture(CoreXmlReader r, List<Event> events, Utf8XmlWriter? writer, string? documentType = null)

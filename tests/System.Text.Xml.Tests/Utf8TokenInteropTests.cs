@@ -5,7 +5,6 @@ using System.Text.Xml.Serialization.Metadata;
 using System.Xml;
 using Xunit;
 using S = System.Text.Xml.XmlSerializer;
-using R = System.Text.Xml.Utf8XmlReader;
 
 namespace SystemTextXml.Tests;
 
@@ -92,8 +91,7 @@ public sealed class Utf8TokenInteropTests
         Assert.Equal(1, converter.Writes);
         byte[] serialized = output.ToArray();
         Assert.Equal(expected, Observe(serialized));
-        // Public push-reader observation of serializer-produced bytes, not a serializer
-        // backend, direct generated handler, or caller-supplied XmlReader route.
+        // Public pull-reader observation of serializer-produced bytes across every split boundary.
         AssertSegmentedObservation(serialized, expected);
     }
 
@@ -105,28 +103,23 @@ public sealed class Utf8TokenInteropTests
         // Every byte boundary includes splits inside UTF-8 scalars, references and tags.
         for (int split = 0; split <= bytes.Length; split++)
         {
-            var reader = new R(namespaceAware: true, lexicalMode: true);
-            var tokens = new List<R.Token>(reader.Feed(bytes.AsSpan(0, split), false, out int first));
-            Assert.Equal(split, first);
-            tokens.AddRange(reader.Feed(bytes.AsSpan(split), true, out int second));
-            Assert.Equal(bytes.Length - split, second);
-            Assert.Equal(bytes.Length, first + second);
+            PullToken[] tokens = PullTokenTestHelper.ReadSplit(bytes, split);
             var events = new List<string>();
             foreach (var token in tokens)
             {
                 string localName = token.Name[(token.Name.IndexOf(':') + 1)..];
                 switch (token.Kind)
                 {
-                    case R.TokenKind.StartElement:
+                    case PullTokenKind.StartElement:
                         events.Add($"E|{token.NamespaceUri}|{localName}"); break;
-                    case R.TokenKind.Attribute:
+                    case PullTokenKind.Attribute:
                         events.Add($"A|{token.NamespaceUri}|{localName}|{token.Value}"); break;
-                    case R.TokenKind.Text:
+                    case PullTokenKind.Text:
                         events.Add($"Text|{token.Value}"); break;
-                    case R.TokenKind.EndElement:
+                    case PullTokenKind.EndElement:
                         events.Add($"X|{token.NamespaceUri}|{localName}"); break;
-                    case R.TokenKind.NamespaceDeclaration:
-                    case R.TokenKind.XmlDeclaration:
+                    case PullTokenKind.NamespaceDeclaration:
+                    case PullTokenKind.XmlDeclaration:
                         break; // Namespace semantics are checked above; declaration is optional here.
                     default:
                         Assert.Fail($"Unexpected token event: {token.Kind}"); break;
@@ -135,7 +128,6 @@ public sealed class Utf8TokenInteropTests
             // Literal oracle shared with the independent System.Xml observation,
             // never derived from a token-reader run or serializer round trip.
             Assert.Equal(expected, events.ToArray());
-            Assert.Throws<InvalidOperationException>(() => reader.Feed(ReadOnlySpan<byte>.Empty, true, out _));
         }
     }
 

@@ -5,10 +5,21 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Text.Xml;
 using System.Xml;
-using Kind = System.Text.Xml.Utf8XmlReader.TokenKind;
-using Token = System.Text.Xml.Utf8XmlReader.Token;
+using Kind = P4Performance.BenchTokenKind;
+using Token = P4Performance.BenchToken;
 
 namespace P4Performance;
+
+public enum BenchTokenKind
+{
+    StartElement,
+    Attribute,
+    NamespaceDeclaration,
+    Text,
+    EndElement
+}
+
+public readonly record struct BenchToken(BenchTokenKind Kind, string Name, string Value, string NamespaceUri = "");
 
 // Separate token-layer operations. All readers materialize the same ordered event array,
 // not merely a token count; all writers return independently owned UTF-8 bytes.
@@ -97,7 +108,7 @@ public class NamespaceTokenBench
         _ => throw new InvalidOperationException("Unknown token benchmark size.")
     };
 
-    internal static Token Event(Kind kind, string name, string value, string uri) => new(kind, name, value) { NamespaceUri = uri };
+    internal static Token Event(Kind kind, string name, string value, string uri) => new(kind, name, value, uri);
 
     [Benchmark(Baseline = true), BenchmarkCategory("Write")]
     public byte[] NativeWrite()
@@ -254,13 +265,9 @@ public class NamespaceTokenBench
     {
         using var stream = new MemoryStream(_wire, writable: false);
         var events = new List<Token>();
-        using (var reader = new Utf8XmlStreamReader(stream, bufferSize: 4096, namespaceAware: true))
-        {
-            while (reader.Read() is { } batch) events.AddRange(batch);
-            if (reader.BytesProcessed != _wire.Length || reader.CompletedReadBytes != (ulong)_wire.Length)
-                throw new InvalidOperationException("Public stream did not complete the document.");
-        }
-        if (!stream.CanRead || stream.Position != stream.Length) throw new InvalidOperationException("Public stream completion/ownership mismatch.");
+        long processed = ReadPullStream(stream, events.Add);
+        if (processed != _wire.Length || !stream.CanRead || stream.Position != stream.Length)
+            throw new InvalidOperationException("Public stream completion/ownership mismatch.");
         return events.ToArray();
     }
 
@@ -305,31 +312,189 @@ public class NamespaceTokenBench
     internal static async Task<Token[]> PublicStreamReadAsync(Stream stream)
     {
         var events = new List<Token>();
-        using (var reader = new Utf8XmlStreamReader(stream, bufferSize: 4096, namespaceAware: true))
+        byte[] buf = ArrayPool<byte>.Shared.Rent(4096);
+        try
         {
-            while (await reader.ReadAsync().ConfigureAwait(false) is { } batch) events.AddRange(batch);
-            if (reader.BytesProcessed != stream.Length || reader.CompletedReadBytes != (ulong)stream.Length)
+            var state = new Utf8XmlReaderState();
+            int buffered = 0;
+            long totalProcessed = 0;
+            var nsState = new PullNamespaceProjector();
+            while (true)
+            {
+                if (buffered == buf.Length)
+                {
+                    byte[] grown = ArrayPool<byte>.Shared.Rent(buf.Length * 2);
+                    buf.AsSpan(0, buffered).CopyTo(grown);
+                    ArrayPool<byte>.Shared.Return(buf);
+                    buf = grown;
+                }
+                int read = await stream.ReadAsync(buf.AsMemory(buffered, buf.Length - buffered)).ConfigureAwait(false);
+                bool eof = read == 0;
+                buffered += read;
+                int consumed = ProjectPullChunk(buf.AsSpan(0, buffered), eof, ref state, nsState, events.Add);
+                totalProcessed += consumed;
+                int leftover = buffered - consumed;
+                if (leftover > 0 && consumed > 0) buf.AsSpan(consumed, leftover).CopyTo(buf);
+                buffered = leftover;
+                if (eof) break;
+            }
+            if (totalProcessed != stream.Length)
                 throw new InvalidOperationException("Public async reader did not complete the document.");
+            return events.ToArray();
         }
-        return events.ToArray();
+        finally { ArrayPool<byte>.Shared.Return(buf); }
+    }
+
+    internal static long ReadPullStream(Stream stream, Action<Token> emit)
+    {
+        byte[] buf = ArrayPool<byte>.Shared.Rent(4096);
+        try
+        {
+            var state = new Utf8XmlReaderState();
+            int buffered = 0;
+            long totalProcessed = 0;
+            var nsState = new PullNamespaceProjector();
+            while (true)
+            {
+                if (buffered == buf.Length)
+                {
+                    byte[] grown = ArrayPool<byte>.Shared.Rent(buf.Length * 2);
+                    buf.AsSpan(0, buffered).CopyTo(grown);
+                    ArrayPool<byte>.Shared.Return(buf);
+                    buf = grown;
+                }
+                int read = stream.Read(buf, buffered, buf.Length - buffered);
+                bool eof = read == 0;
+                buffered += read;
+                int consumed = ProjectPullChunk(buf.AsSpan(0, buffered), eof, ref state, nsState, emit);
+                totalProcessed += consumed;
+                int leftover = buffered - consumed;
+                if (leftover > 0 && consumed > 0) buf.AsSpan(consumed, leftover).CopyTo(buf);
+                buffered = leftover;
+                if (eof) break;
+            }
+            return totalProcessed;
+        }
+        finally { ArrayPool<byte>.Shared.Return(buf); }
     }
 
     [Benchmark(Baseline = true), BenchmarkCategory("ReadPush")]
     public Token[] PublicSpanRead()
     {
-        var reader = new Utf8XmlReader(namespaceAware: true);
-        var events = reader.Feed(_wire.AsSpan(), finalBlock: true, out int consumed);
-        if (consumed != _wire.Length || reader.BytesProcessed != _wire.Length) throw new InvalidOperationException("Incomplete span input.");
-        return events;
+        var events = new List<Token>();
+        var state = new Utf8XmlReaderState();
+        var nsState = new PullNamespaceProjector();
+        int consumed = ProjectPullChunk(_wire.AsSpan(), isFinalBlock: true, ref state, nsState, events.Add);
+        if (consumed != _wire.Length) throw new InvalidOperationException("Incomplete span input.");
+        return events.ToArray();
     }
 
     [Benchmark, BenchmarkCategory("ReadPush")]
     public Token[] PublicSequenceRead()
     {
-        var reader = new Utf8XmlReader(namespaceAware: true);
-        var events = reader.Feed(_sequence, finalBlock: true, out SequencePosition consumed);
-        if (!consumed.Equals(_sequence.End) || reader.BytesProcessed != _wire.Length) throw new InvalidOperationException("Incomplete sequence input.");
-        return events;
+        var events = new List<Token>();
+        var reader = new Utf8XmlReader(_sequence, isFinalBlock: true, new Utf8XmlReaderState());
+        var nsState = new PullNamespaceProjector();
+        while (reader.Read()) nsState.OnToken(ref reader, events.Add);
+        nsState.FlushPending(events.Add);
+        if (reader.BytesConsumed != _wire.Length) throw new InvalidOperationException("Incomplete sequence input.");
+        return events.ToArray();
+    }
+
+    private static int ProjectPullChunk(ReadOnlySpan<byte> data, bool isFinalBlock, ref Utf8XmlReaderState state,
+        PullNamespaceProjector nsState, Action<Token> emit)
+    {
+        var reader = new Utf8XmlReader(data, isFinalBlock, state);
+        while (reader.Read()) nsState.OnToken(ref reader, emit);
+        if (isFinalBlock) nsState.FlushPending(emit);
+        state = reader.CurrentState;
+        return (int)reader.BytesConsumed;
+    }
+
+    private sealed class PullNamespaceProjector
+    {
+        private readonly List<(int Depth, string Prefix, string Uri)> _bindings = [];
+        private readonly List<(string Name, string Prefix, string Value, bool IsNs)> _pendingAttrs = [];
+        private string? _pendingElemName;
+        private string? _pendingElemPrefix;
+        private int _pendingDepth;
+        private string? _pendingText;
+
+        internal void OnToken(ref Utf8XmlReader reader, Action<Token> emit)
+        {
+            switch (reader.TokenType)
+            {
+                case XmlTokenType.StartElement:
+                    FlushPending(emit);
+                    _pendingElemName = reader.GetName();
+                    _pendingElemPrefix = reader.GetPrefix();
+                    _pendingDepth = reader.CurrentDepth;
+                    _pendingAttrs.Clear();
+                    break;
+                case XmlTokenType.Attribute:
+                    string attrName = reader.GetName();
+                    string attrPrefix = reader.GetPrefix();
+                    string attrVal = reader.GetString();
+                    bool isNs = string.Equals(attrName, "xmlns", StringComparison.Ordinal) ||
+                        string.Equals(attrPrefix, "xmlns", StringComparison.Ordinal);
+                    if (isNs)
+                    {
+                        string declPrefix = string.Equals(attrName, "xmlns", StringComparison.Ordinal) ? "" : reader.GetLocalName();
+                        _bindings.Add((_pendingDepth, declPrefix, attrVal));
+                    }
+                    _pendingAttrs.Add((attrName, attrPrefix, attrVal, isNs));
+                    break;
+                case XmlTokenType.EndElement:
+                    FlushPending(emit);
+                    string endName = reader.GetName();
+                    string endPrefix = reader.GetPrefix();
+                    emit(Event(Kind.EndElement, endName, "", Resolve(endPrefix, isAttr: false)));
+                    int poppedDepth = reader.CurrentDepth + 1;
+                    while (_bindings.Count > 0 && _bindings[^1].Depth >= poppedDepth)
+                        _bindings.RemoveAt(_bindings.Count - 1);
+                    break;
+                case XmlTokenType.Text:
+                case XmlTokenType.Whitespace when reader.CurrentDepth > 0:
+                    FlushPendingStart(emit);
+                    string chunk = reader.GetString();
+                    _pendingText = _pendingText is null ? chunk : _pendingText + chunk;
+                    break;
+            }
+        }
+
+        internal void FlushPending(Action<Token> emit)
+        {
+            FlushPendingStart(emit);
+            if (_pendingText is not null)
+            {
+                emit(Event(Kind.Text, "", _pendingText, ""));
+                _pendingText = null;
+            }
+        }
+
+        private void FlushPendingStart(Action<Token> emit)
+        {
+            if (_pendingElemName is null) return;
+            emit(Event(Kind.StartElement, _pendingElemName, "", Resolve(_pendingElemPrefix!, isAttr: false)));
+            foreach (var attr in _pendingAttrs)
+            {
+                emit(attr.IsNs
+                    ? Event(Kind.NamespaceDeclaration, attr.Name, attr.Value, Xmlns)
+                    : Event(Kind.Attribute, attr.Name, attr.Value, Resolve(attr.Prefix, isAttr: true)));
+            }
+            _pendingElemName = null;
+            _pendingElemPrefix = null;
+            _pendingAttrs.Clear();
+        }
+
+        private string Resolve(string prefix, bool isAttr)
+        {
+            if (isAttr && prefix.Length == 0) return "";
+            for (int i = _bindings.Count - 1; i >= 0; i--)
+                if (string.Equals(_bindings[i].Prefix, prefix, StringComparison.Ordinal))
+                    return _bindings[i].Uri;
+            return "";
+        }
     }
 
     // Caller owns the stable segment chain; setup construction is outside timing.

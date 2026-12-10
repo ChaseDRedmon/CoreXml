@@ -7,7 +7,7 @@ using Xunit;
 
 namespace SystemTextXml.Tests;
 
-public sealed class Utf8XmlTokenReaderTests
+public sealed class Utf8XmlReaderTests
 {
     private static readonly UTF8Encoding s_utf8 = new(false, true);
 
@@ -39,7 +39,7 @@ public sealed class Utf8XmlTokenReaderTests
     private static List<CapturedToken> ReadAllContiguous(byte[] bytes, Utf8XmlReaderOptions options = default)
     {
         var list = new List<CapturedToken>();
-        var reader = new Utf8XmlTokenReader(bytes, isFinalBlock: true, new Utf8XmlReaderState(options));
+        var reader = new Utf8XmlReader(bytes, isFinalBlock: true, new Utf8XmlReaderState(options));
         while (reader.Read())
             Capture(ref reader, list);
         Assert.Equal(bytes.Length, reader.BytesConsumed);
@@ -49,7 +49,7 @@ public sealed class Utf8XmlTokenReaderTests
     private static List<CapturedToken> ReadAllSequence(ReadOnlySequence<byte> sequence, Utf8XmlReaderOptions options = default)
     {
         var list = new List<CapturedToken>();
-        var reader = new Utf8XmlTokenReader(sequence, isFinalBlock: true, new Utf8XmlReaderState(options));
+        var reader = new Utf8XmlReader(sequence, isFinalBlock: true, new Utf8XmlReaderState(options));
         while (reader.Read())
             Capture(ref reader, list);
         Assert.Equal(sequence.Length, reader.BytesConsumed);
@@ -67,7 +67,7 @@ public sealed class Utf8XmlTokenReaderTests
             available = Math.Min(bytes.Length, available + chunkSize);
             bool isFinal = available == bytes.Length;
             ReadOnlySpan<byte> window = bytes.AsSpan(offset, available - offset);
-            var reader = new Utf8XmlTokenReader(window, isFinalBlock: isFinal, state);
+            var reader = new Utf8XmlReader(window, isFinalBlock: isFinal, state);
             while (reader.Read())
                 Capture(ref reader, list);
             offset += (int)reader.BytesConsumed;
@@ -107,7 +107,7 @@ public sealed class Utf8XmlTokenReaderTests
 
         static SequencePosition ParseBuffer(ReadOnlySequence<byte> buffer, bool isFinal, ref Utf8XmlReaderState state, List<CapturedToken> list)
         {
-            var reader = new Utf8XmlTokenReader(buffer, isFinalBlock: isFinal, state);
+            var reader = new Utf8XmlReader(buffer, isFinalBlock: isFinal, state);
             while (reader.Read())
                 Capture(ref reader, list);
             state = reader.CurrentState;
@@ -115,7 +115,7 @@ public sealed class Utf8XmlTokenReaderTests
         }
     }
 
-    private static void Capture(ref Utf8XmlTokenReader reader, List<CapturedToken> list)
+    private static void Capture(ref Utf8XmlReader reader, List<CapturedToken> list)
     {
         string value = reader.TokenType is XmlTokenType.StartElement or XmlTokenType.EndElement ? "" : reader.GetString();
         string name = reader.TokenType is XmlTokenType.StartElement or XmlTokenType.EndElement or XmlTokenType.Attribute or XmlTokenType.ProcessingInstruction or XmlTokenType.XmlDeclaration
@@ -166,17 +166,17 @@ public sealed class Utf8XmlTokenReaderTests
 
         static int ScanZeroAlloc(ReadOnlySpan<byte> data)
         {
-            var reader = new Utf8XmlTokenReader(data);
+            var reader = new Utf8XmlReader(data);
             return DrainReader(ref reader);
         }
 
         static int ScanZeroAllocSequence(ReadOnlySequence<byte> data)
         {
-            var reader = new Utf8XmlTokenReader(data);
+            var reader = new Utf8XmlReader(data);
             return DrainReader(ref reader);
         }
 
-        static int DrainReader(ref Utf8XmlTokenReader reader)
+        static int DrainReader(ref Utf8XmlReader reader)
         {
             int count = 0;
             while (reader.Read())
@@ -266,8 +266,8 @@ public sealed class Utf8XmlTokenReaderTests
         foreach (bool multi in new[] { false, true })
         {
             var reader = multi
-                ? new Utf8XmlTokenReader(SplitIntoSequence(bytes, 4))
-                : new Utf8XmlTokenReader(bytes);
+                ? new Utf8XmlReader(SplitIntoSequence(bytes, 4))
+                : new Utf8XmlReader(bytes);
 
             Assert.True(reader.Read());
             Assert.Equal(XmlTokenType.StartElement, reader.TokenType);
@@ -279,30 +279,30 @@ public sealed class Utf8XmlTokenReaderTests
             Assert.Equal(XmlTokenType.EndElement, reader.TokenType);
             Assert.True(reader.NameEquals("skip"u8));
 
-            Assert.Equal(-12345, ReadElementValue(ref reader, (ref Utf8XmlTokenReader r) => r.GetInt32()));
-            Assert.Equal(long.MaxValue, ReadElementValue(ref reader, (ref Utf8XmlTokenReader r) => r.GetInt64()));
-            Assert.True(ReadElementValue(ref reader, (ref Utf8XmlTokenReader r) => r.GetBoolean()));
-            Assert.False(ReadElementValue(ref reader, (ref Utf8XmlTokenReader r) => r.GetBoolean()));
-            Assert.Equal(double.PositiveInfinity, ReadElementValue(ref reader, (ref Utf8XmlTokenReader r) => r.GetDouble()));
-            Assert.Equal(double.NegativeInfinity, ReadElementValue(ref reader, (ref Utf8XmlTokenReader r) => r.GetDouble()));
-            Assert.True(double.IsNaN(ReadElementValue(ref reader, (ref Utf8XmlTokenReader r) => r.GetDouble())));
-            Assert.Equal(-0.5, ReadElementValue(ref reader, (ref Utf8XmlTokenReader r) => r.GetDouble()));
-            Assert.Equal(123456.789m, ReadElementValue(ref reader, (ref Utf8XmlTokenReader r) => r.GetDecimal()));
+            Assert.Equal(-12345, ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetInt32()));
+            Assert.Equal(long.MaxValue, ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetInt64()));
+            Assert.True(ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetBoolean()));
+            Assert.False(ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetBoolean()));
+            Assert.Equal(double.PositiveInfinity, ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDouble()));
+            Assert.Equal(double.NegativeInfinity, ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDouble()));
+            Assert.True(double.IsNaN(ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDouble())));
+            Assert.Equal(-0.5, ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDouble()));
+            Assert.Equal(123456.789m, ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDecimal()));
             Assert.Equal(Guid.Parse("01234567-89ab-cdef-0123-456789abcdef", CultureInfo.InvariantCulture),
-                ReadElementValue(ref reader, (ref Utf8XmlTokenReader r) => r.GetGuid()));
+                ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetGuid()));
             Assert.Equal(new DateTime(2026, 4, 5, 12, 30, 45, DateTimeKind.Utc),
-                ReadElementValue(ref reader, (ref Utf8XmlTokenReader r) => r.GetDateTime()).ToUniversalTime());
+                ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDateTime()).ToUniversalTime());
             Assert.Equal(new DateTimeOffset(2026, 4, 5, 12, 30, 45, TimeSpan.FromHours(-5)),
-                ReadElementValue(ref reader, (ref Utf8XmlTokenReader r) => r.GetDateTimeOffset()));
+                ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetDateTimeOffset()));
             Assert.Equal(new TimeSpan(1, 30, 0),
-                ReadElementValue(ref reader, (ref Utf8XmlTokenReader r) => r.GetTimeSpan()));
+                ReadElementValue(ref reader, (ref Utf8XmlReader r) => r.GetTimeSpan()));
 
             Assert.True(reader.Read());
             Assert.Equal(XmlTokenType.EndElement, reader.TokenType);
             Assert.False(reader.Read());
         }
 
-        static T ReadElementValue<T>(ref Utf8XmlTokenReader r, ReadFunc<T> parse)
+        static T ReadElementValue<T>(ref Utf8XmlReader r, ReadFunc<T> parse)
         {
             Assert.True(r.Read());
             Assert.Equal(XmlTokenType.StartElement, r.TokenType);
@@ -315,7 +315,7 @@ public sealed class Utf8XmlTokenReaderTests
         }
     }
 
-    private delegate T ReadFunc<out T>(ref Utf8XmlTokenReader reader);
+    private delegate T ReadFunc<out T>(ref Utf8XmlReader reader);
 
     [Fact]
     public void Enforces_xml10_editions_quotas_dtd_and_well_formedness()
@@ -377,7 +377,7 @@ public sealed class Utf8XmlTokenReaderTests
         // Feed only up to the middle of <skip>.
         int split = full.AsSpan().IndexOf("<b>"u8);
         var state = new Utf8XmlReaderState();
-        var reader = new Utf8XmlTokenReader(full.AsSpan(0, split), isFinalBlock: false, state);
+        var reader = new Utf8XmlReader(full.AsSpan(0, split), isFinalBlock: false, state);
 
         Assert.True(reader.Read());
         Assert.True(reader.LocalNameEquals("root"u8));
@@ -392,7 +392,7 @@ public sealed class Utf8XmlTokenReaderTests
 
         // Provide remaining bytes starting at consumedBeforeSkip (with CurrentState captured right after <skip>).
         // Note: StartElement("skip") was already consumed, so resume from consumedBeforeSkip with full remaining data.
-        var resumed = new Utf8XmlTokenReader(full.AsSpan((int)consumedBeforeSkip), isFinalBlock: true, reader.CurrentState);
+        var resumed = new Utf8XmlReader(full.AsSpan((int)consumedBeforeSkip), isFinalBlock: true, reader.CurrentState);
         // After rollback, caller can skip via depth or buffer-and-retry from before <skip>; verify remaining tokens parse cleanly.
         int depth = resumed.CurrentDepth;
         Assert.Equal(2, depth);
@@ -461,7 +461,7 @@ public sealed class Utf8XmlTokenReaderTests
         var emptySeg = new Segment(Array.Empty<byte>());
         var emptySeq = new ReadOnlySequence<byte>(emptySeg, 0, emptySeg, 0);
         Assert.NotEqual(default, emptySeq.Start);
-        var emptyReader = new Utf8XmlTokenReader(emptySeq, isFinalBlock: false);
+        var emptyReader = new Utf8XmlReader(emptySeq, isFinalBlock: false);
         Assert.False(emptyReader.Read());
         Assert.Equal(emptySeq.Start, emptyReader.Position);
 
@@ -474,20 +474,20 @@ public sealed class Utf8XmlTokenReaderTests
         byte[] prefixBytes = s_utf8.GetBytes(prefix);
         byte[] tailBytes = s_utf8.GetBytes(tailSb.ToString());
 
-        var r1 = new Utf8XmlTokenReader(prefixBytes, isFinalBlock: false);
+        var r1 = new Utf8XmlReader(prefixBytes, isFinalBlock: false);
         int openCount = 0;
         while (r1.Read()) openCount++;
         Assert.Equal(20, openCount);
         Utf8XmlReaderState savedOverflowState = r1.CurrentState;
 
         // First consumer drains to completion (mutating its own copy of _overflow)
-        var r2 = new Utf8XmlTokenReader(tailBytes, isFinalBlock: true, savedOverflowState);
+        var r2 = new Utf8XmlReader(tailBytes, isFinalBlock: true, savedOverflowState);
         int closeCount1 = 0;
         while (r2.Read()) closeCount1++;
         Assert.Equal(20, closeCount1);
 
         // Reusing savedOverflowState must succeed identically
-        var r3 = new Utf8XmlTokenReader(tailBytes, isFinalBlock: true, savedOverflowState);
+        var r3 = new Utf8XmlReader(tailBytes, isFinalBlock: true, savedOverflowState);
         int closeCount2 = 0;
         while (r3.Read()) closeCount2++;
         Assert.Equal(20, closeCount2);
@@ -496,28 +496,28 @@ public sealed class Utf8XmlTokenReaderTests
         var tinyQuota = new Utf8XmlReaderOptions { MaxNameLength = 4, MaxAttributes = 0 };
         Assert.Throws<InvalidOperationException>(() =>
         {
-            var r = new Utf8XmlTokenReader("<abcdef"u8, isFinalBlock: false, new Utf8XmlReaderState(tinyQuota));
+            var r = new Utf8XmlReader("<abcdef"u8, isFinalBlock: false, new Utf8XmlReaderState(tinyQuota));
             r.Read();
         });
         Assert.Throws<InvalidOperationException>(() =>
         {
-            var r = new Utf8XmlTokenReader(SplitIntoSequence("<abcdef"u8.ToArray(), 2), isFinalBlock: false, new Utf8XmlReaderState(tinyQuota));
+            var r = new Utf8XmlReader(SplitIntoSequence("<abcdef"u8.ToArray(), 2), isFinalBlock: false, new Utf8XmlReaderState(tinyQuota));
             r.Read();
         });
         Assert.Throws<InvalidOperationException>(() =>
         {
-            var r = new Utf8XmlTokenReader("<?abcdef"u8, isFinalBlock: false, new Utf8XmlReaderState(tinyQuota));
+            var r = new Utf8XmlReader("<?abcdef"u8, isFinalBlock: false, new Utf8XmlReaderState(tinyQuota));
             r.Read();
         });
         Assert.Throws<InvalidOperationException>(() =>
         {
-            var r = new Utf8XmlTokenReader("<?abcdef?><r/>"u8, isFinalBlock: true, new Utf8XmlReaderState(tinyQuota));
+            var r = new Utf8XmlReader("<?abcdef?><r/>"u8, isFinalBlock: true, new Utf8XmlReaderState(tinyQuota));
             r.Read();
         });
         Assert.Throws<InvalidOperationException>(() =>
         {
             // MaxAttributes = 0 fails immediately on attribute start even when value is unterminated
-            var r = new Utf8XmlTokenReader("<a x=\"unterminated"u8, isFinalBlock: false, new Utf8XmlReaderState(tinyQuota));
+            var r = new Utf8XmlReader("<a x=\"unterminated"u8, isFinalBlock: false, new Utf8XmlReaderState(tinyQuota));
             Assert.True(r.Read()); // StartElement("a")
             r.Read(); // throws InvalidOperationException
         });
@@ -530,12 +530,12 @@ public sealed class Utf8XmlTokenReaderTests
         // 5. Heavily whitespace-padded escaped/multi-segment scalar parses identically to single-segment
         string padded = "<r>" + new string(' ', 200) + "\r\n42" + new string(' ', 200) + "</r>";
         byte[] paddedBytes = s_utf8.GetBytes(padded);
-        var paddedSingle = new Utf8XmlTokenReader(paddedBytes);
+        var paddedSingle = new Utf8XmlReader(paddedBytes);
         Assert.True(paddedSingle.Read());
         Assert.True(paddedSingle.Read());
         Assert.Equal(42, paddedSingle.GetInt32());
 
-        var paddedMulti = new Utf8XmlTokenReader(SplitIntoSequence(paddedBytes, 11));
+        var paddedMulti = new Utf8XmlReader(SplitIntoSequence(paddedBytes, 11));
         Assert.True(paddedMulti.Read());
         Assert.True(paddedMulti.Read());
         Assert.Equal(42, paddedMulti.GetInt32());
@@ -551,12 +551,12 @@ public sealed class Utf8XmlTokenReaderTests
         }
 
         // 7. Strict XSD double/decimal lexical rules
-        var badDouble = new Utf8XmlTokenReader("<r>Infinity</r>"u8);
+        var badDouble = new Utf8XmlReader("<r>Infinity</r>"u8);
         Assert.True(badDouble.Read());
         Assert.True(badDouble.Read());
         Assert.False(badDouble.TryGetDouble(out _));
 
-        var badDec = new Utf8XmlTokenReader("<r>1e5</r>"u8);
+        var badDec = new Utf8XmlReader("<r>1e5</r>"u8);
         Assert.True(badDec.Read());
         Assert.True(badDec.Read());
         Assert.False(badDec.TryGetDecimal(out _));

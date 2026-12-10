@@ -132,14 +132,8 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
             // rejection is compared: provisional events before failure are not a document oracle.
             for (int split = 0; split <= bytes.Length; split++)
             {
-                var reader = new Utf8XmlReader();
-                Action feed = () =>
-                {
-                    reader.Feed(bytes.AsSpan(0, split), false, out _);
-                    reader.Feed(bytes.AsSpan(split), true, out _);
-                };
-                Assert.Throws<FormatException>(feed); // PolicyException must NOT qualify as syntax.
-                Assert.Throws<InvalidOperationException>(() => reader.Feed(ReadOnlySpan<byte>.Empty, true, out _));
+                int currentSplit = split;
+                Assert.Throws<FormatException>(() => PullTokenTestHelper.ReadSplit(bytes, currentSplit, resolveNamespaces: false));
             }
             output.WriteLine($"{pin.Id}: Utf8XmlReader syntax reject at all {bytes.Length + 1} splits, including bounds");
         }
@@ -158,18 +152,18 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
         // Original oasis/oasis.xml: o-p01pass1, TYPE=invalid, section 2.1 [1],
         // 'no prolog'. Invalid means accept for these nonvalidating readers, not not-wf.
         // Literal oracle is independent of every parser and retains text/event order.
-        Utf8XmlReader.Token[] expected =
+        PullToken[] expected =
         [
-            new(Utf8XmlReader.TokenKind.StartElement, "doc", ""),
-            new(Utf8XmlReader.TokenKind.Text, "", "\n"),
-            new(Utf8XmlReader.TokenKind.StartElement, "a", ""),
-            new(Utf8XmlReader.TokenKind.StartElement, "b", ""),
-            new(Utf8XmlReader.TokenKind.StartElement, "c", ""),
-            new(Utf8XmlReader.TokenKind.EndElement, "c", ""),
-            new(Utf8XmlReader.TokenKind.EndElement, "b", ""),
-            new(Utf8XmlReader.TokenKind.EndElement, "a", ""),
-            new(Utf8XmlReader.TokenKind.Text, "", "\n"),
-            new(Utf8XmlReader.TokenKind.EndElement, "doc", "")
+            new(PullTokenKind.StartElement, "doc", ""),
+            new(PullTokenKind.Text, "", "\n"),
+            new(PullTokenKind.StartElement, "a", ""),
+            new(PullTokenKind.StartElement, "b", ""),
+            new(PullTokenKind.StartElement, "c", ""),
+            new(PullTokenKind.EndElement, "c", ""),
+            new(PullTokenKind.EndElement, "b", ""),
+            new(PullTokenKind.EndElement, "a", ""),
+            new(PullTokenKind.Text, "", "\n"),
+            new(PullTokenKind.EndElement, "doc", "")
         ];
         string text = new UTF8Encoding(false, true).GetString(bytes);
         using var nativeStream = new MemoryStream(bytes, writable: false);
@@ -186,36 +180,31 @@ public sealed class CorpusTransportAgreementTests(ITestOutputHelper output)
             Assert.Equal(expected, StructuralEvents(reader));
         for (int split = 0; split <= bytes.Length; split++)
         {
-            var reader = new Utf8XmlReader();
-            var first = reader.Feed(bytes.AsSpan(0, split), false, out int consumedFirst);
-            var last = reader.Feed(bytes.AsSpan(split), true, out int consumedLast);
-            Assert.Equal(split, consumedFirst);
-            Assert.Equal(bytes.Length - split, consumedLast);
-            Assert.Equal(expected, first.Concat(last).ToArray());
+            Assert.Equal(expected, PullTokenTestHelper.ReadSplit(bytes, split, resolveNamespaces: false));
         }
         output.WriteLine("o-p01pass1: TYPE=invalid; expected=accept (nonvalidating); four reader routes and all 34 token splits; ordered structural events and CRLF normalization");
     }
 
-    private static Utf8XmlReader.Token[] StructuralEvents(CoreXmlReader reader)
+    private static PullToken[] StructuralEvents(CoreXmlReader reader)
     {
-        var events = new List<Utf8XmlReader.Token>();
+        var events = new List<PullToken>();
         while (reader.Read())
         {
             switch (reader.NodeType)
             {
                 case CoreXmlNodeType.Element:
                     Assert.Equal(0, reader.AttributeCount);
-                    events.Add(new(Utf8XmlReader.TokenKind.StartElement, reader.Name, ""));
+                    events.Add(new(PullTokenKind.StartElement, reader.Name, ""));
                     if (reader.IsEmptyElement)
-                        events.Add(new(Utf8XmlReader.TokenKind.EndElement, reader.Name, ""));
+                        events.Add(new(PullTokenKind.EndElement, reader.Name, ""));
                     break;
                 case CoreXmlNodeType.EndElement:
-                    events.Add(new(Utf8XmlReader.TokenKind.EndElement, reader.Name, ""));
+                    events.Add(new(PullTokenKind.EndElement, reader.Name, ""));
                     break;
                 case CoreXmlNodeType.Text:
                 case CoreXmlNodeType.Whitespace:
                 case CoreXmlNodeType.SignificantWhitespace:
-                    events.Add(new(Utf8XmlReader.TokenKind.Text, "", reader.Value));
+                    events.Add(new(PullTokenKind.Text, "", reader.Value));
                     break;
                 default:
                     Assert.Fail($"Unexpected node: {reader.NodeType}");
