@@ -428,7 +428,7 @@ public static partial class XmlSerializer
             try
             {
                 utf8Xml.CopyTo(rented);
-                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true);
+                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return (T?)ReadRoot(byteReader, typeof(T), options);
             }
             finally { ArrayPool<byte>.Shared.Return(rented); }
@@ -455,7 +455,7 @@ public static partial class XmlSerializer
             try
             {
                 utf8Xml.CopyTo(rented);
-                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true);
+                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return ReadRoot(byteReader, returnType, options);
             }
             finally { ArrayPool<byte>.Shared.Return(rented); }
@@ -481,7 +481,7 @@ public static partial class XmlSerializer
             try
             {
                 utf8Xml.CopyTo(rented);
-                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true);
+                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return (T?)ReadRoot(byteReader, typeof(T), options, typeInfo);
             }
             finally { ArrayPool<byte>.Shared.Return(rented); }
@@ -508,7 +508,7 @@ public static partial class XmlSerializer
             try
             {
                 utf8Xml.CopyTo(rented);
-                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true);
+                using var byteReader = new Internal.Reader.XmlByteReader(rented, utf8Xml.Length, options, normalizeParserFailures: true, validatedUtf8: true);
                 return ReadRoot(byteReader, typeInfo.Type, options, typeInfo);
             }
             finally { ArrayPool<byte>.Shared.Return(rented); }
@@ -898,61 +898,124 @@ public static partial class XmlSerializer
         }
     }
 
-    // Structural eligibility check for the synchronous byte reader. Parse the document without
-    // invoking any serializer side effects; returns true only when the byte reader completes without
-    // falling back, so the real parse is guaranteed to succeed with the byte reader and a fallback
-    // never repeats user-visible side effects (constructors, setters, converters or callbacks).
+    // O(n) SIMD pre-screen for the synchronous byte reader (#490): avoids a full second XML
+    // tokenization pass while guaranteeing that any valid XML document requiring CandidateXmlReader
+    // (non-UTF-8 BOM/encoding, XML 1.1, DTDs, xml:space, or MaxCharactersInDocument) is routed to
+    // CandidateXmlReader before any user constructors, setters, converters, or callbacks execute.
     private static bool ByteReaderEligible(ReadOnlySpan<byte> bytes, XmlSerializerOptions options)
     {
-        if (bytes.IsEmpty || (bytes.Length > options.MaxCharactersInDocument && Encoding.UTF8.GetCharCount(bytes) > options.MaxCharactersInDocument))
-            return false;
-        try
+        if (bytes.IsEmpty) return false;
+        bool utf8Bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+        if (!utf8Bom)
         {
-            var reader = new Utf8XmlTokenReader(bytes, isFinalBlock: true, new Utf8XmlReaderState(
-                new Utf8XmlReaderOptions { Edition = options.XmlEdition, MaxDepth = options.MaxDepth }));
-            while (reader.Read())
-            {
-                XmlTokenType kind = reader.TokenType;
-                if (kind == XmlTokenType.XmlDeclaration)
-                {
-                    // XmlByteReader defers XML 1.1 declarations and non-"utf-8" (e.g. "utf8") encodings to CandidateXmlReader.
-                    if (!IsByteReaderDeclarationCompatible(reader.ValueSpan)) return false;
-                }
-                else if (kind == XmlTokenType.StartElement)
-                {
-                    if (reader.PrefixEquals("xmlns"u8)) return false;
-                }
-                else if (kind == XmlTokenType.Attribute)
-                {
-                    // Defer reserved xml:/xmlns: namespace edge cases to CandidateXmlReader for exact diagnostics.
-                    if (reader.PrefixEquals("xml"u8) && reader.LocalNameEquals("space"u8))
-                    {
-                        if (!reader.ValueTextEquals("default"u8))
-                            return false;
-                    }
-                    else if (reader.NameEquals("xmlns"u8))
-                    {
-                        if (reader.ValueTextEquals("http://www.w3.org/XML/1998/namespace"u8) ||
-                            reader.ValueTextEquals("http://www.w3.org/2000/xmlns/"u8))
-                            return false;
-                    }
-                    else if (reader.PrefixEquals("xmlns"u8))
-                    {
-                        if (reader.LocalNameEquals("xmlns"u8) ||
-                            reader.ValueTextEquals(""u8) ||
-                            (reader.LocalNameEquals("xml"u8)
-                                ? !reader.ValueTextEquals("http://www.w3.org/XML/1998/namespace"u8)
-                                : (reader.ValueTextEquals("http://www.w3.org/XML/1998/namespace"u8) ||
-                                   reader.ValueTextEquals("http://www.w3.org/2000/xmlns/"u8))))
-                            return false;
-                    }
-                }
-            }
+            // Defer UTF-16/UTF-32 BOMs, NUL-padded UTF-16/UTF-32 without BOM, and EBCDIC to CandidateXmlReader.
+            if (bytes[0] is 0x00 or 0x4C ||
+                (bytes.Length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) ||
+                                       (bytes[0] == 0xFE && bytes[1] == 0xFF) ||
+                                       bytes[1] == 0x00)))
+                return false;
+        }
+
+        ReadOnlySpan<byte> payload = utf8Bom ? bytes.Slice(3) : bytes;
+        if (payload.IsEmpty) return false;
+        if (payload.Length > options.MaxCharactersInDocument &&
+            Encoding.UTF8.GetCharCount(payload) > options.MaxCharactersInDocument)
+            return false;
+
+        // Validate UTF-8 once via SIMD (XmlByteReader skips repeating Utf8.IsValid via validatedUtf8: true)
+        // so invalid UTF-8 defers to CandidateXmlReader for exact ParserErrorCode.InvalidEncoding diagnostics.
+        if (!System.Text.Unicode.Utf8.IsValid(payload))
+            return false;
+
+        // Defer DTDs (and any DTD-declared named entities) and xml:space handling to CandidateXmlReader.
+        if (payload.IndexOf("<!D"u8) >= 0 || payload.IndexOf("xml:space"u8) >= 0)
+            return false;
+
+        // Validate any leading XML declaration (version 1.0, UTF-8 encoding, well-formed syntax) in O(1).
+        if (payload.Length >= 5 && payload[0] == (byte)'<' && payload[1] == (byte)'?' &&
+            (payload[2] | 0x20) == (byte)'x' && (payload[3] | 0x20) == (byte)'m' && (payload[4] | 0x20) == (byte)'l' &&
+            (payload.Length == 5 || Internal.Utf8XmlPrimitives.IsXmlSpace(payload[5]) || payload[5] == (byte)'?'))
+        {
+            if (!IsLeadingXmlDeclarationCompatible(payload, options.XmlEdition == Xml10Edition.Fourth))
+                return false;
+        }
+
+        return true;
+    }
+
+    private static bool IsLeadingXmlDeclarationCompatible(ReadOnlySpan<byte> payload, bool fourthEdition)
+    {
+        if (payload[2] != (byte)'x' || payload[3] != (byte)'m' || payload[4] != (byte)'l')
+            return false;
+        int searchLen = Math.Min(payload.Length, 256);
+        int closeIdx = payload.Slice(0, searchLen).IndexOf("?>"u8);
+        if (closeIdx < 5) return false;
+        ReadOnlySpan<byte> s = payload.Slice(5, closeIdx - 5);
+        if (!SkipDeclWs(ref s)) return false;
+        if (!TryReadDeclPseudoAttr(ref s, "version"u8, out ReadOnlySpan<byte> version))
+            return false;
+        if (fourthEdition)
+        {
+            if (!version.SequenceEqual("1.0"u8)) return false;
+        }
+        else
+        {
+            if (version.Length < 3 || version[0] != (byte)'1' || version[1] != (byte)'.' ||
+                version.Slice(2).ContainsAnyExceptInRange((byte)'0', (byte)'9') ||
+                version.SequenceEqual("1.1"u8))
+                return false;
+        }
+
+        bool hadWs = SkipDeclWs(ref s);
+        if (!s.IsEmpty && s[0] == (byte)'e')
+        {
+            if (!hadWs || !TryReadDeclPseudoAttr(ref s, "encoding"u8, out ReadOnlySpan<byte> enc))
+                return false;
+            if (enc.Length != 5 ||
+                (enc[0] | 0x20) != (byte)'u' || (enc[1] | 0x20) != (byte)'t' ||
+                (enc[2] | 0x20) != (byte)'f' || enc[3] != (byte)'-' || enc[4] != (byte)'8')
+                return false;
+            hadWs = SkipDeclWs(ref s);
+        }
+
+        if (!s.IsEmpty && s[0] == (byte)'s')
+        {
+            if (!hadWs || !TryReadDeclPseudoAttr(ref s, "standalone"u8, out ReadOnlySpan<byte> sd))
+                return false;
+            if (!sd.SequenceEqual("yes"u8) && !sd.SequenceEqual("no"u8))
+                return false;
+            SkipDeclWs(ref s);
+        }
+
+        return s.IsEmpty;
+
+        static bool SkipDeclWs(ref ReadOnlySpan<byte> span)
+        {
+            int i = 0;
+            while (i < span.Length && Internal.Utf8XmlPrimitives.IsXmlSpace(span[i])) i++;
+            if (i == 0) return false;
+            span = span.Slice(i);
             return true;
         }
-        catch (Exception ex) when (ex is FormatException or NotSupportedException or InvalidOperationException)
+
+        static bool TryReadDeclPseudoAttr(ref ReadOnlySpan<byte> span, ReadOnlySpan<byte> name, out ReadOnlySpan<byte> value)
         {
-            return false;
+            value = default;
+            if (!span.StartsWith(name)) return false;
+            span = span.Slice(name.Length);
+            SkipDeclWs(ref span);
+            if (span.IsEmpty || span[0] != (byte)'=') return false;
+            span = span.Slice(1);
+            SkipDeclWs(ref span);
+            if (span.IsEmpty) return false;
+            byte quote = span[0];
+            if (quote is not ((byte)'"' or (byte)'\'')) return false;
+            span = span.Slice(1);
+            int close = span.IndexOf(quote);
+            if (close < 0) return false;
+            value = span.Slice(0, close);
+            span = span.Slice(close + 1);
+            return true;
         }
     }
 
