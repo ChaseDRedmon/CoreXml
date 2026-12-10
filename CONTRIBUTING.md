@@ -36,7 +36,13 @@ dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release 
 ```
 
 ### Running the Full W3C 20130923 Corpus Locally
-Because the W3C XML Conformance Test Suite archive is not redistributed in Git, stage it once in gitignored `artifacts/w3c-20130923.zip` (using `tools/stx-workflow fetch-conformance --keep-archive "$PWD/artifacts/w3c-20130923.zip"`) and then run `dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release` with zero environment variables.
+Because the W3C XML Conformance Test Suite archive is not redistributed in Git, stage it once in gitignored `artifacts/w3c-20130923.zip` and then run `dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release` with zero environment variables:
+
+```sh
+mkdir -p artifacts
+cargo run --locked --release --manifest-path tools/stx-workflow/Cargo.toml -- \
+  --root "$(mktemp -d)" fetch-conformance --keep-archive "$PWD/artifacts/w3c-20130923.zip"
+```
 
 ## Coding Standards
 

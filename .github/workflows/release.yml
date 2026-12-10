@@ -24,14 +24,20 @@ jobs:
       - name: Resolve package version
         id: ver
         shell: bash
+        env:
+          INPUT_PACKAGE_VERSION: ${{ inputs.package_version }}
         run: |
           set -euo pipefail
-          if [ -n "${{ inputs.package_version }}" ]; then
-            ver="${{ inputs.package_version }}"
+          if [ -n "$INPUT_PACKAGE_VERSION" ]; then
+            ver="$INPUT_PACKAGE_VERSION"
           elif [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" == v* ]]; then
             ver="${GITHUB_REF_NAME#v}"
           else
             ver=""
+          fi
+          if [ -n "$ver" ] && [[ ! "$ver" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid SemVer package version: $ver" >&2
+            exit 1
           fi
           printf 'version=%s\n' "$ver" >> "$GITHUB_OUTPUT"
       - name: Build and verify core & source-gen packages
@@ -43,13 +49,15 @@ jobs:
           tools/stx-workflow/target/release/stx-workflow verify-packages "$RUNNER_TEMP/verify-release" --configuration Release --consumer-configuration Release
       - name: Pack net10.0 packages (Core, SourceGeneration, AspNetCore)
         shell: bash
+        env:
+          PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
         run: |
           set -euo pipefail
           out="$RUNNER_TEMP/nupkgs"
           mkdir -p "$out"
           ver_args=()
-          if [ -n "${{ steps.ver.outputs.version }}" ]; then
-            ver_args=(-p:Version="${{ steps.ver.outputs.version }}")
+          if [ -n "$PACKAGE_VERSION" ]; then
+            ver_args=(-p:Version="$PACKAGE_VERSION")
           fi
           dotnet pack src/System.Text.Xml/System.Text.Xml.csproj -c Release -o "$out" "${ver_args[@]}"
           dotnet pack src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj -c Release -o "$out" "${ver_args[@]}"
@@ -59,13 +67,15 @@ jobs:
           dotnet-version: 11.0.100
       - name: Pack CoreWCF multi-target package (net10.0;net11.0)
         shell: bash
+        env:
+          PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
         run: |
           set -euo pipefail
           printf '{\n  "sdk": {\n    "version": "11.0.100",\n    "rollForward": "latestFeature"\n  }\n}\n' > global.json
           out="$RUNNER_TEMP/nupkgs"
           ver_args=()
-          if [ -n "${{ steps.ver.outputs.version }}" ]; then
-            ver_args=(-p:Version="${{ steps.ver.outputs.version }}")
+          if [ -n "$PACKAGE_VERSION" ]; then
+            ver_args=(-p:Version="$PACKAGE_VERSION")
           fi
           dotnet pack src/System.Text.Xml.CoreWCF/System.Text.Xml.CoreWCF.csproj -c Release -o "$out" "${ver_args[@]}"
           ls -la "$out"
