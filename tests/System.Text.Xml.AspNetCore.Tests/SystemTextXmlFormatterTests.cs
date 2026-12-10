@@ -179,12 +179,17 @@ public class SystemTextXmlFormatterTests
     [InlineData(typeof(DateOnly), true)]
     [InlineData(typeof(TimeOnly), true)]
     [InlineData(typeof(ReadOnlyMemory<byte>), true)]
-    [InlineData(typeof(EchoModel), false)]
-    [InlineData(typeof(List<int>), false)]
-    [InlineData(typeof(int[]), false)]
+    [InlineData(typeof(EchoModel), true)]
+    [InlineData(typeof(NestedModel), true)]
+    [InlineData(typeof(List<int>), true)]
+    [InlineData(typeof(int[]), true)]
+    [InlineData(typeof(Dictionary<string, int>), true)]
     [InlineData(typeof(object), false)]
     [InlineData(typeof(void), false)]
     [InlineData(typeof(Span<byte>), false)]
+    [InlineData(typeof(AbstractModel), false)]
+    [InlineData(typeof(ITestContract), false)]
+    [InlineData(typeof(InternalFlatModel), false)]
     public void InputFormatter_CanRead_MatchesDeserializeAsyncContract(Type modelType, bool expected)
     {
         var formatter = new SystemTextXmlInputFormatter();
@@ -212,19 +217,20 @@ public class SystemTextXmlFormatterTests
     [Theory]
     [InlineData(typeof(EchoModel), true)]
     [InlineData(typeof(NullableFlatModel), true)]
-    [InlineData(typeof(string), false)]
-    [InlineData(typeof(int), false)]
+    [InlineData(typeof(string), true)]
+    [InlineData(typeof(int), true)]
+    [InlineData(typeof(List<int>), true)]
+    [InlineData(typeof(EchoModel[]), true)]
+    [InlineData(typeof(NestedModel), true)]
+    [InlineData(typeof(DecimalModel), true)]
+    [InlineData(typeof(Dictionary<string, int>), true)]
     [InlineData(typeof(object), false)]
-    [InlineData(typeof(List<int>), false)]
-    [InlineData(typeof(EchoModel[]), false)]
-    [InlineData(typeof(NestedModel), false)]
-    [InlineData(typeof(DecimalModel), false)]
     [InlineData(typeof(ProblemDetails), false)]
     [InlineData(typeof(ValidationProblemDetails), false)]
     [InlineData(typeof(AbstractModel), false)]
     [InlineData(typeof(ITestContract), false)]
     [InlineData(typeof(InternalFlatModel), false)]
-    public void OutputFormatter_CanWriteResult_MatchesPrepareAsyncWriteContract(Type objectType, bool expected)
+    public void OutputFormatter_CanWriteResult_MatchesStreamingSerializeAsyncContract(Type objectType, bool expected)
     {
         var formatter = new SystemTextXmlOutputFormatter();
         var context = new OutputFormatterWriteContext(new DefaultHttpContext(), (_, _) => new StringWriter(), objectType, null);
@@ -244,19 +250,84 @@ public class SystemTextXmlFormatterTests
     }
 
     [Fact]
-    public void OutputFormatter_CanWriteResult_DeclinesConverterRegisteredRootOrMember()
+    public async Task OutputFormatter_CanWriteResult_AcceptsConverterRegisteredRootAndMember()
     {
         var rootConverterOptions = new XmlSerializerOptions();
         rootConverterOptions.Converters.Add(new EchoModelConverter());
         var rootFormatter = new SystemTextXmlOutputFormatter(new SystemTextXmlOptions(rootConverterOptions));
-        var context = new OutputFormatterWriteContext(new DefaultHttpContext(), (_, _) => new StringWriter(), typeof(EchoModel), new EchoModel());
-        context.ContentType = "application/xml";
-        Assert.False(rootFormatter.CanWriteResult(context));
+        var rootBody = new MemoryStream();
+        var rootHttp = new DefaultHttpContext();
+        rootHttp.Response.Body = rootBody;
+        var rootContext = new OutputFormatterWriteContext(rootHttp, (_, _) => new StringWriter(), typeof(EchoModel), new EchoModel { Name = "conv" });
+        rootContext.ContentType = "application/xml";
+        Assert.True(rootFormatter.CanWriteResult(rootContext));
+        await rootFormatter.WriteResponseBodyAsync(rootContext, Encoding.UTF8);
+        rootBody.Position = 0;
+        Assert.Equal("<EchoModel>conv</EchoModel>", await new StreamReader(rootBody, Encoding.UTF8).ReadToEndAsync());
 
         var memberConverterOptions = new XmlSerializerOptions();
         memberConverterOptions.Converters.Add(new SampleStringConverter());
         var memberFormatter = new SystemTextXmlOutputFormatter(new SystemTextXmlOptions(memberConverterOptions));
-        Assert.False(memberFormatter.CanWriteResult(context));
+        var memberBody = new MemoryStream();
+        var memberHttp = new DefaultHttpContext();
+        memberHttp.Response.Body = memberBody;
+        var memberContext = new OutputFormatterWriteContext(memberHttp, (_, _) => new StringWriter(), typeof(EchoModel), new EchoModel { Name = "mconv", Enabled = true, Count = 3 });
+        memberContext.ContentType = "application/xml";
+        Assert.True(memberFormatter.CanWriteResult(memberContext));
+        await memberFormatter.WriteResponseBodyAsync(memberContext, Encoding.UTF8);
+        memberBody.Position = 0;
+        Assert.Contains("mconv", await new StreamReader(memberBody, Encoding.UTF8).ReadToEndAsync());
+    }
+
+    [Fact]
+    public async Task InputAndOutputFormatters_RoundTripComplexGraphsCollectionsAndContext()
+    {
+        var inputFormatter = new SystemTextXmlInputFormatter();
+        var outputFormatter = new SystemTextXmlOutputFormatter();
+
+        // Nested model round-trip via PipeWriter -> PipeReader
+        var nested = new NestedModel { Child = new EchoModel { Name = "inner", Enabled = true, Count = 7 } };
+        var buffer = new MemoryStream();
+        var outHttp = new DefaultHttpContext();
+        outHttp.Response.Body = buffer;
+        var outCtx = new OutputFormatterWriteContext(outHttp, (_, _) => new StringWriter(), typeof(NestedModel), nested);
+        await outputFormatter.WriteResponseBodyAsync(outCtx, Encoding.UTF8);
+
+        buffer.Position = 0;
+        var inCtx = CreateInputContext(typeof(NestedModel), buffer, "application/xml");
+        var inRes = await inputFormatter.ReadRequestBodyAsync(inCtx, Encoding.UTF8);
+        Assert.False(inRes.HasError);
+        var roundNested = Assert.IsType<NestedModel>(inRes.Model);
+        Assert.NotNull(roundNested.Child);
+        Assert.Equal(("inner", true, 7), (roundNested.Child.Name, roundNested.Child.Enabled, roundNested.Child.Count));
+
+        // Source-generated XmlSerializerContext round-trip (PipeWriter -> PipeReader)
+        var ctxOptions = new SystemTextXmlOptions(TestAspNetCoreXmlContext.Default);
+        Assert.Same(TestAspNetCoreXmlContext.Default, ctxOptions.SerializerContext);
+        var ctxIn = new SystemTextXmlInputFormatter(ctxOptions);
+        var ctxOut = new SystemTextXmlOutputFormatter(ctxOptions);
+        var genModel = new GeneratedFlatModel { Title = "pipe-gen", Flag = true, Code = 42 };
+        var genBuffer = new MemoryStream();
+        var genHttp = new DefaultHttpContext();
+        genHttp.Response.Body = genBuffer;
+        await ctxOut.WriteResponseBodyAsync(new OutputFormatterWriteContext(genHttp, (_, _) => new StringWriter(), typeof(GeneratedFlatModel), genModel), Encoding.UTF8);
+
+        genBuffer.Position = 0;
+        var genRes = await ctxIn.ReadRequestBodyAsync(CreateInputContext(typeof(GeneratedFlatModel), genBuffer, "application/xml"), Encoding.UTF8);
+        Assert.False(genRes.HasError);
+        var roundGen = Assert.IsType<GeneratedFlatModel>(genRes.Model);
+        Assert.Equal(("pipe-gen", true, 42), (roundGen.Title, roundGen.Flag, roundGen.Code));
+
+        // Non-null Nullable<T> scalar (ObjectType = typeof(int?), Object.GetType() = typeof(int))
+        var nullableBuf = new MemoryStream();
+        var nullableHttp = new DefaultHttpContext();
+        nullableHttp.Response.Body = nullableBuf;
+        var nullableCtx = new OutputFormatterWriteContext(nullableHttp, (_, _) => new StringWriter(), typeof(int?), (int?)99);
+        nullableCtx.ContentType = "application/xml";
+        Assert.True(outputFormatter.CanWriteResult(nullableCtx));
+        await outputFormatter.WriteResponseBodyAsync(nullableCtx, Encoding.UTF8);
+        nullableBuf.Position = 0;
+        Assert.Equal("<Int32>99</Int32>", await new StreamReader(nullableBuf, Encoding.UTF8).ReadToEndAsync());
     }
 
     [Fact]

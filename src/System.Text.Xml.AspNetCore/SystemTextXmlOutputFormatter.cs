@@ -1,8 +1,6 @@
-using System.Collections;
-using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
-using System.Reflection;
 using System.Runtime.ExceptionServices;
+using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Formatters;
@@ -10,28 +8,18 @@ using Microsoft.AspNetCore.Mvc.Formatters;
 namespace System.Text.Xml.AspNetCore;
 
 /// <summary>
-/// Writes a model to an XML response body using the library's asynchronous serializer.
-/// <remarks>
-/// The asynchronous write path supports flat object contracts whose members are limited to
-/// <c>string</c>, <c>int</c>, <c>bool</c>, and nullable <c>int</c>/<c>bool</c> without custom converters (see
-/// <see cref="XmlSerializer.SerializeAsync{T}(Stream, T, XmlSerializerOptions?, CancellationToken)"/>).
-/// Unsupported types are declined during content negotiation via <see cref="CanWriteType"/>.
-/// </remarks>
+/// Writes a model to an XML response body using the library's asynchronous streaming serializer.
 /// </summary>
+/// <remarks>
+/// UTF-8 responses write directly to <see cref="HttpResponse.BodyWriter"/> (<see cref="System.IO.Pipelines.PipeWriter"/>),
+/// using zero-allocation bounded fast paths for small/medium payloads and incremental flush-threshold streaming
+/// with async backpressure for large responses. Non-UTF-8 responses (such as UTF-16) transcode asynchronously
+/// without synchronous I/O. Unsupported types are declined during content negotiation via <see cref="CanWriteType"/>.
+/// </remarks>
 public sealed class SystemTextXmlOutputFormatter : TextOutputFormatter
 {
-    private delegate Task WriteObjectDelegate(
-        Stream stream,
-        object value,
-        XmlSerializerOptions options,
-        XmlTypeInfo? typeInfo,
-        CancellationToken cancellationToken);
-
-    private static MethodInfo? s_serializeObjectMethod;
-
-    private static readonly ConcurrentDictionary<Type, WriteObjectDelegate> s_writeDelegates = new();
-
     private readonly XmlSerializerOptions _options;
+    private readonly XmlSerializerContext? _context;
 
     /// <summary>
     /// Creates a formatter. When no options are supplied, fresh library defaults are used.
@@ -40,7 +28,9 @@ public sealed class SystemTextXmlOutputFormatter : TextOutputFormatter
     [RequiresDynamicCode("Asynchronous XML serialization may require runtime code generation.")]
     public SystemTextXmlOutputFormatter(SystemTextXmlOptions? options = null)
     {
-        _options = (options ?? new SystemTextXmlOptions()).SerializerOptions;
+        SystemTextXmlOptions resolved = options ?? new SystemTextXmlOptions();
+        _options = resolved.SerializerOptions;
+        _context = SystemTextXmlValidation.ResolveContext(options, _options);
         SupportedEncodings.Add(Encoding.UTF8);
         SupportedEncodings.Add(Encoding.Unicode);
         SupportedMediaTypes.Add("application/xml");
@@ -49,15 +39,64 @@ public sealed class SystemTextXmlOutputFormatter : TextOutputFormatter
     }
 
     /// <inheritdoc />
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The formatter constructor is annotated with RequiresUnreferencedCode.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "The formatter constructor is annotated with RequiresDynamicCode.")]
     public override bool CanWriteResult(OutputFormatterCanWriteContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
-        if (context.Object is not null && context.ObjectType is not null && context.Object.GetType() != context.ObjectType)
+        if (context.Object is not null && context.ObjectType is not null && context.Object.GetType() != context.ObjectType
+            && !CanWriteRuntimeTypeMismatch(context.ObjectType, context.Object.GetType()))
         {
             return false;
         }
 
         return base.CanWriteResult(context);
+    }
+
+    [RequiresUnreferencedCode("Asynchronous XML contract discovery may require types that cannot be statically analyzed.")]
+    [RequiresDynamicCode("Asynchronous XML contract discovery may require runtime code generation.")]
+    private bool CanWriteRuntimeTypeMismatch(Type declaredType, Type runtimeType)
+    {
+        if (!SystemTextXmlValidation.IsValidRootType(declaredType))
+        {
+            return false;
+        }
+
+        if (Nullable.GetUnderlyingType(declaredType) == runtimeType)
+        {
+            return true;
+        }
+
+        _options.MakeReadOnly();
+        if (SystemTextXmlValidation.HasConverter(_options, declaredType))
+        {
+            return true;
+        }
+
+        if (SystemTextXmlValidation.InspectCollection(declaredType, out _) == CollectionStatus.Supported)
+        {
+            return !SystemTextXmlValidation.IsConcurrentQueueOrStack(declaredType);
+        }
+
+        try
+        {
+            if (_options.TryGetTypeInfo(declaredType, out XmlTypeInfo? info) && info?.DerivedTypes is { Count: > 0 } derived)
+            {
+                foreach (KeyValuePair<string, XmlTypeInfo> entry in derived)
+                {
+                    if (entry.Value.Type == runtimeType)
+                    {
+                        return true;
+                    }
+                }
+            }
+        }
+        catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or XmlProcessingException)
+        {
+            return false;
+        }
+
+        return false;
     }
 
     /// <inheritdoc />
@@ -75,11 +114,27 @@ public sealed class SystemTextXmlOutputFormatter : TextOutputFormatter
         }
 
         _options.MakeReadOnly();
-        if (!type.IsClass
-            || type == typeof(object)
-            || SystemTextXmlValidation.IsSupportedScalar(type)
-            || typeof(IEnumerable).IsAssignableFrom(type)
-            || SystemTextXmlValidation.HasConverter(_options, type))
+        if (SystemTextXmlValidation.HasConverter(_options, type))
+        {
+            return SystemTextXmlValidation.IsDefaultRootNameValidForEdition(type, _options);
+        }
+
+        if (SystemTextXmlValidation.IsSupportedScalar(type))
+        {
+            return SystemTextXmlValidation.IsDefaultRootNameValidForEdition(type, _options);
+        }
+
+        CollectionStatus collection = SystemTextXmlValidation.InspectCollection(type, out Type? itemType);
+        if (collection == CollectionStatus.Supported)
+        {
+            if (itemType == typeof(object) && !SystemTextXmlValidation.HasConverter(_options, typeof(object)))
+            {
+                return false;
+            }
+
+            return SystemTextXmlValidation.IsDefaultRootNameValidForEdition(type, _options);
+        }
+        if (collection == CollectionStatus.Unsupported)
         {
             return false;
         }
@@ -97,47 +152,14 @@ public sealed class SystemTextXmlOutputFormatter : TextOutputFormatter
             return false;
         }
 
-        if (info.Type != type || info.PolymorphicBase is not null)
+        if (!SystemTextXmlValidation.IsEditionValidTypeInfo(info, _options))
         {
             return false;
         }
 
-        if (info.RootName.Name.Length > SystemTextXmlValidation.AsyncMaxNameLength
-            || info.RootName.Namespace.Length > SystemTextXmlValidation.AsyncPendingTagBudget)
+        if (SystemTextXmlValidation.HasUnconvertibleObjectMember(info, _options))
         {
             return false;
-        }
-
-        if (_options.XmlEdition == Xml10Edition.Fourth
-            && !SystemTextXmlValidation.IsFourthEditionNCName(info.RootName.Name))
-        {
-            return false;
-        }
-
-        foreach (var property in info.Properties)
-        {
-            if (property.Kind != XmlMemberKind.Text)
-            {
-                if (property.Name.Length > SystemTextXmlValidation.AsyncMaxNameLength
-                    || property.NamespaceUri.Length > SystemTextXmlValidation.AsyncPendingTagBudget)
-                {
-                    return false;
-                }
-
-                if (_options.XmlEdition == Xml10Edition.Fourth
-                    && !SystemTextXmlValidation.IsFourthEditionNCName(property.Name))
-                {
-                    return false;
-                }
-            }
-
-            var memberType = property.PropertyType;
-            var scalar = Nullable.GetUnderlyingType(memberType) ?? memberType;
-            if ((scalar != typeof(string) && scalar != typeof(int) && scalar != typeof(bool))
-                || SystemTextXmlValidation.HasConverter(_options, memberType))
-            {
-                return false;
-            }
         }
 
         return true;
@@ -161,12 +183,10 @@ public sealed class SystemTextXmlOutputFormatter : TextOutputFormatter
             throw new NotSupportedException($"'{objectType}' cannot be used as an XML metadata root.");
         }
 
-        XmlTypeInfo? typeInfo = TryGetTypeInfoUnconditional(objectType);
-        WriteObjectDelegate writeDelegate = GetOrCreateWriteDelegateUnconditional(objectType);
-
         if (selectedEncoding.CodePage == Encoding.UTF8.CodePage)
         {
-            await writeDelegate(httpContext.Response.Body, context.Object, _options, typeInfo, httpContext.RequestAborted).ConfigureAwait(false);
+            await SerializeToPipeUnconditionalAsync(
+                httpContext.Response.BodyWriter, context.Object, objectType, httpContext.RequestAborted).ConfigureAwait(false);
             return;
         }
 
@@ -175,7 +195,8 @@ public sealed class SystemTextXmlOutputFormatter : TextOutputFormatter
         ExceptionDispatchInfo? exceptionDispatchInfo = null;
         try
         {
-            await writeDelegate(transcodingStream, context.Object, _options, typeInfo, httpContext.RequestAborted).ConfigureAwait(false);
+            await SerializeToStreamUnconditionalAsync(
+                transcodingStream, context.Object, objectType, httpContext.RequestAborted).ConfigureAwait(false);
             await transcodingStream.FlushAsync(httpContext.RequestAborted).ConfigureAwait(false);
         }
         catch (Exception ex)
@@ -198,44 +219,33 @@ public sealed class SystemTextXmlOutputFormatter : TextOutputFormatter
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The formatter constructor is annotated with RequiresUnreferencedCode.")]
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "The formatter constructor is annotated with RequiresDynamicCode.")]
-    private XmlTypeInfo? TryGetTypeInfoUnconditional(Type objectType)
+    private Task SerializeToPipeUnconditionalAsync(
+        System.IO.Pipelines.PipeWriter bodyWriter,
+        object value,
+        Type objectType,
+        CancellationToken cancellationToken)
     {
-        _options.TryGetTypeInfo(objectType, out XmlTypeInfo? typeInfo);
-        return typeInfo;
+        if (_context is not null)
+        {
+            return XmlSerializer.SerializeAsync(bodyWriter, value, objectType, _context, cancellationToken);
+        }
+
+        return XmlSerializer.SerializeAsync(bodyWriter, value, objectType, _options, cancellationToken);
     }
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The formatter constructor is annotated with RequiresUnreferencedCode.")]
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "The formatter constructor is annotated with RequiresDynamicCode.")]
-    private static WriteObjectDelegate GetOrCreateWriteDelegateUnconditional(Type objectType) =>
-        GetOrCreateWriteDelegate(objectType);
-
-    [RequiresUnreferencedCode("Asynchronous XML serialization may require types that cannot be statically analyzed.")]
-    [RequiresDynamicCode("Asynchronous XML serialization may require runtime code generation.")]
-    private static MethodInfo GetSerializeObjectMethod() =>
-        s_serializeObjectMethod ??= typeof(SystemTextXmlOutputFormatter)
-            .GetMethod(nameof(SerializeObjectAsync), BindingFlags.NonPublic | BindingFlags.Static,
-                [typeof(Stream), typeof(object), typeof(XmlSerializerOptions), typeof(XmlTypeInfo), typeof(CancellationToken)])!;
-
-    [RequiresUnreferencedCode("Asynchronous XML serialization may require types that cannot be statically analyzed.")]
-    [RequiresDynamicCode("Asynchronous XML serialization may require runtime code generation.")]
-    private static WriteObjectDelegate GetOrCreateWriteDelegate(Type objectType) =>
-        s_writeDelegates.GetOrAdd(objectType, static type =>
-            GetSerializeObjectMethod().MakeGenericMethod(type).CreateDelegate<WriteObjectDelegate>());
-
-    [RequiresUnreferencedCode("Asynchronous XML serialization may require types that cannot be statically analyzed.")]
-    [RequiresDynamicCode("Asynchronous XML serialization may require runtime code generation.")]
-    private static Task SerializeObjectAsync<T>(
+    private Task SerializeToStreamUnconditionalAsync(
         Stream stream,
         object value,
-        XmlSerializerOptions options,
-        XmlTypeInfo? typeInfo,
+        Type objectType,
         CancellationToken cancellationToken)
     {
-        if (typeInfo is XmlTypeInfo<T> typedInfo)
+        if (_context is not null)
         {
-            return XmlSerializer.SerializeAsync(stream, (T)value, options, typedInfo, cancellationToken);
+            return XmlSerializer.SerializeAsync(stream, value, objectType, _context, cancellationToken);
         }
 
-        return XmlSerializer.SerializeAsync(stream, (T)value, options, cancellationToken);
+        return XmlSerializer.SerializeAsync(stream, value, objectType, _options, cancellationToken);
     }
 }

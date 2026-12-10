@@ -168,11 +168,56 @@ public static partial class XmlSerializer
         return new PreparedStreamingRoot(name.Name, name.Namespace, type, rootInfo, token, participating);
     }
 
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static Task StartStreamingToPipeAsync(PipeWriter utf8Xml, object? value, Type type,
         XmlSerializerOptions options, XmlTypeInfo? rootInfo, CancellationToken cancellationToken)
     {
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
+        if (!options.WriteIndented && !prepared.Participating && value is not null)
+        {
+            try
+            {
+                if (rootInfo is null &&
+                    options.TypeInfoResolver is XmlSerializerContext context &&
+                    ReferenceEquals(options, context.Options) &&
+                    Internal.ReflectionFastWrite.IsBoundedFastWriteCandidate(value, type, options, options.DefaultBufferSize) &&
+                    context.TrySerialize(type, value, utf8Xml))
+                {
+                    return FlushPipeWriterFinalAsync(utf8Xml, cancellationToken);
+                }
+                if (Internal.ReflectionFastWrite.TrySerializeToBufferWriterBounded(value, type, options, rootInfo, utf8Xml, options.DefaultBufferSize))
+                {
+                    return FlushPipeWriterFinalAsync(utf8Xml, cancellationToken);
+                }
+            }
+            catch (Exception ex)
+            {
+                return Task.FromException(ex);
+            }
+        }
         return WriteRootStreamingAsync(new PipeWriterSink(utf8Xml, options.DefaultBufferSize), value, prepared, options, cancellationToken);
+    }
+
+    private static Task FlushPipeWriterFinalAsync(PipeWriter utf8Xml, CancellationToken cancellationToken)
+    {
+        ValueTask<FlushResult> flushTask = utf8Xml.FlushAsync(cancellationToken);
+        if (flushTask.IsCompletedSuccessfully)
+        {
+            FlushResult result = flushTask.Result;
+            if (result.IsCanceled || cancellationToken.IsCancellationRequested)
+                return Task.FromCanceled(cancellationToken.IsCancellationRequested ? cancellationToken : new CancellationToken(true));
+            return Task.CompletedTask;
+        }
+        return AwaitFlushAsync(flushTask, cancellationToken);
+
+        static async Task AwaitFlushAsync(ValueTask<FlushResult> vt, CancellationToken ct)
+        {
+            FlushResult result = await vt.ConfigureAwait(false);
+            if (result.IsCanceled)
+                throw new OperationCanceledException(ct);
+            ct.ThrowIfCancellationRequested();
+        }
     }
 
     private static Task StartStreamingToStreamAsync(Stream utf8Xml, object? value, Type type,

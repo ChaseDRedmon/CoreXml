@@ -559,6 +559,63 @@ public sealed class ReflectionFastPathTests
         Assert.ThrowsAny<Exception>(() => XmlSerializer.SerializeToUtf8Bytes(new FastChild(), new XmlSerializerOptions(), badNsInfo));
     }
 
+    [Fact]
+    public async Task Review460_LegacyIgnoreNullValues_vs_WhenWritingNull_And_BoundedPipeWriterNestedBudget()
+    {
+        // 1. Legacy IgnoreNullValues omits null value-type getter, while DefaultIgnoreCondition.WhenWritingNull throws.
+        var typeInfo = new XmlTypeInfo<FastChild>(
+            "FastChild",
+            static () => new FastChild(),
+            [
+                new XmlPropertyInfo("Code", typeof(int), static _ => null, static (o, v) => ((FastChild)o).Code = (int)v!),
+                new XmlPropertyInfo("Label", typeof(string), static o => ((FastChild)o).Label, static (o, v) => ((FastChild)o).Label = (string)v!)
+            ]);
+        var resolver = new SingleTypeResolver(typeInfo);
+
+        var legacyOpts = new XmlSerializerOptions { TypeInfoResolver = resolver, IgnoreNullValues = true };
+        string legacyXml = XmlSerializer.Serialize(new FastChild { Label = "ok" }, legacyOpts);
+        Assert.Equal("<FastChild><Label>ok</Label></FastChild>", legacyXml);
+
+        var whenNullOpts = new XmlSerializerOptions { TypeInfoResolver = resolver, DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingNull };
+        Assert.Throws<InvalidOperationException>(() => XmlSerializer.Serialize(new FastChild { Label = "ok" }, whenNullOpts));
+
+        // 2. Nested collection whose aggregate size exceeds DefaultBufferSize MUST flush incrementally on PipeWriter
+        // (regression for shared ref-budget tracking in EstimateWithinBudget).
+        var bigNested = new FastOrder
+        {
+            OrderId = 1,
+            Customer = "big",
+            Items = Enumerable.Range(0, 120)
+                .Select(i => (FastChild?)new FastChild { Code = i, Label = new string('x', 500) })
+                .ToList()
+        };
+        var pipe = new System.IO.Pipelines.Pipe(new System.IO.Pipelines.PipeOptions(pauseWriterThreshold: 16 * 1024, resumeWriterThreshold: 8 * 1024));
+        int readChunks = 0;
+        long totalBytes = 0;
+        Task drain = Task.Run(async () =>
+        {
+            while (true)
+            {
+                var r = await pipe.Reader.ReadAsync();
+                totalBytes += r.Buffer.Length;
+                readChunks++;
+                pipe.Reader.AdvanceTo(r.Buffer.End);
+                if (r.IsCompleted) break;
+            }
+            await pipe.Reader.CompleteAsync();
+        });
+        await XmlSerializer.SerializeAsync(pipe.Writer, bigNested, new XmlSerializerOptions { DefaultBufferSize = 4096 });
+        await pipe.Writer.CompleteAsync();
+        await drain;
+        Assert.True(totalBytes > 60_000);
+        Assert.True(readChunks >= 3, $"Expected incremental flushes on PipeWriter, got {readChunks} read(s).");
+    }
+
+    private sealed class SingleTypeResolver(XmlTypeInfo info) : IXmlTypeInfoResolver
+    {
+        public XmlTypeInfo? GetTypeInfo(Type type) => type == info.Type ? info : null;
+    }
+
     private sealed class NonPublicBufferStream(byte[] data) : Stream
     {
         private int _pos;

@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Linq;
 using System.Reflection;
+using System.Text.Xml.Serialization;
 using CoreWCF;
 using CoreWCF.Channels;
 using CoreWCF.Description;
@@ -37,6 +38,32 @@ namespace System.Text.Xml.CoreWCF
         // host is running, because its dispatch operations are reachable from it.
         private static readonly System.Threading.Lock _appliedLock = new();
         private static readonly List<WeakReference<DispatchOperation>> _appliedOperations = new List<WeakReference<DispatchOperation>>();
+
+        /// <summary>
+        /// Creates the behavior using reflection-backed <see cref="System.Text.Xml"/> serialization.
+        /// </summary>
+        public UseSystemTextXmlAttribute()
+        {
+        }
+
+        /// <summary>
+        /// Creates the behavior bound to a source-generated or custom <see cref="XmlSerializerContext"/> type.
+        /// </summary>
+        /// <param name="serializerContextType">
+        /// A concrete type deriving from <see cref="XmlSerializerContext"/> that exposes either a
+        /// public static <c>Default</c> property or a public parameterless constructor.
+        /// </param>
+        public UseSystemTextXmlAttribute(Type serializerContextType)
+        {
+            ArgumentNullException.ThrowIfNull(serializerContextType);
+            SerializerContextType = serializerContextType;
+        }
+
+        /// <summary>
+        /// Optional <see cref="XmlSerializerContext"/> type used to serialize and deserialize
+        /// operation body and header parts through source-generated contracts and fast paths.
+        /// </summary>
+        public Type SerializerContextType { get; set; }
 
         private static void PruneCollectedLocked()
         {
@@ -81,6 +108,7 @@ namespace System.Text.Xml.CoreWCF
         {
             ArgumentNullException.ThrowIfNull(operationDescription);
             ValidateOperation(operationDescription);
+            _ = ResolveSerializerContext();
         }
 
         public void AddBindingParameters(OperationDescription operationDescription, BindingParameterCollection bindingParameters)
@@ -95,8 +123,9 @@ namespace System.Text.Xml.CoreWCF
             ArgumentNullException.ThrowIfNull(dispatch);
 
             ValidateOperation(description);
+            XmlSerializerContext serializerContext = ResolveSerializerContext();
             var (isRpc, isEncoded) = GetFormat(description);
-            dispatch.Formatter = new StxOperationFormatter(description, isRpc, isEncoded);
+            dispatch.Formatter = new StxOperationFormatter(description, isRpc, isEncoded, serializerContext);
             dispatch.DeserializeRequest = true;
             dispatch.SerializeReply = !description.IsOneWay;
             lock (_appliedLock)
@@ -115,10 +144,50 @@ namespace System.Text.Xml.CoreWCF
             ArgumentNullException.ThrowIfNull(proxy);
 
             ValidateOperation(description);
+            XmlSerializerContext serializerContext = ResolveSerializerContext();
             var (isRpc, isEncoded) = GetFormat(description);
-            proxy.Formatter = new StxOperationFormatter(description, isRpc, isEncoded);
+            proxy.Formatter = new StxOperationFormatter(description, isRpc, isEncoded, serializerContext);
             proxy.SerializeRequest = true;
             proxy.DeserializeReply = !description.IsOneWay;
+        }
+
+        internal XmlSerializerContext ResolveSerializerContext()
+        {
+            if (SerializerContextType is null)
+            {
+                return null;
+            }
+
+            if (SerializerContextType.IsAbstract
+                || SerializerContextType.ContainsGenericParameters
+                || !typeof(XmlSerializerContext).IsAssignableFrom(SerializerContextType))
+            {
+                throw new InvalidOperationException(
+                    $"SerializerContextType '{SerializerContextType.FullName}' must be a concrete closed type deriving from '{typeof(XmlSerializerContext).FullName}'.");
+            }
+
+            PropertyInfo defaultProperty = SerializerContextType.GetProperty(
+                "Default",
+                BindingFlags.Public | BindingFlags.Static | BindingFlags.FlattenHierarchy);
+            if (defaultProperty is not null
+                && defaultProperty.GetMethod is { IsPublic: true }
+                && defaultProperty.GetIndexParameters().Length == 0
+                && typeof(XmlSerializerContext).IsAssignableFrom(defaultProperty.PropertyType))
+            {
+                if (defaultProperty.GetValue(null) is XmlSerializerContext defaultContext)
+                {
+                    return defaultContext;
+                }
+            }
+
+            ConstructorInfo ctor = SerializerContextType.GetConstructor(Type.EmptyTypes);
+            if (ctor is not null)
+            {
+                return (XmlSerializerContext)ctor.Invoke(null);
+            }
+
+            throw new InvalidOperationException(
+                $"SerializerContextType '{SerializerContextType.FullName}' must expose a non-null public static Default property or a public parameterless constructor.");
         }
 
         // Validates that the operation's body parts and headers are within the set of
