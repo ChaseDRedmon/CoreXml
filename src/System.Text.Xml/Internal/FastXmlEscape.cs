@@ -627,11 +627,14 @@ public ref struct FastUtf8Buffer
 
     public readonly byte[] ToArray() => _span.Slice(0, _pos).ToArray();
 
+    private const int LargePoolThreshold = 1024 * 1024;
+    private static readonly ArrayPool<byte> s_largePool = ArrayPool<byte>.Create(maxArrayLength: 16 * 1024 * 1024, maxArraysPerBucket: 4);
+
     public void Dispose()
     {
         if (_rented is not null)
         {
-            ArrayPool<byte>.Shared.Return(_rented);
+            (_rented.Length > LargePoolThreshold ? s_largePool : ArrayPool<byte>.Shared).Return(_rented);
             _rented = null;
         }
         _span = default;
@@ -643,9 +646,10 @@ public ref struct FastUtf8Buffer
         int required = checked(_pos + additional);
         int next = _span.Length == 0 ? 512 : _span.Length * 2;
         if (next < required) next = required;
-        byte[] nextArr = ArrayPool<byte>.Shared.Rent(next);
+        byte[] nextArr = (next > LargePoolThreshold ? s_largePool : ArrayPool<byte>.Shared).Rent(next);
         _span.Slice(0, _pos).CopyTo(nextArr);
-        if (_rented is not null) ArrayPool<byte>.Shared.Return(_rented);
+        if (_rented is not null)
+            (_rented.Length > LargePoolThreshold ? s_largePool : ArrayPool<byte>.Shared).Return(_rented);
         _rented = nextArr;
         _span = nextArr;
     }
