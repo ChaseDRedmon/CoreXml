@@ -55,9 +55,11 @@ public static class FastXmlEscape
     }
 
     /// <summary>Writes validated XML text content directly as UTF-8 bytes into <paramref name="buffer"/>.</summary>
-    public static void WriteText(ref FastUtf8Buffer buffer, string value)
+    public static void WriteText(ref FastUtf8Buffer buffer, string value) =>
+        WriteText(ref buffer, value.AsSpan());
+
+    internal static void WriteText(ref FastUtf8Buffer buffer, ReadOnlySpan<char> span)
     {
-        ReadOnlySpan<char> span = value.AsSpan();
         int idx = span.IndexOfAny(s_textEscapables);
         if (idx < 0)
         {
@@ -590,6 +592,12 @@ public ref struct FastUtf8Buffer
         dst[4] = (byte)('0' + m / 10);
         dst[5] = (byte)('0' + m % 10);
         return 6;
+    }
+
+    internal readonly bool HasGrown
+    {
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        get => _rented is not null;
     }
 
     public readonly ReadOnlySpan<byte> WrittenSpan
