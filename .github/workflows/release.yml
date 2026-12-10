@@ -1,0 +1,81 @@
+name: release-packages
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+    inputs:
+      package_version:
+        description: "Package version override (e.g. 0.1.0-preview.2). Leave empty to use Directory.Build.props."
+        required: false
+        default: ""
+permissions:
+  contents: read
+jobs:
+  pack-and-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - name: Resolve package version
+        id: ver
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [ -n "${{ inputs.package_version }}" ]; then
+            ver="${{ inputs.package_version }}"
+          elif [[ "${GITHUB_REF_TYPE:-}" == "tag" && "${GITHUB_REF_NAME:-}" == v* ]]; then
+            ver="${GITHUB_REF_NAME#v}"
+          else
+            ver=""
+          fi
+          printf 'version=%s\n' "$ver" >> "$GITHUB_OUTPUT"
+      - name: Build and verify core & source-gen packages
+        shell: bash
+        run: |
+          set -euo pipefail
+          cargo build --locked --release --manifest-path tools/stx-workflow/Cargo.toml
+          dotnet build System.Text.Xml.slnx -c Release
+          tools/stx-workflow/target/release/stx-workflow verify-packages "$RUNNER_TEMP/verify-release" --configuration Release --consumer-configuration Release
+      - name: Pack net10.0 packages (Core, SourceGeneration, AspNetCore)
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/nupkgs"
+          mkdir -p "$out"
+          ver_args=()
+          if [ -n "${{ steps.ver.outputs.version }}" ]; then
+            ver_args=(-p:Version="${{ steps.ver.outputs.version }}")
+          fi
+          dotnet pack src/System.Text.Xml/System.Text.Xml.csproj -c Release -o "$out" "${ver_args[@]}"
+          dotnet pack src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj -c Release -o "$out" "${ver_args[@]}"
+          dotnet pack src/System.Text.Xml.AspNetCore/System.Text.Xml.AspNetCore.csproj -c Release -o "$out" "${ver_args[@]}"
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 11.0.100
+      - name: Pack CoreWCF multi-target package (net10.0;net11.0)
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '{\n  "sdk": {\n    "version": "11.0.100",\n    "rollForward": "latestFeature"\n  }\n}\n' > global.json
+          out="$RUNNER_TEMP/nupkgs"
+          ver_args=()
+          if [ -n "${{ steps.ver.outputs.version }}" ]; then
+            ver_args=(-p:Version="${{ steps.ver.outputs.version }}")
+          fi
+          dotnet pack src/System.Text.Xml.CoreWCF/System.Text.Xml.CoreWCF.csproj -c Release -o "$out" "${ver_args[@]}"
+          ls -la "$out"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: system-text-xml-packages
+          path: ${{ runner.temp }}/nupkgs/*.nupkg
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v7
+        with:
+          name: system-text-xml-symbols
+          path: ${{ runner.temp }}/nupkgs/*.snupkg
+          if-no-files-found: error

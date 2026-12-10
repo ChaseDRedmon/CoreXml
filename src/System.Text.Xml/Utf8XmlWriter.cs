@@ -123,6 +123,9 @@ public sealed class Utf8XmlWriter
     // Actual emitted literal suffix, including escaped text and lexical operations.
     private int _bracketSuffix;
 
+    /// <summary>Creates a UTF-8 XML writer writing into <paramref name="sink"/>.</summary>
+    /// <param name="sink">Buffer writer receiving emitted UTF-8 XML bytes.</param>
+    /// <param name="maxDepth">Maximum element nesting depth.</param>
     /// <param name="maxNameLength">Maximum name length in UTF-16 code units.</param>
     /// <param name="maxAttributes">Maximum attributes on each element (zero is allowed).</param>
     /// <param name="maxDocumentBytes">Maximum emitted UTF-8 bytes, including all markup and escaping.</param>

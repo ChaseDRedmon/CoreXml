@@ -1,0 +1,27 @@
+name: Bug Report
+description: Report a serialization, conformance, source-generator, or adapter bug
+labels: ["bug"]
+body:
+  - type: textarea
+    id: description
+    attributes:
+      label: Description
+      description: Clear summary of the bug and expected vs. actual behavior.
+    validations:
+      required: true
+  - type: textarea
+    id: repro
+    attributes:
+      label: Minimal Reproduction
+      description: Contract type(s), XML input/output, and options (e.g., XmlEdition, reflection vs. XmlSerializerContext).
+      render: csharp
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Environment
+      description: .NET SDK/runtime version, OS, and package version / commit SHA.
+      placeholder: ".NET 10.0.8, Linux x64, 0.1.0-preview.1"
+    validations:
+      required: true

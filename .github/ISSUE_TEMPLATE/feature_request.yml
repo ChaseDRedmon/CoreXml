@@ -1,0 +1,32 @@
+name: Feature Request
+description: Propose a new feature, API, or performance improvement
+labels: ["enhancement"]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: Problem / Use Case
+      description: What scenario are you trying to solve?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: Proposed API or Behavior
+      description: Sketch the desired API shape, XML wire format, or behavior.
+    validations:
+      required: true
+  - type: dropdown
+    id: area
+    attributes:
+      label: Area
+      options:
+        - Core Serializer / Reflection
+        - Source Generator
+        - UTF-8 Reader / Writer / Streaming
+        - XML 1.0 Conformance
+        - ASP.NET Core Adapter
+        - CoreWCF Adapter
+        - Benchmarks / Tooling
+    validations:
+      required: true

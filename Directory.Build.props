@@ -5,6 +5,14 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
+    <!-- Shared pre-release package metadata; pack-time -p:Version=... still overrides. -->
+    <Version Condition="'$(Version)' == ''">0.1.0-preview.1</Version>
+    <Authors>Chase Redmon</Authors>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+    <PackageProjectUrl>https://github.com/ChaseDRedmon/System.Text.Xml</PackageProjectUrl>
+    <RepositoryUrl>https://github.com/ChaseDRedmon/System.Text.Xml</RepositoryUrl>
+    <RepositoryType>git</RepositoryType>
+    <PackageTags>xml;serializer;utf8;performance;source-generator;aot;aspnetcore;corewcf</PackageTags>
     <_EnableSolutionAnalyzers Condition="'$(MSBuildProjectName)' == 'System.Text.Xml' Or '$(MSBuildProjectName)' == 'System.Text.Xml.AspNetCore' Or '$(MSBuildProjectName)' == 'System.Text.Xml.SourceGeneration' Or '$(MSBuildProjectName)' == 'System.Text.Xml.CoreWCF' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Tests' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Conformance.Tests' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Integration.Tests' Or '$(MSBuildProjectName)' == 'System.Text.Xml.AspNetCore.Tests' Or '$(MSBuildProjectName)' == 'System.Text.Xml.CoreWCF.Tests' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Benchmarks' Or '$(MSBuildProjectName)' == 'System.Text.Xml.Benchmarks.WriteCostGenerator' Or '$(MSBuildProjectName)' == 'XmlConformance' Or '$(MSBuildProjectName)' == 'XmlParserAudit' Or '$(MSBuildProjectName)' == 'System.Text.Xml.CoreWCF.Sample'">true</_EnableSolutionAnalyzers>
     <AnalysisLevel Condition="'$(_EnableSolutionAnalyzers)' == 'true'">latest-recommended</AnalysisLevel>
     <EnforceCodeStyleInBuild Condition="'$(_EnableSolutionAnalyzers)' == 'true'">true</EnforceCodeStyleInBuild>
