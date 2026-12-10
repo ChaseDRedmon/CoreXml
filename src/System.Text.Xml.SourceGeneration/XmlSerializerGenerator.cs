@@ -476,6 +476,10 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
                 var kind = GetKind(coreAssembly, p);
                 if (kind is null or "Text") continue;
                 if (!XmlNameCharacters.IsFourthEditionNCName(GetMemberName(coreAssembly, p))) return true;
+                if (GetArrayItem(coreAssembly, p, out var arrayItemName, out _) &&
+                    arrayItemName is not null &&
+                    !XmlNameCharacters.IsFourthEditionNCName(arrayItemName))
+                    return true;
             }
         }
         return false;
@@ -2030,6 +2034,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (textMember.SetMethod?.IsInitOnly == true) return $"property '{textMember.Name}' is init-only";
             if (GetCreationHandling(coreAssembly, textMember) is not null) return $"property '{textMember.Name}' has creation handling";
             if (GetIgnoreCondition(coreAssembly, textMember) is not (null or 0)) return $"property '{textMember.Name}' has an ignore condition";
+            if (GetArrayItemError(coreAssembly, module, textMember, "Text") is { } textArrayItemError) return textArrayItemError;
             var tt = UnwrapNullable(coreAssembly, textMember.Type);
             if (!(tt is INamedTypeSymbol namedScalar && IsReadSupportedScalar(coreAssembly, namedScalar)))
                 return $"property '{textMember.Name}' type is unsupported: text members must be scalars";
@@ -2048,7 +2053,7 @@ public sealed class XmlSerializerGenerator : IIncrementalGenerator
             if (p.SetMethod?.IsInitOnly == true) return $"property '{p.Name}' is init-only";
             if (GetCreationHandling(coreAssembly, p) is not null) return $"property '{p.Name}' has creation handling";
             if (GetIgnoreCondition(coreAssembly, p) is not (null or 0)) return $"property '{p.Name}' has an ignore condition";
-            if (Find(coreAssembly, p, ArrayItem) is not null) return $"property '{p.Name}' has XmlArrayItem";
+            if (GetArrayItemError(coreAssembly, module, p, kind) is { } arrayItemError) return arrayItemError;
             if (kind is "Attribute")
             {
                 var t = UnwrapNullable(coreAssembly, p.Type);
@@ -2507,7 +2512,9 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
         var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var m in models)
             if (GetRootNamespace(coreAssembly, m).Length != 0 ||
-                Properties(m).Any(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal) && GetNamespace(coreAssembly, p).Length != 0))
+                Properties(m).Any(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal) &&
+                    (GetNamespace(coreAssembly, p).Length != 0 ||
+                     (GetArrayItem(coreAssembly, p, out _, out var itemNs) && !string.IsNullOrEmpty(itemNs)))))
                 set.Add(m);
         bool changed = true;
         while (changed)
@@ -3240,24 +3247,29 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
         }
         b.Append("while (r.NextTag(out var __it)) {");
         b.AppendLine();
-        var itemNsCheck = " || r.NamespaceUri != null";
+        GetArrayItem(coreAssembly, p, out var rawItemName, out var rawItemNs);
+        var itemName = rawItemName ?? "Item";
+        var itemNs = string.IsNullOrEmpty(rawItemNs) ? null : rawItemNs;
+        var itemNsCheck = itemNs is null
+            ? " || r.NamespaceUri != null"
+            : " || !string.Equals(r.NamespaceUri, " + Literal(itemNs) + ", global::System.StringComparison.Ordinal)";
         if (itemNamed is INamedTypeSymbol si && si.SpecialType == SpecialType.System_String)
         {
-            b.Append("    if (!").Append(TagEqualsExpr("__it", "Item", supportsUtf8Literals)).Append(" || r.HasAttributes || r.HasNamespacePrefix").Append(itemNsCheck).Append(") ").Append(failStmt);
+            b.Append("    if (!").Append(TagEqualsExpr("__it", itemName, supportsUtf8Literals)).Append(" || r.HasAttributes || r.HasNamespacePrefix").Append(itemNsCheck).Append(") ").Append(failStmt);
             b.AppendLine();
             b.Append("    if (r.IsSelfClosing) { __list.Add(string.Empty); continue; }");
         }
         else if (itemNamed is INamedTypeSymbol attrItem && attrItem.TypeKind == TypeKind.Class && readModels.Contains(attrItem)
             && HasAttributeProperties(coreAssembly, attrItem) && GetTextMember(coreAssembly, attrItem) is null)
         {
-            b.Append("    if (!").Append(TagEqualsExpr("__it", "Item", supportsUtf8Literals)).Append(" || r.HasNamespacePrefix").Append(itemNsCheck).Append(") ").Append(failStmt);
+            b.Append("    if (!").Append(TagEqualsExpr("__it", itemName, supportsUtf8Literals)).Append(" || r.HasNamespacePrefix").Append(itemNsCheck).Append(") ").Append(failStmt);
             b.AppendLine();
             b.Append("    if (r.IsNilElement() || r.StructuralError) ").Append(failStmt);
         }
         else if (itemNamed is INamedTypeSymbol nmItem && nmItem.TypeKind == TypeKind.Class && readModels.Contains(nmItem)
             && GetTextMember(coreAssembly, nmItem) is null && !HasRequiredMember(coreAssembly, nmItem))
         {
-            b.Append("    if (!").Append(TagEqualsExpr("__it", "Item", supportsUtf8Literals)).Append(" || r.HasAttributes || r.HasNamespacePrefix").Append(itemNsCheck).Append(") ").Append(failStmt);
+            b.Append("    if (!").Append(TagEqualsExpr("__it", itemName, supportsUtf8Literals)).Append(" || r.HasAttributes || r.HasNamespacePrefix").Append(itemNsCheck).Append(") ").Append(failStmt);
             b.AppendLine();
             if (isBuf)
                 b.Append("    if (r.IsSelfClosing) { ").Append(bufferVar).Append(".AddSlot() = default; continue; }");
@@ -3270,7 +3282,7 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
         {
             bool elseModelAttrs = itemNamed is INamedTypeSymbol enAttr && enAttr.TypeKind == TypeKind.Class
                 && readModels.Contains(enAttr) && HasAttributeProperties(coreAssembly, enAttr);
-            b.Append("    if (!").Append(TagEqualsExpr("__it", "Item", supportsUtf8Literals)).Append(elseModelAttrs ? "" : " || r.HasAttributes").Append(" || r.HasNamespacePrefix || r.IsSelfClosing").Append(itemNsCheck).Append(") ").Append(failStmt);
+            b.Append("    if (!").Append(TagEqualsExpr("__it", itemName, supportsUtf8Literals)).Append(elseModelAttrs ? "" : " || r.HasAttributes").Append(" || r.HasNamespacePrefix || r.IsSelfClosing").Append(itemNsCheck).Append(") ").Append(failStmt);
             if (elseModelAttrs)
             {
                 b.AppendLine();
@@ -3375,6 +3387,7 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
             if (textMember.GetMethod is null) return $"property '{textMember.Name}' has no getter";
             if (IsObsolete(textMember) || (textMember.GetMethod is not null && IsObsolete(textMember.GetMethod)) || (textMember.SetMethod is not null && IsObsolete(textMember.SetMethod))) return $"property '{textMember.Name}' has an obsolete member";
             if (GetIgnoreCondition(coreAssembly, textMember) is not (null or 0)) return $"property '{textMember.Name}' has an ignore condition";
+            if (GetArrayItemError(coreAssembly, module, textMember, "Text") is { } textArrayItemError) return textArrayItemError;
             var tt = UnwrapNullable(coreAssembly, textMember.Type);
             if (!(tt is INamedTypeSymbol namedScalar && IsWriteSupportedScalar(coreAssembly, namedScalar, extendedWriteScalars)))
                 return $"property '{textMember.Name}' type is unsupported: text members must be scalars";
@@ -3389,7 +3402,7 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
             if (p.GetMethod is null) return $"property '{p.Name}' has no getter";
             if (IsObsolete(p) || (p.GetMethod is not null && IsObsolete(p.GetMethod)) || (p.SetMethod is not null && IsObsolete(p.SetMethod))) return $"property '{p.Name}' has an obsolete member";
             if (GetIgnoreCondition(coreAssembly, p) is not (null or 0)) return $"property '{p.Name}' has an ignore condition";
-            if (Find(coreAssembly, p, ArrayItem) is not null) return $"property '{p.Name}' has XmlArrayItem";
+            if (GetArrayItemError(coreAssembly, module, p, kind) is { } arrayItemError) return arrayItemError;
             if (kind is "Attribute")
             {
                 var t = UnwrapNullable(coreAssembly, p.Type);
@@ -3654,12 +3667,36 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
             elementName = ctorName;
         foreach (var arg in attr.NamedArguments)
         {
-            if (string.Equals(arg.Key, "ElementName", StringComparison.Ordinal) && arg.Value.Value is string namedName)
-                elementName = namedName;
-            else if (string.Equals(arg.Key, "Namespace", StringComparison.Ordinal) && arg.Value.Value is string namedNs)
-                namespaceUri = namedNs;
+            if (string.Equals(arg.Key, "ElementName", StringComparison.Ordinal))
+                elementName = arg.Value.Value as string;
+            else if (string.Equals(arg.Key, "Namespace", StringComparison.Ordinal))
+                namespaceUri = arg.Value.Value as string;
         }
         return true;
+    }
+
+    private static string? GetArrayItemError(IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p, string kind)
+    {
+        if (!GetArrayItem(coreAssembly, p, out var itemName, out var itemNs))
+            return null;
+        if (!CanEmitCollectionItemMetadata(coreAssembly))
+            return $"property '{p.Name}' has XmlArrayItem on a core assembly without WithCollectionItem";
+        if (!string.Equals(kind, "Element", StringComparison.Ordinal))
+            return $"property '{p.Name}' has XmlArrayItem on a non-element member";
+        var unwrapped = UnwrapNullable(coreAssembly, p.Type);
+        bool isSupportedCollection =
+            (unwrapped is IArrayTypeSymbol arr && arr.IsSZArray && arr.ElementType.SpecialType != SpecialType.System_Byte)
+            || (unwrapped is INamedTypeSymbol named && IsSupportedCollectionType(module, named));
+        if (!isSupportedCollection)
+            return $"property '{p.Name}' has XmlArrayItem on a non-collection property";
+        if (itemName is not null && !XmlNameCharacters.IsNCName(itemName))
+            return $"property '{p.Name}' has an invalid XmlArrayItem ElementName";
+        if (itemNs is { Length: > 0 } && (
+            string.Equals(itemNs, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
+            string.Equals(itemNs, "http://www.w3.org/XML/1998/namespace", StringComparison.Ordinal) ||
+            itemNs.Any(c => c < 0x20 || char.IsSurrogate(c) || c is '\uFFFE' or '\uFFFF')))
+            return $"property '{p.Name}' has an unsupported XmlArrayItem Namespace";
+        return null;
     }
 
     private static bool CanEmitIndentation(IAssemblySymbol coreAssembly)
@@ -4088,7 +4125,13 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
         var t = UnwrapNullable(coreAssembly, p.Type);
         var itemType = t is IArrayTypeSymbol array ? array.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
         var itemNamed = UnwrapNullable(coreAssembly, itemType);
-        var itemNs = GetNamespace(coreAssembly, p).Length != 0;
+        var propNs = GetNamespace(coreAssembly, p);
+        GetArrayItem(coreAssembly, p, out var rawItemName, out var rawItemNs);
+        var itemName = rawItemName ?? "Item";
+        var itemNsValue = rawItemNs ?? "";
+        var itemNsOrNull = itemNsValue.Length == 0 ? null : itemNsValue;
+        var emitItemNsAttr = !string.Equals(itemNsValue, propNs, StringComparison.Ordinal);
+        var itemNsAttr = emitItemNsAttr ? " xmlns=\"" + EscapeXmlAttribute(itemNsValue) + "\"" : "";
         if (supportIndentation)
         {
             b.Append("bool ").Append(itemWroteVar).Append(" = false;");
@@ -4105,17 +4148,17 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
             }
             if (n.SpecialType == SpecialType.System_String)
             {
-                b.Append("    if (__it is { Length: > 0 }) { sb.Write(").Append(Utf8BytesExpr("<Item" + (itemNs ? " xmlns=\"\"" : "") + ">", supportsUtf8Literals)).Append("); AppendEscaped(ref sb, __it); sb.Write(").Append(Utf8BytesExpr("</Item>", supportsUtf8Literals)).Append("); }");
+                b.Append("    if (__it is { Length: > 0 }) { sb.Write(").Append(Utf8BytesExpr("<" + itemName + itemNsAttr + ">", supportsUtf8Literals)).Append("); AppendEscaped(ref sb, __it); sb.Write(").Append(Utf8BytesExpr("</" + itemName + ">", supportsUtf8Literals)).Append("); }");
                 b.AppendLine();
-                b.Append("    else if (__it is not null) sb.Write(").Append(Utf8BytesExpr("<Item" + (itemNs ? " xmlns=\"\"" : "") + " />", supportsUtf8Literals)).Append(");");
+                b.Append("    else if (__it is not null) sb.Write(").Append(Utf8BytesExpr("<" + itemName + itemNsAttr + " />", supportsUtf8Literals)).Append(");");
                 b.AppendLine();
-                b.Append("    else sb.Write(").Append(Utf8BytesExpr("<Item xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"" + (itemNs ? " xmlns=\"\"" : "") + " />", supportsUtf8Literals)).Append(");");
+                b.Append("    else sb.Write(").Append(Utf8BytesExpr("<" + itemName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"" + itemNsAttr + " />", supportsUtf8Literals)).Append(");");
             }
             else
             {
-                b.Append("    sb.Write(").Append(Utf8BytesExpr("<Item" + (itemNs ? " xmlns=\"\"" : "") + ">", supportsUtf8Literals)).Append("); ");
+                b.Append("    sb.Write(").Append(Utf8BytesExpr("<" + itemName + itemNsAttr + ">", supportsUtf8Literals)).Append("); ");
                 EmitWriteScalarValue(b, coreAssembly, itemType, "__it", supportsUtf8Literals);
-                b.Append(" sb.Write(").Append(Utf8BytesExpr("</Item>", supportsUtf8Literals)).Append(");");
+                b.Append(" sb.Write(").Append(Utf8BytesExpr("</" + itemName + ">", supportsUtf8Literals)).Append(");");
             }
             b.AppendLine();
             if (supportIndentation)
@@ -4138,21 +4181,21 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
             }
             b.Append("    if (__it is null) {");
             b.AppendLine();
-            b.Append("        sb.Write(").Append(Utf8BytesExpr("<Item xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"" + (itemNs ? " xmlns=\"\"" : "") + " />", supportsUtf8Literals)).Append(");");
+            b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + itemName + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"" + itemNsAttr + " />", supportsUtf8Literals)).Append(");");
             b.AppendLine();
             b.Append("    } else {");
             b.AppendLine();
             EmitIdentityGuard(b, "__it", nn, "__idI");
-            b.Append("        sb.Write(").Append(Utf8BytesExpr("<Item", supportsUtf8Literals)).Append(");");
+            b.Append("        sb.Write(").Append(Utf8BytesExpr("<" + itemName, supportsUtf8Literals)).Append(");");
             b.AppendLine();
             if (HasAttributeProperties(coreAssembly, nn))
             {
                 b.Append("        AppendAttributes").Append(FastMethodName(nn)).Append("(ref sb, __it, ignoreDefault);");
                 b.AppendLine();
             }
-            if (itemNs)
+            if (emitItemNsAttr)
             {
-                b.Append("        sb.Write(").Append(Utf8BytesExpr(" xmlns=\"\"", supportsUtf8Literals)).Append(");");
+                b.Append("        sb.Write(").Append(Utf8BytesExpr(itemNsAttr, supportsUtf8Literals)).Append(");");
                 b.AppendLine();
             }
             if (!itemHasText)
@@ -4162,13 +4205,13 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
             }
             b.Append("        sb.WriteByte((byte)'>');");
             b.AppendLine();
-            b.Append("        Serialize").Append(FastMethodName(nn)).Append("(ref sb, __it").Append(supportIndentation ? ", depth + 2" : "").Append(nsModels.Contains(nn) ? ", null" : "").Append(", ignoreNull, ignoreDefault);");
+            b.Append("        Serialize").Append(FastMethodName(nn)).Append("(ref sb, __it").Append(supportIndentation ? ", depth + 2" : "").Append(nsModels.Contains(nn) ? ", " + NamespaceArgument(itemNsOrNull) : "").Append(", ignoreNull, ignoreDefault);");
             b.AppendLine();
             if (itemHasText)
-                b.Append("        sb.Write(").Append(Utf8BytesExpr("</Item>", supportsUtf8Literals)).Append(");");
+                b.Append("        sb.Write(").Append(Utf8BytesExpr("</" + itemName + ">", supportsUtf8Literals)).Append(");");
             else
             {
-                b.Append("        if (sb.Length > __tei + 1) sb.Write(").Append(Utf8BytesExpr("</Item>", supportsUtf8Literals)).Append(");");
+                b.Append("        if (sb.Length > __tei + 1) sb.Write(").Append(Utf8BytesExpr("</" + itemName + ">", supportsUtf8Literals)).Append(");");
                 b.AppendLine();
                 b.Append("        else { sb.Length = __tei; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).Append("); }");
             }
