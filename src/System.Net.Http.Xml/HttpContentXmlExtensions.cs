@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -118,6 +119,10 @@ public static class HttpContentXmlExtensions
         }
     }
 
+    // Bounded threshold for single-buffer contiguous reads when HTTP Content-Length is known.
+    // Payloads above this threshold or using chunked transfer encoding stay 100% incrementally streamed via PipeReader.
+    private const int ContiguousReadThresholdBytes = 128 * 1024;
+
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     private static async Task<T?> ReadFromXmlCoreAsync<T>(
@@ -133,6 +138,30 @@ public static class HttpContentXmlExtensions
         {
             if (kind == CharsetKind.Utf8)
             {
+                if (TryGetContiguousReadLimit(content.Headers.ContentLength, context?.Options ?? options, out int len))
+                {
+                    byte[] rented = ArrayPool<byte>.Shared.Rent(len + 1);
+                    try
+                    {
+                        int read = await stream.ReadAtLeastAsync(rented.AsMemory(0, len + 1), len + 1, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+                        if (read <= len && !HasUtf16Bom(rented.AsSpan(0, read)))
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            return context is not null
+                                ? Serializer.Deserialize<T>(rented.AsSpan(0, read), context)
+                                : Serializer.Deserialize<T>(rented.AsSpan(0, read), options);
+                        }
+                        using var prefixed = new PrefixedReadStream(rented, read, stream);
+                        return context is not null
+                            ? await Serializer.DeserializeAsync<T>(prefixed, context, cancellationToken).ConfigureAwait(false)
+                            : await Serializer.DeserializeAsync<T>(prefixed, options, cancellationToken).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        ArrayPool<byte>.Shared.Return(rented);
+                    }
+                }
+
                 return context is not null
                     ? await Serializer.DeserializeAsync<T>(stream, context, cancellationToken).ConfigureAwait(false)
                     : await Serializer.DeserializeAsync<T>(stream, options, cancellationToken).ConfigureAwait(false);
@@ -161,6 +190,30 @@ public static class HttpContentXmlExtensions
         {
             if (kind == CharsetKind.Utf8)
             {
+                if (TryGetContiguousReadLimit(content.Headers.ContentLength, context?.Options ?? options, out int len))
+                {
+                    byte[] rented = ArrayPool<byte>.Shared.Rent(len + 1);
+                    try
+                    {
+                        int read = await stream.ReadAtLeastAsync(rented.AsMemory(0, len + 1), len + 1, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+                        if (read <= len && !HasUtf16Bom(rented.AsSpan(0, read)))
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            return context is not null
+                                ? Serializer.Deserialize(rented.AsSpan(0, read), type, context)
+                                : Serializer.Deserialize(rented.AsSpan(0, read), type, options);
+                        }
+                        using var prefixed = new PrefixedReadStream(rented, read, stream);
+                        return context is not null
+                            ? await Serializer.DeserializeAsync(prefixed, type, context, cancellationToken).ConfigureAwait(false)
+                            : await Serializer.DeserializeAsync(prefixed, type, options, cancellationToken).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        ArrayPool<byte>.Shared.Return(rented);
+                    }
+                }
+
                 return context is not null
                     ? await Serializer.DeserializeAsync(stream, type, context, cancellationToken).ConfigureAwait(false)
                     : await Serializer.DeserializeAsync(stream, type, options, cancellationToken).ConfigureAwait(false);
@@ -170,6 +223,81 @@ public static class HttpContentXmlExtensions
             return context is not null
                 ? Serializer.Deserialize(text, type, context)
                 : Serializer.Deserialize(text, type, options);
+        }
+    }
+
+    private static bool TryGetContiguousReadLimit(long? contentLength, XmlSerializerOptions? options, out int length)
+    {
+        if (contentLength is not (long cl and >= 1 and <= ContiguousReadThresholdBytes))
+        {
+            length = 0;
+            return false;
+        }
+        if (options is not null)
+        {
+            if (options.AllowDtd || options.MaxCharactersInDocument <= 0 || options.MaxCharactersFromEntities <= 0 || options.Converters.Count > 0)
+            {
+                length = 0;
+                return false;
+            }
+            if (cl > options.MaxCharactersInDocument)
+            {
+                length = 0;
+                return false;
+            }
+        }
+        length = (int)cl;
+        return true;
+    }
+
+    private static bool HasUtf16Bom(ReadOnlySpan<byte> prefix) =>
+        prefix.Length >= 2 && ((prefix[0] == 0xFF && prefix[1] == 0xFE) || (prefix[0] == 0xFE && prefix[1] == 0xFF));
+
+    private sealed class PrefixedReadStream(byte[] prefix, int prefixLength, Stream inner) : Stream
+    {
+        private int _offset;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() { }
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count) => Read(buffer.AsSpan(offset, count));
+
+        public override int Read(Span<byte> buffer)
+        {
+            int rem = prefixLength - _offset;
+            if (rem > 0)
+            {
+                int copy = Math.Min(rem, buffer.Length);
+                prefix.AsSpan(_offset, copy).CopyTo(buffer);
+                _offset += copy;
+                return copy;
+            }
+            return inner.Read(buffer);
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (cancellationToken.IsCancellationRequested)
+                return ValueTask.FromCanceled<int>(cancellationToken);
+            int rem = prefixLength - _offset;
+            if (rem > 0)
+            {
+                int copy = Math.Min(rem, buffer.Length);
+                prefix.AsSpan(_offset, copy).CopyTo(buffer.Span);
+                _offset += copy;
+                return new ValueTask<int>(copy);
+            }
+            return inner.ReadAsync(buffer, cancellationToken);
         }
     }
 

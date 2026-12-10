@@ -611,6 +611,56 @@ public sealed class ReflectionFastPathTests
         Assert.True(readChunks >= 3, $"Expected incremental flushes on PipeWriter, got {readChunks} read(s).");
     }
 
+    [Fact]
+    public void CompiledReader_handles_unwrapped_collections_and_XmlText_byte_array_including_self_closing()
+    {
+        byte[] payload = [0xDE, 0xAD, 0xBE, 0xEF, 0x42];
+        var model = new CompiledUnwrappedAndTextRoot
+        {
+            Tags = ["alpha", "beta"],
+            TagArray = ["x", "y"],
+            Docs =
+            [
+                new CompiledBinaryTextDoc { Id = "d1", Content = payload },
+                new CompiledBinaryTextDoc { Id = "d2", Content = [] },
+            ],
+            DocArray =
+            [
+                new CompiledBinaryTextDoc { Id = "a1", Content = [1, 2, 3] },
+            ],
+        };
+
+        byte[] wire = XmlSerializer.SerializeToUtf8Bytes(model);
+        var options = new XmlSerializerOptions();
+
+        // Execute 5 times so HitCount >= 2 triggers DynamicMethod JIT compilation on both root and child plans.
+        for (int iter = 0; iter < 5; iter++)
+        {
+            Assert.True(System.Text.Xml.Internal.ReflectionFastRead.TryDeserializeSpan(
+                wire, typeof(CompiledUnwrappedAndTextRoot), options, null, out object? obj));
+            var parsed = Assert.IsType<CompiledUnwrappedAndTextRoot>(obj);
+            Assert.Equal(["alpha", "beta"], parsed.Tags);
+            Assert.Equal(["x", "y"], parsed.TagArray);
+            Assert.Equal(2, parsed.Docs.Count);
+            Assert.Equal("d1", parsed.Docs[0].Id);
+            Assert.Equal(payload, parsed.Docs[0].Content);
+            Assert.Equal("d2", parsed.Docs[1].Id);
+            Assert.Empty(parsed.Docs[1].Content);
+            Assert.Single(parsed.DocArray);
+            Assert.Equal("a1", parsed.DocArray[0].Id);
+            Assert.Equal([1, 2, 3], parsed.DocArray[0].Content);
+        }
+
+        // Self-closing [XmlText] byte[] element must decode to empty byte[].
+        byte[] selfClosingWire = "<CompiledUnwrappedAndTextRoot><Doc id=\"empty\" /></CompiledUnwrappedAndTextRoot>"u8.ToArray();
+        Assert.True(System.Text.Xml.Internal.ReflectionFastRead.TryDeserializeSpan(
+            selfClosingWire, typeof(CompiledUnwrappedAndTextRoot), options, null, out object? emptyObj));
+        var emptyParsed = Assert.IsType<CompiledUnwrappedAndTextRoot>(emptyObj);
+        var single = Assert.Single(emptyParsed.Docs);
+        Assert.Equal("empty", single.Id);
+        Assert.Empty(single.Content);
+    }
+
     private sealed class SingleTypeResolver(XmlTypeInfo info) : IXmlTypeInfoResolver
     {
         public XmlTypeInfo? GetTypeInfo(Type type) => type == info.Type ? info : null;
@@ -665,4 +715,28 @@ public sealed class ReviewRootNsItem
 [XmlSerializable(typeof(ReviewRootNsItem))]
 public partial class ReviewRootNsContext : XmlSerializerContext
 {
+}
+
+public sealed class CompiledBinaryTextDoc
+{
+    [XmlAttribute("id")]
+    public string Id { get; set; } = "";
+
+    [XmlText]
+    public byte[] Content { get; set; } = [];
+}
+
+public sealed class CompiledUnwrappedAndTextRoot
+{
+    [XmlElement("Tag", IsUnwrapped = true)]
+    public List<string> Tags { get; set; } = [];
+
+    [XmlElement("ArrTag", IsUnwrapped = true)]
+    public string[] TagArray { get; set; } = [];
+
+    [XmlElement("Doc", IsUnwrapped = true)]
+    public List<CompiledBinaryTextDoc> Docs { get; set; } = [];
+
+    [XmlElement("ArrDoc", IsUnwrapped = true)]
+    public CompiledBinaryTextDoc[] DocArray { get; set; } = [];
 }
