@@ -434,6 +434,7 @@ internal static partial class ReflectionFastRead
                 FastScalarKind scalarKind = ReflectionFastCommon.GetScalarKind(p.ActualType);
                 if (scalarKind != FastScalarKind.None)
                 {
+                    if (p.IsUnwrappedCollection) return null;
                     if (requiredMaxDepth < 2) requiredMaxDepth = 2;
                     elems.Add(new FastReadProp(FastPropKind.ScalarElement, scalarKind, p.IsNullableValueType,
                         p.Name, p.NamespaceUri, p.Set, autoProp, p.PropertyType, null, "Item", "", i));
@@ -441,7 +442,7 @@ internal static partial class ReflectionFastRead
                 }
 
                 Type propType = p.PropertyType;
-                // Built-in scalars outside FastScalarKind (byte[], Uri, DateOnly, TimeOnly, Half, Memory<byte>, enums)
+                // Built-in scalars outside FastScalarKind (Uri, DateOnly, TimeOnly, Half, Memory<byte>, enums)
                 // must never be misclassified as arrays or nested POCO objects.
                 if (Scalar.IsSupported(propType) || Scalar.IsSupported(p.ActualType))
                     return null;

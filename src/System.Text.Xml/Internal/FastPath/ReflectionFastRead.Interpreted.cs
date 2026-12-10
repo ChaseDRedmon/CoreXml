@@ -118,7 +118,7 @@ internal static partial class ReflectionFastRead
         {
             if (r.StructuralError) return false;
             if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList &&
-                !p.IsNullableValueType && p.Scalar != FastScalarKind.String)
+                !p.IsNullableValueType && p.Scalar is not (FastScalarKind.String or FastScalarKind.ByteArray))
                 return false;
             if (!r.TryConsumeNilElementBody()) return false;
             item = null;
@@ -170,7 +170,7 @@ internal static partial class ReflectionFastRead
         if (r.HasAttributes && r.IsNilElement())
         {
             if (r.StructuralError) return false;
-            if (p.Kind == FastPropKind.ScalarElement && p.Scalar != FastScalarKind.String && !p.IsNullableValueType)
+            if (p.Kind == FastPropKind.ScalarElement && p.Scalar is not (FastScalarKind.String or FastScalarKind.ByteArray) && !p.IsNullableValueType)
                 return false;
             if (!r.TryConsumeNilElementBody()) return false;
             p.Setter(target, null);
@@ -231,6 +231,20 @@ internal static partial class ReflectionFastRead
             value = r.IsSelfClosing ? "" : r.ReadText();
             return !r.StructuralError;
         }
+        if (kind == FastScalarKind.ByteArray)
+        {
+            if (r.IsSelfClosing)
+            {
+                value = Array.Empty<byte>();
+                return !r.StructuralError;
+            }
+            if (r.TryReadBase64(out byte[] bytes))
+            {
+                value = bytes;
+                return true;
+            }
+            return false;
+        }
         if (r.IsSelfClosing) return false;
         switch (kind)
         {
@@ -279,7 +293,7 @@ internal static partial class ReflectionFastRead
             }
             if (r.HasAttributes && r.IsNilElement())
             {
-                if (r.StructuralError || (!p.IsNullableValueType && p.Scalar != FastScalarKind.String) || !r.TryConsumeNilElementBody())
+                if (r.StructuralError || (!p.IsNullableValueType && p.Scalar is not (FastScalarKind.String or FastScalarKind.ByteArray)) || !r.TryConsumeNilElementBody())
                     return false;
                 items.Add(null);
                 continue;
@@ -318,7 +332,7 @@ internal static partial class ReflectionFastRead
             }
             if (r.HasAttributes && r.IsNilElement())
             {
-                if (r.StructuralError || (!p.IsNullableValueType && p.Scalar != FastScalarKind.String) || !r.TryConsumeNilElementBody())
+                if (r.StructuralError || (!p.IsNullableValueType && p.Scalar is not (FastScalarKind.String or FastScalarKind.ByteArray)) || !r.TryConsumeNilElementBody())
                     return false;
                 list.Add(null);
                 continue;
@@ -436,6 +450,9 @@ internal static partial class ReflectionFastRead
             case FastScalarKind.TimeSpan:
                 try { value = ScalarDuration.Parse(text); return true; }
                 catch { return false; }
+            case FastScalarKind.ByteArray:
+                try { value = Convert.FromBase64String(text); return true; }
+                catch (FormatException) { return false; }
             default:
                 return false;
         }

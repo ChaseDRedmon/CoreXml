@@ -464,6 +464,136 @@ public ref struct FastXmlReader
         return false;
     }
 
+    public bool TryReadBase64(out byte[] value)
+    {
+        int start = _i;
+        int lt = _bytes.Slice(start).IndexOf((byte)'<');
+        if (lt < 0 || start + lt + 1 >= _bytes.Length)
+        {
+            StructuralError = true;
+            value = [];
+            return false;
+        }
+        byte next = _bytes[start + lt + 1];
+        if (next != (byte)'/')
+        {
+            if (next is (byte)'!' or (byte)'?')
+            {
+                string text = ReadText();
+                return TryDecodeBase64String(text, out value);
+            }
+            StructuralError = true;
+            value = [];
+            return false;
+        }
+        ReadOnlySpan<byte> raw = _bytes.Slice(start, lt);
+        if (raw.IndexOf((byte)'&') >= 0)
+        {
+            string text = ReadText();
+            return TryDecodeBase64String(text, out value);
+        }
+        int closeTagStart = start + lt;
+        int gt = IndexOf((byte)'>', closeTagStart + 2);
+        if (gt < 0 || !NameMatchesTop(CloseName(closeTagStart + 2, gt)))
+        {
+            StructuralError = true;
+            value = [];
+            return false;
+        }
+        PopName();
+        PopNamespace();
+        _i = gt + 1;
+
+        int s = 0;
+        while (s < raw.Length && raw[s] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n') s++;
+        int e = raw.Length;
+        while (e > s && raw[e - 1] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n') e--;
+        ReadOnlySpan<byte> trimmed = raw.Slice(s, e - s);
+        if (trimmed.IsEmpty)
+        {
+            value = [];
+            return true;
+        }
+        if (TryDecodeCompactBase64Utf8(trimmed, out value))
+            return true;
+
+        if (trimmed.IndexOfAny(" \t\r\n"u8) >= 0)
+        {
+            byte[] rented = ArrayPool<byte>.Shared.Rent(trimmed.Length);
+            try
+            {
+                int count = 0;
+                for (int k = 0; k < trimmed.Length; k++)
+                {
+                    byte b = trimmed[k];
+                    if (b is not ((byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n'))
+                        rented[count++] = b;
+                }
+                if (count == 0)
+                {
+                    value = [];
+                    return true;
+                }
+                if (TryDecodeCompactBase64Utf8(rented.AsSpan(0, count), out value))
+                    return true;
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(rented);
+            }
+        }
+
+        StructuralError = true;
+        value = [];
+        return false;
+    }
+
+    private static bool TryDecodeCompactBase64Utf8(ReadOnlySpan<byte> utf8, out byte[] value)
+    {
+        if ((utf8.Length & 3) != 0)
+        {
+            value = [];
+            return false;
+        }
+        int pad = 0;
+        if (utf8[^1] == (byte)'=')
+        {
+            pad = 1;
+            if (utf8[^2] == (byte)'=')
+                pad = 2;
+        }
+        int decodedLen = (utf8.Length / 4) * 3 - pad;
+        byte[] result = new byte[decodedLen];
+        OperationStatus status = Base64.DecodeFromUtf8(utf8, result, out int consumed, out int written);
+        if (status == OperationStatus.Done && consumed == utf8.Length && written == decodedLen)
+        {
+            value = result;
+            return true;
+        }
+        value = [];
+        return false;
+    }
+
+    private bool TryDecodeBase64String(string text, out byte[] value)
+    {
+        if (StructuralError)
+        {
+            value = [];
+            return false;
+        }
+        try
+        {
+            value = Convert.FromBase64String(text);
+            return true;
+        }
+        catch (FormatException)
+        {
+            StructuralError = true;
+            value = [];
+            return false;
+        }
+    }
+
     public bool TryReadGuid(out Guid value)
     {
         SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);

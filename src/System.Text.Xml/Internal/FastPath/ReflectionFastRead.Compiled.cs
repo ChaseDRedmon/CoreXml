@@ -31,6 +31,7 @@ internal static partial class ReflectionFastRead
     private static readonly MethodInfo s_readDateTimeElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadDateTimeElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readDateTimeOffsetElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadDateTimeOffsetElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readGuidElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadGuidElem), BindingFlags.NonPublic | BindingFlags.Static)!;
+    private static readonly MethodInfo s_readByteArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadByteArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readStringArrayElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadStringArrayElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNestedElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedElem), BindingFlags.NonPublic | BindingFlags.Static)!;
     private static readonly MethodInfo s_readNestedListElem = typeof(ReflectionFastRead).GetMethod(nameof(TryReadNestedListElem), BindingFlags.NonPublic | BindingFlags.Static)!;
@@ -301,6 +302,7 @@ internal static partial class ReflectionFastRead
         FastScalarKind.DateTime => s_readDateTimeElem,
         FastScalarKind.DateTimeOffset => s_readDateTimeOffsetElem,
         FastScalarKind.Guid => s_readGuidElem,
+        FastScalarKind.ByteArray => s_readByteArrayElem,
         _ => null
     };
 
@@ -345,6 +347,25 @@ internal static partial class ReflectionFastRead
         if (r.IsSelfClosing) { value = ""; return true; }
         value = r.ReadText();
         return !r.StructuralError;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool TryReadByteArrayElem(ref FastXmlReader r, out byte[]? value)
+    {
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            value = null;
+            return !r.StructuralError && r.TryConsumeNilElementBody();
+        }
+        if (r.StructuralError) { value = null; return false; }
+        if (r.IsSelfClosing) { value = Array.Empty<byte>(); return true; }
+        if (r.TryReadBase64(out byte[] bytes))
+        {
+            value = bytes;
+            return true;
+        }
+        value = null;
+        return false;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
