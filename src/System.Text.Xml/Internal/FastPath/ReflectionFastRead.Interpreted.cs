@@ -1,0 +1,367 @@
+using System.Collections;
+using System.Diagnostics.CodeAnalysis;
+using System.Globalization;
+using System.Runtime.CompilerServices;
+
+namespace System.Text.Xml.Internal;
+
+internal static partial class ReflectionFastRead
+{
+    // -------------------------------------------------------------------------
+    // Object Dispatch & Interpreted Reader
+    // -------------------------------------------------------------------------
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    private static bool ReadObjectDispatch(FastReadPlan plan, ref FastXmlReader r, out object? result)
+    {
+        CompiledObjectReader? compiled = plan.CompiledReader;
+        if (compiled is not null)
+            return compiled(plan, ref r, out result);
+
+        if (Volatile.Read(ref plan.CompilationState) == 0 && RuntimeFeature.IsDynamicCodeSupported && Interlocked.Increment(ref plan.HitCount) >= 2)
+        {
+            compiled = TryEnsureCompiledReader(plan);
+            if (compiled is not null)
+                return compiled(plan, ref r, out result);
+        }
+        return ReadObjectInterpreted(plan, ref r, out result);
+    }
+
+    private static bool ReadObjectInterpreted(FastReadPlan plan, ref FastXmlReader r, out object? result)
+    {
+        result = null;
+        object obj = plan.CreateObject();
+        ulong seenMask = 0;
+
+        if (plan.HasAttributes && r.HasAttributes)
+        {
+            FastReadAttr[] attrs = plan.Attributes;
+            for (int i = 0; i < attrs.Length; i++)
+            {
+                FastReadAttr a = attrs[i];
+                string? raw = r.ReadAttribute(a.Name);
+                if (r.StructuralError) return false;
+                if (raw is null) continue;
+                if (!TryParseScalarText(a.Scalar, raw, out object? parsed)) return false;
+                a.Setter(obj, parsed);
+                seenMask |= 1UL << a.PropIndex;
+            }
+        }
+
+        if (!r.IsSelfClosing)
+        {
+            FastReadProp[] elems = plan.Elements;
+            while (true)
+            {
+                if (!r.NextTag(out ReadOnlySpan<byte> tagName))
+                {
+                    if (tagName.Length == 0 || r.StructuralError) return false;
+                    break;
+                }
+                if (r.StructuralError || r.HasNamespacePrefix) return false;
+                FastReadProp? matched = MatchElement(elems, tagName, r.NamespaceUri);
+                if (matched is null)
+                {
+                    if (!r.TrySkipElement(tagName)) return false;
+                    continue;
+                }
+                ulong bit = 1UL << matched.PropIndex;
+                if ((seenMask & bit) != 0) return false; // Duplicate member -> decline for exact diagnostic.
+                seenMask |= bit;
+
+                if (!ReadPropertyInterpreted(matched, obj, ref r)) return false;
+            }
+        }
+
+        if ((seenMask & plan.RequiredMask) != plan.RequiredMask) return false;
+        result = obj;
+        return true;
+    }
+
+    private static FastReadProp? MatchElement(FastReadProp[] elems, ReadOnlySpan<byte> tagName, string? currentNs)
+    {
+        for (int i = 0; i < elems.Length; i++)
+        {
+            FastReadProp p = elems[i];
+            if (tagName.SequenceEqual(p.NameUtf8) && NamespaceEquals(currentNs, p.NamespaceUri))
+                return p;
+        }
+        return null;
+    }
+
+    private static bool ReadPropertyInterpreted(FastReadProp p, object target, ref FastXmlReader r)
+    {
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            if (r.StructuralError) return false;
+            if (p.Kind == FastPropKind.ScalarElement && p.Scalar != FastScalarKind.String && !p.IsNullableValueType)
+                return false;
+            if (!r.TryConsumeNilElementBody()) return false;
+            p.Setter(target, null);
+            return true;
+        }
+        if (r.StructuralError) return false;
+
+        if (p.Kind == FastPropKind.ScalarElement)
+        {
+            if (!TryReadScalarElementBoxed(p.Scalar, ref r, out object? val)) return false;
+            p.Setter(target, val);
+            return true;
+        }
+
+        if (p.Kind == FastPropKind.NestedElement)
+        {
+            if (!ReadObjectDispatch(p.ChildPlan!, ref r, out object? child)) return false;
+            p.Setter(target, child);
+            return true;
+        }
+
+        if (p.Kind == FastPropKind.ScalarArray)
+        {
+            if (!TryReadScalarArrayBoxed(p, ref r, out object? arr)) return false;
+            p.Setter(target, arr);
+            return true;
+        }
+
+        if (p.Kind == FastPropKind.ScalarList)
+        {
+            if (!TryReadScalarListBoxed(p, ref r, out object? list)) return false;
+            p.Setter(target, list);
+            return true;
+        }
+
+        if (p.Kind == FastPropKind.NestedArray)
+        {
+            if (!TryReadNestedArrayBoxed(p, ref r, out object? arr)) return false;
+            p.Setter(target, arr);
+            return true;
+        }
+
+        // NestedList
+        if (!TryReadNestedListBoxed(p, ref r, out object? nlist)) return false;
+        p.Setter(target, nlist);
+        return true;
+    }
+
+    // -------------------------------------------------------------------------
+    // Interpreted Boxed Collection & Scalar Helpers
+    // -------------------------------------------------------------------------
+
+    private static bool TryReadScalarElementBoxed(FastScalarKind kind, ref FastXmlReader r, out object? value)
+    {
+        value = null;
+        if (kind == FastScalarKind.String)
+        {
+            value = r.IsSelfClosing ? "" : r.ReadText();
+            return !r.StructuralError;
+        }
+        if (r.IsSelfClosing) return false;
+        switch (kind)
+        {
+            case FastScalarKind.Boolean: if (r.TryReadBoolean(out bool b)) { value = b; return true; } return false;
+            case FastScalarKind.Int32: if (r.TryReadInt32(out int i32)) { value = i32; return true; } return false;
+            case FastScalarKind.Int64: if (r.TryReadInt64(out long i64)) { value = i64; return true; } return false;
+            case FastScalarKind.Double: if (r.TryReadDouble(out double d)) { value = d; return true; } return false;
+            case FastScalarKind.Single: if (r.TryReadFloat(out float f)) { value = f; return true; } return false;
+            case FastScalarKind.Decimal: if (r.TryReadDecimal(out decimal dec)) { value = dec; return true; } return false;
+            case FastScalarKind.Guid: if (r.TryReadGuid(out Guid g)) { value = g; return true; } return false;
+            case FastScalarKind.DateTime: if (r.TryReadDateTime(out DateTime dt)) { value = dt; return true; } return false;
+            case FastScalarKind.DateTimeOffset: if (r.TryReadDateTimeOffset(out DateTimeOffset dto)) { value = dto; return true; } return false;
+            default:
+                string text = r.ReadText();
+                if (r.StructuralError) return false;
+                return TryParseScalarText(kind, text, out value);
+        }
+    }
+
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Array.CreateInstance on reflection path is already annotated with RequiresDynamicCode at entry points.")]
+    private static bool TryReadScalarArrayBoxed(FastReadProp p, ref FastXmlReader r, out object? result)
+    {
+        if (p.Scalar == FastScalarKind.String)
+        {
+            bool ok = TryReadStringArrayElem(p, ref r, out string?[]? sarr);
+            result = sarr;
+            return ok;
+        }
+        result = null;
+        if (r.IsSelfClosing) { result = Array.CreateInstance(p.ItemType, 0); return true; }
+        var items = new List<object?>();
+        byte[] itemName = p.ItemNameUtf8;
+        string itemNs = p.ItemNamespace;
+        while (true)
+        {
+            if (!r.NextTag(out ReadOnlySpan<byte> tag))
+            {
+                if (tag.Length == 0 || r.StructuralError) return false;
+                break;
+            }
+            if (r.StructuralError || r.HasNamespacePrefix) return false;
+            if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+            {
+                if (!r.TrySkipElement(tag)) return false;
+                continue;
+            }
+            if (r.HasAttributes && r.IsNilElement())
+            {
+                if (r.StructuralError || (!p.IsNullableValueType && p.Scalar != FastScalarKind.String) || !r.TryConsumeNilElementBody())
+                    return false;
+                items.Add(null);
+                continue;
+            }
+            if (r.StructuralError || !TryReadScalarElementBoxed(p.Scalar, ref r, out object? item)) return false;
+            items.Add(item);
+        }
+        Array arr = Array.CreateInstance(p.ItemType, items.Count);
+        for (int i = 0; i < items.Count; i++) arr.SetValue(items[i], i);
+        result = arr;
+        return true;
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Entry points carry RequiresUnreferencedCode.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Entry points carry RequiresDynamicCode.")]
+    private static bool TryReadScalarListBoxed(FastReadProp p, ref FastXmlReader r, out object? result)
+    {
+        result = null;
+        Type listType = typeof(List<>).MakeGenericType(p.ItemType);
+        var list = (IList)Activator.CreateInstance(listType)!;
+        if (r.IsSelfClosing) { result = list; return true; }
+        byte[] itemName = p.ItemNameUtf8;
+        string itemNs = p.ItemNamespace;
+        while (true)
+        {
+            if (!r.NextTag(out ReadOnlySpan<byte> tag))
+            {
+                if (tag.Length == 0 || r.StructuralError) return false;
+                break;
+            }
+            if (r.StructuralError || r.HasNamespacePrefix) return false;
+            if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+            {
+                if (!r.TrySkipElement(tag)) return false;
+                continue;
+            }
+            if (r.HasAttributes && r.IsNilElement())
+            {
+                if (r.StructuralError || (!p.IsNullableValueType && p.Scalar != FastScalarKind.String) || !r.TryConsumeNilElementBody())
+                    return false;
+                list.Add(null);
+                continue;
+            }
+            if (r.StructuralError || !TryReadScalarElementBoxed(p.Scalar, ref r, out object? item)) return false;
+            list.Add(item);
+        }
+        result = list;
+        return true;
+    }
+
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Entry points carry RequiresDynamicCode.")]
+    private static bool TryReadNestedArrayBoxed(FastReadProp p, ref FastXmlReader r, out object? result)
+    {
+        result = null;
+        if (r.IsSelfClosing) { result = Array.CreateInstance(p.ItemType, 0); return true; }
+        var items = new List<object?>();
+        byte[] itemName = p.ItemNameUtf8;
+        string itemNs = p.ItemNamespace;
+        FastReadPlan childPlan = p.ChildPlan!;
+        while (true)
+        {
+            if (!r.NextTag(out ReadOnlySpan<byte> tag))
+            {
+                if (tag.Length == 0 || r.StructuralError) return false;
+                break;
+            }
+            if (r.StructuralError || r.HasNamespacePrefix) return false;
+            if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+            {
+                if (!r.TrySkipElement(tag)) return false;
+                continue;
+            }
+            if (r.HasAttributes && r.IsNilElement())
+            {
+                if (r.StructuralError || !r.TryConsumeNilElementBody()) return false;
+                items.Add(null);
+                continue;
+            }
+            if (r.StructuralError || !ReadObjectDispatch(childPlan, ref r, out object? item)) return false;
+            items.Add(item);
+        }
+        Array arr = Array.CreateInstance(p.ItemType, items.Count);
+        for (int i = 0; i < items.Count; i++) arr.SetValue(items[i], i);
+        result = arr;
+        return true;
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Entry points carry RequiresUnreferencedCode.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Entry points carry RequiresDynamicCode.")]
+    private static bool TryReadNestedListBoxed(FastReadProp p, ref FastXmlReader r, out object? result)
+    {
+        result = null;
+        Type listType = typeof(List<>).MakeGenericType(p.ItemType);
+        var list = (IList)Activator.CreateInstance(listType)!;
+        if (r.IsSelfClosing) { result = list; return true; }
+        byte[] itemName = p.ItemNameUtf8;
+        string itemNs = p.ItemNamespace;
+        FastReadPlan childPlan = p.ChildPlan!;
+        while (true)
+        {
+            if (!r.NextTag(out ReadOnlySpan<byte> tag))
+            {
+                if (tag.Length == 0 || r.StructuralError) return false;
+                break;
+            }
+            if (r.StructuralError || r.HasNamespacePrefix) return false;
+            if (!tag.SequenceEqual(itemName) || !NamespaceEquals(r.NamespaceUri, itemNs))
+            {
+                if (!r.TrySkipElement(tag)) return false;
+                continue;
+            }
+            if (r.HasAttributes && r.IsNilElement())
+            {
+                if (r.StructuralError || !r.TryConsumeNilElementBody()) return false;
+                list.Add(null);
+                continue;
+            }
+            if (r.StructuralError || !ReadObjectDispatch(childPlan, ref r, out object? item)) return false;
+            list.Add(item);
+        }
+        result = list;
+        return true;
+    }
+
+    private static bool TryParseScalarText(FastScalarKind kind, string text, out object? value)
+    {
+        value = null;
+        switch (kind)
+        {
+            case FastScalarKind.String: value = text; return true;
+            case FastScalarKind.Boolean: if (FastScalar.TryParseBoolean(text, out bool b)) { value = b; return true; } return false;
+            case FastScalarKind.Byte: if (byte.TryParse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo, out byte u8)) { value = u8; return true; } return false;
+            case FastScalarKind.SByte: if (sbyte.TryParse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out sbyte i8)) { value = i8; return true; } return false;
+            case FastScalarKind.Int16: if (short.TryParse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out short i16)) { value = i16; return true; } return false;
+            case FastScalarKind.UInt16: if (ushort.TryParse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo, out ushort u16)) { value = u16; return true; } return false;
+            case FastScalarKind.Int32: if (int.TryParse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out int i32)) { value = i32; return true; } return false;
+            case FastScalarKind.UInt32: if (uint.TryParse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo, out uint u32)) { value = u32; return true; } return false;
+            case FastScalarKind.Int64: if (long.TryParse(text, NumberStyles.Integer, NumberFormatInfo.InvariantInfo, out long i64)) { value = i64; return true; } return false;
+            case FastScalarKind.UInt64: if (ulong.TryParse(text, UnsignedStyle, NumberFormatInfo.InvariantInfo, out ulong u64)) { value = u64; return true; } return false;
+            case FastScalarKind.Decimal: if (decimal.TryParse(text, DecimalStyle, NumberFormatInfo.InvariantInfo, out decimal dec)) { value = dec; return true; } return false;
+            case FastScalarKind.Guid: if (Guid.TryParse(text, out Guid g)) { value = g; return true; } return false;
+            case FastScalarKind.Single:
+                try { value = Scalar.ParseSingle(text); return true; }
+                catch { return false; }
+            case FastScalarKind.Double:
+                try { value = Scalar.ParseDouble(text); return true; }
+                catch { return false; }
+            case FastScalarKind.DateTime:
+                try { value = ScalarCalendar.ParseDateTime(text); return true; }
+                catch { return false; }
+            case FastScalarKind.DateTimeOffset:
+                try { value = ScalarCalendar.ParseDateTimeOffset(text); return true; }
+                catch { return false; }
+            case FastScalarKind.TimeSpan:
+                try { value = ScalarDuration.Parse(text); return true; }
+                catch { return false; }
+            default:
+                return false;
+        }
+    }
+}
