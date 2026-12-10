@@ -276,6 +276,166 @@ internal static class ReflectionFastWrite
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    internal static bool TrySerializeToBufferWriterBounded(object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, IBufferWriter<byte> destination, int maxBytes)
+    {
+        if (maxBytes <= 0 || options.WriteIndented)
+            return false;
+        if (!TryGetEligiblePlan(value, type, options, rootInfo, out FastWritePlan? plan) || !plan!.AllAutoProperties)
+            return false;
+        int remaining = maxBytes;
+        if (!EstimateWithinBudget(plan, value!, ref remaining))
+            return false;
+        Span<byte> init = stackalloc byte[512];
+        var sb = new FastUtf8Buffer(init);
+        try
+        {
+            WriteRoot(plan, value!, options, ref sb);
+            int len = sb.Length;
+            if (len > maxBytes)
+                return false;
+            Span<byte> target = destination.GetSpan(len);
+            sb.WrittenSpan.CopyTo(target);
+            destination.Advance(len);
+            return true;
+        }
+        finally
+        {
+            sb.Dispose();
+        }
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    internal static bool IsBoundedFastWriteCandidate(object? value, Type type, XmlSerializerOptions options, int maxBytes)
+    {
+        if (maxBytes <= 0 || options.WriteIndented)
+            return false;
+        if (!TryGetEligiblePlan(value, type, options, rootInfo: null, out FastWritePlan? plan) || !plan!.AllAutoProperties)
+            return false;
+        int remaining = maxBytes;
+        return EstimateWithinBudget(plan, value!, ref remaining);
+    }
+
+    private static bool EstimateWithinBudget(FastWritePlan plan, object instance, ref int remaining)
+    {
+        int rootOverhead = Math.Max(plan.RootOpenTag.Length + plan.RootCloseTag.Length, plan.RootSelfCloseTag.Length);
+        if (rootOverhead > remaining) return false;
+        remaining -= rootOverhead;
+
+        FastWriteAttr[] attrs = plan.Attributes;
+        for (int i = 0; i < attrs.Length; i++)
+        {
+            FastWriteAttr a = attrs[i];
+            int attrOverhead = a.Prefix.Length + 1;
+            if (attrOverhead > remaining) return false;
+            remaining -= attrOverhead;
+            if (a.Scalar == ScalarKind.String)
+            {
+                if (a.Getter(instance) is string s)
+                {
+                    // Worst-case attribute escaping: '"' -> "&quot;" (6 UTF-8 bytes per UTF-16 char).
+                    if (s.Length > remaining / 6) return false;
+                    remaining -= s.Length * 6;
+                }
+            }
+            else
+            {
+                if (64 > remaining) return false;
+                remaining -= 64;
+            }
+        }
+
+        FastWriteProp[] elems = plan.Elements;
+        for (int i = 0; i < elems.Length; i++)
+        {
+            FastWriteProp p = elems[i];
+            int elemOpenClose = Math.Max(p.OpenTag.Length, p.OpenPrefix.Length + p.NsDecl.Length + 1) + p.CloseTag.Length;
+            int elemNil = Math.Max(p.NilTag.Length, p.NilWithNsTag.Length);
+            int elemOverhead = Math.Max(elemOpenClose, elemNil);
+            if (elemOverhead > remaining) return false;
+            remaining -= elemOverhead;
+
+            switch (p.Kind)
+            {
+                case PropKind.ScalarElement:
+                    if (p.Scalar == ScalarKind.String)
+                    {
+                        if (p.Getter(instance) is string s)
+                        {
+                            // Worst-case element text escaping: '&' -> "&amp;" / '\r' -> "&#xD;" (5 bytes per char).
+                            if (s.Length > remaining / 5) return false;
+                            remaining -= s.Length * 5;
+                        }
+                    }
+                    else
+                    {
+                        if (64 > remaining) return false;
+                        remaining -= 64;
+                    }
+                    break;
+                case PropKind.NestedElement:
+                    object? child = p.Getter(instance);
+                    if (child is not null)
+                    {
+                        if (p.ChildPlan is null || !EstimateWithinBudget(p.ChildPlan, child, ref remaining))
+                            return false;
+                    }
+                    break;
+                case PropKind.ScalarArray:
+                case PropKind.ScalarList:
+                    if (p.Getter(instance) is ICollection scalarCol)
+                    {
+                        int count = scalarCol.Count;
+                        if (count > 256) return false;
+                        int itemOverhead = Math.Max(
+                            Math.Max(p.ItemOpenTag.Length, p.ItemOpenPrefix.Length + p.ItemNsDecl.Length + 1) + p.ItemCloseTag.Length,
+                            Math.Max(p.ItemNilTag.Length, p.ItemNilWithNsTag.Length));
+                        if (p.Scalar == ScalarKind.String)
+                        {
+                            foreach (object? item in scalarCol)
+                            {
+                                if (itemOverhead > remaining) return false;
+                                remaining -= itemOverhead;
+                                if (item is string s)
+                                {
+                                    if (s.Length > remaining / 5) return false;
+                                    remaining -= s.Length * 5;
+                                }
+                            }
+                        }
+                        else
+                        {
+                            int perItem = itemOverhead + 64;
+                            if (count > remaining / perItem) return false;
+                            remaining -= count * perItem;
+                        }
+                    }
+                    break;
+                case PropKind.NestedArray:
+                case PropKind.NestedList:
+                    if (p.Getter(instance) is ICollection nestedCol)
+                    {
+                        int count = nestedCol.Count;
+                        if (count > 256 || p.ChildPlan is null) return false;
+                        int itemOverhead = Math.Max(
+                            Math.Max(p.ItemOpenTag.Length, p.ItemOpenPrefix.Length + p.ItemNsDecl.Length + 1) + p.ItemCloseTag.Length,
+                            Math.Max(p.ItemNilTag.Length, p.ItemNilWithNsTag.Length));
+                        foreach (object? item in nestedCol)
+                        {
+                            if (itemOverhead > remaining) return false;
+                            remaining -= itemOverhead;
+                            if (item is not null && !EstimateWithinBudget(p.ChildPlan, item, ref remaining))
+                                return false;
+                        }
+                    }
+                    break;
+            }
+        }
+        return true;
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static bool TryGetEligiblePlan(object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, out FastWritePlan? plan)
     {
         plan = null;
@@ -672,6 +832,10 @@ internal static class ReflectionFastWrite
             object? member = p.Getter(value);
             if (member is null)
             {
+                // Legacy IgnoreNullValues omits null before non-nullable value checks (XmlSerializer.cs:1370),
+                // whereas DefaultIgnoreCondition (WhenWritingNull/WhenWritingDefault) does not skip null for
+                // non-nullable value types and must throw InvalidOperationException (XmlSerializer.cs:1504-1505).
+                if (options is not null && options.IgnoreNullValues) continue;
                 if (p.MemberType.IsValueType && !p.IsNullableValueType)
                     throw new InvalidOperationException($"Null cannot represent '{p.MemberType}'.");
                 if (ignoreNull) continue;

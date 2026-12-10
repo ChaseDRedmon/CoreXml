@@ -10,6 +10,8 @@ namespace System.Text.Xml;
 public static partial class XmlSerializer
 {
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
+    private static readonly UnicodeEncoding s_strictUtf16Le = new(bigEndian: false, byteOrderMark: false, throwOnInvalidBytes: true);
+    private static readonly UnicodeEncoding s_strictUtf16Be = new(bigEndian: true, byteOrderMark: false, throwOnInvalidBytes: true);
 
     /// <summary>Asynchronously deserializes a UTF-8 XML document from a <see cref="PipeReader"/>.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
@@ -206,7 +208,8 @@ public static partial class XmlSerializer
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static async ValueTask<object?> DeserializeFromPipeCoreAsync(PipeReader reader, Type returnType, XmlExpandedName root,
-        XmlTypeInfo? rootInfo, bool hasExplicitTypeInfo, XmlSerializerOptions options, XmlSerializerContext? context, CancellationToken cancellationToken)
+        XmlTypeInfo? rootInfo, bool hasExplicitTypeInfo, XmlSerializerOptions options, XmlSerializerContext? context, CancellationToken cancellationToken,
+        bool isUtf16Transcoded = false)
     {
         bool firstRead = true;
         Utf8XmlReaderState state = new(new Utf8XmlReaderOptions
@@ -214,13 +217,22 @@ public static partial class XmlSerializer
             Edition = options.XmlEdition,
             MaxDepth = options.MaxDepth,
             MaxAttributes = 256,
-            MaxNameLength = 4096
+            MaxNameLength = 4096,
+            ExpectUtf16Declaration = isUtf16Transcoded
         });
         StreamingDeserializer? deserializer = null;
 
         while (true)
         {
-            ReadResult result = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            ReadResult result;
+            try
+            {
+                result = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
+            }
+            catch (DecoderFallbackException ex) when (isUtf16Transcoded)
+            {
+                throw new XmlProcessingException("Invalid UTF-16 byte sequence.", ex);
+            }
             ReadOnlySequence<byte> buffer = result.Buffer;
             if (result.IsCanceled)
             {
@@ -228,32 +240,75 @@ public static partial class XmlSerializer
                 throw new OperationCanceledException(cancellationToken);
             }
 
-            // Contiguous single-segment fast path: when the entire payload arrives in one slab and a generated context is available,
-            // dispatch directly to zero-copy generated FastXmlReader with zero streaming state-machine overhead.
-            if (firstRead && result.IsCompleted && buffer.IsSingleSegment && context is not null &&
-                !hasExplicitTypeInfo && !buffer.IsEmpty)
+            if (firstRead)
             {
-                bool fastHandled;
-                object? fastValue;
-                try
+                // Auto-detect UTF-16LE / UTF-16BE BOM on first read (matches sync/stream UTF-16 BOM contract)
+                // without synchronous I/O or any overhead on UTF-8 inputs.
+                if (!isUtf16Transcoded)
                 {
-                    fastHandled = context.TryDeserialize(returnType, buffer.FirstSpan, out fastValue);
+                    if (buffer.Length < 2 && !result.IsCompleted)
+                    {
+                        reader.AdvanceTo(buffer.Start, buffer.End);
+                        continue;
+                    }
+                    if (buffer.Length >= 2 && TryDetectUtf16Bom(buffer, out Encoding? utf16Encoding))
+                    {
+                        reader.AdvanceTo(buffer.Start);
+                        Stream transcoding = Encoding.CreateTranscodingStream(
+                            reader.AsStream(leaveOpen: true), utf16Encoding!, Encoding.UTF8, leaveOpen: true);
+                        var transcodedPipe = PipeReader.Create(transcoding, new StreamPipeReaderOptions(
+                            bufferSize: options.DefaultBufferSize,
+                            minimumReadSize: Math.Min(1024, options.DefaultBufferSize),
+                            leaveOpen: true));
+                        try
+                        {
+                            return await DeserializeFromPipeCoreAsync(
+                                transcodedPipe, returnType, root, rootInfo, hasExplicitTypeInfo, options, context, cancellationToken, isUtf16Transcoded: true).ConfigureAwait(false);
+                        }
+                        finally
+                        {
+                            await transcodedPipe.CompleteAsync().ConfigureAwait(false);
+                            await transcoding.DisposeAsync().ConfigureAwait(false);
+                        }
+                    }
                 }
-                catch
-                {
-                    reader.AdvanceTo(buffer.Start);
-                    throw;
-                }
-                if (fastHandled)
-                {
-                    reader.AdvanceTo(buffer.End);
-                    cancellationToken.ThrowIfCancellationRequested();
-                    return fastValue;
-                }
-            }
-            firstRead = false;
 
-            deserializer ??= new StreamingDeserializer(returnType, root, rootInfo, hasExplicitTypeInfo ? rootInfo : null, options);
+                // Contiguous single-segment fast path: when the entire UTF-8 payload arrives in one slab,
+                // dispatch directly to zero-copy generated or reflection FastXmlReader with zero streaming state-machine overhead.
+                if (!isUtf16Transcoded && result.IsCompleted && buffer.IsSingleSegment && !buffer.IsEmpty &&
+                    buffer.FirstSpan.Length <= options.MaxCharactersInDocument &&
+                    buffer.FirstSpan.Length <= options.MaxCharactersFromEntities)
+                {
+                    bool fastHandled = false;
+                    object? fastValue = null;
+                    try
+                    {
+                        if (context is not null && !hasExplicitTypeInfo)
+                        {
+                            fastHandled = context.TryDeserialize(returnType, buffer.FirstSpan, out fastValue);
+                        }
+                        if (!fastHandled)
+                        {
+                            fastHandled = Internal.ReflectionFastRead.TryDeserializeSpan(
+                                buffer.FirstSpan, returnType, options, hasExplicitTypeInfo ? rootInfo : null, out fastValue);
+                        }
+                    }
+                    catch
+                    {
+                        reader.AdvanceTo(buffer.Start);
+                        throw;
+                    }
+                    if (fastHandled)
+                    {
+                        reader.AdvanceTo(buffer.End);
+                        cancellationToken.ThrowIfCancellationRequested();
+                        return fastValue;
+                    }
+                }
+                firstRead = false;
+            }
+
+            deserializer ??= new StreamingDeserializer(returnType, root, rootInfo, hasExplicitTypeInfo ? rootInfo : null, options, isUtf16Transcoded);
             SequencePosition consumed;
             SequencePosition examined;
             try
@@ -273,6 +328,24 @@ public static partial class XmlSerializer
                 return deserializer.CompleteDocument();
             }
         }
+    }
+
+    private static bool TryDetectUtf16Bom(ReadOnlySequence<byte> buffer, out Encoding? encoding)
+    {
+        Span<byte> prefix = stackalloc byte[2];
+        buffer.Slice(0, 2).CopyTo(prefix);
+        if (prefix[0] == 0xFF && prefix[1] == 0xFE)
+        {
+            encoding = s_strictUtf16Le;
+            return true;
+        }
+        if (prefix[0] == 0xFE && prefix[1] == 0xFF)
+        {
+            encoding = s_strictUtf16Be;
+            return true;
+        }
+        encoding = null;
+        return false;
     }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
@@ -351,6 +424,7 @@ public static partial class XmlSerializer
         private readonly XmlTypeInfo? _rootInfo;
         private readonly XmlTypeInfo? _explicitRootInfo;
         private readonly XmlSerializerOptions _options;
+        private readonly bool _isUtf16Transcoded;
         private readonly List<ReadFrame> _stack = new(8);
         private readonly List<(string Prefix, string Uri)> _nsBindings = new(8);
         private readonly List<int> _nsScopeWatermarks = new(16);
@@ -369,13 +443,14 @@ public static partial class XmlSerializer
 
         internal void BeginReaderPhase() => InReaderPhase = true;
 
-        internal StreamingDeserializer(Type rootType, XmlExpandedName rootName, XmlTypeInfo? rootInfo, XmlTypeInfo? explicitRootInfo, XmlSerializerOptions options)
+        internal StreamingDeserializer(Type rootType, XmlExpandedName rootName, XmlTypeInfo? rootInfo, XmlTypeInfo? explicitRootInfo, XmlSerializerOptions options, bool isUtf16Transcoded = false)
         {
             _rootType = rootType;
             _rootName = rootName;
             _rootInfo = rootInfo;
             _explicitRootInfo = explicitRootInfo;
             _options = options;
+            _isUtf16Transcoded = isUtf16Transcoded;
         }
 
         internal void AccountConsumedAndBuffered(ReadOnlySequence<byte> consumedSlice, ReadOnlySequence<byte> remainingSlice)
@@ -446,7 +521,7 @@ public static partial class XmlSerializer
                 case XmlTokenType.XmlDeclaration:
                     if (_rootStarted || _rootCompleted)
                         throw new XmlProcessingException("XML declaration is only permitted at the start of the document.");
-                    if (!IsByteReaderDeclarationCompatible(reader.HasValueSequence ? reader.ValueSequence.ToArray() : reader.ValueSpan))
+                    if (!IsByteReaderDeclarationCompatible(reader.HasValueSequence ? reader.ValueSequence.ToArray() : reader.ValueSpan, _isUtf16Transcoded))
                         throw new XmlProcessingException("Unsupported XML declaration version or encoding.");
                     break;
 

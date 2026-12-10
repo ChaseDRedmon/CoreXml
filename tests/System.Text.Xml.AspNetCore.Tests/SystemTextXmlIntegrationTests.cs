@@ -145,17 +145,34 @@ public class SystemTextXmlIntegrationTests : IDisposable
     }
 
     [Fact]
-    public async Task UnsupportedInputModelType_IsDeclinedByCanReadType()
+    public async Task Input_ComplexObjectModel_RoundTripsThroughPipeReader()
     {
         var client = _server.CreateClient();
-        var content = new StringContent("<EchoModel><Name>hello</Name></EchoModel>", Encoding.UTF8, "application/xml");
-        var response = await client.PostAsync("test/echo-model", content);
+        using var request = new HttpRequestMessage(HttpMethod.Post, "test/echo-model");
+        request.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
+        request.Content = new StringContent("<EchoModel><Name>hello</Name><Enabled>true</Enabled><Count>9</Count></EchoModel>", Encoding.UTF8, "application/xml");
+
+        var response = await client.SendAsync(request);
+        response.EnsureSuccessStatusCode();
+        Assert.Equal("application/xml", response.Content.Headers.ContentType?.MediaType);
+        var xml = await response.Content.ReadAsStringAsync();
+        Assert.Contains("<Name>hello</Name>", xml);
+        Assert.Contains("<Enabled>true</Enabled>", xml);
+        Assert.Contains("<Count>9</Count>", xml);
+    }
+
+    [Fact]
+    public async Task UnsupportedInputModelType_AbstractModel_IsDeclinedByCanReadType()
+    {
+        var client = _server.CreateClient();
+        var content = new StringContent("<AbstractModel><Name>hello</Name></AbstractModel>", Encoding.UTF8, "application/xml");
+        var response = await client.PostAsync("test/echo-abstract", content);
 
         Assert.Equal(HttpStatusCode.UnsupportedMediaType, response.StatusCode);
     }
 
     [Fact]
-    public async Task UnsupportedOutputModelType_IsDeclinedByCanWriteType()
+    public async Task Output_NestedObjectModel_SerializesAsXmlThroughPipeWriter()
     {
         var client = _server.CreateClient();
         using var request = new HttpRequestMessage(HttpMethod.Get, "test/out-nested");
@@ -163,10 +180,51 @@ public class SystemTextXmlIntegrationTests : IDisposable
 
         var response = await client.SendAsync(request);
 
-        // Declined cleanly during content negotiation instead of throwing 500 NotSupportedException.
-        Assert.NotEqual(HttpStatusCode.InternalServerError, response.StatusCode);
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("application/json", response.Content.Headers.ContentType?.MediaType);
+        response.EnsureSuccessStatusCode();
+        Assert.Equal("application/xml", response.Content.Headers.ContentType?.MediaType);
+        var xml = await response.Content.ReadAsStringAsync();
+        Assert.Contains("<Child>", xml);
+        Assert.Contains("<Name>nested</Name>", xml);
+    }
+
+    [Fact]
+    public async Task Kestrel_AllowSynchronousIOFalse_MultiMegabyteStreaming_RoundTripsThroughPipes()
+    {
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseKestrel(options =>
+        {
+            options.AllowSynchronousIO = false;
+            options.Listen(IPAddress.Loopback, 0);
+        });
+        builder.Services.AddMvcCore()
+            .AddApplicationPart(typeof(TestController).Assembly)
+            .AddSystemTextXmlFormatters();
+
+        await using var app = builder.Build();
+        app.MapControllers();
+        await app.StartAsync();
+
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        var items = Enumerable.Range(0, 12_000)
+            .Select(i => new EchoModel { Name = $"item-{i:D6}-payload-data", Enabled = (i & 1) == 0, Count = i })
+            .ToList();
+        byte[] requestBytes = XmlSerializer.SerializeToUtf8Bytes(items);
+        Assert.True(requestBytes.Length > 1024 * 1024, $"Expected >1 MiB payload, got {requestBytes.Length}");
+
+        using var req = new HttpRequestMessage(HttpMethod.Post, "test/echo-list");
+        req.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml"));
+        req.Content = new ByteArrayContent(requestBytes);
+        req.Content.Headers.ContentType = new MediaTypeHeaderValue("application/xml");
+
+        using var resp = await client.SendAsync(req);
+        resp.EnsureSuccessStatusCode();
+        Assert.Equal("application/xml", resp.Content.Headers.ContentType?.MediaType);
+        byte[] responseBytes = await resp.Content.ReadAsByteArrayAsync();
+        var echoed = XmlSerializer.Deserialize<System.Collections.Generic.List<EchoModel>>(responseBytes);
+        Assert.NotNull(echoed);
+        Assert.Equal(items.Count, echoed.Count);
+        Assert.Equal(items[0].Name, echoed[0].Name);
+        Assert.Equal(items[^1].Count, echoed[^1].Count);
     }
 
     [Fact]
@@ -328,6 +386,18 @@ public class TestController : ControllerBase
     public IActionResult EchoModelAction([FromBody] EchoModel model)
     {
         return Ok(model);
+    }
+
+    [HttpPost("echo-abstract")]
+    public IActionResult EchoAbstractAction([FromBody] AbstractModel model)
+    {
+        return Ok(model);
+    }
+
+    [HttpPost("echo-list")]
+    public IActionResult EchoListAction([FromBody] System.Collections.Generic.List<EchoModel> models)
+    {
+        return Ok(models);
     }
 
     [HttpGet("out")]

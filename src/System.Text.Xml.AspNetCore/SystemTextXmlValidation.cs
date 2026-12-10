@@ -1,11 +1,37 @@
+using System.Collections;
+using System.Collections.Concurrent;
+using System.Collections.Immutable;
 using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
 
 namespace System.Text.Xml.AspNetCore;
 
+internal enum CollectionStatus : byte
+{
+    NotCollection = 0,
+    Supported = 1,
+    Unsupported = 2
+}
+
 internal static class SystemTextXmlValidation
 {
-    internal const int AsyncMaxNameLength = 65536;
-    internal const int AsyncPendingTagBudget = 1024 * 1024;
+    internal const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
+
+    internal static XmlSerializerContext? ResolveContext(SystemTextXmlOptions? options, XmlSerializerOptions serializerOptions)
+    {
+        if (options?.SerializerContext is { } explicitContext)
+        {
+            return explicitContext;
+        }
+
+        if (serializerOptions.TypeInfoResolver is XmlSerializerContext implicitContext
+            && ReferenceEquals(serializerOptions, implicitContext.Options))
+        {
+            return implicitContext;
+        }
+
+        return null;
+    }
 
     internal static bool IsValidRootType(Type type) =>
         type != typeof(void)
@@ -27,6 +53,244 @@ internal static class SystemTextXmlValidation
             || type == typeof(Guid) || type == typeof(byte[]) || type == typeof(Uri)
             || type == typeof(Memory<byte>) || type == typeof(ReadOnlyMemory<byte>)
             || type == typeof(DateOnly) || type == typeof(TimeOnly) || type == typeof(Version);
+    }
+
+    internal static CollectionStatus InspectCollection(Type type, out Type? itemType)
+    {
+        itemType = null;
+        if (IsSupportedScalar(type))
+        {
+            return CollectionStatus.NotCollection;
+        }
+
+        if (Nullable.GetUnderlyingType(type) is { IsGenericType: true } underlying
+            && underlying.GetGenericTypeDefinition() == typeof(ImmutableArray<>))
+        {
+            type = underlying;
+        }
+
+        if (type.IsArray)
+        {
+            if (type.GetArrayRank() != 1 || !type.IsSZArray)
+            {
+                return CollectionStatus.Unsupported;
+            }
+            itemType = type.GetElementType();
+            return CollectionStatus.Supported;
+        }
+
+        if (type.IsGenericType)
+        {
+            Type def = type.GetGenericTypeDefinition();
+            if (def == typeof(IImmutableList<>)
+                || def == typeof(IImmutableQueue<>)
+                || def == typeof(IImmutableStack<>)
+                || def == typeof(IImmutableSet<>)
+                || def == typeof(ImmutableList<>)
+                || def == typeof(ImmutableHashSet<>)
+                || def == typeof(ImmutableSortedSet<>)
+                || def == typeof(ImmutableQueue<>)
+                || def == typeof(ImmutableStack<>)
+                || def == typeof(ImmutableArray<>)
+                || def == typeof(LinkedList<>)
+                || def == typeof(HashSet<>)
+                || def == typeof(SortedSet<>)
+                || def == typeof(ISet<>)
+                || def == typeof(Queue<>)
+                || def == typeof(Stack<>)
+                || def == typeof(ConcurrentQueue<>)
+                || def == typeof(ConcurrentStack<>))
+            {
+                itemType = type.GetGenericArguments()[0];
+                return CollectionStatus.Supported;
+            }
+
+            if (def == typeof(IImmutableDictionary<,>)
+                || def == typeof(ImmutableDictionary<,>)
+                || def == typeof(ImmutableSortedDictionary<,>))
+            {
+                Type[] args = type.GetGenericArguments();
+                if (args[0] != typeof(string))
+                {
+                    return CollectionStatus.Unsupported;
+                }
+                itemType = args[1];
+                return CollectionStatus.Supported;
+            }
+        }
+
+        Type? dictionary = FindGenericInterface(type, typeof(IDictionary<,>));
+        if (dictionary is null && type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>))
+        {
+            dictionary = type;
+        }
+
+        if (dictionary is not null)
+        {
+            Type[] args = dictionary.GetGenericArguments();
+            if (args[0] != typeof(string))
+            {
+                return CollectionStatus.Unsupported;
+            }
+
+            if (type.IsInterface)
+            {
+                Type concrete = typeof(Dictionary<,>).MakeGenericType(args);
+                if (!type.IsAssignableFrom(concrete))
+                {
+                    return CollectionStatus.Unsupported;
+                }
+            }
+            else if (!typeof(IDictionary).IsAssignableFrom(type) || type.GetConstructor(Type.EmptyTypes) is null)
+            {
+                return CollectionStatus.Unsupported;
+            }
+
+            itemType = args[1];
+            return CollectionStatus.Supported;
+        }
+
+        Type? enumerable = FindGenericInterface(type, typeof(IEnumerable<>));
+        if (enumerable is not null)
+        {
+            Type elementType = enumerable.GetGenericArguments()[0];
+            if (type.IsInterface)
+            {
+                Type concrete = typeof(List<>).MakeGenericType(elementType);
+                if (!type.IsAssignableFrom(concrete))
+                {
+                    return CollectionStatus.Unsupported;
+                }
+            }
+            else if (!typeof(IList).IsAssignableFrom(type) || type.GetConstructor(Type.EmptyTypes) is null)
+            {
+                return CollectionStatus.Unsupported;
+            }
+
+            itemType = elementType;
+            return CollectionStatus.Supported;
+        }
+
+        if (typeof(IEnumerable).IsAssignableFrom(type))
+        {
+            return CollectionStatus.Unsupported;
+        }
+
+        return CollectionStatus.NotCollection;
+    }
+
+    internal static bool IsConcurrentQueueOrStack(Type type)
+    {
+        if (!type.IsGenericType)
+        {
+            return false;
+        }
+
+        Type def = type.GetGenericTypeDefinition();
+        return def == typeof(ConcurrentQueue<>) || def == typeof(ConcurrentStack<>);
+    }
+
+    internal static bool IsDefaultRootNameValidForEdition(Type type, XmlSerializerOptions options)
+    {
+        if (options.XmlEdition != Xml10Edition.Fourth)
+        {
+            return true;
+        }
+
+        string name = (Nullable.GetUnderlyingType(type) ?? type).Name;
+        if (type.IsArray)
+        {
+            name = "Array";
+        }
+        int tick = name.IndexOf('`', StringComparison.Ordinal);
+        if (tick >= 0)
+        {
+            name = name[..tick];
+        }
+
+        return IsFourthEditionNCName(name);
+    }
+
+    internal static bool IsEditionValidTypeInfo(XmlTypeInfo info, XmlSerializerOptions options)
+    {
+        if (options.XmlEdition != Xml10Edition.Fourth)
+        {
+            return true;
+        }
+
+        if (!IsFourthEditionNCName(info.RootName.Name))
+        {
+            return false;
+        }
+
+        XmlTypeInfo memberHost = info.PolymorphicBase ?? info;
+        foreach (XmlPropertyInfo property in memberHost.Properties)
+        {
+            if (property.Kind != XmlMemberKind.Text && !IsFourthEditionNCName(property.Name))
+            {
+                return false;
+            }
+
+            if (property.CollectionItemName is { } itemName && !IsFourthEditionNCName(itemName))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    internal static bool HasUnconvertibleObjectMember(XmlTypeInfo info, XmlSerializerOptions options)
+    {
+        if (HasConverter(options, typeof(object)))
+        {
+            return false;
+        }
+
+        XmlTypeInfo memberHost = info.PolymorphicBase ?? info;
+        foreach (XmlPropertyInfo property in memberHost.Properties)
+        {
+            if (property.IgnoreCondition is XmlIgnoreCondition.Always or XmlIgnoreCondition.WhenWriting)
+            {
+                continue;
+            }
+
+            if (HasConverter(options, property.PropertyType))
+            {
+                continue;
+            }
+
+            if (property.PropertyType == typeof(object))
+            {
+                return true;
+            }
+
+            if (InspectCollection(property.PropertyType, out Type? itemType) == CollectionStatus.Supported
+                && itemType == typeof(object))
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static Type? FindGenericInterface(Type type, Type genericDefinition)
+    {
+        if (type.IsGenericType && type.GetGenericTypeDefinition() == genericDefinition)
+        {
+            return type;
+        }
+
+        foreach (Type iface in type.GetInterfaces())
+        {
+            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == genericDefinition)
+            {
+                return iface;
+            }
+        }
+
+        return null;
     }
 
     internal static bool HasConverter(XmlSerializerOptions options, Type type)

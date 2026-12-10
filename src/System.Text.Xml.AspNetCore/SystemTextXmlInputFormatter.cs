@@ -1,32 +1,25 @@
-using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
-using System.Reflection;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc.Formatters;
 
 namespace System.Text.Xml.AspNetCore;
 
 /// <summary>
-/// Binds an XML request body to a model type using the library's asynchronous serializer.
-/// <remarks>
-/// The asynchronous read path only supports built-in scalar contracts
-/// (<see cref="XmlSerializer.DeserializeAsync{T}(Stream, XmlSerializerOptions?, CancellationToken)"/>),
-/// so this formatter binds scalar model types (e.g. <c>string</c>, <c>int</c>, <c>bool</c>).
-/// Unsupported model types are declined during content negotiation via <see cref="CanReadType"/>.
-/// </remarks>
+/// Binds an XML request body to a model type using the library's asynchronous streaming serializer.
 /// </summary>
+/// <remarks>
+/// UTF-8 requests read directly from <see cref="HttpRequest.BodyReader"/> (<see cref="System.IO.Pipelines.PipeReader"/>),
+/// automatically taking the zero-copy single-segment fast path for small/contiguous requests and streaming
+/// incrementally across chunk boundaries for multi-megabyte uploads. Non-UTF-8 requests (such as UTF-16)
+/// transcode asynchronously to UTF-8 without synchronous I/O. Unsupported model types are declined during
+/// content negotiation via <see cref="CanReadType"/>.
+/// </remarks>
 public sealed class SystemTextXmlInputFormatter : TextInputFormatter
 {
-    private delegate Task<object?> ReadScalarDelegate(
-        Stream stream,
-        XmlSerializerOptions options,
-        CancellationToken cancellationToken);
-
-    private static MethodInfo? s_readScalarMethod;
-
-    private static readonly ConcurrentDictionary<Type, ReadScalarDelegate> s_readDelegates = new();
-
     private readonly XmlSerializerOptions _options;
+    private readonly XmlSerializerContext? _context;
 
     /// <summary>
     /// Creates a formatter. When no options are supplied, fresh library defaults are used,
@@ -37,7 +30,9 @@ public sealed class SystemTextXmlInputFormatter : TextInputFormatter
     [RequiresDynamicCode("Asynchronous XML serialization may require runtime code generation.")]
     public SystemTextXmlInputFormatter(SystemTextXmlOptions? options = null)
     {
-        _options = (options ?? new SystemTextXmlOptions()).SerializerOptions;
+        SystemTextXmlOptions resolved = options ?? new SystemTextXmlOptions();
+        _options = resolved.SerializerOptions;
+        _context = SystemTextXmlValidation.ResolveContext(options, _options);
         SupportedEncodings.Add(UTF8EncodingWithoutBOM);
         SupportedEncodings.Add(UTF16EncodingLittleEndian);
         SupportedMediaTypes.Add("application/xml");
@@ -46,9 +41,15 @@ public sealed class SystemTextXmlInputFormatter : TextInputFormatter
     }
 
     /// <inheritdoc />
-    protected override bool CanReadType(Type type)
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The formatter constructor is annotated with RequiresUnreferencedCode.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "The formatter constructor is annotated with RequiresDynamicCode.")]
+    protected override bool CanReadType(Type type) => CanReadTypeCore(type);
+
+    [RequiresUnreferencedCode("Asynchronous XML contract discovery may require types that cannot be statically analyzed.")]
+    [RequiresDynamicCode("Asynchronous XML contract discovery may require runtime code generation.")]
+    private bool CanReadTypeCore(Type type)
     {
-        if (type is null)
+        if (type is null || !SystemTextXmlValidation.IsValidRootType(type))
         {
             return false;
         }
@@ -59,9 +60,45 @@ public sealed class SystemTextXmlInputFormatter : TextInputFormatter
             return false;
         }
 
-        return SystemTextXmlValidation.IsValidRootType(type)
-            && SystemTextXmlValidation.IsSupportedScalar(type)
-            && !SystemTextXmlValidation.HasConverter(_options, type);
+        if (SystemTextXmlValidation.HasConverter(_options, type))
+        {
+            return false;
+        }
+
+        if (SystemTextXmlValidation.IsSupportedScalar(type))
+        {
+            return SystemTextXmlValidation.IsDefaultRootNameValidForEdition(type, _options);
+        }
+
+        CollectionStatus collection = SystemTextXmlValidation.InspectCollection(type, out _);
+        if (collection == CollectionStatus.Supported)
+        {
+            return SystemTextXmlValidation.IsDefaultRootNameValidForEdition(type, _options);
+        }
+        if (collection == CollectionStatus.Unsupported)
+        {
+            return false;
+        }
+
+        XmlTypeInfo? info;
+        try
+        {
+            if (!_options.TryGetTypeInfo(type, out info) || info is null)
+            {
+                return false;
+            }
+        }
+        catch (Exception ex) when (ex is NotSupportedException or InvalidOperationException or XmlProcessingException)
+        {
+            return false;
+        }
+
+        if (string.Equals(info.RootName.Namespace, SystemTextXmlValidation.XmlnsNamespace, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return SystemTextXmlValidation.IsEditionValidTypeInfo(info, _options);
     }
 
     /// <inheritdoc />
@@ -79,17 +116,18 @@ public sealed class SystemTextXmlInputFormatter : TextInputFormatter
                 throw new NotSupportedException($"'{context.ModelType}' cannot be used as an XML metadata root.");
             }
 
-            ReadScalarDelegate readDelegate = GetOrCreateReadDelegateUnconditional(context.ModelType);
             object? model;
             if (encoding.CodePage == Encoding.UTF8.CodePage)
             {
-                model = await readDelegate(httpContext.Request.Body, _options, httpContext.RequestAborted).ConfigureAwait(false);
+                model = await DeserializeFromPipeUnconditionalAsync(
+                    httpContext.Request.BodyReader, context.ModelType, httpContext.RequestAborted).ConfigureAwait(false);
             }
             else
             {
                 // Non-UTF-8: decode the request body to UTF-8 asynchronously before the UTF-8 async read.
                 inputStream = Encoding.CreateTranscodingStream(httpContext.Request.Body, encoding, Encoding.UTF8, leaveOpen: true);
-                model = await readDelegate(inputStream, _options, httpContext.RequestAborted).ConfigureAwait(false);
+                model = await DeserializeFromStreamUnconditionalAsync(
+                    inputStream, context.ModelType, httpContext.RequestAborted).ConfigureAwait(false);
             }
 
             return InputFormatterResult.Success(model);
@@ -119,24 +157,31 @@ public sealed class SystemTextXmlInputFormatter : TextInputFormatter
 
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The formatter constructor is annotated with RequiresUnreferencedCode.")]
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "The formatter constructor is annotated with RequiresDynamicCode.")]
-    private static ReadScalarDelegate GetOrCreateReadDelegateUnconditional(Type modelType) =>
-        GetOrCreateReadDelegate(modelType);
+    private ValueTask<object?> DeserializeFromPipeUnconditionalAsync(
+        System.IO.Pipelines.PipeReader bodyReader,
+        Type modelType,
+        CancellationToken cancellationToken)
+    {
+        if (_context is not null)
+        {
+            return XmlSerializer.DeserializeAsync(bodyReader, modelType, _context, cancellationToken);
+        }
 
-    [RequiresUnreferencedCode("Asynchronous XML deserialization may require types that cannot be statically analyzed.")]
-    [RequiresDynamicCode("Asynchronous XML deserialization may require runtime code generation.")]
-    private static MethodInfo GetReadScalarMethod() =>
-        s_readScalarMethod ??= typeof(SystemTextXmlInputFormatter)
-            .GetMethod(nameof(ReadScalarAsync), BindingFlags.NonPublic | BindingFlags.Static,
-                [typeof(Stream), typeof(XmlSerializerOptions), typeof(CancellationToken)])!;
+        return XmlSerializer.DeserializeAsync(bodyReader, modelType, _options, cancellationToken);
+    }
 
-    [RequiresUnreferencedCode("Asynchronous XML deserialization may require types that cannot be statically analyzed.")]
-    [RequiresDynamicCode("Asynchronous XML deserialization may require runtime code generation.")]
-    private static ReadScalarDelegate GetOrCreateReadDelegate(Type modelType) =>
-        s_readDelegates.GetOrAdd(modelType, static type =>
-            GetReadScalarMethod().MakeGenericMethod(type).CreateDelegate<ReadScalarDelegate>());
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The formatter constructor is annotated with RequiresUnreferencedCode.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "The formatter constructor is annotated with RequiresDynamicCode.")]
+    private ValueTask<object?> DeserializeFromStreamUnconditionalAsync(
+        Stream inputStream,
+        Type modelType,
+        CancellationToken cancellationToken)
+    {
+        if (_context is not null)
+        {
+            return XmlSerializer.DeserializeAsync(inputStream, modelType, _context, cancellationToken);
+        }
 
-    [RequiresUnreferencedCode("Asynchronous XML deserialization may require types that cannot be statically analyzed.")]
-    [RequiresDynamicCode("Asynchronous XML deserialization may require runtime code generation.")]
-    private static async Task<object?> ReadScalarAsync<T>(Stream stream, XmlSerializerOptions options, CancellationToken cancellationToken) =>
-        await XmlSerializer.DeserializeAsync<T>(stream, options, cancellationToken).ConfigureAwait(false);
+        return XmlSerializer.DeserializeAsync(inputStream, modelType, _options, cancellationToken);
+    }
 }

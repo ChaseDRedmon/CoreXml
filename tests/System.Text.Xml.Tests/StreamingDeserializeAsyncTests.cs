@@ -208,6 +208,22 @@ public sealed class StreamingDeserializeAsyncTests
         byte[] truncated = Encoding.UTF8.GetBytes("<StreamReadItem><Sku>1</Sku>");
         await Assert.ThrowsAsync<XmlProcessingException>(() =>
             S.DeserializeAsync<StreamReadItem>(CompletedPipe(truncated)).AsTask());
+
+        // UTF-16LE BOM with <?xml version="1.0" encoding="utf-16"?> accepted
+        byte[] utf16Valid = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes("<?xml version=\"1.0\" encoding=\"utf-16\"?><StreamReadItem><Sku>5</Sku><Name>u16</Name><Price>1</Price></StreamReadItem>")];
+        var utf16Item = await S.DeserializeAsync<StreamReadItem>(CompletedPipe(utf16Valid));
+        Assert.NotNull(utf16Item);
+        Assert.Equal((5, "u16"), (utf16Item.Sku, utf16Item.Name));
+
+        // UTF-16LE BOM with mismatched encoding="utf-8" rejected
+        byte[] utf16Mismatch = [.. Encoding.Unicode.GetPreamble(), .. Encoding.Unicode.GetBytes("<?xml version=\"1.0\" encoding=\"utf-8\"?><StreamReadItem><Sku>5</Sku><Name>bad</Name><Price>1</Price></StreamReadItem>")];
+        await Assert.ThrowsAsync<XmlProcessingException>(() =>
+            S.DeserializeAsync<StreamReadItem>(CompletedPipe(utf16Mismatch)).AsTask());
+
+        // UTF-16LE BOM with lone surrogate rejected strictly (never silently replaced with U+FFFD)
+        byte[] utf16BadSurrogate = [0xFF, 0xFE, .. Encoding.Unicode.GetBytes("<String>"), 0x00, 0xD8, .. Encoding.Unicode.GetBytes("</String>")];
+        await Assert.ThrowsAsync<XmlProcessingException>(() =>
+            S.DeserializeAsync<string>(CompletedPipe(utf16BadSurrogate)).AsTask());
     }
 
     [Fact]

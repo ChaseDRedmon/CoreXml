@@ -13,6 +13,12 @@ public sealed class SystemTextXmlOptions
     public XmlSerializerOptions SerializerOptions { get; }
 
     /// <summary>
+    /// The optional <see cref="XmlSerializerContext"/> used to dispatch directly to
+    /// source-generated fast paths when configured via <see cref="SystemTextXmlOptions(XmlSerializerContext)"/>.
+    /// </summary>
+    public XmlSerializerContext? SerializerContext { get; }
+
+    /// <summary>
     /// Creates options. When no serializer options are supplied, fresh defaults are used,
     /// which already satisfy the async API's requirements (DTDs disabled, finite character
     /// quotas, finite depth).
@@ -26,6 +32,7 @@ public sealed class SystemTextXmlOptions
     public SystemTextXmlOptions(XmlSerializerContext context)
     {
         ArgumentNullException.ThrowIfNull(context);
+        SerializerContext = context;
         SerializerOptions = context.Options;
     }
 }

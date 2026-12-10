@@ -64,7 +64,7 @@ public class SystemTextXmlAdversarialTests
             typeof(DateOnly), typeof(DateOnly?), typeof(TimeOnly), typeof(TimeOnly?),
             typeof(Version), typeof(SampleKind), typeof(SampleKind?),
             typeof(EchoModel), typeof(NestedModel), typeof(List<int>), typeof(int[]),
-            typeof(Dictionary<string, int>), typeof(ProblemDetails), typeof(ValidationProblemDetails),
+            typeof(Dictionary<string, int>), typeof(IReadOnlySet<int>), typeof(ProblemDetails), typeof(ValidationProblemDetails),
             typeof(object), typeof(void), typeof(Span<byte>), typeof(CustomValueStruct)
         ];
 
@@ -84,11 +84,8 @@ public class SystemTextXmlAdversarialTests
 
         bool canRead = formatter.CanRead(context);
 
-        bool serializeSupported = await CanDeserializeAsyncDirectly(modelType, options);
-        if (canRead)
-        {
-            Assert.True(serializeSupported);
-        }
+        bool deserializeSupported = await CanDeserializeAsyncDirectly(modelType, options);
+        Assert.Equal(deserializeSupported, canRead);
     }
 
     [Fact]
@@ -113,7 +110,7 @@ public class SystemTextXmlAdversarialTests
             typeof(ConditionalIgnoreCollectionModel),
             typeof(string), typeof(int), typeof(int?), typeof(bool), typeof(byte[]),
             typeof(CustomValueStruct), typeof(object),
-            typeof(List<int>), typeof(int[]), typeof(Dictionary<string, int>),
+            typeof(List<int>), typeof(int[]), typeof(Dictionary<string, int>), typeof(IReadOnlySet<int>),
             typeof(NestedModel), typeof(DecimalModel), typeof(EnumPropertyModel),
             typeof(ProblemDetails), typeof(ValidationProblemDetails),
             typeof(AbstractModel), typeof(ITestContract), typeof(InternalFlatModel)
@@ -137,15 +134,11 @@ public class SystemTextXmlAdversarialTests
         bool canWrite = formatter.CanWriteResult(context);
         bool serializeSupported = await CanSerializeAsyncDirectly(objectType, options);
 
-        // OutputFormatter currently restricts to the flat async subset (expanded in #460); any accepted type must be supported by SerializeAsync.
-        if (canWrite)
-        {
-            Assert.True(serializeSupported);
-        }
+        Assert.Equal(serializeSupported, canWrite);
     }
 
     [Fact]
-    public async Task OutputFormatter_CanWriteResult_DeclinesTypesMatchedByConverterFactory()
+    public async Task OutputFormatter_CanWriteResult_AcceptsTypesMatchedByConverterFactory()
     {
         var rootFactoryOptions = new XmlSerializerOptions();
         rootFactoryOptions.Converters.Add(new EchoModelConverterFactory());
@@ -153,13 +146,14 @@ public class SystemTextXmlAdversarialTests
         var context = new OutputFormatterWriteContext(new DefaultHttpContext(), (_, _) => new StringWriter(), typeof(EchoModel), new EchoModel());
         context.ContentType = "application/xml";
 
-        // OutputFormatter currently declines converter-matched types until #460 expands formatter admission.
-        Assert.False(rootFormatter.CanWriteResult(context));
+        Assert.True(await CanSerializeAsyncDirectly(typeof(EchoModel), rootFactoryOptions));
+        Assert.True(rootFormatter.CanWriteResult(context));
 
         var memberFactoryOptions = new XmlSerializerOptions();
         memberFactoryOptions.Converters.Add(new StringConverterFactory());
         var memberFormatter = new SystemTextXmlOutputFormatter(new SystemTextXmlOptions(memberFactoryOptions));
-        Assert.False(memberFormatter.CanWriteResult(context));
+        Assert.True(await CanSerializeAsyncDirectly(typeof(EchoModel), memberFactoryOptions));
+        Assert.True(memberFormatter.CanWriteResult(context));
     }
 
     [Fact]
@@ -194,10 +188,8 @@ public class SystemTextXmlAdversarialTests
         Assert.True(fourthTextFormatter.CanWriteResult(attrCtx));
     }
 
-    // BUG REPRO 1: SystemTextXmlOutputFormatter.CanWriteTypeCore omits `info.PolymorphicBase is not null`,
-    // whereas XmlSerializer.PrepareAsyncWrite throws NotSupportedException for root polymorphism.
     [Fact]
-    public async Task OutputFormatter_CanWriteResult_DeclinesPolymorphicBaseWithDerivedTypes()
+    public async Task OutputFormatter_CanWriteResult_AcceptsPolymorphicBaseAndRegisteredDerived()
     {
         var baseInfo = new XmlTypeInfo<BaseFlatModel>(
             "Base",
@@ -216,13 +208,27 @@ public class SystemTextXmlAdversarialTests
 
         var options = new XmlSerializerOptions { TypeInfoResolver = new SingleTypeResolver(polyBase) };
         var formatter = new SystemTextXmlOutputFormatter(new SystemTextXmlOptions(options));
-        var context = new OutputFormatterWriteContext(
+        var baseContext = new OutputFormatterWriteContext(
             new DefaultHttpContext(), (_, _) => new StringWriter(), typeof(BaseFlatModel), new BaseFlatModel { Title = "base" });
-        context.ContentType = "application/xml";
+        baseContext.ContentType = "application/xml";
 
         bool serializeSupported = await CanSerializeAsyncDirectly(typeof(BaseFlatModel), options);
         Assert.True(serializeSupported);
-        Assert.False(formatter.CanWriteResult(context));
+        Assert.True(formatter.CanWriteResult(baseContext));
+
+        // Registered derived runtime instance is also accepted and writes discriminator
+        var derivedBody = new MemoryStream();
+        var derivedHttp = new DefaultHttpContext();
+        derivedHttp.Response.Body = derivedBody;
+        var derivedContext = new OutputFormatterWriteContext(
+            derivedHttp, (_, _) => new StringWriter(), typeof(BaseFlatModel), new DerivedFlatModel { Title = "derived", Extra = 9 });
+        derivedContext.ContentType = "application/xml";
+        Assert.True(formatter.CanWriteResult(derivedContext));
+        await formatter.WriteResponseBodyAsync(derivedContext, Encoding.UTF8);
+        derivedBody.Position = 0;
+        string xml = await new StreamReader(derivedBody, Encoding.UTF8).ReadToEndAsync();
+        Assert.Contains("derived", xml);
+        Assert.Contains("9", xml);
     }
 
     // BUG REPRO 2: SystemTextXmlOutputFormatter does not override CanWriteResult to decline
@@ -708,7 +714,8 @@ public class SystemTextXmlAdversarialTests
         {
             var method = s_serializeAsyncMethod.MakeGenericMethod(type);
             using var ms = new MemoryStream();
-            var task = (Task)method.Invoke(null, [ms, null, options, CancellationToken.None])!;
+            object? sample = CreateSampleForParity(type);
+            var task = (Task)method.Invoke(null, [ms, sample, options, CancellationToken.None])!;
             await task;
             return true;
         }
@@ -720,6 +727,31 @@ public class SystemTextXmlAdversarialTests
         {
             return false;
         }
+    }
+
+    private static object? CreateSampleForParity(Type type)
+    {
+        if (type == typeof(ProblemDetails))
+        {
+            var pd = new ProblemDetails { Title = "Bad Request", Status = 400 };
+            pd.Extensions["traceId"] = "trace-1";
+            return pd;
+        }
+        if (type == typeof(ValidationProblemDetails))
+        {
+            var vpd = new ValidationProblemDetails { Title = "Validation failed", Status = 400 };
+            vpd.Extensions["traceId"] = "trace-1";
+            return vpd;
+        }
+        if (type == typeof(SerializableError))
+        {
+            return new SerializableError { ["key"] = new[] { "err" } };
+        }
+        if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
+        {
+            return Activator.CreateInstance(type);
+        }
+        return null;
     }
 
     private static InputFormatterContext CreateInputContext(Type modelType, Stream body, string contentType)

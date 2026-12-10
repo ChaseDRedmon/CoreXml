@@ -956,7 +956,7 @@ public static partial class XmlSerializer
         }
     }
 
-    private static bool IsByteReaderDeclarationCompatible(ReadOnlySpan<byte> decl)
+    private static bool IsByteReaderDeclarationCompatible(ReadOnlySpan<byte> decl, bool expectUtf16 = false)
     {
         if (decl.IndexOf("1.1"u8) >= 0) return false;
         int encIdx = decl.IndexOf("encoding"u8);
@@ -972,6 +972,16 @@ public static partial class XmlSerializer
         while (i < decl.Length && decl[i] != quote) i++;
         if (i >= decl.Length) return false;
         ReadOnlySpan<byte> enc = decl.Slice(start, i - start);
+        if (expectUtf16)
+        {
+            return enc.Length == 6 &&
+                   (enc[0] | 0x20) == (byte)'u' &&
+                   (enc[1] | 0x20) == (byte)'t' &&
+                   (enc[2] | 0x20) == (byte)'f' &&
+                   enc[3] == (byte)'-' &&
+                   enc[4] == (byte)'1' &&
+                   enc[5] == (byte)'6';
+        }
         return enc.Length == 5 &&
                (enc[0] | 0x20) == (byte)'u' &&
                (enc[1] | 0x20) == (byte)'t' &&
