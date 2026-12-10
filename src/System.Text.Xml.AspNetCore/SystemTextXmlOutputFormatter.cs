@@ -31,6 +31,22 @@ public sealed class SystemTextXmlOutputFormatter : TextOutputFormatter
         SystemTextXmlOptions resolved = options ?? new SystemTextXmlOptions();
         _options = resolved.SerializerOptions;
         _context = SystemTextXmlValidation.ResolveContext(options, _options);
+        ConfigureDefaults();
+    }
+
+    /// <summary>
+    /// Creates a trim- and AOT-compatible formatter bound to a source-generated <see cref="XmlSerializerContext"/>.
+    /// </summary>
+    public SystemTextXmlOutputFormatter(XmlSerializerContext context)
+    {
+        ArgumentNullException.ThrowIfNull(context);
+        _options = context.Options;
+        _context = context;
+        ConfigureDefaults();
+    }
+
+    private void ConfigureDefaults()
+    {
         SupportedEncodings.Add(Encoding.UTF8);
         SupportedEncodings.Add(Encoding.Unicode);
         SupportedMediaTypes.Add("application/xml");

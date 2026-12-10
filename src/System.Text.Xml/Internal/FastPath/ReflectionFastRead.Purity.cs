@@ -1,3 +1,4 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Xml.Serialization.Metadata;
@@ -10,6 +11,7 @@ internal static partial class ReflectionFastRead
     // Runtime Purity Verification (Single-Execution Invariant)
     // -------------------------------------------------------------------------
 
+    [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]
     private static bool IsDirectConstructorDelegate(Func<object> del, ConstructorInfo expectedCtor)
     {
         // ReflectionXmlTypeInfoResolver owns its own internal Activator/NewExpression factory.
@@ -37,6 +39,7 @@ internal static partial class ReflectionFastRead
         return i + 1 == il.Length && il[i] == 0x2A; // ret
     }
 
+    [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]
     private static PropertyInfo? ResolvePureAutoSetter(Type ownerType, XmlPropertyInfo p)
     {
         if (p.ClrProperty is { SetMethod: { } sm } direct)
@@ -58,6 +61,7 @@ internal static partial class ReflectionFastRead
         return null;
     }
 
+    [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]
     private static MethodInfo? TryExtractDirectAutoSetter(MethodInfo delMethod, Type ownerType, Type propType)
     {
         byte[]? il = delMethod.GetMethodBody()?.GetILAsByteArray();
@@ -105,6 +109,7 @@ internal static partial class ReflectionFastRead
     /// (no arbitrary calls, static writes, branches, or throws) so discarding a partially-read instance on
     /// fallback never violates the single-execution invariant.
     /// </summary>
+    [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]
     private static bool IsPureConstructor(ConstructorInfo ctor, HashSet<Type> ctorVisiting)
     {
         Type? ownerType = ctor.DeclaringType;
@@ -251,12 +256,14 @@ internal static partial class ReflectionFastRead
         }
     }
 
+    [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]
     private static MethodBase? ResolveMethodSafe(Module module, int token, Type[] typeArgs)
     {
         try { return module.ResolveMethod(token, typeArgs, Type.EmptyTypes); }
         catch { return null; }
     }
 
+    [RequiresUnreferencedCode("Runtime IL purity inspection requires unreferenced metadata.")]
     private static FieldInfo? ResolveFieldSafe(Module module, int token, Type[] typeArgs)
     {
         try { return module.ResolveField(token, typeArgs, Type.EmptyTypes); }

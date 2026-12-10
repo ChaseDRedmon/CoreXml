@@ -53,7 +53,9 @@ namespace System.Text.Xml.CoreWCF
         /// A concrete type deriving from <see cref="XmlSerializerContext"/> that exposes either a
         /// public static <c>Default</c> property or a public parameterless constructor.
         /// </param>
-        public UseSystemTextXmlAttribute(Type serializerContextType)
+        public UseSystemTextXmlAttribute(
+            [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
+            Type serializerContextType)
         {
             ArgumentNullException.ThrowIfNull(serializerContextType);
             SerializerContextType = serializerContextType;
@@ -63,6 +65,7 @@ namespace System.Text.Xml.CoreWCF
         /// Optional <see cref="XmlSerializerContext"/> type used to serialize and deserialize
         /// operation body and header parts through source-generated contracts and fast paths.
         /// </summary>
+        [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicProperties | DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
         public Type SerializerContextType { get; set; }
 
         private static void PruneCollectedLocked()

@@ -383,6 +383,7 @@ internal static partial class ReflectionFastRead
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static FastReadPlan? BuildPlan(XmlTypeInfo info, XmlSerializerOptions options, bool allowNested, HashSet<Type> visiting)
     {
+        if (!RuntimeFeature.IsDynamicCodeSupported) return null;
         Type type = info.Type;
         if (!type.IsClass || type == typeof(object) || type.IsAbstract ||
             info.PolymorphicBase is not null || info.HasCallbacks ||

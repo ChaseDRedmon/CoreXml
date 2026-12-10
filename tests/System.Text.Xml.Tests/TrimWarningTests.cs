@@ -39,8 +39,17 @@ public sealed class TrimWarningTests
         Assert.Equal(18, synchronous.Count(m => typeof(XmlTypeInfo).IsAssignableFrom(m.GetParameters()[^1].ParameterType)));
         Assert.All(methods, m =>
         {
-            Assert.Equal(Ruc, Assert.Single(m.GetCustomAttributes<RequiresUnreferencedCodeAttribute>()).Message);
-            Assert.Equal(Rdc, Assert.Single(m.GetCustomAttributes<RequiresDynamicCodeAttribute>()).Message);
+            bool isContextRoute = m.GetParameters().Any(p => p.ParameterType == typeof(XmlSerializerContext));
+            if (isContextRoute)
+            {
+                Assert.Empty(m.GetCustomAttributes<RequiresUnreferencedCodeAttribute>());
+                Assert.Empty(m.GetCustomAttributes<RequiresDynamicCodeAttribute>());
+            }
+            else
+            {
+                Assert.Equal(Ruc, Assert.Single(m.GetCustomAttributes<RequiresUnreferencedCodeAttribute>()).Message);
+                Assert.Equal(Rdc, Assert.Single(m.GetCustomAttributes<RequiresDynamicCodeAttribute>()).Message);
+            }
         });
     }
 

@@ -226,8 +226,8 @@ public sealed class ContextSerializerOverloadsTests
             var m = Assert.Single(allContextOverloads, candidate => string.Equals(candidate.GetDocumentationCommentId(), prefix + coreId, StringComparison.Ordinal));
             Assert.True(m.IsStatic);
             Assert.All(m.Parameters, p => { Assert.False(p.IsOptional); Assert.False(p.HasExplicitDefaultValue); });
-            Assert.Contains(m.GetAttributes(), a => string.Equals(a.AttributeClass?.Name, "RequiresUnreferencedCodeAttribute", StringComparison.Ordinal));
-            Assert.Contains(m.GetAttributes(), a => string.Equals(a.AttributeClass?.Name, "RequiresDynamicCodeAttribute", StringComparison.Ordinal));
+            Assert.DoesNotContain(m.GetAttributes(), a => string.Equals(a.AttributeClass?.Name, "RequiresUnreferencedCodeAttribute", StringComparison.Ordinal));
+            Assert.DoesNotContain(m.GetAttributes(), a => string.Equals(a.AttributeClass?.Name, "RequiresDynamicCodeAttribute", StringComparison.Ordinal));
         }
         var includingGenericContextCharSpan = allContextOverloads.Where(m => !coreContextIds.Select(id => prefix + id).Contains(m.GetDocumentationCommentId(), StringComparer.Ordinal)).ToArray();
         Assert.Equal(14, includingGenericContextCharSpan.Length);
@@ -241,8 +241,8 @@ public sealed class ContextSerializerOverloadsTests
         Assert.Equal(new[] { "xml", "returnType", "context" }, addedContextCharSpan.Parameters.Select(p => p.Name), StringComparer.Ordinal);
         Assert.All(addedContextCharSpan.Parameters, p => { Assert.False(p.IsOptional); Assert.False(p.HasExplicitDefaultValue); Assert.Equal(NullableAnnotation.NotAnnotated, p.NullableAnnotation); });
         Assert.Equal("Xml", Assert.Single(addedContextCharSpan.Parameters[0].GetAttributes(), a => string.Equals(a.AttributeClass?.Name, "StringSyntaxAttribute", StringComparison.Ordinal)).ConstructorArguments[0].Value);
-        Assert.Contains(addedContextCharSpan.GetAttributes(), a => string.Equals(a.AttributeClass?.Name, "RequiresUnreferencedCodeAttribute", StringComparison.Ordinal));
-        Assert.Contains(addedContextCharSpan.GetAttributes(), a => string.Equals(a.AttributeClass?.Name, "RequiresDynamicCodeAttribute", StringComparison.Ordinal));
+        Assert.DoesNotContain(addedContextCharSpan.GetAttributes(), a => string.Equals(a.AttributeClass?.Name, "RequiresUnreferencedCodeAttribute", StringComparison.Ordinal));
+        Assert.DoesNotContain(addedContextCharSpan.GetAttributes(), a => string.Equals(a.AttributeClass?.Name, "RequiresDynamicCodeAttribute", StringComparison.Ordinal));
         var includingContextSpan = includingContextCharSpan.Where(m => !SymbolEqualityComparer.Default.Equals(m, addedContextCharSpan)).ToArray();
         Assert.Equal(12, includingContextSpan.Length);
         var addedContextSpan = Assert.Single(includingContextSpan, m => string.Equals(m.GetDocumentationCommentId(), "M:System.Text.Xml.XmlSerializer.Deserialize(System.ReadOnlySpan{System.Byte},System.Type,System.Text.Xml.Serialization.XmlSerializerContext)", StringComparison.Ordinal));
@@ -250,8 +250,8 @@ public sealed class ContextSerializerOverloadsTests
         Assert.Equal("object?", addedContextSpan.ReturnType.ToDisplayString(SymbolDisplayFormat.MinimallyQualifiedFormat));
         Assert.Equal(new[] { "utf8Xml", "returnType", "context" }, addedContextSpan.Parameters.Select(p => p.Name), StringComparer.Ordinal);
         Assert.All(addedContextSpan.Parameters, p => { Assert.False(p.IsOptional); Assert.False(p.HasExplicitDefaultValue); Assert.Equal(NullableAnnotation.NotAnnotated, p.NullableAnnotation); });
-        Assert.Contains(addedContextSpan.GetAttributes(), a => string.Equals(a.AttributeClass?.Name, "RequiresUnreferencedCodeAttribute", StringComparison.Ordinal));
-        Assert.Contains(addedContextSpan.GetAttributes(), a => string.Equals(a.AttributeClass?.Name, "RequiresDynamicCodeAttribute", StringComparison.Ordinal));
+        Assert.DoesNotContain(addedContextSpan.GetAttributes(), a => string.Equals(a.AttributeClass?.Name, "RequiresUnreferencedCodeAttribute", StringComparison.Ordinal));
+        Assert.DoesNotContain(addedContextSpan.GetAttributes(), a => string.Equals(a.AttributeClass?.Name, "RequiresDynamicCodeAttribute", StringComparison.Ordinal));
         var includingReadContextStream = includingContextSpan.Where(m => !SymbolEqualityComparer.Default.Equals(m, addedContextSpan)).ToArray();
         Assert.Equal(11, includingReadContextStream.Length);
         var addedReadContextStream = Assert.Single(includingReadContextStream, m => string.Equals(m.GetDocumentationCommentId(), "M:System.Text.Xml.XmlSerializer.Deserialize(System.IO.Stream,System.Type,System.Text.Xml.Serialization.XmlSerializerContext)", StringComparison.Ordinal));

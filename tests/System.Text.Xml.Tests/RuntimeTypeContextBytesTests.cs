@@ -27,8 +27,8 @@ public sealed class RuntimeTypeContextBytesTests
         Assert.Equal(NullabilityState.NotNull, n.Create(args[1]).ReadState);
         Assert.Equal(NullabilityState.NotNull, n.Create(args[2]).ReadState);
         Assert.Equal(NullabilityState.NotNull, n.Create(method.ReturnParameter).ReadState);
-        Assert.Equal("Nested XML contracts may reflect over members removed by trimming.", method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>()!.Message);
-        Assert.Equal("XML collection construction and nested contracts may require runtime code generation.", method.GetCustomAttribute<RequiresDynamicCodeAttribute>()!.Message);
+        Assert.Null(method.GetCustomAttribute<RequiresUnreferencedCodeAttribute>());
+        Assert.Null(method.GetCustomAttribute<RequiresDynamicCodeAttribute>());
     }
 
     [Fact]

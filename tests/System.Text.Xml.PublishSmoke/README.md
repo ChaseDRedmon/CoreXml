@@ -207,3 +207,35 @@ reflection-disable claims, scanner switches or extra preservation roots to manuf
 Any tool-only roll-forward requires separate approval and installed-runtime checks, without
 changing the consumer runtime pin or cached tool configuration. Publication and execution
 are separate evidence. Issue #14 AC4 and broader #3/#6 acceptance remain open.
+
+## P6.4 End-to-End Trim & NativeAOT Gate (`AotGate.csproj`)
+
+`AotGate.csproj` (`Cases/aot-gate.cs`) is a strict zero-warning (`TreatWarningsAsErrors=true`,
+`EnableTrimAnalyzer=true`, `EnableAotAnalyzer=true`, `ILLinkTreatWarningsAsErrors=true`,
+`IlcTreatWarningsAsErrors=true`) consumer exercising source-generated `XmlSerializerContext`
+paths across `System.Text.Xml`, `System.Text.Xml.SourceGeneration`, `System.Net.Http.Xml`, and
+`System.Text.Xml.AspNetCore`:
+
+- Sync (`string`, `ReadOnlySpan<char>`, `UTF-8 byte[]`, `ReadOnlySpan<byte>`, `Stream`) and async
+  (`PipeWriter`, `PipeReader`, `Stream`) round-trips covering wrapped and unwrapped collections
+  (`List<T>`, `int[]`, `HashSet<string>`, `Dictionary<string, T>`), namespaces, attributes,
+  plain and `[Flags]` enums, Base64 `byte[]`, polymorphism (`WithDerivedTypes`), and custom
+  `XmlConverter<T>`.
+- `System.Net.Http.Xml` context overloads (`XmlContent.Create`, `ReadFromXmlAsync`,
+  `GetFromXmlAsync`, `PostAsXmlAsync`, `PutAsXmlAsync`, `PatchAsXmlAsync`, `DeleteFromXmlAsync`).
+- `System.Text.Xml.AspNetCore` context formatters (`SystemTextXmlInputFormatter(context)`,
+  `SystemTextXmlOutputFormatter(context)`, `AddSystemTextXmlFormatters(context)`).
+
+Run both profiles against fresh output directories:
+
+```bash
+DOTNET_ROLL_FORWARD=LatestPatch dotnet publish tests/System.Text.Xml.PublishSmoke/AotGate.csproj \
+  -c Release -r linux-x64 -p:SelfContained=true -p:PublishTrimmed=true -p:TrimMode=full -p:NuGetAudit=false \
+  -p:BaseIntermediateOutputPath="$OBJ_TRIM/" -p:OutputPath="$BIN_TRIM/" -o "$PUB_TRIM"
+"$PUB_TRIM/AotGate" jit
+
+DOTNET_ROLL_FORWARD=LatestPatch dotnet publish tests/System.Text.Xml.PublishSmoke/AotGate.csproj \
+  -c Release -r linux-x64 -p:PublishAot=true -p:NuGetAudit=false \
+  -p:BaseIntermediateOutputPath="$OBJ_AOT/" -p:OutputPath="$BIN_AOT/" -o "$PUB_AOT"
+"$PUB_AOT/AotGate" aot
+```

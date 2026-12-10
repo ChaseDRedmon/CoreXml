@@ -64,8 +64,6 @@ public static class HttpClientXmlExtensions
         return GetFromXmlCoreAsync(client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken), type, options, context: null, cancellationToken);
     }
 
-    [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
-    [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<TValue?> GetFromXmlAsync<TValue>(
         this HttpClient client,
         string? requestUri,
@@ -74,11 +72,9 @@ public static class HttpClientXmlExtensions
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(context);
-        return GetFromXmlCoreAsync<TValue>(client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken), options: null, context, cancellationToken);
+        return GetFromXmlContextCoreAsync<TValue>(client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken), context, cancellationToken);
     }
 
-    [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
-    [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<TValue?> GetFromXmlAsync<TValue>(
         this HttpClient client,
         Uri? requestUri,
@@ -87,11 +83,9 @@ public static class HttpClientXmlExtensions
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(context);
-        return GetFromXmlCoreAsync<TValue>(client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken), options: null, context, cancellationToken);
+        return GetFromXmlContextCoreAsync<TValue>(client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken), context, cancellationToken);
     }
 
-    [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
-    [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<object?> GetFromXmlAsync(
         this HttpClient client,
         string? requestUri,
@@ -102,11 +96,9 @@ public static class HttpClientXmlExtensions
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(context);
-        return GetFromXmlCoreAsync(client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken), type, options: null, context, cancellationToken);
+        return GetFromXmlContextCoreAsync(client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken), type, context, cancellationToken);
     }
 
-    [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
-    [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<object?> GetFromXmlAsync(
         this HttpClient client,
         Uri? requestUri,
@@ -117,7 +109,7 @@ public static class HttpClientXmlExtensions
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(context);
-        return GetFromXmlCoreAsync(client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken), type, options: null, context, cancellationToken);
+        return GetFromXmlContextCoreAsync(client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken), type, context, cancellationToken);
     }
 
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
@@ -174,8 +166,6 @@ public static class HttpClientXmlExtensions
         return client.PostAsync(requestUri, content, cancellationToken);
     }
 
-    [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
-    [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<HttpResponseMessage> PostAsXmlAsync<TValue>(
         this HttpClient client,
         string? requestUri,
@@ -189,8 +179,6 @@ public static class HttpClientXmlExtensions
         return client.PostAsync(requestUri, content, cancellationToken);
     }
 
-    [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
-    [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<HttpResponseMessage> PostAsXmlAsync<TValue>(
         this HttpClient client,
         Uri? requestUri,
@@ -234,8 +222,6 @@ public static class HttpClientXmlExtensions
         return client.PutAsync(requestUri, content, cancellationToken);
     }
 
-    [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
-    [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<HttpResponseMessage> PutAsXmlAsync<TValue>(
         this HttpClient client,
         string? requestUri,
@@ -249,8 +235,6 @@ public static class HttpClientXmlExtensions
         return client.PutAsync(requestUri, content, cancellationToken);
     }
 
-    [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
-    [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<HttpResponseMessage> PutAsXmlAsync<TValue>(
         this HttpClient client,
         Uri? requestUri,
@@ -294,8 +278,6 @@ public static class HttpClientXmlExtensions
         return client.PatchAsync(requestUri, content, cancellationToken);
     }
 
-    [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
-    [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<HttpResponseMessage> PatchAsXmlAsync<TValue>(
         this HttpClient client,
         string? requestUri,
@@ -309,8 +291,6 @@ public static class HttpClientXmlExtensions
         return client.PatchAsync(requestUri, content, cancellationToken);
     }
 
-    [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
-    [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<HttpResponseMessage> PatchAsXmlAsync<TValue>(
         this HttpClient client,
         Uri? requestUri,
@@ -378,8 +358,6 @@ public static class HttpClientXmlExtensions
         return GetFromXmlCoreAsync(SendDeleteAsync(client, requestUri, cancellationToken), type, options, context: null, cancellationToken);
     }
 
-    [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
-    [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<TValue?> DeleteFromXmlAsync<TValue>(
         this HttpClient client,
         string? requestUri,
@@ -388,11 +366,9 @@ public static class HttpClientXmlExtensions
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(context);
-        return GetFromXmlCoreAsync<TValue>(SendDeleteAsync(client, requestUri, cancellationToken), options: null, context, cancellationToken);
+        return GetFromXmlContextCoreAsync<TValue>(SendDeleteAsync(client, requestUri, cancellationToken), context, cancellationToken);
     }
 
-    [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
-    [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<TValue?> DeleteFromXmlAsync<TValue>(
         this HttpClient client,
         Uri? requestUri,
@@ -401,11 +377,9 @@ public static class HttpClientXmlExtensions
     {
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(context);
-        return GetFromXmlCoreAsync<TValue>(SendDeleteAsync(client, requestUri, cancellationToken), options: null, context, cancellationToken);
+        return GetFromXmlContextCoreAsync<TValue>(SendDeleteAsync(client, requestUri, cancellationToken), context, cancellationToken);
     }
 
-    [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
-    [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<object?> DeleteFromXmlAsync(
         this HttpClient client,
         string? requestUri,
@@ -416,11 +390,9 @@ public static class HttpClientXmlExtensions
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(context);
-        return GetFromXmlCoreAsync(SendDeleteAsync(client, requestUri, cancellationToken), type, options: null, context, cancellationToken);
+        return GetFromXmlContextCoreAsync(SendDeleteAsync(client, requestUri, cancellationToken), type, context, cancellationToken);
     }
 
-    [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
-    [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<object?> DeleteFromXmlAsync(
         this HttpClient client,
         Uri? requestUri,
@@ -431,7 +403,7 @@ public static class HttpClientXmlExtensions
         ArgumentNullException.ThrowIfNull(client);
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(context);
-        return GetFromXmlCoreAsync(SendDeleteAsync(client, requestUri, cancellationToken), type, options: null, context, cancellationToken);
+        return GetFromXmlContextCoreAsync(SendDeleteAsync(client, requestUri, cancellationToken), type, context, cancellationToken);
     }
 
     private static async Task<HttpResponseMessage> SendDeleteAsync(
@@ -446,6 +418,27 @@ public static class HttpClientXmlExtensions
     {
         using var request = new HttpRequestMessage(HttpMethod.Delete, requestUri);
         return await client.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<TValue?> GetFromXmlContextCoreAsync<TValue>(
+        Task<HttpResponseMessage> taskResponse,
+        XmlSerializerContext context,
+        CancellationToken cancellationToken)
+    {
+        using HttpResponseMessage response = await taskResponse.ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromXmlAsync<TValue>(context, cancellationToken).ConfigureAwait(false);
+    }
+
+    private static async Task<object?> GetFromXmlContextCoreAsync(
+        Task<HttpResponseMessage> taskResponse,
+        Type type,
+        XmlSerializerContext context,
+        CancellationToken cancellationToken)
+    {
+        using HttpResponseMessage response = await taskResponse.ConfigureAwait(false);
+        response.EnsureSuccessStatusCode();
+        return await response.Content.ReadFromXmlAsync(type, context, cancellationToken).ConfigureAwait(false);
     }
 
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]

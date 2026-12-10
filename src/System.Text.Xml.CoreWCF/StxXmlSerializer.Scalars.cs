@@ -36,6 +36,7 @@ namespace System.Text.Xml.CoreWCF
             return !IsScalarType(t) && typeof(IEnumerable).IsAssignableFrom(t);
         }
 
+        [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2067", Justification = "Value types always have an implicit default value; CoreWCF operations are reflection-based.")]
         internal static object DefaultValue(Type type)
         {
             if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
@@ -280,6 +281,7 @@ namespace System.Text.Xml.CoreWCF
             public string WriteDisplay { get; }
             public string OversizedMessage { get; }
 
+            [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "CoreWCF enum serialization inspects public literal fields; source-generated contexts root PublicFields via DynamicDependency.")]
             public EnumContract(Type enumType)
             {
                 var names = new List<string>();
