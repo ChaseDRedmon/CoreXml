@@ -1576,7 +1576,7 @@
         {
           "entry": "DeserializeAsyncCore<T>(Stream,XmlSerializerOptions?,CancellationToken,bool)",
           "anchors": [
-            "{ArgumentNullException.ThrowIfNull(xml);cancellationToken.ThrowIfCancellationRequested();options=Prepare(options);vartype=ValidateRootType(typeof(T));if(!Scalar.IsSupported(type)||options.FindConverter(type)isnotnull)thrownewNotSupportedException(\"Asynchronous reading supports only built-in scalar contracts without custom converters.\");if(options.AllowDtd||options.MaxCharactersInDocument<=0||options.MaxCharactersFromEntities<=0)thrownewNotSupportedException(\"Asynchronous reading requires prohibited DTDs and finite character quotas.\");XmlTypeInfo?rootInfo=null;varroot=RootName(type,options,refrootInfo);Internal.XmlNameValidation.VerifyFourthEditionNCName(root.Name);if(root.Namespace==Xmlns)thrownewNotSupportedException(\"The reserved xmlns name cannot be an asynchronous scalar root.\");usingvarreader=useCandidate?options.CreateCandidateReader(xml):options.CreatePublicByteReader(xml);ValueTask<bool>ReadNode()=>ReadAsyncNode(reader,cancellationToken);while(awaitReadNode().ConfigureAwait(false)&&reader.NodeTypeisCoreXmlNodeType.XmlDeclarationorCoreXmlNodeType.CommentorCoreXmlNodeType.ProcessingInstructionorCoreXmlNodeType.Whitespace){}if(reader.NodeType!=CoreXmlNodeType.Element||reader.LocalName!=root.Name||reader.NamespaceURI!=root.Namespace)throwError(reader,$\"Expected root '{{{root.Namespace}}}{root.Name}'.\");varvalue=awaitReadAsyncScalar(reader,type,options,cancellationToken).ConfigureAwait(false);boolmore=awaitReadNode().ConfigureAwait(false);T?result=value.IsNil?default:(T?)Scalar.Parse(value.Text,type);while(more){if(reader.NodeTypeisnot(CoreXmlNodeType.CommentorCoreXmlNodeType.ProcessingInstructionorCoreXmlNodeType.Whitespace))throwError(reader,\"Content after the root element.\");more=awaitReadNode().ConfigureAwait(false);}cancellationToken.ThrowIfCancellationRequested();returnresult;}"
+            "{ArgumentNullException.ThrowIfNull(xml);cancellationToken.ThrowIfCancellationRequested();options=Prepare(options);vartype=ValidateRootType(typeof(T));if(options.AllowDtd||options.MaxCharactersInDocument<=0||options.MaxCharactersFromEntities<=0)thrownewNotSupportedException(\"Asynchronous reading requires prohibited DTDs and finite character quotas.\");if(options.FindConverter(type)isnotnull)thrownewNotSupportedException(\"Asynchronous reading supports only contracts without custom converters.\");if(!Scalar.IsSupported(type)){if(useCandidate)thrownewNotSupportedException(\"Asynchronous candidate reading supports only built-in scalar contracts.\");return(T?)awaitStartStreamingFromStreamAsync(xml,type,options,rootInfo:null,context:null,cancellationToken).ConfigureAwait(false);}XmlTypeInfo?rootInfo=null;varroot=RootName(type,options,refrootInfo);Internal.XmlNameValidation.VerifyFourthEditionNCName(root.Name);if(root.Namespace==Xmlns)thrownewNotSupportedException(\"The reserved xmlns name cannot be an asynchronous scalar root.\");usingvarreader=useCandidate?options.CreateCandidateReader(xml):options.CreatePublicByteReader(xml);ValueTask<bool>ReadNode()=>ReadAsyncNode(reader,cancellationToken);while(awaitReadNode().ConfigureAwait(false)&&reader.NodeTypeisCoreXmlNodeType.XmlDeclarationorCoreXmlNodeType.CommentorCoreXmlNodeType.ProcessingInstructionorCoreXmlNodeType.Whitespace){}if(reader.NodeType!=CoreXmlNodeType.Element||reader.LocalName!=root.Name||reader.NamespaceURI!=root.Namespace)throwError(reader,$\"Expected root '{{{root.Namespace}}}{root.Name}'.\");varvalue=awaitReadAsyncScalar(reader,type,options,cancellationToken).ConfigureAwait(false);boolmore=awaitReadNode().ConfigureAwait(false);T?result=value.IsNil?default:(T?)Scalar.Parse(value.Text,type);while(more){if(reader.NodeTypeisnot(CoreXmlNodeType.CommentorCoreXmlNodeType.ProcessingInstructionorCoreXmlNodeType.Whitespace))throwError(reader,\"Content after the root element.\");more=awaitReadNode().ConfigureAwait(false);}cancellationToken.ThrowIfCancellationRequested();returnresult;}"
           ],
           "forward": null
         },
@@ -2360,6 +2360,233 @@
             "ValidateRootType(typeInfo.Type)",
             "Prepare(options)",
             "StartStreamingToStreamAsync(utf8Xml,value,type,options,typeInfo,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-68",
+      "signature": "public static async ValueTask<T?> DeserializeAsync<T>(PipeReader utf8Xml, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamRead.cs:DeserializeAsync<T>(PipeReader, XmlSerializerOptions?, CancellationToken)",
+      "chain": [
+        {
+          "entry": "DeserializeAsync<T>(PipeReader,XmlSerializerOptions?,CancellationToken)",
+          "anchors": [
+            "DeserializeAsync(utf8Xml,typeof(T),options,cancellationToken)"
+          ],
+          "forward": "DeserializeAsync(PipeReader,Type,XmlSerializerOptions?,CancellationToken)"
+        },
+        {
+          "entry": "DeserializeAsync(PipeReader,Type,XmlSerializerOptions?,CancellationToken)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "StartStreamingFromPipeAsync(utf8Xml,returnType,options,rootInfo:null,context:null,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-69",
+      "signature": "public static ValueTask<object?> DeserializeAsync(PipeReader utf8Xml, Type returnType, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamRead.cs:DeserializeAsync(PipeReader, Type, XmlSerializerOptions?, CancellationToken)",
+      "chain": [
+        {
+          "entry": "DeserializeAsync(PipeReader,Type,XmlSerializerOptions?,CancellationToken)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "StartStreamingFromPipeAsync(utf8Xml,returnType,options,rootInfo:null,context:null,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-70",
+      "signature": "public static async ValueTask<T?> DeserializeAsync<T>(PipeReader utf8Xml, XmlSerializerContext context, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamRead.cs:DeserializeAsync<T>(PipeReader, XmlSerializerContext, CancellationToken)",
+      "chain": [
+        {
+          "entry": "DeserializeAsync<T>(PipeReader,XmlSerializerContext,CancellationToken)",
+          "anchors": [
+            "StartStreamingFromPipeAsync(utf8Xml,typeof(T),Prepare(context.Options),rootInfo:null,context,cancellationToken)",
+            "Prepare(context.Options)",
+            "context.Options"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-71",
+      "signature": "public static ValueTask<object?> DeserializeAsync(PipeReader utf8Xml, Type returnType, XmlSerializerContext context, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamRead.cs:DeserializeAsync(PipeReader, Type, XmlSerializerContext, CancellationToken)",
+      "chain": [
+        {
+          "entry": "DeserializeAsync(PipeReader,Type,XmlSerializerContext,CancellationToken)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "StartStreamingFromPipeAsync(utf8Xml,returnType,Prepare(context.Options),rootInfo:null,context,cancellationToken)",
+            "Prepare(context.Options)",
+            "context.Options"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-72",
+      "signature": "public static async ValueTask<T?> DeserializeAsync<T>(PipeReader utf8Xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamRead.cs:DeserializeAsync<T>(PipeReader, XmlSerializerOptions, XmlTypeInfo<T>, CancellationToken)",
+      "chain": [
+        {
+          "entry": "DeserializeAsync<T>(PipeReader,XmlSerializerOptions,XmlTypeInfo<T>,CancellationToken)",
+          "anchors": [
+            "Prepare(options)",
+            "StartStreamingFromPipeAsync(utf8Xml,typeof(T),options,typeInfo,context:null,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-73",
+      "signature": "public static ValueTask<object?> DeserializeAsync(PipeReader utf8Xml, XmlSerializerOptions options, XmlTypeInfo typeInfo, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamRead.cs:DeserializeAsync(PipeReader, XmlSerializerOptions, XmlTypeInfo, CancellationToken)",
+      "chain": [
+        {
+          "entry": "DeserializeAsync(PipeReader,XmlSerializerOptions,XmlTypeInfo,CancellationToken)",
+          "anchors": [
+            "ValidateRootType(typeInfo.Type)",
+            "Prepare(options)",
+            "StartStreamingFromPipeAsync(utf8Xml,type,options,typeInfo,context:null,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-74",
+      "signature": "public static ValueTask<object?> DeserializeAsync(Stream xml, Type returnType, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamRead.cs:DeserializeAsync(Stream, Type, XmlSerializerOptions?, CancellationToken)",
+      "chain": [
+        {
+          "entry": "DeserializeAsync(Stream,Type,XmlSerializerOptions?,CancellationToken)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "Prepare(options)",
+            "StartStreamingFromStreamAsync(xml,returnType,options,rootInfo:null,context:null,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-75",
+      "signature": "public static async ValueTask<T?> DeserializeAsync<T>(Stream xml, XmlSerializerContext context, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamRead.cs:DeserializeAsync<T>(Stream, XmlSerializerContext, CancellationToken)",
+      "chain": [
+        {
+          "entry": "DeserializeAsync<T>(Stream,XmlSerializerContext,CancellationToken)",
+          "anchors": [
+            "StartStreamingFromStreamAsync(xml,typeof(T),Prepare(context.Options),rootInfo:null,context,cancellationToken)",
+            "Prepare(context.Options)",
+            "context.Options"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-76",
+      "signature": "public static ValueTask<object?> DeserializeAsync(Stream xml, Type returnType, XmlSerializerContext context, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamRead.cs:DeserializeAsync(Stream, Type, XmlSerializerContext, CancellationToken)",
+      "chain": [
+        {
+          "entry": "DeserializeAsync(Stream,Type,XmlSerializerContext,CancellationToken)",
+          "anchors": [
+            "ValidateRootType(returnType)",
+            "StartStreamingFromStreamAsync(xml,returnType,Prepare(context.Options),rootInfo:null,context,cancellationToken)",
+            "Prepare(context.Options)",
+            "context.Options"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-77",
+      "signature": "public static async ValueTask<T?> DeserializeAsync<T>(Stream xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamRead.cs:DeserializeAsync<T>(Stream, XmlSerializerOptions, XmlTypeInfo<T>, CancellationToken)",
+      "chain": [
+        {
+          "entry": "DeserializeAsync<T>(Stream,XmlSerializerOptions,XmlTypeInfo<T>,CancellationToken)",
+          "anchors": [
+            "Prepare(options)",
+            "StartStreamingFromStreamAsync(xml,typeof(T),options,typeInfo,context:null,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-78",
+      "signature": "public static ValueTask<object?> DeserializeAsync(Stream xml, XmlSerializerOptions options, XmlTypeInfo typeInfo, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncStreamRead.cs:DeserializeAsync(Stream, XmlSerializerOptions, XmlTypeInfo, CancellationToken)",
+      "chain": [
+        {
+          "entry": "DeserializeAsync(Stream,XmlSerializerOptions,XmlTypeInfo,CancellationToken)",
+          "anchors": [
+            "ValidateRootType(typeInfo.Type)",
+            "Prepare(options)",
+            "StartStreamingFromStreamAsync(xml,type,options,typeInfo,context:null,cancellationToken)"
           ],
           "forward": null
         }

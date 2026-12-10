@@ -667,6 +667,105 @@
       ],
       "case": "route-67",
       "signature": "public static Task SerializeAsync(Stream utf8Xml, object? value, XmlSerializerOptions options, XmlTypeInfo typeInfo, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 85,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-68",
+      "signature": "public static async ValueTask<T?> DeserializeAsync<T>(PipeReader utf8Xml, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 86,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-69",
+      "signature": "public static ValueTask<object?> DeserializeAsync(PipeReader utf8Xml, Type returnType, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 87,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-70",
+      "signature": "public static async ValueTask<T?> DeserializeAsync<T>(PipeReader utf8Xml, XmlSerializerContext context, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 88,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-71",
+      "signature": "public static ValueTask<object?> DeserializeAsync(PipeReader utf8Xml, Type returnType, XmlSerializerContext context, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 89,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-72",
+      "signature": "public static async ValueTask<T?> DeserializeAsync<T>(PipeReader utf8Xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 90,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-73",
+      "signature": "public static ValueTask<object?> DeserializeAsync(PipeReader utf8Xml, XmlSerializerOptions options, XmlTypeInfo typeInfo, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 91,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-74",
+      "signature": "public static ValueTask<object?> DeserializeAsync(Stream xml, Type returnType, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 92,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-75",
+      "signature": "public static async ValueTask<T?> DeserializeAsync<T>(Stream xml, XmlSerializerContext context, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 93,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-76",
+      "signature": "public static ValueTask<object?> DeserializeAsync(Stream xml, Type returnType, XmlSerializerContext context, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 94,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-77",
+      "signature": "public static async ValueTask<T?> DeserializeAsync<T>(Stream xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 95,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-78",
+      "signature": "public static ValueTask<object?> DeserializeAsync(Stream xml, XmlSerializerOptions options, XmlTypeInfo typeInfo, CancellationToken cancellationToken = default)"
     }
   ],
   "positive": [],

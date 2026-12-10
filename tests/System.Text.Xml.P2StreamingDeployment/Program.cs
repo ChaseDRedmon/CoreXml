@@ -48,7 +48,7 @@ internal static class Program
             var missingValue = new Missing();
             Effects.Count = 0;
             Reject<NotSupportedException>(() => S.Serialize(missingValue, missing));
-            await RejectAsync<NotSupportedException>(() => S.DeserializeAsync<Graph>(probeStream, context.Options).AsTask());
+            await RejectAsync<NotSupportedException>(() => S.DeserializeAsync<Missing>(probeStream, missing).AsTask());
             Reject<NotSupportedException>(() => S.DeserializeAsyncEnumerable<Graph>(probeStream, context.Options));
             await RejectAsync<NotSupportedException>(() => S.SerializeAsync(probeStream, missingValue, missing));
             using var canceled = new CancellationTokenSource();
