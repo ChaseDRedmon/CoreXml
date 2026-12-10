@@ -16,7 +16,7 @@ public sealed class FifthEditionXmlWriterFailureTests
     public void Caught_callback_reentry_stops_all_later_sink_calls(bool onAdvance, bool close)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink);
+        var writer = new CoreUtf8XmlWriter(sink);
         writer.WriteStartElement("r");
         writer.WriteString("v");
         int bytes = sink.Buffer.WrittenCount;
@@ -43,7 +43,7 @@ public sealed class FifthEditionXmlWriterFailureTests
     public void Sink_primary_exception_is_preserved(bool onAdvance)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink);
+        var writer = new CoreUtf8XmlWriter(sink);
         writer.WriteStartElement("r");
         var primary = new IOException("primary sink failure");
         sink.Callback = advance => { if (advance == onAdvance) throw primary; };
@@ -56,7 +56,7 @@ public sealed class FifthEditionXmlWriterFailureTests
     public void Explicit_short_buffer_faults_without_advancement()
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink);
+        var writer = new CoreUtf8XmlWriter(sink);
         writer.WriteStartElement("r");
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         sink.Short = true;
@@ -73,14 +73,14 @@ public sealed class FifthEditionXmlWriterFailureTests
     public void Failed_close_is_closed_and_does_not_retry_output()
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink);
+        var writer = new CoreUtf8XmlWriter(sink);
         writer.WriteStartElement("unfinished");
         Assert.Throws<InvalidOperationException>(() => writer.Close());
         Assert.Equal(CoreXmlWriteState.Closed, writer.WriteState);
         AssertTerminal(writer, sink);
     }
 
-    private static void AssertTerminal(FifthEditionXmlWriter writer, Sink sink)
+    private static void AssertTerminal(CoreUtf8XmlWriter writer, Sink sink)
     {
         int calls = sink.Calls;
         byte[] bytes = sink.Buffer.WrittenSpan.ToArray();

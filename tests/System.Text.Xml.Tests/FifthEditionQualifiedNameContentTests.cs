@@ -47,7 +47,7 @@ public sealed class FifthEditionQualifiedNameContentTests
     public void Explicit_alias_survives_shadowing_without_a_content_declaration()
     {
         var sink = new ArrayBufferWriter<byte>();
-        using var w = new FifthEditionXmlWriter(sink, namespaceAware: true,
+        using var w = new CoreUtf8XmlWriter(sink, namespaceAware: true,
             explicitNamespaceDeclarations: true, qualifiedNameContent: true);
         w.WriteStartElement("p", "r", "urn:outer");
         w.WriteAttributeString("xmlns", "q", Xmlns, "urn:outer");
@@ -66,7 +66,7 @@ public sealed class FifthEditionQualifiedNameContentTests
         w.WriteStartElement("\u037F", "r", "urn:n");
         w.WriteQualifiedName("\U00010000", "urn:n"); w.WriteEndElement();
         Wire(sink, "<\u037F:r xmlns:\u037F=\"urn:n\">\u037F:\U00010000</\u037F:r>");
-        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new StandardXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1, historicalExperimentalSemantics: true);
         Assert.True(reader.Read());
         Assert.Equal("urn:n", reader.LookupNamespace("\u037F"));
         Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Text, reader.NodeType);
@@ -145,11 +145,11 @@ public sealed class FifthEditionQualifiedNameContentTests
     public void Default_off_and_namespace_prerequisite_are_preserved()
     {
         var sink = new ArrayBufferWriter<byte>();
-        Assert.Throws<ArgumentException>(() => new FifthEditionXmlWriter(sink, qualifiedNameContent: true));
+        Assert.Throws<ArgumentException>(() => new CoreUtf8XmlWriter(sink, qualifiedNameContent: true));
         Assert.Empty(sink.WrittenSpan.ToArray());
         foreach (bool aware in new[] { false, true })
         {
-            using var w = new FifthEditionXmlWriter(sink, namespaceAware: aware);
+            using var w = new CoreUtf8XmlWriter(sink, namespaceAware: aware);
             w.WriteStartElement("r");
             byte[] before = sink.WrittenSpan.ToArray();
             Assert.Throws<NotSupportedException>(() => w.WriteQualifiedName("Value", ""));
@@ -164,7 +164,7 @@ public sealed class FifthEditionQualifiedNameContentTests
     public void Qualified_name_sink_reentry_is_sticky_and_sink_remains_borrowed(bool advance)
     {
         var sink = new CallbackSink();
-        var w = new FifthEditionXmlWriter(sink, namespaceAware: true, qualifiedNameContent: true);
+        var w = new CoreUtf8XmlWriter(sink, namespaceAware: true, qualifiedNameContent: true);
         w.WriteStartElement("p", "r", "u");
         sink.Callback = onAdvance =>
         {
@@ -190,7 +190,7 @@ public sealed class FifthEditionQualifiedNameContentTests
     public void Sink_primary_failure_during_qualified_name_is_preserved(bool advance)
     {
         var sink = new CallbackSink();
-        var w = new FifthEditionXmlWriter(sink, namespaceAware: true, qualifiedNameContent: true);
+        var w = new CoreUtf8XmlWriter(sink, namespaceAware: true, qualifiedNameContent: true);
         w.WriteStartElement("r");
         var primary = new IOException("QName sink failure");
         sink.Callback = onAdvance => { if (onAdvance == advance) throw primary; };
@@ -209,7 +209,7 @@ public sealed class FifthEditionQualifiedNameContentTests
     {
         const string literal = "<r>Value</r>";
         var sink = new CallbackSink();
-        var w = new FifthEditionXmlWriter(sink, maxDocumentBytes: Encoding.UTF8.GetByteCount(literal),
+        var w = new CoreUtf8XmlWriter(sink, maxDocumentBytes: Encoding.UTF8.GetByteCount(literal),
             namespaceAware: true, qualifiedNameContent: true);
         w.WriteStartElement("r"); w.WriteQualifiedName("Value", ""); w.WriteEndElement(); w.Close();
         Assert.Equal(Encoding.UTF8.GetBytes(literal), sink.Buffer.WrittenSpan.ToArray());
@@ -218,7 +218,7 @@ public sealed class FifthEditionQualifiedNameContentTests
         Assert.Throws<InvalidOperationException>(() => w.WriteQualifiedName("Late", ""));
         Assert.Equal(calls, sink.Calls);
         var limited = new ArrayBufferWriter<byte>();
-        var rejected = new FifthEditionXmlWriter(limited, maxDocumentBytes: 8,
+        var rejected = new CoreUtf8XmlWriter(limited, maxDocumentBytes: 8,
             namespaceAware: true, qualifiedNameContent: true);
         rejected.WriteStartElement("r");
         Assert.Throws<InvalidOperationException>(() => rejected.WriteQualifiedName(new string('x', 8), ""));
@@ -237,7 +237,7 @@ public sealed class FifthEditionQualifiedNameContentTests
     public void Repeated_inherited_name_values_charge_shadowed_mapping_visits()
     {
         var sink = new ArrayBufferWriter<byte>();
-        using var w = new FifthEditionXmlWriter(sink, namespaceAware: true, qualifiedNameContent: true, maxDocumentBytes: 128);
+        using var w = new CoreUtf8XmlWriter(sink, namespaceAware: true, qualifiedNameContent: true, maxDocumentBytes: 128);
         w.WriteStartElement("p", "root", "u");
         for (int i = 0; i < 7; i++) w.WriteStartElement("r");
         w.WriteQualifiedName("v", "u");
@@ -254,22 +254,22 @@ public sealed class FifthEditionQualifiedNameContentTests
     public void Multi_byte_value_respects_exact_wire_budget()
     {
         var sink = new ArrayBufferWriter<byte>();
-        using (var w = new FifthEditionXmlWriter(sink, namespaceAware: true, qualifiedNameContent: true, maxDocumentBytes: 9))
+        using (var w = new CoreUtf8XmlWriter(sink, namespaceAware: true, qualifiedNameContent: true, maxDocumentBytes: 9))
         { w.WriteStartElement("r"); w.WriteQualifiedName("é", ""); w.WriteEndElement(); }
         Wire(sink, "<r>é</r>");
-        using var shortWriter = new FifthEditionXmlWriter(new ArrayBufferWriter<byte>(), namespaceAware: true, qualifiedNameContent: true, maxDocumentBytes: 8);
+        using var shortWriter = new CoreUtf8XmlWriter(new ArrayBufferWriter<byte>(), namespaceAware: true, qualifiedNameContent: true, maxDocumentBytes: 8);
         shortWriter.WriteStartElement("r"); shortWriter.WriteQualifiedName("é", "");
         Assert.Throws<InvalidOperationException>(() => shortWriter.WriteEndElement());
     }
 
-    private static FifthEditionXmlWriter Create(ArrayBufferWriter<byte> sink, int name = 256) =>
+    private static CoreUtf8XmlWriter Create(ArrayBufferWriter<byte> sink, int name = 256) =>
         new(sink, maxNameLength: name, namespaceAware: true, qualifiedNameContent: true);
 
-    private static void Reject(Action<FifthEditionXmlWriter> setup, Action<FifthEditionXmlWriter> action,
+    private static void Reject(Action<CoreUtf8XmlWriter> setup, Action<CoreUtf8XmlWriter> action,
         int name = 256, int bytes = 1048576, bool document = false)
     {
         var sink = new ArrayBufferWriter<byte>();
-        var w = new FifthEditionXmlWriter(sink, maxNameLength: name, maxDocumentBytes: bytes,
+        var w = new CoreUtf8XmlWriter(sink, maxNameLength: name, maxDocumentBytes: bytes,
             namespaceAware: true, documentOperations: document, qualifiedNameContent: true);
         setup(w);
         byte[] before = sink.WrittenSpan.ToArray();

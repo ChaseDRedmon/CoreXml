@@ -128,11 +128,11 @@ public sealed class WarningConsumerBindingTests
             (1, "return MoveCore();", "return default;"),
             (1, "ReadAsyncScalar(reader, type, options, token)", "ReadAsyncScalar(reader, typeof(string), options, token)"),
             (2, "PrepareAsyncWrite(typeof(T), options, typeInfo)", "PrepareAsyncWrite(typeof(T), options, null)"),
-            (2, "FifthEditionXmlWriter.CreateAsyncStage(stage, options)",
-                "FifthEditionXmlWriter.CreateAsyncStage(stage, DefaultOptions)"),
-            (2, "FifthEditionXmlWriter.CreateAsyncStage(stage, options)",
-                "FifthEditionXmlWriter.CreateAsyncStage(null!, options)"),
-            (2, "new Utf8XmlStreamWriter.Stage(FifthEditionXmlWriter.AsyncPendingTagBudget + 4096)",
+            (2, "CoreUtf8XmlWriter.CreateAsyncStage(stage, options)",
+                "CoreUtf8XmlWriter.CreateAsyncStage(stage, DefaultOptions)"),
+            (2, "CoreUtf8XmlWriter.CreateAsyncStage(stage, options)",
+                "CoreUtf8XmlWriter.CreateAsyncStage(null!, options)"),
+            (2, "new Utf8XmlStreamWriter.Stage(CoreUtf8XmlWriter.AsyncPendingTagBudget + 4096)",
                 "new Utf8XmlStreamWriter.Stage(4096)"),
             (2, "stage.WrittenMemory.Slice(offset, count)", "stage.WrittenMemory.Slice(offset)"),
             (2, "destination.WriteAsync(stage.WrittenMemory.Slice(offset, count), token)",
@@ -188,9 +188,9 @@ public sealed class WarningConsumerBindingTests
         var stageFactory = writeClass.Members.OfType<MethodDeclarationSyntax>()
             .Single(m => string.Equals(m.Identifier.ValueText, "WriteFlatRootAsync", StringComparison.Ordinal))
             .DescendantNodes().OfType<InvocationExpressionSyntax>()
-            .Single(c => string.Equals(c.Expression.ToString(), "FifthEditionXmlWriter.CreateAsyncStage", StringComparison.Ordinal));
+            .Single(c => string.Equals(c.Expression.ToString(), "CoreUtf8XmlWriter.CreateAsyncStage", StringComparison.Ordinal));
         var fakeFactory = SyntaxFactory.ParseMemberDeclaration(
-            "private static class FakeAsyncStageFactory { internal static FifthEditionXmlWriter CreateAsyncStage(" +
+            "private static class FakeAsyncStageFactory { internal static CoreUtf8XmlWriter CreateAsyncStage(" +
             "System.Buffers.IBufferWriter<byte> sink, XmlSerializerOptions options) => default!; }")!;
         var fakeStageTree = writeTree.WithRootAndOptions(writeRoot.ReplaceNode(writeClass,
             writeClass.ReplaceNode(stageFactory, SyntaxFactory.ParseExpression(
@@ -209,7 +209,7 @@ public sealed class WarningConsumerBindingTests
         Assert.Equal(new[] { "System.Buffers.IBufferWriter<byte>", "System.Text.Xml.XmlSerializerOptions" },
             fakeStageSymbol.Parameters.Select(p => p.Type.ToDisplayString()).ToArray());
         Assert.All(fakeStageSymbol.Parameters, p => { Assert.Equal(RefKind.None, p.RefKind); Assert.False(p.IsOptional); });
-        Assert.Equal("System.Text.Xml.Internal.Writer.FifthEditionXmlWriter", fakeStageSymbol.ReturnType.ToDisplayString());
+        Assert.Equal("System.Text.Xml.Internal.Writer.CoreUtf8XmlWriter", fakeStageSymbol.ReturnType.ToDisplayString());
         Assert.Contains(fakeStageSymbol.DeclaringSyntaxReferences, r => r.SyntaxTree == fakeStageTree);
         var fakeStageError = Assert.Throws<InvalidDataException>(() => AssertInventory(policy, expected, root, model,
             serializer, reflection, fakeStageSource, resolverRoot));
@@ -500,7 +500,7 @@ string.Equals(calls[0].OriginalDefinition.GetDocumentationCommentId(), sourceSym
                         "System.Text.Xml.XmlSerializerOptions",
                     "Content" or "MoveCore" or "Cleanup" => "System.Text.Xml.XmlSerializer.ScalarAsyncEnumerator<T>",
                     "ReadAsync" when string.Equals(method.Identifier.ValueText, "ReadAsyncNode", StringComparison.Ordinal) => "System.Text.Xml.DepthLimitedXmlReader",
-                    "CreateAsyncStage" => "System.Text.Xml.Internal.Writer.FifthEditionXmlWriter",
+                    "CreateAsyncStage" => "System.Text.Xml.Internal.Writer.CoreUtf8XmlWriter",
                     "WriteAsync" => "System.IO.Stream",
                     "CompleteAsync" or "FlushAsync" when call.Expression is MemberAccessExpressionSyntax { Expression: IdentifierNameSyntax n } &&
 string.Equals(n.Identifier.ValueText, "candidate", StringComparison.Ordinal) => "System.Text.Xml.Utf8XmlStreamWriter",
@@ -545,7 +545,7 @@ string.Equals(boundCall.ReturnType.ToDisplayString(), "System.Text.Xml.CoreXmlWr
                 if (string.Equals(name, "CreateAsyncStage", StringComparison.Ordinal))
                 {
                     Require(SymbolEqualityComparer.Default.Equals(boundCall.ContainingType,
-                            Compilation.GetTypeByMetadataName("System.Text.Xml.Internal.Writer.FifthEditionXmlWriter")) &&
+                            Compilation.GetTypeByMetadataName("System.Text.Xml.Internal.Writer.CoreUtf8XmlWriter")) &&
                         boundCall.IsStatic && boundCall.Arity == 0 && boundCall.DeclaredAccessibility == Accessibility.Internal &&
                         boundCall.Parameters.All(p => p.RefKind == RefKind.None && !p.IsOptional) &&
                         boundCall.Parameters.Select(p => p.Type.ToDisplayString()).SequenceEqual(new[] {
@@ -654,11 +654,11 @@ string.Equals(symbol.ContainingType.ToDisplayString(), owner, StringComparison.O
                         constructor.DeclaredAccessibility == Accessibility.Public && constructor.Arity == 0 &&
                         constructor.Parameters is [{ RefKind: RefKind.None, IsOptional: false,
                             Type.SpecialType: SpecialType.System_Int32 }] &&
-string.Equals(Tokens(creation.ArgumentList!), "(FifthEditionXmlWriter.AsyncPendingTagBudget+4096)", StringComparison.Ordinal) &&
+string.Equals(Tokens(creation.ArgumentList!), "(CoreUtf8XmlWriter.AsyncPendingTagBudget+4096)", StringComparison.Ordinal) &&
                         creation.ArgumentList!.Arguments[0].Expression is BinaryExpressionSyntax budget &&
                         model.GetSymbolInfo(budget.Left).Symbol is IFieldSymbol { IsConst: true } field &&
                         SymbolEqualityComparer.Default.Equals(field.ContainingType,
-                            Compilation.GetTypeByMetadataName("System.Text.Xml.Internal.Writer.FifthEditionXmlWriter")),
+                            Compilation.GetTypeByMetadataName("System.Text.Xml.Internal.Writer.CoreUtf8XmlWriter")),
                         "chain", "wrong async stage constructor or budget");
                 if (string.Equals(owner, "System.Text.Xml.Utf8XmlStreamWriter", StringComparison.Ordinal))
                     Require(SymbolEqualityComparer.Default.Equals(constructor.ContainingType,

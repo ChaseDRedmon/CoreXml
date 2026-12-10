@@ -150,13 +150,13 @@ public sealed class CandidateXml11ReferencedControlTests
         }
     }
 
-    private static CandidateXmlReader Open(string xml, bool bytes, int buffer, bool entities = true, byte[]? original = null)
-        => bytes ? new CandidateXmlReader(new MemoryStream(original ?? Encoding.UTF8.GetBytes(xml)),
+    private static StandardXmlReader Open(string xml, bool bytes, int buffer, bool entities = true, byte[]? original = null)
+        => bytes ? new StandardXmlReader(new MemoryStream(original ?? Encoding.UTF8.GetBytes(xml)),
             xml11: true, xml11ElementDeclarations: true, xml11TextEntities: entities, bufferSize: buffer, historicalExperimentalSemantics: true)
-        : new CandidateXmlReader(new StringReader(xml), xml11: true, xml11ElementDeclarations: true,
+        : new StandardXmlReader(new StringReader(xml), xml11: true, xml11ElementDeclarations: true,
             xml11TextEntities: entities, bufferSize: buffer, historicalExperimentalSemantics: true);
 
-    private static string Content(CandidateXmlReader reader, string? direct = null, string? expanded = null)
+    private static string Content(StandardXmlReader reader, string? direct = null, string? expanded = null)
     {
         var value = new StringBuilder();
         while (reader.Read())

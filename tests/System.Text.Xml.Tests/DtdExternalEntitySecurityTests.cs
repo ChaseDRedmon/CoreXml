@@ -92,8 +92,8 @@ public sealed class DtdExternalEntitySecurityTests
         {
             using var source = new RecordingReader(document, 1);
             using var stream = new OneByteStream(Encoding.UTF8.GetBytes(document));
-            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer, historicalExperimentalSemantics: true)
-                : new CandidateXmlReader(source, true, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = bytes ? new StandardXmlReader(stream, true, bufferSize: buffer, historicalExperimentalSemantics: true)
+                : new StandardXmlReader(source, true, bufferSize: buffer, historicalExperimentalSemantics: true);
             // A raw alias EntityValue is checked before instance use; direct unparsed use is a WFC.
             var code = unparsed ? (subset.Contains("<!ENTITY alias", StringComparison.Ordinal)
                     ? ParserErrorCode.UnparsedEntityInEntityValue : ParserErrorCode.UnparsedEntityReference)

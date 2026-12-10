@@ -4,7 +4,7 @@ using System.Text.Xml;
 using System.Text.Xml.Serialization;
 using System.Xml;
 using Xunit;
-using CoreWriter = System.Text.Xml.Internal.Writer.FifthEditionXmlWriter;
+using CoreWriter = System.Text.Xml.Internal.Writer.CoreUtf8XmlWriter;
 using Serializer = System.Text.Xml.XmlSerializer;
 
 namespace SystemTextXml.Tests;

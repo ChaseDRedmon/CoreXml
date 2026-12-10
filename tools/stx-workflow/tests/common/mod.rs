@@ -4,22 +4,22 @@ use std::{fs, path::Path};
 // Exact linked-source and notice closure required by packages.rs; source bytes only.
 pub const LINKED_PACKAGE_INPUTS: &[(&str, &[u8])] = &[
     ("src/System.Text.Xml/DOTNET-LICENSE.txt", include_bytes!("../../../../src/System.Text.Xml/DOTNET-LICENSE.txt")),
-    ("src/System.Text.Xml/Internal/Reader/CandidateXmlReader.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/CandidateXmlReader.cs")),
-    ("src/System.Text.Xml/Internal/Reader/CandidateXmlReader.Navigation.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/CandidateXmlReader.Navigation.cs")),
+    ("src/System.Text.Xml/Internal/Reader/StandardXmlReader.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/StandardXmlReader.cs")),
+    ("src/System.Text.Xml/Internal/Reader/StandardXmlReader.Navigation.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/StandardXmlReader.Navigation.cs")),
     ("src/System.Text.Xml/Internal/Reader/ReaderNamespaceContext.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/ReaderNamespaceContext.cs")),
-    ("src/System.Text.Xml/Internal/Reader/DtdModel.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/DtdModel.cs")),
-    ("src/System.Text.Xml/Internal/Reader/InternalSubsetReader.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/InternalSubsetReader.cs")),
-    ("src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Attributes.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Attributes.cs")),
-    ("src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Elements.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Elements.cs")),
-    ("src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Entities.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Entities.cs")),
-    ("src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Markup.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Markup.cs")),
-    ("src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Notations.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/InternalSubsetReader.Notations.cs")),
+    ("src/System.Text.Xml/Dtd/DtdModel.cs", include_bytes!("../../../../src/System.Text.Xml/Dtd/DtdModel.cs")),
+    ("src/System.Text.Xml/Dtd/InternalSubsetReader.cs", include_bytes!("../../../../src/System.Text.Xml/Dtd/InternalSubsetReader.cs")),
+    ("src/System.Text.Xml/Dtd/InternalSubsetReader.Attributes.cs", include_bytes!("../../../../src/System.Text.Xml/Dtd/InternalSubsetReader.Attributes.cs")),
+    ("src/System.Text.Xml/Dtd/InternalSubsetReader.Elements.cs", include_bytes!("../../../../src/System.Text.Xml/Dtd/InternalSubsetReader.Elements.cs")),
+    ("src/System.Text.Xml/Dtd/InternalSubsetReader.Entities.cs", include_bytes!("../../../../src/System.Text.Xml/Dtd/InternalSubsetReader.Entities.cs")),
+    ("src/System.Text.Xml/Dtd/InternalSubsetReader.Markup.cs", include_bytes!("../../../../src/System.Text.Xml/Dtd/InternalSubsetReader.Markup.cs")),
+    ("src/System.Text.Xml/Dtd/InternalSubsetReader.Notations.cs", include_bytes!("../../../../src/System.Text.Xml/Dtd/InternalSubsetReader.Notations.cs")),
     ("src/System.Text.Xml/Internal/Reader/ParserContracts.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/ParserContracts.cs")),
     ("src/System.Text.Xml/Internal/Reader/ParserInput.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/ParserInput.cs")),
     ("src/System.Text.Xml/Internal/Reader/XmlStreamTextReader.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/XmlStreamTextReader.cs")),
     ("src/System.Text.Xml/Internal/Reader/PROVENANCE.md", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/PROVENANCE.md")),
     ("src/System.Text.Xml/Internal/Reader/DOTNET-LICENSE.txt", include_bytes!("../../../../src/System.Text.Xml/Internal/Reader/DOTNET-LICENSE.txt")),
-    ("src/System.Text.Xml/Internal/Writer/FifthEditionXmlWriter.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Writer/FifthEditionXmlWriter.cs")),
+    ("src/System.Text.Xml/Internal/Writer/CoreUtf8XmlWriter.cs", include_bytes!("../../../../src/System.Text.Xml/Internal/Writer/CoreUtf8XmlWriter.cs")),
 ];
 
 pub fn package_inputs(root: &Path, configuration: &str) {

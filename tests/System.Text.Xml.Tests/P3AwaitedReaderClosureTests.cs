@@ -21,8 +21,8 @@ public sealed class P3AwaitedReaderClosureTests
         var gates = new P3RefillGates();
         using var stream = new P3AwaitedStream(xml, gates, chunk);
         using var text = new P3AwaitedTextReader(xml, gates, chunk);
-        using var reader = bytes ? new CandidateXmlReader(stream, allowDtd: true, bufferSize: 1)
-            : new CandidateXmlReader(text, allowDtd: true, bufferSize: 1);
+        using var reader = bytes ? new StandardXmlReader(stream, allowDtd: true, bufferSize: 1)
+            : new StandardXmlReader(text, allowDtd: true, bufferSize: 1);
         var nodes = new List<(CoreXmlNodeType Type, string Name, string Value)>();
         async Task ReadAll()
         {
@@ -93,7 +93,7 @@ public sealed class P3AwaitedReaderClosureTests
         var gates = new P3RefillGates();
         using var stream = new P3AwaitedStream("<root/>", gates);
         using var text = new P3AwaitedTextReader("<root/>", gates);
-        using var reader = bytes ? new CandidateXmlReader(stream, bufferSize: 1) : new CandidateXmlReader(text, bufferSize: 1);
+        using var reader = bytes ? new StandardXmlReader(stream, bufferSize: 1) : new StandardXmlReader(text, bufferSize: 1);
         using var cancellation = new CancellationTokenSource();
         Task<bool> pending = reader.ReadAsync(cancellation.Token).AsTask();
         var release = await gates.Next();

@@ -129,8 +129,8 @@ public sealed class CandidateXml11SubsetMiscTests
         {
             string xml = Document("<!--ok--><?p?><!ELEMENT r EMPTY>");
             using var reader = bytes
-                ? new CandidateXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), xml11: true, historicalExperimentalSemantics: true)
-                : new CandidateXmlReader(new StringReader(xml), xml11: true, historicalExperimentalSemantics: true);
+                ? new StandardXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), xml11: true, historicalExperimentalSemantics: true)
+                : new StandardXmlReader(new StringReader(xml), xml11: true, historicalExperimentalSemantics: true);
             Assert.Equal(ParserErrorCode.DtdProhibited, Assert.Throws<ParserFailure>(() =>
             {
                 while (reader.Read()) Assert.NotEqual(CoreXmlNodeType.DocumentType, reader.NodeType);
@@ -150,7 +150,7 @@ public sealed class CandidateXml11SubsetMiscTests
             Convert.ToHexString(SHA256.HashData(original)).ToLowerInvariant());
         Assert.DoesNotContain("&data;", Encoding.UTF8.GetString(original));
         foreach (int buffer in new[] { 1, 7 })
-        using (var reader = new CandidateXmlReader(new MemoryStream(original), xml11: true,
+        using (var reader = new StandardXmlReader(new MemoryStream(original), xml11: true,
             xml11ElementDeclarations: true, xml11TextEntities: true, bufferSize: buffer, entityLimit: 1, historicalExperimentalSemantics: true))
         {
             while (reader.Read())
@@ -161,13 +161,13 @@ public sealed class CandidateXml11SubsetMiscTests
         }
     }
 
-    private static CandidateXmlReader Open(string xml, bool bytes, int buffer = 1, bool attributes = false,
+    private static StandardXmlReader Open(string xml, bool bytes, int buffer = 1, bool attributes = false,
         bool models = false, bool entities = false, long documentLimit = 16 * 1024 * 1024)
         => bytes
-            ? new CandidateXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), xml11: true,
+            ? new StandardXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), xml11: true,
                 xml11ElementDeclarations: true, xml11SimpleAttributes: attributes, xml11ContentModels: models,
                 xml11TextEntities: entities, bufferSize: buffer, documentLimit: documentLimit, entityLimit: 1, historicalExperimentalSemantics: true)
-            : new CandidateXmlReader(new StringReader(xml), xml11: true,
+            : new StandardXmlReader(new StringReader(xml), xml11: true,
                 xml11ElementDeclarations: true, xml11SimpleAttributes: attributes, xml11ContentModels: models,
                 xml11TextEntities: entities, bufferSize: buffer, documentLimit: documentLimit, entityLimit: 1, historicalExperimentalSemantics: true);
 }

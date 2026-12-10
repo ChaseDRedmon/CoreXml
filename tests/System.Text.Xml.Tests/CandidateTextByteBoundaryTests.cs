@@ -21,7 +21,7 @@ public sealed class CandidateTextByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var reader = new CandidateXmlReader(source, bufferSize: characterBuffer,
+            using var reader = new StandardXmlReader(source, bufferSize: characterBuffer,
                 documentLimit: Document.Length, historicalExperimentalSemantics: true);
             Assert.True(reader.Read());
             Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
@@ -77,7 +77,7 @@ public sealed class CandidateTextByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var reader = new CandidateXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
             Assert.Equal(Enum.Parse<ParserErrorCode>(code), error.Code);
             if (error.Code == ParserErrorCode.InvalidEncoding)
@@ -94,7 +94,7 @@ public sealed class CandidateTextByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var reader = new CandidateXmlReader(source, bufferSize: buffer,
+            using var reader = new StandardXmlReader(source, bufferSize: buffer,
                 documentLimit: Document.Length - 1, historicalExperimentalSemantics: true);
             var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
             Assert.Equal(ParserErrorCode.DocumentLimit, error.Code);
@@ -102,7 +102,7 @@ public sealed class CandidateTextByteBoundaryTests
         }
     }
 
-    private static void AssertTerminal(CandidateXmlReader reader, BoundaryStream source)
+    private static void AssertTerminal(StandardXmlReader reader, BoundaryStream source)
     {
         Assert.Equal(CoreXmlReadState.Error, reader.ReadState);
         Assert.Equal(CoreXmlNodeType.None, reader.NodeType);

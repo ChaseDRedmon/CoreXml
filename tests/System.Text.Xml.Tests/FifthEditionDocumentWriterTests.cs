@@ -33,7 +33,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Framework_serializer_writes_literal_document_and_round_trips_typed_values()
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, documentOperations: true, scalarRawText: true);
+        var writer = new CoreUtf8XmlWriter(sink, namespaceAware: true, documentOperations: true, scalarRawText: true);
         var serializer = new FrameworkSerializer(typeof(FlatModel));
         serializer.Serialize(new CoreXmlFrameworkWriter(writer), CreateModel(), EmptyNamespaces());
         Assert.Equal(CoreXmlWriteState.Content, writer.WriteState);
@@ -65,7 +65,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Explicit_standalone_declaration_survives_real_serialization(bool standalone, string literal)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, documentOperations: true, scalarRawText: true);
+        var writer = new CoreUtf8XmlWriter(sink, namespaceAware: true, documentOperations: true, scalarRawText: true);
         writer.WriteStartDocument(standalone);
         new FrameworkSerializer(typeof(FlatModel)).Serialize(new CoreXmlFrameworkWriter(writer), CreateModel(), EmptyNamespaces());
         writer.WriteEndDocument();
@@ -81,7 +81,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Legacy_default_rejects_document_operations(int operation)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink);
+        var writer = new CoreUtf8XmlWriter(sink);
         Assert.Throws<NotSupportedException>(() =>
         {
             if (operation == 0) writer.WriteStartDocument();
@@ -98,7 +98,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Duplicate_or_late_declaration_faults_without_more_output(bool late)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, documentOperations: true);
+        var writer = new CoreUtf8XmlWriter(sink, documentOperations: true);
         if (late) writer.WriteComment("before"); else writer.WriteStartDocument();
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         Assert.Throws<InvalidOperationException>(() => writer.WriteStartDocument(false));
@@ -112,7 +112,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void End_document_does_not_auto_close_element_or_attribute(bool attribute)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, documentOperations: true);
+        var writer = new CoreUtf8XmlWriter(sink, documentOperations: true);
         writer.WriteStartDocument();
         writer.WriteStartElement("root");
         if (attribute) writer.WriteStartAttribute("open"); else writer.WriteString("unfinished");
@@ -128,7 +128,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Declaration_sink_failure_preserves_primary_exception_and_borrowed_sink(bool advance)
     {
         var sink = new Sink { FailOnAdvance = advance, Failure = new IOException("declaration sink") };
-        var writer = new FifthEditionXmlWriter(sink, documentOperations: true);
+        var writer = new CoreUtf8XmlWriter(sink, documentOperations: true);
         Assert.Same(sink.Failure, Xunit.Record.Exception(() => writer.WriteStartDocument()));
         AssertFaulted(writer, sink);
         Assert.False(sink.Disposed);
@@ -139,7 +139,7 @@ public sealed class FifthEditionDocumentWriterTests
     {
         int budget = Encoding.UTF8.GetByteCount(Declaration) - 1;
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, maxDocumentBytes: budget, documentOperations: true);
+        var writer = new CoreUtf8XmlWriter(sink, maxDocumentBytes: budget, documentOperations: true);
         Assert.Throws<InvalidOperationException>(() => writer.WriteStartDocument());
         Assert.True(sink.Buffer.WrittenCount <= budget);
         AssertFaulted(writer, sink);
@@ -150,7 +150,7 @@ public sealed class FifthEditionDocumentWriterTests
     {
         int budget = Encoding.UTF8.GetByteCount(Declaration + "<r/>");
         var exact = new Sink();
-        var writer = new FifthEditionXmlWriter(exact, maxDocumentBytes: budget, documentOperations: true);
+        var writer = new CoreUtf8XmlWriter(exact, maxDocumentBytes: budget, documentOperations: true);
         writer.WriteStartDocument();
         writer.WriteStartElement("r");
         writer.WriteEndElement();
@@ -159,7 +159,7 @@ public sealed class FifthEditionDocumentWriterTests
         AssertCompleted(writer, exact);
 
         var shortSink = new Sink();
-        var shortWriter = new FifthEditionXmlWriter(shortSink, maxDocumentBytes: budget - 1, documentOperations: true);
+        var shortWriter = new CoreUtf8XmlWriter(shortSink, maxDocumentBytes: budget - 1, documentOperations: true);
         shortWriter.WriteStartDocument();
         shortWriter.WriteStartElement("r");
         Assert.Throws<InvalidOperationException>(() => shortWriter.WriteEndElement());
@@ -171,7 +171,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Scalar_option_requires_document_operations_before_sink_access()
     {
         var sink = new Sink();
-        Assert.Throws<ArgumentException>(() => new FifthEditionXmlWriter(sink, scalarRawText: true));
+        Assert.Throws<ArgumentException>(() => new CoreUtf8XmlWriter(sink, scalarRawText: true));
         Assert.Equal(0, sink.Calls);
     }
 
@@ -179,7 +179,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Framework_model_without_scalar_option_fails_terminally()
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, documentOperations: true);
+        var writer = new CoreUtf8XmlWriter(sink, namespaceAware: true, documentOperations: true);
         var error = Assert.Throws<InvalidOperationException>(() =>
             new FrameworkSerializer(typeof(FlatModel)).Serialize(new CoreXmlFrameworkWriter(writer), CreateModel(), EmptyNamespaces()));
         Assert.IsType<NotSupportedException>(error.InnerException);
@@ -198,7 +198,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Scalar_tokens_are_literal_element_text(string token)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, documentOperations: true, scalarRawText: true);
+        var writer = new CoreUtf8XmlWriter(sink, documentOperations: true, scalarRawText: true);
         writer.WriteStartElement("r");
         writer.WriteRaw(token);
         writer.WriteEndElement();
@@ -231,7 +231,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Invalid_scalar_tokens_reject_before_sink(string? token)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, documentOperations: true, scalarRawText: true);
+        var writer = new CoreUtf8XmlWriter(sink, documentOperations: true, scalarRawText: true);
         writer.WriteStartElement("r");
         int calls = sink.Calls;
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
@@ -251,7 +251,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Scalar_text_rejects_outside_element_text(int position)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, documentOperations: true, scalarRawText: true);
+        var writer = new CoreUtf8XmlWriter(sink, documentOperations: true, scalarRawText: true);
         if (position == 1) writer.WriteStartDocument();
         if (position >= 2)
         {
@@ -275,8 +275,8 @@ public sealed class FifthEditionDocumentWriterTests
     {
         var sink = new Sink();
         var writer = explicitFalse
-            ? new FifthEditionXmlWriter(sink, documentOperations: true, scalarRawText: false)
-            : new FifthEditionXmlWriter(sink, documentOperations: true);
+            ? new CoreUtf8XmlWriter(sink, documentOperations: true, scalarRawText: false)
+            : new CoreUtf8XmlWriter(sink, documentOperations: true);
         writer.WriteStartElement("r");
         int calls = sink.Calls;
         Assert.Throws<NotSupportedException>(() => writer.WriteRaw("42"));
@@ -288,7 +288,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Raw_character_array_remains_unsupported_with_both_options()
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, documentOperations: true, scalarRawText: true);
+        var writer = new CoreUtf8XmlWriter(sink, documentOperations: true, scalarRawText: true);
         writer.WriteStartElement("r");
         // Keep the original char-array fixture: the bounded scalar slice is now admitted.
         writer.WriteRaw(new[] { '4', '2' }, 0, 2);
@@ -305,8 +305,8 @@ public sealed class FifthEditionDocumentWriterTests
     {
         var sink = new Sink();
         var writer = explicitFalse
-            ? new FifthEditionXmlWriter(sink, documentOperations: true, scalarRawText: false)
-            : new FifthEditionXmlWriter(sink, documentOperations: true);
+            ? new CoreUtf8XmlWriter(sink, documentOperations: true, scalarRawText: false)
+            : new CoreUtf8XmlWriter(sink, documentOperations: true);
         writer.WriteStartElement("r");
         int calls = sink.Calls;
         Assert.Throws<NotSupportedException>(() => writer.WriteRaw(new[] { '4', '2' }, 0, 2));
@@ -321,7 +321,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Raw_character_array_validates_only_the_selected_complete_scalar(string source, int index, int count, string expected)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, documentOperations: true, scalarRawText: true);
+        var writer = new CoreUtf8XmlWriter(sink, documentOperations: true, scalarRawText: true);
         writer.WriteStartElement("r");
         writer.WriteRaw(source.ToCharArray(), index, count);
         writer.WriteEndElement();
@@ -336,7 +336,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Raw_character_array_has_the_same_bounded_scalar_ceiling(int count, bool fits)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, documentOperations: true, scalarRawText: true);
+        var writer = new CoreUtf8XmlWriter(sink, documentOperations: true, scalarRawText: true);
         writer.WriteStartElement("r");
         char[] value = new string('1', count).ToCharArray();
         if (fits)
@@ -364,7 +364,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Raw_character_array_invalid_ranges_reject_before_sink(int index, int count)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, documentOperations: true, scalarRawText: true);
+        var writer = new CoreUtf8XmlWriter(sink, documentOperations: true, scalarRawText: true);
         writer.WriteStartElement("r");
         int calls = sink.Calls;
         Assert.Throws<ArgumentOutOfRangeException>(() => writer.WriteRaw(new[] { '4', '2' }, index, count));
@@ -379,7 +379,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Explicit_xml10_version_keeps_literal_spelling_and_standalone(string version, bool? standalone)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, documentOperations: true);
+        var writer = new CoreUtf8XmlWriter(sink, documentOperations: true);
         writer.WriteXml10StartDocument(version, standalone);
         writer.WriteStartElement("r"); writer.WriteEndElement(); writer.WriteEndDocument();
         string suffix = standalone.HasValue ? " standalone=\"" + (standalone.Value ? "yes" : "no") + "\"" : "";
@@ -395,7 +395,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Explicit_xml10_version_rejects_bad_spelling_before_output(string version)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, documentOperations: true);
+        var writer = new CoreUtf8XmlWriter(sink, documentOperations: true);
         Assert.Throws<ArgumentException>(() => writer.WriteXml10StartDocument(version));
         Assert.Empty(sink.Buffer.WrittenSpan.ToArray()); Assert.Equal(0, sink.Calls);
         AssertFaulted(writer, sink);
@@ -405,7 +405,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Scalar_text_preserves_primary_sink_failure()
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, documentOperations: true, scalarRawText: true);
+        var writer = new CoreUtf8XmlWriter(sink, documentOperations: true, scalarRawText: true);
         writer.WriteStartElement("r");
         sink.Failure = new IOException("scalar sink");
         Assert.Same(sink.Failure, Xunit.Record.Exception(() => writer.WriteRaw("42")));
@@ -418,7 +418,7 @@ public sealed class FifthEditionDocumentWriterTests
     public void Scalar_text_consumes_document_byte_quota(int budget, bool fits)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, maxDocumentBytes: budget,
+        var writer = new CoreUtf8XmlWriter(sink, maxDocumentBytes: budget,
             documentOperations: true, scalarRawText: true);
         writer.WriteStartElement("r");
         writer.WriteRaw("42");
@@ -449,7 +449,7 @@ public sealed class FifthEditionDocumentWriterTests
         return namespaces;
     }
 
-    private static void AssertCompleted(FifthEditionXmlWriter writer, Sink sink)
+    private static void AssertCompleted(CoreUtf8XmlWriter writer, Sink sink)
     {
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         int calls = sink.Calls;
@@ -466,7 +466,7 @@ public sealed class FifthEditionDocumentWriterTests
         Assert.Equal(before.Length + 1, sink.Buffer.WrittenCount);
     }
 
-    private static void AssertFaulted(FifthEditionXmlWriter writer, Sink sink)
+    private static void AssertFaulted(CoreUtf8XmlWriter writer, Sink sink)
     {
         Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
         byte[] before = sink.Buffer.WrittenSpan.ToArray();

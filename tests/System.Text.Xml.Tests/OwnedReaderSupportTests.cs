@@ -333,9 +333,9 @@ public sealed class OwnedReaderSupportTests
         var options = new XmlSerializerOptions { XmlEdition = edition };
         if (raw)
             return bytes
-                ? new CandidateXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)),
+                ? new StandardXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)),
                     fourthEdition: edition == Xml10Edition.Fourth, historicalExperimentalSemantics: true)
-                : new CandidateXmlReader(new StringReader(xml), fourthEdition: edition == Xml10Edition.Fourth, historicalExperimentalSemantics: true);
+                : new StandardXmlReader(new StringReader(xml), fourthEdition: edition == Xml10Edition.Fourth, historicalExperimentalSemantics: true);
         return bytes ? options.CreateReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)))
             : options.CreateReader(new StringReader(xml));
     }

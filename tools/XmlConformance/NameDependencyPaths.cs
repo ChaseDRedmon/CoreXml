@@ -70,14 +70,14 @@ internal static class NameDependencyPaths
                 MaxCharactersFromEntities = FileLimit
             };
             using CoreXmlReader reader = candidate
-                ? new CandidateXmlReader(input!, historicalExperimentalSemantics: true, allowDtd: true, documentLimit: FileLimit,
+                ? new StandardXmlReader(input!, historicalExperimentalSemantics: true, allowDtd: true, documentLimit: FileLimit,
                     entityLimit: FileLimit, elementDepthLimit: 128, entityDepthLimit: 32)
                 : native
                     ? text is not null ? HistoricalNativeReaderFactory.CreateReader(text, options!) : HistoricalNativeReaderFactory.CreateReader(input!, options!)
                     : text is not null ? options!.CreateReader(text) : options!.CreateReader(input!);
             readerCreated = true;
             // Core exposes no entity-nesting setting. Its character/depth limits and
-            // rejecting resolver remain in force; CandidateXmlReader never resolves externally.
+            // rejecting resolver remain in force; StandardXmlReader never resolves externally.
             Root? root = null;
             XmlDocument? document = null;
             try

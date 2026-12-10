@@ -483,7 +483,7 @@ internal static class DtdValidationComparison
         try
         {
             using var input = new MemoryStream(fixture.Files[fixture.Pin.Input.Path], false);
-            using var reader = new CandidateXmlReader(input, historicalExperimentalSemantics: true, allowDtd: true,
+            using var reader = new StandardXmlReader(input, historicalExperimentalSemantics: true, allowDtd: true,
                 documentLimit: DocumentLimit, entityLimit: EntityLimit, elementDepthLimit: DepthLimit);
             try
             {
@@ -600,7 +600,7 @@ internal static class DtdValidationComparison
         try
         {
             using var input = new MemoryStream(fixture.Files[fixture.Pin.Input.Path], false);
-            using var reader = new CandidateXmlReader(input, historicalExperimentalSemantics: true, allowDtd: true,
+            using var reader = new StandardXmlReader(input, historicalExperimentalSemantics: true, allowDtd: true,
                 documentLimit: DocumentLimit, entityLimit: EntityLimit, elementDepthLimit: DepthLimit);
             try
             {

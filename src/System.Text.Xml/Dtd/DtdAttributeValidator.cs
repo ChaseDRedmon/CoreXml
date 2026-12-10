@@ -147,7 +147,7 @@ internal sealed class DtdAttributeValidator
         }
     }
 
-    internal void ObserveElement(CoreXmlReader reader, CandidateXmlReader candidate)
+    internal void ObserveElement(CoreXmlReader reader, StandardXmlReader candidate)
     {
         ArgumentNullException.ThrowIfNull(reader);
         if (_finished) throw new InvalidOperationException("Validation has already finished.");
@@ -187,7 +187,7 @@ internal sealed class DtdAttributeValidator
                     if (reader.NodeType == CoreXmlNodeType.EntityReference)
                     {
                         missing = true;
-                        var reference = (reader as CandidateXmlReader)?.UnresolvedReference;
+                        var reference = (reader as StandardXmlReader)?.UnresolvedReference;
                         if (!_model.Entities.ContainsKey((reader.Name, false)))
                             Report("Entity Declared", "An attribute value contains an undeclared entity reference.",
                                 reference?.Location ?? Location(reader));

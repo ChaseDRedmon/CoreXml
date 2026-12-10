@@ -18,7 +18,7 @@ Components follow the actual EditionMatrix branches:
 - production with `--production-native-reader`: the nonshipping historical guard in XmlConformance, the actual System.Xml parser assembly, and the System.Text.Xml owned reader base (retained historical native profile);
 - production with `--production-decoded-text-reader`: System.Text.Xml public decoded candidate reader assembly plus System.Xml support assembly (observation only);
 - experimental: public Utf8XmlReader assembly (not the decoded candidate);
-- decoded: CandidateXmlReader assembly, the shipping assembly supplying its owned
+- decoded: StandardXmlReader assembly, the shipping assembly supplying its owned
   `CoreXmlReader` base (`decoded-owned-reader-base`), and System.Xml support
   assembly (not a claim that the production parser evaluated the document);
 - decoded-xml11: the same assemblies, with role `decoded-xml11-experimental`.
@@ -339,7 +339,7 @@ Logical engine keys and non-decoded component roles are unchanged. Decoded compo
 are now `decoded-historical-profile` / `decoded-xml11-historical-profile`, followed
 by `decoded-owned-reader-base`: both describe the same actual `System.Text.Xml`
 assembly, followed by the unchanged System.Xml support component.
-`DecodedPolicy.Reader` is `System.Text.Xml.Internal.Reader.CandidateXmlReader` and
+`DecodedPolicy.Reader` is `System.Text.Xml.Internal.Reader.StandardXmlReader` and
 `HistoricalExperimentalSemantics` is the boolean `true`; `ReaderContract` is unchanged.
 All nine raw tool constructor sites explicitly select that historical profile;
 public Core factories retain their unchanged default profile.

@@ -201,8 +201,8 @@ public sealed class CandidateXml11ProfileTests
             Assert.Equal(ParserErrorCode.ElementNestingLimit, Assert.Throws<ParserFailure>(() => Drain(reader)).Code);
         using var stream = new MemoryStream(Encoding.UTF8.GetBytes(Declaration + "<r/>"));
         using var text = new StringReader(Declaration + "<r/>");
-        var borrowed = bytes ? new CandidateXmlReader(stream, allowDtd: false, xml11: true, historicalExperimentalSemantics: true)
-            : new CandidateXmlReader(text, allowDtd: false, xml11: true, historicalExperimentalSemantics: true);
+        var borrowed = bytes ? new StandardXmlReader(stream, allowDtd: false, xml11: true, historicalExperimentalSemantics: true)
+            : new StandardXmlReader(text, allowDtd: false, xml11: true, historicalExperimentalSemantics: true);
         Drain(borrowed); borrowed.Dispose();
         if (bytes) { Assert.True(stream.CanRead); stream.Position = 0; Assert.Equal('<', stream.ReadByte()); }
         else Assert.Equal(-1, text.Read());
@@ -261,7 +261,7 @@ public sealed class CandidateXml11ProfileTests
             foreach (int buffer in new[] { 1, 7 })
             {
                 using var reader = bytes
-                    ? new CandidateXmlReader(new MemoryStream(original, writable: false), allowDtd: false,
+                    ? new StandardXmlReader(new MemoryStream(original, writable: false), allowDtd: false,
                         bufferSize: buffer, xml11: true, historicalExperimentalSemantics: true)
                     : Open(text, false, buffer);
                 if (pin.Name is null)
@@ -295,11 +295,11 @@ public sealed class CandidateXml11ProfileTests
         }
     }
 
-    private static CandidateXmlReader Open(string xml, bool bytes, int buffer, bool xml11 = true,
+    private static StandardXmlReader Open(string xml, bool bytes, int buffer, bool xml11 = true,
         long documentLimit = 4096, int depth = 64) => bytes
-        ? new CandidateXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), allowDtd: false,
+        ? new StandardXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), allowDtd: false,
             documentLimit: documentLimit, elementDepthLimit: depth, bufferSize: buffer, xml11: xml11, historicalExperimentalSemantics: true)
-        : new CandidateXmlReader(new StringReader(xml), allowDtd: false,
+        : new StandardXmlReader(new StringReader(xml), allowDtd: false,
             documentLimit: documentLimit, elementDepthLimit: depth, bufferSize: buffer, xml11: xml11, historicalExperimentalSemantics: true);
 
     private static void Drain(CoreXmlReader reader) { while (reader.Read()) { } }

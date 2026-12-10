@@ -44,9 +44,9 @@ public sealed class CandidateXml11SimpleAttributeTests
                 using var stream = new MemoryStream(original, writable: false);
                 using var text = new StringReader(decoded);
                 using var reader = bytes
-                    ? new CandidateXmlReader(stream, allowDtd: false, xml11: true, xml11ElementDeclarations: true,
+                    ? new StandardXmlReader(stream, allowDtd: false, xml11: true, xml11ElementDeclarations: true,
                         xml11SimpleAttributes: true, bufferSize: buffer, historicalExperimentalSemantics: true)
-                    : new CandidateXmlReader(text, allowDtd: false, xml11: true, xml11ElementDeclarations: true,
+                    : new StandardXmlReader(text, allowDtd: false, xml11: true, xml11ElementDeclarations: true,
                         xml11SimpleAttributes: true, bufferSize: buffer, historicalExperimentalSemantics: true);
                 Root(reader, "foo");
                 Assert.Equal(1, reader.AttributeCount);
@@ -281,9 +281,9 @@ public sealed class CandidateXml11SimpleAttributeTests
     {
         using var text = new UnreadText();
         using var stream = new UnreadStream();
-        Assert.Throws<ArgumentException>(() => new CandidateXmlReader(text, xml11: xml11,
+        Assert.Throws<ArgumentException>(() => new StandardXmlReader(text, xml11: xml11,
             xml11ElementDeclarations: elements, xml11SimpleAttributes: true, allowDtd: allowDtd, historicalExperimentalSemantics: true));
-        Assert.Throws<ArgumentException>(() => new CandidateXmlReader(stream, xml11: xml11,
+        Assert.Throws<ArgumentException>(() => new StandardXmlReader(stream, xml11: xml11,
             xml11ElementDeclarations: elements, xml11SimpleAttributes: true, allowDtd: allowDtd, historicalExperimentalSemantics: true));
         Assert.Equal(0, text.Reads);
         Assert.Equal(0, stream.Reads);
@@ -354,13 +354,13 @@ public sealed class CandidateXml11SimpleAttributeTests
     public void Losing_types_do_not_bypass_simple_attribute_profile_exclusions(string type)
         => RejectedSubset("<!ATTLIST r a CDATA 'kept'><!ATTLIST r a " + type + " #IMPLIED>", ParserErrorCode.UnsupportedDtdProfile);
 
-    private static CandidateXmlReader Open(string xml, bool bytes, int buffer = 1, bool attributes = true) => bytes
-        ? new CandidateXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), allowDtd: false, xml11: true,
+    private static StandardXmlReader Open(string xml, bool bytes, int buffer = 1, bool attributes = true) => bytes
+        ? new StandardXmlReader(new MemoryStream(Encoding.UTF8.GetBytes(xml)), allowDtd: false, xml11: true,
             xml11ElementDeclarations: true, xml11SimpleAttributes: attributes, bufferSize: buffer, historicalExperimentalSemantics: true)
-        : new CandidateXmlReader(new StringReader(xml), allowDtd: false, xml11: true,
+        : new StandardXmlReader(new StringReader(xml), allowDtd: false, xml11: true,
             xml11ElementDeclarations: true, xml11SimpleAttributes: attributes, bufferSize: buffer, historicalExperimentalSemantics: true);
 
-    private static void Root(CandidateXmlReader reader, string name = "r")
+    private static void Root(StandardXmlReader reader, string name = "r")
     {
         bool doctype = false;
         while (reader.Read())

@@ -78,7 +78,7 @@ internal sealed class RawXmlFragmentValidator
         var closingOrigin = new SourceLocation("", line, column, 0);
         input.Append("</r>");
         using var source = new StringReader(input.ToString());
-        using var reader = new CandidateXmlReader(source, allowDtd: false,
+        using var reader = new StandardXmlReader(source, allowDtd: false,
             documentLimit: inputLength, entityLimit: inputLength, elementDepthLimit: depthLimit,
             xml11: false, fourthEdition: fourthEdition);
         if (!reader.Read() || !IsWrapper(reader, CoreXmlNodeType.Element, defaultNamespace) ||
@@ -113,7 +113,7 @@ internal sealed class RawXmlFragmentValidator
         if (!closed || reader.ReadState != CoreXmlReadState.EndOfFile) InvalidFragment();
     }
 
-    private static bool IsWrapper(CandidateXmlReader reader, CoreXmlNodeType type, string uri) =>
+    private static bool IsWrapper(StandardXmlReader reader, CoreXmlNodeType type, string uri) =>
         reader.NodeType == type && reader.Depth == 0 && string.Equals(reader.Name, "r", StringComparison.Ordinal) &&
 string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.Length == 0 && string.Equals(reader.NamespaceURI, uri, StringComparison.Ordinal);
 

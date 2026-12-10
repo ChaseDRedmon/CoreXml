@@ -20,7 +20,7 @@ public sealed class FifthEditionNamespaceWriterTests
     public void First_use_declares_fifth_edition_prefixes_and_names(string prefix, string local)
     {
         var sink = new ArrayBufferWriter<byte>();
-        using var w = new FifthEditionXmlWriter(sink, namespaceAware: true);
+        using var w = new CoreUtf8XmlWriter(sink, namespaceAware: true);
         w.WriteStartElement(prefix, local, "urn:e&x");
         w.WriteAttributeString("a", local, "urn:a", "é😀<&\"\r\n\t");
         w.WriteAttributeString("xml", "lang", Xml, "en");
@@ -34,7 +34,7 @@ public sealed class FifthEditionNamespaceWriterTests
     public void Default_namespace_reset_and_restore_do_not_namespace_plain_attributes()
     {
         var sink = new ArrayBufferWriter<byte>();
-        using var w = new FifthEditionXmlWriter(sink, namespaceAware: true);
+        using var w = new CoreUtf8XmlWriter(sink, namespaceAware: true);
         w.WriteStartElement("", "r", "urn:d");
         Assert.Equal("", w.LookupPrefix("urn:d"));
         w.WriteAttributeString("a", "v");
@@ -54,7 +54,7 @@ public sealed class FifthEditionNamespaceWriterTests
     public void Inherited_bindings_child_shadow_and_alias_lookup_restore_on_pop()
     {
         var sink = new ArrayBufferWriter<byte>();
-        using var w = new FifthEditionXmlWriter(sink, namespaceAware: true);
+        using var w = new CoreUtf8XmlWriter(sink, namespaceAware: true);
         Assert.Equal("xml", w.LookupPrefix(Xml));
         Assert.Equal("", w.LookupPrefix(""));
         Assert.Null(w.LookupPrefix("urn:missing"));
@@ -104,7 +104,7 @@ public sealed class FifthEditionNamespaceWriterTests
     public void Same_local_attributes_in_distinct_uris_are_accepted()
     {
         var sink = new ArrayBufferWriter<byte>();
-        using var w = new FifthEditionXmlWriter(sink, namespaceAware: true);
+        using var w = new CoreUtf8XmlWriter(sink, namespaceAware: true);
         w.WriteStartElement("r");
         w.WriteAttributeString("p", "a", "urn:p", "1");
         w.WriteAttributeString("q", "a", "urn:q", "2");
@@ -117,7 +117,7 @@ public sealed class FifthEditionNamespaceWriterTests
     public void Attributes_keep_call_order_with_declarations_at_first_use()
     {
         var sink = new ArrayBufferWriter<byte>();
-        using var w = new FifthEditionXmlWriter(sink, namespaceAware: true);
+        using var w = new CoreUtf8XmlWriter(sink, namespaceAware: true);
         w.WriteStartElement("r");
         w.WriteAttributeString("first", "0");
         w.WriteAttributeString("p", "a", "urn:p", "1");
@@ -134,7 +134,7 @@ public sealed class FifthEditionNamespaceWriterTests
     {
         const string literal = "<p:r xmlns:p=\"u\"/>";
         var sink = new ArrayBufferWriter<byte>();
-        using (var w = new FifthEditionXmlWriter(sink, maxAttributes: 1, maxDocumentBytes: Encoding.UTF8.GetByteCount(literal), namespaceAware: true))
+        using (var w = new CoreUtf8XmlWriter(sink, maxAttributes: 1, maxDocumentBytes: Encoding.UTF8.GetByteCount(literal), namespaceAware: true))
         { w.WriteStartElement("p", "r", "u"); w.WriteEndElement(); w.Flush(); }
         Assert.Equal(Encoding.UTF8.GetBytes(literal), sink.WrittenSpan.ToArray());
         Reject(w => { w.WriteStartElement("p", "r", "u"); w.WriteAttributeString("a", "v"); w.WriteEndElement(); w.Flush(); }, attributes: 1);
@@ -148,7 +148,7 @@ public sealed class FifthEditionNamespaceWriterTests
     public void Child_generated_declaration_quota_failure_preserves_only_completed_parent_bytes()
     {
         var sink = new ArrayBufferWriter<byte>();
-        var w = new FifthEditionXmlWriter(sink, maxAttributes: 1, namespaceAware: true);
+        var w = new CoreUtf8XmlWriter(sink, maxAttributes: 1, namespaceAware: true);
         w.WriteStartElement("p", "r", "urn:parent");
         w.WriteString(""); // Commit the parent before staging the rejected child.
         byte[] before = sink.WrittenSpan.ToArray();
@@ -176,7 +176,7 @@ public sealed class FifthEditionNamespaceWriterTests
     {
         string uri = new string('u', 128);
         var sink = new ArrayBufferWriter<byte>();
-        var w = new FifthEditionXmlWriter(sink, maxDocumentBytes: budget, namespaceAware: true);
+        var w = new CoreUtf8XmlWriter(sink, maxDocumentBytes: budget, namespaceAware: true);
         w.WriteStartElement("p", "r", uri);
         int accepted = budget / uri.Length;
         for (int i = 0; i < accepted; i++)
@@ -213,20 +213,20 @@ public sealed class FifthEditionNamespaceWriterTests
         foreach (bool explicitFalse in new[] { false, true })
         {
             var sink = new ArrayBufferWriter<byte>();
-            using var w = explicitFalse ? new FifthEditionXmlWriter(sink, namespaceAware: false) : new FifthEditionXmlWriter(sink);
+            using var w = explicitFalse ? new CoreUtf8XmlWriter(sink, namespaceAware: false) : new CoreUtf8XmlWriter(sink);
             w.WriteStartElement("r"); w.WriteAttributeString("a", "<&"); w.WriteEndElement(); w.Flush();
             Assert.Equal("<r a=\"&lt;&amp;\"/>"u8.ToArray(), sink.WrittenSpan.ToArray());
             var rejectedSink = new ArrayBufferWriter<byte>();
-            var rejected = explicitFalse ? new FifthEditionXmlWriter(rejectedSink, namespaceAware: false) : new FifthEditionXmlWriter(rejectedSink);
+            var rejected = explicitFalse ? new CoreUtf8XmlWriter(rejectedSink, namespaceAware: false) : new CoreUtf8XmlWriter(rejectedSink);
             Assert.Throws<NotSupportedException>(() => rejected.WriteStartElement("p", "r", "u"));
             Assert.Equal(CoreXmlWriteState.Error, rejected.WriteState); rejected.Close();
         }
     }
 
-    private static void Reject(Action<FifthEditionXmlWriter> action, int attributes = 64, int bytes = 1048576, int depth = 64, int name = 256, string priorWire = "")
+    private static void Reject(Action<CoreUtf8XmlWriter> action, int attributes = 64, int bytes = 1048576, int depth = 64, int name = 256, string priorWire = "")
     {
         var sink = new ArrayBufferWriter<byte>();
-        var w = new FifthEditionXmlWriter(sink, maxDepth: depth, maxNameLength: name, maxAttributes: attributes, maxDocumentBytes: bytes, namespaceAware: true);
+        var w = new CoreUtf8XmlWriter(sink, maxDepth: depth, maxNameLength: name, maxAttributes: attributes, maxDocumentBytes: bytes, namespaceAware: true);
         var error = Xunit.Record.Exception(() => action(w));
         Assert.True(error is ArgumentException or InvalidOperationException or NotSupportedException or FormatException,
             $"Expected contract rejection, got {error?.GetType().Name ?? "no exception"}");
@@ -244,7 +244,7 @@ public sealed class FifthEditionNamespaceWriterTests
     {
         byte[] bytes = sink.WrittenSpan.ToArray();
         Assert.Equal(Encoding.UTF8.GetBytes(literal), bytes);
-        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new StandardXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
         var trace = new List<string>();
         while (reader.Read())
         {

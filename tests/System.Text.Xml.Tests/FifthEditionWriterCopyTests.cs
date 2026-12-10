@@ -21,7 +21,7 @@ public sealed class FifthEditionWriterCopyTests
         string source = $"<{p}:root xmlns:{p}=\"urn:p\" xmlns:{a}=\"urn:a\" xmlns:unused=\"urn:unused\" xmlns=\"urn:d\" {a}:id=\"é&amp;&quot;&#xD;&#xA;&#x9;\" plain=\"v\"><child xmlns=\"\" {p}:id=\"1\"><{p}:inner xmlns:{p}=\"urn:inner\" {p}:id=\"2\"/></child><sibling {p}:id=\"3\">text&lt;&amp;</sibling></{p}:root>";
         var sink = new ArrayBufferWriter<byte>();
         // No DOM reconstruction or manual event replay: owned WriteNode consumes the original XML.
-        using (var reader = new CandidateXmlReader(new StringReader(source), bufferSize: 1, historicalExperimentalSemantics: true))
+        using (var reader = new StandardXmlReader(new StringReader(source), bufferSize: 1, historicalExperimentalSemantics: true))
         using (CoreXmlWriter writer = New(sink))
         {
             Assert.True(reader.Read());
@@ -42,7 +42,7 @@ public sealed class FifthEditionWriterCopyTests
     {
         const string source = "<p:r xmlns:p=\"u\" xmlns:q=\"unused\" p:a=\"&amp;\"><c xmlns=\"d\"><n xmlns=\"\"/></c><p:s/></p:r>";
         var sink = new ArrayBufferWriter<byte>();
-        using (var reader = new CandidateXmlReader(new StringReader(source), bufferSize: 1, historicalExperimentalSemantics: true))
+        using (var reader = new StandardXmlReader(new StringReader(source), bufferSize: 1, historicalExperimentalSemantics: true))
         using (CoreXmlWriter writer = New(sink))
         {
             Assert.True(reader.Read());
@@ -58,7 +58,7 @@ public sealed class FifthEditionWriterCopyTests
     public void Copy_consumes_one_subtree_and_honors_default_attribute_selection(bool defaults, string expected)
     {
         const string source = "<!DOCTYPE r [<!ATTLIST p:item flag CDATA 'on'>]><r xmlns:p='urn:p'><p:item xmlns:q='urn:q' kind='q:T'/><next/></r>";
-        using var reader = new CandidateXmlReader(new StringReader(source), allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new StandardXmlReader(new StringReader(source), allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
         Assert.True(reader.ReadToFollowing("item", "urn:p"));
         var sink = new ArrayBufferWriter<byte>();
         using (var writer = New(sink)) writer.WriteNode(reader, defaults);
@@ -143,7 +143,7 @@ public sealed class FifthEditionWriterCopyTests
     {
         const string literal = "<p:r xmlns:p=\"u\" xmlns:q=\"é&amp;\"/>";
         int bytes = Encoding.UTF8.GetByteCount(literal);
-        void Write(FifthEditionXmlWriter w)
+        void Write(CoreUtf8XmlWriter w)
         {
             w.WriteStartElement("p", "r", "u");
             Declare(w, "p", "u"); // Coalesces with auto binding: one serialized slot, not two.
@@ -173,24 +173,24 @@ public sealed class FifthEditionWriterCopyTests
     public void Older_modes_keep_declaration_rejection_and_wire(bool namespaceAware)
     {
         var sink = new ArrayBufferWriter<byte>();
-        using (var w = new FifthEditionXmlWriter(sink, namespaceAware: namespaceAware))
+        using (var w = new CoreUtf8XmlWriter(sink, namespaceAware: namespaceAware))
         { w.WriteStartElement("r"); w.WriteAttributeString("a", "<&"); w.WriteEndElement(); }
         Assert.Equal("<r a=\"&lt;&amp;\"/>"u8.ToArray(), sink.WrittenSpan.ToArray());
         sink = new ArrayBufferWriter<byte>();
-        using var rejected = new FifthEditionXmlWriter(sink, namespaceAware: namespaceAware, explicitNamespaceDeclarations: false);
+        using var rejected = new CoreUtf8XmlWriter(sink, namespaceAware: namespaceAware, explicitNamespaceDeclarations: false);
         rejected.WriteStartElement("r");
         Assert.NotNull(Xunit.Record.Exception(() => Declare(rejected, "p", "u")));
         Assert.Equal(CoreXmlWriteState.Error, rejected.WriteState);
         Assert.Equal(namespaceAware ? Array.Empty<byte>() : "<r"u8.ToArray(), sink.WrittenSpan.ToArray());
     }
 
-    private static FifthEditionXmlWriter New(ArrayBufferWriter<byte> sink, int attributes = 64, int bytes = 1048576) =>
+    private static CoreUtf8XmlWriter New(ArrayBufferWriter<byte> sink, int attributes = 64, int bytes = 1048576) =>
         new(sink, maxAttributes: attributes, maxDocumentBytes: bytes, namespaceAware: true, explicitNamespaceDeclarations: true);
 
     private static void Declare(CoreXmlWriter w, string prefix, string uri) =>
         w.WriteAttributeString(prefix.Length == 0 ? "" : "xmlns", prefix.Length == 0 ? "xmlns" : prefix, Xmlns, uri);
 
-    private static void Reject(Action<FifthEditionXmlWriter> action, int attributes = 64, int bytes = 1048576, string prior = "")
+    private static void Reject(Action<CoreUtf8XmlWriter> action, int attributes = 64, int bytes = 1048576, string prior = "")
     {
         var sink = new ArrayBufferWriter<byte>();
         var w = New(sink, attributes, bytes);
@@ -207,7 +207,7 @@ public sealed class FifthEditionWriterCopyTests
 
     private static string[] Trace(string xml, bool spelling)
     {
-        using var r = new CandidateXmlReader(new StringReader(xml), bufferSize: 1, historicalExperimentalSemantics: true);
+        using var r = new StandardXmlReader(new StringReader(xml), bufferSize: 1, historicalExperimentalSemantics: true);
         var result = new List<string>();
         while (r.Read())
         {

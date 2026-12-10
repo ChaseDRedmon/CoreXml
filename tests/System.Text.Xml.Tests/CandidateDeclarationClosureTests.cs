@@ -199,11 +199,11 @@ public sealed class CandidateDeclarationClosureTests
         }
     }
 
-    private static CandidateXmlReader Open(TextReader text, Stream stream, bool bytes, bool dtd = false) => bytes
-        ? new CandidateXmlReader(stream, allowDtd: dtd, bufferSize: 64, historicalExperimentalSemantics: true)
-        : new CandidateXmlReader(text, allowDtd: dtd, bufferSize: 64, historicalExperimentalSemantics: true);
+    private static StandardXmlReader Open(TextReader text, Stream stream, bool bytes, bool dtd = false) => bytes
+        ? new StandardXmlReader(stream, allowDtd: dtd, bufferSize: 64, historicalExperimentalSemantics: true)
+        : new StandardXmlReader(text, allowDtd: dtd, bufferSize: 64, historicalExperimentalSemantics: true);
 
-    private static void AssertFailed(CandidateXmlReader reader)
+    private static void AssertFailed(StandardXmlReader reader)
     {
         Assert.Null(reader.Dtd);
         Assert.Null(reader.UnresolvedReference);

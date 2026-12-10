@@ -17,7 +17,7 @@ public sealed class CandidateSourceReadCountTests
         foreach (int buffer in new[] { 1, 64 })
         {
             using var source = new BadCountStream(afterDeclaration, oversized);
-            using var reader = new CandidateXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             Assert.Equal(0, source.ReadCalls);
             if (afterDeclaration)
             {
