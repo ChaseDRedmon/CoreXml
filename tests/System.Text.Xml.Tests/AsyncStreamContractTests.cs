@@ -144,7 +144,8 @@ public sealed class AsyncStreamContractTests
     public async Task Unsupported_and_converter_contracts_fail_before_transport_or_getters()
     {
         using var stream = new Transport();
-        await Assert.ThrowsAsync<NotSupportedException>(() => XmlSerializer.DeserializeAsync<Flat>(stream).AsTask());
+        var missingResolver = new XmlSerializerOptions { TypeInfoResolver = XmlTypeInfoResolver.Combine() };
+        await Assert.ThrowsAsync<NotSupportedException>(() => XmlSerializer.DeserializeAsync<Flat>(stream, missingResolver).AsTask());
         var converted = new XmlSerializerOptions();
         converted.Converters.Add(new IntConverter());
         await Assert.ThrowsAsync<NotSupportedException>(() => XmlSerializer.DeserializeAsync<int>(stream, converted).AsTask());
@@ -154,7 +155,6 @@ public sealed class AsyncStreamContractTests
         Assert.Throws<NotSupportedException>(() => XmlSerializer.DeserializeAsyncEnumerable<int>(stream,
             new XmlSerializerOptions { AllowDtd = true }));
         Assert.Throws<ArgumentOutOfRangeException>(() => new XmlSerializerOptions().MaxCharactersInDocument = 0);
-        var missingResolver = new XmlSerializerOptions { TypeInfoResolver = XmlTypeInfoResolver.Combine() };
         Assert.Throws<NotSupportedException>(() => { _ = XmlSerializer.SerializeAsync(stream, new Flat(), missingResolver); });
         Assert.Throws<NotSupportedException>(() => { _ = XmlSerializer.SerializeAsync<object>(stream, new object()); });
         Assert.Equal(0, stream.Reads);

@@ -30,10 +30,16 @@ public static partial class XmlSerializer
         cancellationToken.ThrowIfCancellationRequested();
         options = Prepare(options);
         var type = ValidateRootType(typeof(T));
-        if (!Scalar.IsSupported(type) || options.FindConverter(type) is not null)
-            throw new NotSupportedException("Asynchronous reading supports only built-in scalar contracts without custom converters.");
         if (options.AllowDtd || options.MaxCharactersInDocument <= 0 || options.MaxCharactersFromEntities <= 0)
             throw new NotSupportedException("Asynchronous reading requires prohibited DTDs and finite character quotas.");
+        if (options.FindConverter(type) is not null)
+            throw new NotSupportedException("Asynchronous reading supports only contracts without custom converters.");
+        if (!Scalar.IsSupported(type))
+        {
+            if (useCandidate)
+                throw new NotSupportedException("Asynchronous candidate reading supports only built-in scalar contracts.");
+            return (T?)await StartStreamingFromStreamAsync(xml, type, options, rootInfo: null, context: null, cancellationToken).ConfigureAwait(false);
+        }
         // Match the synchronous built-in scalar route: resolver metadata does not override its root.
         XmlTypeInfo? rootInfo = null;
         var root = RootName(type, options, ref rootInfo);
