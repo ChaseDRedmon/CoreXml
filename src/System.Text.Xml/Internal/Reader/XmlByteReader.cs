@@ -64,14 +64,15 @@ internal sealed class XmlByteReader : CoreXmlReader
     {
     }
 
-    internal XmlByteReader(byte[] bytes, int length, XmlSerializerOptions options, bool normalizeParserFailures = false)
+    internal XmlByteReader(byte[] bytes, int length, XmlSerializerOptions options, bool normalizeParserFailures = false, bool validatedUtf8 = false)
         : this(bytes, length,
             (options ?? throw new ArgumentNullException(nameof(options))).MaxCharactersInDocument,
             options.MaxDepth,
             options.XmlEdition,
             options.AllowDtd,
             options.MaxCharactersFromEntities,
-            normalizeParserFailures)
+            normalizeParserFailures,
+            validatedUtf8)
     {
     }
 
@@ -79,12 +80,12 @@ internal sealed class XmlByteReader : CoreXmlReader
         Xml10Edition xmlEdition = Xml10Edition.Fifth, bool allowDtd = false,
         long entityLimit = 1024 * 1024, bool normalizeParserFailures = false)
         : this(bytes, (bytes ?? throw new ArgumentNullException(nameof(bytes))).Length,
-            documentLimit, maxDepth, xmlEdition, allowDtd, entityLimit, normalizeParserFailures)
+            documentLimit, maxDepth, xmlEdition, allowDtd, entityLimit, normalizeParserFailures, validatedUtf8: false)
     {
     }
 
     internal XmlByteReader(byte[] bytes, int length, long documentLimit, int maxDepth,
-        Xml10Edition xmlEdition, bool allowDtd, long entityLimit, bool normalizeParserFailures)
+        Xml10Edition xmlEdition, bool allowDtd, long entityLimit, bool normalizeParserFailures, bool validatedUtf8 = false)
     {
         _bytes = bytes ?? throw new ArgumentNullException(nameof(bytes));
         ArgumentOutOfRangeException.ThrowIfNegative(length);
@@ -116,7 +117,7 @@ internal sealed class XmlByteReader : CoreXmlReader
 
         int startPos = utf8Bom ? 3 : 0;
         ReadOnlySpan<byte> payload = bytes.AsSpan(startPos, length - startPos);
-        if (!Utf8.IsValid(payload))
+        if (!validatedUtf8 && !Utf8.IsValid(payload))
         {
             var failure = new ParserFailure(ParserErrorCode.MalformedDocument, "Invalid UTF-8 byte sequence.", Location);
             throw normalizeParserFailures
@@ -465,7 +466,7 @@ internal sealed class XmlByteReader : CoreXmlReader
             {
                 _pos++;
                 if (_pos >= _length || _bytes[_pos] != (byte)'>')
-                    throw new ParserFailure(ParserErrorCode.MalformedDocument, "Malformed start tag.", Location);
+                    throw new ParserFailure(ParserErrorCode.MalformedDocument, "Expected '>'.", Location);
                 _pos++;
             }
             else
@@ -530,7 +531,7 @@ internal sealed class XmlByteReader : CoreXmlReader
                     selfClosing = true;
                     _pos++;
                     if (_pos >= _length || _bytes[_pos] != (byte)'>')
-                        throw new ParserFailure(ParserErrorCode.MalformedDocument, "Malformed start tag.", Location);
+                        throw new ParserFailure(ParserErrorCode.MalformedDocument, "Expected '>'.", Location);
                     _pos++;
                     break;
                 }
@@ -548,7 +549,12 @@ internal sealed class XmlByteReader : CoreXmlReader
             while (_pos < _length && IsNameByte(_bytes[_pos])) _pos++;
             ReadOnlySpan<byte> attrNameSpan = _bytes.AsSpan(anStart, _pos - anStart);
             if (!XmlNameCharacters.TryValidateUtf8QName(attrNameSpan, _fourthEdition, out _))
-                RequireFallback("Invalid XML attribute name.");
+            {
+                int firstColon = attrNameSpan.IndexOf((byte)':');
+                bool multipleColons = firstColon > 0 && firstColon + 1 < attrNameSpan.Length &&
+                    attrNameSpan.Slice(firstColon + 1).IndexOf((byte)':') > 0;
+                RequireFallback(multipleColons ? "Expected '='." : "Invalid XML name character.");
+            }
             string attrFullName = _nameTable.AddUtf8(attrNameSpan);
 
             if (usingLexicalSet)
@@ -615,15 +621,15 @@ internal sealed class XmlByteReader : CoreXmlReader
             {
                 string nsName = string.Equals(attrFullName, "xmlns", StringComparison.Ordinal) ? string.Empty : attrFullName["xmlns:".Length..];
                 if (string.Equals(nsName, "xml", StringComparison.Ordinal) && !string.Equals(value, XmlNamespaceUri, StringComparison.Ordinal))
-                    RequireFallback("The 'xml' prefix is reserved for the XML namespace.");
+                    RequireFallback("Invalid namespace declaration: the 'xml' prefix is reserved for the XML namespace.");
                 if (string.Equals(nsName, "xmlns", StringComparison.Ordinal))
-                    RequireFallback("The 'xmlns' prefix is reserved and cannot be declared.");
+                    RequireFallback("Invalid namespace declaration: the 'xmlns' prefix is reserved and cannot be declared.");
                 if (!string.Equals(nsName, "xml", StringComparison.Ordinal) && string.Equals(value, XmlNamespaceUri, StringComparison.Ordinal))
-                    RequireFallback("The XML namespace is reserved for the 'xml' prefix.");
+                    RequireFallback("Invalid namespace declaration: the XML namespace is reserved for the 'xml' prefix.");
                 if (!string.Equals(nsName, "xmlns", StringComparison.Ordinal) && string.Equals(value, XmlNsUri, StringComparison.Ordinal))
-                    RequireFallback("The xmlns namespace is reserved for the 'xmlns' prefix.");
+                    RequireFallback("Invalid namespace declaration: the xmlns namespace is reserved for the 'xmlns' prefix.");
                 if (nsName.Length > 0 && value.Length == 0)
-                    RequireFallback("Prefix unbinding is not allowed in XML 1.0.");
+                    RequireFallback("Invalid namespace declaration: prefix unbinding is not allowed in XML 1.0.");
                 (_declarations ??= new List<(string, string)>(2)).Add((nsName, value));
                 rawAttrs.Add(new RawAttribute(attrFullName, value, true, (char)quote, anStart));
             }
@@ -1058,8 +1064,12 @@ internal sealed class XmlByteReader : CoreXmlReader
                     val = hex ? val * 16 + HexValue(_bytes[j]) : val * 10 + (_bytes[j] - (byte)'0');
                 j++;
             }
-            if (j == start || j >= _length || _bytes[j] != (byte)';')
+            if (j == start)
+                throw new ParserFailure(ParserErrorCode.MalformedSubset, "Character reference requires digits.", Location);
+            if (j >= _length || _bytes[j] != (byte)';')
                 throw new ParserFailure(ParserErrorCode.MalformedSubset, "Malformed numeric character reference.", Location);
+            if (val > 0x10FFFF)
+                throw new ParserFailure(ParserErrorCode.MalformedSubset, "Character reference exceeds the Unicode range.", Location);
             if (!IsXmlChar(val))
                 throw new ParserFailure(ParserErrorCode.MalformedDocument, "Invalid character reference.", Location);
             return j + 1;
@@ -1163,6 +1173,8 @@ internal sealed class XmlByteReader : CoreXmlReader
 
     private void RequireFallback(string reason)
     {
+        if (_normalizeParserFailures)
+            throw new ParserFailure(ParserErrorCode.MalformedDocument, reason, Location);
         RequiresFallback = true;
         throw new XmlByteReaderFallbackException(reason);
     }
