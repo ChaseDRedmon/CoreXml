@@ -582,7 +582,7 @@ internal static partial class ReflectionFastWrite
                 if (p.ShouldSerialize is not null || p.IsRequired || p.DefaultValueTest is not null) return null;
                 if (p.IgnoreCondition is not null) return null;
 
-                PropertyInfo? autoProp = ResolveAutoProperty(type, p);
+                PropertyInfo? autoProp = RuntimeFeature.IsDynamicCodeSupported ? ResolveAutoProperty(type, p) : null;
                 if (autoProp is null) allAutoProps = false;
 
                 if (p.Kind == XmlMemberKind.Attribute)
@@ -780,6 +780,8 @@ internal static partial class ReflectionFastWrite
         literals.Add(fp.NilTag);        // +3
     }
 
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fast write handles AOT without IL inspection.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2070", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported; interpreted fast write handles AOT without property reflection.")]
     private static PropertyInfo? ResolveAutoProperty(Type ownerType, XmlPropertyInfo p)
     {
         if (p.ClrProperty is { GetMethod: { } gm } direct)
@@ -801,6 +803,7 @@ internal static partial class ReflectionFastWrite
         return null;
     }
 
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Guarded by RuntimeFeature.IsDynamicCodeSupported via ResolveAutoProperty.")]
     private static MethodInfo? TryExtractDirectAutoGetter(MethodInfo delMethod, Type ownerType, Type propType)
     {
         byte[]? il = delMethod.GetMethodBody()?.GetILAsByteArray();

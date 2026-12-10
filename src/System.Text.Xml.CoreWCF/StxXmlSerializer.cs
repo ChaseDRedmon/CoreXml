@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Concurrent;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Threading;
 using System.Xml;
@@ -367,6 +368,8 @@ namespace System.Text.Xml.CoreWCF
             Interlocked.Decrement(ref s_coreReaderPoolCount);
         }
 
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
+        [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF operation dispatch is reflection-based; this package intentionally does not declare IsAotCompatible.")]
         private static void WriteNonScalarPart(XmlDictionaryWriter writer, object value, PartInfo part, XmlSerializerContext serializerContext, bool contentsOnly)
         {
             if (IsCollectionType(part.Type))
@@ -433,6 +436,8 @@ namespace System.Text.Xml.CoreWCF
         private static readonly ConcurrentDictionary<(Type, string, string), XmlTypeInfo> _collectionTypeInfoCache = new();
         private static readonly ConcurrentDictionary<Type, EnumContract> _enumContracts = new();
 
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF reflection fallback options; this package intentionally does not declare IsAotCompatible.")]
+        [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF reflection fallback options; this package intentionally does not declare IsAotCompatible.")]
         private static XmlSerializerOptions CreatePlainReflectionOptions()
         {
             var options = new XmlSerializerOptions();
@@ -440,6 +445,8 @@ namespace System.Text.Xml.CoreWCF
             return options;
         }
 
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF reflection collection options; this package intentionally does not declare IsAotCompatible.")]
+        [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF reflection collection options; this package intentionally does not declare IsAotCompatible.")]
         private static XmlSerializerOptions CreateCollectionPartOptions()
         {
             var options = new XmlSerializerOptions { UseXsiTypeDiscriminator = true };

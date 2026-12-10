@@ -275,6 +275,8 @@ internal static class Scalar
         public string? OversizedMessage { get; }
         public object ZeroBox { get; }
 
+        [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2070",
+            Justification = "Source-generated XmlSerializerContext roots PublicFields for all reachable enum types via DynamicDependency; reflection entrypoints carry RequiresUnreferencedCode.")]
         public EnumContract(Type enumType)
         {
             // Stock orders exact-match preference and decomposition by declaration (metadata) order:

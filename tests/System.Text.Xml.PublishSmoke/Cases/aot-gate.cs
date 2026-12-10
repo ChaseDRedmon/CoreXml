@@ -1,0 +1,491 @@
+using System.IO.Pipelines;
+using System.Net;
+using System.Net.Http;
+using System.Net.Http.Headers;
+using System.Net.Http.Xml;
+using System.Runtime.CompilerServices;
+using System.Text;
+using System.Text.Xml;
+using System.Text.Xml.AspNetCore;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
+using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.Http.Features;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.ApplicationParts;
+using Microsoft.AspNetCore.Mvc.Formatters;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
+using Microsoft.AspNetCore.Mvc.ModelBinding.Metadata;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Serializer = System.Text.Xml.XmlSerializer;
+
+namespace SystemTextXml.PublishSmoke;
+
+internal static class AotGateProgram
+{
+    private static async Task<int> Main(string[] args)
+    {
+        try
+        {
+            Require(args.Length == 1 && args[0] is "jit" or "aot", "Expected: jit|aot");
+            Require(Environment.Version == new Version(10, 0, 8), "Expected runtime 10.0.8");
+            Require(RuntimeFeature.IsDynamicCodeSupported == (args[0] == "jit"), "Unexpected dynamic-code runtime mode");
+            Console.WriteLine($"RUNTIME {Environment.Version} {args[0]}");
+
+            await VerifySourceGeneratedCoreRoundTripsAsync();
+            await VerifyPolymorphismAndConverterAsync();
+            await VerifyHttpXmlContextOverloadsAsync();
+            await VerifyAspNetCoreContextFormattersAsync();
+
+            Console.WriteLine("PASS aot-gate");
+            return 0;
+        }
+        catch (Exception error)
+        {
+            Console.Error.WriteLine(error);
+            return 1;
+        }
+    }
+
+    private static GateOrder CreateSampleOrder()
+    {
+        byte[] payload = new byte[4096];
+        for (int i = 0; i < payload.Length; i++)
+            payload[i] = (byte)((i * 31 + 7) & 0xFF);
+
+        return new GateOrder
+        {
+            Id = "ORD-42",
+            Revision = 3,
+            Status = GateOrderStatus.Approved,
+            Flags = GateOrderFlags.Express | GateOrderFlags.Insured,
+            Codes = [10, 20, 30],
+            Tags = ["urgent", "xml"],
+            Lines =
+            [
+                new GateLine { Sku = "SKU-1", Quantity = 2, Price = 19.95m },
+                new GateLine { Sku = "SKU-2", Quantity = 5, Price = 4.50m },
+            ],
+            UnwrappedEntries =
+            [
+                new GateLine { Sku = "UW-1", Quantity = 1, Price = 99.00m },
+                new GateLine { Sku = "UW-2", Quantity = 3, Price = 12.25m },
+            ],
+            Lookup = new Dictionary<string, GateLine>
+            {
+                ["primary"] = new GateLine { Sku = "MAP-1", Quantity = 4, Price = 7.75m },
+            },
+            Attachment = payload,
+        };
+    }
+
+    private static void AssertOrderEqual(GateOrder expected, GateOrder? actual, string stage)
+    {
+        Require(actual is not null, $"{stage}: null deserialized order");
+        Require(actual!.Id == expected.Id, $"{stage}: Id mismatch");
+        Require(actual.Revision == expected.Revision, $"{stage}: Revision mismatch");
+        Require(actual.Status == expected.Status, $"{stage}: Status mismatch");
+        Require(actual.Flags == expected.Flags, $"{stage}: Flags mismatch");
+        Require(actual.Codes.SequenceEqual(expected.Codes), $"{stage}: int[] Codes mismatch");
+        Require(actual.Tags.SetEquals(expected.Tags), $"{stage}: HashSet Tags mismatch");
+        Require(actual.Lines.Count == expected.Lines.Count && actual.Lines[1].Sku == "SKU-2" && actual.Lines[1].Price == 4.50m, $"{stage}: Lines mismatch");
+        Require(actual.UnwrappedEntries.Count == 2 && actual.UnwrappedEntries[0].Sku == "UW-1" && actual.UnwrappedEntries[1].Quantity == 3, $"{stage}: UnwrappedEntries mismatch");
+        Require(actual.Lookup.Count == 1 && actual.Lookup["primary"].Sku == "MAP-1", $"{stage}: Dictionary Lookup mismatch");
+        Require(actual.Attachment.AsSpan().SequenceEqual(expected.Attachment), $"{stage}: Base64 Attachment mismatch");
+    }
+
+    private static async Task VerifySourceGeneratedCoreRoundTripsAsync()
+    {
+        GateContext context = GateContext.Default;
+        GateOrder sample = CreateSampleOrder();
+
+        // 1. Sync string + ReadOnlySpan<char>
+        string xml = Serializer.Serialize(sample, context);
+        Require(xml.Contains("xmlns=\"urn:stx:aot-gate\"", StringComparison.Ordinal), "Expected namespace in serialized XML");
+        AssertOrderEqual(sample, Serializer.Deserialize<GateOrder>(xml, context), "sync-string");
+        AssertOrderEqual(sample, Serializer.Deserialize<GateOrder>(xml.AsSpan(), context), "sync-char-span");
+
+        // 2. Sync UTF-8 bytes + ReadOnlySpan<byte>
+        byte[] utf8 = Serializer.SerializeToUtf8Bytes(sample, context);
+        AssertOrderEqual(sample, Serializer.Deserialize<GateOrder>(utf8.AsSpan(), context), "sync-utf8-span");
+
+        // 3. Sync Stream
+        using (var ms = new MemoryStream())
+        {
+            Serializer.Serialize(ms, sample, context);
+            ms.Position = 0;
+            AssertOrderEqual(sample, Serializer.Deserialize<GateOrder>(ms, context), "sync-stream");
+        }
+
+        // 4. Async PipeWriter + PipeReader (exercises generated chunked PipeWriter + streaming PipeReader)
+        var pipe = new Pipe(new PipeOptions(pauseWriterThreshold: 1024, resumeWriterThreshold: 512));
+        Task writeTask = Task.Run(async () =>
+        {
+            await Serializer.SerializeAsync(pipe.Writer, sample, context);
+            await pipe.Writer.CompleteAsync();
+        });
+        GateOrder? fromPipe = await Serializer.DeserializeAsync<GateOrder>(pipe.Reader, context);
+        await pipe.Reader.CompleteAsync();
+        await writeTask;
+        AssertOrderEqual(sample, fromPipe, "async-pipe");
+
+        // 5. Async Stream
+        using (var ms = new MemoryStream())
+        {
+            await Serializer.SerializeAsync(ms, sample, context);
+            ms.Position = 0;
+            GateOrder? fromStream = await Serializer.DeserializeAsync<GateOrder>(ms, context);
+            AssertOrderEqual(sample, fromStream, "async-stream");
+        }
+
+        // 6. Unreferenced enum values deserialized from raw XML (verifies enum field preservation under trimming/AOT)
+        const string unrefEnumXml = "<Order id=\"E-1\" rev=\"1\" xmlns=\"urn:stx:aot-gate\"><Status>Archived</Status><Flags>SignatureRequired</Flags></Order>";
+        GateOrder? enumOrder = Serializer.Deserialize<GateOrder>(unrefEnumXml, context);
+        Require(enumOrder is not null && enumOrder.Status == GateOrderStatus.Archived && enumOrder.Flags == GateOrderFlags.SignatureRequired,
+            "Unreferenced enum deserialization mismatch");
+
+        Console.WriteLine("  OK core sync + async PipeReader/PipeWriter round-trips");
+    }
+
+    private static async Task VerifyPolymorphismAndConverterAsync()
+    {
+        // Polymorphic base/derived round-trip using generated derived XmlTypeInfo + WithDerivedTypes (zero reflection).
+        var polyContext = new PolymorphicGateContext();
+        GateShipment baseValue = new PriorityGateShipment { Tracking = "TRK-99", PriorityLevel = 1 };
+        string polyXml = Serializer.Serialize<GateShipment>(baseValue, polyContext);
+        GateShipment? polyCopy = Serializer.Deserialize<GateShipment>(polyXml, polyContext);
+        Require(polyCopy is PriorityGateShipment { Tracking: "TRK-99", PriorityLevel: 1 }, "Polymorphic sync round-trip mismatch: " + polyXml);
+
+        var pipe = new Pipe();
+        await Serializer.SerializeAsync<GateShipment>(pipe.Writer, baseValue, polyContext);
+        await pipe.Writer.CompleteAsync();
+        GateShipment? polyAsync = await Serializer.DeserializeAsync<GateShipment>(pipe.Reader, polyContext);
+        await pipe.Reader.CompleteAsync();
+        Require(polyAsync is PriorityGateShipment { Tracking: "TRK-99", PriorityLevel: 1 }, "Polymorphic async pipe round-trip mismatch");
+
+        // Custom XmlConverter<T> round-trip using context constructor with custom options.
+        var converter = new PrefixTagConverter();
+        var converterOptions = new XmlSerializerOptions();
+        converterOptions.Converters.Add(converter);
+        var converterContext = new ConverterGateContext(converterOptions);
+        var tagged = new TaggedRecord { Label = new GateTag { Text = "alpha" }, Count = 7 };
+        string tagXml = Serializer.Serialize(tagged, converterContext);
+        Require(tagXml.Contains("<Label>tag:alpha</Label>", StringComparison.Ordinal), "Custom converter wire mismatch: " + tagXml);
+        TaggedRecord? tagCopy = Serializer.Deserialize<TaggedRecord>(tagXml, converterContext);
+        Require(tagCopy is not null && tagCopy.Label.Text == "alpha" && tagCopy.Count == 7, "Custom converter readback mismatch");
+        Require(converter.Writes == 1 && converter.Reads == 1, "Custom converter invocation count mismatch");
+
+        Console.WriteLine("  OK polymorphism + custom XmlConverter<T>");
+    }
+
+    private static async Task VerifyHttpXmlContextOverloadsAsync()
+    {
+        GateContext context = GateContext.Default;
+        GateOrder sample = CreateSampleOrder();
+
+        // Direct XmlContent.Create + ReadFromXmlAsync
+        using (XmlContent direct = XmlContent.Create(sample, context))
+        {
+            GateOrder? directCopy = await direct.ReadFromXmlAsync<GateOrder>(context);
+            AssertOrderEqual(sample, directCopy, "http-direct-content");
+        }
+
+        // HttpClient Get/Post/Put/Patch/Delete context overloads over an in-memory echo handler
+        using var handler = new EchoXmlHandler();
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("https://aot.local/") };
+
+        using HttpResponseMessage postResp = await client.PostAsXmlAsync("orders", sample, context);
+        postResp.EnsureSuccessStatusCode();
+        AssertOrderEqual(sample, await postResp.Content.ReadFromXmlAsync<GateOrder>(context), "http-post");
+
+        GateOrder? got = await client.GetFromXmlAsync<GateOrder>("orders/42", context);
+        AssertOrderEqual(sample, got, "http-get");
+
+        using HttpResponseMessage putResp = await client.PutAsXmlAsync("orders/42", sample, context);
+        putResp.EnsureSuccessStatusCode();
+        AssertOrderEqual(sample, await putResp.Content.ReadFromXmlAsync<GateOrder>(context), "http-put");
+
+        using HttpResponseMessage patchResp = await client.PatchAsXmlAsync("orders/42", sample, context);
+        patchResp.EnsureSuccessStatusCode();
+        AssertOrderEqual(sample, await patchResp.Content.ReadFromXmlAsync<GateOrder>(context), "http-patch");
+
+        GateOrder? deleted = await client.DeleteFromXmlAsync<GateOrder>("orders/42", context);
+        AssertOrderEqual(sample, deleted, "http-delete");
+
+        Console.WriteLine("  OK System.Net.Http.Xml context overloads");
+    }
+
+    private static async Task VerifyAspNetCoreContextFormattersAsync()
+    {
+        GateContext context = GateContext.Default;
+        GateOrder sample = CreateSampleOrder();
+
+        // Verify DI registration extension (warning-free XmlSerializerContext overload)
+        var services = new ServiceCollection();
+        var stubBuilder = new StubMvcCoreBuilder(services);
+        stubBuilder.AddSystemTextXmlFormatters(context);
+        using ServiceProvider sp = services.BuildServiceProvider();
+        MvcOptions mvcOptions = sp.GetRequiredService<IOptions<MvcOptions>>().Value;
+        Require(mvcOptions.InputFormatters.OfType<SystemTextXmlInputFormatter>().Any(), "Missing registered SystemTextXmlInputFormatter");
+        Require(mvcOptions.OutputFormatters.OfType<SystemTextXmlOutputFormatter>().Any(), "Missing registered SystemTextXmlOutputFormatter");
+
+        // Exercise OutputFormatter -> PipeWriter and InputFormatter <- PipeReader directly
+        var outputFormatter = new SystemTextXmlOutputFormatter(context);
+        var inputFormatter = new SystemTextXmlInputFormatter(context);
+
+        var pipe = new Pipe();
+        var writeHttp = new DefaultHttpContext();
+        writeHttp.Response.Body = pipe.Writer.AsStream();
+        writeHttp.Features.Set<IHttpResponseBodyFeature>(new PipeResponseBodyFeature(pipe.Writer));
+
+        var writeContext = new OutputFormatterWriteContext(
+            writeHttp,
+            static (stream, encoding) => new StreamWriter(stream, encoding, leaveOpen: true),
+            typeof(GateOrder),
+            sample);
+        Require(outputFormatter.CanWriteResult(writeContext), "OutputFormatter declined GateOrder");
+        await outputFormatter.WriteResponseBodyAsync(writeContext, Encoding.UTF8);
+        await pipe.Writer.CompleteAsync();
+
+        var readHttp = new DefaultHttpContext();
+        readHttp.Request.ContentType = "application/xml; charset=utf-8";
+        readHttp.Request.Body = pipe.Reader.AsStream();
+        readHttp.Features.Set<IRequestBodyPipeFeature>(new PipeRequestBodyFeature(pipe.Reader));
+
+        var readContext = new InputFormatterContext(
+            readHttp,
+            modelName: string.Empty,
+            new ModelStateDictionary(),
+            new StubModelMetadata(typeof(GateOrder)),
+            static (stream, encoding) => new StreamReader(stream, encoding, leaveOpen: true),
+            treatEmptyInputAsDefaultValue: false);
+        Require(inputFormatter.CanRead(readContext), "InputFormatter declined GateOrder");
+        InputFormatterResult result = await inputFormatter.ReadRequestBodyAsync(readContext, Encoding.UTF8);
+        await pipe.Reader.CompleteAsync();
+
+        Require(!result.HasError && result.IsModelSet, "InputFormatter failed to bind GateOrder");
+        AssertOrderEqual(sample, result.Model as GateOrder, "aspnetcore-formatters");
+
+        Console.WriteLine("  OK System.Text.Xml.AspNetCore context formatters");
+    }
+
+    private static void Require(bool condition, string message)
+    {
+        if (!condition) throw new InvalidOperationException(message);
+    }
+
+    private sealed class EchoXmlHandler : HttpMessageHandler
+    {
+        private byte[] _lastPayload = [];
+
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            if (request.Content is not null)
+            {
+                _lastPayload = await request.Content.ReadAsByteArrayAsync(cancellationToken);
+            }
+            var response = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(_lastPayload)
+            };
+            response.Content.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+            return response;
+        }
+    }
+
+    private sealed class StubMvcCoreBuilder(IServiceCollection services) : IMvcCoreBuilder
+    {
+        public IServiceCollection Services { get; } = services;
+        public ApplicationPartManager PartManager { get; } = new();
+    }
+
+    private sealed class StubModelMetadata(Type modelType) : ModelMetadata(ModelMetadataIdentity.ForType(modelType))
+    {
+        public override IReadOnlyDictionary<object, object> AdditionalValues { get; } = new Dictionary<object, object>();
+        public override ModelPropertyCollection Properties { get; } = new([]);
+        public override string? BinderModelName => null;
+        public override Type? BinderType => null;
+        public override BindingSource? BindingSource => null;
+        public override bool ConvertEmptyStringToNull => true;
+        public override string? DataTypeName => null;
+        public override string? Description => null;
+        public override string? DisplayFormatString => null;
+        public override string? DisplayName => null;
+        public override string? EditFormatString => null;
+        public override ModelMetadata? ElementMetadata => null;
+        public override IEnumerable<KeyValuePair<EnumGroupAndName, string>>? EnumGroupedDisplayNamesAndValues => null;
+        public override IReadOnlyDictionary<string, string>? EnumNamesAndValues => null;
+        public override bool HasNonDefaultEditFormat => false;
+        public override bool HtmlEncode => true;
+        public override bool HideSurroundingHtml => false;
+        public override bool IsBindingAllowed => true;
+        public override bool IsBindingRequired => false;
+        public override bool IsEnum => false;
+        public override bool IsFlagsEnum => false;
+        public override bool IsReadOnly => false;
+        public override bool IsRequired => false;
+        public override ModelBindingMessageProvider ModelBindingMessageProvider { get; } = new DefaultModelBindingMessageProvider();
+        public override int Order => 0;
+        public override string? Placeholder => null;
+        public override string? NullDisplayText => null;
+        public override IPropertyFilterProvider? PropertyFilterProvider => null;
+        public override bool ShowForDisplay => true;
+        public override bool ShowForEdit => true;
+        public override string? SimpleDisplayProperty => null;
+        public override string? TemplateHint => null;
+        public override bool ValidateChildren => false;
+        public override IReadOnlyList<object> ValidatorMetadata { get; } = [];
+        public override Func<object, object?>? PropertyGetter => null;
+        public override Action<object, object?>? PropertySetter => null;
+    }
+
+    private sealed class PipeResponseBodyFeature(PipeWriter writer) : IHttpResponseBodyFeature
+    {
+        public Stream Stream { get; } = writer.AsStream();
+        public PipeWriter Writer => writer;
+        public void DisableBuffering() { }
+        public Task StartAsync(CancellationToken cancellationToken = default) => Task.CompletedTask;
+        public Task SendFileAsync(string path, long offset, long? count, CancellationToken cancellationToken = default) => throw new NotSupportedException();
+        public Task CompleteAsync() => writer.CompleteAsync().AsTask();
+    }
+
+    private sealed class PipeRequestBodyFeature(PipeReader reader) : IRequestBodyPipeFeature
+    {
+        public PipeReader Reader => reader;
+    }
+
+    private sealed class PolymorphicGateContext : XmlSerializerContext
+    {
+        private readonly XmlTypeInfo<GateShipment> _shipment =
+            PolymorphicSourceContext.Default.GateShipment.WithDerivedTypes(
+            [
+                new KeyValuePair<string, XmlTypeInfo>("priority", PolymorphicSourceContext.Default.PriorityGateShipment),
+            ]);
+
+        public override XmlTypeInfo? GetTypeInfo(Type type)
+        {
+            if (type == typeof(GateShipment)) return _shipment;
+            return PolymorphicSourceContext.Default.GetTypeInfo(type);
+        }
+    }
+
+    private sealed class PrefixTagConverter : XmlConverter<GateTag>
+    {
+        public int Reads;
+        public int Writes;
+
+        public override GateTag Read(CoreXmlReader reader, XmlSerializerOptions options)
+        {
+            Reads++;
+            string raw = reader.ReadElementContentAsString();
+            if (!raw.StartsWith("tag:", StringComparison.Ordinal))
+                throw new InvalidOperationException("Unexpected tag prefix: " + raw);
+            return new GateTag { Text = raw["tag:".Length..] };
+        }
+
+        public override void Write(CoreXmlWriter writer, GateTag value, XmlSerializerOptions options)
+        {
+            Writes++;
+            writer.WriteString("tag:" + value.Text);
+        }
+    }
+}
+
+public enum GateOrderStatus
+{
+    Draft = 0,
+    Submitted = 1,
+    Approved = 2,
+    Archived = 3,
+}
+
+[Flags]
+public enum GateOrderFlags
+{
+    None = 0,
+    Express = 1,
+    Insured = 2,
+    SignatureRequired = 4,
+}
+
+[XmlRoot("Order", Namespace = "urn:stx:aot-gate")]
+public sealed class GateOrder
+{
+    [XmlAttribute("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [XmlAttribute("rev")]
+    public int Revision { get; set; }
+
+    [XmlElement("Status", Namespace = "urn:stx:aot-gate")]
+    public GateOrderStatus Status { get; set; }
+
+    [XmlElement("Flags", Namespace = "urn:stx:aot-gate")]
+    public GateOrderFlags Flags { get; set; }
+
+    [XmlElement("Codes", Namespace = "urn:stx:aot-gate")]
+    public int[] Codes { get; set; } = [];
+
+    [XmlElement("Tags", Namespace = "urn:stx:aot-gate")]
+    public HashSet<string> Tags { get; set; } = [];
+
+    [XmlElement("Lines", Namespace = "urn:stx:aot-gate")]
+    public List<GateLine> Lines { get; set; } = [];
+
+    [XmlElement("Entry", Namespace = "urn:stx:aot-gate", IsUnwrapped = true)]
+    public List<GateLine> UnwrappedEntries { get; set; } = [];
+
+    [XmlElement("Lookup", Namespace = "urn:stx:aot-gate")]
+    public Dictionary<string, GateLine> Lookup { get; set; } = [];
+
+    [XmlElement("Attachment", Namespace = "urn:stx:aot-gate")]
+    public byte[] Attachment { get; set; } = [];
+}
+
+[XmlRoot("Line", Namespace = "urn:stx:aot-gate")]
+public sealed class GateLine
+{
+    [XmlAttribute("sku")]
+    public string Sku { get; set; } = string.Empty;
+
+    [XmlElement("Quantity", Namespace = "urn:stx:aot-gate")]
+    public int Quantity { get; set; }
+
+    [XmlElement("Price", Namespace = "urn:stx:aot-gate")]
+    public decimal Price { get; set; }
+}
+
+[XmlSerializable(typeof(GateOrder))]
+public partial class GateContext : XmlSerializerContext;
+
+[XmlRoot("Shipment")]
+public class GateShipment
+{
+    public string Tracking { get; set; } = string.Empty;
+}
+
+[XmlRoot("PriorityShipment")]
+public sealed class PriorityGateShipment : GateShipment
+{
+    public int PriorityLevel { get; set; }
+}
+
+[XmlSerializable(typeof(GateShipment))]
+[XmlSerializable(typeof(PriorityGateShipment))]
+public partial class PolymorphicSourceContext : XmlSerializerContext;
+
+public sealed class GateTag
+{
+    public string Text { get; set; } = string.Empty;
+}
+
+[XmlRoot("TaggedRecord")]
+public sealed class TaggedRecord
+{
+    public GateTag Label { get; set; } = new GateTag();
+    public int Count { get; set; }
+}
+
+[XmlSerializable(typeof(TaggedRecord))]
+public partial class ConverterGateContext : XmlSerializerContext;

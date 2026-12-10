@@ -21,6 +21,11 @@ public static class PositiveConsumer
         XmlTypeInfoResolver.Combine(resolver, new CustomResolver()).WithAddedModifier(static info => info).GetTypeInfo(type);
     public static XmlTypeInfo? Manual() => new ManualContext().GetTypeInfo(typeof(PositiveModel));
     public static XmlTypeInfo? Generated() => GeneratedContext.Default.GetTypeInfo(typeof(GeneratedModel));
+    public static GeneratedModel? GeneratedRoundTrip()
+    {
+        string xml = XmlSerializer.Serialize(new GeneratedModel { Value = 1 }, GeneratedContext.Default);
+        return XmlSerializer.Deserialize<GeneratedModel>(xml, GeneratedContext.Default);
+    }
     public static void ReaderAndFreeze()
     {
         var options = new XmlSerializerOptions { TypeInfoResolver = new CustomResolver() };

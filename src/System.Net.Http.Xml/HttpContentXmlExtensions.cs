@@ -40,8 +40,6 @@ public static class HttpContentXmlExtensions
     }
 
     /// <summary>Reads the HTTP content and deserializes it from XML into <typeparamref name="T"/> using a source-generated context.</summary>
-    [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
-    [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<T?> ReadFromXmlAsync<T>(
         this HttpContent content,
         XmlSerializerContext context,
@@ -49,12 +47,10 @@ public static class HttpContentXmlExtensions
     {
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(context);
-        return ReadFromXmlCoreAsync<T>(content, options: null, context, cancellationToken);
+        return ReadFromXmlContextCoreAsync<T>(content, context, cancellationToken);
     }
 
     /// <summary>Reads the HTTP content and deserializes it from XML into <paramref name="type"/> using a source-generated context.</summary>
-    [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
-    [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<object?> ReadFromXmlAsync(
         this HttpContent content,
         Type type,
@@ -64,7 +60,7 @@ public static class HttpContentXmlExtensions
         ArgumentNullException.ThrowIfNull(content);
         ArgumentNullException.ThrowIfNull(type);
         ArgumentNullException.ThrowIfNull(context);
-        return ReadFromXmlCoreAsync(content, type, options: null, context, cancellationToken);
+        return ReadFromXmlContextCoreAsync(content, type, context, cancellationToken);
     }
 
     /// <summary>Reads the HTTP content and streams scalar XML items as an <see cref="IAsyncEnumerable{T}"/>.</summary>
@@ -122,6 +118,87 @@ public static class HttpContentXmlExtensions
     // Bounded threshold for single-buffer contiguous reads when HTTP Content-Length is known.
     // Payloads above this threshold or using chunked transfer encoding stay 100% incrementally streamed via PipeReader.
     private const int ContiguousReadThresholdBytes = 128 * 1024;
+
+    private static async Task<T?> ReadFromXmlContextCoreAsync<T>(
+        HttpContent content,
+        XmlSerializerContext context,
+        CancellationToken cancellationToken)
+    {
+        (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet);
+
+        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        await using (stream.ConfigureAwait(false))
+        {
+            if (kind == CharsetKind.Utf8)
+            {
+                if (TryGetContiguousReadLimit(content.Headers.ContentLength, context.Options, out int len))
+                {
+                    byte[] rented = ArrayPool<byte>.Shared.Rent(len + 1);
+                    try
+                    {
+                        int read = await stream.ReadAtLeastAsync(rented.AsMemory(0, len + 1), len + 1, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+                        if (read <= len && !HasUtf16Bom(rented.AsSpan(0, read)))
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            return Serializer.Deserialize<T>(rented.AsSpan(0, read), context);
+                        }
+                        using var prefixed = new PrefixedReadStream(rented, read, stream);
+                        return await Serializer.DeserializeAsync<T>(prefixed, context, cancellationToken).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        ArrayPool<byte>.Shared.Return(rented);
+                    }
+                }
+
+                return await Serializer.DeserializeAsync<T>(stream, context, cancellationToken).ConfigureAwait(false);
+            }
+
+            string text = await ReadStrictDecodedStringAsync(stream, encoding!, kind, cancellationToken).ConfigureAwait(false);
+            return Serializer.Deserialize<T>(text, context);
+        }
+    }
+
+    private static async Task<object?> ReadFromXmlContextCoreAsync(
+        HttpContent content,
+        Type type,
+        XmlSerializerContext context,
+        CancellationToken cancellationToken)
+    {
+        (Encoding? encoding, CharsetKind kind) = XmlHttpHelpers.ResolveCharset(content.Headers.ContentType?.CharSet);
+
+        Stream stream = await content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+        await using (stream.ConfigureAwait(false))
+        {
+            if (kind == CharsetKind.Utf8)
+            {
+                if (TryGetContiguousReadLimit(content.Headers.ContentLength, context.Options, out int len))
+                {
+                    byte[] rented = ArrayPool<byte>.Shared.Rent(len + 1);
+                    try
+                    {
+                        int read = await stream.ReadAtLeastAsync(rented.AsMemory(0, len + 1), len + 1, throwOnEndOfStream: false, cancellationToken).ConfigureAwait(false);
+                        if (read <= len && !HasUtf16Bom(rented.AsSpan(0, read)))
+                        {
+                            cancellationToken.ThrowIfCancellationRequested();
+                            return Serializer.Deserialize(rented.AsSpan(0, read), type, context);
+                        }
+                        using var prefixed = new PrefixedReadStream(rented, read, stream);
+                        return await Serializer.DeserializeAsync(prefixed, type, context, cancellationToken).ConfigureAwait(false);
+                    }
+                    finally
+                    {
+                        ArrayPool<byte>.Shared.Return(rented);
+                    }
+                }
+
+                return await Serializer.DeserializeAsync(stream, type, context, cancellationToken).ConfigureAwait(false);
+            }
+
+            string text = await ReadStrictDecodedStringAsync(stream, encoding!, kind, cancellationToken).ConfigureAwait(false);
+            return Serializer.Deserialize(text, type, context);
+        }
+    }
 
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]

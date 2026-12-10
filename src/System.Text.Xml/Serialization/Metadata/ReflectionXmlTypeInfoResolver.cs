@@ -257,6 +257,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         return condition;
     }
 
+    [RequiresDynamicCode("Default value creation for unreferenced value types may require runtime code generation.")]
     private static object? ConstructorDefault(ParameterInfo parameter)
     {
         var type = parameter.ParameterType;
@@ -269,12 +270,14 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         return underlying.IsEnum ? Enum.ToObject(underlying, value) : value;
     }
 
+    [RequiresDynamicCode("Default value creation for unreferenced value types may require runtime code generation.")]
     private static object? ScalarDefault(Type type) =>
         type.IsValueType && Nullable.GetUnderlyingType(type) is null ? Array.CreateInstance(type, 1).GetValue(0) : null;
 
     private static bool IsInitOnly(PropertyInfo property) =>
         property.SetMethod?.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)) == true;
 
+    [RequiresUnreferencedCode("Reflection-based XML contracts inspect declared properties across the inheritance hierarchy.")]
     private static bool ScalarHierarchy(Type type)
     {
         var names = new HashSet<string>(StringComparer.Ordinal);
@@ -288,6 +291,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
         return true;
     }
 
+    [RequiresUnreferencedCode("Reflection-based XML contracts inspect public constructors and declared members.")]
     private static ConstructorInfo? ScalarConstructor(Type type, PropertyInfo[] members, ConstructorInfo? selected, out int[] parameterIndices, out PropertyInfo[] initializers)
     {
         parameterIndices = []; initializers = [];

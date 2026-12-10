@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics.CodeAnalysis;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 
@@ -16,6 +17,8 @@ namespace System.Text.Xml.CoreWCF
                 static key => BuildPartFastPlan(key.Item1, key.Item2, key.Item3, key.Item4));
         }
 
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF reflection fallback resolver when no XmlSerializerContext is configured.")]
+        [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF reflection fallback resolver when no XmlSerializerContext is configured.")]
         private static PartFastPlan BuildPartFastPlan(Type rootType, string rootName, string namespaceUri, XmlSerializerContext serializerContext)
         {
             IXmlTypeInfoResolver baseResolver = (IXmlTypeInfoResolver)serializerContext ?? ReflectionXmlTypeInfoResolver.Instance;
@@ -206,6 +209,8 @@ namespace System.Text.Xml.CoreWCF
         // plans), so it forwards them through the fullest public constructor each shape
         // supports; creator argument members are re-bound to the rebuilt instances because
         // the constructors validate against exact member identity.
+        [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "CoreWCF reflection fallback resolver when no XmlSerializerContext is configured.")]
+        [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "CoreWCF reflection fallback resolver when no XmlSerializerContext is configured.")]
         internal static XmlSerializerOptions CreatePartOptions(string rootName, Type rootType, string namespaceUri, XmlSerializerContext serializerContext = null)
         {
             IXmlTypeInfoResolver baseResolver = (IXmlTypeInfoResolver)serializerContext ?? ReflectionXmlTypeInfoResolver.Instance;

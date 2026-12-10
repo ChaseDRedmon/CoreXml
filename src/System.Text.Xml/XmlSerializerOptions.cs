@@ -311,14 +311,29 @@ public sealed class XmlSerializerOptions
         MakeReadOnly();
         return _contracts.GetOrAdd(type, static (t, self) => new Lazy<(XmlTypeInfo? Info, NotSupportedException? Missing)>(() =>
         {
-            if (self._resolver is null) VerifyReflectionContractDiscoveryEnabled();
-            var info = self._resolver is null ? ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(t) : self._resolver.GetTypeInfo(t);
+            XmlTypeInfo? info = self._resolver is null
+                ? ResolveReflectionTypeInfo(t)
+                : self._resolver.GetTypeInfo(t);
             if (info is null) return (null, new NotSupportedException($"No XML contract was supplied for '{t}'."));
             if (info.Type != t) throw new InvalidOperationException("Resolver returned metadata for a different type.");
             return (info, null);
         }, LazyThreadSafetyMode.ExecutionAndPublication), this).Value;
     }
 
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "Implicit reflection fallback is only reachable when TypeInfoResolver is null; all XmlSerializerOptions entrypoints and MakeReadOnly(true) carry RequiresUnreferencedCode. XmlSerializerContext always supplies a non-null resolver.")]
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AotAnalysis", "IL3050",
+        Justification = "Implicit reflection fallback is only reachable when TypeInfoResolver is null; all XmlSerializerOptions entrypoints and MakeReadOnly(true) carry RequiresDynamicCode. XmlSerializerContext always supplies a non-null resolver.")]
+    private static XmlTypeInfo? ResolveReflectionTypeInfo(Type type)
+    {
+        VerifyReflectionContractDiscoveryEnabled();
+        return ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type);
+    }
+
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "Source-generated XmlSerializerContext roots all reachable closed collection constructors and methods via DynamicDependency; reflection entrypoints carry RequiresUnreferencedCode.")]
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AotAnalysis", "IL3050",
+        Justification = "Source-generated XmlSerializerContext roots all reachable closed collection types and factory methods via __xmlInfo*Collections(); reflection entrypoints carry RequiresDynamicCode.")]
     internal CollectionShape GetCollection(Type type) => _collections.GetOrAdd(type, CollectionShape.Inspect);
 
     internal XmlConverter? FindConverter(Type type)
