@@ -15,6 +15,7 @@ namespace System.Text.Xml.Internal.Reader;
 internal sealed class XmlByteReader : CoreXmlReader
 {
     private readonly byte[] _bytes;
+    private readonly int _length;
     private int _pos;
 
     private const string XmlNsUri = "http://www.w3.org/2000/xmlns/";
@@ -59,7 +60,12 @@ internal sealed class XmlByteReader : CoreXmlReader
     public bool RequiresFallback { get; private set; }
 
     internal XmlByteReader(byte[] bytes, XmlSerializerOptions options, bool normalizeParserFailures = false)
-        : this(bytes,
+        : this(bytes, (bytes ?? throw new ArgumentNullException(nameof(bytes))).Length, options, normalizeParserFailures)
+    {
+    }
+
+    internal XmlByteReader(byte[] bytes, int length, XmlSerializerOptions options, bool normalizeParserFailures = false)
+        : this(bytes, length,
             (options ?? throw new ArgumentNullException(nameof(options))).MaxCharactersInDocument,
             options.MaxDepth,
             options.XmlEdition,
@@ -72,8 +78,18 @@ internal sealed class XmlByteReader : CoreXmlReader
     internal XmlByteReader(byte[] bytes, long documentLimit = int.MaxValue, int maxDepth = 64,
         Xml10Edition xmlEdition = Xml10Edition.Fifth, bool allowDtd = false,
         long entityLimit = 1024 * 1024, bool normalizeParserFailures = false)
+        : this(bytes, (bytes ?? throw new ArgumentNullException(nameof(bytes))).Length,
+            documentLimit, maxDepth, xmlEdition, allowDtd, entityLimit, normalizeParserFailures)
+    {
+    }
+
+    internal XmlByteReader(byte[] bytes, int length, long documentLimit, int maxDepth,
+        Xml10Edition xmlEdition, bool allowDtd, long entityLimit, bool normalizeParserFailures)
     {
         _bytes = bytes ?? throw new ArgumentNullException(nameof(bytes));
+        ArgumentOutOfRangeException.ThrowIfNegative(length);
+        ArgumentOutOfRangeException.ThrowIfGreaterThan(length, bytes.Length);
+        _length = length;
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(documentLimit);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(entityLimit);
         if (maxDepth is < 1 or > 1024) throw new ArgumentOutOfRangeException(nameof(maxDepth));
@@ -91,15 +107,16 @@ internal sealed class XmlByteReader : CoreXmlReader
 
         // The byte reader only handles UTF-8. A non-UTF-8 byte order mark must be handled by the
         // candidate reader, which performs its own encoding selection.
-        bool utf8Bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
-        bool bom = (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
-            || (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+        bool utf8Bom = length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
+        bool bom = (length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+            || (length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
             || utf8Bom;
         if (bom && !utf8Bom)
             throw new XmlByteReaderFallbackException("Non-UTF-8 byte order mark requires the candidate reader.");
 
         int startPos = utf8Bom ? 3 : 0;
-        if (!Utf8.IsValid(bytes.AsSpan(startPos)))
+        ReadOnlySpan<byte> payload = bytes.AsSpan(startPos, length - startPos);
+        if (!Utf8.IsValid(payload))
         {
             var failure = new ParserFailure(ParserErrorCode.MalformedDocument, "Invalid UTF-8 byte sequence.", Location);
             throw normalizeParserFailures
@@ -107,7 +124,7 @@ internal sealed class XmlByteReader : CoreXmlReader
                 : failure;
         }
 
-        if (bytes.Length - startPos > _documentLimit && Encoding.UTF8.GetCharCount(bytes.AsSpan(startPos)) > _documentLimit)
+        if (length - startPos > _documentLimit && Encoding.UTF8.GetCharCount(payload) > _documentLimit)
         {
             var failure = new ParserFailure(ParserErrorCode.DocumentLimit, "XML document character limit exceeded.", Location);
             throw normalizeParserFailures
@@ -230,7 +247,7 @@ internal sealed class XmlByteReader : CoreXmlReader
                 _pendingPop = false;
             }
 
-            if (_pos >= _bytes.Length)
+            if (_pos >= _length)
             {
                 if (_elementStack.Count > 0)
                     throw new ParserFailure(ParserErrorCode.MalformedDocument, "Unexpected end of input.", Location);
@@ -409,7 +426,7 @@ internal sealed class XmlByteReader : CoreXmlReader
     // ---- Core parsing ----
     private void ReadMarkup()
     {
-        if (_pos + 1 >= _bytes.Length)
+        if (_pos + 1 >= _length)
             throw new ParserFailure(ParserErrorCode.MalformedDocument, "Truncated markup.", Location);
         byte c2 = _bytes[_pos + 1];
         if (c2 == (byte)'/') ParseEndElement();
@@ -427,7 +444,7 @@ internal sealed class XmlByteReader : CoreXmlReader
 
         int pos = _pos + 1;
         int nameStart = pos;
-        while (pos < _bytes.Length && IsNameByte(_bytes[pos])) pos++;
+        while (pos < _length && IsNameByte(_bytes[pos])) pos++;
         ReadOnlySpan<byte> nameSpan = _bytes.AsSpan(nameStart, pos - nameStart);
         _pos = pos;
         string fullName;
@@ -448,7 +465,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         if (_elementStack.Count == 0) _rootElementSeen = true;
 
         SkipWhitespace();
-        if (_pos >= _bytes.Length)
+        if (_pos >= _length)
             throw new ParserFailure(ParserErrorCode.TruncatedToken, "Truncated start tag.", Location);
 
         byte nextByte = _bytes[_pos];
@@ -458,7 +475,7 @@ internal sealed class XmlByteReader : CoreXmlReader
             if (emptyTag)
             {
                 _pos++;
-                if (_pos >= _bytes.Length || _bytes[_pos] != (byte)'>')
+                if (_pos >= _length || _bytes[_pos] != (byte)'>')
                     throw new ParserFailure(ParserErrorCode.MalformedDocument, "Malformed start tag.", Location);
                 _pos++;
             }
@@ -516,14 +533,14 @@ internal sealed class XmlByteReader : CoreXmlReader
             {
                 int beforeWs = _pos;
                 SkipWhitespace();
-                if (_pos >= _bytes.Length)
+                if (_pos >= _length)
                     throw new ParserFailure(ParserErrorCode.TruncatedToken, "Truncated start tag.", Location);
                 byte b = _bytes[_pos];
                 if (b == (byte)'/')
                 {
                     selfClosing = true;
                     _pos++;
-                    if (_pos >= _bytes.Length || _bytes[_pos] != (byte)'>')
+                    if (_pos >= _length || _bytes[_pos] != (byte)'>')
                         throw new ParserFailure(ParserErrorCode.MalformedDocument, "Malformed start tag.", Location);
                     _pos++;
                     break;
@@ -539,7 +556,7 @@ internal sealed class XmlByteReader : CoreXmlReader
             firstAttr = false;
 
             int anStart = _pos;
-            while (_pos < _bytes.Length && IsNameByte(_bytes[_pos])) _pos++;
+            while (_pos < _length && IsNameByte(_bytes[_pos])) _pos++;
             ReadOnlySpan<byte> attrNameSpan = _bytes.AsSpan(anStart, _pos - anStart);
             string attrFullName;
             if (TryValidateAsciiQName(attrNameSpan, out _))
@@ -580,11 +597,11 @@ internal sealed class XmlByteReader : CoreXmlReader
             }
 
             SkipWhitespace();
-            if (_pos >= _bytes.Length || _bytes[_pos] != (byte)'=')
+            if (_pos >= _length || _bytes[_pos] != (byte)'=')
                 throw new ParserFailure(ParserErrorCode.MalformedDocument, "Malformed attribute.", Location);
             _pos++;
             SkipWhitespace();
-            if (_pos >= _bytes.Length)
+            if (_pos >= _length)
                 throw new ParserFailure(ParserErrorCode.TruncatedToken, "Truncated attribute value.", Location);
 
             byte quote = _bytes[_pos];
@@ -593,7 +610,7 @@ internal sealed class XmlByteReader : CoreXmlReader
             _pos++;
             int valStart = _pos;
             bool needsDecode = false;
-            while (_pos < _bytes.Length && _bytes[_pos] != quote)
+            while (_pos < _length && _bytes[_pos] != quote)
             {
                 byte vb = _bytes[_pos];
                 if (vb == (byte)'&') { needsDecode = true; _pos = ReadCharReference(_pos, inAttribute: true); }
@@ -604,7 +621,7 @@ internal sealed class XmlByteReader : CoreXmlReader
                     _pos++;
                 }
             }
-            if (_pos >= _bytes.Length)
+            if (_pos >= _length)
                 throw new ParserFailure(ParserErrorCode.TruncatedToken, "Unterminated attribute value.", Location);
 
             ReadOnlySpan<byte> valSpan = _bytes.AsSpan(valStart, _pos - valStart);
@@ -757,14 +774,14 @@ internal sealed class XmlByteReader : CoreXmlReader
     {
         int pos = _pos + 2;
         int nameStart = pos;
-        while (pos < _bytes.Length && IsNameByte(_bytes[pos])) pos++;
+        while (pos < _length && IsNameByte(_bytes[pos])) pos++;
         ReadOnlySpan<byte> nameSpan = _bytes.AsSpan(nameStart, pos - nameStart);
         _pos = pos;
 
         if (_elementStack.Count > 0 && FastXmlReader.IsName(nameSpan, _elementStack.Peek().FullName))
         {
             SkipWhitespace();
-            if (_pos >= _bytes.Length || _bytes[_pos] != (byte)'>')
+            if (_pos >= _length || _bytes[_pos] != (byte)'>')
                 throw new ParserFailure(ParserErrorCode.MalformedDocument, "Malformed end tag.", Location);
             _pos++;
 
@@ -787,7 +804,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         if (!IsValidQName(fullName))
             RequireFallback("Invalid XML name.");
         SkipWhitespace();
-        if (_pos >= _bytes.Length || _bytes[_pos] != (byte)'>')
+        if (_pos >= _length || _bytes[_pos] != (byte)'>')
             throw new ParserFailure(ParserErrorCode.MalformedDocument, "Malformed end tag.", Location);
         _pos++;
 
@@ -801,7 +818,7 @@ internal sealed class XmlByteReader : CoreXmlReader
     {
         int tagStart = _pos;
         int pos = _pos + 2;
-        int relGt = _bytes.AsSpan(pos).IndexOf("?>"u8);
+        int relGt = _bytes.AsSpan(pos, _length - pos).IndexOf("?>"u8);
         if (relGt < 0)
             throw new ParserFailure(ParserErrorCode.TruncatedToken, "Unterminated processing instruction.", Location);
         int gt = pos + relGt;
@@ -849,14 +866,14 @@ internal sealed class XmlByteReader : CoreXmlReader
 
     private void ReadCommentOrCdataOrDtd()
     {
-        if (_pos + 2 >= _bytes.Length)
+        if (_pos + 2 >= _length)
             throw new ParserFailure(ParserErrorCode.TruncatedToken, "Truncated markup.", Location);
         byte c3 = _bytes[_pos + 2];
         if (c3 == (byte)'-')
         {
-            if (_pos + 3 >= _bytes.Length || _bytes[_pos + 3] != (byte)'-')
+            if (_pos + 3 >= _length || _bytes[_pos + 3] != (byte)'-')
                 RequireFallback("Malformed comment.");
-            int relGt = _bytes.AsSpan(_pos + 4).IndexOf("-->"u8);
+            int relGt = _bytes.AsSpan(_pos + 4, _length - (_pos + 4)).IndexOf("-->"u8);
             if (relGt < 0)
                 throw new ParserFailure(ParserErrorCode.TruncatedToken, "Unterminated comment.", Location);
             int gt = _pos + 4 + relGt;
@@ -879,10 +896,10 @@ internal sealed class XmlByteReader : CoreXmlReader
         {
             if (_elementStack.Count == 0)
                 RequireFallback("CDATA requires an open document element.");
-            if (_pos + 9 > _bytes.Length || !_bytes.AsSpan(_pos + 2, 7).SequenceEqual("[CDATA["u8))
+            if (_pos + 9 > _length || !_bytes.AsSpan(_pos + 2, 7).SequenceEqual("[CDATA["u8))
                 RequireFallback("Not a CDATA section.");
             int start = _pos + 9;
-            int relEnd = _bytes.AsSpan(start).IndexOf("]]>"u8);
+            int relEnd = _bytes.AsSpan(start, _length - start).IndexOf("]]>"u8);
             if (relEnd < 0)
                 throw new ParserFailure(ParserErrorCode.TruncatedToken, "Unterminated CDATA.", Location);
             int end = start + relEnd;
@@ -897,7 +914,7 @@ internal sealed class XmlByteReader : CoreXmlReader
             _namespaceUri = string.Empty;
             _value = NormalizeLineEndings(content);
         }
-        else if (c3 == (byte)'D' && _pos + 3 < _bytes.Length && _bytes[_pos + 3] == (byte)'O')
+        else if (c3 == (byte)'D' && _pos + 3 < _length && _bytes[_pos + 3] == (byte)'O')
         {
             RequireFallback("DTD is not supported by the byte reader");
             return;
@@ -918,7 +935,7 @@ internal sealed class XmlByteReader : CoreXmlReader
     {
         int start = _pos;
         bool needsDecode = false;
-        while (_pos < _bytes.Length && _bytes[_pos] != (byte)'<')
+        while (_pos < _length && _bytes[_pos] != (byte)'<')
         {
             byte b = _bytes[_pos];
             if (b == (byte)'&') { needsDecode = true; _pos = ReadCharReference(_pos, inAttribute: false); }
@@ -1140,28 +1157,28 @@ internal sealed class XmlByteReader : CoreXmlReader
         if (!inAttribute && _elementStack.Count == 0)
             RequireFallback("References are not allowed outside the document element.");
         int j = pos + 1;
-        if (j < _bytes.Length && _bytes[j] == (byte)'#')
+        if (j < _length && _bytes[j] == (byte)'#')
         {
             j++;
             bool hex = false;
-            if (j < _bytes.Length && _bytes[j] == (byte)'x') { hex = true; j++; }
+            if (j < _length && _bytes[j] == (byte)'x') { hex = true; j++; }
             int val = 0;
             int start = j;
-            while (j < _bytes.Length && (hex ? IsHexDigit(_bytes[j]) : IsDecimalDigit(_bytes[j])))
+            while (j < _length && (hex ? IsHexDigit(_bytes[j]) : IsDecimalDigit(_bytes[j])))
             {
                 if (val <= 0x10FFFF)
                     val = hex ? val * 16 + HexValue(_bytes[j]) : val * 10 + (_bytes[j] - (byte)'0');
                 j++;
             }
-            if (j == start || j >= _bytes.Length || _bytes[j] != (byte)';')
+            if (j == start || j >= _length || _bytes[j] != (byte)';')
                 throw new ParserFailure(ParserErrorCode.MalformedSubset, "Malformed numeric character reference.", Location);
             if (!IsXmlChar(val))
                 throw new ParserFailure(ParserErrorCode.MalformedDocument, "Invalid character reference.", Location);
             return j + 1;
         }
         int nameStart = pos + 1;
-        while (j < _bytes.Length && IsNameByte(_bytes[j])) j++;
-        if (j >= _bytes.Length || _bytes[j] != (byte)';')
+        while (j < _length && IsNameByte(_bytes[j])) j++;
+        if (j >= _length || _bytes[j] != (byte)';')
             throw new ParserFailure(ParserErrorCode.MalformedSubset, "Malformed character reference.", Location);
         ReadOnlySpan<byte> entityName = _bytes.AsSpan(nameStart, j - nameStart);
         if (!entityName.SequenceEqual("amp"u8) && !entityName.SequenceEqual("lt"u8) &&
@@ -1271,7 +1288,7 @@ internal sealed class XmlByteReader : CoreXmlReader
 
     private void SkipWhitespace()
     {
-        while (_pos < _bytes.Length)
+        while (_pos < _length)
         {
             byte b = _bytes[_pos];
             if (b == (byte)' ' || b == (byte)'\t' || b == (byte)'\n' || b == (byte)'\r') _pos++;

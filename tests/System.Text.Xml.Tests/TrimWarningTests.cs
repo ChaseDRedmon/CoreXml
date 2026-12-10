@@ -17,10 +17,17 @@ public sealed class TrimWarningTests
     public void All_serializer_boundaries_keep_the_existing_warning_pair_and_family_surface()
     {
         var methods = typeof(Serializer).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
-        Assert.Equal(58, methods.Length);
+        Assert.Equal(68, methods.Length);
         var asyncMethods = methods.Where(m => m.GetParameters()[^1].ParameterType == typeof(CancellationToken)).ToArray();
-        Assert.Equal(4, asyncMethods.Length);
-        Assert.Equal(new[] { "DeserializeAsync", "DeserializeAsyncEnumerable", "SerializeAsync", "SerializeAsync" },
+        Assert.Equal(14, asyncMethods.Length);
+        Assert.Equal(
+            new[]
+            {
+                "DeserializeAsync", "DeserializeAsyncEnumerable",
+                "SerializeAsync", "SerializeAsync", "SerializeAsync", "SerializeAsync",
+                "SerializeAsync", "SerializeAsync", "SerializeAsync", "SerializeAsync",
+                "SerializeAsync", "SerializeAsync", "SerializeAsync", "SerializeAsync"
+            },
             asyncMethods.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal), StringComparer.Ordinal);
         var synchronous = methods.Except(asyncMethods).ToArray();
         Assert.Equal(54, synchronous.Length);

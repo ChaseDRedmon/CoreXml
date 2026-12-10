@@ -246,6 +246,9 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
 
     public abstract Metadata.XmlTypeInfo? GetTypeInfo(Type type);
 
+    /// <summary>Returns true when this context overrides <see cref="TryDeserialize(Type, ReadOnlySpan{byte}, out object?)"/> with a generated fast deserializer.</summary>
+    protected virtual bool SupportsFastDeserialize => false;
+
     /// <summary>Attempts a fast one-pass deserialization of a UTF-8 document into the given type.</summary>
     /// <remarks>Generated contexts override this to dispatch to emitted one-pass deserializers for supported
     /// shapes (scalars, nested objects, arrays, collections). Returning false leaves the existing reflection-based
@@ -253,6 +256,101 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
     /// input. The base implementation is always false, so contexts without generated deserializers never take the fast path.</remarks>
     public virtual bool TryDeserialize(Type type, ReadOnlySpan<byte> xml, out object? value)
     {
+        value = null;
+        return false;
+    }
+
+    internal bool TryDeserializeChars(Type type, ReadOnlySpan<char> xml, out object? value)
+    {
+        _ = Options;
+        // Decoded text must not silently strip a leading U+FEFF (which UTF-8 encoding would turn into a UTF-8 BOM).
+        if (!SupportsFastDeserialize || xml.IsEmpty || xml.Length > 4 * 1024 * 1024 || xml[0] == '\uFEFF')
+        {
+            value = null;
+            return false;
+        }
+        if (xml.Length <= 680)
+        {
+            Span<byte> stackBuf = stackalloc byte[2048];
+            if (System.Text.Unicode.Utf8.FromUtf16(xml, stackBuf, out _, out int written, replaceInvalidSequences: false) == OperationStatus.Done &&
+                TryDeserialize(type, stackBuf[..written], out value))
+                return true;
+            value = null;
+            return false;
+        }
+        int maxBytes = xml.Length <= 65536
+            ? Encoding.UTF8.GetMaxByteCount(xml.Length)
+            : Encoding.UTF8.GetByteCount(xml);
+        byte[] rented = ArrayPool<byte>.Shared.Rent(maxBytes);
+        try
+        {
+            if (System.Text.Unicode.Utf8.FromUtf16(xml, rented, out _, out int written, replaceInvalidSequences: false) == OperationStatus.Done &&
+                TryDeserialize(type, rented.AsSpan(0, written), out value))
+                return true;
+            value = null;
+            return false;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    internal bool TryDeserializeStream(Type type, Stream xml, out object? value)
+    {
+        _ = Options;
+        if (!xml.CanRead)
+        {
+            value = null;
+            return false;
+        }
+        // Zero-copy fast path for plain publicly-visible MemoryStream buffers (never bypassing subclass Read overrides).
+        if (xml.GetType() == typeof(MemoryStream) && ((MemoryStream)xml).TryGetBuffer(out ArraySegment<byte> seg))
+        {
+            var ms = (MemoryStream)xml;
+            long pos = ms.Position;
+            long rem = ms.Length - pos;
+            if (rem is > 0 and <= int.MaxValue &&
+                TryDeserialize(type, seg.AsSpan((int)pos, (int)rem), out value))
+            {
+                ms.Position = ms.Length;
+                return true;
+            }
+            value = null;
+            return false;
+        }
+        // Seekable stream fast path (including non-publicly-visible MemoryStream(byte[], false) and FileStream) when a generated deserializer exists.
+        if (SupportsFastDeserialize && xml.CanSeek)
+        {
+            long startPos = xml.Position;
+            long remaining = xml.Length - startPos;
+            if (remaining is > 0 and <= 4 * 1024 * 1024)
+            {
+                int len = (int)remaining;
+                if (len <= 2048)
+                {
+                    Span<byte> stackBuf = stackalloc byte[len];
+                    int read = xml.ReadAtLeast(stackBuf, len, throwOnEndOfStream: false);
+                    if (read == len && TryDeserialize(type, stackBuf, out value))
+                        return true;
+                    xml.Position = startPos;
+                    value = null;
+                    return false;
+                }
+                byte[] rented = ArrayPool<byte>.Shared.Rent(len);
+                try
+                {
+                    int read = xml.ReadAtLeast(rented.AsSpan(0, len), len, throwOnEndOfStream: false);
+                    if (read == len && TryDeserialize(type, rented.AsSpan(0, len), out value))
+                        return true;
+                    xml.Position = startPos;
+                }
+                finally
+                {
+                    ArrayPool<byte>.Shared.Return(rented);
+                }
+            }
+        }
         value = null;
         return false;
     }

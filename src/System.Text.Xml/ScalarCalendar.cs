@@ -212,6 +212,7 @@ internal static class ScalarCalendar
         TimeSpan finalOffset = zone == 0 ? TimeZoneInfo.Local.GetUtcOffset(value) : offset;
         long utcTicks = value.Ticks - finalOffset.Ticks;
         if (finalOffset.Ticks < -TimeSpan.TicksPerHour * 14 || finalOffset.Ticks > TimeSpan.TicksPerHour * 14 ||
+            finalOffset.Ticks % TimeSpan.TicksPerMinute != 0 ||
             utcTicks < DateTime.MinValue.Ticks || utcTicks > DateTime.MaxValue.Ticks)
         {
             result = default;
@@ -332,7 +333,12 @@ internal static class ScalarCalendar
         if (baseTicks > DateTime.MaxValue.Ticks - fraction) return false;
         DateTime value = new(baseTicks + fraction);
         if (timeOnly) result = DateTime.SpecifyKind(DateTime.Now.Date, DateTimeKind.Unspecified).Add(value.TimeOfDay);
-        else if (currentYear) result = new DateTime(DateTime.Now.Year, value.Month, value.Day);
+        else if (currentYear)
+        {
+            int nowYear = DateTime.Now.Year;
+            if (value.Day > DateTime.DaysInMonth(nowYear, value.Month)) return false;
+            result = new DateTime(nowYear, value.Month, value.Day);
+        }
         else result = value;
         return true;
     }

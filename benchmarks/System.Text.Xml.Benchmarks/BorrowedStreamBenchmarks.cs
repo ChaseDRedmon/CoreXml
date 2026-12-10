@@ -137,7 +137,6 @@ public abstract class BorrowedStreamBench<T> : IDisposable where T : class
         return _fixture.MetadataStreamRead(_input);
     }
 
-    [GlobalCleanup]
     public void Dispose()
     {
         _input?.Dispose();
