@@ -64,6 +64,17 @@ public ref struct FastUtf8Buffer
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     public void Advance(int count) => _pos += count;
 
+    public void WriteBase64(ReadOnlySpan<byte> bytes)
+    {
+        if (bytes.IsEmpty) return;
+        int maxLen = Base64.GetMaxEncodedToUtf8Length(bytes.Length);
+        Span<byte> dst = GetSpan(maxLen);
+        OperationStatus status = Base64.EncodeToUtf8(bytes, dst, out _, out int written);
+        if (status != OperationStatus.Done)
+            throw new InvalidOperationException("Failed to Base64-encode bytes.");
+        _pos += written;
+    }
+
     public void WriteNewLine(string newLine)
     {
         if (newLine.Length == 1 && newLine[0] == '\n') WriteByte((byte)'\n');

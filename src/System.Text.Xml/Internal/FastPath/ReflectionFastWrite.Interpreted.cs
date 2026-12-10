@@ -111,6 +111,20 @@ internal static partial class ReflectionFastWrite
                         sb.WriteBytes(p.CloseTag);
                     }
                 }
+                else if (p.Scalar == FastScalarKind.ByteArray)
+                {
+                    byte[] bytes = (byte[])member;
+                    if (bytes.Length == 0)
+                    {
+                        sb.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
+                    }
+                    else
+                    {
+                        WriteOpenTag(ref sb, p, sameNs);
+                        sb.WriteBase64(bytes);
+                        sb.WriteBytes(p.CloseTag);
+                    }
+                }
                 else
                 {
                     WriteOpenTag(ref sb, p, sameNs);
@@ -264,6 +278,21 @@ internal static partial class ReflectionFastWrite
             sb.WriteBytes(p.ItemCloseTag);
             return;
         }
+        if (p.Scalar == FastScalarKind.ByteArray)
+        {
+            byte[] b = (byte[])item;
+            if (b.Length == 0)
+            {
+                if (itemSameNs) sb.WriteBytes(p.ItemEmptyTag);
+                else { sb.WriteBytes(p.ItemOpenPrefix); sb.WriteBytes(p.ItemNsDecl); sb.Write(" />"u8); }
+                return;
+            }
+            if (itemSameNs) sb.WriteBytes(p.ItemOpenTag);
+            else { sb.WriteBytes(p.ItemOpenPrefix); sb.WriteBytes(p.ItemNsDecl); sb.WriteByte((byte)'>'); }
+            sb.WriteBase64(b);
+            sb.WriteBytes(p.ItemCloseTag);
+            return;
+        }
         if (itemSameNs) sb.WriteBytes(p.ItemOpenTag);
         else { sb.WriteBytes(p.ItemOpenPrefix); sb.WriteBytes(p.ItemNsDecl); sb.WriteByte((byte)'>'); }
         WriteScalarValue(p.Scalar, item, ref sb);
@@ -392,6 +421,7 @@ internal static partial class ReflectionFastWrite
             case FastScalarKind.DateTime: sb.WriteFormat((DateTime)value); break;
             case FastScalarKind.DateTimeOffset: sb.WriteFormat((DateTimeOffset)value); break;
             case FastScalarKind.TimeSpan: sb.WriteFormat((TimeSpan)value); break;
+            case FastScalarKind.ByteArray: sb.WriteBase64((byte[])value); break;
         }
     }
 }

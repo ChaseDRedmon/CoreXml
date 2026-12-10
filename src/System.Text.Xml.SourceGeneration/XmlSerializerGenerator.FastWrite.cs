@@ -6,14 +6,30 @@ namespace System.Text.Xml.SourceGeneration;
 
 public sealed partial class XmlSerializerGenerator
 {
+    private static bool IsByteArray(ITypeSymbol type) =>
+        type is IArrayTypeSymbol array && array.IsSZArray && array.ElementType.SpecialType == SpecialType.System_Byte;
+
+    private static bool CanEmitFastBase64Write(IAssemblySymbol coreAssembly)
+    {
+        var buffer = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastUtf8Buffer");
+        if (buffer is not INamedTypeSymbol bufferType) return false;
+        return bufferType.GetMembers("WriteBase64").OfType<IMethodSymbol>().Any(m =>
+            !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+            m.Parameters.Length == 1 &&
+            m.Parameters[0].Type is INamedTypeSymbol span &&
+            string.Equals(span.OriginalDefinition.ToDisplayString(), "System.ReadOnlySpan<T>", StringComparison.Ordinal) &&
+            span.TypeArguments[0].SpecialType == SpecialType.System_Byte);
+    }
+
     private static List<INamedTypeSymbol> ComputeWriteSupportedModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models)
     {
         bool extendedWriteScalars = CanEmitExtendedWriteScalars(coreAssembly);
+        bool fastBase64 = CanEmitFastBase64Write(coreAssembly);
         var supported = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         var inProgress = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var model in models)
         {
-            var reason = IsWriteSupportedModel(coreAssembly, module, models, supported, inProgress, model, extendedWriteScalars);
+            var reason = IsWriteSupportedModel(coreAssembly, module, models, supported, inProgress, model, extendedWriteScalars, fastBase64);
             if (reason is null)
                 supported.Add(model);
         }
@@ -21,7 +37,7 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static string? IsWriteSupportedModel(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models,
-        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, INamedTypeSymbol model, bool extendedWriteScalars)
+        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, INamedTypeSymbol model, bool extendedWriteScalars, bool fastBase64)
     {
         if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsRecord ||
             model.ContainingType is not null || model.IsGenericType ||
@@ -78,32 +94,32 @@ public sealed partial class XmlSerializerGenerator
                     return $"property '{p.Name}' type is unsupported: attribute members must be scalars";
                 continue;
             }
-            if (IsWriteSupportedType(coreAssembly, module, models, supported, inProgress, p.Type, extendedWriteScalars) is not null) return $"property '{p.Name}' type is unsupported";
+            if (IsWriteSupportedType(coreAssembly, module, models, supported, inProgress, p.Type, extendedWriteScalars, fastBase64) is not null) return $"property '{p.Name}' type is unsupported";
         }
         return null;
     }
 
     private static string? IsWriteSupportedType(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models,
-        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol type, bool extendedWriteScalars)
+        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol type, bool extendedWriteScalars, bool fastBase64)
     {
         type = UnwrapNullable(coreAssembly, type);
         if (type is IArrayTypeSymbol array)
         {
-            if (array.Rank == 1 && array.ElementType.SpecialType == SpecialType.System_Byte)
-                return "byte[] is serialized as base64 by the reflection path; not supported by the fast path";
-            return IsWriteSupportedCollectionItem(coreAssembly, module, models, supported, inProgress, array.ElementType, extendedWriteScalars);
+            if (IsByteArray(array))
+                return fastBase64 ? null : "byte[] is serialized as base64 by the reflection path; not supported by the fast path";
+            return IsWriteSupportedCollectionItem(coreAssembly, module, models, supported, inProgress, array.ElementType, extendedWriteScalars, fastBase64);
         }
         if (type is INamedTypeSymbol named)
         {
             if (IsWriteSupportedScalar(coreAssembly, named, extendedWriteScalars)) return null;
             if (IsSupportedCollectionType(module, named))
-                return IsWriteSupportedCollectionItem(coreAssembly, module, models, supported, inProgress, named.TypeArguments[0], extendedWriteScalars);
+                return IsWriteSupportedCollectionItem(coreAssembly, module, models, supported, inProgress, named.TypeArguments[0], extendedWriteScalars, fastBase64);
             if (named.TypeKind == TypeKind.Class && models.Exists(m => SymbolEqualityComparer.Default.Equals(m, named)))
             {
                 if (inProgress.Contains(named)) return "reference cycle";
                 if (supported.Contains(named)) return null;
                 inProgress.Add(named);
-                var r = IsWriteSupportedModel(coreAssembly, module, models, supported, inProgress, named, extendedWriteScalars);
+                var r = IsWriteSupportedModel(coreAssembly, module, models, supported, inProgress, named, extendedWriteScalars, fastBase64);
                 inProgress.Remove(named);
                 if (r is null) supported.Add(named);
                 return r;
@@ -286,7 +302,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 if (!string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal)) continue;
                 var unwrapped = UnwrapNullable(coreAssembly, p.Type);
-                if (unwrapped is IArrayTypeSymbol || (unwrapped is INamedTypeSymbol named && IsSupportedCollectionType(module, named)))
+                if ((unwrapped is IArrayTypeSymbol && !IsByteArray(unwrapped)) || (unwrapped is INamedTypeSymbol named && IsSupportedCollectionType(module, named)))
                     return true;
             }
         }
@@ -303,7 +319,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 if (!string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal)) continue;
                 var unwrapped = UnwrapNullable(coreAssembly, p.Type);
-                if (unwrapped is IArrayTypeSymbol)
+                if (unwrapped is IArrayTypeSymbol && !IsByteArray(unwrapped))
                     return true;
                 if (unwrapped is INamedTypeSymbol named &&
                     (IsSupportedCollectionType(module, named) || (named.TypeKind == TypeKind.Class && named.SpecialType != SpecialType.System_String && !IsScalar(coreAssembly, named))))
@@ -611,6 +627,55 @@ public sealed partial class XmlSerializerGenerator
                 b.Append('}');
                 b.AppendLine();
             }
+        }
+        else if (IsByteArray(t))
+        {
+            var local = "__m" + memberIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            b.Append("var ").Append(local).Append(" = o.").Append(prop).Append("; if (").Append(local).Append(" is null) {");
+            b.AppendLine();
+            if (!neverIgnore)
+            {
+                b.Append("    if (!ignoreNull) {");
+                b.AppendLine();
+            }
+            if (supportIndentation)
+            {
+                b.Append("    if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
+                b.AppendLine();
+            }
+            EmitNilElement(b, xmlName, childNs, model, nsModels, supportsUtf8Literals);
+            b.AppendLine();
+            if (supportIndentation)
+            {
+                b.Append("    __wrote = true;");
+                b.AppendLine();
+            }
+            if (!neverIgnore)
+            {
+                b.Append("    }");
+                b.AppendLine();
+            }
+            b.Append("} else {");
+            b.AppendLine();
+            if (supportIndentation)
+            {
+                b.Append("    if (Options.WriteIndented) AppendLayout(ref sb, depth + 1);");
+                b.AppendLine();
+            }
+            b.Append("    ");
+            var teVar = "__te" + memberIndex.ToString(System.Globalization.CultureInfo.InvariantCulture);
+            EmitOpenTag(b, coreAssembly, p, nsModels, model, supportsUtf8Literals, teVar);
+            b.Append("    if (").Append(local).Append(".Length > 0) { sb.WriteBase64(").Append(local).Append("); sb.Write(").Append(Utf8BytesExpr("</" + xmlName + ">", supportsUtf8Literals)).Append("); }");
+            b.AppendLine();
+            b.Append("    else { sb.Length = ").Append(teVar).Append("; sb.Write(").Append(Utf8BytesExpr(" />", supportsUtf8Literals)).Append("); }");
+            b.AppendLine();
+            if (supportIndentation)
+            {
+                b.Append("    __wrote = true;");
+                b.AppendLine();
+            }
+            b.Append('}');
+            b.AppendLine();
         }
         else if (t is INamedTypeSymbol nested && nested.TypeKind == TypeKind.Class && writeModels.Contains(nested))
         {

@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.Buffers.Text;
 using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
@@ -323,6 +324,14 @@ internal static partial class ReflectionFastWrite
                     remaining -= s.Length * 6;
                 }
             }
+            else if (a.Scalar == FastScalarKind.ByteArray)
+            {
+                if (a.Getter(instance) is byte[] b && b.Length > 0)
+                {
+                    if (b.Length > (remaining / 4) * 3) return false;
+                    remaining -= Base64.GetMaxEncodedToUtf8Length(b.Length);
+                }
+            }
             else
             {
                 if (64 > remaining) return false;
@@ -350,6 +359,14 @@ internal static partial class ReflectionFastWrite
                             // Worst-case element text escaping: '&' -> "&amp;" / '\r' -> "&#xD;" (5 bytes per char).
                             if (s.Length > remaining / 5) return false;
                             remaining -= s.Length * 5;
+                        }
+                    }
+                    else if (p.Scalar == FastScalarKind.ByteArray)
+                    {
+                        if (p.Getter(instance) is byte[] b && b.Length > 0)
+                        {
+                            if (b.Length > (remaining / 4) * 3) return false;
+                            remaining -= Base64.GetMaxEncodedToUtf8Length(b.Length);
                         }
                     }
                     else
@@ -385,6 +402,19 @@ internal static partial class ReflectionFastWrite
                                 {
                                     if (s.Length > remaining / 5) return false;
                                     remaining -= s.Length * 5;
+                                }
+                            }
+                        }
+                        else if (p.Scalar == FastScalarKind.ByteArray)
+                        {
+                            foreach (object? item in scalarCol)
+                            {
+                                if (itemOverhead > remaining) return false;
+                                remaining -= itemOverhead;
+                                if (item is byte[] b && b.Length > 0)
+                                {
+                                    if (b.Length > (remaining / 4) * 3) return false;
+                                    remaining -= Base64.GetMaxEncodedToUtf8Length(b.Length);
                                 }
                             }
                         }
@@ -531,18 +561,19 @@ internal static partial class ReflectionFastWrite
                 FastScalarKind scalarKind = ReflectionFastCommon.GetScalarKind(p.ActualType);
                 if (scalarKind != FastScalarKind.None)
                 {
+                    if (p.IsUnwrappedCollection) return null;
                     if (requiredMaxDepth < 2) requiredMaxDepth = 2;
                     var fp = new FastWriteProp(FastPropKind.ScalarElement, scalarKind, p.IsNullableValueType,
                         p.Get, autoProp, p.ActualType, p.PropertyType, p.Name, p.NamespaceUri, null, "Item", "", litBase);
                     AddPropLiterals(literals, fp);
                     childPlans.Add(null);
                     elems.Add(fp);
-                    if (scalarKind == FastScalarKind.String) stringElems.Add(fp);
+                    if (scalarKind is FastScalarKind.String or FastScalarKind.ByteArray) stringElems.Add(fp);
                     continue;
                 }
 
                 Type propType = p.PropertyType;
-                // Built-in scalars outside FastScalarKind (byte[], Uri, DateOnly, TimeOnly, Half, Memory<byte>, enums)
+                // Built-in scalars outside FastScalarKind (Uri, DateOnly, TimeOnly, Half, Memory<byte>, enums)
                 // must never be misclassified as arrays or nested POCO objects.
                 if (Scalar.IsSupported(propType) || Scalar.IsSupported(p.ActualType))
                     return null;
