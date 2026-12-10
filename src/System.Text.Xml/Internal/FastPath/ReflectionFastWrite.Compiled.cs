@@ -44,6 +44,7 @@ internal static partial class ReflectionFastWrite
         for (int i = 0; i < plan.Elements.Length; i++)
         {
             FastWriteProp p = plan.Elements[i];
+            if (p.IsUnwrapped) return null;
             if (p.AutoProp?.GetMethod is null) return null;
             if (!string.Equals(p.NamespaceUri, plan.RootNamespace, StringComparison.Ordinal)) return null;
             if (p.Kind == FastPropKind.ScalarElement)

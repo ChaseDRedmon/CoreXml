@@ -70,6 +70,7 @@ public sealed partial class XmlSerializerGenerator
             if (GetCreationHandling(coreAssembly, textMember) is not null) return $"property '{textMember.Name}' has creation handling";
             if (GetIgnoreCondition(coreAssembly, textMember) is not (null or 0)) return $"property '{textMember.Name}' has an ignore condition";
             if (GetArrayItemError(coreAssembly, module, textMember, "Text") is { } textArrayItemError) return textArrayItemError;
+            if (GetUnwrappedCollectionError(coreAssembly, module, textMember, "Text") is { } textUnwrappedError) return textUnwrappedError;
             var tt = UnwrapNullable(coreAssembly, textMember.Type);
             if (!(tt is INamedTypeSymbol namedScalar && IsReadSupportedScalar(coreAssembly, namedScalar)))
                 return $"property '{textMember.Name}' type is unsupported: text members must be scalars";
@@ -89,6 +90,7 @@ public sealed partial class XmlSerializerGenerator
             if (GetCreationHandling(coreAssembly, p) is not null) return $"property '{p.Name}' has creation handling";
             if (GetIgnoreCondition(coreAssembly, p) is not (null or 0)) return $"property '{p.Name}' has an ignore condition";
             if (GetArrayItemError(coreAssembly, module, p, kind) is { } arrayItemError) return arrayItemError;
+            if (GetUnwrappedCollectionError(coreAssembly, module, p, kind) is { } unwrappedError) return unwrappedError;
             if (kind is "Attribute")
             {
                 var t = UnwrapNullable(coreAssembly, p.Type);
@@ -668,7 +670,7 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
                 b.AppendLine();
                 b.Append("    public bool B").Append(i).Append("Seen;");
                 b.AppendLine();
-                if ((isBufField || isNestedStruct) && MemberNullable(props[i], pType, output: false))
+                if ((isBufField || isNestedStruct) && MemberNullable(props[i], pType, output: false) && !IsUnwrappedElement(coreAssembly, props[i]))
                 {
                     b.Append("    public bool B").Append(i).Append("Null;");
                     b.AppendLine();
@@ -1003,7 +1005,7 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
             b.AppendLine();
             if (usesBuf)
             {
-                bool hasNullFlag = MemberNullable(p, p.Type, output: false);
+                bool hasNullFlag = MemberNullable(p, p.Type, output: false) && !IsUnwrappedElement(coreAssembly, p);
                 if (hasNullFlag)
                 {
                     b.Append("        if (p.B").Append(i).Append("Null) m.").Append(prop).Append(" = null!;");
@@ -1103,6 +1105,13 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
         bool isBufField = UsesPendingBuffer(coreAssembly, module, p.Type, structModels, canPendingBuffer);
         b.Append("    if (").Append(TagEqualsExpr("__tag", xmlName, supportsUtf8Literals)).Append(nsCheck).Append(") {");
         b.AppendLine();
+        if (IsUnwrappedElement(coreAssembly, p))
+        {
+            EmitReadUnwrappedCollectionItem(b, coreAssembly, module, p, readModels, structModels, bufferVar, ordPush, canFastScalars, isBufField, failStmt);
+            b.Append("    }");
+            b.AppendLine();
+            return;
+        }
         if (MemberNullable(p, p.Type, output: false))
         {
             b.Append("        if (r.IsNilElement()) {");
@@ -1373,5 +1382,123 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
         b.AppendLine();
         b.Append("if (r.StructuralError) ").Append(failStmt);
         b.AppendLine();
+    }
+
+    private static void EmitReadUnwrappedCollectionItem(StringBuilder b, IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p,
+        List<INamedTypeSymbol> readModels, HashSet<INamedTypeSymbol> structModels,
+        string bufferVar, string ordPush, bool canFastScalars, bool isBuf, string failStmt)
+    {
+        var t = UnwrapNullable(coreAssembly, p.Type);
+        var itemType = t is IArrayTypeSymbol array ? array.ElementType : ((INamedTypeSymbol)t).TypeArguments[0];
+        var itemNamed = UnwrapNullable(coreAssembly, itemType);
+
+        b.Append("        if (!").Append(bufferVar).Append("Seen) { ");
+        b.Append(ordPush).Append(' ').Append(bufferVar).Append("Seen = true; }");
+        b.AppendLine();
+        if (!isBuf)
+        {
+            var itemDisplay = CollectionItemDisplay(coreAssembly, module, t, readModels);
+            b.Append("        var __ulist = ").Append(bufferVar).Append(" ??= new System.Collections.Generic.List<").Append(itemDisplay).Append(">();");
+            b.AppendLine();
+        }
+
+        if (itemNamed is INamedTypeSymbol si && si.SpecialType == SpecialType.System_String)
+        {
+            b.Append("        if (r.HasAttributes || r.StructuralError) ").Append(failStmt);
+            b.AppendLine();
+            b.Append("        if (r.IsSelfClosing) { __ulist.Add(string.Empty); continue; }");
+            b.AppendLine();
+            b.Append("        var __uTxt = r.ReadText();");
+            b.AppendLine();
+            b.Append("        if (r.StructuralError) ").Append(failStmt);
+            b.AppendLine();
+            b.Append("        __ulist.Add(__uTxt);");
+            b.AppendLine();
+            b.Append("        continue;");
+            b.AppendLine();
+            return;
+        }
+
+        if (itemNamed is INamedTypeSymbol n && IsReadSupportedScalar(coreAssembly, n))
+        {
+            b.Append("        if (r.HasAttributes || r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
+            b.AppendLine();
+            string? fastRead = canFastScalars ? TryGetFastScalarReaderMethod(coreAssembly, itemType) : null;
+            if (fastRead is not null)
+            {
+                b.Append("        if (!r.").Append(fastRead).Append("(out var __usv)) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("        __ulist.Add(__usv);");
+            }
+            else
+            {
+                b.Append("        var __uTxt = r.ReadText();");
+                b.AppendLine();
+                b.Append("        if (r.StructuralError) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("        __ulist.Add(").Append(EmitScalarParse(coreAssembly, itemType, "__uTxt")).Append(");");
+            }
+            b.AppendLine();
+            b.Append("        continue;");
+            b.AppendLine();
+            return;
+        }
+
+        if (itemNamed is INamedTypeSymbol nn && nn.TypeKind == TypeKind.Class && readModels.Contains(nn))
+        {
+            bool hasAttrs = HasAttributeProperties(coreAssembly, nn);
+            bool hasText = GetTextMember(coreAssembly, nn) is not null;
+            if (hasAttrs && !hasText)
+            {
+                b.Append("        if (r.IsNilElement() || r.StructuralError) ").Append(failStmt);
+                b.AppendLine();
+            }
+            else if (!hasAttrs && !hasText && !HasRequiredMember(coreAssembly, nn))
+            {
+                b.Append("        if (r.HasAttributes || r.StructuralError) ").Append(failStmt);
+                b.AppendLine();
+                if (isBuf)
+                    b.Append("        if (r.IsSelfClosing) { ").Append(bufferVar).Append(".AddSlot() = default; continue; }");
+                else if (structModels.Contains(nn))
+                    b.Append("        if (r.IsSelfClosing) { __ulist.Add(default); continue; }");
+                else
+                    b.Append("        if (r.IsSelfClosing) { __ulist.Add(new Pending").Append(FastMethodName(nn)).Append("()); continue; }");
+                b.AppendLine();
+            }
+            else
+            {
+                b.Append("        if (").Append(hasAttrs ? "" : "r.HasAttributes || ").Append("r.IsSelfClosing || r.StructuralError) ").Append(failStmt);
+                b.AppendLine();
+                if (hasAttrs)
+                {
+                    b.Append("        if (r.IsNilElement() || r.StructuralError) ").Append(failStmt);
+                    b.AppendLine();
+                }
+            }
+
+            if (isBuf)
+            {
+                b.Append("        if (!Read").Append(FastMethodName(nn)).Append("(ref r, out ").Append(bufferVar).Append(".AddSlot())) ").Append(failStmt);
+                b.AppendLine();
+            }
+            else if (structModels.Contains(nn))
+            {
+                b.Append("        if (!Read").Append(FastMethodName(nn)).Append("(ref r, out var __uiv)) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("        __ulist.Add(__uiv);");
+                b.AppendLine();
+            }
+            else
+            {
+                b.Append("        var __uiv = Read").Append(FastMethodName(nn)).Append("(ref r);");
+                b.AppendLine();
+                b.Append("        if (__uiv is null) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("        __ulist.Add(__uiv);");
+                b.AppendLine();
+            }
+            b.Append("        continue;");
+            b.AppendLine();
+        }
     }
 }

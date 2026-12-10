@@ -1438,6 +1438,55 @@ public static partial class XmlSerializer
                             writer.WriteEndElement();
                             wroteChild = true;
                         }
+                        else if (p.IsUnwrappedCollection)
+                        {
+                            var unwrappedShape = options.GetCollection(p.PropertyType);
+                            if (unwrappedShape.ItemType is null || unwrappedShape.IsDictionary)
+                                throw new NotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
+                            if (member is null)
+                            {
+                                if (p.IsRequired) throw new XmlProcessingException($"Required member '{p.Name}' is null.");
+                                continue;
+                            }
+                            if (!p.PropertyType.IsInstanceOfType(member))
+                            {
+#pragma warning disable MA0015 // Contract pins ParamName == null for malformed getter assignability failures.
+                                throw new ArgumentException($"Value is not assignable to '{p.PropertyType}'.");
+#pragma warning restore MA0015
+                            }
+                            bool trackActive = !Scalar.IsSupported(unwrappedShape.ItemType);
+                            bool addedMember = false;
+                            if (trackActive)
+                            {
+                                if (active is not null && active.Contains(member))
+                                {
+                                    if (options.IgnoreReferenceCycles) continue;
+                                    throw new XmlProcessingException("A reference cycle was detected.");
+                                }
+                                active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                                addedMember = active.Add(member);
+                            }
+                            try
+                            {
+                                if (!unwrappedShape.ItemType.IsValueType && member is object[] unwrappedArray)
+                                {
+                                    for (int u = 0; u < unwrappedArray.Length; u++)
+                                    {
+                                        WriteElement(writer, p.Name, p.NamespaceUri, unwrappedArray[u], unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent);
+                                        wroteChild = true;
+                                    }
+                                }
+                                else
+                                {
+                                    foreach (var item in (IEnumerable)member)
+                                    {
+                                        WriteElement(writer, p.Name, p.NamespaceUri, item, unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent);
+                                        wroteChild = true;
+                                    }
+                                }
+                            }
+                            finally { if (addedMember) active!.Remove(member); }
+                        }
                         else
                         {
                             if (member is null && p.IgnoreCondition is null && options.IgnoreNullValues && !p.IsRequired) continue;
@@ -1771,6 +1820,7 @@ public static partial class XmlSerializer
         reader.ReadStartElement();
         ThrowIfReaderFailed(reader);
         var text = info.TextIndex >= 0 ? new StringBuilder() : null;
+        Dictionary<int, (CollectionShape Shape, object Builder)>? unwrappedBuilders = null;
         char[]? valueBuffer = null;
         if (!empty)
         {
@@ -1782,9 +1832,44 @@ public static partial class XmlSerializer
                 {
                     if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Element), out int index))
                     {
-                        if (seen[index]) throw Error(reader, $"Duplicate member '{reader.Name}'.");
                         var p = info.Properties[index];
-                        if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
+                        if (p.IsUnwrappedCollection)
+                        {
+                            if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
+                            {
+                                reader.Skip();
+                                ThrowIfReaderFailed(reader);
+                                seen[index] = true;
+                            }
+                            else
+                            {
+                                var shape = options.GetCollection(p.PropertyType);
+                                if (shape.ItemType is null || shape.IsDictionary)
+                                    throw new NotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
+                                unwrappedBuilders ??= new Dictionary<int, (CollectionShape, object)>();
+                                if (!unwrappedBuilders.TryGetValue(index, out var entry))
+                                {
+                                    object builder;
+                                    if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
+                                    {
+                                        if (gathered is not null) throw new NotSupportedException("Populate cannot use gathered creation.");
+                                        builder = p.Get(value!) ?? throw new NotSupportedException("Populate requires an existing collection instance.");
+                                    }
+                                    else
+                                    {
+                                        builder = shape.Create!();
+                                    }
+                                    entry = (shape, builder);
+                                    unwrappedBuilders[index] = entry;
+                                }
+                                object? item = ReadElement(reader, shape.ItemType, options, rootInfo);
+                                if (shape.Add is { } add) add(entry.Builder, item);
+                                else ((IList)entry.Builder).Add(item);
+                                if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) seen[index] = true;
+                            }
+                        }
+                        else if (seen[index]) throw Error(reader, $"Duplicate member '{reader.Name}'.");
+                        else if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
                         {
                             // Skip through the guarded reader, retaining lexical, depth and quota validation.
                             reader.Skip();
@@ -1843,6 +1928,16 @@ public static partial class XmlSerializer
             ThrowIfReaderFailed(reader);
             reader.ReadEndElement();
             ThrowIfReaderFailed(reader);
+        }
+        if (unwrappedBuilders is not null)
+        {
+            foreach (var (index, (shape, builder)) in unwrappedBuilders)
+            {
+                var p = info.Properties[index];
+                if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) continue;
+                object finalized = shape.Complete is { } complete ? complete(builder) : builder;
+                Assign(value, p, finalized, reader, options, seen, index, gathered, assignmentOrder);
+            }
         }
         if (text is not null)
         {

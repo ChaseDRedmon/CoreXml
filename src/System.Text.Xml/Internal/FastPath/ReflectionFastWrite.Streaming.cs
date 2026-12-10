@@ -340,6 +340,7 @@ internal static partial class ReflectionFastWrite
             object? member = p.Getter(value);
             if (member is null)
             {
+                if (p.IsUnwrapped) continue;
                 if (options.IgnoreNullValues) continue;
                 if (p.MemberType.IsValueType && !p.IsNullableValueType)
                     throw new InvalidOperationException($"Null cannot represent '{p.MemberType}'.");
@@ -429,6 +430,12 @@ internal static partial class ReflectionFastWrite
             // Collections: ScalarArray, ScalarList, NestedArray, NestedList
             if (p.AutoProp is null && !p.MemberType.IsInstanceOfType(member))
                 throw new ArgumentException($"Value is not assignable to '{p.MemberType}'.", nameof(value));
+            if (p.IsUnwrapped)
+            {
+                bool isArr = p.Kind is FastPropKind.ScalarArray or FastPropKind.NestedArray;
+                int itemCount = isArr ? ((Array)member).Length : ((IList)member).Count;
+                if (itemCount == 0) continue;
+            }
             if (!wrote) { stage.WriteByte((byte)'>'); wrote = true; }
             await WriteCollectionStreamingAsync(stage, p, member, parentNs, depth, options, indented, ignoreNull, ignoreDefault, cancellationToken).ConfigureAwait(false);
             if (stage.Sink.IsCompleted) return wrote;
@@ -478,35 +485,41 @@ internal static partial class ReflectionFastWrite
         CancellationToken cancellationToken)
     {
         bool sameNs = string.Equals(p.NamespaceUri, parentNs, StringComparison.Ordinal);
-        bool itemSameNs = string.Equals(p.ItemNamespace, p.NamespaceUri, StringComparison.Ordinal);
-        if (indented) WriteLayoutToStage(stage, options, depth + 1);
+        bool itemSameNs = p.IsUnwrapped ? sameNs : string.Equals(p.ItemNamespace, p.NamespaceUri, StringComparison.Ordinal);
 
         bool isArray = p.Kind is FastPropKind.ScalarArray or FastPropKind.NestedArray;
         int count = isArray ? ((Array)collectionObj).Length : ((IList)collectionObj).Count;
         if (count == 0)
         {
+            if (p.IsUnwrapped) return;
+            if (indented) WriteLayoutToStage(stage, options, depth + 1);
             stage.WriteBytes(sameNs ? p.EmptyTag : p.EmptyWithNsTag);
             return;
         }
 
-        if (sameNs)
+        if (!p.IsUnwrapped)
         {
-            stage.WriteBytes(p.OpenTag);
-        }
-        else
-        {
-            stage.WriteBytes(p.OpenPrefix);
-            stage.WriteBytes(p.NsDecl);
-            stage.WriteByte((byte)'>');
+            if (indented) WriteLayoutToStage(stage, options, depth + 1);
+            if (sameNs)
+            {
+                stage.WriteBytes(p.OpenTag);
+            }
+            else
+            {
+                stage.WriteBytes(p.OpenPrefix);
+                stage.WriteBytes(p.NsDecl);
+                stage.WriteByte((byte)'>');
+            }
         }
 
+        int itemDepth = p.IsUnwrapped ? depth + 1 : depth + 2;
         if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
         {
             await WriteScalarItemsStreamingAsync(
                 stage, isArray, collectionObj, count, p.Scalar,
                 p.ItemOpenTag, p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag,
                 p.ItemEmptyTag, p.ItemNilTag, p.ItemNilWithNsTag,
-                itemSameNs, depth + 2, options, indented, cancellationToken).ConfigureAwait(false);
+                itemSameNs, itemDepth, options, indented, cancellationToken).ConfigureAwait(false);
         }
         else
         {
@@ -514,12 +527,15 @@ internal static partial class ReflectionFastWrite
                 stage, isArray, collectionObj, count, p.ChildPlan!,
                 p.ItemOpenPrefix, p.ItemNsDecl, p.ItemCloseTag,
                 p.ItemNilTag, p.ItemNilWithNsTag,
-                p.ItemNamespace, itemSameNs, depth + 2, options, indented, ignoreNull, ignoreDefault, cancellationToken).ConfigureAwait(false);
+                p.ItemNamespace, itemSameNs, itemDepth, options, indented, ignoreNull, ignoreDefault, cancellationToken).ConfigureAwait(false);
         }
 
         if (stage.Sink.IsCompleted) return;
-        if (indented) WriteLayoutToStage(stage, options, depth + 1);
-        stage.WriteBytes(p.CloseTag);
+        if (!p.IsUnwrapped)
+        {
+            if (indented) WriteLayoutToStage(stage, options, depth + 1);
+            stage.WriteBytes(p.CloseTag);
+        }
     }
 
     private static async ValueTask WriteScalarItemsStreamingAsync(

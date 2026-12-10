@@ -37,6 +37,7 @@ internal static partial class ReflectionFastRead
         internal readonly int RequiredMaxDepth;
         internal readonly bool HasAttributes;
         internal readonly bool HasNestedChildren;
+        internal readonly bool HasUnwrappedCollections;
         internal readonly ulong RequiredMask;
         internal readonly FastReadAttr[] Attributes;
         internal readonly FastReadProp[] Elements;
@@ -60,6 +61,10 @@ internal static partial class ReflectionFastRead
             RequiredMaxDepth = requiredMaxDepth;
             HasAttributes = attributes.Length > 0;
             HasNestedChildren = hasNestedChildren;
+            bool hasUnwrapped = false;
+            for (int i = 0; i < elements.Length; i++)
+                if (elements[i].IsUnwrapped) { hasUnwrapped = true; break; }
+            HasUnwrappedCollections = hasUnwrapped;
             RequiredMask = requiredMask;
             Attributes = attributes;
             Elements = elements;
@@ -98,6 +103,7 @@ internal static partial class ReflectionFastRead
         internal readonly FastPropKind Kind;
         internal readonly FastScalarKind Scalar;
         internal readonly bool IsNullableValueType;
+        internal readonly bool IsUnwrapped;
         internal readonly byte[] NameUtf8;
         internal readonly string NamespaceUri;
         internal readonly Action<object, object?> Setter;
@@ -113,11 +119,12 @@ internal static partial class ReflectionFastRead
             string name, string namespaceUri,
             Action<object, object?> setter, PropertyInfo autoProp,
             Type itemType, FastReadPlan? childPlan,
-            string itemName, string itemNamespace, int propIndex)
+            string itemName, string itemNamespace, int propIndex, bool isUnwrapped = false)
         {
             Kind = kind;
             Scalar = scalar;
             IsNullableValueType = isNullable;
+            IsUnwrapped = isUnwrapped;
             NameUtf8 = Encoding.UTF8.GetBytes(name);
             NamespaceUri = namespaceUri;
             Setter = setter;
@@ -442,8 +449,9 @@ internal static partial class ReflectionFastRead
                 if (propType.IsArray && propType.GetArrayRank() == 1)
                 {
                     Type elemType = propType.GetElementType()!;
-                    string itemName = p.CollectionItemName ?? "Item";
-                    string itemNs = p.CollectionItemNamespace ?? "";
+                    bool isUnwrapped = p.IsUnwrappedCollection;
+                    string itemName = isUnwrapped ? p.Name : p.CollectionItemName ?? "Item";
+                    string itemNs = isUnwrapped ? p.NamespaceUri : p.CollectionItemNamespace ?? "";
                     if (!ReflectionFastCommon.IsSafeName(itemName, out bool item4e) || !ReflectionFastCommon.IsSafeNamespace(itemNs)) return null;
                     valid4e &= item4e;
 
@@ -452,9 +460,10 @@ internal static partial class ReflectionFastRead
                     FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem);
                     if (itemScalar != FastScalarKind.None)
                     {
-                        if (requiredMaxDepth < 3) requiredMaxDepth = 3;
+                        int depthNeeded = isUnwrapped ? 2 : 3;
+                        if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         elems.Add(new FastReadProp(FastPropKind.ScalarArray, itemScalar, nullableItem,
-                            p.Name, p.NamespaceUri, p.Set, autoProp, elemType, null, itemName, itemNs, i));
+                            p.Name, p.NamespaceUri, p.Set, autoProp, elemType, null, itemName, itemNs, i, isUnwrapped));
                         continue;
                     }
                     if (!allowNested || Scalar.IsSupported(elemType) || Scalar.IsSupported(actualItem)) return null;
@@ -466,10 +475,10 @@ internal static partial class ReflectionFastRead
                         if (cp is null) return null;
                         valid4e &= cp.ValidForFourthEdition;
                         hasNestedChildren = true;
-                        int depthNeeded = 2 + cp.RequiredMaxDepth;
+                        int depthNeeded = (isUnwrapped ? 1 : 2) + cp.RequiredMaxDepth;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         elems.Add(new FastReadProp(FastPropKind.NestedArray, FastScalarKind.None, false,
-                            p.Name, p.NamespaceUri, p.Set, autoProp, elemType, cp, itemName, itemNs, i));
+                            p.Name, p.NamespaceUri, p.Set, autoProp, elemType, cp, itemName, itemNs, i, isUnwrapped));
                         continue;
                     }
                     return null;
@@ -478,8 +487,9 @@ internal static partial class ReflectionFastRead
                 if (propType.IsGenericType && propType.GetGenericTypeDefinition() == typeof(List<>))
                 {
                     Type elemType = propType.GetGenericArguments()[0];
-                    string itemName = p.CollectionItemName ?? "Item";
-                    string itemNs = p.CollectionItemNamespace ?? "";
+                    bool isUnwrapped = p.IsUnwrappedCollection;
+                    string itemName = isUnwrapped ? p.Name : p.CollectionItemName ?? "Item";
+                    string itemNs = isUnwrapped ? p.NamespaceUri : p.CollectionItemNamespace ?? "";
                     if (!ReflectionFastCommon.IsSafeName(itemName, out bool item4e) || !ReflectionFastCommon.IsSafeNamespace(itemNs)) return null;
                     valid4e &= item4e;
 
@@ -488,9 +498,10 @@ internal static partial class ReflectionFastRead
                     FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem);
                     if (itemScalar != FastScalarKind.None)
                     {
-                        if (requiredMaxDepth < 3) requiredMaxDepth = 3;
+                        int depthNeeded = isUnwrapped ? 2 : 3;
+                        if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         elems.Add(new FastReadProp(FastPropKind.ScalarList, itemScalar, nullableItem,
-                            p.Name, p.NamespaceUri, p.Set, autoProp, elemType, null, itemName, itemNs, i));
+                            p.Name, p.NamespaceUri, p.Set, autoProp, elemType, null, itemName, itemNs, i, isUnwrapped));
                         continue;
                     }
                     if (!allowNested || Scalar.IsSupported(elemType) || Scalar.IsSupported(actualItem)) return null;
@@ -502,14 +513,16 @@ internal static partial class ReflectionFastRead
                         if (cp is null) return null;
                         valid4e &= cp.ValidForFourthEdition;
                         hasNestedChildren = true;
-                        int depthNeeded = 2 + cp.RequiredMaxDepth;
+                        int depthNeeded = (isUnwrapped ? 1 : 2) + cp.RequiredMaxDepth;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         elems.Add(new FastReadProp(FastPropKind.NestedList, FastScalarKind.None, false,
-                            p.Name, p.NamespaceUri, p.Set, autoProp, elemType, cp, itemName, itemNs, i));
+                            p.Name, p.NamespaceUri, p.Set, autoProp, elemType, cp, itemName, itemNs, i, isUnwrapped));
                         continue;
                     }
                     return null;
                 }
+
+                if (p.IsUnwrappedCollection) return null;
 
                 if (!allowNested) return null;
                 if (propType.IsClass && propType != typeof(object) && !propType.IsAbstract && !typeof(IEnumerable).IsAssignableFrom(propType))
