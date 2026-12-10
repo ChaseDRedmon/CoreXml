@@ -1,4 +1,4 @@
-#pragma warning disable CA1068, CA1859, MA0006 // Preserves exact method signatures and body tokens pinned by tests/System.Text.Xml.WarningConsumers/route-policy.json (route-43).
+#pragma warning disable CA1859, MA0006 // Preserves exact method signatures and body tokens pinned by tests/System.Text.Xml.WarningConsumers/route-policy.json (route-43).
 using System.Diagnostics.CodeAnalysis;
 using System.Text.Xml.Serialization.Metadata;
 
@@ -12,19 +12,12 @@ public static partial class XmlSerializer
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static IAsyncEnumerable<T?> DeserializeAsyncEnumerable<T>(Stream xml, XmlSerializerOptions? options = null,
         CancellationToken cancellationToken = default) =>
-        DeserializeAsyncEnumerableCore<T>(xml, options, cancellationToken, useCandidate: false);
-
-    // Explicit private-backend qualification only; enumeration stays cold and single-use.
-    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
-    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
-    internal static IAsyncEnumerable<T?> DeserializeCandidateAsyncEnumerable<T>(Stream xml, XmlSerializerOptions? options = null,
-        CancellationToken cancellationToken = default) =>
-        DeserializeAsyncEnumerableCore<T>(xml, options, cancellationToken, useCandidate: true);
+        DeserializeAsyncEnumerableCore<T>(xml, options, cancellationToken);
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static IAsyncEnumerable<T?> DeserializeAsyncEnumerableCore<T>(Stream xml, XmlSerializerOptions? options,
-        CancellationToken cancellationToken, bool useCandidate)
+        CancellationToken cancellationToken)
     {
         ArgumentNullException.ThrowIfNull(xml);
         cancellationToken.ThrowIfCancellationRequested();
@@ -37,11 +30,11 @@ public static partial class XmlSerializer
             throw new NotSupportedException("Asynchronous reading requires prohibited DTDs and finite character quotas.");
         XmlTypeInfo? info = null;
         var root = RootName(typeof(List<T>), options, ref info);
-        return new ScalarAsyncEnumerable<T>(xml, options, type, root, cancellationToken, useCandidate);
+        return new ScalarAsyncEnumerable<T>(xml, options, type, root, cancellationToken);
     }
 
     private sealed class ScalarAsyncEnumerable<T>(Stream input, XmlSerializerOptions options, Type type,
-        XmlExpandedName root, CancellationToken methodToken, bool useCandidate) : IAsyncEnumerable<T?>
+        XmlExpandedName root, CancellationToken methodToken) : IAsyncEnumerable<T?>
     {
         private int acquired;
 
@@ -49,7 +42,7 @@ public static partial class XmlSerializer
         {
             if (Interlocked.CompareExchange(ref acquired, 1, 0) != 0)
                 throw new InvalidOperationException("The XML enumerable is single-use.");
-            return new ScalarAsyncEnumerator<T>(input, options, type, root, methodToken, cancellationToken, useCandidate);
+            return new ScalarAsyncEnumerator<T>(input, options, type, root, methodToken, cancellationToken);
         }
     }
 
@@ -61,7 +54,6 @@ public static partial class XmlSerializer
         private readonly XmlExpandedName root;
         private readonly CancellationToken token;
         private readonly CancellationTokenSource? linked;
-        private readonly bool useCandidate;
         private int busy;
         private bool terminal;
         private bool started;
@@ -70,13 +62,12 @@ public static partial class XmlSerializer
         public T? Current { get; private set; }
 
         public ScalarAsyncEnumerator(Stream input, XmlSerializerOptions options, Type type,
-            XmlExpandedName root, CancellationToken methodToken, CancellationToken cancellationToken, bool useCandidate)
+            XmlExpandedName root, CancellationToken methodToken, CancellationToken cancellationToken)
         {
             this.input = input;
             this.options = options;
             this.type = type;
             this.root = root;
-            this.useCandidate = useCandidate;
             if (methodToken.CanBeCanceled && cancellationToken.CanBeCanceled && methodToken != cancellationToken)
             {
                 linked = CancellationTokenSource.CreateLinkedTokenSource(methodToken, cancellationToken);
@@ -107,8 +98,8 @@ public static partial class XmlSerializer
                 {
                     started = true;
                     // Use the actual frozen options retained by this cold enumeration.
-                    // Both owned factories are lazy: no synchronous transport read or initial prime.
-                    reader = useCandidate ? options.CreateCandidateReader(input) : options.CreatePublicByteReader(input);
+                    // Lazy owned reader factory: no synchronous transport read or initial prime.
+                    reader = options.CreatePublicByteReader(input);
                     await Content().ConfigureAwait(false);
                     if (reader.NodeType != CoreXmlNodeType.Element || reader.LocalName != root.Name || reader.NamespaceURI != root.Namespace)
                         throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
