@@ -176,6 +176,13 @@ public static partial class XmlSerializer
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
         if (!prepared.Participating && value is not null)
         {
+            if (rootInfo is null &&
+                options.TypeInfoResolver is XmlSerializerContext streamingContext &&
+                ReferenceEquals(options, streamingContext.Options) &&
+                streamingContext.TrySerializeAsync(type, value, utf8Xml, cancellationToken, out Task? contextStreamingTask))
+            {
+                return contextStreamingTask!;
+            }
             if (Internal.ReflectionFastWrite.TryGetStreamingPlan(value, prepared.EffectiveType, options, prepared.RootInfo, out var fastPlan))
             {
                 if (!options.WriteIndented && fastPlan!.AllAutoProperties)
