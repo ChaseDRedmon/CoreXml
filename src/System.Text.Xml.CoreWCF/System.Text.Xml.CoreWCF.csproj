@@ -4,15 +4,16 @@
     <Description>SOAP operation serialization for CoreWCF using System.Text.Xml. Integrates through public CoreWCF extension points (no fork, no private reflection).</Description>
     <!-- net11.0 is a dual-target build; it is excluded from the main System.Text.Xml.slnx so the repository's 10.0.300 CI pin stays green. Built and packed with the .NET 11 SDK (see System.Text.Xml.CoreWCF.slnx). -->
     <IsPackable>true</IsPackable>
-    <!-- Prerelease aligned with the reserved System.Text.Xml family version (owner direction 2026-12-08): stable releases of both libraries are gated on proven performance parity with native System.Xml; pack-time injection can still override. -->
-    <Version>0.1.0-preview.1</Version>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <GenerateDocumentationFile>true</GenerateDocumentationFile>
+    <NoWarn>$(NoWarn);CS1591</NoWarn>
+    <IncludeSymbols>true</IncludeSymbols>
+    <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <RootNamespace>System.Text.Xml.CoreWCF</RootNamespace>
     <!-- Mirrors the CoreWCF-Stx fork (nullable disabled) so the serializer bridge can return null for empty bodies/headers. -->
     <Nullable>disable</Nullable>
     <!-- CoreWCF.Primitives 1.9.2 transitively references Microsoft.AspNetCore.WebUtilities 2.3.10, which carries the moderate-severity advisory GHSA-6527-9fp8-r4x6 (CVE-2026-118750, multipart-form buffering DoS; patched only in 2.3.14). The dependency is not controlled by this package and CoreWCF has no release on the patched version, so the audit warning is kept visible but not treated as an error. Revisit when a CoreWCF release moves to Microsoft.AspNetCore.WebUtilities >= 2.3.14. -->
     <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1902</WarningsNotAsErrors>
-    <RepositoryUrl>https://github.com/ChaseDRedmon/System.Text.Xml</RepositoryUrl>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="CoreWCF.Primitives" Version="1.9.2" />

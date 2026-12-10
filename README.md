@@ -1,27 +1,24 @@
 # System.Text.Xml
 
-**Experimental, independent .NET library. Not a Microsoft product.** A serializer for XML that keeps
-the mental model of `System.Text.Json`: same option shapes, same converter and metadata concepts,
-XML defining the wire — elements, attributes, expanded names, ordered content and document
-boundaries. It is **not** a complete System.Text.Json-for-XML implementation yet; the parity goal is
-tracked in [GitHub issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues).
+High-performance, UTF-8-first XML 1.0 (Fourth & Fifth Edition) serialization library for .NET — designed in the spirit of `System.Text.Json`, with zero runtime dependency on `System.Xml`.
 
-New here? Start with [Getting started](docs/GETTING-STARTED.md). Looking for what's supported? See
-the [feature guide](docs/FEATURE-GUIDE.md) or the detailed [feature map](docs/FEATURES.md).
+> **Pre-release (`0.1.0-preview.1`):** Active development; not yet published to public NuGet.org. Licensed under the [MIT License](LICENSE).
 
-## Quick start
+## Highlights
 
-Reference the project (or a local package — see [local packages](#local-packages)):
+- **Zero `System.Xml` dependency** in `System.Text.Xml` and `System.Text.Xml.SourceGeneration`, with zero runtime NuGet dependencies.
+- **Two-tier buffered & streaming execution architecture:**
+  - **Buffered fast paths:** Stack-only UTF-8 pull reader (`Utf8XmlTokenReader`), SIMD escaping/decoding, direct UTF-8 `ReflectionFastWrite`/`ReflectionFastRead` with lazy JIT `DynamicMethod` delegates, and zero-allocation pooled UTF-8 buffers.
+  - **Incremental async streaming:** Resumable chunked `XmlSerializer.DeserializeAsync(PipeReader/Stream)` and incremental `XmlSerializer.SerializeAsync(PipeWriter/Stream)` with backpressure.
+- **Roslyn Source Generator (`[XmlSerializable]`):** Compile-time `XmlSerializerContext` metadata and direct UTF-8 fast paths for AOT/trimmed scenarios and low startup latency.
+- **XML 1.0 Fourth & Fifth Edition compliance:** Selectable `Xml10Edition.Fourth` / `Xml10Edition.Fifth`, secure defaults (`AllowDtd = false`, external DTD/entity refusal, depth and entity-expansion quotas), and strict UTF-8 / UTF-16 validation.
+- **First-class framework adapters:**
+  - [`System.Text.Xml.AspNetCore`](src/System.Text.Xml.AspNetCore/README.md) — MVC input/output formatters over Kestrel `Request.BodyReader` / `Response.BodyWriter` (`AllowSynchronousIO = false`).
+  - [`System.Text.Xml.CoreWCF`](src/System.Text.Xml.CoreWCF/README.md) — Opt-in `[UseSystemTextXml]` SOAP operation serialization for CoreWCF (`net10.0;net11.0`) with reflection and source-generated contexts.
 
-```xml
-<ProjectReference Include="path/to/System.Text.Xml/System.Text.Xml.csproj" />
-<!-- Optional source generation: -->
-<ProjectReference Include="path/to/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj"
-                  OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
-```
+## Quick Start
 
-Define a contract with the library's own mapping attributes (in `System.Text.Xml.Serialization` —
-**not** `System.Xml.Serialization`, and no wire-format compatibility with that serializer is implied):
+### 1. Define a contract & serialize
 
 ```csharp
 using System.Text.Xml;
@@ -29,86 +26,123 @@ using System.Text.Xml.Serialization;
 using Serializer = System.Text.Xml.XmlSerializer;
 
 [XmlRoot("order", Namespace = "urn:orders")]
-public class Order
+public sealed class Order
 {
-    [XmlAttribute("id")] public int Id { get; set; }
-    [XmlElement("product", Namespace = "urn:orders")] public string Product { get; set; } = "";
+    [XmlAttribute("id")]
+    public int Id { get; set; }
+
+    [XmlElement("product", Namespace = "urn:orders")]
+    public string Product { get; set; } = string.Empty;
+}
+
+string xml = Serializer.Serialize(new Order { Id = 42, Product = "Tea & coffee" });
+Order? order = Serializer.Deserialize<Order>(xml);
+byte[] utf8 = Serializer.SerializeToUtf8Bytes(order);
+```
+
+### 2. Source generation (`[XmlSerializable]`)
+
+```csharp
+[XmlSerializable(typeof(Order))]
+public sealed partial class OrderContext : XmlSerializerContext;
+
+string xml = Serializer.Serialize(new Order { Id = 42, Product = "Tea & coffee" }, OrderContext.Default);
+Order? order = Serializer.Deserialize<Order>(xml, OrderContext.Default);
+```
+
+### 3. Streaming with `PipeReader` / `PipeWriter`
+
+```csharp
+await Serializer.SerializeAsync(pipeWriter, order, OrderContext.Default, cancellationToken);
+Order? streamed = await Serializer.DeserializeAsync<Order>(pipeReader, OrderContext.Default, cancellationToken);
+```
+
+### 4. ASP.NET Core MVC
+
+```csharp
+using System.Text.Xml.AspNetCore;
+
+builder.Services
+    .AddControllers()
+    .AddSystemTextXmlFormatters(OrderContext.Default); // or AddSystemTextXmlFormatters() for reflection
+```
+
+### 5. CoreWCF SOAP
+
+```csharp
+using System.Text.Xml.CoreWCF;
+
+[ServiceContract, XmlSerializerFormat]
+public interface IOrderService
+{
+    [OperationContract]
+    [UseSystemTextXml(typeof(OrderContext))] // or [UseSystemTextXml] for reflection
+    Order Echo(Order order);
 }
 ```
 
-Serialize and read back:
+## Measured Performance (`docs/PERFORMANCE.md`)
 
-```csharp
-string xml = Serializer.Serialize(new Order { Id = 42, Product = "Tea & coffee" });
-Order? order = Serializer.Deserialize<Order>(xml);
-byte[] utf8 = Serializer.SerializeToUtf8Bytes(order);   // UTF-8 bytes for transport
-```
+Release `.NET 10.0.8` (`X64 RyuJIT`, `TieredPGO`), compared against native `System.Xml.Serialization.XmlSerializer`:
 
-Without a resolver you get cached reflection contracts. For trimmed/AOT-friendly or generated
-metadata, register a context:
+| Workload | STX Reflection vs. Native | STX Source-Gen vs. Native |
+| --- | --- | --- |
+| Micro: Flat write (`byte[]`) | `0.15×` alloc | **`76.5 ns` / `96 B`** (`8.1×` faster, `86×` less alloc) |
+| Micro: Flat write (`Stream`) | `0.11×` alloc | **`78.8 ns` / `0 B`** (`7.6×` faster, `0 B` alloc) |
+| Micro: Flat read (`byte[]`) | Direct UTF-8 JIT | **`314.1 ns` / `384 B`** (`4.7×` faster, `11×` less alloc) |
+| E2E ASP.NET Core `flat` POST (`c=4`) | **`58,451 req/s`** (`3.43×`, `0.18×` alloc) | **`64,293 req/s`** (`3.78×`, `0.20×` alloc) |
+| E2E ASP.NET Core `order-10` POST | **`13,572 req/s`** (`3.70×`, `0.20×` alloc) | **`9,065 req/s`** (`2.47×`, `0.56×` alloc) |
+| E2E ASP.NET Core `order-256` POST | **`650 req/s`** (`2.18×`) | **`952 req/s`** (`3.20×`) |
+| E2E ASP.NET Core `10 MiB` POST | **`1.41×`** faster, `~22 MiB` lower Peak RSS | **`1.47×`** faster, `~22 MiB` lower Peak RSS |
+| E2E CoreWCF `flat` SOAP (`c=4`) | **`37,011 req/s`** (`1.26×`, `0.85×` alloc) | **`54,863 req/s`** (`1.87×`, `0.84×` alloc) |
 
-```csharp
-var options = new XmlSerializerOptions { TypeInfoResolver = new OrderContext() };
-string xml = Serializer.Serialize(new Order { Id = 42, Product = "Tea & coffee" }, options);
-Order? order = Serializer.Deserialize<Order>(xml, options);
+See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for full BenchmarkDotNet (`DefaultJob`) and E2E CSV datasets, methodology, and open optimization hotspots.
 
-[XmlSerializable(typeof(Order))]
-public partial class OrderContext : XmlSerializerContext;
-```
+## Capabilities at a Glance
 
-Element namespaces default to empty, not to the root namespace. Layout is available through frozen
-options (`WriteIndented`, `IndentCharacter`, `IndentSize`, `NewLine`); see the
-[feature guide](docs/FEATURE-GUIDE.md#layout-and-formatting).
+| Area | Status |
+| --- | --- |
+| String, UTF-8 span/`byte[]`, `Stream`, and `PipeReader`/`PipeWriter` serialization & deserialization | Implemented |
+| Primitives & BCL scalars (`Int128`/`UInt128`, `Half`, `Version`, `DateOnly`/`TimeOnly`, `DateTimeOffset`, `TimeSpan`, `Guid`, Base64 `byte[]`/`Memory<byte>`) | Implemented |
+| Attributes, namespaces, text-only contracts, custom `XmlConverter<T>`, `WriteIndented` layout, frozen options | Implemented |
+| Arrays, lists, linked lists, sets, queues, stacks, concurrent collections, string-key dictionaries | Implemented |
+| Roslyn Source Generator (`[XmlSerializable]`, `XmlSerializerContext`) with direct UTF-8 fast paths | Implemented |
+| Owned XML 1.0 Fourth & Fifth Edition reader/writer + UTF-8 token APIs (`Utf8XmlTokenReader`, `Utf8XmlWriter`) | Implemented |
+| ASP.NET Core MVC formatters (`System.Text.Xml.AspNetCore`) & CoreWCF SOAP adapter (`System.Text.Xml.CoreWCF`) | Implemented (preview) |
+| `System.Net.Http.Xml` client extensions (`#10`), XML 1.1 (`#304`), XSD export, reference preservation, public NuGet release | Tracked in [GitHub Issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues) |
 
-## Capabilities at a glance
+## Packages
 
-| Area | State |
-|---|---|
-| Strings, UTF-8 and stream serialization; scalars incl. `Int128`/`UInt128`, `Half`, `Version`, `DateOnly`/`TimeOnly`, `Memory<byte>` Base64 | Implemented |
-| Public-property contracts; namespace-aware elements/attributes; text-only contracts | Implemented |
-| Arrays, lists, linked lists, sets, queues, stacks, concurrent collections, string-key dictionaries | Implemented (documented collection shapes) |
-| Custom element converters; frozen options; generated object metadata and source generation | Implemented |
-| Bounded async streaming (scalar reads, scalar-list enumeration, flat writes) | Implemented, bounded profile |
-| Bounded constructor/initializer subsets (C0 family), C# `required` support within those profiles | Implemented, bounded |
-| Owned reader/writer engines (no Microsoft `System.Xml` dependency); XML 1.0 Fourth/Fifth Edition selection | Implemented; external XML resources unsupported |
-| Bounded UTF-8 token APIs ([docs/UTF8-TOKENS.md](docs/UTF8-TOKENS.md)) | Implemented, separate surface |
-| ASP.NET Core / CoreWCF SOAP adapters | [CoreWCF adapter](src/System.Text.Xml.CoreWCF/README.md) merged (preview); ASP.NET Core formatters planned (#247) |
-| Polymorphism, reference preservation/population, general async object reads, XML 1.1, schema export, mixed-content DOM, general trim/AOT, public NuGet publication | **Not yet** — tracked in issues |
-
-Object binding is not lossless XML: for mixed content, comments or lexical structure, use an
-independent XML DOM application. Failed serialization can leave partial output; use an
-application-owned buffer when you need atomic output.
+| Package | Target(s) | Purpose |
+| --- | --- | --- |
+| `System.Text.Xml` | `net10.0` | Core serializer, owned XML 1.0 4e/5e reader/writer, UTF-8 token APIs |
+| `System.Text.Xml.SourceGeneration` | `net10.0` (Roslyn Analyzer) | Compile-time `[XmlSerializable]` source generator |
+| `System.Text.Xml.AspNetCore` | `net10.0` | ASP.NET Core MVC `PipeReader`/`PipeWriter` input & output formatters |
+| `System.Text.Xml.CoreWCF` | `net10.0;net11.0` | Opt-in `[UseSystemTextXml]` CoreWCF SOAP operation formatter |
 
 ## Documentation
 
-- [Getting started](docs/GETTING-STARTED.md) — install, first contract, options, generators
-- [Feature guide](docs/FEATURE-GUIDE.md) — user-facing contracts, collections, nil/null, layout, scalars
-- [Feature map](docs/FEATURES.md) — STJ-area parity status with evidence links
-- [Contracts (historical README)](CONTRACTS.md) — the complete former root README, preserved with anchors
-- [Conformance](docs/CONFORMANCE.md) · [Verification](docs/VERIFICATION.md) · [Performance](docs/PERFORMANCE.md)
-- [Delivery gates / plan](docs/PLAN.md) · [Next design stage](docs/NEXT-DESIGN-STAGE.md) · [Research](docs/RESEARCH.md)
+- [Getting Started](docs/GETTING-STARTED.md) — contracts, options, and source generation walkthrough
+- [Feature Guide](docs/FEATURE-GUIDE.md) — collections, namespaces, null/nil handling, layout, and scalars
+- [UTF-8 Token APIs](docs/UTF8-TOKENS.md) — low-level `Utf8XmlWriter` and `Utf8XmlReader`/`Utf8XmlTokenReader`
+- [Performance](docs/PERFORMANCE.md) — BenchmarkDotNet and E2E ASP.NET Core / CoreWCF baselines
+- [Conformance](docs/CONFORMANCE.md) — XML 1.0 Fourth & Fifth Edition conformance and W3C corpus policy
+- [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) · [Changelog](CHANGELOG.md) · [Third-Party Notices](THIRD-PARTY-NOTICES.md)
 
-## Build and verify
+## Build & Test
 
-Run from this repository, so `global.json` selects SDK 10.0.300:
+`global.json` pins SDK `10.0.300` for `System.Text.Xml.slnx`:
 
 ```sh
-dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release
 dotnet build System.Text.Xml.slnx -c Release
-dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build -- 100000
+dotnet test tests/System.Text.Xml.Conformance.Tests/System.Text.Xml.Conformance.Tests.csproj -c Release
+dotnet test tests/System.Text.Xml.Integration.Tests/System.Text.Xml.Integration.Tests.csproj -c Release
+dotnet test tests/System.Text.Xml.AspNetCore.Tests/System.Text.Xml.AspNetCore.Tests.csproj -c Release
+dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c Release --filter "Category!=Corpus"
 ```
 
-Runtime and generator have no added NuGet dependencies. Tests use xUnit and the SDK's Roslyn
-assemblies. Target: net10.0. The generator requires a compatible compiler host, not merely a .NET 10
-SDK (see the [retained local-package compiler probe](https://github.com/ChaseDRedmon/System.Text.Xml/issues/3#issuecomment-6963828635)).
+For full W3C 20130923 corpus testing locally (or CoreWCF `net10.0;net11.0` testing), see [CONTRIBUTING.md](CONTRIBUTING.md).
 
-## Local packages
+## License
 
-The [P0 milestone](https://github.com/ChaseDRedmon/System.Text.Xml/milestone/2) delivers matching
-local packages `System.Text.Xml` and `System.Text.Xml.SourceGeneration` at **0.1.0-preview.1** —
-private, unsigned release-candidate artifacts only. There is **no public NuGet publication**. Use
-only matching artifacts with actual package and external-consumer acceptance evidence in
-[#113](https://github.com/ChaseDRedmon/System.Text.Xml/issues/113). Package-local verification
-workflow details live in [CONTRACTS.md](CONTRACTS.md#local-package-verification).
-
-GitHub verification is manual-dispatch only; no hosted workflows or paid services were run.
+Licensed under the [MIT License](LICENSE). See [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md) for third-party attributions.
