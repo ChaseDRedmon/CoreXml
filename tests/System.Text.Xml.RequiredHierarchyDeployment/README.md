@@ -1,5 +1,0 @@
-# C0-UH complete-source required-init hierarchy package consumer
-
-PackageReference-only net10.0 fixture: source-defined non-hiding class chains, selected NoSets scalar argument roots, inherited required Enabled/ordinary Plain and root required Label. Existing logical vector (one CLR parameter/three slots) runs global Ordinal initializers before callbacks, ordinary setters afterward. Whole XML IsRequired preserves presence/nil output, no nullable enforcement. Default/Metadata, literal independent XML, transports/Text/defaults/explicit XmlRequired/faults/legacy controls use public serializers.
-
-Publish AND run each claimed JIT/fulltrim/NativeAOT profile with local packages+installed10.0.8 archives, private homes/TMP/cache. Pass profile/inputCore/sha/commit/report. No caller initializer/manual rescue/blanket model roots, reflection NoSets discovery or import-only hierarchy support. Actual results/raw warnings/pins live in owning PR/checkpoint; fixture existence is not acceptance or general AOT/clean-linker/reflection-disable/preservation/conformance/performance/CI proof. All prior Programs unchanged.

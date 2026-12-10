@@ -459,8 +459,7 @@ This download is the W3C 20130923 archive, not a claim of an exhaustive modern X
 Corpus files retain contributor notices (including Sun/OASIS/IBM/James Clark/Edinburgh material).
 Archive inspection found all-rights-reserved notices and collection-specific terms; no blanket
 redistribution permission is asserted. The corpus is deliberately gitignored, not vendored.
-[Suite source](https://www.w3.org/XML/Test/) · [IBM readme source in archive](../corpus/w3c-20130923/xmlconf/ibm/ibm_oasis_readme.txt)
-(the latter exists only after downloading).
+[Suite source](https://www.w3.org/XML/Test/) · IBM readme (`corpus/w3c-20130923/xmlconf/ibm/ibm_oasis_readme.txt`, present locally only after downloading).
 
 ## Corpus tests with isolated outputs
 
@@ -1258,7 +1257,7 @@ Raw catalog: **1390 pass / 319 mismatch / 867 not-run / 9 harness-error**.
 Explicit path overlay: **1398 pass / 320 mismatch / 867 not-run / 0 harness-error**.
 Both exit1. Total remains2585. The extra mismatch is a previously inaccessible encoding case.
 
-[Checkpoint2 triage and source citations](CONFORMANCE-TRIAGE.md) explains the four fixed malformed cases,
+Checkpoint2 triage (historical in git history) explains the four fixed malformed cases,
 seven remaining behavior groups and backend decision gate.
 [Current retained summary](evidence/conformance-step2-summary.json) lists all remaining failed IDs.
 The overlay checks the root catalog SHA-256, requires one matching TESTCASES base, rejects
@@ -1277,7 +1276,7 @@ trusted, stable corpus files remain required.
 | Not run | 867 |
 | Harness errors | 9 |
 
-The run exits **1**, intentionally. [Retained summary and failed IDs](evidence/conformance-summary.json).
+The run exits **1**, intentionally (initial historical summary retained in git history).
 The complete per-case report is regenerated under artifacts/ (gitignored).
 314 mismatches are XML1.0-errata4e valid/invalid cases, predominantly Fifth-Edition name rules.
 Examples include invalid-sa-140, invalid-sa-141 and x-rmt-008b (version 1.7).
@@ -1304,8 +1303,7 @@ Character-reference CR followed by LF remains CRLF; it is not literal-source EOL
 
 This is missing verification of implemented experimental code, not production parser adoption,
 public Utf8XmlReader/nonfinal checkpoints or ReadOnlySequence support. No native conformance
-counts above are upgraded. See the [evidence registry](evidence/reader-start-tag-boundaries-summary.json)
-for executed author results, retained attempts, source hashes and independent acceptance status.
+counts above are upgraded (historical boundary evidence is preserved in git history).
 
 ## What this does NOT establish
 

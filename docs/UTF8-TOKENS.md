@@ -4,23 +4,21 @@
 [#155](https://github.com/ChaseDRedmon/System.Text.Xml/issues/155), child of
 [#9](https://github.com/ChaseDRedmon/System.Text.Xml/issues/9), moves the reviewed finite
 #140–146/#144 engine into Core; it does not fork a second engine. This document
-records the source contract. The [external consumer](../samples/Utf8TokenPackageConsumer/) exercised all four types against a local stamped package at `f1726be`. The supported
+records the source contract. An external package consumer exercised all four types against a local stamped package at `f1726be`. The supported
 serializer remains on System.Xml. No XML certification, complete parity, zero-copy,
 general AOT safety or throughput claim follows from exposing these types.
 
 ## Compare before reusing
 
 The native .NET comparison is **dotnet/runtime v10.0.8**, commit
-`b82454cad0aaaae3db2cf18fbf2cccc36e201ccc`; see the
-[pinned declared API inventory](evidence/json-api-inventory-net10.json) and
-[design requirements](NEXT-DESIGN-STAGE.md#3-utf8xmlwriter-and-utf8xmlreader).
+`b82454cad0aaaae3db2cf18fbf2cccc36e201ccc` (see git history for the pinned net10.0 API inventory and early design notes).
 
 | Implementation | Actual shape and useful pattern | Boundary for this decision |
 |---|---|---|
 | Native `System.Text.Json.Utf8JsonReader` | Mutable `ref struct`; span/sequence constructors, including `isFinalBlock` plus `JsonReaderState`; `Read()`, `CurrentState`, `BytesConsumed`, `Position`, `ValueSpan`/`ValueSequence`, `HasValueSequence`. Caller retains incomplete input when resuming with state. | Borrowed UTF-8 value views and caller-managed continuation are not the owned XML batch model below. JSON has no XML namespace scopes, attributes, entity references or lexical nodes. This is an API architecture reference, never an equivalent-wire benchmark. |
 | Native `System.Text.Json.Utf8JsonWriter` | Sealed class accepting `IBufferWriter<byte>` or `Stream`; typed writes, `BytesCommitted`/`BytesPending`, `Flush`/`FlushAsync`, `Dispose`/`DisposeAsync`, `Reset` overloads. | Do not infer the XML writer's completion, cancellation, sink ownership or reset behavior from JSON. The finite XML engine has explicit completion, terminal failure and no reset or unchecked raw-output API. |
 | Platform `System.Xml.XmlReader`/`XmlWriter` | Stateful pull reader and structured writer, character/string-facing node operations, namespace and lexical support; stream factories handle XML encodings. Existing serializer/converters use these actual native objects. | Reuse remains the supported transport and interoperability path. Native name/edition gaps remain documented in [conformance](CONFORMANCE.md); platform reuse is not Fifth Edition certification. |
-| Existing experimental decoded parser | `ParserInput`/`InternalSubsetReader`/`CandidateXmlReader` consume decoded characters; stream decoding is a separate layer. Includes bounded internal-DTD work and structured source locations. | Broader/different grammar and character-budget semantics, not a UTF-8 token fast path. Remains isolated; no Core reference to experiments and no fallback to it. See [feasibility and provenance](PARSER-FEASIBILITY.md). |
+| Existing experimental decoded parser | `ParserInput`/`InternalSubsetReader`/`CandidateXmlReader` consume decoded characters; stream decoding is a separate layer. Includes bounded internal-DTD work and structured source locations. | Broader/different grammar and character-budget semantics, not a UTF-8 token fast path. |
 | Expat | Incremental C parser with callbacks and namespace support; permissive MIT-style license. | Reuse requires a managed binding, callback/error/lifetime mapping, native ABI/RID packaging, supported-version security updates and explicit entity/resource policy. Its feature list does not prove our quotas, wire behavior or conformance. |
 | libxml2 | Native C library with push/SAX, reader/writer and richer XML facilities; permissive MIT license (retain the selected release's copyright/license notices). | Larger native deployment/configuration surface; optional components and transitive licenses must be audited for the exact build. Resolver/network/entity settings, ownership, allocator crossings, ABI and RID delivery remain integration work. No blanket security or conformance assertion. |
 
@@ -853,6 +851,6 @@ Future acceptance separately requires fresh independent review, preserved regres
 oracles, every-byte-split/segmented/final-position and negative UTF-8 controls, preserved
 non-UTF-8 System.Xml routing, quota/namespace/lexical/ownership/cancellation controls,
 a real package-only public consumer, relevant conformance evidence and benchmark evidence.
-Follow [verification cadence](VERIFICATION.md) and retain all failures. Documentation,
+Follow the project's verification policy in [CONTRIBUTING.md](../CONTRIBUTING.md) and retain all failures. Documentation,
 source review, compilation, package execution, corpus adjudication and measured performance
 are distinct evidence; this document supplies none of those runtime results.
