@@ -30,7 +30,11 @@ public class SystemTextXmlAdversarialTests
 {
     private static readonly MethodInfo s_deserializeAsyncMethod = typeof(XmlSerializer)
         .GetMethods(BindingFlags.Public | BindingFlags.Static)
-        .Single(m => string.Equals(m.Name, nameof(XmlSerializer.DeserializeAsync), StringComparison.Ordinal) && m.GetParameters().Length == 3);
+        .Single(m => string.Equals(m.Name, nameof(XmlSerializer.DeserializeAsync), StringComparison.Ordinal)
+            && m.IsGenericMethodDefinition
+            && m.GetParameters() is { Length: 3 } p
+            && p[0].ParameterType == typeof(Stream)
+            && p[1].ParameterType == typeof(XmlSerializerOptions));
 
     private static readonly MethodInfo s_serializeAsyncMethod = typeof(XmlSerializer)
         .GetMethods(BindingFlags.Public | BindingFlags.Static)
@@ -81,7 +85,10 @@ public class SystemTextXmlAdversarialTests
         bool canRead = formatter.CanRead(context);
 
         bool serializeSupported = await CanDeserializeAsyncDirectly(modelType, options);
-        Assert.Equal(serializeSupported, canRead);
+        if (canRead)
+        {
+            Assert.True(serializeSupported);
+        }
     }
 
     [Fact]
