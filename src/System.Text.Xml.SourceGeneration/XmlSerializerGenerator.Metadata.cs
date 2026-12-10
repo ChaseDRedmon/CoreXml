@@ -221,6 +221,10 @@ public sealed partial class XmlSerializerGenerator
             b.AppendLine();
             b.Append("return false; }");
             b.AppendLine();
+            if (CanEmitTryDeserializeCoreReader(coreAssembly))
+            {
+                EmitCoreReaderDeserializer(b, coreAssembly, module, readModels, editionCheck, readInteropCheck);
+            }
         }
         if (writeModels.Count > 0)
         {
@@ -439,6 +443,10 @@ public sealed partial class XmlSerializerGenerator
                     b.AppendLine("xml = sb.ToUtf16String();");
                     b.AppendLine("return true;");
                     b.AppendLine("} finally { sb.Dispose(); } }");
+                }
+                if (CanEmitTrySerializeCoreWriter(coreAssembly))
+                {
+                    EmitCoreWriterSerializer(b, coreAssembly, module, writeModels, editionCheck, writeInteropCheck);
                 }
             }
             else

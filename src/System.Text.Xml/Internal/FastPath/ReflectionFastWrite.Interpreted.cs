@@ -12,6 +12,24 @@ internal static partial class ReflectionFastWrite
         bool ignoreDefault = options.DefaultIgnoreCondition == XmlIgnoreCondition.WhenWritingDefault;
         bool indented = options.WriteIndented;
 
+        if (plan.TextProp is not null)
+        {
+            if (plan.HasAttributes)
+            {
+                sb.WriteBytes(plan.RootOpenPrefix);
+                WriteAttributes(plan, value, ref sb, ignoreDefault);
+                if (plan.RootNsSuffix.Length != 0) sb.WriteBytes(plan.RootNsSuffix);
+                if (WriteTextPropOrSelfClose(plan.TextProp, value, ref sb, ignoreNull, ignoreDefault))
+                    sb.WriteBytes(plan.RootCloseTag);
+                return;
+            }
+            sb.WriteBytes(plan.RootOpenPrefix);
+            if (plan.RootNsSuffix.Length != 0) sb.WriteBytes(plan.RootNsSuffix);
+            if (WriteTextPropOrSelfClose(plan.TextProp, value, ref sb, ignoreNull, ignoreDefault))
+                sb.WriteBytes(plan.RootCloseTag);
+            return;
+        }
+
         if (plan.HasAttributes)
         {
             sb.WriteBytes(plan.RootOpenPrefix);
@@ -147,6 +165,13 @@ internal static partial class ReflectionFastWrite
                 sb.WriteBytes(p.OpenPrefix);
                 if (child.HasAttributes) WriteAttributes(child, member, ref sb, ignoreDefault);
                 if (!sameNs) sb.WriteBytes(p.NsDecl);
+                if (child.TextProp is not null)
+                {
+                    if (WriteTextPropOrSelfClose(child.TextProp, member, ref sb, ignoreNull, ignoreDefault))
+                        sb.WriteBytes(p.CloseTag);
+                    wrote = true;
+                    continue;
+                }
                 int tagEnd = sb.Length;
                 sb.WriteByte((byte)'>');
                 WriteBodyDispatch(child, member, ref sb, p.NamespaceUri, depth + 1, options, indented, ignoreNull, ignoreDefault);
@@ -312,11 +337,59 @@ internal static partial class ReflectionFastWrite
         sb.WriteBytes(p.ItemOpenPrefix);
         if (child.HasAttributes) WriteAttributes(child, item, ref sb, ignoreDefault);
         if (!itemSameNs) sb.WriteBytes(p.ItemNsDecl);
+        if (child.TextProp is not null)
+        {
+            if (WriteTextPropOrSelfClose(child.TextProp, item, ref sb, ignoreNull, ignoreDefault))
+                sb.WriteBytes(p.ItemCloseTag);
+            return;
+        }
         int tagEnd = sb.Length;
         sb.WriteByte((byte)'>');
         WriteBodyDispatch(child, item, ref sb, p.ItemNamespace, depth, options, indented, ignoreNull, ignoreDefault);
         if (sb.Length > tagEnd + 1) sb.WriteBytes(p.ItemCloseTag);
         else { sb.Length = tagEnd; sb.Write(" />"u8); }
+    }
+
+    private static bool WriteTextPropOrSelfClose(FastWriteAttr tp, object instance, ref FastUtf8Buffer sb, bool ignoreNull, bool ignoreDefault)
+    {
+        _ = ignoreNull;
+        _ = ignoreDefault;
+        object? val = tp.Getter(instance);
+        if (val is null)
+        {
+            if (tp.IsNullableValueType)
+            {
+                sb.Write(" />"u8);
+                return false;
+            }
+            throw new XmlProcessingException($"Null text '{tp.Name}' has no unambiguous XML representation; use an element member.");
+        }
+        if (tp.AutoProp is null && !tp.ActualType.IsInstanceOfType(val))
+        {
+#pragma warning disable MA0015 // Contract pins ParamName == null for malformed getter assignability failures.
+            throw new ArgumentException($"Value is not assignable to '{tp.PropertyType}'.");
+#pragma warning restore MA0015
+        }
+        sb.WriteByte((byte)'>');
+        if (tp.Scalar == FastScalarKind.String)
+        {
+            string s = (string)val;
+            if (s.Length > 0)
+            {
+                FastWriteValidation.Validate(s);
+                FastXmlEscape.WriteText(ref sb, s);
+            }
+        }
+        else if (tp.Scalar == FastScalarKind.ByteArray)
+        {
+            byte[] b = (byte[])val;
+            if (b.Length > 0) sb.WriteBase64(b);
+        }
+        else
+        {
+            WriteScalarValue(tp.Scalar, val, ref sb);
+        }
+        return true;
     }
 
     private static void WriteAttributes(FastWritePlan plan, object value, ref FastUtf8Buffer sb, bool ignoreDefault)

@@ -2,10 +2,8 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
-using System.Buffers;
 using System.Collections.Concurrent;
 using System.Globalization;
-using System.IO;
 using System.Threading;
 using System.Xml;
 using CoreWCF.Channels;
@@ -31,30 +29,17 @@ namespace System.Text.Xml.CoreWCF
     {
         internal const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
         internal const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
-        private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
-        private const string UnqualifiedMismatchNamespace = "urn:stx-corewcf:unqualified-mismatch";
-        private const int MaxRetainedStreamCapacity = 2 * 1024 * 1024;
-        private const int MaxPooledHelpers = 8;
-        private const int LargePoolThreshold = 1024 * 1024;
-        private const int MaxSizeHint = 4 * 1024 * 1024;
-        private static readonly ArrayPool<byte> s_largeBufferPool = ArrayPool<byte>.Create(maxArrayLength: 16 * 1024 * 1024, maxArraysPerBucket: 8);
-        private static readonly ConcurrentQueue<MemoryStream> s_streamPool = new();
-        private static int s_streamPoolCount;
-        private static readonly ConcurrentQueue<XmlDictionaryWriter> s_textWriterPool = new();
-        private static int s_textWriterPoolCount;
+        internal const string UnqualifiedMismatchNamespace = "urn:stx-corewcf:unqualified-mismatch";
+        private const int MaxPooledHelpers = 32;
+        private static readonly ConcurrentQueue<XmlDictionaryCoreXmlWriter> s_coreWriterPool = new();
+        private static int s_coreWriterPoolCount;
+        private static readonly ConcurrentQueue<XmlDictionaryCoreXmlReader> s_coreReaderPool = new();
+        private static int s_coreReaderPoolCount;
         private const NumberStyles FloatingStyle = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
         private const NumberStyles UnsignedStyle = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
 
         private static readonly string[] s_timeOnlyFormats = ["HH:mm:ss", "HH:mm:ss.FFFFFFF"];
-        private static readonly SearchValues<char> s_textEscapables = SearchValues.Create("&<>\r");
-        private static readonly SearchValues<char> s_attrEscapables = SearchValues.Create("&<>\r\"\n\t");
         private static readonly XmlSerializerOptions s_plainReflectionOptions = CreatePlainReflectionOptions();
-        private static readonly Utf8XmlReaderOptions s_tokenReaderOptions = new()
-        {
-            MaxDepth = 256,
-            MaxNameLength = 65536,
-            MaxAttributes = 256
-        };
 
         private readonly string _rootName;
         private readonly string _rootNamespace;
@@ -76,16 +61,12 @@ namespace System.Text.Xml.CoreWCF
             public PartFastMode Mode { get; }
             public string NativeRootName { get; }
             public XmlSerializerOptions RebuildOptions { get; }
-            internal int WriteSizeHint;
-            internal int ReadSizeHint;
 
             public PartFastPlan(PartFastMode mode, string nativeRootName, XmlSerializerOptions rebuildOptions)
             {
                 Mode = mode;
                 NativeRootName = nativeRootName;
                 RebuildOptions = rebuildOptions;
-                WriteSizeHint = 4096;
-                ReadSizeHint = 4096;
             }
         }
 
@@ -326,23 +307,82 @@ namespace System.Text.Xml.CoreWCF
             WriteNonScalarPart(writer, value, part, serializerContext, contentsOnly: false);
         }
 
+        private static XmlDictionaryCoreXmlWriter RentCoreWriter(
+            XmlDictionaryWriter inner,
+            string rootNameOverride,
+            string rootNamespaceOverride,
+            string defaultEmptyElementNamespace,
+            bool contentsOnly)
+        {
+            XmlDictionaryCoreXmlWriter coreWriter;
+            if (s_coreWriterPool.TryDequeue(out coreWriter))
+            {
+                Interlocked.Decrement(ref s_coreWriterPoolCount);
+            }
+            else
+            {
+                coreWriter = new XmlDictionaryCoreXmlWriter();
+            }
+            coreWriter.Reset(inner, rootNameOverride, rootNamespaceOverride, defaultEmptyElementNamespace, contentsOnly);
+            return coreWriter;
+        }
+
+        private static void ReturnCoreWriter(XmlDictionaryCoreXmlWriter coreWriter)
+        {
+            coreWriter.Detach();
+            if (Interlocked.Increment(ref s_coreWriterPoolCount) <= MaxPooledHelpers)
+            {
+                s_coreWriterPool.Enqueue(coreWriter);
+                return;
+            }
+            Interlocked.Decrement(ref s_coreWriterPoolCount);
+        }
+
+        private static XmlDictionaryCoreXmlReader RentCoreReader(
+            XmlDictionaryReader inner,
+            string rootNameOverride,
+            string stripContractNamespace)
+        {
+            XmlDictionaryCoreXmlReader coreReader;
+            if (s_coreReaderPool.TryDequeue(out coreReader))
+            {
+                Interlocked.Decrement(ref s_coreReaderPoolCount);
+            }
+            else
+            {
+                coreReader = new XmlDictionaryCoreXmlReader();
+            }
+            coreReader.Reset(inner, rootNameOverride, stripContractNamespace);
+            return coreReader;
+        }
+
+        private static void ReturnCoreReader(XmlDictionaryCoreXmlReader coreReader)
+        {
+            coreReader.Detach();
+            if (Interlocked.Increment(ref s_coreReaderPoolCount) <= MaxPooledHelpers)
+            {
+                s_coreReaderPool.Enqueue(coreReader);
+                return;
+            }
+            Interlocked.Decrement(ref s_coreReaderPoolCount);
+        }
+
         private static void WriteNonScalarPart(XmlDictionaryWriter writer, object value, PartInfo part, XmlSerializerContext serializerContext, bool contentsOnly)
         {
             if (IsCollectionType(part.Type))
             {
-                MemoryStream colStream = RentStream();
+                var typeInfo = GetCollectionTypeInfo(part.Name, part.Type, part.SerializeNamespace);
+                var collectionOptions = serializerContext is not null
+                    ? GetContextCollectionOptions(serializerContext)
+                    : s_collectionPartOptions;
+                XmlDictionaryCoreXmlWriter colWriter = RentCoreWriter(writer, rootNameOverride: null, rootNamespaceOverride: null, defaultEmptyElementNamespace: null, contentsOnly);
                 try
                 {
-                    var typeInfo = GetCollectionTypeInfo(part.Name, part.Type, part.SerializeNamespace);
-                    var collectionOptions = serializerContext is not null
-                        ? GetContextCollectionOptions(serializerContext)
-                        : s_collectionPartOptions;
-                    XmlSerializer.Serialize(colStream, value, collectionOptions, typeInfo);
-                    WriteUtf8XmlToDictionaryWriter(GetWrittenSpan(colStream), writer, rootNameOverride: null, rootNamespaceOverride: null, defaultEmptyElementNamespace: null, contentsOnly);
+                    XmlSerializer.Serialize(colWriter, value, collectionOptions, typeInfo);
                 }
                 finally
                 {
-                    ReturnStream(colStream);
+                    ReturnCoreWriter(colWriter);
                 }
                 return;
             }
@@ -351,71 +391,37 @@ namespace System.Text.Xml.CoreWCF
             if (plan.Mode != PartFastMode.RebuildOptions)
             {
                 string promoteNs = plan.Mode == PartFastMode.EmptyToContractNamespace ? part.SerializeNamespace : null;
-                if (serializerContext is not null)
-                {
-                    int writeHint = Math.Clamp(Volatile.Read(ref plan.WriteSizeHint), 4096, MaxSizeHint);
-                    using var buffer = new PooledByteBufferWriter(writeHint);
-                    if (serializerContext.TrySerialize(part.Type, value, buffer))
-                    {
-                        ReadOnlySpan<byte> written = buffer.WrittenSpan;
-                        if (written.Length > writeHint)
-                        {
-                            Volatile.Write(ref plan.WriteSizeHint, (int)Math.Min((long)written.Length + (written.Length >> 3), MaxSizeHint));
-                        }
-                        WriteUtf8XmlToDictionaryWriter(written, writer, part.Name, part.SerializeNamespace, promoteNs, contentsOnly);
-                        return;
-                    }
-
-                    MemoryStream ctxStream = RentStream();
-                    try
-                    {
-                        XmlSerializer.Serialize(ctxStream, value, part.Type, serializerContext);
-                        WriteUtf8XmlToDictionaryWriter(GetWrittenSpan(ctxStream), writer, part.Name, part.SerializeNamespace, promoteNs, contentsOnly);
-                    }
-                    finally
-                    {
-                        ReturnStream(ctxStream);
-                    }
-                    return;
-                }
-
-                MemoryStream fastStream = RentStream();
+                XmlDictionaryCoreXmlWriter fastWriter = RentCoreWriter(writer, part.Name, part.SerializeNamespace, promoteNs, contentsOnly);
                 try
                 {
-                    XmlSerializer.Serialize(fastStream, value, part.Type, s_plainReflectionOptions);
-                    WriteUtf8XmlToDictionaryWriter(GetWrittenSpan(fastStream), writer, part.Name, part.SerializeNamespace, promoteNs, contentsOnly);
+                    if (serializerContext is not null)
+                    {
+                        if (!serializerContext.TrySerialize(part.Type, value, fastWriter))
+                        {
+                            XmlSerializer.Serialize(fastWriter, value, part.Type, serializerContext);
+                        }
+                    }
+                    else
+                    {
+                        XmlSerializer.Serialize(fastWriter, value, part.Type, s_plainReflectionOptions);
+                    }
                 }
                 finally
                 {
-                    ReturnStream(fastStream);
+                    ReturnCoreWriter(fastWriter);
                 }
                 return;
             }
 
-            MemoryStream rebuildStream = RentStream();
+            XmlDictionaryCoreXmlWriter rebuildWriter = RentCoreWriter(writer, rootNameOverride: null, rootNamespaceOverride: null, defaultEmptyElementNamespace: null, contentsOnly);
             try
             {
-                XmlSerializer.Serialize(rebuildStream, value, part.Type, plan.RebuildOptions);
-                WriteUtf8XmlToDictionaryWriter(GetWrittenSpan(rebuildStream), writer, rootNameOverride: null, rootNamespaceOverride: null, defaultEmptyElementNamespace: null, contentsOnly);
+                XmlSerializer.Serialize(rebuildWriter, value, part.Type, plan.RebuildOptions);
             }
             finally
             {
-                ReturnStream(rebuildStream);
+                ReturnCoreWriter(rebuildWriter);
             }
-        }
-
-        internal static byte[] SerializeNonScalarPartToUtf8Bytes(object value, PartInfo part, XmlSerializerContext serializerContext = null)
-        {
-            if (IsCollectionType(part.Type))
-            {
-                var typeInfo = GetCollectionTypeInfo(part.Name, part.Type, part.SerializeNamespace);
-                var collectionOptions = serializerContext is not null
-                    ? GetContextCollectionOptions(serializerContext)
-                    : s_collectionPartOptions;
-                return XmlSerializer.SerializeToUtf8Bytes(value, collectionOptions, typeInfo);
-            }
-            var options = GetPartOptions(part.Name, part.Type, part.SerializeNamespace, serializerContext);
-            return XmlSerializer.SerializeToUtf8Bytes(value, part.Type, options);
         }
 
         // Caches frozen options per part (type, name, namespace, context) so contract
@@ -455,35 +461,16 @@ namespace System.Text.Xml.CoreWCF
         {
             private readonly PartInfo _part;
             private readonly object _value;
-            private readonly byte[] _utf8Element;
-            private readonly string _promoteEmptyNs;
+            private readonly XmlSerializerContext _serializerContext;
 
             public StxPartMessageHeader(PartInfo part, object value, XmlSerializerContext serializerContext)
             {
                 _part = part;
                 _value = value;
-                if (value == null)
+                _serializerContext = serializerContext;
+                if (value == null && part.Type.IsValueType && Nullable.GetUnderlyingType(part.Type) is null)
                 {
-                    if (part.Type.IsValueType && Nullable.GetUnderlyingType(part.Type) is null)
-                    {
-                        throw new InvalidOperationException($"Null cannot represent '{part.Type}'.");
-                    }
-                }
-                else if (!IsScalarType(part.Type))
-                {
-                    if (!IsCollectionType(part.Type))
-                    {
-                        PartFastPlan plan = GetPartFastPlan(part.Type, part.Name, part.SerializeNamespace, serializerContext);
-                        if (plan.Mode != PartFastMode.RebuildOptions)
-                        {
-                            _promoteEmptyNs = plan.Mode == PartFastMode.EmptyToContractNamespace ? part.SerializeNamespace : null;
-                            _utf8Element = serializerContext is not null
-                                ? XmlSerializer.SerializeToUtf8Bytes(value, part.Type, serializerContext)
-                                : XmlSerializer.SerializeToUtf8Bytes(value, part.Type, s_plainReflectionOptions);
-                            return;
-                        }
-                    }
-                    _utf8Element = SerializeNonScalarPartToUtf8Bytes(value, part, serializerContext);
+                    throw new InvalidOperationException($"Null cannot represent '{part.Type}'.");
                 }
             }
 
@@ -507,7 +494,7 @@ namespace System.Text.Xml.CoreWCF
                     }
                     return;
                 }
-                WriteUtf8XmlToDictionaryWriter(_utf8Element, writer, rootNameOverride: null, rootNamespaceOverride: null, defaultEmptyElementNamespace: _promoteEmptyNs, contentsOnly: true);
+                WriteNonScalarPart(writer, _value, _part, _serializerContext, contentsOnly: true);
             }
         }
     }
