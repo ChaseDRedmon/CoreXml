@@ -39,6 +39,7 @@ internal static partial class ReflectionFastRead
         internal readonly bool HasNestedChildren;
         internal readonly bool HasUnwrappedCollections;
         internal readonly ulong RequiredMask;
+        internal readonly FastReadAttr? TextProp;
         internal readonly FastReadAttr[] Attributes;
         internal readonly FastReadProp[] Elements;
         internal readonly byte[][] ElementNames;
@@ -50,7 +51,7 @@ internal static partial class ReflectionFastRead
         internal FastReadPlan(
             Type type, ConstructorInfo ctor, Func<object> createObject,
             string rootName, string rootNamespace, bool valid4e, int requiredMaxDepth,
-            bool hasNestedChildren, ulong requiredMask, FastReadAttr[] attributes, FastReadProp[] elements)
+            bool hasNestedChildren, ulong requiredMask, FastReadAttr? textProp, FastReadAttr[] attributes, FastReadProp[] elements)
         {
             Type = type;
             Ctor = ctor;
@@ -66,6 +67,7 @@ internal static partial class ReflectionFastRead
                 if (elements[i].IsUnwrapped) { hasUnwrapped = true; break; }
             HasUnwrappedCollections = hasUnwrapped;
             RequiredMask = requiredMask;
+            TextProp = textProp;
             Attributes = attributes;
             Elements = elements;
             ElementNames = new byte[elements.Length][];
@@ -403,6 +405,7 @@ internal static partial class ReflectionFastRead
             ulong requiredMask = 0;
             var attrs = new List<FastReadAttr>();
             var elems = new List<FastReadProp>();
+            FastReadAttr? textProp = null;
 
             for (int i = 0; i < props.Length; i++)
             {
@@ -424,6 +427,15 @@ internal static partial class ReflectionFastRead
                     FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType);
                     if (sk == FastScalarKind.None) return null;
                     attrs.Add(new FastReadAttr(p.Name, sk, p.IsNullableValueType, p.Set, autoProp, i));
+                    continue;
+                }
+
+                if (p.Kind == XmlMemberKind.Text)
+                {
+                    if (textProp is not null || p.NamespaceUri.Length != 0 || p.IsRequired) return null;
+                    FastScalarKind sk = ReflectionFastCommon.GetScalarKind(p.ActualType);
+                    if (sk == FastScalarKind.None) return null;
+                    textProp = new FastReadAttr(p.Name, sk, p.IsNullableValueType, p.Set, autoProp, i);
                     continue;
                 }
 
@@ -544,8 +556,10 @@ internal static partial class ReflectionFastRead
                 return null;
             }
 
+            if (textProp is not null && elems.Count > 0) return null;
+
             return new FastReadPlan(type, ctor, info.CreateObject, rootName, rootNs, valid4e, requiredMaxDepth,
-                hasNestedChildren, requiredMask, attrs.ToArray(), elems.ToArray());
+                hasNestedChildren, requiredMask, textProp, attrs.ToArray(), elems.ToArray());
         }
         finally
         {

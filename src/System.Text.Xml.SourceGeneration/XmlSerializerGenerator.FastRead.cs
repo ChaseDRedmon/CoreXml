@@ -84,7 +84,8 @@ public sealed partial class XmlSerializerGenerator
             if (GetArrayItemError(coreAssembly, module, textMember, "Text") is { } textArrayItemError) return textArrayItemError;
             if (GetUnwrappedCollectionError(coreAssembly, module, textMember, "Text") is { } textUnwrappedError) return textUnwrappedError;
             var tt = UnwrapNullable(coreAssembly, textMember.Type);
-            if (!(tt is INamedTypeSymbol namedScalar && IsReadSupportedScalar(coreAssembly, namedScalar)))
+            bool textIsByteArray = fastBase64 && tt is IArrayTypeSymbol textArr && IsByteArray(textArr);
+            if (!textIsByteArray && !(tt is INamedTypeSymbol namedScalar && IsReadSupportedScalar(coreAssembly, namedScalar)))
                 return $"property '{textMember.Name}' type is unsupported: text members must be scalars";
         }
         foreach (var p in Properties(model))
@@ -822,17 +823,29 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
         }
         if (textMember is not null)
         {
-            b.Append("var __t0 = r.ReadText();");
-            b.AppendLine();
-            b.Append("if (r.StructuralError) ").Append(failStmt);
-            b.AppendLine();
-            if (IsNullableValueType(textMember.Type))
-                b.Append("p.B0 = __t0.Length == 0 ? null : ").Append(EmitScalarParse(coreAssembly, textMember.Type, "__t0")).Append(';');
+            if (textMember.Type is IArrayTypeSymbol textArr && IsByteArray(textArr))
+            {
+                b.Append("if (!r.TryReadBase64(out var __b0)) ").Append(failStmt);
+                b.AppendLine();
+                b.Append("p.B0 = __b0;");
+                b.AppendLine();
+                b.Append(isStruct ? "return true;" : "return p;");
+                b.AppendLine();
+            }
             else
-                b.Append("p.B0 = ").Append(EmitScalarParse(coreAssembly, textMember.Type, "__t0")).Append(';');
-            b.AppendLine();
-            b.Append(isStruct ? "return true;" : "return p;");
-            b.AppendLine();
+            {
+                b.Append("var __t0 = r.ReadText();");
+                b.AppendLine();
+                b.Append("if (r.StructuralError) ").Append(failStmt);
+                b.AppendLine();
+                if (IsNullableValueType(textMember.Type))
+                    b.Append("p.B0 = __t0.Length == 0 ? null : ").Append(EmitScalarParse(coreAssembly, textMember.Type, "__t0")).Append(';');
+                else
+                    b.Append("p.B0 = ").Append(EmitScalarParse(coreAssembly, textMember.Type, "__t0")).Append(';');
+                b.AppendLine();
+                b.Append(isStruct ? "return true;" : "return p;");
+                b.AppendLine();
+            }
         }
         else
         {

@@ -72,7 +72,8 @@ public sealed partial class XmlSerializerGenerator
             if (GetArrayItemError(coreAssembly, module, textMember, "Text") is { } textArrayItemError) return textArrayItemError;
             if (GetUnwrappedCollectionError(coreAssembly, module, textMember, "Text") is { } textUnwrappedError) return textUnwrappedError;
             var tt = UnwrapNullable(coreAssembly, textMember.Type);
-            if (!(tt is INamedTypeSymbol namedScalar && IsWriteSupportedScalar(coreAssembly, namedScalar, extendedWriteScalars)))
+            bool textIsByteArray = fastBase64 && tt is IArrayTypeSymbol textArr && IsByteArray(textArr);
+            if (!textIsByteArray && !(tt is INamedTypeSymbol namedScalar && IsWriteSupportedScalar(coreAssembly, namedScalar, extendedWriteScalars)))
                 return $"property '{textMember.Name}' type is unsupported: text members must be scalars";
         }
         foreach (var p in Properties(model))
@@ -265,7 +266,9 @@ public sealed partial class XmlSerializerGenerator
         {
             b.Append("var __tx = o.").Append(prop).Append("; if (__tx is null) throw new global::System.Text.Xml.XmlProcessingException(").Append(Literal("Null text '" + p.Name + "' has no unambiguous XML representation; use an element member.")).Append(");");
             b.AppendLine();
-            if (t is INamedTypeSymbol namedScalar && namedScalar.SpecialType == SpecialType.System_String)
+            if (t is IArrayTypeSymbol textArr && IsByteArray(textArr))
+                b.Append("sb.WriteBase64(__tx);");
+            else if (t is INamedTypeSymbol namedScalar && namedScalar.SpecialType == SpecialType.System_String)
                 b.Append("AppendEscaped(ref sb, __tx);");
             else
                 EmitWriteScalarValue(b, coreAssembly, p.Type, "__tx", supportsUtf8Literals);

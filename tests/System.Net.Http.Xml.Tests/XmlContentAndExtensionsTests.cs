@@ -281,6 +281,52 @@ public sealed class XmlContentAndExtensionsTests
     }
 
     [Fact]
+    public async Task ReadFromXmlAsync_contiguous_ContentLength_fast_path_handles_bom_and_mismatched_length_fallback()
+    {
+        HttpOrderDto sample = CreateSample(3);
+        byte[] utf8 = Serializer.SerializeToUtf8Bytes(sample, HttpXmlTestContext.Default);
+
+        // 1. Known Content-Length <= 128 KiB (hits contiguous rented fast path for both generic and untyped overloads)
+        using var fixedContent = new ByteArrayContent(utf8);
+        fixedContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+        HttpOrderDto? r1 = await fixedContent.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default);
+        AssertOrderEqual(sample, r1);
+        using var fixedContent2 = new ByteArrayContent(utf8);
+        fixedContent2.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+        object? r2 = await fixedContent2.ReadFromXmlAsync(typeof(HttpOrderDto), HttpXmlTestContext.Default);
+        AssertOrderEqual(sample, Assert.IsType<HttpOrderDto>(r2));
+
+        // 2. UTF-16LE BOM without explicit charset header must fall back cleanly instead of failing UTF-8 span parse
+        byte[] utf16WithBom = [0xFF, 0xFE, .. Encoding.Unicode.GetBytes(Serializer.Serialize(sample))];
+        using var bomContent = new ByteArrayContent(utf16WithBom);
+        bomContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml");
+        HttpOrderDto? rBom = await bomContent.ReadFromXmlAsync<HttpOrderDto>();
+        AssertOrderEqual(sample, rBom);
+
+        // 3. Under-reported Content-Length header must fall back cleanly via PrefixedReadStream without truncation
+        using var underReported = new UnderReportedLengthContent(utf8, reportedLength: 16);
+        HttpOrderDto? rUnder = await underReported.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default);
+        AssertOrderEqual(sample, rUnder);
+
+        // 4. Async security/contract parity: AllowDtd=true must still throw NotSupportedException on Content-Length <= 128 KiB
+        using var dtdContent = new ByteArrayContent(utf8);
+        await Assert.ThrowsAsync<NotSupportedException>(() =>
+            dtdContent.ReadFromXmlAsync<HttpOrderDto>(new XmlSerializerOptions { AllowDtd = true }));
+
+        // 5. Payload exceeding MaxCharactersInDocument falls back to streaming and rejects cleanly
+        using var overQuotaContent = new ByteArrayContent(utf8);
+        await Assert.ThrowsAsync<XmlProcessingException>(() =>
+            overQuotaContent.ReadFromXmlAsync<HttpOrderDto>(new XmlSerializerOptions { MaxCharactersInDocument = 32 }));
+
+        // 6. Canceled token is honored on contiguous Content-Length path
+        using var canceledContent = new ByteArrayContent(utf8);
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() =>
+            canceledContent.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default, cts.Token));
+    }
+
+    [Fact]
     public async Task ReadFromXmlAsync_rejects_unpaired_utf16_surrogate_and_disposes_stream_on_failure()
     {
         // UTF-16LE BOM + unpaired high surrogate 0xD800
@@ -484,6 +530,18 @@ public sealed class XmlContentAndExtensionsTests
         {
             IsDisposed = true;
             base.Dispose(disposing);
+        }
+    }
+
+    private sealed class UnderReportedLengthContent(byte[] data, long reportedLength) : HttpContent
+    {
+        protected override Task SerializeToStreamAsync(Stream stream, TransportContext? context) =>
+            stream.WriteAsync(data, 0, data.Length);
+
+        protected override bool TryComputeLength(out long length)
+        {
+            length = reportedLength;
+            return true;
         }
     }
 }

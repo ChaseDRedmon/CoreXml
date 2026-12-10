@@ -280,7 +280,7 @@ public static partial class XmlSerializer
                     // dispatch directly to zero-copy generated or reflection FastXmlReader with zero streaming state-machine overhead.
                     if (!isUtf16Transcoded && result.IsCompleted && buffer.IsSingleSegment && !buffer.IsEmpty &&
                         buffer.FirstSpan.Length <= options.MaxCharactersInDocument &&
-                        buffer.FirstSpan.Length <= options.MaxCharactersFromEntities)
+                        (buffer.FirstSpan.Length <= options.MaxCharactersFromEntities || buffer.FirstSpan.IndexOf((byte)'&') < 0))
                     {
                         bool fastHandled = false;
                         object? fastValue = null;
