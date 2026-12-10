@@ -12,7 +12,8 @@ High-performance, UTF-8-first XML 1.0 (Fourth & Fifth Edition) serialization lib
   - **Incremental async streaming:** Resumable chunked `XmlSerializer.DeserializeAsync(PipeReader/Stream)` and incremental `XmlSerializer.SerializeAsync(PipeWriter/Stream)` with backpressure.
 - **Roslyn Source Generator (`[XmlSerializable]`):** Compile-time `XmlSerializerContext` metadata and direct UTF-8 fast paths for AOT/trimmed scenarios and low startup latency.
 - **XML 1.0 Fourth & Fifth Edition compliance:** Selectable `Xml10Edition.Fourth` / `Xml10Edition.Fifth`, secure defaults (`AllowDtd = false`, external DTD/entity refusal, depth and entity-expansion quotas), and strict UTF-8 / UTF-16 validation.
-- **First-class framework adapters:**
+- **First-class framework & HTTP integrations:**
+  - [`System.Net.Http.Xml`](src/System.Net.Http.Xml/README.md) — `XmlContent`, `HttpClientXmlExtensions`, and `HttpContentXmlExtensions` (`GetFromXmlAsync`, `PostAsXmlAsync`, `PutAsXmlAsync`, `PatchAsXmlAsync`, `ReadFromXmlAsync`, `GetFromXmlAsAsyncEnumerable`).
   - [`System.Text.Xml.AspNetCore`](src/System.Text.Xml.AspNetCore/README.md) — MVC input/output formatters over Kestrel `Request.BodyReader` / `Response.BodyWriter` (`AllowSynchronousIO = false`).
   - [`System.Text.Xml.CoreWCF`](src/System.Text.Xml.CoreWCF/README.md) — Opt-in `[UseSystemTextXml]` SOAP operation serialization for CoreWCF (`net10.0;net11.0`) with reflection and source-generated contexts.
 
@@ -90,11 +91,14 @@ Release `.NET 10.0.8` (`X64 RyuJIT`, `TieredPGO`), compared against native `Syst
 | Micro: Flat write (`byte[]`) | `0.15×` alloc | **`76.5 ns` / `96 B`** (`8.1×` faster, `86×` less alloc) |
 | Micro: Flat write (`Stream`) | `0.11×` alloc | **`78.8 ns` / `0 B`** (`7.6×` faster, `0 B` alloc) |
 | Micro: Flat read (`byte[]`) | Direct UTF-8 JIT | **`314.1 ns` / `384 B`** (`4.7×` faster, `11×` less alloc) |
-| E2E ASP.NET Core `flat` POST (`c=4`) | **`58,451 req/s`** (`3.43×`, `0.18×` alloc) | **`64,293 req/s`** (`3.78×`, `0.20×` alloc) |
-| E2E ASP.NET Core `order-10` POST | **`13,572 req/s`** (`3.70×`, `0.20×` alloc) | **`9,065 req/s`** (`2.47×`, `0.56×` alloc) |
-| E2E ASP.NET Core `order-256` POST | **`650 req/s`** (`2.18×`) | **`952 req/s`** (`3.20×`) |
-| E2E ASP.NET Core `10 MiB` POST | **`1.41×`** faster, `~22 MiB` lower Peak RSS | **`1.47×`** faster, `~22 MiB` lower Peak RSS |
-| E2E CoreWCF `flat` SOAP (`c=4`) | **`37,011 req/s`** (`1.26×`, `0.85×` alloc) | **`54,863 req/s`** (`1.87×`, `0.84×` alloc) |
+| E2E ASP.NET Core `flat` POST (`c=4`) | **`41,986 req/s`** (`3.01×`, `0.18×` alloc) | **`52,283 req/s`** (`3.75×`, `0.18×` alloc) |
+| E2E ASP.NET Core `order-10` POST | **`9,092 req/s`** (`3.15×`, `0.20×` alloc) | **`10,662 req/s`** (`3.69×`, `0.21×` alloc) |
+| E2E ASP.NET Core `order-256` POST | **`483 req/s`** (`1.88×`) | **`918 req/s`** (`3.58×`) |
+| E2E ASP.NET Core `1 MiB` GET | **`577 req/s`** (`3.08×`, `623 MiB/s`, `0.10×` alloc) | **`363 req/s`** (`1.94×`, `392 MiB/s`) |
+| E2E ASP.NET Core `10 MiB` GET | **`58.4 req/s`** (`2.82×`, `634 MiB/s`, `0.08×` alloc) | **`43.2 req/s`** (`2.08×`, `469 MiB/s`) |
+| E2E ASP.NET Core `10 MiB` POST | **`1.76×`** faster, `~11.6 MiB` lower Peak RSS | **`2.24×`** faster, `~10.3 MiB` lower Peak RSS |
+| E2E CoreWCF `flat` SOAP (`c=4`) | **`40,870 req/s`** (`1.41×`, `0.81×` alloc) | **`45,979 req/s`** (`1.58×`, `0.81×` alloc) |
+| E2E CoreWCF `order-10` SOAP | **`7,589 req/s`** (`1.09×`, `0.86×` alloc) | **`8,854 req/s`** (`1.27×`, `0.84×` alloc) |
 
 See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for full BenchmarkDotNet (`DefaultJob`) and E2E CSV datasets, methodology, and open optimization hotspots.
 
@@ -108,8 +112,8 @@ See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for full BenchmarkDotNet (`Defaul
 | Arrays, lists, linked lists, sets, queues, stacks, concurrent collections, string-key dictionaries | Implemented |
 | Roslyn Source Generator (`[XmlSerializable]`, `XmlSerializerContext`) with direct UTF-8 fast paths | Implemented |
 | Owned XML 1.0 Fourth & Fifth Edition reader/writer + UTF-8 token APIs (`Utf8XmlTokenReader`, `Utf8XmlWriter`) | Implemented |
-| ASP.NET Core MVC formatters (`System.Text.Xml.AspNetCore`) & CoreWCF SOAP adapter (`System.Text.Xml.CoreWCF`) | Implemented (preview) |
-| `System.Net.Http.Xml` client extensions (`#10`), XML 1.1 (`#304`), XSD export, reference preservation, public NuGet release | Tracked in [GitHub Issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues) |
+| HTTP client extensions (`System.Net.Http.Xml`), ASP.NET Core MVC formatters (`System.Text.Xml.AspNetCore`) & CoreWCF SOAP adapter (`System.Text.Xml.CoreWCF`) | Implemented (preview) |
+| XML 1.1 (`#304`), XSD export, reference preservation, `.NET 11` P7 runtime-async, public NuGet release | Tracked in [GitHub Issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues) |
 
 ## Packages
 
@@ -117,6 +121,7 @@ See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for full BenchmarkDotNet (`Defaul
 | --- | --- | --- |
 | `System.Text.Xml` | `net10.0` | Core serializer, owned XML 1.0 4e/5e reader/writer, UTF-8 token APIs |
 | `System.Text.Xml.SourceGeneration` | `net10.0` (Roslyn Analyzer) | Compile-time `[XmlSerializable]` source generator |
+| `System.Net.Http.Xml` | `net10.0` | `XmlContent` and `HttpClient`/`HttpContent` XML extension methods |
 | `System.Text.Xml.AspNetCore` | `net10.0` | ASP.NET Core MVC `PipeReader`/`PipeWriter` input & output formatters |
 | `System.Text.Xml.CoreWCF` | `net10.0;net11.0` | Opt-in `[UseSystemTextXml]` CoreWCF SOAP operation formatter |
 
