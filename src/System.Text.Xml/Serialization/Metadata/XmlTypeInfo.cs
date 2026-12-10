@@ -1,5 +1,6 @@
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Reflection;
 using System.Text.Xml.Internal;
 
 namespace System.Text.Xml.Serialization.Metadata;
@@ -112,6 +113,7 @@ public sealed class XmlPropertyInfo
     internal readonly Type ActualType;
     internal readonly bool IsNullableValueType;
     internal readonly bool IsScalar;
+    internal PropertyInfo? ClrProperty;
 
     private XmlPropertyInfo(XmlPropertyInfo source, string? collectionItemName, string? collectionItemNamespace)
     {
@@ -132,6 +134,7 @@ public sealed class XmlPropertyInfo
         IgnoreCondition = source.IgnoreCondition;
         ObjectCreationHandling = source.ObjectCreationHandling;
         DefaultValueTest = source.DefaultValueTest;
+        ClrProperty = source.ClrProperty;
         CollectionItemName = collectionItemName;
         CollectionItemNamespace = collectionItemNamespace;
     }
@@ -250,6 +253,8 @@ public class XmlTypeInfo
     internal XmlTypeInfo? PolymorphicBase { get; }
     public IReadOnlyDictionary<string, XmlTypeInfo>? DerivedTypes { get; }
     internal Action<Utf8XmlWriter, object>? SerializeHandler { get; }
+    internal object? FastWritePlan;
+    internal object? FastReadPlan;
 
     /// <summary>Snapshots explicit, exact derived root contracts. Nested values do not participate.</summary>
     /// <remarks>Only registration membership is copied; explicit contract instances and their collaborators remain shared.

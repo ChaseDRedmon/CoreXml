@@ -58,9 +58,36 @@ public static class FastXmlEscape
     public static void WriteText(ref FastUtf8Buffer buffer, string value)
     {
         ReadOnlySpan<char> span = value.AsSpan();
+        int idx = span.IndexOfAny(s_textEscapables);
+        if (idx < 0)
+        {
+            WriteUnescaped(ref buffer, span);
+            return;
+        }
+        if (idx > 0) WriteUnescaped(ref buffer, span.Slice(0, idx));
+        buffer.Write(Utf8SequenceFor(KindFor(span[idx])));
+        span = span.Slice(idx + 1);
+        if (span.IsEmpty) return;
+
+        // Probe next escapable: if dense (within 16 chars), use a tight single-buffer chunked ASCII loop
+        // to avoid thousands of GetSpan/FromUtf16/Advance calls on heavily-escaped text.
+        idx = span.IndexOfAny(s_textEscapables);
+        if (idx < 0)
+        {
+            WriteUnescaped(ref buffer, span);
+            return;
+        }
+        if (idx < 16)
+        {
+            WriteTextDense(ref buffer, span);
+            return;
+        }
+        if (idx > 0) WriteUnescaped(ref buffer, span.Slice(0, idx));
+        buffer.Write(Utf8SequenceFor(KindFor(span[idx])));
+        span = span.Slice(idx + 1);
         while (!span.IsEmpty)
         {
-            int idx = span.IndexOfAny(s_textEscapables);
+            idx = span.IndexOfAny(s_textEscapables);
             if (idx < 0)
             {
                 WriteUnescaped(ref buffer, span);
@@ -69,6 +96,65 @@ public static class FastXmlEscape
             if (idx > 0) WriteUnescaped(ref buffer, span.Slice(0, idx));
             buffer.Write(Utf8SequenceFor(KindFor(span[idx])));
             span = span.Slice(idx + 1);
+        }
+    }
+
+    private static void WriteTextDense(ref FastUtf8Buffer buffer, ReadOnlySpan<char> span)
+    {
+        // Worst-case expansion per UTF-16 char in XML text is 5 bytes ('&amp;' or '&#xD;').
+        const int MaxChunkChars = 512;
+        int pos = 0;
+        while (pos < span.Length)
+        {
+            int remaining = span.Length - pos;
+            int chunkLen = remaining > MaxChunkChars ? MaxChunkChars : remaining;
+            // Don't split a surrogate pair across a chunk boundary.
+            if (chunkLen < remaining && char.IsHighSurrogate(span[pos + chunkLen - 1]))
+                chunkLen--;
+            Span<byte> dst = buffer.GetSpan(chunkLen * 5);
+            int w = 0;
+            int end = pos + chunkLen;
+            while (pos < end)
+            {
+                char c = span[pos];
+                if (c < 0x80)
+                {
+                    if (c == '&')
+                    {
+                        dst[w] = (byte)'&'; dst[w + 1] = (byte)'a'; dst[w + 2] = (byte)'m'; dst[w + 3] = (byte)'p'; dst[w + 4] = (byte)';';
+                        w += 5;
+                    }
+                    else if (c == '<')
+                    {
+                        dst[w] = (byte)'&'; dst[w + 1] = (byte)'l'; dst[w + 2] = (byte)'t'; dst[w + 3] = (byte)';';
+                        w += 4;
+                    }
+                    else if (c == '>')
+                    {
+                        dst[w] = (byte)'&'; dst[w + 1] = (byte)'g'; dst[w + 2] = (byte)'t'; dst[w + 3] = (byte)';';
+                        w += 4;
+                    }
+                    else if (c == '\r')
+                    {
+                        dst[w] = (byte)'&'; dst[w + 1] = (byte)'#'; dst[w + 2] = (byte)'x'; dst[w + 3] = (byte)'D'; dst[w + 4] = (byte)';';
+                        w += 5;
+                    }
+                    else
+                    {
+                        dst[w++] = (byte)c;
+                    }
+                    pos++;
+                }
+                else
+                {
+                    int runStart = pos;
+                    pos++;
+                    while (pos < end && span[pos] >= 0x80) pos++;
+                    Utf8.FromUtf16(span.Slice(runStart, pos - runStart), dst.Slice(w), out _, out int written, replaceInvalidSequences: false);
+                    w += written;
+                }
+            }
+            buffer.Advance(w);
         }
     }
 
@@ -167,6 +253,15 @@ public ref struct FastUtf8Buffer
         if (utf8.Length > _span.Length - _pos) Grow(utf8.Length);
         utf8.CopyTo(_span.Slice(_pos));
         _pos += utf8.Length;
+    }
+
+    [MethodImpl(MethodImplOptions.AggressiveInlining)]
+    internal void WriteBytes(byte[] utf8)
+    {
+        int len = utf8.Length;
+        if (len > _span.Length - _pos) Grow(len);
+        utf8.AsSpan().CopyTo(_span.Slice(_pos));
+        _pos += len;
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]

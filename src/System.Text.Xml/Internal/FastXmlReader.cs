@@ -271,15 +271,42 @@ public ref struct FastXmlReader
         return text.ToString();
     }
 
-    private bool TryReadSimpleElementUtf8(out ReadOnlySpan<byte> trimmed)
+    private enum SimpleReadStatus : byte
+    {
+        Ok = 0,
+        UseTextFallback = 1,
+        Error = 2
+    }
+
+    private SimpleReadStatus TryReadSimpleElementUtf8(out ReadOnlySpan<byte> trimmed)
     {
         int start = _i;
         int lt = _bytes.Slice(start).IndexOf((byte)'<');
-        if (lt < 0 || start + lt + 1 >= _bytes.Length || _bytes[start + lt + 1] != (byte)'/')
+        if (lt < 0 || start + lt + 1 >= _bytes.Length)
         {
             StructuralError = true;
             trimmed = default;
-            return false;
+            return SimpleReadStatus.Error;
+        }
+        byte next = _bytes[start + lt + 1];
+        if (next != (byte)'/')
+        {
+            // Comment, PI, or CDATA inside a scalar element: fall back to ReadText() without touching _i.
+            if (next is (byte)'!' or (byte)'?')
+            {
+                trimmed = default;
+                return SimpleReadStatus.UseTextFallback;
+            }
+            StructuralError = true;
+            trimmed = default;
+            return SimpleReadStatus.Error;
+        }
+        ReadOnlySpan<byte> raw = _bytes.Slice(start, lt);
+        if (raw.IndexOf((byte)'&') >= 0)
+        {
+            // Character/entity references inside a scalar element: fall back to ReadText() without touching _i.
+            trimmed = default;
+            return SimpleReadStatus.UseTextFallback;
         }
         int closeTagStart = start + lt;
         int gt = IndexOf((byte)'>', closeTagStart + 2);
@@ -287,13 +314,12 @@ public ref struct FastXmlReader
         {
             StructuralError = true;
             trimmed = default;
-            return false;
+            return SimpleReadStatus.Error;
         }
         PopName();
         PopNamespace();
         _i = gt + 1;
 
-        ReadOnlySpan<byte> raw = _bytes.Slice(start, lt);
         int s = 0;
         while (s < raw.Length && raw[s] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n') s++;
         int e = raw.Length;
@@ -302,16 +328,25 @@ public ref struct FastXmlReader
         if (trimmed.IsEmpty)
         {
             StructuralError = true;
-            return false;
+            return SimpleReadStatus.Error;
         }
-        return true;
+        return SimpleReadStatus.Ok;
     }
 
     public bool TryReadInt32(out int value)
     {
-        if (TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s) &&
-            Utf8Parser.TryParse(s, out value, out int c) && c == s.Length)
-            return true;
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (Utf8Parser.TryParse(s, out value, out int c) && c == s.Length)
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && int.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.NumberFormatInfo.InvariantInfo, out value))
+                return true;
+        }
         value = 0;
         StructuralError = true;
         return false;
@@ -319,9 +354,18 @@ public ref struct FastXmlReader
 
     public bool TryReadInt64(out long value)
     {
-        if (TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s) &&
-            Utf8Parser.TryParse(s, out value, out int c) && c == s.Length)
-            return true;
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (Utf8Parser.TryParse(s, out value, out int c) && c == s.Length)
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && long.TryParse(text, System.Globalization.NumberStyles.Integer, System.Globalization.NumberFormatInfo.InvariantInfo, out value))
+                return true;
+        }
         value = 0;
         StructuralError = true;
         return false;
@@ -329,10 +373,17 @@ public ref struct FastXmlReader
 
     public bool TryReadBoolean(out bool value)
     {
-        if (TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s))
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
         {
             if (s.SequenceEqual("true"u8) || s.SequenceEqual("1"u8)) { value = true; return true; }
             if (s.SequenceEqual("false"u8) || s.SequenceEqual("0"u8)) { value = false; return true; }
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && FastScalar.TryParseBoolean(text, out value))
+                return true;
         }
         value = false;
         StructuralError = true;
@@ -341,7 +392,8 @@ public ref struct FastXmlReader
 
     public bool TryReadDouble(out double value)
     {
-        if (TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s))
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
         {
             if (s.SequenceEqual("INF"u8)) { value = double.PositiveInfinity; return true; }
             if (s.SequenceEqual("-INF"u8)) { value = double.NegativeInfinity; return true; }
@@ -351,6 +403,15 @@ public ref struct FastXmlReader
                 Utf8Parser.TryParse(s, out value, out int c) && c == s.Length)
                 return true;
         }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError)
+            {
+                try { value = FastScalar.ParseDouble(text); return true; }
+                catch (Exception ex) when (ex is FormatException or OverflowException) { }
+            }
+        }
         value = 0;
         StructuralError = true;
         return false;
@@ -358,7 +419,8 @@ public ref struct FastXmlReader
 
     public bool TryReadFloat(out float value)
     {
-        if (TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s))
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
         {
             if (s.SequenceEqual("INF"u8)) { value = float.PositiveInfinity; return true; }
             if (s.SequenceEqual("-INF"u8)) { value = float.NegativeInfinity; return true; }
@@ -368,6 +430,15 @@ public ref struct FastXmlReader
                 Utf8Parser.TryParse(s, out value, out int c) && c == s.Length)
                 return true;
         }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError)
+            {
+                try { value = FastScalar.ParseSingle(text); return true; }
+                catch (Exception ex) when (ex is FormatException or OverflowException) { }
+            }
+        }
         value = 0;
         StructuralError = true;
         return false;
@@ -375,10 +446,19 @@ public ref struct FastXmlReader
 
     public bool TryReadDecimal(out decimal value)
     {
-        if (TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s) &&
-            s.IndexOfAny((byte)'e', (byte)'E') < 0 &&
-            Utf8Parser.TryParse(s, out value, out int c) && c == s.Length)
-            return true;
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (s.IndexOfAny((byte)'e', (byte)'E') < 0 &&
+                Utf8Parser.TryParse(s, out value, out int c) && c == s.Length)
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && decimal.TryParse(text, System.Globalization.NumberStyles.AllowLeadingSign | System.Globalization.NumberStyles.AllowDecimalPoint | System.Globalization.NumberStyles.AllowLeadingWhite | System.Globalization.NumberStyles.AllowTrailingWhite, System.Globalization.NumberFormatInfo.InvariantInfo, out value))
+                return true;
+        }
         value = 0;
         StructuralError = true;
         return false;
@@ -386,9 +466,27 @@ public ref struct FastXmlReader
 
     public bool TryReadGuid(out Guid value)
     {
-        if (TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s) &&
-            Utf8Parser.TryParse(s, out value, out int c) && c == s.Length)
-            return true;
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (Utf8Parser.TryParse(s, out value, out int c) && c == s.Length)
+                return true;
+            if (s.Length == 32 && Utf8Parser.TryParse(s, out value, out c, 'N') && c == s.Length)
+                return true;
+            if (s.Length <= 68 && Ascii.IsValid(s) && HasNoForbiddenXmlBytes(s))
+            {
+                Span<char> chars = stackalloc char[s.Length];
+                for (int k = 0; k < s.Length; k++) chars[k] = (char)s[k];
+                if (Guid.TryParse(chars, out value))
+                    return true;
+            }
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError && Guid.TryParse(text, out value))
+                return true;
+        }
         value = default;
         StructuralError = true;
         return false;
@@ -396,9 +494,21 @@ public ref struct FastXmlReader
 
     public bool TryReadDateTime(out DateTime value)
     {
-        if (TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s) &&
-            ScalarCalendar.TryParseDateTimeUtf8(s, out value))
-            return true;
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (ScalarCalendar.TryParseDateTimeUtf8(s, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError)
+            {
+                try { value = ScalarCalendar.ParseDateTime(text); return true; }
+                catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentOutOfRangeException) { }
+            }
+        }
         value = default;
         StructuralError = true;
         return false;
@@ -406,9 +516,21 @@ public ref struct FastXmlReader
 
     public bool TryReadDateTimeOffset(out DateTimeOffset value)
     {
-        if (TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s) &&
-            ScalarCalendar.TryParseDateTimeOffsetUtf8(s, out value))
-            return true;
+        SimpleReadStatus status = TryReadSimpleElementUtf8(out ReadOnlySpan<byte> s);
+        if (status == SimpleReadStatus.Ok)
+        {
+            if (ScalarCalendar.TryParseDateTimeOffsetUtf8(s, out value))
+                return true;
+        }
+        else if (status == SimpleReadStatus.UseTextFallback)
+        {
+            string text = ReadText();
+            if (!StructuralError)
+            {
+                try { value = ScalarCalendar.ParseDateTimeOffset(text); return true; }
+                catch (Exception ex) when (ex is FormatException or OverflowException or ArgumentOutOfRangeException) { }
+            }
+        }
         value = default;
         StructuralError = true;
         return false;
@@ -1409,57 +1531,69 @@ public ref struct FastXmlReader
         return false;
     }
 
+    private static readonly UTF8Encoding s_strictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
+
     /// <summary>Decodes value bytes strictly after XML 1.0 character/UTF-8 validation; invalid input latches StructuralError.</summary>
     private bool TryDecodeValue(scoped ReadOnlySpan<byte> bytes, out string text)
     {
-        if (!IsValidXmlUtf8(bytes))
+        int firstNonFast = bytes.IndexOfAnyExceptInRange((byte)0x20, (byte)0x7F);
+        if (firstNonFast < 0)
+        {
+            text = Encoding.UTF8.GetString(bytes);
+            return true;
+        }
+        ReadOnlySpan<byte> tail = bytes.Slice(firstNonFast);
+        if (!HasNoForbiddenXmlBytes(tail))
         {
             text = "";
             StructuralError = true;
             return false;
         }
-        text = Encoding.UTF8.GetString(bytes);
+        try
+        {
+            text = s_strictUtf8.GetString(bytes);
+            return true;
+        }
+        catch (DecoderFallbackException)
+        {
+            text = "";
+            StructuralError = true;
+            return false;
+        }
+    }
+
+    private static bool HasNoForbiddenXmlBytes(ReadOnlySpan<byte> bytes)
+    {
+        // Reject illegal XML 1.0 control bytes (< 0x20 other than TAB/LF/CR) via SIMD range scan.
+        ReadOnlySpan<byte> ctrlScan = bytes;
+        while (!ctrlScan.IsEmpty)
+        {
+            int idx = ctrlScan.IndexOfAnyExceptInRange((byte)0x20, (byte)0xFF);
+            if (idx < 0) break;
+            if (!IsLegalXmlChar(ctrlScan[idx])) return false;
+            ctrlScan = ctrlScan.Slice(idx + 1);
+        }
+
+        // Reject U+FFFE (EF BF BE) and U+FFFF (EF BF BF) via SIMD 2-byte pattern scan.
+        ReadOnlySpan<byte> ffPrefix = [0xEF, 0xBF];
+        ReadOnlySpan<byte> ffScan = bytes;
+        while (ffScan.Length >= 3)
+        {
+            int idx = ffScan.IndexOf(ffPrefix);
+            if (idx < 0 || idx + 2 >= ffScan.Length) break;
+            if (ffScan[idx + 2] >= 0xBE) return false;
+            ffScan = ffScan.Slice(idx + 2);
+        }
+
         return true;
     }
 
     private static bool IsValidXmlUtf8(ReadOnlySpan<byte> bytes)
     {
-        int i = 0;
-        while (i < bytes.Length)
-        {
-            int nonFast = bytes.Slice(i).IndexOfAnyExceptInRange((byte)0x20, (byte)0x7F);
-            if (nonFast < 0) return true;
-            i += nonFast;
-            byte b = bytes[i];
-            if (b < 0x80)
-            {
-                if (!IsLegalXmlChar(b)) return false;
-                i++;
-                continue;
-            }
-            int extra;
-            if (b is >= 0xC2 and <= 0xDF) extra = 1;
-            else if (b is >= 0xE0 and <= 0xEF) extra = 2;
-            else if (b is >= 0xF0 and <= 0xF4) extra = 3;
-            else return false;
-            if (i + extra >= bytes.Length) return false;
-            byte b1 = bytes[i + 1];
-            byte lo = b switch { 0xE0 => 0xA0, 0xED => 0x80, 0xF0 => 0x90, 0xF4 => 0x80, _ => (byte)0x80 };
-            byte hi = b switch { 0xED => 0x9F, 0xF4 => 0x8F, _ => (byte)0xBF };
-            if (b1 < lo || b1 > hi) return false;
-            if (extra == 2)
-            {
-                byte b2 = bytes[i + 2];
-                if (b2 is < 0x80 or > 0xBF) return false;
-                if (b == 0xEF && b1 == 0xBF && b2 >= 0xBE) return false; // U+FFFE / U+FFFF
-            }
-            else if (extra == 3)
-            {
-                if (bytes[i + 2] is < 0x80 or > 0xBF || bytes[i + 3] is < 0x80 or > 0xBF) return false;
-            }
-            i += extra + 1;
-        }
-        return true;
+        int firstNonFast = bytes.IndexOfAnyExceptInRange((byte)0x20, (byte)0x7F);
+        if (firstNonFast < 0) return true;
+        ReadOnlySpan<byte> tail = bytes.Slice(firstNonFast);
+        return System.Text.Unicode.Utf8.IsValid(tail) && HasNoForbiddenXmlBytes(tail);
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -1490,50 +1624,62 @@ public ref struct FastXmlReader
     {
         int firstAmp = text.IndexOf((byte)'&');
         if (firstAmp < 0) return TryDecodeValue(text, out var plain) ? plain : "";
+        if (!IsValidXmlUtf8(text))
+        {
+            StructuralError = true;
+            return "";
+        }
         char[]? rented = text.Length > 256 ? ArrayPool<char>.Shared.Rent(text.Length) : null;
         try
         {
             Span<char> dest = rented is not null ? rented.AsSpan(0, text.Length) : stackalloc char[text.Length];
             int written = 0;
             int i = 0;
-            while (i < text.Length)
+            int len = text.Length;
+            while (i < len)
             {
-                int amp = text.Slice(i).IndexOf((byte)'&');
-                if (amp < 0)
+                byte b = text[i];
+                if (b == (byte)'&')
                 {
-                    ReadOnlySpan<byte> tail = text.Slice(i);
-                    if (!IsValidXmlUtf8(tail))
+                    int rem = len - i;
+                    if (rem >= 4 && text[i + 3] == (byte)';')
+                    {
+                        byte b1 = text[i + 1], b2 = text[i + 2];
+                        if (b1 == (byte)'l' && b2 == (byte)'t') { dest[written++] = '<'; i += 4; continue; }
+                        if (b1 == (byte)'g' && b2 == (byte)'t') { dest[written++] = '>'; i += 4; continue; }
+                    }
+                    else if (rem >= 5 && text[i + 4] == (byte)';' &&
+                             text[i + 1] == (byte)'a' && text[i + 2] == (byte)'m' && text[i + 3] == (byte)'p')
+                    {
+                        dest[written++] = '&'; i += 5; continue;
+                    }
+                    else if (rem >= 6 && text[i + 5] == (byte)';')
+                    {
+                        if (text[i + 1] == (byte)'q' && text[i + 2] == (byte)'u' && text[i + 3] == (byte)'o' && text[i + 4] == (byte)'t')
+                        { dest[written++] = '"'; i += 6; continue; }
+                        if (text[i + 1] == (byte)'a' && text[i + 2] == (byte)'p' && text[i + 3] == (byte)'o' && text[i + 4] == (byte)'s')
+                        { dest[written++] = '\''; i += 6; continue; }
+                    }
+                    int refStart = i + 1;
+                    int semi = text.Slice(refStart).IndexOf((byte)';');
+                    if (semi < 0 || !TryAppendEntity(dest, ref written, text.Slice(refStart, semi)))
                     {
                         StructuralError = true;
                         return "";
                     }
-                    written += Encoding.UTF8.GetChars(tail, dest.Slice(written));
-                    break;
+                    i = refStart + semi + 1;
                 }
-                if (amp > 0)
+                else if (b < 0x80)
                 {
-                    ReadOnlySpan<byte> run = text.Slice(i, amp);
-                    if (!IsValidXmlUtf8(run))
-                    {
-                        StructuralError = true;
-                        return "";
-                    }
-                    written += Encoding.UTF8.GetChars(run, dest.Slice(written));
+                    dest[written++] = (char)b;
+                    i++;
                 }
-                int refStart = i + amp + 1;
-                int semi = text.Slice(refStart).IndexOf((byte)';');
-                if (semi < 0)
+                else
                 {
-                    StructuralError = true;
-                    return "";
+                    int runStart = i++;
+                    while (i < len && text[i] >= 0x80) i++;
+                    written += Encoding.UTF8.GetChars(text.Slice(runStart, i - runStart), dest.Slice(written));
                 }
-                ReadOnlySpan<byte> entity = text.Slice(refStart, semi);
-                if (!TryAppendEntity(dest, ref written, entity))
-                {
-                    StructuralError = true;
-                    return "";
-                }
-                i = refStart + semi + 1;
             }
             return written == 0 ? "" : new string(dest.Slice(0, written));
         }

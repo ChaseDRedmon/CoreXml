@@ -54,6 +54,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         options = Prepare(options);
+        if (Internal.ReflectionFastWrite.TrySerializeToString(value, typeof(T), options, typeInfo, out string? fastXml))
+            return fastXml!;
         var buffer = new StringBuilder();
         using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
         WriteRoot(CreateOwnedWriter(text, options), value, typeof(T), options, typeInfo);
@@ -70,6 +72,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(options);
         var type = ValidateRootType(typeInfo.Type);
         options = Prepare(options);
+        if (Internal.ReflectionFastWrite.TrySerializeToString(value, type, options, typeInfo, out string? fastXml))
+            return fastXml!;
         var buffer = new StringBuilder();
         using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
         WriteRoot(CreateOwnedWriter(text, options), value, type, options, typeInfo);
@@ -83,6 +87,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(inputType);
         _ = ValidateRootType(inputType);
         options = Prepare(options);
+        if (Internal.ReflectionFastWrite.TrySerializeToString(value, inputType, options, rootInfo: null, out string? fastXml))
+            return fastXml!;
         var buffer = new StringBuilder();
         using var text = new StringWriter(buffer, CultureInfo.InvariantCulture);
         WriteRoot(CreateOwnedWriter(text, options), value, inputType, options);
@@ -92,7 +98,11 @@ public static partial class XmlSerializer
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static byte[] SerializeToUtf8Bytes<T>(T value, XmlSerializerOptions? options = null)
-        => SerializeToUtf8BytesCore(value, typeof(T), Prepare(options));
+    {
+        if (Internal.ReflectionFastWrite.TrySerializeToBytes(value, typeof(T), options, rootInfo: null, out byte[]? fastBytes))
+            return fastBytes!;
+        return SerializeToUtf8BytesCore(value, typeof(T), Prepare(options));
+    }
 
     /// <summary>Serializes to UTF-8 without a BOM using the supplied declared root type and actual options.</summary>
     /// <remarks>Null options use the shared defaults. This owned-buffer convenience does not bound output size.</remarks>
@@ -102,6 +112,8 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(inputType);
         _ = ValidateRootType(inputType);
+        if (Internal.ReflectionFastWrite.TrySerializeToBytes(value, inputType, options, rootInfo: null, out byte[]? fastBytes))
+            return fastBytes!;
         return SerializeToUtf8BytesCore(value, inputType, Prepare(options));
     }
 
@@ -112,6 +124,8 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
+        if (Internal.ReflectionFastWrite.TrySerializeToBytes(value, typeof(T), options, typeInfo, out byte[]? fastBytes))
+            return fastBytes!;
         return SerializeToUtf8BytesCore(value, typeof(T), Prepare(options), typeInfo);
     }
 
@@ -123,6 +137,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         var type = ValidateRootType(typeInfo.Type);
+        if (Internal.ReflectionFastWrite.TrySerializeToBytes(value, type, options, typeInfo, out byte[]? fastBytes))
+            return fastBytes!;
         return SerializeToUtf8BytesCore(value, type, Prepare(options), typeInfo);
     }
 
@@ -185,6 +201,11 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         options = Prepare(options);
+        if (Internal.ReflectionFastWrite.TrySerializeToStream(utf8Xml, value, typeof(T), options, typeInfo))
+        {
+            utf8Xml.Flush();
+            return;
+        }
         WriteRoot(CreateOwnedWriter(utf8Xml, options), value, typeof(T), options, typeInfo);
     }
 
@@ -198,6 +219,11 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(options);
         var type = ValidateRootType(typeInfo.Type);
         options = Prepare(options);
+        if (Internal.ReflectionFastWrite.TrySerializeToStream(utf8Xml, value, type, options, typeInfo))
+        {
+            utf8Xml.Flush();
+            return;
+        }
         WriteRoot(CreateOwnedWriter(utf8Xml, options), value, type, options, typeInfo);
     }
 
@@ -208,6 +234,11 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(utf8Xml);
         options = Prepare(options);
+        if (Internal.ReflectionFastWrite.TrySerializeToStream(utf8Xml, value, typeof(T), options, rootInfo: null))
+        {
+            utf8Xml.Flush();
+            return;
+        }
         WriteRoot(CreateOwnedWriter(utf8Xml, options), value, typeof(T), options);
     }
 
@@ -221,6 +252,11 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(inputType);
         _ = ValidateRootType(inputType);
         options = Prepare(options);
+        if (Internal.ReflectionFastWrite.TrySerializeToStream(utf8Xml, value, inputType, options, rootInfo: null))
+        {
+            utf8Xml.Flush();
+            return;
+        }
         WriteRoot(CreateOwnedWriter(utf8Xml, options), value, inputType, options);
     }
 
@@ -252,6 +288,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         options = Prepare(options);
+        if (Internal.ReflectionFastRead.TryDeserializeChars(xml.AsSpan(), typeof(T), options, typeInfo, out object? fastValue))
+            return (T?)fastValue;
         using var text = new StringReader(xml);
         using var reader = options.CreateReader(text);
         return (T?)ReadRoot(reader, typeof(T), options, typeInfo);
@@ -267,6 +305,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(options);
         var type = ValidateRootType(typeInfo.Type);
         options = Prepare(options);
+        if (Internal.ReflectionFastRead.TryDeserializeChars(xml.AsSpan(), type, options, typeInfo, out object? fastValue))
+            return fastValue;
         using var text = new StringReader(xml);
         using var reader = options.CreateReader(text);
         return ReadRoot(reader, type, options, typeInfo);
@@ -280,7 +320,9 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
-        _ = ValidateRootType(typeInfo.Type);
+        var type = ValidateRootType(typeInfo.Type);
+        if (Internal.ReflectionFastRead.TryDeserializeChars(xml, type, options, typeInfo, out object? fastValue, requireCachedPlan: true))
+            return fastValue;
         return Deserialize(xml.ToString(), options, typeInfo);
     }
 
@@ -292,6 +334,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(returnType);
         _ = ValidateRootType(returnType);
         options = Prepare(options);
+        if (Internal.ReflectionFastRead.TryDeserializeChars(xml.AsSpan(), returnType, options, rootInfo: null, out object? fastValue))
+            return fastValue;
         using var text = new StringReader(xml);
         using var reader = options.CreateReader(text);
         return ReadRoot(reader, returnType, options);
@@ -305,6 +349,8 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(returnType);
         _ = ValidateRootType(returnType);
+        if (Internal.ReflectionFastRead.TryDeserializeChars(xml, returnType, options, rootInfo: null, out object? fastValue, requireCachedPlan: true))
+            return fastValue;
         return Deserialize(xml.ToString(), returnType, options);
     }
 
@@ -315,6 +361,8 @@ public static partial class XmlSerializer
     {
         ArgumentNullException.ThrowIfNull(xml);
         options = Prepare(options);
+        if (Internal.ReflectionFastRead.TryDeserializeStream(xml, typeof(T), options, rootInfo: null, out object? fastValue))
+            return (T?)fastValue;
         using var reader = options.CreateReader(xml);
         return (T?)ReadRoot(reader, typeof(T), options);
     }
@@ -328,6 +376,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         options = Prepare(options);
+        if (Internal.ReflectionFastRead.TryDeserializeStream(xml, typeof(T), options, typeInfo, out object? fastValue))
+            return (T?)fastValue;
         using var reader = options.CreateReader(xml);
         return (T?)ReadRoot(reader, typeof(T), options, typeInfo);
     }
@@ -342,6 +392,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(options);
         var type = ValidateRootType(typeInfo.Type);
         options = Prepare(options);
+        if (Internal.ReflectionFastRead.TryDeserializeStream(xml, type, options, typeInfo, out object? fastValue))
+            return fastValue;
         using var reader = options.CreateReader(xml);
         return ReadRoot(reader, type, options, typeInfo);
     }
@@ -356,6 +408,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(returnType);
         _ = ValidateRootType(returnType);
         options = Prepare(options);
+        if (Internal.ReflectionFastRead.TryDeserializeStream(xml, returnType, options, rootInfo: null, out object? fastValue))
+            return fastValue;
         using var reader = options.CreateReader(xml);
         return ReadRoot(reader, returnType, options);
     }
@@ -366,6 +420,8 @@ public static partial class XmlSerializer
     public static T? Deserialize<T>(ReadOnlySpan<byte> utf8Xml, XmlSerializerOptions? options = null)
     {
         options = Prepare(options);
+        if (Internal.ReflectionFastRead.TryDeserializeSpan(utf8Xml, typeof(T), options, rootInfo: null, out object? fastValue))
+            return (T?)fastValue;
         if (ByteReaderEligible(utf8Xml, options))
         {
             byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
@@ -391,6 +447,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(returnType);
         _ = ValidateRootType(returnType);
         options = Prepare(options);
+        if (Internal.ReflectionFastRead.TryDeserializeSpan(utf8Xml, returnType, options, rootInfo: null, out object? fastValue))
+            return fastValue;
         if (ByteReaderEligible(utf8Xml, options))
         {
             byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
@@ -415,6 +473,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(typeInfo);
         ArgumentNullException.ThrowIfNull(options);
         options = Prepare(options);
+        if (Internal.ReflectionFastRead.TryDeserializeSpan(utf8Xml, typeof(T), options, typeInfo, out object? fastValue))
+            return (T?)fastValue;
         if (ByteReaderEligible(utf8Xml, options))
         {
             byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
@@ -440,6 +500,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(options);
         _ = ValidateRootType(typeInfo.Type);
         options = Prepare(options);
+        if (Internal.ReflectionFastRead.TryDeserializeSpan(utf8Xml, typeInfo.Type, options, typeInfo, out object? fastValue))
+            return fastValue;
         if (ByteReaderEligible(utf8Xml, options))
         {
             byte[] rented = ArrayPool<byte>.Shared.Rent(utf8Xml.Length);
