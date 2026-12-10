@@ -247,7 +247,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
     public abstract Metadata.XmlTypeInfo? GetTypeInfo(Type type);
 
     /// <summary>Returns true when this context overrides <see cref="TryDeserialize(Type, ReadOnlySpan{byte}, out object?)"/> with a generated fast deserializer.</summary>
-    protected virtual bool SupportsFastDeserialize => false;
+    protected virtual bool SupportsFastDeserialize() => false;
 
     /// <summary>Attempts a fast one-pass deserialization of a UTF-8 document into the given type.</summary>
     /// <remarks>Generated contexts override this to dispatch to emitted one-pass deserializers for supported
@@ -264,7 +264,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
     {
         _ = Options;
         // Decoded text must not silently strip a leading U+FEFF (which UTF-8 encoding would turn into a UTF-8 BOM).
-        if (!SupportsFastDeserialize || xml.IsEmpty || xml.Length > 4 * 1024 * 1024 || xml[0] == '\uFEFF')
+        if (!SupportsFastDeserialize() || xml.IsEmpty || xml.Length > 4 * 1024 * 1024 || xml[0] == '\uFEFF')
         {
             value = null;
             return false;
@@ -320,7 +320,7 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
             return false;
         }
         // Seekable stream fast path (including non-publicly-visible MemoryStream(byte[], false) and FileStream) when a generated deserializer exists.
-        if (SupportsFastDeserialize && xml.CanSeek)
+        if (SupportsFastDeserialize() && xml.CanSeek)
         {
             long startPos = xml.Position;
             long remaining = xml.Length - startPos;

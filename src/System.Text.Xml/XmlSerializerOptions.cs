@@ -291,6 +291,17 @@ public sealed class XmlSerializerOptions
         return result.Info ?? throw result.Missing!;
     }
 
+    internal bool TryGetCachedTypeInfo(Type type, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XmlTypeInfo? typeInfo)
+    {
+        if (_contracts.TryGetValue(type, out var lazy) && lazy.IsValueCreated && lazy.Value.Info is { } info)
+        {
+            typeInfo = info;
+            return true;
+        }
+        typeInfo = null;
+        return false;
+    }
+
     private (XmlTypeInfo? Info, NotSupportedException? Missing) GetContract(Type type)
     {
         MakeReadOnly();
