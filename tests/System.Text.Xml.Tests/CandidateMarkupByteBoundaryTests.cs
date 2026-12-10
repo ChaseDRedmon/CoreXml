@@ -32,7 +32,7 @@ public sealed class CandidateMarkupByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var reader = new CandidateXmlReader(source, bufferSize: buffer, documentLimit: Document.Length, historicalExperimentalSemantics: true);
+            using var reader = new StandardXmlReader(source, bufferSize: buffer, documentLimit: Document.Length, historicalExperimentalSemantics: true);
             source.Observe = () => AssertUnpublished(reader);
             AssertEvents(reader);
             Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
@@ -112,7 +112,7 @@ public sealed class CandidateMarkupByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var source = new BoundaryStream(bytes, cut, chunk);
-            using var reader = new CandidateXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             source.Observe = () => AssertUnpublished(reader);
             var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
             Assert.Equal(Enum.Parse<ParserErrorCode>(code), error.Code);
@@ -129,11 +129,11 @@ public sealed class CandidateMarkupByteBoundaryTests
         foreach (var (cut, chunk) in Partitions(bytes.Length))
         {
             using var exactSource = new BoundaryStream(bytes, cut, chunk);
-            using var exact = new CandidateXmlReader(exactSource, documentLimit: Document.Length, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var exact = new StandardXmlReader(exactSource, documentLimit: Document.Length, bufferSize: buffer, historicalExperimentalSemantics: true);
             AssertEvents(exact); Assert.Equal(Document.Length, exact.Input.Budget.DocumentCharacters);
             Assert.Equal(0, exact.Input.Budget.EntityCharacters); AssertClosedWithoutSourceIO(exact, exactSource);
             using var shortSource = new BoundaryStream(bytes, cut, chunk);
-            using var shortReader = new CandidateXmlReader(shortSource, documentLimit: Document.Length - 1, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var shortReader = new StandardXmlReader(shortSource, documentLimit: Document.Length - 1, bufferSize: buffer, historicalExperimentalSemantics: true);
             Assert.Equal(ParserErrorCode.DocumentLimit, Assert.Throws<ParserFailure>(() => { while (shortReader.Read()) { } }).Code);
             AssertTerminal(shortReader, shortSource);
         }
@@ -152,7 +152,7 @@ public sealed class CandidateMarkupByteBoundaryTests
         {
             var failure = new IOException("injected inside " + kind);
             using var source = new BoundaryStream(bytes, cut, chunk) { FailureAt = failureAt, Failure = failure };
-            using var reader = new CandidateXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
             Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
             source.Observe = () => AssertUnpublished(reader);
             Assert.Same(failure, Assert.Throws<IOException>(() => reader.Read())); Assert.Equal(failureAt, source.Position);
@@ -178,14 +178,14 @@ public sealed class CandidateMarkupByteBoundaryTests
             foreach (var (cut, chunk) in Partitions(bytes.Length))
             {
                 using var source = new BoundaryStream(bytes, cut, chunk);
-                using var reader = new CandidateXmlReader(source, bufferSize: buffer, documentLimit: document.Length, historicalExperimentalSemantics: true);
+                using var reader = new StandardXmlReader(source, bufferSize: buffer, documentLimit: document.Length, historicalExperimentalSemantics: true);
                 source.Observe = () => AssertUnpublished(reader);
                 ReadDeclaration(reader); AssertEvents(reader);
                 Assert.Equal(CoreXmlReadState.EndOfFile, reader.ReadState);
                 Assert.Equal(document.Length, reader.Input.Budget.DocumentCharacters); // The byte BOM is not an XML character.
                 Assert.Equal(0, reader.Input.Budget.EntityCharacters); AssertClosedWithoutSourceIO(reader, source);
                 using var shortSource = new BoundaryStream(bytes, cut, chunk);
-                using var shortReader = new CandidateXmlReader(shortSource, bufferSize: buffer, documentLimit: document.Length - 1, historicalExperimentalSemantics: true);
+                using var shortReader = new StandardXmlReader(shortSource, bufferSize: buffer, documentLimit: document.Length - 1, historicalExperimentalSemantics: true);
                 Assert.Equal(ParserErrorCode.DocumentLimit, Assert.Throws<ParserFailure>(() => { while (shortReader.Read()) { } }).Code);
                 AssertTerminal(shortReader, shortSource);
             }
@@ -206,7 +206,7 @@ public sealed class CandidateMarkupByteBoundaryTests
             foreach (var (cut, chunk) in Partitions(bytes.Length))
             {
                 using var source = new BoundaryStream(bytes, cut, chunk);
-                using var reader = new CandidateXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+                using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
                 source.Observe = () => AssertUnpublished(reader);
                 var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
                 Assert.Equal(partialUnit ? ParserErrorCode.InvalidEncoding : ParserErrorCode.TruncatedToken, error.Code);
@@ -232,7 +232,7 @@ public sealed class CandidateMarkupByteBoundaryTests
             {
                 Exception failure = decoderException ? new DecoderFallbackException("source fault") : new IOException("source fault");
                 using var source = new BoundaryStream(bytes, cut, chunk) { FailureAt = failureAt, Failure = failure };
-                using var reader = new CandidateXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
+                using var reader = new StandardXmlReader(source, bufferSize: buffer, historicalExperimentalSemantics: true);
                 ReadDeclaration(reader); Assert.True(reader.Read()); Assert.Equal(CoreXmlNodeType.Element, reader.NodeType);
                 source.Observe = () => AssertUnpublished(reader);
                 Assert.Same(failure, Xunit.Record.Exception(() => { reader.Read(); })); Assert.Equal(failureAt, source.Position);
@@ -264,12 +264,12 @@ public sealed class CandidateMarkupByteBoundaryTests
         Assert.Equal("xml", reader.Name); Assert.Empty(reader.NamespaceURI); Assert.Equal(0, reader.Depth);
     }
 
-    private static void AssertUnpublished(CandidateXmlReader reader)
+    private static void AssertUnpublished(StandardXmlReader reader)
     {
         Assert.Equal(CoreXmlNodeType.None, reader.NodeType); Assert.Empty(reader.Value); Assert.Equal(0, reader.AttributeCount);
     }
 
-    private static void AssertTerminal(CandidateXmlReader reader, BoundaryStream source)
+    private static void AssertTerminal(StandardXmlReader reader, BoundaryStream source)
     {
         Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.EOF);
         AssertUnpublished(reader); Assert.Empty(reader.Name); Assert.Equal(0, reader.Input.EntityDepth);
@@ -277,7 +277,7 @@ public sealed class CandidateMarkupByteBoundaryTests
         AssertClosedWithoutSourceIO(reader, source);
     }
 
-    private static void AssertClosedWithoutSourceIO(CandidateXmlReader reader, BoundaryStream source)
+    private static void AssertClosedWithoutSourceIO(StandardXmlReader reader, BoundaryStream source)
     {
         int calls = source.ReadCalls; reader.Close(); reader.Close(); Assert.Equal(CoreXmlReadState.Closed, reader.ReadState);
         Assert.False(reader.Read()); Assert.Equal(calls, source.ReadCalls); Assert.True(source.CanRead);

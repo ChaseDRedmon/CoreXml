@@ -356,7 +356,7 @@ string.Equals(baseline.Outcome, actual.Outcome, StringComparison.Ordinal) && str
             int skip = wide ? 2 : 3;
             using var input = new StringReader(encoding.GetString(bytes, skip, bytes.Length - skip));
             using CoreXmlReader reader = experimental
-                ? new CandidateXmlReader(input, historicalExperimentalSemantics: true, allowDtd: true)
+                ? new StandardXmlReader(input, historicalExperimentalSemantics: true, allowDtd: true)
                 : HistoricalNativeReaderFactory.CreateReader(input, new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64,
                     MaxCharactersInDocument = 16 * 1024 * 1024, MaxCharactersFromEntities = 1024 * 1024 });
             while (reader.Read())
@@ -385,7 +385,7 @@ string.Equals(declaration, ControlEncoding(id), StringComparison.Ordinal) && str
         try
         {
             using CoreXmlReader reader = experimental
-                ? new CandidateXmlReader(input, historicalExperimentalSemantics: true, allowDtd: true)
+                ? new StandardXmlReader(input, historicalExperimentalSemantics: true, allowDtd: true)
                 : HistoricalNativeReaderFactory.CreateReader(input, new XmlSerializerOptions { AllowDtd = true, MaxDepth = 64,
                     MaxCharactersInDocument = 16 * 1024 * 1024, MaxCharactersFromEntities = 1024 * 1024 });
             while (reader.Read())
@@ -412,7 +412,7 @@ string.Equals(declaration, ControlEncoding(id), StringComparison.Ordinal) && str
             string outcome = "rejection-unclassified";
             if (failure is not null)
             {
-                // CandidateXmlReader.Error uses MalformedDocument for many unrelated causes.
+                // StandardXmlReader.Error uses MalformedDocument for many unrelated causes.
                 // Require its owned guard phrase too; the code alone proves no category.
                 if (failure.Code == ParserErrorCode.MalformedDocument)
                 {

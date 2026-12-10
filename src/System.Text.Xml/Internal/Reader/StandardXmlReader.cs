@@ -4,7 +4,7 @@
 namespace System.Text.Xml.Internal.Reader;
 
 // Shared candidate document reader; the Core decoded public selection is staged in XmlSerializerOptions.
-internal sealed partial class CandidateXmlReader
+internal sealed partial class StandardXmlReader
 {
     private const string XmlUri = "http://www.w3.org/XML/1998/namespace";
     private const string XmlnsUri = "http://www.w3.org/2000/xmlns/";
@@ -113,7 +113,7 @@ internal sealed partial class CandidateXmlReader
     private bool _attributeValue, _reading, _pendingPop, _rootSeen, _doctypeSeen, _atStart = true;
     private ILookup<string, DtdAttributeDefinition>? _defaults;
 
-    internal CandidateXmlReader(Stream source, bool allowDtd = false,
+    internal StandardXmlReader(Stream source, bool allowDtd = false,
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
         string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false,
@@ -125,7 +125,7 @@ internal sealed partial class CandidateXmlReader
             xml11ElementDeclarations, xml11SimpleAttributes, xml11ContentModels, xml11TextEntities, eventObservation, fourthEdition,
             historicalExperimentalSemantics) { }
 
-    internal CandidateXmlReader(TextReader source, bool allowDtd = false,
+    internal StandardXmlReader(TextReader source, bool allowDtd = false,
         long documentLimit = 16 * 1024 * 1024, long entityLimit = 1024 * 1024,
         int elementDepthLimit = 64, int entityDepthLimit = 64, int bufferSize = 4096,
         string baseUri = "", int contentModelDepthLimit = 64, bool xml11 = false,

@@ -226,13 +226,13 @@ public sealed class DtdContextDeferralTests
         Assert.Equal(ParserInputState.EndOfInput, input.State); Assert.Equal(0, input.EntityDepth);
     }
 
-    private static void Exercise(string xml, Action<CandidateXmlReader> check)
+    private static void Exercise(string xml, Action<StandardXmlReader> check)
     {
         foreach (int buffer in new[] { 1, 7, 64 })
         foreach (bool bytes in new[] { false, true })
         {
             using var text = new RecordingReader(xml, buffer); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), buffer);
-            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: buffer, baseUri: Base, historicalExperimentalSemantics: true) : new CandidateXmlReader(text, true, bufferSize: buffer, baseUri: Base, historicalExperimentalSemantics: true);
+            using var reader = bytes ? new StandardXmlReader(stream, true, bufferSize: buffer, baseUri: Base, historicalExperimentalSemantics: true) : new StandardXmlReader(text, true, bufferSize: buffer, baseUri: Base, historicalExperimentalSemantics: true);
             check(reader); Assert.True(reader.ReadState is CoreXmlReadState.Error or CoreXmlReadState.EndOfFile);
             int calls = bytes ? stream.Calls : text.Requests.Count; var cursor = reader.Input.Location;
             long document = reader.Input.Budget.DocumentCharacters, entity = reader.Input.Budget.EntityCharacters;
@@ -244,7 +244,7 @@ public sealed class DtdContextDeferralTests
     }
     private static string Pe(string replacement, string name = "p") => "<!ENTITY % " + name + " \"" + replacement.Replace("&", "&#38;", StringComparison.Ordinal).Replace("%", "&#37;", StringComparison.Ordinal).Replace("\"", "&#34;", StringComparison.Ordinal) + "\">%" + name + ";";
     private static string Document(string subset, string body, string? standalone) => "<?xml version='1.0'" + (standalone is null ? "" : " standalone='" + standalone + "'") + "?>\r\n<!DOCTYPE r [" + subset + "]>" + body;
-    private static void Drain(CandidateXmlReader reader) { while (reader.Read()) { } }
+    private static void Drain(StandardXmlReader reader) { while (reader.Read()) { } }
     private static SourceLocation At(string xml, string token, long id = 0)
     {
         int index = xml.IndexOf(token, StringComparison.Ordinal); Assert.True(index >= 0);

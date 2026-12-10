@@ -3,7 +3,7 @@ using System.Text;
 using System.Text.Xml;
 using Xunit;
 using WriteState = System.Text.Xml.CoreXmlWriteState;
-using CoreWriter = System.Text.Xml.Internal.Writer.FifthEditionXmlWriter;
+using CoreWriter = System.Text.Xml.Internal.Writer.CoreUtf8XmlWriter;
 
 namespace SystemTextXml.Tests;
 

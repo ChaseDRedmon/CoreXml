@@ -475,7 +475,7 @@ internal static class EditionMatrix
             using var boundedReport = new MatrixSnapshot.BoundedReport();
             JsonSerializer.Serialize(boundedReport, new
             {
-                Mode = "edition-matrix", Engine = engine ?? "none-inventory-only", Transport = engine is null ? "none" : productionEventReader ? (productionShortRead ? "Public event-reader original-byte nonseekable Stream (maximum 3 bytes/read); strict UTF8/UTF16" : "Public event-reader original-byte Stream; strict UTF8/UTF16") : string.Equals(engine, "production", StringComparison.Ordinal) ? (productionDecodedTextReader ? "Original-input fixed strict UTF8 decoded TextReader (no BOM stripping or declaration guessing)" : productionCandidate ? (productionShortRead ? "Public candidate original-byte nonseekable Stream (maximum 3 bytes/read); strict UTF8/UTF16" : "Public candidate original-byte Stream; strict UTF8/UTF16") : productionShortRead ? "Original-byte nonseekable Stream (maximum 3 bytes/read)" : "Stream") : engine is "decoded" or "decoded-xml11" ? "Original-byte Stream (BOM/encoding preserved); CandidateXmlReader" : tokenXml10VersionNumbers ? "UTF8 byte chunks (4096); XML10 VersionNum opt-in" : "UTF8 byte chunks (4096)",
+                Mode = "edition-matrix", Engine = engine ?? "none-inventory-only", Transport = engine is null ? "none" : productionEventReader ? (productionShortRead ? "Public event-reader original-byte nonseekable Stream (maximum 3 bytes/read); strict UTF8/UTF16" : "Public event-reader original-byte Stream; strict UTF8/UTF16") : string.Equals(engine, "production", StringComparison.Ordinal) ? (productionDecodedTextReader ? "Original-input fixed strict UTF8 decoded TextReader (no BOM stripping or declaration guessing)" : productionCandidate ? (productionShortRead ? "Public candidate original-byte nonseekable Stream (maximum 3 bytes/read); strict UTF8/UTF16" : "Public candidate original-byte Stream; strict UTF8/UTF16") : productionShortRead ? "Original-byte nonseekable Stream (maximum 3 bytes/read)" : "Stream") : engine is "decoded" or "decoded-xml11" ? "Original-byte Stream (BOM/encoding preserved); StandardXmlReader" : tokenXml10VersionNumbers ? "UTF8 byte chunks (4096); XML10 VersionNum opt-in" : "UTF8 byte chunks (4096)",
                 ProductionEventPolicy = !productionEventReader ? null : new {
                     Reader = "XmlSerializerOptions.CreateEventReader(Stream)",
                     Scope = "Public event-only observations; not complete-value, serializer, native or private decoded results",
@@ -655,7 +655,7 @@ internal static class EditionMatrix
         if (engine is not ("decoded" or "decoded-xml11")) return null;
         var policy = new Dictionary<string, object>(StringComparer.Ordinal)
         {
-            ["Reader"] = "System.Text.Xml.Internal.Reader.CandidateXmlReader",
+            ["Reader"] = "System.Text.Xml.Internal.Reader.StandardXmlReader",
             ["HistoricalExperimentalSemantics"] = true,
             ["ReaderContract"] = typeof(CoreXmlReader).FullName!,
             ["Input"] = "Unmodified snapshot bytes including BOM and encoding declaration",
@@ -869,7 +869,7 @@ internal static class EditionMatrix
     internal static (string Status, string Reason) EvaluateDecoded(byte[] input, string kind, bool xml11 = false, bool simpleAttributes = false, bool contentModels = false, bool textEntities = false)
     {
         using var stream = new MemoryStream(input, false);
-        using var parser = new CandidateXmlReader(stream, historicalExperimentalSemantics: true, allowDtd: !xml11,
+        using var parser = new StandardXmlReader(stream, historicalExperimentalSemantics: true, allowDtd: !xml11,
             documentLimit: CaseCharacters, entityLimit: 1024 * 1024,
             elementDepthLimit: 64, entityDepthLimit: 64, bufferSize: 4096,
             contentModelDepthLimit: 64, xml11: xml11, xml11ElementDeclarations: xml11,
@@ -890,7 +890,7 @@ internal static class EditionMatrix
                     IsInParameterEntity: false, IsInParameterEntityExpansion: false
                 };
         }
-        string Evidence(string detail) => "CandidateXmlReader; original bytes; encoding="
+        string Evidence(string detail) => "StandardXmlReader; original bytes; encoding="
             + (parser.EncodingName ?? "undetermined") + "; "
             + (detail.Length > 2048 ? detail[..2048] : detail);
         try

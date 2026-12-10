@@ -109,13 +109,11 @@ receipts are required. Mock DLL/PDB bytes and fake `dotnet` transcripts are plum
 ## Linked reader/writer package source closure (#7/#9)
 
 `verify-packages` also retains `src/System.Text.Xml/Internal/Reader` as `reader-source-pins.json`
-in the existing trusted source fence, also within the runtime-source membership fence. The
-13 owned reader implementation files are all required regular, non-symlink files: `CandidateXmlReader.cs`,
-`CandidateXmlReader.Navigation.cs`, `ReaderNamespaceContext.cs`, `DtdModel.cs`, `InternalSubsetReader.cs`,
-`InternalSubsetReader.Attributes.cs`, `InternalSubsetReader.Elements.cs`,
-`InternalSubsetReader.Entities.cs`, `InternalSubsetReader.Markup.cs`,
-`InternalSubsetReader.Notations.cs`, `ParserContracts.cs`, `ParserInput.cs` and
-`XmlStreamTextReader.cs`. The relocated reader `PROVENANCE.md`, reader `DOTNET-LICENSE.txt`
+in the existing trusted source fence, also within the runtime-source membership fence. The 13 owned reader/DTD implementation files are all required regular, non-symlink files: `StandardXmlReader.cs`,
+`StandardXmlReader.Navigation.cs`, `ReaderNamespaceContext.cs`, `ParserContracts.cs`, `ParserInput.cs`, and
+`XmlStreamTextReader.cs` under `src/System.Text.Xml/Internal/Reader`, plus `DtdModel.cs`, `InternalSubsetReader.cs`,
+`InternalSubsetReader.Attributes.cs`, `InternalSubsetReader.Elements.cs`, `InternalSubsetReader.Entities.cs`,
+`InternalSubsetReader.Markup.cs`, and `InternalSubsetReader.Notations.cs` under `src/System.Text.Xml/Dtd`. The relocated reader `PROVENANCE.md`, reader `DOTNET-LICENSE.txt`
 and runtime `src/System.Text.Xml/DOTNET-LICENSE.txt` are required too. The retired experimental
 project and external compile links are no longer live requirements. SDK source inclusion under
 Core compiles the reader once; tree retention does not authorize a missing listed file.
@@ -123,7 +121,7 @@ Bytes, modes and tree membership remain checked at the existing stage and termin
 
 The same source fence retains `src/System.Text.Xml/Internal/Writer` as
 `writer-source-pins.json`, also within the runtime-source membership fence. The exact
-`FifthEditionXmlWriter.cs` is required as a regular, non-symlink file. The old linked
+`CoreUtf8XmlWriter.cs` is required as a regular, non-symlink file. The old linked
 writer path and experimental project are historical; Core compiles the owned source once.
 The bounded direct-constructor profile remains for fixtures and conformance tools.
 Physical source closure is not source-to-PE or behavioral proof. Existing package byte

@@ -48,7 +48,7 @@ public sealed class DtdExternalEntityModelTests
     public void External_general_entity_declarations_are_accepted_but_never_expanded(string identifier, string? publicId, string systemId)
     {
         string document = "<!DOCTYPE r [<!ENTITY ext " + identifier + ">]><r>&ext;</r>";
-        using var reader = new CandidateXmlReader(new StringReader(document), allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new StandardXmlReader(new StringReader(document), allowDtd: true, bufferSize: 1, historicalExperimentalSemantics: true);
         Assert.True(reader.Read());
         Assert.Equal(CoreXmlNodeType.DocumentType, reader.NodeType);
         Assert.Equal(publicId, reader.Dtd!.Entities[("ext", false)].PublicId);
@@ -64,7 +64,7 @@ public sealed class DtdExternalEntityModelTests
     public void Unparsed_entity_metadata_is_exposed_natively_without_resolver_calls()
     {
         const string documentText = "<!DOCTYPE r [<!NOTATION image SYSTEM 'notation'><!ENTITY picture PUBLIC 'public' 'image' NDATA image>]><r/>";
-        using var candidate = new CandidateXmlReader(new StringReader(documentText), allowDtd: true, historicalExperimentalSemantics: true);
+        using var candidate = new StandardXmlReader(new StringReader(documentText), allowDtd: true, historicalExperimentalSemantics: true);
         while (candidate.Read()) { }
         var picture = candidate.Dtd!.Entities[("picture", false)];
         Assert.True(picture.IsUnparsed);
@@ -86,14 +86,14 @@ public sealed class DtdExternalEntityModelTests
     public void Entity_typed_attributes_remain_names_without_entity_or_notation_validation()
     {
         const string declarations = "<!NOTATION image SYSTEM 'notation'><!ENTITY picture SYSTEM 'image' NDATA image><!ATTLIST r item ENTITY #IMPLIED>";
-        using var valid = new CandidateXmlReader(new StringReader("<!DOCTYPE r [" + declarations + "]><r item='picture'/>"), allowDtd: true, historicalExperimentalSemantics: true);
+        using var valid = new StandardXmlReader(new StringReader("<!DOCTYPE r [" + declarations + "]><r item='picture'/>"), allowDtd: true, historicalExperimentalSemantics: true);
         Assert.True(valid.Read()); Assert.True(valid.Read());
         Assert.Equal("picture", valid.GetAttribute("item"));
         Assert.Equal(DtdAttributeType.Entity, valid.Dtd!.Attributes[("r", "item")].Type);
         Assert.False(valid.Read());
 
         // This reader does not perform validating entity/notation checks.
-        using var missing = new CandidateXmlReader(new StringReader("<!DOCTYPE r [<!ATTLIST r item ENTITY #IMPLIED>]><r item='missing'/>"), allowDtd: true, historicalExperimentalSemantics: true);
+        using var missing = new StandardXmlReader(new StringReader("<!DOCTYPE r [<!ATTLIST r item ENTITY #IMPLIED>]><r item='missing'/>"), allowDtd: true, historicalExperimentalSemantics: true);
         Assert.True(missing.Read()); Assert.True(missing.Read());
         Assert.Equal("missing", missing.GetAttribute("item"));
         Assert.False(missing.Read());
@@ -146,7 +146,7 @@ public sealed class DtdExternalEntityModelTests
         foreach (int buffer in new[] { 1, 7, 64 })
         {
             string document = "<!DOCTYPE r [" + definitions[first] + definitions[later] + "<!ENTITY % e SYSTEM 'separate'>]><r>&e;</r>";
-            using var reader = new CandidateXmlReader(new StringReader(document), true, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = new StandardXmlReader(new StringReader(document), true, bufferSize: buffer, historicalExperimentalSemantics: true);
             Assert.True(reader.Read()); Assert.True(reader.Read());
             var entity = reader.Dtd!.Entities[("e", false)];
             Assert.Equal(first != 0, entity.IsExternal); Assert.Equal(first == 2, entity.IsUnparsed);

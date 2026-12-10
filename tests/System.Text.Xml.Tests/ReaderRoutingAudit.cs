@@ -48,7 +48,7 @@ internal static class ReaderRoutingAudit
         bool policyObject = report.TryGetProperty("DecodedPolicy", out var policy) && policy.ValueKind == JsonValueKind.Object;
         if (decoded && string.Equals(generation, Current, StringComparison.Ordinal))
         {
-            Assert.True(policyObject); Expect(policy, "Reader", "System.Text.Xml.Internal.Reader.CandidateXmlReader"); Expect(policy, "ReaderContract", "System.Text.Xml.CoreXmlReader"); Expect(policy, "HistoricalExperimentalSemantics", true);
+            Assert.True(policyObject); Expect(policy, "Reader", "System.Text.Xml.Internal.Reader.StandardXmlReader"); Expect(policy, "ReaderContract", "System.Text.Xml.CoreXmlReader"); Expect(policy, "HistoricalExperimentalSemantics", true);
         }
         else if (policyObject)
         {

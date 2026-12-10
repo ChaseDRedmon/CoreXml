@@ -3,7 +3,7 @@ using System.Text.Xml;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 using Xunit;
-using CoreWriter = System.Text.Xml.Internal.Writer.FifthEditionXmlWriter;
+using CoreWriter = System.Text.Xml.Internal.Writer.CoreUtf8XmlWriter;
 
 namespace SystemTextXml.Tests;
 

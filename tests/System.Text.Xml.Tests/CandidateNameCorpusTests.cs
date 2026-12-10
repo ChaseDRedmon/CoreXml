@@ -70,7 +70,7 @@ public sealed class CandidateNameCorpusTests(ITestOutputHelper output)
                 string actual, reason = "", status = "";
                 try
                 {
-                    using var candidate = new CandidateXmlReader(new StringReader(text), allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true);
+                    using var candidate = new StandardXmlReader(new StringReader(text), allowDtd: true, bufferSize: buffer, historicalExperimentalSemantics: true);
                     while (candidate.Read()) { }
                     actual = "accept";
                 }

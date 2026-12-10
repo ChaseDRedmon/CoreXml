@@ -447,7 +447,7 @@ public sealed class XmlSerializerOptions
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
         int byteBufferSize = input is Internal.Reader.OwnedByteInput owned ? owned.BufferSize : 4096;
-        var candidate = new Internal.Reader.CandidateXmlReader(input, allowDtd: AllowDtd,
+        var candidate = new Internal.Reader.StandardXmlReader(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
             byteBufferSize: byteBufferSize,
@@ -477,7 +477,7 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(input);
         MakeReadOnly();
-        var candidate = new Internal.Reader.CandidateXmlReader(input, allowDtd: AllowDtd,
+        var candidate = new Internal.Reader.StandardXmlReader(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
             contentModelDepthLimit: CandidateContentModelDepthLimit, fourthEdition: FourthEdition);
@@ -491,7 +491,7 @@ public sealed class XmlSerializerOptions
         return new DepthLimitedXmlReader(CreateDecodedCandidate(input), this);
     }
 
-    private Internal.Reader.CandidateXmlReader CreateDecodedCandidate(TextReader input, bool eventObservation = false) =>
+    private Internal.Reader.StandardXmlReader CreateDecodedCandidate(TextReader input, bool eventObservation = false) =>
         new(input, allowDtd: AllowDtd,
             documentLimit: MaxCharactersInDocument, entityLimit: MaxCharactersFromEntities,
             elementDepthLimit: MaxDepth, entityDepthLimit: CandidateEntityDepthLimit,
@@ -503,21 +503,21 @@ public sealed class XmlSerializerOptions
     {
         ArgumentNullException.ThrowIfNull(output);
         MakeReadOnly();
-        return Internal.Writer.FifthEditionXmlWriter.Create(output, this);
+        return Internal.Writer.CoreUtf8XmlWriter.Create(output, this);
     }
 
     internal CoreXmlWriter CreateCandidateWriter(TextWriter output)
     {
         ArgumentNullException.ThrowIfNull(output);
         MakeReadOnly();
-        return Internal.Writer.FifthEditionXmlWriter.Create(output, this);
+        return Internal.Writer.CoreUtf8XmlWriter.Create(output, this);
     }
 
     internal CoreXmlWriter CreateCandidateWriter(IBufferWriter<byte> output)
     {
         ArgumentNullException.ThrowIfNull(output);
         MakeReadOnly();
-        return Internal.Writer.FifthEditionXmlWriter.Create(output, this);
+        return Internal.Writer.CoreUtf8XmlWriter.Create(output, this);
     }
 
     private sealed class ConverterCollection(XmlSerializerOptions owner) : Collection<XmlConverter>

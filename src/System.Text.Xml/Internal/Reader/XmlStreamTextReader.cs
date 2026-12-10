@@ -8,7 +8,7 @@ using System.Text.Unicode;
 
 namespace System.Text.Xml.Internal.Reader;
 
-// Strict, non-owning byte bridge. CandidateXmlReader remains the only declaration parser.
+// Strict, non-owning byte bridge. StandardXmlReader remains the only declaration parser.
 internal sealed class XmlStreamTextReader : TextReader
 {
     private enum Kind { Utf8, Utf16Le, Utf16Be, Utf32Le, Utf32Be, Latin1, Ascii, Windows1252 }

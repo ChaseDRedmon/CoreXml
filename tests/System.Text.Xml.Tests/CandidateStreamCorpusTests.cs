@@ -87,7 +87,7 @@ public sealed class CandidateStreamCorpusTests(ITestOutputHelper output)
                 try
                 {
                     using var input = new MemoryStream(bytes, writable: false);
-                    using var candidate = new CandidateXmlReader(input, true,
+                    using var candidate = new StandardXmlReader(input, true,
                         elementDepthLimit: 1024, bufferSize: buffer, historicalExperimentalSemantics: true);
                     while (candidate.Read()) { }
                     records.Add(new(id, buffer, kind, expected, "accept", string.Equals(expected, "accept", StringComparison.Ordinal) ? "pass" : "mismatch", "", hash));

@@ -30,7 +30,7 @@ public sealed class FifthEditionBase64ContentTests
         {
             byte[] bytes = Bytes(length);
             var sink = new Sink();
-            var writer = new FifthEditionXmlWriter(sink, base64Content: true);
+            var writer = new CoreUtf8XmlWriter(sink, base64Content: true);
             writer.WriteStartElement("r");
             writer.WriteBase64(bytes, 0, first);
             writer.Flush();
@@ -49,7 +49,7 @@ public sealed class FifthEditionBase64ContentTests
     public void Flush_and_lookup_do_not_finalize_pending_tail(int tail)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, base64Content: true);
+        var writer = new CoreUtf8XmlWriter(sink, namespaceAware: true, base64Content: true);
         writer.WriteStartElement("p", "r", "urn:test");
         byte[] bytes = Bytes(6 + tail);
         writer.WriteBase64(bytes, 0, tail);
@@ -70,7 +70,7 @@ public sealed class FifthEditionBase64ContentTests
     {
         byte[] expected = Bytes(180013);
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, base64Content: true);
+        var writer = new CoreUtf8XmlWriter(sink, base64Content: true);
         writer.WriteStartElement("r");
         int offset = 0;
         foreach (int size in new[] { 1, 2, 32771, 65537, 81702 })
@@ -95,7 +95,7 @@ public sealed class FifthEditionBase64ContentTests
     public void Closing_an_active_sequence_never_emits_the_tail(bool dispose)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, base64Content: true);
+        var writer = new CoreUtf8XmlWriter(sink, base64Content: true);
         writer.WriteStartElement("r"); writer.WriteBase64(new byte[] { 1 }, 0, 1);
         var before = sink.Buffer.WrittenSpan.ToArray();
         Assert.Throws<InvalidOperationException>(() => { if (dispose) writer.Dispose(); else writer.Close(); });
@@ -109,10 +109,10 @@ public sealed class FifthEditionBase64ContentTests
     [InlineData("<s x='1'/>", true)]
     public void Inherited_copy_only_reaches_the_fence_if_it_dispatches_a_write(string xml, bool writes)
     {
-        using var source = new CandidateXmlReader(new StringReader(xml), historicalExperimentalSemantics: true);
+        using var source = new StandardXmlReader(new StringReader(xml), historicalExperimentalSemantics: true);
         source.MoveToContent();
         var sink = new Sink();
-        using var writer = new FifthEditionXmlWriter(sink, base64Content: true);
+        using var writer = new CoreUtf8XmlWriter(sink, base64Content: true);
         writer.WriteStartElement("r"); writer.WriteBase64(new byte[] { 1 }, 0, 1);
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         if (writes)
@@ -133,7 +133,7 @@ public sealed class FifthEditionBase64ContentTests
     public void Binary_suffix_after_text_and_child_markup_has_its_own_padding()
     {
         var sink = new Sink();
-        using var writer = new FifthEditionXmlWriter(sink, base64Content: true);
+        using var writer = new CoreUtf8XmlWriter(sink, base64Content: true);
         writer.WriteStartElement("r"); writer.WriteString("before"); writer.WriteStartElement("c"); writer.WriteEndElement();
         writer.WriteBase64(new byte[] { 1 }, 0, 1);
         writer.WriteEndElement();
@@ -144,7 +144,7 @@ public sealed class FifthEditionBase64ContentTests
     public void Ending_an_element_finalizes_only_its_own_sequence()
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, base64Content: true);
+        var writer = new CoreUtf8XmlWriter(sink, base64Content: true);
         writer.WriteStartElement("r");
         writer.WriteStartElement("a");
         writer.WriteBase64(new byte[] { 1 }, 0, 1);
@@ -164,8 +164,8 @@ public sealed class FifthEditionBase64ContentTests
     public void Default_and_explicit_false_refuse_nonempty_base64(bool explicitFalse)
     {
         var sink = new Sink();
-        var writer = explicitFalse ? new FifthEditionXmlWriter(sink, base64Content: false)
-            : new FifthEditionXmlWriter(sink);
+        var writer = explicitFalse ? new CoreUtf8XmlWriter(sink, base64Content: false)
+            : new CoreUtf8XmlWriter(sink);
         writer.WriteStartElement("r");
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         int calls = sink.Calls;
@@ -182,7 +182,7 @@ public sealed class FifthEditionBase64ContentTests
     public void Even_zero_count_requires_element_content(int position)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, base64Content: true);
+        var writer = new CoreUtf8XmlWriter(sink, base64Content: true);
         if (position != 0) writer.WriteStartElement("r");
         if (position == 1) writer.WriteStartAttribute("a");
         if (position == 2) writer.WriteEndElement();
@@ -200,7 +200,7 @@ public sealed class FifthEditionBase64ContentTests
     [InlineData(2)]
     public void Sequence_started_even_by_zero_rejects_other_data_and_markup(int count)
     {
-        Action<FifthEditionXmlWriter>[] forbidden =
+        Action<CoreUtf8XmlWriter>[] forbidden =
         {
             w => w.WriteString(""), w => w.WriteString("text"),
             w => w.WriteWhitespace(" "), w => w.WriteChars(new[] { 'x' }, 0, 1),
@@ -213,7 +213,7 @@ public sealed class FifthEditionBase64ContentTests
         foreach (var operation in forbidden)
         {
             var sink = new Sink();
-            var writer = new FifthEditionXmlWriter(sink, namespaceAware: true,
+            var writer = new CoreUtf8XmlWriter(sink, namespaceAware: true,
                 documentOperations: true, scalarRawText: true, qualifiedNameContent: true, base64Content: true);
             writer.WriteStartElement("r");
             writer.WriteBase64(new byte[] { 1, 2 }, 0, count);
@@ -235,7 +235,7 @@ public sealed class FifthEditionBase64ContentTests
     public void Invalid_segments_fault_before_output_or_sink_access(int invalid)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, base64Content: true);
+        var writer = new CoreUtf8XmlWriter(sink, base64Content: true);
         writer.WriteStartElement("r");
         writer.WriteBase64(new byte[] { 42 }, 0, 1);
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
@@ -259,7 +259,7 @@ public sealed class FifthEditionBase64ContentTests
         byte[] bytes = Bytes(length);
         string wire = "<r>" + Convert.ToBase64String(bytes) + "</r>";
         var exact = new Sink();
-        var writer = new FifthEditionXmlWriter(exact, maxDocumentBytes: wire.Length, base64Content: true);
+        var writer = new CoreUtf8XmlWriter(exact, maxDocumentBytes: wire.Length, base64Content: true);
         writer.WriteStartElement("r");
         writer.WriteBase64(bytes, 0, length);
         writer.WriteEndElement();
@@ -269,7 +269,7 @@ public sealed class FifthEditionBase64ContentTests
         // Leave room for complete triplets but not for padding a pending tail.
         int budget = 3 + (length / 3) * 4 + (length % 3 == 0 ? 3 : 0);
         var limited = new Sink();
-        var rejected = new FifthEditionXmlWriter(limited, maxDocumentBytes: budget, base64Content: true);
+        var rejected = new CoreUtf8XmlWriter(limited, maxDocumentBytes: budget, base64Content: true);
         rejected.WriteStartElement("r");
         rejected.WriteBase64(bytes, 0, length);
         Assert.Throws<InvalidOperationException>(() => rejected.WriteEndElement());
@@ -283,7 +283,7 @@ public sealed class FifthEditionBase64ContentTests
     public void Sink_reentry_is_sticky_even_if_callback_catches_it(bool advance)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, base64Content: true);
+        var writer = new CoreUtf8XmlWriter(sink, base64Content: true);
         writer.WriteStartElement("r");
         sink.Callback = onAdvance =>
         {
@@ -300,7 +300,7 @@ public sealed class FifthEditionBase64ContentTests
     public void Sink_failure_preserves_primary_exception(bool advance)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, base64Content: true);
+        var writer = new CoreUtf8XmlWriter(sink, base64Content: true);
         writer.WriteStartElement("r");
         var primary = new IOException("base64 sink");
         sink.Callback = onAdvance => { if (onAdvance == advance) throw primary; };
@@ -317,7 +317,7 @@ public sealed class FifthEditionBase64ContentTests
     {
         byte[] bytes = Bytes(length);
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, documentOperations: true,
+        var writer = new CoreUtf8XmlWriter(sink, namespaceAware: true, documentOperations: true,
             scalarRawText: true, explicitNamespaceDeclarations: true, base64Content: true);
         var serializer = new FrameworkSerializer(typeof(BinaryModel));
         serializer.Serialize(new CoreXmlFrameworkWriter(writer), new BinaryModel { Data = bytes }, EmptyNamespaces());
@@ -340,7 +340,7 @@ public sealed class FifthEditionBase64ContentTests
     public void Real_framework_serializer_refuses_nonempty_byte_property_without_opt_in()
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, documentOperations: true,
+        var writer = new CoreUtf8XmlWriter(sink, namespaceAware: true, documentOperations: true,
             scalarRawText: true, explicitNamespaceDeclarations: true);
         var error = Assert.Throws<InvalidOperationException>(() =>
             new FrameworkSerializer(typeof(BinaryModel)).Serialize(new CoreXmlFrameworkWriter(writer),
@@ -362,7 +362,7 @@ public sealed class FifthEditionBase64ContentTests
     private static void AssertWire(Sink sink, string expected) =>
         Assert.Equal(Encoding.UTF8.GetBytes(expected), sink.Buffer.WrittenSpan.ToArray());
 
-    private static void AssertFaulted(FifthEditionXmlWriter writer, Sink sink)
+    private static void AssertFaulted(CoreUtf8XmlWriter writer, Sink sink)
     {
         Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
         int calls = sink.Calls;
@@ -379,7 +379,7 @@ public sealed class FifthEditionBase64ContentTests
         Assert.Equal(before.Length + 1, sink.Buffer.WrittenCount);
     }
 
-    private static void AssertBorrowed(FifthEditionXmlWriter writer, Sink sink)
+    private static void AssertBorrowed(CoreUtf8XmlWriter writer, Sink sink)
     {
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         int calls = sink.Calls;

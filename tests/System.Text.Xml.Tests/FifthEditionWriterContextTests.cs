@@ -19,7 +19,7 @@ public sealed class FifthEditionWriterContextTests
     public void Context_is_inherited_overridden_cleared_and_restored_at_each_end(bool fullEnd)
     {
         var sink = new ArrayBufferWriter<byte>();
-        using var candidate = new FifthEditionXmlWriter(sink, namespaceAware: true);
+        using var candidate = new CoreUtf8XmlWriter(sink, namespaceAware: true);
         using var native = XmlWriter.Create(new StringBuilder(), Settings());
         void Step(Action<XmlWriter> nativeAction, Action<CoreXmlWriter> ownedAction, string lang, XmlSpace space)
         {
@@ -59,7 +59,7 @@ public sealed class FifthEditionWriterContextTests
     public void Partial_attribute_keeps_inherited_context_until_end_attribute(string name, string first, string last)
     {
         var sink = new ArrayBufferWriter<byte>();
-        using var candidate = new FifthEditionXmlWriter(sink, namespaceAware: true);
+        using var candidate = new CoreUtf8XmlWriter(sink, namespaceAware: true);
         using var native = XmlWriter.Create(new StringBuilder(), Settings());
         native.WriteStartElement("r");
         native.WriteAttributeString("xml", "lang", Xml, "en");
@@ -107,7 +107,7 @@ public sealed class FifthEditionWriterContextTests
         using var nativeBytes = new MemoryStream();
         using var native = XmlWriter.Create(nativeBytes, Settings());
         var sink = new ArrayBufferWriter<byte>();
-        using var candidate = new FifthEditionXmlWriter(sink, namespaceAware: true);
+        using var candidate = new CoreUtf8XmlWriter(sink, namespaceAware: true);
         native.WriteStartElement("r"); candidate.WriteStartElement("r");
         native.WriteStartAttribute("xml", "space", Xml);
         candidate.WriteStartAttribute("xml", "space", Xml);
@@ -145,11 +145,11 @@ public sealed class FifthEditionWriterContextTests
         using var nativeBytes = new MemoryStream();
         using (var native = XmlWriter.Create(nativeBytes, Settings())) Write(native);
         var sink = new ArrayBufferWriter<byte>();
-        using (var candidate = new FifthEditionXmlWriter(sink, namespaceAware: true)) Write(new CoreXmlFrameworkWriter(candidate));
+        using (var candidate = new CoreUtf8XmlWriter(sink, namespaceAware: true)) Write(new CoreXmlFrameworkWriter(candidate));
         byte[] bytes = sink.WrittenSpan.ToArray();
         Assert.Equal(nativeBytes.ToArray(), bytes);
         Assert.Equal("<r xml:lang=\"en\" xml:space=\"preserve\"><c xml:lang=\"\" xml:space=\"default\">first</c><s>second</s></r>", Encoding.UTF8.GetString(bytes));
-        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new StandardXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
         var contexts = new List<string>();
         while (reader.Read())
             contexts.Add($"{reader.NodeType}|{reader.Name}|{reader.XmlLang}|{reader.XmlSpace}");
@@ -165,7 +165,7 @@ public sealed class FifthEditionWriterContextTests
     public void Namespace_free_properties_remain_empty_even_for_plain_lang_and_space(bool explicitFalse)
     {
         var sink = new ArrayBufferWriter<byte>();
-        using var w = explicitFalse ? new FifthEditionXmlWriter(sink, namespaceAware: false) : new FifthEditionXmlWriter(sink);
+        using var w = explicitFalse ? new CoreUtf8XmlWriter(sink, namespaceAware: false) : new CoreUtf8XmlWriter(sink);
         void Context() { Assert.Equal("", w.XmlLang); Assert.Equal(CoreXmlSpace.None, w.XmlSpace); }
         Context(); w.WriteStartElement("r");
         w.WriteAttributeString("lang", "en"); w.WriteAttributeString("space", "preserve"); Context();
@@ -178,7 +178,7 @@ public sealed class FifthEditionWriterContextTests
     public void Reader_observes_empty_override_then_restores_context_for_following_sibling()
     {
         var sink = new ArrayBufferWriter<byte>();
-        using (var w = new FifthEditionXmlWriter(sink, namespaceAware: true))
+        using (var w = new CoreUtf8XmlWriter(sink, namespaceAware: true))
         {
             w.WriteStartElement("r");
             w.WriteAttributeString("xml", "lang", Xml, "en");
@@ -191,7 +191,7 @@ public sealed class FifthEditionWriterContextTests
             w.WriteEndElement();
         }
         Assert.Equal("<r xml:lang=\"en\" xml:space=\"preserve\"><empty xml:lang=\"\" xml:space=\"default\"/><sibling/></r>"u8.ToArray(), sink.WrittenSpan.ToArray());
-        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new StandardXmlReader(new StringReader(Encoding.UTF8.GetString(sink.WrittenSpan)), bufferSize: 1, historicalExperimentalSemantics: true);
         Assert.True(reader.Read());
         Assert.True(reader.Read()); Assert.True(reader.IsEmptyElement);
         Assert.Equal("", reader.XmlLang); Assert.Equal(CoreXmlSpace.Default, reader.XmlSpace);

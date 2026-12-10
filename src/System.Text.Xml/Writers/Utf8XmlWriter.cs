@@ -293,7 +293,7 @@ public sealed class Utf8XmlWriter
         catch { _faulted = true; throw; }
     }
 
-    // Trusted internal entry point for FifthEditionXmlWriter when prefix is empty and localName already passed NcName.
+    // Trusted internal entry point for CoreUtf8XmlWriter when prefix is empty and localName already passed NcName.
     internal void StartElementValidated(string name) => StartElementCore(name, preValidatedNcName: true);
 
     private void StartElementCore(string name, bool preValidatedNcName)

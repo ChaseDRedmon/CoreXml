@@ -19,12 +19,12 @@ internal sealed class CoreXmlReaderAdapter(CoreXmlReader reader) : IXmlReader
 /// rejection in the corpus walk.</summary>
 internal sealed class CandidateEventReader : IXmlReader
 {
-    private readonly CandidateXmlReader _reader;
+    private readonly StandardXmlReader _reader;
     private readonly IXmlWriter? _writer;
 
     public CandidateEventReader(Stream input, IXmlWriter? writer = null)
     {
-        _reader = new CandidateXmlReader(
+        _reader = new StandardXmlReader(
             input,
             allowDtd: true,
             documentLimit: ConformanceLimits.DocumentLimit,

@@ -97,17 +97,17 @@ public sealed class S3Utf8WriterRegressionTests
             Assert.Equal(CoreXmlWriteState.Error, w.WriteState);
         }
 
-        // Direct Utf8XmlWriter and settings-null FifthEditionXmlWriter stay strict.
+        // Direct Utf8XmlWriter and settings-null CoreUtf8XmlWriter stay strict.
         var directSink = new ArrayBufferWriter<byte>();
         var direct = new Utf8XmlWriter(directSink, 8, 64, 8, 4096, lexicalMode: true);
         Assert.Throws<ArgumentException>(() => direct.ProcessingInstruction("xml", "version='1.0'"));
 
         var expSink = new ArrayBufferWriter<byte>();
-        using var exp = new FifthEditionXmlWriter(expSink, documentOperations: true);
+        using var exp = new CoreUtf8XmlWriter(expSink, documentOperations: true);
         Assert.Throws<ArgumentException>(() => exp.WriteProcessingInstruction("xml", "version='1.0'"));
     }
 
-    // #425: FifthEditionXmlWriter.StartAttributeCore unbound prefix when ns is null
+    // #425: CoreUtf8XmlWriter.StartAttributeCore unbound prefix when ns is null
 
     [Theory]
     [InlineData(false)]
@@ -208,7 +208,7 @@ public sealed class S3Utf8WriterRegressionTests
         Assert.Throws<ArgumentException>(() => direct3.ProcessingInstruction("p", " data"));
 
         var expSink = new ArrayBufferWriter<byte>();
-        using var exp = new FifthEditionXmlWriter(expSink, splitCDataSections: true);
+        using var exp = new CoreUtf8XmlWriter(expSink, splitCDataSections: true);
         exp.WriteStartElement("r");
         Assert.Throws<ArgumentException>(() => exp.WriteCData("a\r\nb"));
     }
@@ -346,7 +346,7 @@ public sealed class S3Utf8WriterRegressionTests
         }
     }
 
-    // #429: FifthEditionXmlWriter TextWriter/attribute staging/WriteChars & Utf8XmlNamespaceScope
+    // #429: CoreUtf8XmlWriter TextWriter/attribute staging/WriteChars & Utf8XmlNamespaceScope
 
     [Fact]
     public void Issue429_FifthEditionXmlWriter_attribute_staging_WriteChars_and_TextWriter_sinks_match()
@@ -631,9 +631,9 @@ public sealed class S3Utf8WriterRegressionTests
         }
         Assert.Equal(nativeSw.ToString(), actual);
 
-        // Settings-null direct FifthEditionXmlWriter remains strict on ns = "".
+        // Settings-null direct CoreUtf8XmlWriter remains strict on ns = "".
         var directSink = new ArrayBufferWriter<byte>();
-        using var direct = new FifthEditionXmlWriter(directSink, namespaceAware: true);
+        using var direct = new CoreUtf8XmlWriter(directSink, namespaceAware: true);
         direct.WriteStartElement("p", "root", "urn:p");
         Assert.Throws<ArgumentException>(() => direct.WriteAttributeString("p", "a", "", "v"));
     }

@@ -145,9 +145,9 @@ public sealed class CandidateXml11ContentModelTests
     {
         using var stream = new UnreadStream();
         using var text = new UnreadText();
-        Assert.Throws<ArgumentException>(() => new CandidateXmlReader(stream, xml11: xml11,
+        Assert.Throws<ArgumentException>(() => new StandardXmlReader(stream, xml11: xml11,
             xml11ElementDeclarations: elements, allowDtd: allowDtd, xml11ContentModels: true, historicalExperimentalSemantics: true));
-        Assert.Throws<ArgumentException>(() => new CandidateXmlReader(text, xml11: xml11,
+        Assert.Throws<ArgumentException>(() => new StandardXmlReader(text, xml11: xml11,
             xml11ElementDeclarations: elements, allowDtd: allowDtd, xml11ContentModels: true, historicalExperimentalSemantics: true));
         Assert.Equal(0, stream.Reads);
         Assert.Equal(0, text.Reads);
@@ -187,13 +187,13 @@ public sealed class CandidateXml11ContentModelTests
         }
     }
 
-    private static CandidateXmlReader Open(string xml, bool bytes, int buffer = 1, int depth = 64,
+    private static StandardXmlReader Open(string xml, bool bytes, int buffer = 1, int depth = 64,
         bool attributes = false, bool models = true, byte[]? original = null)
         => bytes
-            ? new CandidateXmlReader(new MemoryStream(original ?? Encoding.UTF8.GetBytes(xml)), allowDtd: false,
+            ? new StandardXmlReader(new MemoryStream(original ?? Encoding.UTF8.GetBytes(xml)), allowDtd: false,
                 xml11: true, xml11ElementDeclarations: true, xml11ContentModels: models,
                 xml11SimpleAttributes: attributes, bufferSize: buffer, contentModelDepthLimit: depth, historicalExperimentalSemantics: true)
-            : new CandidateXmlReader(new StringReader(xml), allowDtd: false,
+            : new StandardXmlReader(new StringReader(xml), allowDtd: false,
                 xml11: true, xml11ElementDeclarations: true, xml11ContentModels: models,
                 xml11SimpleAttributes: attributes, bufferSize: buffer, contentModelDepthLimit: depth, historicalExperimentalSemantics: true);
 }
