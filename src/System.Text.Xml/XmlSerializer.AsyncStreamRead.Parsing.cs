@@ -1,0 +1,446 @@
+using System.Buffers;
+using System.Buffers.Text;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
+
+namespace System.Text.Xml;
+
+public static partial class XmlSerializer
+{
+    private sealed partial class StreamingDeserializer
+    {
+        private struct StreamingBase64Decoder
+        {
+            private byte[]? _outBuf;
+            private int _outLen;
+            private uint _carry; // up to 4 leftover Base64 ASCII bytes packed LSB-first
+            private int _carryLen;
+            private bool _sawPadding;
+            private bool _sawAnyByte;
+
+            public void Reset()
+            {
+                _outLen = 0;
+                _carry = 0;
+                _carryLen = 0;
+                _sawPadding = false;
+                _sawAnyByte = false;
+            }
+
+            public void MarkSawWhitespace() => _sawAnyByte = true;
+
+            public void AppendUtf8(ReadOnlySpan<byte> span)
+            {
+                if (span.IsEmpty) return;
+                _sawAnyByte = true;
+
+                // SIMD fast path: clean 4-byte-aligned block when carry is empty and padding not seen.
+                if (_carryLen == 0 && !_sawPadding && span.Length >= 4)
+                {
+                    int aligned = span.Length & ~3;
+                    int needed = Base64.GetMaxDecodedFromUtf8Length(aligned);
+                    EnsureCapacity(_outLen + needed);
+                    OperationStatus status = Base64.DecodeFromUtf8(
+                        span[..aligned], _outBuf.AsSpan(_outLen), out int consumed, out int written, isFinalBlock: true);
+                    if (consumed > 0)
+                    {
+                        _outLen += written;
+                        if (span[consumed - 1] == (byte)'=')
+                            _sawPadding = true;
+                        span = span[consumed..];
+                    }
+                    if (status == OperationStatus.Done && span.IsEmpty)
+                        return;
+                }
+
+                // General path: strip XML whitespace, collect 4-byte quanta, validate padding.
+                Span<byte> quad = stackalloc byte[4];
+                Span<byte> decoded = stackalloc byte[3];
+                for (int i = 0; i < span.Length; i++)
+                {
+                    byte b = span[i];
+                    if (b is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+                        continue;
+                    if (_sawPadding)
+                        ThrowHelper.ThrowInvalidBase64();
+                    _carry |= (uint)b << (_carryLen * 8);
+                    _carryLen++;
+                    if (_carryLen == 4)
+                    {
+                        quad[0] = (byte)_carry;
+                        quad[1] = (byte)(_carry >> 8);
+                        quad[2] = (byte)(_carry >> 16);
+                        quad[3] = (byte)(_carry >> 24);
+                        _carry = 0;
+                        _carryLen = 0;
+                        OperationStatus st = Base64.DecodeFromUtf8(quad, decoded, out int c4, out int w4, isFinalBlock: true);
+                        if (st != OperationStatus.Done || c4 != 4)
+                            ThrowHelper.ThrowInvalidBase64();
+                        if (quad[3] == (byte)'=')
+                            _sawPadding = true;
+                        EnsureCapacity(_outLen + w4);
+                        decoded[..w4].CopyTo(_outBuf.AsSpan(_outLen));
+                        _outLen += w4;
+                    }
+                }
+            }
+
+            public readonly object? Finish(Type targetType, bool allowNullOnEmpty)
+            {
+                if (_carryLen != 0)
+                    ThrowHelper.ThrowInvalidBase64();
+                if (!_sawAnyByte && allowNullOnEmpty && Nullable.GetUnderlyingType(targetType) is not null)
+                    return null;
+                byte[] result;
+                if (_outLen == 0)
+                {
+                    result = [];
+                }
+                else
+                {
+                    result = new byte[_outLen];
+                    Buffer.BlockCopy(_outBuf!, 0, result, 0, _outLen);
+                }
+                Type actual = Nullable.GetUnderlyingType(targetType) ?? targetType;
+                if (actual == typeof(byte[])) return result;
+                if (actual == typeof(Memory<byte>)) return new Memory<byte>(result);
+                if (actual == typeof(ReadOnlyMemory<byte>)) return new ReadOnlyMemory<byte>(result);
+                ThrowHelper.ThrowNotSupportedException($"'{targetType}' is not a binary scalar type.");
+                return null;
+            }
+
+            private void EnsureCapacity(int required)
+            {
+                if (_outBuf is not null && _outBuf.Length >= required) return;
+                int newSize = _outBuf is null ? Math.Max(4096, required) : Math.Max(_outBuf.Length * 2, required);
+                byte[] next = ArrayPool<byte>.Shared.Rent(newSize);
+                if (_outBuf is not null)
+                {
+                    if (_outLen > 0) Buffer.BlockCopy(_outBuf, 0, next, 0, _outLen);
+                    ArrayPool<byte>.Shared.Return(_outBuf);
+                }
+                _outBuf = next;
+            }
+
+            public void Dispose()
+            {
+                if (_outBuf is not null)
+                {
+                    ArrayPool<byte>.Shared.Return(_outBuf);
+                    _outBuf = null;
+                }
+                _outLen = 0;
+            }
+        }
+
+        private static object ParseScalarUtf8(ReadOnlySpan<byte> utf8, Type targetType)
+        {
+            Type actual = Nullable.GetUnderlyingType(targetType) ?? targetType;
+            if (actual == typeof(string))
+                return utf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(utf8);
+
+            ReadOnlySpan<byte> trimmed = Internal.Utf8XmlPrimitives.TrimXmlSpace(utf8);
+            if (actual == typeof(bool))
+            {
+                if (Internal.Utf8XmlPrimitives.TryParseXmlBoolean(trimmed, out bool bv))
+                    return bv ? s_boxedTrue : s_boxedFalse;
+                return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+            }
+            if (actual == typeof(int))
+            {
+                if (Utf8Parser.TryParse(trimmed, out int iv, out int consumed) && consumed == trimmed.Length)
+                    return iv;
+                return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+            }
+            if (actual == typeof(long))
+            {
+                if (Utf8Parser.TryParse(trimmed, out long lv, out int consumed) && consumed == trimmed.Length)
+                    return lv;
+                return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+            }
+            if (actual == typeof(decimal))
+            {
+                if (Internal.Utf8XmlPrimitives.TryParseXmlDecimal(trimmed, out decimal dv))
+                    return dv;
+                return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+            }
+            if (actual == typeof(uint))
+            {
+                if (!trimmed.IsEmpty && (uint)(trimmed[0] - (byte)'0') <= 9 &&
+                    Utf8Parser.TryParse(trimmed, out uint uv, out int consumed) && consumed == trimmed.Length)
+                    return uv;
+                return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+            }
+            if (actual == typeof(ulong))
+            {
+                if (!trimmed.IsEmpty && (uint)(trimmed[0] - (byte)'0') <= 9 &&
+                    Utf8Parser.TryParse(trimmed, out ulong ulv, out int consumed) && consumed == trimmed.Length)
+                    return ulv;
+                return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+            }
+            if (actual == typeof(short))
+            {
+                if (Utf8Parser.TryParse(trimmed, out short sv, out int consumed) && consumed == trimmed.Length)
+                    return sv;
+                return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+            }
+            if (actual == typeof(ushort))
+            {
+                if (!trimmed.IsEmpty && (uint)(trimmed[0] - (byte)'0') <= 9 &&
+                    Utf8Parser.TryParse(trimmed, out ushort usv, out int consumed) && consumed == trimmed.Length)
+                    return usv;
+                return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+            }
+            if (actual == typeof(byte))
+            {
+                if (!trimmed.IsEmpty && (uint)(trimmed[0] - (byte)'0') <= 9 &&
+                    Utf8Parser.TryParse(trimmed, out byte bv, out int consumed) && consumed == trimmed.Length)
+                    return bv;
+                return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+            }
+            if (actual == typeof(sbyte))
+            {
+                if (Utf8Parser.TryParse(trimmed, out sbyte sbv, out int consumed) && consumed == trimmed.Length)
+                    return sbv;
+                return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+            }
+            if (actual == typeof(Guid))
+            {
+                if (trimmed.Length == 36 && Utf8Parser.TryParse(trimmed, out Guid gv, out int consumed) && consumed == 36)
+                    return gv;
+                return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+            }
+            return Scalar.Parse(Encoding.UTF8.GetString(utf8), targetType);
+        }
+
+        private static bool ParseBooleanUtf8(ReadOnlySpan<byte> utf8)
+        {
+            ReadOnlySpan<byte> trimmed = Internal.Utf8XmlPrimitives.TrimXmlSpace(utf8);
+            if (Internal.Utf8XmlPrimitives.TryParseXmlBoolean(trimmed, out bool value))
+                return value;
+            return Scalar.ParseBoolean(Encoding.UTF8.GetString(utf8));
+        }
+
+        private static bool IsXmlWhitespaceOrEmptyUtf8(ref Utf8XmlReader reader)
+        {
+            if (!reader.ValueIsEscaped)
+            {
+                if (!reader.HasValueSequence)
+                    return Internal.Utf8XmlPrimitives.TrimXmlSpace(reader.ValueSpan).IsEmpty;
+                foreach (ReadOnlyMemory<byte> seg in reader.ValueSequence)
+                {
+                    if (!Internal.Utf8XmlPrimitives.TrimXmlSpace(seg.Span).IsEmpty) return false;
+                }
+                return true;
+            }
+            return IsXmlWhitespaceOrEmpty(reader.GetString());
+        }
+
+        private XmlTypeInfo ResolveStreamingDiscriminator(XmlTypeInfo polyInfo, string token, string elemNs)
+        {
+            if (token.Length == 0 || polyInfo.DerivedTypes is null)
+                ThrowHelper.ThrowXmlProcessingException("Unknown root discriminator.");
+            if (!_options.UseXsiTypeDiscriminator)
+            {
+                Internal.XmlNameValidation.VerifyFourthEditionNCName(token);
+                if (!polyInfo.DerivedTypes.TryGetValue(token, out XmlTypeInfo? selected))
+                    ThrowHelper.ThrowXmlProcessingException("Unknown root discriminator.");
+                return selected!;
+            }
+            string local = token;
+            string? ns = null;
+            int colon = token.IndexOf(':', StringComparison.Ordinal);
+            if (colon >= 0)
+            {
+                if (colon == 0 || colon == token.Length - 1)
+                    ThrowHelper.ThrowXmlProcessingException("Unknown root discriminator.");
+                string prefix = token[..colon];
+                local = token[(colon + 1)..];
+                Internal.XmlNameValidation.VerifyFourthEditionNCName(prefix);
+                Internal.XmlNameValidation.VerifyFourthEditionNCName(local);
+                ns = TryLookupNamespace(prefix) ?? throw new XmlProcessingException("Unknown root discriminator.");
+            }
+            else
+            {
+                Internal.XmlNameValidation.VerifyFourthEditionNCName(local);
+            }
+            if (polyInfo.DerivedTypes.TryGetValue(local, out XmlTypeInfo? derived) &&
+                (ns is null || derived.RootName.Namespace.Length == 0 ||
+                 string.Equals(ns, derived.RootName.Namespace, StringComparison.Ordinal) ||
+                 string.Equals(ns, elemNs, StringComparison.Ordinal)))
+                return derived;
+            XmlTypeInfo baseInfo = polyInfo.PolymorphicBase!;
+            if (!baseInfo.Type.IsAbstract && string.Equals(local, baseInfo.RootName.Name, StringComparison.Ordinal) &&
+                (ns is null || baseInfo.RootName.Namespace.Length == 0 ||
+                 string.Equals(ns, baseInfo.RootName.Namespace, StringComparison.Ordinal) ||
+                 string.Equals(ns, elemNs, StringComparison.Ordinal)))
+                return baseInfo;
+            ThrowHelper.ThrowXmlProcessingException("Unknown root discriminator.");
+            return null!;
+        }
+
+        private bool MatchesStreamingExpandedDiscriminator(string token, XmlExpandedName target, string elemNs)
+        {
+            if (token.Length == 0) return false;
+            string local = token;
+            string? ns = null;
+            int colon = token.IndexOf(':', StringComparison.Ordinal);
+            if (colon >= 0)
+            {
+                if (colon == 0 || colon == token.Length - 1) return false;
+                string prefix = token[..colon];
+                local = token[(colon + 1)..];
+                Internal.XmlNameValidation.VerifyFourthEditionNCName(prefix);
+                Internal.XmlNameValidation.VerifyFourthEditionNCName(local);
+                ns = TryLookupNamespace(prefix);
+                if (ns is null) return false;
+            }
+            else
+            {
+                Internal.XmlNameValidation.VerifyFourthEditionNCName(local);
+            }
+            return string.Equals(local, target.Name, StringComparison.Ordinal) &&
+                   (ns is null || target.Namespace.Length == 0 ||
+                    string.Equals(ns, target.Namespace, StringComparison.Ordinal) ||
+                    string.Equals(ns, elemNs, StringComparison.Ordinal));
+        }
+
+        private string? TryLookupNamespace(string prefix)
+        {
+            if (string.Equals(prefix, "xml", StringComparison.Ordinal))
+                return XmlNamespace;
+            byte[] prefixUtf8 = Encoding.UTF8.GetBytes(prefix);
+            for (int i = _nsBindings.Count - 1; i >= 0; i--)
+            {
+                if (_nsBindings[i].PrefixUtf8.AsSpan().SequenceEqual(prefixUtf8))
+                    return _nsBindings[i].UriUtf8.Length == 0 ? string.Empty : Encoding.UTF8.GetString(_nsBindings[i].UriUtf8);
+            }
+            return null;
+        }
+
+        private void ValidateSimpleAttributes(bool allowKey, bool allowNil)
+        {
+            ReadOnlySpan<byte> scratch = _tagScratch;
+            for (int i = 0; i < _pendingAttrs.Count; i++)
+            {
+                PendingAttrSlice attr = _pendingAttrs[i];
+                if (attr.IsXmlns) continue;
+                ReadOnlySpan<byte> attrNs = attr.PrefixLen == 0
+                    ? ReadOnlySpan<byte>.Empty
+                    : ResolveAttributeNamespaceUtf8(scratch.Slice(attr.PrefixOff, attr.PrefixLen));
+                ReadOnlySpan<byte> attrLocal = scratch.Slice(attr.LocalOff, attr.LocalLen);
+                if (attrNs.Length == s_xsiUtf8.Length && attrNs.SequenceEqual(s_xsiUtf8) && attrLocal.SequenceEqual("nil"u8))
+                {
+                    if (!allowNil)
+                        ThrowHelper.ThrowXmlProcessingException("The xsi:nil attribute is not supported on this element.");
+                    continue;
+                }
+                if (allowKey && attrNs.IsEmpty && attrLocal.SequenceEqual("key"u8))
+                    continue;
+                if (_options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
+                    ThrowHelper.ThrowXmlProcessingException($"Unmapped XML member '{{{Encoding.UTF8.GetString(attrNs)}}}{Encoding.UTF8.GetString(attrLocal)}'.");
+            }
+        }
+
+        private void ValidateAttributesAndPrefixes(ReadOnlySpan<byte> scratch)
+        {
+            int count = _pendingAttrs.Count;
+            if (count == 1)
+            {
+                PendingAttrSlice a = _pendingAttrs[0];
+                if (!a.IsXmlns && a.PrefixLen > 0)
+                    _ = ResolveAttributeNamespaceUtf8(scratch.Slice(a.PrefixOff, a.PrefixLen));
+                return;
+            }
+            for (int i = 0; i < count; i++)
+            {
+                PendingAttrSlice a = _pendingAttrs[i];
+                if (a.IsXmlns) continue;
+                ReadOnlySpan<byte> aNs = a.PrefixLen == 0
+                    ? ReadOnlySpan<byte>.Empty
+                    : ResolveAttributeNamespaceUtf8(scratch.Slice(a.PrefixOff, a.PrefixLen));
+                ReadOnlySpan<byte> aLocal = scratch.Slice(a.LocalOff, a.LocalLen);
+                for (int j = i + 1; j < count; j++)
+                {
+                    PendingAttrSlice b = _pendingAttrs[j];
+                    if (b.IsXmlns) continue;
+                    ReadOnlySpan<byte> bNs = b.PrefixLen == 0
+                        ? ReadOnlySpan<byte>.Empty
+                        : ResolveAttributeNamespaceUtf8(scratch.Slice(b.PrefixOff, b.PrefixLen));
+                    if (aLocal.Length == b.LocalLen && aNs.Length == bNs.Length &&
+                        aLocal.SequenceEqual(scratch.Slice(b.LocalOff, b.LocalLen)) &&
+                        aNs.SequenceEqual(bNs))
+                        ThrowHelper.ThrowXmlProcessingException($"Duplicate expanded attribute '{{{Encoding.UTF8.GetString(aNs)}}}{Encoding.UTF8.GetString(aLocal)}'.");
+                }
+            }
+        }
+
+        private bool TryFindAttributeUtf8(ReadOnlySpan<byte> localNameUtf8, ReadOnlySpan<byte> nsUriUtf8, out ReadOnlySpan<byte> valueUtf8)
+        {
+            ReadOnlySpan<byte> scratch = _tagScratch;
+            for (int i = 0; i < _pendingAttrs.Count; i++)
+            {
+                PendingAttrSlice attr = _pendingAttrs[i];
+                if (attr.IsXmlns) continue;
+                if (attr.LocalLen == localNameUtf8.Length &&
+                    scratch.Slice(attr.LocalOff, attr.LocalLen).SequenceEqual(localNameUtf8))
+                {
+                    ReadOnlySpan<byte> attrNs = attr.PrefixLen == 0
+                        ? ReadOnlySpan<byte>.Empty
+                        : ResolveAttributeNamespaceUtf8(scratch.Slice(attr.PrefixOff, attr.PrefixLen));
+                    if (attrNs.SequenceEqual(nsUriUtf8))
+                    {
+                        valueUtf8 = scratch.Slice(attr.ValOff, attr.ValLen);
+                        return true;
+                    }
+                }
+            }
+            valueUtf8 = default;
+            return false;
+        }
+
+        private ReadOnlySpan<byte> ResolveElementNamespaceUtf8(ReadOnlySpan<byte> prefixUtf8)
+        {
+            if (prefixUtf8.Length == 3 && prefixUtf8.SequenceEqual("xml"u8))
+                return s_xmlNamespaceUtf8;
+            for (int i = _nsBindings.Count - 1; i >= 0; i--)
+            {
+                if (_nsBindings[i].PrefixUtf8.AsSpan().SequenceEqual(prefixUtf8))
+                    return _nsBindings[i].UriUtf8;
+            }
+            if (prefixUtf8.IsEmpty) return ReadOnlySpan<byte>.Empty;
+            ThrowHelper.ThrowXmlProcessingException($"Unrecognized namespace prefix: '{Encoding.UTF8.GetString(prefixUtf8)}'.");
+            return ReadOnlySpan<byte>.Empty;
+        }
+
+        private ReadOnlySpan<byte> ResolveAttributeNamespaceUtf8(ReadOnlySpan<byte> prefixUtf8)
+        {
+            if (prefixUtf8.IsEmpty) return ReadOnlySpan<byte>.Empty;
+            if (prefixUtf8.Length == 3 && prefixUtf8.SequenceEqual("xml"u8))
+                return s_xmlNamespaceUtf8;
+            if (prefixUtf8.Length == 5 && prefixUtf8.SequenceEqual("xmlns"u8))
+                return s_xmlnsUtf8;
+            for (int i = _nsBindings.Count - 1; i >= 0; i--)
+            {
+                if (_nsBindings[i].PrefixUtf8.AsSpan().SequenceEqual(prefixUtf8))
+                    return _nsBindings[i].UriUtf8;
+            }
+            ThrowHelper.ThrowXmlProcessingException($"Unrecognized namespace prefix: '{Encoding.UTF8.GetString(prefixUtf8)}'.");
+            return ReadOnlySpan<byte>.Empty;
+        }
+
+        private string FormatPendingFullName()
+        {
+            string local = Encoding.UTF8.GetString(_tagScratch, _pendingLocalOff, _pendingLocalLen);
+            if (_pendingPrefixLen == 0) return local;
+            return $"{Encoding.UTF8.GetString(_tagScratch, _pendingPrefixOff, _pendingPrefixLen)}:{local}";
+        }
+
+        private string FormatAttrFullName(PendingAttrSlice attr)
+        {
+            string local = Encoding.UTF8.GetString(_tagScratch, attr.LocalOff, attr.LocalLen);
+            if (attr.PrefixLen == 0) return local;
+            return $"{Encoding.UTF8.GetString(_tagScratch, attr.PrefixOff, attr.PrefixLen)}:{local}";
+        }
+    }
+}

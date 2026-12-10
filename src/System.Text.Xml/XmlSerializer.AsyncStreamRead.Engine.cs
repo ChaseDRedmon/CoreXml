@@ -1,0 +1,687 @@
+using System.Buffers;
+using System.Buffers.Text;
+using System.Collections;
+using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
+using System.Text.Xml.Serialization;
+using System.Text.Xml.Serialization.Metadata;
+
+namespace System.Text.Xml;
+
+public static partial class XmlSerializer
+{
+    private sealed class StreamingReadPlan
+    {
+        public enum Kind : byte
+        {
+            Scalar,
+            Collection,
+            Dictionary,
+            Object,
+            UnsupportedConverter
+        }
+
+        public readonly Kind PlanKind;
+        public readonly Type Type;
+        public readonly bool IsNonNullableValueType;
+        public readonly bool IsByteArrayLike;
+        public readonly CollectionShape? Collection;
+        public readonly XmlTypeInfo? TypeInfo;
+        public readonly Utf8MemberLookup? Utf8Members;
+        public readonly XmlUnmappedMemberHandling Unmapped;
+        public readonly bool HasTextByteArray;
+        public readonly StreamingPropertyPlan[]? Properties;
+
+        public StreamingReadPlan(Kind kind, Type type, CollectionShape? collection, XmlTypeInfo? typeInfo,
+            Utf8MemberLookup? utf8Members, XmlUnmappedMemberHandling unmapped, StreamingPropertyPlan[]? properties)
+        {
+            PlanKind = kind;
+            Type = type;
+            IsNonNullableValueType = type.IsValueType && Nullable.GetUnderlyingType(type) is null;
+            IsByteArrayLike = IsByteArrayType(type);
+            Collection = collection;
+            TypeInfo = typeInfo;
+            Utf8Members = utf8Members;
+            Unmapped = unmapped;
+            HasTextByteArray = typeInfo is not null && typeInfo.TextIndex >= 0 && IsByteArrayType(typeInfo.PropertyArray[typeInfo.TextIndex].PropertyType);
+            Properties = properties;
+        }
+
+        internal static bool IsByteArrayType(Type type)
+        {
+            Type actual = Nullable.GetUnderlyingType(type) ?? type;
+            return actual == typeof(byte[]) || actual == typeof(Memory<byte>) || actual == typeof(ReadOnlyMemory<byte>);
+        }
+    }
+
+    private struct StreamingPropertyPlan
+    {
+        public StreamingReadPlan? ChildPlan;
+        public StreamingReadPlan? UnwrappedItemPlan;
+        public CollectionShape? UnwrappedShape;
+        public byte[]? CollectionItemNameUtf8;
+        public byte[]? CollectionItemNsUtf8;
+    }
+
+    private sealed partial class StreamingDeserializer : IDisposable
+    {
+        private static readonly object s_boxedTrue = true;
+        private static readonly object s_boxedFalse = false;
+        private static readonly byte[] s_xmlNamespaceUtf8 = Encoding.UTF8.GetBytes(XmlNamespace);
+        private static readonly byte[] s_xmlnsUtf8 = Encoding.UTF8.GetBytes(Xmlns);
+        private static readonly byte[] s_xsiUtf8 = Encoding.UTF8.GetBytes(Xsi);
+        private static readonly byte[] s_defaultItemUtf8 = "Item"u8.ToArray();
+
+        private enum FrameKind : byte
+        {
+            Scalar,
+            Object,
+            Collection,
+            Dictionary,
+            DictionaryEntry,
+            Skip
+        }
+
+        private readonly struct PendingAttrSlice(int prefixOff, int prefixLen, int localOff, int localLen, int valOff, int valLen, bool isXmlns)
+        {
+            public readonly int PrefixOff = prefixOff;
+            public readonly int PrefixLen = prefixLen;
+            public readonly int LocalOff = localOff;
+            public readonly int LocalLen = localLen;
+            public readonly int ValOff = valOff;
+            public readonly int ValLen = valLen;
+            public readonly bool IsXmlns = isXmlns;
+        }
+
+        private struct ReadFrame
+        {
+            public FrameKind Kind;
+            public Type TargetType;
+            public StreamingReadPlan? Plan;
+            public XmlTypeInfo? TypeInfo;
+            public CollectionShape? Collection;
+            public object? Instance;
+            public object?[]? Gathered;
+            public List<int>? AssignmentOrder;
+            public ulong SeenMask;
+            public bool[]? SeenOverflow;
+            public XmlUnmappedMemberHandling Unmapped;
+            public bool IsNil;
+            public bool ParticipatingRoot;
+            public bool IsOperationRoot;
+            public bool PopulateExisting;
+            public bool ParentIsUnwrappedItem;
+            public int ParentPropertyIndex;
+            public int UnwrappedStart;
+            public byte[]? CollectionItemNameUtf8;
+            public byte[]? CollectionItemNsUtf8;
+            public string? EntryKey;
+            public bool EntryValueSeen;
+            public int SkipDepth;
+            public int TextStart;
+            public string? SingleText;
+            public bool HasTextChunk;
+            public bool CollectText;
+            public bool CollectBase64;
+        }
+
+        private readonly Type _rootType;
+        private readonly XmlExpandedName _rootName;
+        private readonly byte[] _rootLocalUtf8;
+        private readonly byte[] _rootNsUtf8;
+        private readonly byte[] _discNsUtf8;
+        private readonly XmlTypeInfo? _rootInfo;
+        private readonly XmlTypeInfo? _explicitRootInfo;
+        private StreamingReadPlan? _explicitRootPlan;
+        private readonly XmlSerializerOptions _options;
+        private readonly bool _isUtf16Transcoded;
+
+        private ReadFrame[] _frames = new ReadFrame[16];
+        private int _depth;
+        private readonly List<(int PropIndex, CollectionShape Shape, object Builder)> _unwrappedStack = new(8);
+        private readonly List<(byte[] PrefixUtf8, byte[] UriUtf8)> _nsBindings = new(8);
+        private readonly List<int> _nsScopeWatermarks = new(16);
+        private readonly List<PendingAttrSlice> _pendingAttrs = new(8);
+        private readonly StringBuilder _textBuffer = new(64);
+        private byte[] _tagScratch;
+        private int _tagScratchLen;
+        private int _pendingPrefixOff;
+        private int _pendingPrefixLen;
+        private int _pendingLocalOff;
+        private int _pendingLocalLen;
+        private bool _hasPendingStart;
+        private bool _hasPendingXmlns;
+        private bool _rootStarted;
+        private bool _rootCompleted;
+        private object? _rootResult;
+        private long _charCount;
+        private StreamingBase64Decoder _base64;
+
+        internal bool InReaderPhase { get; private set; }
+
+        internal void BeginReaderPhase() => InReaderPhase = true;
+
+        internal StreamingDeserializer(Type rootType, XmlExpandedName rootName, XmlTypeInfo? rootInfo, XmlTypeInfo? explicitRootInfo, XmlSerializerOptions options, bool isUtf16Transcoded = false)
+        {
+            _rootType = rootType;
+            _rootName = rootName;
+            _rootLocalUtf8 = Encoding.UTF8.GetBytes(rootName.Name);
+            _rootNsUtf8 = rootName.Namespace.Length == 0 ? [] : Encoding.UTF8.GetBytes(rootName.Namespace);
+            string discNs = GetDiscriminatorNamespace(options);
+            _discNsUtf8 = string.Equals(discNs, Xsi, StringComparison.Ordinal) ? s_xsiUtf8 : Encoding.UTF8.GetBytes(discNs);
+            _rootInfo = rootInfo;
+            _explicitRootInfo = explicitRootInfo;
+            _options = options;
+            _isUtf16Transcoded = isUtf16Transcoded;
+            _tagScratch = ArrayPool<byte>.Shared.Rent(1024);
+        }
+
+        public void Dispose()
+        {
+            if (_tagScratch is not null)
+            {
+                ArrayPool<byte>.Shared.Return(_tagScratch);
+                _tagScratch = null!;
+            }
+            _base64.Dispose();
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static bool IsSeen(in ReadFrame f, int index) =>
+            index < 64 ? (f.SeenMask & (1UL << index)) != 0 : f.SeenOverflow![index - 64];
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private static void MarkSeen(ref ReadFrame f, int index)
+        {
+            if (index < 64) f.SeenMask |= 1UL << index;
+            else f.SeenOverflow![index - 64] = true;
+        }
+
+        [MethodImpl(MethodImplOptions.AggressiveInlining)]
+        private ref ReadFrame PushFrameSlot()
+        {
+            if (_depth == _frames.Length)
+                Array.Resize(ref _frames, _frames.Length * 2);
+            ref ReadFrame slot = ref _frames[_depth++];
+            slot = default;
+            slot.ParentPropertyIndex = -1;
+            return ref slot;
+        }
+
+        private void EnsureTagScratch(int additional)
+        {
+            int required = _tagScratchLen + additional;
+            if (required <= _tagScratch.Length) return;
+            int newSize = Math.Max(_tagScratch.Length * 2, required);
+            byte[] next = ArrayPool<byte>.Shared.Rent(newSize);
+            if (_tagScratchLen > 0) Buffer.BlockCopy(_tagScratch, 0, next, 0, _tagScratchLen);
+            ArrayPool<byte>.Shared.Return(_tagScratch);
+            _tagScratch = next;
+        }
+
+        private int AppendNamePartsToScratch(ref Utf8XmlReader reader, out int prefixOff, out int prefixLen, out int localLen)
+        {
+            if (!reader.HasNameSequence)
+            {
+                ReadOnlySpan<byte> prefix = reader.PrefixSpan;
+                ReadOnlySpan<byte> local = reader.LocalNameSpan;
+                int total = prefix.Length + local.Length;
+                EnsureTagScratch(total);
+                prefixOff = _tagScratchLen;
+                prefixLen = prefix.Length;
+                if (prefixLen > 0)
+                {
+                    prefix.CopyTo(_tagScratch.AsSpan(_tagScratchLen));
+                    _tagScratchLen += prefixLen;
+                }
+                int localOff = _tagScratchLen;
+                localLen = local.Length;
+                if (localLen > 0)
+                {
+                    local.CopyTo(_tagScratch.AsSpan(_tagScratchLen));
+                    _tagScratchLen += localLen;
+                }
+                return localOff;
+            }
+            ReadOnlySequence<byte> nameSeq = reader.NameSequence;
+            int fullLen = checked((int)nameSeq.Length);
+            EnsureTagScratch(fullLen);
+            int start = _tagScratchLen;
+            nameSeq.CopyTo(_tagScratch.AsSpan(start));
+            _tagScratchLen += fullLen;
+            int colon = _tagScratch.AsSpan(start, fullLen).IndexOf((byte)':');
+            if (colon < 0)
+            {
+                prefixOff = start;
+                prefixLen = 0;
+                localLen = fullLen;
+                return start;
+            }
+            prefixOff = start;
+            prefixLen = colon;
+            localLen = fullLen - colon - 1;
+            return start + colon + 1;
+        }
+
+        private int AppendAttributeValueToScratch(ref Utf8XmlReader reader, out int valLen)
+        {
+            long rawLenLong = reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length;
+            int rawLen = checked((int)rawLenLong);
+            if (rawLen == 0)
+            {
+                valLen = 0;
+                return _tagScratchLen;
+            }
+            EnsureTagScratch(rawLen);
+            int valOff = _tagScratchLen;
+            if (!reader.TryCopyValueTo(_tagScratch.AsSpan(valOff, rawLen), out int written))
+            {
+                // Fallback if unescaped length ever exceeds rawLen (not possible for XML entity/newline normalization).
+                string s = reader.GetString();
+                int byteCount = Encoding.UTF8.GetByteCount(s);
+                EnsureTagScratch(byteCount);
+                valOff = _tagScratchLen;
+                written = Encoding.UTF8.GetBytes(s, _tagScratch.AsSpan(valOff, byteCount));
+            }
+            _tagScratchLen += written;
+            valLen = written;
+            return valOff;
+        }
+
+        internal void AccountConsumedAndBuffered(ReadOnlySequence<byte> consumedSlice, ReadOnlySequence<byte> remainingSlice)
+        {
+            if (!consumedSlice.IsEmpty)
+            {
+                _charCount += CountUtf16CharsInUtf8(consumedSlice);
+                if (_charCount > _options.MaxCharactersInDocument)
+                    ThrowHelper.ThrowXmlProcessingException("Document exceeds the maximum character limit.");
+            }
+            if (!remainingSlice.IsEmpty)
+            {
+                // Every UTF-8 byte sequence of length <= 3 produces at least 1 UTF-16 char (4-byte produces 2),
+                // so remainingSlice.Length / 3 is a guaranteed lower bound on remaining UTF-16 chars, preventing
+                // unbounded PipeReader buffering of unterminated tokens (e.g., megabyte comments).
+                if (_charCount + (remainingSlice.Length / 3) > _options.MaxCharactersInDocument)
+                    ThrowHelper.ThrowXmlProcessingException("Document exceeds the maximum character limit.");
+            }
+        }
+
+        private static long CountUtf16CharsInUtf8(ReadOnlySequence<byte> seq)
+        {
+            long chars = 0;
+            foreach (ReadOnlyMemory<byte> segment in seq)
+            {
+                ReadOnlySpan<byte> span = segment.Span;
+                if (Ascii.IsValid(span))
+                {
+                    chars += span.Length;
+                    continue;
+                }
+                for (int i = 0; i < span.Length; i++)
+                {
+                    byte b = span[i];
+                    if ((b & 0xC0) != 0x80)
+                        chars += b >= 0xF0 ? 2 : 1;
+                }
+            }
+            return chars;
+        }
+
+        [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+        [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+        internal void ProcessToken(ref Utf8XmlReader reader)
+        {
+            InReaderPhase = false;
+            if (_charCount + (reader.BytesConsumed / 3) > _options.MaxCharactersInDocument)
+                ThrowHelper.ThrowXmlProcessingException("Document exceeds the maximum character limit.");
+
+            XmlTokenType token = reader.TokenType;
+            if (token == XmlTokenType.Attribute)
+            {
+                if (!_hasPendingStart)
+                    ThrowHelper.ThrowXmlProcessingException("Unexpected attribute outside start element.");
+                InReaderPhase = true;
+                int localOff = AppendNamePartsToScratch(ref reader, out int prefixOff, out int prefixLen, out int localLen);
+                int valOff = AppendAttributeValueToScratch(ref reader, out int valLen);
+                InReaderPhase = false;
+                ReadOnlySpan<byte> scratch = _tagScratch;
+                bool isXmlns = (prefixLen == 0 && scratch.Slice(localOff, localLen).SequenceEqual("xmlns"u8)) ||
+                               (prefixLen == 5 && scratch.Slice(prefixOff, 5).SequenceEqual("xmlns"u8));
+                if (isXmlns) _hasPendingXmlns = true;
+                _pendingAttrs.Add(new PendingAttrSlice(prefixOff, prefixLen, localOff, localLen, valOff, valLen, isXmlns));
+                InReaderPhase = true;
+                return;
+            }
+
+            if (_hasPendingStart)
+            {
+                FlushPendingStartElement();
+            }
+
+            switch (token)
+            {
+                case XmlTokenType.XmlDeclaration:
+                    if (_rootStarted || _rootCompleted)
+                        ThrowHelper.ThrowXmlProcessingException("XML declaration is only permitted at the start of the document.");
+                    if (!IsByteReaderDeclarationCompatible(reader.HasValueSequence ? reader.ValueSequence.ToArray() : reader.ValueSpan, _isUtf16Transcoded))
+                        ThrowHelper.ThrowXmlProcessingException("Unsupported XML declaration version or encoding.");
+                    break;
+
+                case XmlTokenType.StartElement:
+                    if (_rootCompleted)
+                        ThrowHelper.ThrowXmlProcessingException("Content after the root element.");
+                    _tagScratchLen = 0;
+                    _pendingAttrs.Clear();
+                    _hasPendingXmlns = false;
+                    InReaderPhase = true;
+                    _pendingLocalOff = AppendNamePartsToScratch(ref reader, out _pendingPrefixOff, out _pendingPrefixLen, out _pendingLocalLen);
+                    InReaderPhase = false;
+                    _hasPendingStart = true;
+                    break;
+
+                case XmlTokenType.EndElement:
+                    HandleEndElement();
+                    break;
+
+                case XmlTokenType.Text:
+                case XmlTokenType.CData:
+                case XmlTokenType.Whitespace:
+                    HandleTextToken(ref reader, token);
+                    break;
+
+                case XmlTokenType.Comment:
+                case XmlTokenType.ProcessingInstruction:
+                    break;
+            }
+            InReaderPhase = true;
+        }
+
+        internal object? CompleteDocument()
+        {
+            if (_hasPendingStart || _depth != 0 || !_rootCompleted)
+                ThrowHelper.ThrowXmlProcessingException("Unexpected end of XML.");
+            return _rootResult;
+        }
+
+        [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+        [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+        private void FlushPendingStartElement()
+        {
+            _hasPendingStart = false;
+            _nsScopeWatermarks.Add(_nsBindings.Count);
+
+            ReadOnlySpan<byte> scratch = _tagScratch;
+
+            // First pass: register xmlns declarations in this element's scope (skipped on 99.9% of elements).
+            if (_hasPendingXmlns)
+            {
+                for (int i = 0; i < _pendingAttrs.Count; i++)
+                {
+                    PendingAttrSlice attr = _pendingAttrs[i];
+                    if (!attr.IsXmlns) continue;
+                    ReadOnlySpan<byte> val = scratch.Slice(attr.ValOff, attr.ValLen);
+                    if (attr.PrefixLen == 0)
+                    {
+                        if (val.SequenceEqual(s_xmlNamespaceUtf8) || val.SequenceEqual(s_xmlnsUtf8))
+                            ThrowHelper.ThrowXmlProcessingException("Reserved namespace URI cannot be bound to the default namespace.");
+                        _nsBindings.Add(([], val.IsEmpty ? [] : val.ToArray()));
+                    }
+                    else
+                    {
+                        ReadOnlySpan<byte> local = scratch.Slice(attr.LocalOff, attr.LocalLen);
+                        if (local.SequenceEqual("xmlns"u8))
+                            ThrowHelper.ThrowXmlProcessingException("The 'xmlns' prefix is reserved and cannot be declared.");
+                        if (local.SequenceEqual("xml"u8))
+                        {
+                            if (!val.SequenceEqual(s_xmlNamespaceUtf8))
+                                ThrowHelper.ThrowXmlProcessingException("The 'xml' prefix is reserved for the XML namespace.");
+                        }
+                        else
+                        {
+                            if (val.SequenceEqual(s_xmlNamespaceUtf8) || val.SequenceEqual(s_xmlnsUtf8))
+                                ThrowHelper.ThrowXmlProcessingException("Reserved namespace URI cannot be bound to this prefix.");
+                            if (val.IsEmpty)
+                                ThrowHelper.ThrowXmlProcessingException("Prefix unbinding is not allowed in XML 1.0.");
+                        }
+                        _nsBindings.Add((local.ToArray(), val.ToArray()));
+                    }
+                }
+            }
+
+            ReadOnlySpan<byte> elemPrefix = scratch.Slice(_pendingPrefixOff, _pendingPrefixLen);
+            if (_pendingPrefixLen == 5 && elemPrefix.SequenceEqual("xmlns"u8))
+                ThrowHelper.ThrowXmlProcessingException("Element names must not have the reserved 'xmlns' prefix.");
+
+            ReadOnlySpan<byte> elemNs = ResolveElementNamespaceUtf8(elemPrefix);
+
+            // Always validate attribute prefixes and duplicate expanded attribute names (even on skipped/ignored elements).
+            if (_pendingAttrs.Count > 0)
+            {
+                ValidateAttributesAndPrefixes(scratch);
+            }
+
+            // If we're currently skipping an unmapped/ignored subtree, just increment skip depth.
+            if (_depth > 0 && _frames[_depth - 1].Kind == FrameKind.Skip)
+            {
+                _frames[_depth - 1].SkipDepth++;
+                return;
+            }
+
+            // Nil elements may not contain child elements.
+            if (_depth > 0 && _frames[_depth - 1].IsNil)
+                ThrowHelper.ThrowXmlProcessingException("A nil element must not contain child elements.");
+
+            ReadOnlySpan<byte> elemLocal = scratch.Slice(_pendingLocalOff, _pendingLocalLen);
+
+            if (!_rootStarted)
+            {
+                _rootStarted = true;
+                if (!elemLocal.SequenceEqual(_rootLocalUtf8) || !elemNs.SequenceEqual(_rootNsUtf8))
+                    ThrowHelper.ThrowXmlProcessingException($"Expected root '{{{_rootName.Namespace}}}{_rootName.Name}'.");
+
+                PushElementFrame(_rootType, cachedPlan: null, parentProps: null, parentPropSlot: -1, _rootInfo, elemNs, isOperationRoot: true, parentPropertyIndex: -1,
+                    existingCollection: null, populateExisting: false, itemNameUtf8: null, itemNsUtf8: null);
+                return;
+            }
+
+            int parentIdx = _depth - 1;
+            switch (_frames[parentIdx].Kind)
+            {
+                case FrameKind.Scalar:
+                    ThrowHelper.ThrowXmlProcessingException("A scalar element cannot contain child elements.");
+                    break;
+
+                case FrameKind.Object:
+                    HandleObjectChildStart(parentIdx, elemLocal, elemNs);
+                    break;
+
+                case FrameKind.Collection:
+                    HandleCollectionItemStart(parentIdx, elemLocal, elemNs);
+                    break;
+
+                case FrameKind.Dictionary:
+                    HandleDictionaryEntryStart(parentIdx, elemLocal, elemNs);
+                    break;
+
+                case FrameKind.DictionaryEntry:
+                    HandleDictionaryValueStart(parentIdx, elemLocal, elemNs);
+                    break;
+            }
+        }
+
+        [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+        [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+        private void HandleObjectChildStart(int parentIdx, ReadOnlySpan<byte> localUtf8, ReadOnlySpan<byte> nsUtf8)
+        {
+            ref ReadFrame parent = ref _frames[parentIdx];
+            StreamingReadPlan parentPlan = parent.Plan!;
+            XmlTypeInfo parentInfo = parent.TypeInfo!;
+
+            bool found = parentPlan.Utf8Members!.TryGetElement(localUtf8, nsUtf8, out int index, out bool needsFallback);
+            if (needsFallback)
+            {
+                string localStr = Encoding.UTF8.GetString(localUtf8);
+                string nsStr = nsUtf8.IsEmpty ? string.Empty : Encoding.UTF8.GetString(nsUtf8);
+                found = parentInfo.GetCaseInsensitiveLookup().TryGetValue((localStr, nsStr, XmlMemberKind.Element), out index);
+            }
+
+            if (found)
+            {
+                XmlPropertyInfo p = parentInfo.PropertyArray[index];
+                StreamingPropertyPlan[] propPlans = parentPlan.Properties!;
+                ref StreamingPropertyPlan propPlan = ref propPlans[index];
+                if (p.IsUnwrappedCollection)
+                {
+                    if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
+                    {
+                        MarkSeen(ref parent, index);
+                        ref ReadFrame skip = ref PushFrameSlot();
+                        skip.Kind = FrameKind.Skip;
+                        skip.SkipDepth = 1;
+                        return;
+                    }
+                    CollectionShape shape = propPlan.UnwrappedShape ?? _options.GetCollection(p.PropertyType);
+                    if (shape.ItemType is null || shape.IsDictionary)
+                        ThrowHelper.ThrowNotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
+
+                    int builderSlot = -1;
+                    for (int i = parent.UnwrappedStart; i < _unwrappedStack.Count; i++)
+                    {
+                        if (_unwrappedStack[i].PropIndex == index)
+                        {
+                            builderSlot = i;
+                            break;
+                        }
+                    }
+                    if (builderSlot < 0)
+                    {
+                        object builder;
+                        if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
+                        {
+                            if (parent.Gathered is not null)
+                                ThrowHelper.ThrowNotSupportedException("Populate cannot use gathered creation.");
+                            builder = p.Get(parent.Instance!) ?? throw new NotSupportedException("Populate requires an existing collection instance.");
+                        }
+                        else
+                        {
+                            builder = shape.Create!();
+                        }
+                        _unwrappedStack.Add((index, shape, builder));
+                    }
+                    if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
+                        MarkSeen(ref parent, index);
+
+                    StreamingReadPlan? itemPlan = _explicitRootInfo is null ? Volatile.Read(ref propPlan.UnwrappedItemPlan) : null;
+                    PushElementFrame(shape.ItemType, itemPlan, _explicitRootInfo is null ? propPlans : null, index, _explicitRootInfo, nsUtf8,
+                        isOperationRoot: false, parentPropertyIndex: index, existingCollection: null, populateExisting: false,
+                        itemNameUtf8: null, itemNsUtf8: null, parentIsUnwrappedItem: true);
+                    return;
+                }
+
+                if (IsSeen(in parent, index))
+                    ThrowHelper.ThrowXmlProcessingException($"Duplicate member '{FormatPendingFullName()}'.");
+                if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
+                {
+                    MarkSeen(ref parent, index);
+                    ref ReadFrame skip = ref PushFrameSlot();
+                    skip.Kind = FrameKind.Skip;
+                    skip.SkipDepth = 1;
+                    return;
+                }
+
+                byte[]? itemNameUtf8 = propPlan.CollectionItemNameUtf8;
+                byte[]? itemNsUtf8 = propPlan.CollectionItemNsUtf8;
+
+                if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
+                {
+                    if (parent.Gathered is not null)
+                        ThrowHelper.ThrowNotSupportedException("Populate cannot use gathered creation.");
+                    if (_options.FindConverter(p.PropertyType) is not null)
+                        ThrowHelper.ThrowNotSupportedException("Populate cannot bypass a selected list converter.");
+                    if (TryFindAttributeUtf8("nil"u8, s_xsiUtf8, out ReadOnlySpan<byte> nilUtf8) && ParseBooleanUtf8(nilUtf8))
+                        ThrowHelper.ThrowXmlProcessingException("Populate does not accept nil.");
+                    object? target = p.Get(parent.Instance!);
+                    if (target is null || target.GetType() != typeof(List<int>))
+                        ThrowHelper.ThrowNotSupportedException("Populate requires an existing exact List<int>.");
+                    MarkSeen(ref parent, index);
+                    StreamingReadPlan? popPlan = _explicitRootInfo is null ? Volatile.Read(ref propPlan.ChildPlan) : null;
+                    PushElementFrame(typeof(List<int>), popPlan, _explicitRootInfo is null ? propPlans : null, index, _explicitRootInfo, nsUtf8,
+                        isOperationRoot: false, parentPropertyIndex: -1, existingCollection: target, populateExisting: true,
+                        itemNameUtf8: itemNameUtf8, itemNsUtf8: itemNsUtf8);
+                    return;
+                }
+
+                StreamingReadPlan? childPlan = _explicitRootInfo is null ? Volatile.Read(ref propPlan.ChildPlan) : null;
+                PushElementFrame(p.PropertyType, childPlan, _explicitRootInfo is null ? propPlans : null, index, _explicitRootInfo, nsUtf8,
+                    isOperationRoot: false, parentPropertyIndex: index, existingCollection: null, populateExisting: false,
+                    itemNameUtf8: itemNameUtf8, itemNsUtf8: itemNsUtf8);
+                return;
+            }
+
+            if (parent.Unmapped == XmlUnmappedMemberHandling.Disallow)
+                ThrowHelper.ThrowXmlProcessingException($"Unmapped XML member '{{{Encoding.UTF8.GetString(nsUtf8)}}}{Encoding.UTF8.GetString(localUtf8)}'.");
+            ref ReadFrame skipUnmapped = ref PushFrameSlot();
+            skipUnmapped.Kind = FrameKind.Skip;
+            skipUnmapped.SkipDepth = 1;
+        }
+
+        [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+        [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+        private void HandleCollectionItemStart(int parentIdx, ReadOnlySpan<byte> localUtf8, ReadOnlySpan<byte> nsUtf8)
+        {
+            ref ReadFrame parent = ref _frames[parentIdx];
+            ReadOnlySpan<byte> expectedItemName = parent.CollectionItemNameUtf8 ?? s_defaultItemUtf8;
+            ReadOnlySpan<byte> expectedItemNs = parent.CollectionItemNsUtf8 is not null ? parent.CollectionItemNsUtf8 : ReadOnlySpan<byte>.Empty;
+            if (!localUtf8.SequenceEqual(expectedItemName) || !nsUtf8.SequenceEqual(expectedItemNs))
+            {
+                if (_options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
+                    ThrowHelper.ThrowXmlProcessingException($"Unmapped XML member '{{{Encoding.UTF8.GetString(nsUtf8)}}}{Encoding.UTF8.GetString(localUtf8)}'.");
+                ref ReadFrame skip = ref PushFrameSlot();
+                skip.Kind = FrameKind.Skip;
+                skip.SkipDepth = 1;
+                return;
+            }
+            Type itemType = parent.Collection!.ItemType!;
+            PushElementFrame(itemType, cachedPlan: null, parentProps: null, parentPropSlot: -1, _explicitRootInfo, nsUtf8, isOperationRoot: false, parentPropertyIndex: -1,
+                existingCollection: null, populateExisting: false, itemNameUtf8: null, itemNsUtf8: null);
+        }
+
+        private void HandleDictionaryEntryStart(int parentIdx, ReadOnlySpan<byte> localUtf8, ReadOnlySpan<byte> nsUtf8)
+        {
+            if (!localUtf8.SequenceEqual("Entry"u8) || !nsUtf8.IsEmpty)
+            {
+                if (_options.UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
+                    ThrowHelper.ThrowXmlProcessingException($"Unmapped XML member '{{{Encoding.UTF8.GetString(nsUtf8)}}}{Encoding.UTF8.GetString(localUtf8)}'.");
+                ref ReadFrame skip = ref PushFrameSlot();
+                skip.Kind = FrameKind.Skip;
+                skip.SkipDepth = 1;
+                return;
+            }
+            if (!TryFindAttributeUtf8("key"u8, ReadOnlySpan<byte>.Empty, out ReadOnlySpan<byte> keyUtf8))
+                ThrowHelper.ThrowXmlProcessingException("A dictionary entry needs a key attribute.");
+            ValidateSimpleAttributes(allowKey: true, allowNil: false);
+            string key = Encoding.UTF8.GetString(keyUtf8);
+            var dictionary = (IDictionary)_frames[parentIdx].Instance!;
+            if (dictionary.Contains(key))
+                ThrowHelper.ThrowXmlProcessingException($"Duplicate dictionary key '{key}'.");
+            Type valueType = _frames[parentIdx].Collection!.ItemType!;
+            ref ReadFrame entry = ref PushFrameSlot();
+            entry.Kind = FrameKind.DictionaryEntry;
+            entry.TargetType = valueType;
+            entry.EntryKey = key;
+        }
+
+        [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+        [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+        private void HandleDictionaryValueStart(int parentIdx, ReadOnlySpan<byte> localUtf8, ReadOnlySpan<byte> nsUtf8)
+        {
+            ref ReadFrame parent = ref _frames[parentIdx];
+            if (parent.EntryValueSeen || !localUtf8.SequenceEqual("Value"u8) || !nsUtf8.IsEmpty)
+                ThrowHelper.ThrowXmlProcessingException("A dictionary entry needs one Value element.");
+            parent.EntryValueSeen = true;
+            Type targetType = parent.TargetType;
+            PushElementFrame(targetType, cachedPlan: null, parentProps: null, parentPropSlot: -1, _explicitRootInfo, nsUtf8, isOperationRoot: false, parentPropertyIndex: -1,
+                existingCollection: null, populateExisting: false, itemNameUtf8: null, itemNsUtf8: null);
+        }
+    }
+}
