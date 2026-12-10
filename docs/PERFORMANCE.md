@@ -289,10 +289,6 @@ checks sampled weak identities, not whole-graph retention or peak memory. Broade
 coverage, real transport/backpressure, expanded model/profile and repeatable-hardware regression policies remain open; this
 harness is not a library-wide performance acceptance or a controlled release baseline.
 
-See the [accepted per-revision P4 measurement snapshot through PR322](PERFORMANCE-P4-PR322.md),
-[supplement through PR327](PERFORMANCE-P4-PR327.md), [supplement through PR338](PERFORMANCE-P4-PR338.md),
-and [supplement through PR344](PERFORMANCE-P4-PR344.md) for individual matched results, raw evidence pointers, native controls, carrier/package
-baselines, held experiments, and the remaining controlled regression-gate work.
 The [final local measured campaign](PERFORMANCE-P4-FINAL.md) adds the complete
 361-case warm numeric summary, current cold/retention and incremental RSS evidence,
 private asynchronous allocation/RSS witness, and terminal optimization dispositions.
@@ -338,8 +334,7 @@ Executed SDK10.0.300/.NET10.0.8/CachyOS x64/Ryzen9 5900X smoke run (N1000 reques
 
 Tiny31-operation batches and uncontrolled conditions make these **smoke observations only**; do
 not rank implementations or compare them as regressions against the older unequal-wire probes.
-Full allocation medians and raw sample metadata are recorded in the
-[evidence summary](evidence/equivalent-benchmark-summary.json); raw local JSON remains ignored.
+Full historical allocation medians and raw sample metadata remain in git history; raw local JSON remains ignored.
 
 Three real benchmark verify attempts exited134 before measurement and remain preserved:
 (1) negative self-check assumed valid controls, masking an actual mismatch; (2) corrected preflight

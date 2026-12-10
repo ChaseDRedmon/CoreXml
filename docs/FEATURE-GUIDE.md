@@ -1,8 +1,8 @@
 # System.Text.Xml feature guide
 
 User-facing documentation for what the library does, how its contracts behave, and where the
-bounds are. For implementation-level parity status see the [feature map](FEATURES.md); for test
-evidence see [verification](VERIFICATION.md).
+bounds are. For implementation-level parity status see the [feature map](FEATURES.md); for build
+and test instructions see [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 > **Status**: experimental, independent library; not a complete System.Text.Json-for-XML
 > implementation. "Implemented" below means code exists and is test-verified within the documented
@@ -43,13 +43,12 @@ are pending.
 |---|---|
 | Arrays, `List<T>` and other list shapes | Enclosing member element with unqualified `<Item>` children |
 | `LinkedList<T>` | Root `LinkedList` with unqualified `Item` children |
-| Sets, queues, stacks (and concurrent variants) | Documented collection element shapes; see [CONTRACTS.md](../CONTRACTS.md#use) |
+| Sets, queues, stacks (and concurrent variants) | Documented collection element shapes (`<Item>` elements) |
 | `string`-key dictionaries (`Dictionary`, `IDictionary`, `IReadOnlyDictionary`, `IImmutableDictionary`) | Unqualified `Entry` elements with a key attribute and one `Value` element |
 
 Notes: repeated dictionary keys reject on read (after Entry attribute validation, before Value
 processing). Generic null keys reject before policy/Entry; empty keys are legal. Collection-element
-custom converters and population of existing collections are limited to the bounded profiles
-documented in [CONTRACTS.md](../CONTRACTS.md#use).
+custom converters and population of existing collections are limited to bounded supported profiles.
 
 ## Scalars
 
@@ -77,9 +76,8 @@ failing; full stock alignment is tracked in [#365](https://github.com/ChaseDRedm
 - `xsi:nil="true"` unbinds to `null` for nullable members; XSD boolean lexical forms (`"true"`,
   `"1"`, padded variants) are accepted.
 - Nil into a non-nullable value type throws `InvalidOperationException`.
-- Null omission at write time is controlled by options (`IgnoreNullValues` and the per-property
-  write conditions documented in [CONTRACTS.md](../CONTRACTS.md#per-property-write-conditions-d2-w)
-  and [global write omission](../CONTRACTS.md#global-write-omission-d0)).
+- Null omission at write time is controlled by options (`IgnoreNullValues`, `DefaultIgnoreCondition`,
+  and per-property `[XmlIgnore(Condition = ...)]` attributes).
 - Empty text is **not** nil, and nil is not empty: `XmlText` null is unrepresentable; use element
   mappings to distinguish empty payload from nil.
 
@@ -115,9 +113,8 @@ A bounded C0 family covers constructor-bound reads beyond the default public-par
 - C# `required` members are supported only within these profiles; keyword `required` alone is not
   XML presence or nullability enforcement — explicit `XmlRequired` remains authoritative for XML
   occurrence.
-- All subsets are flat scalar profiles with documented admission rules in
-  [CONTRACTS.md](../CONTRACTS.md#use). General constructor binding, polymorphic construction and
-  population remain open.
+- All subsets are flat scalar profiles with documented constructor admission rules.
+  General constructor binding, polymorphic construction and population remain open.
 
 ## Async (bounded profile)
 
@@ -164,5 +161,4 @@ Open, tracked in issues — none of these are currently supported:
 - Public NuGet publication (local preview packages only) and full conformance claims.
 - Enum write strictness for undefined values (#365); entity-expanded name validation gaps (#366).
 
-The authoritative, per-issue status lives in [GitHub issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues)
-and the [delivery plan](PLAN.md).
+The authoritative, per-issue status lives in [GitHub issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues).

@@ -24,8 +24,7 @@ From a source checkout, reference the projects directly:
 
 From local packages (private preview artifacts — no public NuGet), add the matching
 `System.Text.Xml` and `System.Text.Xml.SourceGeneration` package references at **0.1.0-preview.1**
-and keep them in lockstep. Package consumption details are in the repository README's
-*Local packages* section and [CONTRACTS.md](../CONTRACTS.md#local-package-verification).
+and keep them in lockstep. Package build and verification details live in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 The runtime and generator add **no NuGet dependencies**.
 
@@ -118,7 +117,5 @@ host — SDK 10.0.300's Roslyn is verified; older compilers have been observed r
 
 - [Feature guide](FEATURE-GUIDE.md) — collections, dictionaries, nil/null semantics, scalars,
   constructors, converters, layout.
-- [Feature map](FEATURES.md) — per-area parity status with evidence links.
-- [Contracts (historical README)](../CONTRACTS.md) — complete engineering contracts and bounded
-  branch scopes.
-- [Verification](VERIFICATION.md) — what has actually been tested, and how.
+- [Feature map](FEATURES.md) — per-area parity status.
+- [Conformance](CONFORMANCE.md) & [Performance](PERFORMANCE.md) — XML 1.0 4e/5e compliance and benchmark baselines.
