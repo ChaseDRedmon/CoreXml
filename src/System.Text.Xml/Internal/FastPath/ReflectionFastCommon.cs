@@ -23,7 +23,8 @@ internal enum FastScalarKind : byte
     Guid,
     DateTime,
     DateTimeOffset,
-    TimeSpan
+    TimeSpan,
+    ByteArray
 }
 
 internal enum FastPropKind : byte
@@ -85,6 +86,7 @@ internal static class ReflectionFastCommon
         if (type == typeof(DateTime)) return FastScalarKind.DateTime;
         if (type == typeof(DateTimeOffset)) return FastScalarKind.DateTimeOffset;
         if (type == typeof(TimeSpan)) return FastScalarKind.TimeSpan;
+        if (type == typeof(byte[])) return FastScalarKind.ByteArray;
         return FastScalarKind.None;
     }
 

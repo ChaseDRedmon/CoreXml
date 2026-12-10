@@ -2065,7 +2065,8 @@ public sealed class GeneratorTests
             .Where(m => m.Identifier.ValueText.StartsWith("__xmlInfo", StringComparison.Ordinal) && m.Identifier.ValueText.EndsWith("Collections", StringComparison.Ordinal)).ToArray();
         Assert.Equal(2, methods.Length);
         var fields = tree.GetRoot().DescendantNodes().OfType<Microsoft.CodeAnalysis.CSharp.Syntax.FieldDeclarationSyntax>()
-            .Where(f => !string.Equals(f.Declaration.Variables.Single().Identifier.ValueText, "__xmlInfoDefault", StringComparison.Ordinal)).ToArray();
+            .Where(f => f.Declaration.Variables.Single().Identifier.ValueText.StartsWith("__xmlInfo", StringComparison.Ordinal) &&
+                !string.Equals(f.Declaration.Variables.Single().Identifier.ValueText, "__xmlInfoDefault", StringComparison.Ordinal)).ToArray();
         Assert.Equal(expected.Count, fields.Length);
         foreach (var field in fields)
         {

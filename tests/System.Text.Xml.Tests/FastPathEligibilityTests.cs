@@ -47,14 +47,16 @@ public sealed class FastPathEligibilityTests
     }
 
     [Fact]
-    public void ByteArrayModel_FastPathRejectsBecauseBase64Scalar()
+    public void ByteArrayModel_FastPathHandlesBase64Scalar()
     {
         var m = new ByteArrayModel { Data = new byte[] { 1, 2, 3 } };
-        Assert.False(ByteArrayContext.TrySerialize(typeof(ByteArrayModel), m, out _),
-            "byte[] is a base64 scalar in the reflection path, so the fast path must not handle it on write");
-        var xml = Encoding.UTF8.GetBytes("<ByteArrayModel><Data>AQID</Data></ByteArrayModel>");
-        Assert.False(ByteArrayContext.TryDeserialize(typeof(ByteArrayModel), xml, out _),
-            "byte[] is a base64 scalar in the reflection path, so the fast path must not handle it on read");
+        Assert.True(ByteArrayContext.TrySerialize(typeof(ByteArrayModel), m, out var serialized),
+            "byte[] is serialized as base64 on the one-pass fast path");
+        var expected = Encoding.UTF8.GetBytes("<ByteArrayModel><Data>AQID</Data></ByteArrayModel>");
+        Assert.Equal(expected, serialized);
+        Assert.True(ByteArrayContext.TryDeserialize(typeof(ByteArrayModel), expected, out var deserialized),
+            "byte[] is deserialized from base64 on the one-pass fast path");
+        Assert.Equal(m.Data, Assert.IsType<ByteArrayModel>(deserialized).Data);
     }
 
     [Fact]
