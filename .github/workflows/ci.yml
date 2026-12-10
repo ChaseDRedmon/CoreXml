@@ -98,10 +98,14 @@ jobs:
           fixture_root="$(mktemp -d "$RUNNER_TEMP/stx-fixture.XXXXXXXX")"
           tools/stx-workflow/target/release/stx-workflow --root "$fixture_root" fetch-conformance --keep-archive "$RUNNER_TEMP/stx-original.zip"
           printf 'STX_XML5_CORPUS_ROOT=%s\nSTX_XML5_CORPUS_ARCHIVE=%s\n' "$fixture_root/corpus/w3c-20130923/xmlconf" "$RUNNER_TEMP/stx-original.zip" >> "$GITHUB_ENV"
-      - name: Test spec-derived XML 1.0 4e/5e conformance and full-pipeline integration suites
+      - name: Test spec-derived XML 1.0 4e/5e conformance, HTTP client, and integration suites
         run: |
           dotnet test tests/System.Text.Xml.Conformance.Tests/System.Text.Xml.Conformance.Tests.csproj -c ${{ matrix.configuration }} --no-restore
+          dotnet test tests/System.Net.Http.Xml.Tests/System.Net.Http.Xml.Tests.csproj -c ${{ matrix.configuration }} --no-restore
           dotnet test tests/System.Text.Xml.Integration.Tests/System.Text.Xml.Integration.Tests.csproj -c ${{ matrix.configuration }} --no-restore
+      - name: Pack System.Net.Http.Xml (Release sanity check)
+        if: matrix.configuration == 'Release'
+        run: dotnet pack src/System.Net.Http.Xml/System.Net.Http.Xml.csproj -c Release -o "$RUNNER_TEMP/net-http-xml-pack" --no-build
       - name: Run complete regression with pinned corpus and private image root
         shell: bash
         env:

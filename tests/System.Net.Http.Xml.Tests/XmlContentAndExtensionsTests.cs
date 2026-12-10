@@ -1,0 +1,478 @@
+using System.Globalization;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Text;
+using System.Text.Xml;
+using System.Text.Xml.AspNetCore;
+using System.Text.Xml.Serialization;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Hosting.Server;
+using Microsoft.AspNetCore.Hosting.Server.Features;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
+using Xunit;
+using Serializer = System.Text.Xml.XmlSerializer;
+
+namespace System.Net.Http.Xml.Tests;
+
+[XmlRoot("HttpOrder", Namespace = "urn:stx:http:v1")]
+public sealed class HttpOrderDto
+{
+    [XmlAttribute("id")]
+    public string Id { get; set; } = string.Empty;
+
+    [XmlElement("Customer", Namespace = "urn:stx:http:v1")]
+    public string Customer { get; set; } = string.Empty;
+
+    [XmlElement("Total", Namespace = "urn:stx:http:v1")]
+    public decimal Total { get; set; }
+
+    [XmlElement("Lines", Namespace = "urn:stx:http:v1")]
+    public List<HttpOrderLineDto> Lines { get; set; } = [];
+}
+
+public sealed class HttpOrderLineDto
+{
+    [XmlAttribute("seq")]
+    public int Sequence { get; set; }
+
+    [XmlElement("Sku", Namespace = "urn:stx:http:v1")]
+    public string Sku { get; set; } = string.Empty;
+
+    [XmlElement("Price", Namespace = "urn:stx:http:v1")]
+    public decimal Price { get; set; }
+}
+
+[XmlSerializable(typeof(HttpOrderDto))]
+[XmlSerializable(typeof(HttpOrderLineDto))]
+public sealed partial class HttpXmlTestContext : XmlSerializerContext;
+
+public sealed class XmlContentAndExtensionsTests
+{
+    private static HttpOrderDto CreateSample(int lines = 3)
+    {
+        var list = new List<HttpOrderLineDto>(lines);
+        decimal total = 0m;
+        for (int i = 0; i < lines; i++)
+        {
+            decimal price = 10.50m + i;
+            total += price;
+            list.Add(new HttpOrderLineDto
+            {
+                Sequence = i + 1,
+                Sku = string.Create(CultureInfo.InvariantCulture, $"ITEM-{i + 1:D4}"),
+                Price = price,
+            });
+        }
+
+        return new HttpOrderDto
+        {
+            Id = "ORD-42",
+            Customer = "Café & Co <EU> \"HQ\"",
+            Total = total,
+            Lines = list,
+        };
+    }
+
+    [Fact]
+    public async Task XmlContent_uses_default_utf8_media_type_and_streams_both_reflection_and_sourcegen()
+    {
+        HttpOrderDto sample = CreateSample();
+
+        using XmlContent reflContent = XmlContent.Create(sample);
+        Assert.Equal("application/xml", reflContent.Headers.ContentType?.MediaType);
+        Assert.Equal("utf-8", reflContent.Headers.ContentType?.CharSet);
+        Assert.Null(reflContent.Headers.ContentLength); // TryComputeLength returns false
+
+        using XmlContent genContent = XmlContent.Create(sample, HttpXmlTestContext.Default);
+        Assert.Equal("application/xml", genContent.Headers.ContentType?.MediaType);
+        Assert.Equal("utf-8", genContent.Headers.ContentType?.CharSet);
+
+        byte[] reflBytes = await reflContent.ReadAsByteArrayAsync();
+        byte[] genBytes = await genContent.ReadAsByteArrayAsync();
+        Assert.Equal(Serializer.SerializeToUtf8Bytes(sample), reflBytes);
+        Assert.Equal(reflBytes, genBytes);
+
+        // Synchronous CopyTo path
+        using var syncMs = new MemoryStream();
+        reflContent.CopyTo(syncMs, context: null, CancellationToken.None);
+        Assert.Equal(reflBytes, syncMs.ToArray());
+    }
+
+    [Fact]
+    public async Task XmlContent_supports_custom_media_type_and_utf16_and_iso8859_1_charsets()
+    {
+        HttpOrderDto sample = CreateSample(1);
+        sample.Customer = "Café";
+
+        // UTF-16LE with custom media type
+        var utf16MediaType = new MediaTypeHeaderValue("text/xml") { CharSet = "utf-16" };
+        using XmlContent utf16Content = XmlContent.Create(sample, utf16MediaType);
+        byte[] utf16Bytes = await utf16Content.ReadAsByteArrayAsync();
+        Assert.True(utf16Bytes.Length >= 2 && utf16Bytes[0] == 0xFF && utf16Bytes[1] == 0xFE); // UTF-16LE BOM
+
+        HttpOrderDto? fromUtf16 = await utf16Content.ReadFromXmlAsync<HttpOrderDto>();
+        Assert.NotNull(fromUtf16);
+        Assert.Equal("Café", fromUtf16.Customer);
+
+        // ISO-8859-1
+        var latin1MediaType = new MediaTypeHeaderValue("application/vnd.stx+xml") { CharSet = "iso-8859-1" };
+        using XmlContent latin1Content = XmlContent.Create(sample, latin1MediaType);
+        HttpOrderDto? fromLatin1 = await latin1Content.ReadFromXmlAsync<HttpOrderDto>();
+        Assert.NotNull(fromLatin1);
+        Assert.Equal("Café", fromLatin1.Customer);
+        Assert.Equal("application/vnd.stx+xml", latin1Content.Headers.ContentType?.MediaType);
+    }
+
+    [Fact]
+    public async Task XmlContent_validates_type_assignability_and_invalid_charset()
+    {
+        Assert.Throws<ArgumentNullException>(() => XmlContent.Create("x", (Type)null!));
+        Assert.Throws<ArgumentException>(() => XmlContent.Create("not-an-order", typeof(HttpOrderDto)));
+        Assert.Throws<ArgumentNullException>(() => XmlContent.Create(CreateSample(), (XmlSerializerContext)null!));
+
+        using var badCharsetContent = new ByteArrayContent("<HttpOrder xmlns=\"urn:stx:http:v1\" id=\"1\" />"u8.ToArray());
+        badCharsetContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "definitely-not-a-charset" };
+        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
+            await badCharsetContent.ReadFromXmlAsync<HttpOrderDto>());
+    }
+
+    [Fact]
+    public async Task HttpContent_ReadFromXmlAsync_handles_reflection_sourcegen_untyped_and_malformed_xml()
+    {
+        HttpOrderDto sample = CreateSample(2);
+        byte[] utf8 = Serializer.SerializeToUtf8Bytes(sample);
+
+        using var content1 = new ByteArrayContent(utf8);
+        content1.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+        HttpOrderDto? r1 = await content1.ReadFromXmlAsync<HttpOrderDto>();
+        AssertOrderEqual(sample, r1);
+
+        using var content2 = new ByteArrayContent(utf8);
+        object? r2 = await content2.ReadFromXmlAsync(typeof(HttpOrderDto), HttpXmlTestContext.Default);
+        AssertOrderEqual(sample, Assert.IsType<HttpOrderDto>(r2));
+
+        using var content3 = new ByteArrayContent(utf8);
+        HttpOrderDto? r3 = await content3.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default);
+        AssertOrderEqual(sample, r3);
+
+        using var badContent = new ByteArrayContent("<broken>"u8.ToArray());
+        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await badContent.ReadFromXmlAsync<HttpOrderDto>());
+    }
+
+    [Fact]
+    public async Task HttpClient_GetFromXmlAsAsyncEnumerable_streams_items_and_disposes_response()
+    {
+        const string xml = "<List><Item>10</Item><Item>20</Item><Item>30</Item></List>";
+        var trackedStream = new TrackingMemoryStream(Encoding.UTF8.GetBytes(xml));
+
+        using var handler = new DelegateHandler(_ =>
+        {
+            var resp = new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StreamContent(trackedStream),
+            };
+            resp.Content.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+            return Task.FromResult(resp);
+        });
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost") };
+
+        var received = new List<int>();
+        await foreach (int item in client.GetFromXmlAsAsyncEnumerable<int>("/items"))
+        {
+            received.Add(item);
+        }
+
+        Assert.Equal([10, 20, 30], received);
+        Assert.True(trackedStream.IsDisposed);
+    }
+
+    [Fact]
+    public async Task HttpClient_extensions_propagate_non_2xx_errors_and_dispose_response()
+    {
+        var trackedStream = new TrackingMemoryStream("<Error>boom</Error>"u8.ToArray());
+        using var handler = new DelegateHandler(_ =>
+        {
+            var resp = new HttpResponseMessage(HttpStatusCode.BadRequest)
+            {
+                Content = new StreamContent(trackedStream),
+            };
+            return Task.FromResult(resp);
+        });
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost") };
+
+        await Assert.ThrowsAsync<HttpRequestException>(async () =>
+            await client.GetFromXmlAsync<HttpOrderDto>("/fail"));
+        Assert.True(trackedStream.IsDisposed);
+    }
+
+    [Fact]
+    public async Task XmlContent_supports_custom_media_type_utf16be_quoted_charset_and_does_not_mutate_caller_header()
+    {
+        HttpOrderDto sample = CreateSample(1);
+        sample.Customer = "Café";
+
+        // Caller's MediaTypeHeaderValue must not be mutated
+        var callerMediaType = new MediaTypeHeaderValue("text/xml") { CharSet = "utf-16be" };
+        using XmlContent utf16BeContent = XmlContent.Create(sample, callerMediaType);
+        callerMediaType.CharSet = "us-ascii";
+        Assert.Equal("utf-16be", utf16BeContent.Headers.ContentType?.CharSet);
+
+        byte[] utf16BeBytes = await utf16BeContent.ReadAsByteArrayAsync();
+        Assert.True(utf16BeBytes.Length >= 2 && utf16BeBytes[0] == 0xFE && utf16BeBytes[1] == 0xFF); // UTF-16BE BOM
+
+        HttpOrderDto? fromUtf16Be = await utf16BeContent.ReadFromXmlAsync<HttpOrderDto>();
+        Assert.NotNull(fromUtf16Be);
+        Assert.Equal("Café", fromUtf16Be.Customer);
+
+        // Quoted charset="utf-8"
+        byte[] utf8Bytes = Serializer.SerializeToUtf8Bytes(sample);
+        using var quotedContent = new ByteArrayContent(utf8Bytes);
+        quotedContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "\"utf-8\"" };
+        HttpOrderDto? fromQuoted = await quotedContent.ReadFromXmlAsync<HttpOrderDto>();
+        Assert.NotNull(fromQuoted);
+        Assert.Equal("Café", fromQuoted.Customer);
+
+        // Strict lossy charset rejection on XmlContent (unrepresentable non-ASCII char under us-ascii)
+        using XmlContent asciiContent = XmlContent.Create(sample, new MediaTypeHeaderValue("application/xml") { CharSet = "us-ascii" });
+        await Assert.ThrowsAsync<EncoderFallbackException>(async () => await asciiContent.ReadAsByteArrayAsync());
+    }
+
+    [Fact]
+    public async Task ReadFromXmlAsync_rejects_unpaired_utf16_surrogate_and_disposes_stream_on_failure()
+    {
+        // UTF-16LE BOM + unpaired high surrogate 0xD800
+        byte[] badUtf16 = [0xFF, 0xFE, .. Encoding.Unicode.GetBytes("<HttpOrder xmlns=\"urn:stx:http:v1\" id=\"1\"><Customer>"), 0x00, 0xD8, .. Encoding.Unicode.GetBytes("</Customer></HttpOrder>")];
+        var badUtf16Stream = new TrackingMemoryStream(badUtf16);
+        using var badUtf16Content = new StreamContent(badUtf16Stream);
+        badUtf16Content.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-16" };
+        await Assert.ThrowsAsync<DecoderFallbackException>(async () =>
+            await badUtf16Content.ReadFromXmlAsync<HttpOrderDto>());
+        Assert.True(badUtf16Stream.IsDisposed);
+
+        // Malformed UTF-8 XML still disposes stream
+        var badXmlStream = new TrackingMemoryStream("<broken"u8.ToArray());
+        using var badXmlContent = new StreamContent(badXmlStream);
+        badXmlContent.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+        await Assert.ThrowsAsync<XmlProcessingException>(async () =>
+            await badXmlContent.ReadFromXmlAsync<HttpOrderDto>());
+        Assert.True(badXmlStream.IsDisposed);
+    }
+
+    [Fact]
+    public async Task AsyncEnumerable_validates_null_eagerly_defers_send_and_disposes_on_early_break_and_cancellation()
+    {
+        // Eager null check before enumeration starts
+        Assert.Throws<ArgumentNullException>(() => ((HttpContent)null!).ReadFromXmlAsAsyncEnumerable<int>());
+
+        int sendCount = 0;
+        TrackingMemoryStream? lastStream = null;
+        using var handler = new DelegateHandler((_, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            sendCount++;
+            lastStream = new TrackingMemoryStream(Encoding.UTF8.GetBytes("<List><Item>1</Item><Item>2</Item><Item>3</Item></List>"));
+            var resp = new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(lastStream) };
+            resp.Content.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = "utf-8" };
+            return Task.FromResult(resp);
+        });
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost") };
+
+        // Creating the enumerable must NOT send the HTTP request eagerly
+        IAsyncEnumerable<int> deferred = client.GetFromXmlAsAsyncEnumerable<int>("/deferred");
+        Assert.Equal(0, sendCount);
+
+        // Early break disposes response & stream
+        await foreach (int value in deferred)
+        {
+            Assert.Equal(1, value);
+            break;
+        }
+
+        Assert.Equal(1, sendCount);
+        Assert.NotNull(lastStream);
+        Assert.True(lastStream.IsDisposed);
+
+        // .WithCancellation(ct) cancels the deferred send
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+        {
+            await foreach (int _ in client.GetFromXmlAsAsyncEnumerable<int>("/cancelled").WithCancellation(cts.Token))
+            {
+            }
+        });
+        Assert.Equal(1, sendCount);
+    }
+
+    [Fact]
+    public async Task HttpClient_extensions_honor_cancellation_before_sending()
+    {
+        using var cts = new CancellationTokenSource();
+        await cts.CancelAsync();
+
+        using var handler = new DelegateHandler((_, ct) =>
+        {
+            ct.ThrowIfCancellationRequested();
+            return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK));
+        });
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost") };
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await client.PostAsXmlAsync("/cancel", CreateSample(1), cancellationToken: cts.Token));
+    }
+
+    [Theory]
+    [InlineData(false, 4)]
+    [InlineData(true, 4)]
+    [InlineData(true, 7000)] // >1 MiB end-to-end streaming over real Kestrel (AllowSynchronousIO = false)
+    public async Task HttpClient_verbs_round_trip_against_live_kestrel_aspnetcore_server(bool useSourceGen, int lineCount)
+    {
+        await using WebApplication app = await StartKestrelServerAsync(useSourceGen);
+        string baseUrl = app.Services.GetRequiredService<IServer>()
+            .Features.Get<IServerAddressesFeature>()!
+            .Addresses.First();
+
+        using var client = new HttpClient { BaseAddress = new Uri(baseUrl), Timeout = TimeSpan.FromSeconds(60) };
+        HttpOrderDto payload = CreateSample(lineCount);
+
+        // 1. POST
+        using HttpResponseMessage postResp = useSourceGen
+            ? await client.PostAsXmlAsync("/api/http-orders/echo", payload, HttpXmlTestContext.Default)
+            : await client.PostAsXmlAsync("/api/http-orders/echo", payload);
+        postResp.EnsureSuccessStatusCode();
+        HttpOrderDto? postEcho = useSourceGen
+            ? await postResp.Content.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default)
+            : await postResp.Content.ReadFromXmlAsync<HttpOrderDto>();
+        AssertOrderEqual(payload, postEcho);
+
+        // 2. PUT (Uri overload)
+        using HttpResponseMessage putResp = useSourceGen
+            ? await client.PutAsXmlAsync(new Uri("/api/http-orders/put", UriKind.Relative), payload, HttpXmlTestContext.Default)
+            : await client.PutAsXmlAsync(new Uri("/api/http-orders/put", UriKind.Relative), payload);
+        putResp.EnsureSuccessStatusCode();
+        HttpOrderDto? putEcho = await putResp.Content.ReadFromXmlAsync<HttpOrderDto>();
+        AssertOrderEqual(payload, putEcho);
+
+        // 3. PATCH
+        using HttpResponseMessage patchResp = useSourceGen
+            ? await client.PatchAsXmlAsync("/api/http-orders/patch", payload, HttpXmlTestContext.Default)
+            : await client.PatchAsXmlAsync("/api/http-orders/patch", payload);
+        patchResp.EnsureSuccessStatusCode();
+        HttpOrderDto? patchEcho = await patchResp.Content.ReadFromXmlAsync<HttpOrderDto>();
+        AssertOrderEqual(payload, patchEcho);
+
+        // 4. GET
+        HttpOrderDto? got = useSourceGen
+            ? await client.GetFromXmlAsync<HttpOrderDto>("/api/http-orders/sample", HttpXmlTestContext.Default)
+            : await client.GetFromXmlAsync<HttpOrderDto>("/api/http-orders/sample");
+        Assert.NotNull(got);
+        Assert.Equal("GET-1", got.Id);
+
+        // 5. DELETE
+        HttpOrderDto? deleted = useSourceGen
+            ? await client.DeleteFromXmlAsync<HttpOrderDto>("/api/http-orders/42", HttpXmlTestContext.Default)
+            : await client.DeleteFromXmlAsync<HttpOrderDto>("/api/http-orders/42");
+        Assert.NotNull(deleted);
+        Assert.Equal("DEL-42", deleted.Id);
+    }
+
+    private static async Task<WebApplication> StartKestrelServerAsync(bool useSourceGen)
+    {
+        WebApplicationBuilder builder = WebApplication.CreateBuilder();
+        builder.Logging.ClearProviders();
+        builder.WebHost.UseKestrel(options =>
+        {
+            options.AllowSynchronousIO = false;
+            options.Limits.MaxRequestBodySize = 32 * 1024 * 1024;
+            options.Listen(IPAddress.Loopback, 0);
+        });
+
+        IMvcBuilder mvc = builder.Services.AddControllers()
+            .AddApplicationPart(typeof(HttpOrdersController).Assembly);
+        if (useSourceGen)
+        {
+            mvc.AddSystemTextXmlFormatters(HttpXmlTestContext.Default);
+        }
+        else
+        {
+            mvc.AddSystemTextXmlFormatters();
+        }
+
+        WebApplication app = builder.Build();
+        app.MapControllers();
+        await app.StartAsync();
+        return app;
+    }
+
+    private static void AssertOrderEqual(HttpOrderDto expected, HttpOrderDto? actual)
+    {
+        Assert.NotNull(actual);
+        Assert.Equal(expected.Id, actual.Id);
+        Assert.Equal(expected.Customer, actual.Customer);
+        Assert.Equal(expected.Total, actual.Total);
+        Assert.Equal(expected.Lines.Count, actual.Lines.Count);
+        for (int i = 0; i < expected.Lines.Count; i++)
+        {
+            Assert.Equal(expected.Lines[i].Sequence, actual.Lines[i].Sequence);
+            Assert.Equal(expected.Lines[i].Sku, actual.Lines[i].Sku);
+            Assert.Equal(expected.Lines[i].Price, actual.Lines[i].Price);
+        }
+    }
+
+    private sealed class DelegateHandler : HttpMessageHandler
+    {
+        private readonly Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> _handler;
+
+        public DelegateHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> handler)
+            => _handler = (req, _) => handler(req);
+
+        public DelegateHandler(Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> handler)
+            => _handler = handler;
+
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+            => _handler(request, cancellationToken);
+    }
+
+    private sealed class TrackingMemoryStream(byte[] buffer) : MemoryStream(buffer)
+    {
+        public bool IsDisposed { get; private set; }
+
+        protected override void Dispose(bool disposing)
+        {
+            IsDisposed = true;
+            base.Dispose(disposing);
+        }
+    }
+}
+
+[ApiController]
+[Route("api/http-orders")]
+public sealed class HttpOrdersController : ControllerBase
+{
+    [HttpPost("echo")]
+    [Consumes("application/xml")]
+    [Produces("application/xml")]
+    public ActionResult<HttpOrderDto> Echo([FromBody] HttpOrderDto order) => Ok(order);
+
+    [HttpPut("put")]
+    [Consumes("application/xml")]
+    [Produces("application/xml")]
+    public ActionResult<HttpOrderDto> Put([FromBody] HttpOrderDto order) => Ok(order);
+
+    [HttpPatch("patch")]
+    [Consumes("application/xml")]
+    [Produces("application/xml")]
+    public ActionResult<HttpOrderDto> Patch([FromBody] HttpOrderDto order) => Ok(order);
+
+    [HttpGet("sample")]
+    [Produces("application/xml")]
+    public ActionResult<HttpOrderDto> GetSample() => Ok(new HttpOrderDto { Id = "GET-1", Customer = "Sample", Total = 1m });
+
+    [HttpDelete("{id}")]
+    [Produces("application/xml")]
+    public ActionResult<HttpOrderDto> Delete(string id) => Ok(new HttpOrderDto { Id = $"DEL-{id}", Customer = "Deleted", Total = 0m });
+}
