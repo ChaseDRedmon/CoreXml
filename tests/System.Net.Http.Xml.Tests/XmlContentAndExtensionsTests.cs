@@ -242,6 +242,45 @@ public sealed class XmlContentAndExtensionsTests
     }
 
     [Fact]
+    public async Task XmlContent_and_HttpClient_extensions_support_application_fhir_xml()
+    {
+        var sample = new HttpOrderDto { Id = "FHIR-1", Customer = "Synthetic Directory Clinic", Total = 12.5m };
+        var fhirMediaType = new MediaTypeHeaderValue("application/fhir+xml") { CharSet = "utf-8" };
+
+        string? capturedContentType = null;
+        string? capturedAccept = null;
+        using var handler = new DelegateHandler(async (req, ct) =>
+        {
+            capturedContentType = req.Content?.Headers.ContentType?.ToString();
+            capturedAccept = req.Headers.Accept.ToString();
+            byte[] payload = req.Content is not null
+                ? await req.Content.ReadAsByteArrayAsync(ct)
+                : Serializer.SerializeToUtf8Bytes(sample, HttpXmlTestContext.Default);
+            var resp = new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(payload) };
+            resp.Content.Headers.ContentType = new MediaTypeHeaderValue("application/fhir+xml") { CharSet = "utf-8" };
+            return resp;
+        });
+
+        using var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost") };
+        client.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/fhir+xml"));
+
+        // POST with XmlContent(..., application/fhir+xml) + ReadFromXmlAsync
+        using XmlContent content = XmlContent.Create(sample, HttpXmlTestContext.Default, fhirMediaType);
+        using HttpResponseMessage postResp = await client.PostAsync("/fhir/Bundle", content);
+        Assert.Equal("application/fhir+xml; charset=utf-8", capturedContentType);
+        Assert.Contains("application/fhir+xml", capturedAccept, StringComparison.Ordinal);
+        HttpOrderDto? echoed = await postResp.Content.ReadFromXmlAsync<HttpOrderDto>(HttpXmlTestContext.Default);
+        Assert.NotNull(echoed);
+        Assert.Equal(sample.Id, echoed.Id);
+        Assert.Equal(sample.Customer, echoed.Customer);
+
+        // GET with GetFromXmlAsync receiving application/fhir+xml
+        HttpOrderDto? fetched = await client.GetFromXmlAsync<HttpOrderDto>("/fhir/Organization", HttpXmlTestContext.Default);
+        Assert.NotNull(fetched);
+        Assert.Equal(sample.Id, fetched.Id);
+    }
+
+    [Fact]
     public async Task ReadFromXmlAsync_rejects_unpaired_utf16_surrogate_and_disposes_stream_on_failure()
     {
         // UTF-16LE BOM + unpaired high surrogate 0xD800
