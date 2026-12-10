@@ -7,6 +7,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Milestone P9 — Streaming deserialization & direct CoreWCF bridging (`#505`–`#508`, PRs `#509`–`#513`):**
+  - Overhauled `StreamingDeserializer` to zero-overhead UTF-8 struct frames and enabled per-token multi-segment SIMD scanning in `Utf8XmlReader` (`#505`).
+  - Added compiled unwrapped pull readers (`ReflectionFastRead.Compiled`), zero-copy `[XmlText] byte[]` Base64 fast paths (reflection + source-gen), and a bounded `<= 128 KiB` known-`ContentLength` contiguous `ArrayPool<byte>` fast path in `System.Net.Http.Xml` (`#506`).
+  - Enabled direct fast-mode eligibility for multi-namespace contracts in CoreWCF `StxXmlSerializer`, routed binary properties through `CoreXmlWriter.WriteBase64`/`CoreXmlReader.ReadContentAsBase64`, and replaced dictionary namespace scoping in `CoreUtf8XmlWriter` with flat depth-indexed frames (`#507`).
+  - Added `XmlSerializerContext.TrySerialize(Type, object?, CoreXmlWriter)` / `TryDeserialize(Type, CoreXmlReader, out object?)` with JIT-compiled reflection (`ReflectionFastWrite.CoreWriter` / `ReflectionFastRead.CoreReader`) and compile-time source-generated adapters (`XmlSerializerGenerator.CoreWriter` / `CoreReader`) over pooled `XmlDictionaryCoreXmlWriter` / part-scoped `XmlDictionaryCoreXmlReader` with `XmlDictionaryString` atom caching (`#508`).
+  - Published immutable controlled Release P9 E2E benchmark CSVs (`docs/evidence/p9-*.csv`) showing STX Source-Gen beating Native `System.Xml` on **38/38** workloads and STX Reflection on **37/38** workloads.
+- **Milestone P8 — Healthcare interoperability contracts & E2E benchmarks (`#485`–`#487`):**
+  - Added `[XmlElement(IsUnwrapped = true)]` unwrapped repeated sibling collections across reflection, fast paths, source generation, and CoreWCF.
+  - Added zero-allocation SIMD UTF-8 `byte[]` Base64 encoding/decoding across `FastUtf8Buffer`, `FastXmlReader`, `ReflectionFastWrite.Compiled`, and `System.Text.Xml.SourceGeneration`.
+  - Added synthetic clean-room healthcare interoperability contracts (`benchmarks/System.Text.Xml.Healthcare.Contracts`) and full ASP.NET Core / CoreWCF SOAP 1.2 / `HttpClient` E2E benchmarks for TEFCA/QHIN (`ITI-55`, `ITI-38`, `ITI-39`, `ITI-80`), Carequality (C-CDA R2.1 + XUA SAML 2.0), and Sequoia Project FHIR R4 Directory (`application/fhir+xml`).
+- **Core codebase consolidation & restructuring (`#488`–`#491`):**
+  - Organized `src/System.Text.Xml` into dedicated `Readers/`, `Writers/`, `Text/`, `Dtd/`, `Schema/`, `Serialization/`, and `Internal/{Conformance,FastPath,Reader,Writer}/` namespaces/folders and consolidated overlapping primitives, byte/text readers, and writer implementations.
 - **Consolidated two-tier buffered & streaming architecture (`#456`–`#461`):**
   - Native UTF-8 `Utf8XmlWriter` + pre-encoded `XmlEncodedText` literals and zero-allocation `ref struct` pull reader (`Utf8XmlReader`).
   - Incremental streaming `XmlSerializer.SerializeAsync(PipeWriter/Stream)` and resumable chunked `XmlSerializer.DeserializeAsync(PipeReader/Stream)`.

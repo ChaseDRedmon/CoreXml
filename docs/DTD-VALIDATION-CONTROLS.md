@@ -13,8 +13,7 @@ not malformed XML. A nonvalidating reader may accept the invalid control.
 
 `XmlSerializerOptions.ValidateInternalDtd(Stream/TextReader)` is a separate
 whole-document consumer of the real candidate event facade, not of this oracle
-or its catalog expectations. See [the exact public result contract and remaining
-gates](PARSER-FEASIBILITY.md#p-dtd-public-validator-api-whole-document-validity-source-only).
+or its catalog expectations. See the historical parser-feasibility design note (`p-dtd-public-validator-api-whole-document-validity-source-only`) for the public result contract and remaining gates.
 It requires frozen `AllowDtd=true`, `UseNativeReader=false` before input and
 retains strict byte decoding, bounded priming, borrowed input, namespaces,
 quotas, failure normalization and unconditional external-resource denial.
@@ -925,7 +924,7 @@ The runner serializes actual validated events and retains its successful EOF,
 diagnostic and dependency gates. All eight prior rows, repairs and Third Form
 classifications remain unchanged.
 
-[Third Form controls](THIRD-FORM-CONTROLS.md#ninth-original-sun-sa01-4148)
+Historical Third Form control notes (`ninth-original-sun-sa01-4148`)
 record the distinct 156-byte original OUTPUT and independent 142-byte Third
 Form expectation, including exact bytes/hashes. Neither catalog nor OUTPUT
 is a validation dependency; there is no original OUTPUT3 comparison. The compiled nine-case check produced the expected 142 bytes. The verifier rejects the catalog OUTPUT substitution even when its length and digest are recomputed.
@@ -948,7 +947,7 @@ reject-all reader resolver. This is not the native validating event stream;
 that stream still supplies the actual default attribute and body. Missing,
 mismatched or extra notation/entity shapes are unsupported, never raw DTD copies.
 The existing successful validating EOF/diagnostic/dependency gates still apply.
-See [Third Form controls](THIRD-FORM-CONTROLS.md#tenth-original-valid-sa-091).
+See historical Third Form control notes (`tenth-original-valid-sa-091`).
 
 Zero resolver requests in the validating report concern its resolver only;
 the separate metadata route denies all resolution/retrieval but has no report
@@ -1015,7 +1014,7 @@ are omitted; all prior result rows omit this additive property.
 Catalog OUTPUT members `out/007.xml` and `out/005.xml` are authenticated separately
 in Python, never resolver dependencies or original OUTPUT3. Both are 19 bytes,
 SHA-256 `47a1224f5d7888088f53628f25cccd6256a573b000e4fa78fd89aea6cbe15078`.
-See [Third Form derivation](THIRD-FORM-CONTROLS.md#external-subsetpe-chain-007-then-005).
+See historical Third Form derivation notes (`external-subsetpe-chain-007-then-005`).
 Source authorship and Python byte checks are not compilation or runtime acceptance.
 
 ## Fourteenth and fifteenth originals: standalone external markup

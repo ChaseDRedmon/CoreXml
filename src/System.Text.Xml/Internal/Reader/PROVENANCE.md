@@ -1470,7 +1470,7 @@ The original 252-byte E13 fixture now produces the preserved ent2 reference at 7
 Both Stream reports change exactly those three rows to accept/pass; all other rows and input hashes
 are unchanged, and decoded-name reports remain byte-identical. This is bounded nonvalidating-profile
 evidence, not full XML conformance or general DOM/helper compatibility. Local receipts and reviews:
-[Loop40 evidence](../../artifacts/loop40-discovery-20261109T011635Z/).
+historical local `loop40-discovery-20261109T011635Z` archive.
 
 ## Pinned upstream basis
 
@@ -1739,8 +1739,8 @@ Original E13 is a content reference, not an attribute reference: ent2 at 7:6. Th
 post-reference position did not establish its actual context. It still fails MalformedSubset and remains
 an acceptance mismatch; no empty substitution, EntityReference value API, unread-PE continuation, external
 permission, complete declaration-order/standalone policy or production integration is introduced.
-See [source/test/evidence](../../docs/evidence/unresolved-reference-summary.json) and
-[verification checkpoint23](../../docs/VERIFICATION.md) for checks.
+See [source/test/evidence](../../../../docs/evidence/unresolved-reference-summary.json) and
+historical verification checkpoint 23 for checks.
 
 ## EntityValue policy: M23 A3-P context-aware deferral and restricted profile
 
@@ -1771,8 +1771,8 @@ passes. All historical XML/data/IDs remain, including eight M22 expectation migr
 All7755 Stream rows/fields equal M22, including unchanged E13 mismatch; no new unsupported corpus rows.
 All939 decoded-name facts remain, with an added Status field, not byte-identical reports. These checks
 are not unrestricted conformance, a normative §4.1-versus-bypass ruling, E13/standalone-provenance completion
-or production adoption. See [evidence](../../docs/evidence/entityvalue-context-deferral-summary.json),
-VERIFICATION.md checkpoint31. Historical policies and failures below are preserved, not current approval.
+or production adoption. See [evidence](../../../../docs/evidence/entityvalue-context-deferral-summary.json),
+historical verification checkpoint 31. Historical policies and failures below are preserved, not current approval.
 
 ## Historical held internal-subset binding policy (local milestone23)
 
@@ -1790,8 +1790,8 @@ No corpus expectation/input rewrite or CDATA/PE-owner shortcut is justified. Lit
 §4.4.7/§4.5 remains an unresolved interpretation; pinned native ScanLiteral calls reference verification
 with `mustBeDeclared:false`, which establishes behavior, not normative authority. M21/M22 eager standalone
 checks also need review under the same distinction. Hold M23 for mapper decision, retaining all prior
-snapshots and failures. See [evidence](../../docs/evidence/internal-subset-entityvalue-summary.json) and
-VERIFICATION.md checkpoint28. No production integration or complete-WFC/conformance claim.
+snapshots and failures. See [evidence](../../../../docs/evidence/internal-subset-entityvalue-summary.json) and
+historical verification checkpoint 28. No production integration or complete-WFC/conformance claim.
 
 ## Historical standalone raw-EntityValue missing bindings (local milestone22)
 
@@ -1815,8 +1815,8 @@ new direct-use controls retain content/attribute occurrence-record coverage afte
 Non-yes/actual-PE-frame deferral, unused cycles/root external declarations and CharRef no-rescan remain;
 this does not complete Entity Declared WFC, standalone validity or expansion-time inclusion provenance.
 No E13 acceptance, native comparison/parity or production integration. See
-[evidence](../../docs/evidence/standalone-missing-entityvalue-summary.json) and
-[verification checkpoint25](../../docs/VERIFICATION.md).
+[evidence](../../../../docs/evidence/standalone-missing-entityvalue-summary.json) and
+historical verification checkpoint 25.
 
 ## Historical standalone raw-EntityValue binding check (local milestone21)
 
@@ -1840,8 +1840,8 @@ CharRef-produced '&' is not syntax in that pass, and raw references actually rec
 are exempt. No expansion-time current-frame guard is added: relayed general-in-PE inclusion context needs
 reviewed provenance handling across content AND explicit attributes/defaults. Native source bypass does
 perform name lookup, but is not proof of parity with this completed-model check. No native differential
-execution or production integration is claimed. See [evidence](../../docs/evidence/standalone-entityvalue-summary.json)
-and [verification checkpoint24](../../docs/VERIFICATION.md).
+execution or production integration is claimed. See [evidence](../../../../docs/evidence/standalone-entityvalue-summary.json)
+and historical verification checkpoint 24.
 
 ## Cached value-chunk contract
 
