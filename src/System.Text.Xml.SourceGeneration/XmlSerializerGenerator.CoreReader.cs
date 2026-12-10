@@ -9,19 +9,21 @@ public sealed partial class XmlSerializerGenerator
     private static readonly SymbolDisplayFormat s_fullyQualifiedNullableFormat =
         SymbolDisplayFormat.FullyQualifiedFormat.AddMiscellaneousOptions(SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
 
-    private static bool CanEmitTryDeserializeCoreReader(IAssemblySymbol coreAssembly)
-    {
-        if (coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.CoreXmlFastHelper") is null)
-            return false;
-        var ctx = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializerContext");
-        var reader = coreAssembly.GetTypeByMetadataName("System.Text.Xml.CoreXmlReader");
-        if (ctx is not INamedTypeSymbol ctxType || reader is null) return false;
-        return ctxType.GetMembers("TryDeserialize").OfType<IMethodSymbol>().Any(m =>
-            !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.IsVirtual &&
-            m.ReturnType.SpecialType == SpecialType.System_Boolean &&
-            m.Parameters.Length == 3 &&
-            SymbolEqualityComparer.Default.Equals(m.Parameters[1].Type, reader));
-    }
+    private static bool CanEmitTryDeserializeCoreReader(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitTryDeserializeCoreReader", static asm =>
+        {
+            var core = CoreAssemblyCache.Get(asm);
+            if (core.GetType("System.Text.Xml.Internal.CoreXmlFastHelper") is null)
+                return false;
+            var ctx = core.GetType("System.Text.Xml.Serialization.XmlSerializerContext");
+            var reader = core.GetType("System.Text.Xml.CoreXmlReader");
+            if (ctx is not INamedTypeSymbol ctxType || reader is null) return false;
+            return ctxType.GetMembers("TryDeserialize").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.IsVirtual &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 3 &&
+                SymbolEqualityComparer.Default.Equals(m.Parameters[1].Type, reader));
+        });
 
     private static void EmitCoreReaderDeserializer(
         StringBuilder b,
@@ -31,34 +33,37 @@ public sealed partial class XmlSerializerGenerator
         string editionCheck,
         string readInteropCheck)
     {
+        var readSet = new HashSet<INamedTypeSymbol>(readModels, SymbolEqualityComparer.Default);
         foreach (var m in readModels)
         {
-            EmitCoreReadModelMethod(b, coreAssembly, module, m, readModels);
+            EmitCoreReadModelMethod(b, coreAssembly, module, m, readSet);
         }
 
-        b.AppendLine("public override bool TryDeserialize(global::System.Type type, global::System.Text.Xml.CoreXmlReader reader, out object? value) {");
-        b.AppendLine("if (reader is null) throw new global::System.ArgumentNullException(nameof(reader));");
-        b.Append("if (").Append(editionCheck).Append(readInteropCheck)
+        var w = new SourceWriter(b);
+        w.OpenBlock("public override bool TryDeserialize(global::System.Type type, global::System.Text.Xml.CoreXmlReader reader, out object? value)");
+        w.WriteLine("if (reader is null) throw new global::System.ArgumentNullException(nameof(reader));");
+        w.WriteIndented("if (");
+        w.Append(editionCheck).Append(readInteropCheck)
             .AppendLine("Options.Converters.Count != 0 || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.UnmappedMemberHandling != default || Options.MaxDepth != 64 || reader.NodeType != global::System.Text.Xml.CoreXmlNodeType.Element) { value = null; return false; }");
 
         foreach (var m in readModels)
         {
-            var full = m.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            var full = ModelSymbolCache.Get(m).FullyQualifiedName;
             var rootName = GetRoot(coreAssembly, m);
             var rootNs = GetRootNamespace(coreAssembly, m);
-            b.Append("if (type == typeof(").Append(full).AppendLine(")) {");
-            b.Append("if (!string.Equals(reader.LocalName, ").Append(Literal(rootName))
-                .Append(", global::System.StringComparison.Ordinal) || !string.Equals(reader.NamespaceURI, ").Append(Literal(rootNs))
-                .AppendLine(", global::System.StringComparison.Ordinal)) { value = null; return false; }");
-            b.AppendLine("if (global::System.Text.Xml.Internal.CoreXmlFastHelper.IsNilElement(reader)) { global::System.Text.Xml.Internal.CoreXmlFastHelper.ConsumeNilElement(reader); value = null; return true; }");
-            b.Append("value = __ReadCore_").Append(FastMethodName(m)).AppendLine("(reader, 0);");
-            b.AppendLine("return true;");
-            b.AppendLine("}");
+            w.OpenBlock($"if (type == typeof({full}))");
+            w.WriteIndented("if (!string.Equals(reader.LocalName, ");
+            w.AppendLiteral(rootName).Append(", global::System.StringComparison.Ordinal) || !string.Equals(reader.NamespaceURI, ")
+                .AppendLiteral(rootNs).AppendLine(", global::System.StringComparison.Ordinal)) { value = null; return false; }");
+            w.WriteLine("if (global::System.Text.Xml.Internal.CoreXmlFastHelper.IsNilElement(reader)) { global::System.Text.Xml.Internal.CoreXmlFastHelper.ConsumeNilElement(reader); value = null; return true; }");
+            w.WriteLine($"value = __ReadCore_{FastMethodName(m)}(reader, 0);");
+            w.WriteLine("return true;");
+            w.CloseBlock();
         }
 
-        b.AppendLine("value = null;");
-        b.AppendLine("return false;");
-        b.AppendLine("}");
+        w.WriteLine("value = null;");
+        w.WriteLine("return false;");
+        w.CloseBlock();
     }
 
     private static void EmitCoreReadModelMethod(
@@ -66,9 +71,9 @@ public sealed partial class XmlSerializerGenerator
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         INamedTypeSymbol m,
-        List<INamedTypeSymbol> readModels)
+        HashSet<INamedTypeSymbol> readSet)
     {
-        var full = m.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var full = ModelSymbolCache.Get(m).FullyQualifiedName;
         b.Append("private static ").Append(full).Append(" __ReadCore_").Append(FastMethodName(m))
             .AppendLine("(global::System.Text.Xml.CoreXmlReader r, int __depth) {");
         b.AppendLine("if (__depth >= 64) throw global::System.Text.Xml.Internal.CoreXmlFastHelper.Error(r, \"XML depth exceeds the limit of 64.\");");
@@ -261,7 +266,7 @@ public sealed partial class XmlSerializerGenerator
                 ITypeSymbol? itemType = p.Type is IArrayTypeSymbol arr ? arr.ElementType : ((INamedTypeSymbol)p.Type).TypeArguments[0];
                 var itemFull = itemType.ToDisplayString(s_fullyQualifiedNullableFormat);
                 b.Append("(__u").Append(suffix).Append(" ??= new global::System.Collections.Generic.List<").Append(itemFull).AppendLine(">()).Add(");
-                EmitCoreReadItemExpression(b, coreAssembly, itemType, readModels, "__depth + 1");
+                EmitCoreReadItemExpression(b, coreAssembly, itemType, readSet, "__depth + 1");
                 b.AppendLine(");");
             }
             else
@@ -274,7 +279,7 @@ public sealed partial class XmlSerializerGenerator
                 b.Append("if ((").Append(wordVar).Append(" & ").Append(bitLit).AppendLine(") != 0) throw global::System.Text.Xml.Internal.CoreXmlFastHelper.Error(r, $\"Duplicate member '{r.Name}'.\");");
                 b.Append(wordVar).Append(" |= ").Append(bitLit).AppendLine(";");
 
-                EmitCoreReadElementProperty(b, coreAssembly, module, p, propExpr, readModels, suffix);
+                EmitCoreReadElementProperty(b, coreAssembly, module, p, propExpr, readSet, suffix);
             }
 
             b.AppendLine("}");
@@ -339,7 +344,7 @@ public sealed partial class XmlSerializerGenerator
         IModuleSymbol module,
         IPropertySymbol p,
         string propExpr,
-        List<INamedTypeSymbol> readModels,
+        HashSet<INamedTypeSymbol> readSet,
         string suffix)
     {
         var type = p.Type;
@@ -375,7 +380,7 @@ public sealed partial class XmlSerializerGenerator
             EmitCoreReadDirectScalarExpr(b, namedScalar);
             b.AppendLine(";");
         }
-        else if (unwrapped is INamedTypeSymbol namedModel && readModels.Exists(rm => SymbolEqualityComparer.Default.Equals(rm, namedModel)))
+        else if (unwrapped is INamedTypeSymbol namedModel && readSet.Contains(namedModel))
         {
             b.Append(propExpr).Append(" = __ReadCore_").Append(FastMethodName(namedModel)).AppendLine("(r, __depth + 1);");
         }
@@ -406,7 +411,7 @@ public sealed partial class XmlSerializerGenerator
                 b.Append("if (!string.Equals(r.LocalName, ").Append(itemName).Append(", global::System.StringComparison.Ordinal) || !string.Equals(r.NamespaceURI, ").Append(itemNs)
                     .AppendLine(", global::System.StringComparison.Ordinal)) { r.Skip(); continue; }");
                 b.Append("__col").Append(suffix).AppendLine(".Add(");
-                EmitCoreReadItemExpression(b, coreAssembly, itemType, readModels, "__depth + 2");
+                EmitCoreReadItemExpression(b, coreAssembly, itemType, readSet, "__depth + 2");
                 b.AppendLine(");");
                 b.AppendLine("continue;");
                 b.AppendLine("}");
@@ -428,7 +433,7 @@ public sealed partial class XmlSerializerGenerator
         StringBuilder b,
         IAssemblySymbol coreAssembly,
         ITypeSymbol itemType,
-        List<INamedTypeSymbol> readModels,
+        HashSet<INamedTypeSymbol> readSet,
         string depthExpr)
     {
         var unwrapped = UnwrapNullable(coreAssembly, itemType);
@@ -459,7 +464,7 @@ public sealed partial class XmlSerializerGenerator
         {
             EmitCoreReadDirectScalarExpr(b, namedScalar);
         }
-        else if (unwrapped is INamedTypeSymbol namedModel && readModels.Exists(rm => SymbolEqualityComparer.Default.Equals(rm, namedModel)))
+        else if (unwrapped is INamedTypeSymbol namedModel && readSet.Contains(namedModel))
         {
             b.Append("__ReadCore_").Append(FastMethodName(namedModel)).Append("(r, ").Append(depthExpr).Append(')');
         }

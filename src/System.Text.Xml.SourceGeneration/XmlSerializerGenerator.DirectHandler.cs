@@ -7,6 +7,12 @@ namespace System.Text.Xml.SourceGeneration;
 
 public sealed partial class XmlSerializerGenerator
 {
+    private static bool SupportsDirectCapability(IAssemblySymbol coreAssembly, string memberName) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("Direct:" + memberName, asm =>
+            CoreAssemblyCache.Get(asm).GetType("System.Text.Xml.Serialization.Metadata.XmlTypeInfo")
+                ?.GetMembers(memberName).OfType<IFieldSymbol>().SingleOrDefault() is
+                { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true });
+
     // Optional capability: a binding miss leaves the existing metadata expression untouched.
     private static string? DirectHandler(IAssemblySymbol coreAssembly, IModuleSymbol module,
         (SemanticModel Model, int Position) binding, INamedTypeSymbol model)
@@ -15,15 +21,14 @@ public sealed partial class XmlSerializerGenerator
             model.ContainingType is not null || model.IsGenericType || model.DeclaredAccessibility != Accessibility.Public ||
             model.BaseType?.SpecialType != SpecialType.System_Object ||
             model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
-            MappedFields(coreAssembly, model).Any() || UnmappedAttribute(model, coreAssembly) is not null ||
+            MappedFields(coreAssembly, model).Length != 0 || UnmappedAttribute(model, coreAssembly) is not null ||
             ScalarConstructor(coreAssembly, module, model, out _) is not null ||
             model.InstanceConstructors.Any(c => Find(coreAssembly, c, Constructor) is not null) ||
-            Find(coreAssembly, model, Include) is not null ||
+            ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).HasXmlInclude ||
             AllProperties(model).Any(p => p.IsRequired || p.SetMethod?.IsInitOnly == true ||
                 GetCreationHandling(coreAssembly, p) is not null || GetIgnoreCondition(coreAssembly, p) is not (null or 0 or 3)) ||
             AllFields(model).Any(f => f.IsRequired) ||
-            s_xmlOnCallbackNames.Any(name => model.AllInterfaces.Any(i =>
-                SymbolEqualityComparer.Default.Equals(i, coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.IXmlOn" + name)))))
+            ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).HasXmlOnCallback)
             return null;
         var zero = model.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0 &&
             c.DeclaredAccessibility == Accessibility.Public && !c.IsVararg && !IsErrorObsolete(c));
@@ -33,40 +38,30 @@ public sealed partial class XmlSerializerGenerator
         bool defaultNamespace = rootNamespace.Length != 0;
         bool hasText = properties.Any(p => string.Equals(GetKind(coreAssembly, p), "Text", StringComparison.Ordinal));
         if (properties.Any(p => ScalarKind(p) is SpecialType.System_Int64 or SpecialType.System_Decimal) &&
-            (defaultNamespace || hasText || coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo")
-                ?.GetMembers("SupportsDirectWideNumericHandlers").OfType<IFieldSymbol>().SingleOrDefault() is not
-                { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true }))
+            (defaultNamespace || hasText || !SupportsDirectCapability(coreAssembly, "SupportsDirectWideNumericHandlers")))
             return null;
         if (properties.Any(p => AdditionalIntegral(ScalarKind(p))) &&
             (defaultNamespace || hasText || properties.Any(p => AdditionalIntegral(ScalarKind(p)) && NullableScalar(p)) ||
-             coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo")
-                ?.GetMembers("SupportsDirectIntegralWidthHandlers").OfType<IFieldSymbol>().SingleOrDefault() is not
-                { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true }))
+             !SupportsDirectCapability(coreAssembly, "SupportsDirectIntegralWidthHandlers")))
             return null;
         var nullOmitted = AllProperties(model).Where(p => GetIgnoreCondition(coreAssembly, p) == 3).ToArray();
         if (nullOmitted.Length != 0 && (defaultNamespace || hasText ||
             nullOmitted.Any(p => !properties.Contains(p, SymbolEqualityComparer.Default) || !string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal) ||
                 Find(coreAssembly, p, Required) is not null || (p.Type.SpecialType != SpecialType.System_String && !NullableScalar(p))) ||
-            coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo")
-                ?.GetMembers("SupportsDirectNullOmissionHandlers").OfType<IFieldSymbol>().SingleOrDefault() is not
-                { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true }))
+            !SupportsDirectCapability(coreAssembly, "SupportsDirectNullOmissionHandlers")))
             return null;
         if (defaultNamespace && (!DirectNamespace(rootNamespace) || hasText ||
             !properties.Any(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal)) ||
             properties.Any(p => string.Equals(GetKind(coreAssembly, p), "Attribute"
 , StringComparison.Ordinal) ? GetNamespace(coreAssembly, p).Length != 0 || p.Type.SpecialType is not (SpecialType.System_Int32 or SpecialType.System_Boolean)
                 : !DirectNamespace(GetNamespace(coreAssembly, p)) || NullableScalar(p)) ||
-            coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo")
-                ?.GetMembers("SupportsDirectDefaultNamespaceHandlers").OfType<IFieldSymbol>().SingleOrDefault() is not
-                { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true }))
+            !SupportsDirectCapability(coreAssembly, "SupportsDirectDefaultNamespaceHandlers")))
             return null;
         var nullableAttributes = properties.Where(p => string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal) && NullableScalar(p)).ToArray();
         if (nullableAttributes.Length != 0 && (defaultNamespace || hasText ||
             nullableAttributes.Any(p => ScalarKind(p) is not (SpecialType.System_Int32 or SpecialType.System_Boolean) ||
                 Find(coreAssembly, p, Required) is not null) ||
-            coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo")
-                ?.GetMembers("SupportsDirectNullableAttributeHandlers").OfType<IFieldSymbol>().SingleOrDefault() is not
-                { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true }))
+            !SupportsDirectCapability(coreAssembly, "SupportsDirectNullableAttributeHandlers")))
             return null;
         if (properties.Length == 0 || properties.Any(p => p.RefKind != RefKind.None ||
             GetKind(coreAssembly, p) is not ("Element" or "Attribute" or "Text") ||
@@ -78,30 +73,25 @@ public sealed partial class XmlSerializerGenerator
             (hasText && string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal) && p.Type.SpecialType == SpecialType.System_String))) return null;
         if (hasText && (properties.Where(p => string.Equals(GetKind(coreAssembly, p), "Text", StringComparison.Ordinal)).Take(2).Count() != 1 ||
             properties.Any(p => string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal)) ||
-            coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo")
-                ?.GetMembers("SupportsDirectTextHandlers").OfType<IFieldSymbol>().SingleOrDefault() is not
-                { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true }))
+            !SupportsDirectCapability(coreAssembly, "SupportsDirectTextHandlers")))
             return null;
 
         // Nullable elements use the same constructor but need explicit admission by the actual Core.
         if (properties.Any(p => NullableScalar(p) && string.Equals(GetKind(coreAssembly, p), "Element", StringComparison.Ordinal)) &&
-            coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo")
-                ?.GetMembers("SupportsDirectNullableElementHandlers").OfType<IFieldSymbol>().SingleOrDefault() is not
-                { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true })
+            !SupportsDirectCapability(coreAssembly, "SupportsDirectNullableElementHandlers"))
             return null;
 
         // The original handler constructor also exists on older Core binaries, but their
         // metadata guard allows elements only. Don't emit the widened contract against them.
         if (properties.Any(p => string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal)) &&
-            coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo")
-                ?.GetMembers("SupportsDirectAttributeHandlers").OfType<IFieldSymbol>().SingleOrDefault() is not
-                { DeclaredAccessibility: Accessibility.Public, IsConst: true, Type.SpecialType: SpecialType.System_Boolean, ConstantValue: true })
+            !SupportsDirectCapability(coreAssembly, "SupportsDirectAttributeHandlers"))
             return null;
 
         var compilation = binding.Model.Compilation;
-        var writer = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Utf8XmlWriter");
-        var info = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlTypeInfo`1");
-        var propertyInfo = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlPropertyInfo");
+        var core = CoreAssemblyCache.Get(coreAssembly);
+        var writer = core.GetType("System.Text.Xml.Utf8XmlWriter");
+        var info = core.GetType("System.Text.Xml.Serialization.Metadata.XmlTypeInfo`1");
+        var propertyInfo = core.GetType("System.Text.Xml.Serialization.Metadata.XmlPropertyInfo");
         var framework = compilation.GetSpecialType(SpecialType.System_Object).ContainingAssembly;
         INamedTypeSymbol? Framework(string name) => framework.GetTypeByMetadataName(name) ?? framework.ResolveForwardedType(name);
         var action = Framework("System.Action`2");
