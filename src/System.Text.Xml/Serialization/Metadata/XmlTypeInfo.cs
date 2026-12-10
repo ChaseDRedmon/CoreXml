@@ -262,9 +262,13 @@ public class XmlTypeInfo
 
     internal readonly Dictionary<(string, string, XmlMemberKind), int> Lookup = new();
     private object? _caseInsensitiveCache;
+    private Utf8MemberLookup? _utf8Lookup;
+    private Utf8MemberLookup? _utf8LookupIgnoreCase;
     internal readonly XmlPropertyInfo[] PropertyArray;
     internal readonly bool HasNonScalarElement;
     internal readonly bool HasAttributes;
+    internal readonly bool HasPopulateProperties;
+    internal readonly bool HasRequiredProperties;
     internal const string DiscriminatorNamespace = "urn:system-text-xml:polymorphism:v1";
     internal XmlTypeInfo? PolymorphicBase { get; }
     public IReadOnlyDictionary<string, XmlTypeInfo>? DerivedTypes { get; }
@@ -305,6 +309,8 @@ public class XmlTypeInfo
         _caseInsensitiveCache = definition._caseInsensitiveCache;
         HasNonScalarElement = definition.HasNonScalarElement;
         HasAttributes = definition.HasAttributes;
+        HasPopulateProperties = definition.HasPopulateProperties;
+        HasRequiredProperties = definition.HasRequiredProperties;
         TextIndex = definition.TextIndex;
         OnSerializing = definition.OnSerializing;
         OnSerialized = definition.OnSerialized;
@@ -374,6 +380,10 @@ public class XmlTypeInfo
                 HasAttributes = true;
             if (p.Kind == XmlMemberKind.Element && !p.IsScalar)
                 HasNonScalarElement = true;
+            if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
+                HasPopulateProperties = true;
+            if (p.IsRequired)
+                HasRequiredProperties = true;
             if (p.Kind != XmlMemberKind.Element && !p.IsScalar)
                 throw new NotSupportedException("Attribute and text members must have built-in scalar types.");
         }
@@ -399,6 +409,23 @@ public class XmlTypeInfo
         }
         object? winner = Interlocked.CompareExchange(ref _caseInsensitiveCache, map, null);
         return winner is Dictionary<(string, string, XmlMemberKind), int> existing ? existing : map;
+    }
+
+    internal Utf8MemberLookup GetUtf8MemberLookup(bool caseInsensitive)
+    {
+        if (!caseInsensitive)
+        {
+            Utf8MemberLookup? existing = Volatile.Read(ref _utf8Lookup);
+            if (existing is not null) return existing;
+            var built = new Utf8MemberLookup(PropertyArray, caseInsensitive: false);
+            return Interlocked.CompareExchange(ref _utf8Lookup, built, null) ?? built;
+        }
+        // Ensure case-insensitive ambiguity validation runs identically to GetCaseInsensitiveLookup().
+        _ = GetCaseInsensitiveLookup();
+        Utf8MemberLookup? existingCi = Volatile.Read(ref _utf8LookupIgnoreCase);
+        if (existingCi is not null) return existingCi;
+        var builtCi = new Utf8MemberLookup(PropertyArray, caseInsensitive: true);
+        return Interlocked.CompareExchange(ref _utf8LookupIgnoreCase, builtCi, null) ?? builtCi;
     }
 
     private protected XmlTypeInfo(Type type, string rootName, Func<object>? createObject,
@@ -574,6 +601,186 @@ public class XmlTypeInfo
     /// <remarks>Owner-declared logical slots, not inferred CLR parameters. Does not change property IsRequired or output omission.</remarks>
     public IReadOnlyList<XmlPropertyInfo> RequiredConstructorParameters { get; } = Array.Empty<XmlPropertyInfo>();
     public IReadOnlyList<XmlPropertyInfo> Properties { get; }
+}
+
+internal sealed class Utf8MemberLookup
+{
+    internal readonly struct Entry(byte[] localNameUtf8, byte[] namespaceUtf8, int propertyIndex, uint hash)
+    {
+        public readonly byte[] LocalNameUtf8 = localNameUtf8;
+        public readonly byte[] NamespaceUtf8 = namespaceUtf8;
+        public readonly int PropertyIndex = propertyIndex;
+        public readonly uint Hash = hash;
+    }
+
+    private readonly Entry[] _elements;
+    private readonly Entry[] _attributes;
+    private readonly int[]? _elementBuckets;
+    private readonly int _elementMask;
+    private readonly bool _caseInsensitive;
+    private readonly bool _allAscii;
+
+    public Utf8MemberLookup(XmlPropertyInfo[] properties, bool caseInsensitive)
+    {
+        _caseInsensitive = caseInsensitive;
+        int elemCount = 0;
+        int attrCount = 0;
+        for (int i = 0; i < properties.Length; i++)
+        {
+            XmlMemberKind kind = properties[i].Kind;
+            if (kind == XmlMemberKind.Element) elemCount++;
+            else if (kind == XmlMemberKind.Attribute) attrCount++;
+        }
+
+        _elements = elemCount == 0 ? [] : new Entry[elemCount];
+        _attributes = attrCount == 0 ? [] : new Entry[attrCount];
+        bool allAscii = true;
+        int ei = 0;
+        int ai = 0;
+        for (int i = 0; i < properties.Length; i++)
+        {
+            XmlPropertyInfo p = properties[i];
+            if (p.Kind == XmlMemberKind.Text) continue;
+            byte[] nameBytes = Encoding.UTF8.GetBytes(p.Name);
+            byte[] nsBytes = p.NamespaceUri.Length == 0 ? [] : Encoding.UTF8.GetBytes(p.NamespaceUri);
+            if (caseInsensitive && !Ascii.IsValid(nameBytes)) allAscii = false;
+            uint hash = ComputeHash(nameBytes, caseInsensitive);
+            var entry = new Entry(nameBytes, nsBytes, i, hash);
+            if (p.Kind == XmlMemberKind.Element) _elements[ei++] = entry;
+            else _attributes[ai++] = entry;
+        }
+        _allAscii = allAscii;
+
+        if (_elements.Length > 12)
+        {
+            int cap = 16;
+            while (cap < _elements.Length * 2) cap <<= 1;
+            int[] buckets = new int[cap];
+            int mask = cap - 1;
+            for (int i = 0; i < _elements.Length; i++)
+            {
+                int slot = (int)(_elements[i].Hash & (uint)mask);
+                while (buckets[slot] != 0) slot = (slot + 1) & mask;
+                buckets[slot] = i + 1;
+            }
+            _elementBuckets = buckets;
+            _elementMask = mask;
+        }
+    }
+
+    public bool TryGetElement(ReadOnlySpan<byte> localUtf8, ReadOnlySpan<byte> nsUtf8, out int propertyIndex, out bool needsStringFallback)
+    {
+        if (_elements.Length == 0)
+        {
+            propertyIndex = -1;
+            needsStringFallback = false;
+            return false;
+        }
+        if (_caseInsensitive && (!_allAscii || !Ascii.IsValid(localUtf8)))
+        {
+            propertyIndex = -1;
+            needsStringFallback = true;
+            return false;
+        }
+        needsStringFallback = false;
+        if (_elementBuckets is null)
+        {
+            Entry[] elems = _elements;
+            for (int i = 0; i < elems.Length; i++)
+            {
+                ref readonly Entry e = ref elems[i];
+                if (e.LocalNameUtf8.Length == localUtf8.Length &&
+                    e.NamespaceUtf8.Length == nsUtf8.Length &&
+                    MatchesName(e.LocalNameUtf8, localUtf8, _caseInsensitive) &&
+                    e.NamespaceUtf8.AsSpan().SequenceEqual(nsUtf8))
+                {
+                    propertyIndex = e.PropertyIndex;
+                    return true;
+                }
+            }
+            propertyIndex = -1;
+            return false;
+        }
+
+        uint hash = ComputeHash(localUtf8, _caseInsensitive);
+        int slot = (int)(hash & (uint)_elementMask);
+        int[] buckets = _elementBuckets;
+        while (true)
+        {
+            int stored = buckets[slot];
+            if (stored == 0)
+            {
+                propertyIndex = -1;
+                return false;
+            }
+            ref readonly Entry e = ref _elements[stored - 1];
+            if (e.Hash == hash &&
+                e.LocalNameUtf8.Length == localUtf8.Length &&
+                e.NamespaceUtf8.Length == nsUtf8.Length &&
+                MatchesName(e.LocalNameUtf8, localUtf8, _caseInsensitive) &&
+                e.NamespaceUtf8.AsSpan().SequenceEqual(nsUtf8))
+            {
+                propertyIndex = e.PropertyIndex;
+                return true;
+            }
+            slot = (slot + 1) & _elementMask;
+        }
+    }
+
+    public bool TryGetAttribute(ReadOnlySpan<byte> localUtf8, ReadOnlySpan<byte> nsUtf8, out int propertyIndex, out bool needsStringFallback)
+    {
+        if (_attributes.Length == 0)
+        {
+            propertyIndex = -1;
+            needsStringFallback = false;
+            return false;
+        }
+        if (_caseInsensitive && (!_allAscii || !Ascii.IsValid(localUtf8)))
+        {
+            propertyIndex = -1;
+            needsStringFallback = true;
+            return false;
+        }
+        needsStringFallback = false;
+        Entry[] attrs = _attributes;
+        for (int i = 0; i < attrs.Length; i++)
+        {
+            ref readonly Entry e = ref attrs[i];
+            if (e.LocalNameUtf8.Length == localUtf8.Length &&
+                e.NamespaceUtf8.Length == nsUtf8.Length &&
+                MatchesName(e.LocalNameUtf8, localUtf8, _caseInsensitive) &&
+                e.NamespaceUtf8.AsSpan().SequenceEqual(nsUtf8))
+            {
+                propertyIndex = e.PropertyIndex;
+                return true;
+            }
+        }
+        propertyIndex = -1;
+        return false;
+    }
+
+    private static bool MatchesName(byte[] expected, ReadOnlySpan<byte> actual, bool caseInsensitive) =>
+        caseInsensitive ? Ascii.EqualsIgnoreCase(expected, actual) : expected.AsSpan().SequenceEqual(actual);
+
+    private static uint ComputeHash(ReadOnlySpan<byte> utf8, bool caseInsensitive)
+    {
+        uint h = 2166136261u;
+        if (!caseInsensitive)
+        {
+            for (int i = 0; i < utf8.Length; i++)
+                h = (h ^ utf8[i]) * 16777619u;
+        }
+        else
+        {
+            for (int i = 0; i < utf8.Length; i++)
+            {
+                byte b = utf8[i];
+                if ((uint)(b - (byte)'A') <= ('Z' - 'A')) b = (byte)(b + 32);
+                h = (h ^ b) * 16777619u;
+            }
+        }
+        return h;
+    }
 }
 
 /// <summary>Immutable metadata associated with T; factory binding is typed, other members retain the base API.</summary>
