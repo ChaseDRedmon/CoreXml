@@ -381,6 +381,52 @@ public class SystemTextXmlFormatterTests
     }
 
     [Fact]
+    public async Task InputAndOutputFormatters_SupportApplicationFhirXmlMediaType()
+    {
+        var inputFormatter = new SystemTextXmlInputFormatter();
+        var outputFormatter = new SystemTextXmlOutputFormatter();
+
+        var writeHttp = new DefaultHttpContext();
+        writeHttp.Request.Headers.Accept = "application/fhir+xml";
+        using var responseBody = new MemoryStream();
+        writeHttp.Response.Body = responseBody;
+
+        var sample = new EchoModel { Name = "SyntheticClinic", Enabled = true, Count = 42 };
+        IReadOnlyList<string>? supported = outputFormatter.GetSupportedContentTypes("application/fhir+xml", typeof(EchoModel));
+        Assert.NotNull(supported);
+        Assert.Contains("application/fhir+xml", supported, StringComparer.Ordinal);
+
+        var writeContext = new OutputFormatterWriteContext(writeHttp, (_, _) => new StringWriter(), typeof(EchoModel), sample)
+        {
+            ContentType = "application/fhir+xml",
+            ContentTypeIsServerDefined = true,
+        };
+        Assert.True(outputFormatter.CanWriteResult(writeContext));
+        await outputFormatter.WriteResponseBodyAsync(writeContext, Encoding.UTF8);
+
+        responseBody.Position = 0;
+        var readHttp = new DefaultHttpContext();
+        readHttp.Request.ContentType = "application/fhir+xml; charset=utf-8";
+        readHttp.Request.Body = responseBody;
+
+        var provider = new EmptyModelMetadataProvider();
+        var readContext = new InputFormatterContext(
+            readHttp,
+            modelName: "",
+            modelState: new ModelStateDictionary(),
+            metadata: provider.GetMetadataForType(typeof(EchoModel)),
+            readerFactory: (s, e) => new StreamReader(s, e),
+            treatEmptyInputAsDefaultValue: false);
+        Assert.True(inputFormatter.CanRead(readContext));
+        InputFormatterResult result = await inputFormatter.ReadRequestBodyAsync(readContext, Encoding.UTF8);
+        Assert.False(result.HasError);
+        var roundTripped = Assert.IsType<EchoModel>(result.Model);
+        Assert.Equal("SyntheticClinic", roundTripped.Name);
+        Assert.True(roundTripped.Enabled);
+        Assert.Equal(42, roundTripped.Count);
+    }
+
+    [Fact]
     public async Task OutputFormatter_UsesCustomNonGenericXmlTypeInfoResolver()
     {
         var info = new XmlTypeInfo(

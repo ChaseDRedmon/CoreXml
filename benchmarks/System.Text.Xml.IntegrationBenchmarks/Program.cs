@@ -60,7 +60,7 @@ internal static class Program
             }
             else
             {
-                Console.Error.WriteLine($"Unknown argument: '{arg}'. Usage: --e2e-verify | --run-all [--suite all|aspnetcore|corewcf|tefca|carequality|healthcare] [--csv <path>] [--commit <sha>]");
+                Console.Error.WriteLine($"Unknown argument: '{arg}'. Usage: --e2e-verify | --run-all [--suite all|aspnetcore|corewcf|tefca|carequality|fhir|healthcare] [--csv <path>] [--commit <sha>]");
                 return 2;
             }
         }
@@ -89,6 +89,10 @@ internal static class Program
             {
                 await CarequalityBenchmarks.VerifyAllAsync().ConfigureAwait(false);
             }
+            if (suiteFilter is "all" or "fhir" or "healthcare")
+            {
+                await FhirDirectoryBenchmarks.VerifyAllAsync().ConfigureAwait(false);
+            }
             Console.WriteLine($"[e2e-verify] ALL PASSED in {sw.Elapsed.TotalSeconds:F2}s.");
             return 0;
         }
@@ -110,6 +114,10 @@ internal static class Program
         {
             await CarequalityBenchmarks.VerifyAllAsync().ConfigureAwait(false);
         }
+        if (suiteFilter is "all" or "fhir" or "healthcare")
+        {
+            await FhirDirectoryBenchmarks.VerifyAllAsync().ConfigureAwait(false);
+        }
 
         var allRows = new List<E2eBenchmarkRow>();
         if (suiteFilter is "all" or "aspnetcore")
@@ -127,6 +135,10 @@ internal static class Program
         if (suiteFilter is "all" or "carequality" or "healthcare")
         {
             allRows.AddRange(await CarequalityBenchmarks.RunBenchmarksAsync().ConfigureAwait(false));
+        }
+        if (suiteFilter is "all" or "fhir" or "healthcare")
+        {
+            allRows.AddRange(await FhirDirectoryBenchmarks.RunBenchmarksAsync().ConfigureAwait(false));
         }
 
         BenchmarkMetrics.PrintSummaryTable(allRows);
