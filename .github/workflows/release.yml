@@ -47,7 +47,7 @@ jobs:
           cargo build --locked --release --manifest-path tools/stx-workflow/Cargo.toml
           dotnet build System.Text.Xml.slnx -c Release
           tools/stx-workflow/target/release/stx-workflow verify-packages "$RUNNER_TEMP/verify-release" --configuration Release --consumer-configuration Release
-      - name: Pack net10.0 packages (Core, SourceGeneration, AspNetCore)
+      - name: Pack net10.0 packages (Core, SourceGeneration, AspNetCore, Net.Http.Xml)
         shell: bash
         env:
           PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
@@ -62,6 +62,7 @@ jobs:
           dotnet pack src/System.Text.Xml/System.Text.Xml.csproj -c Release -o "$out" "${ver_args[@]}"
           dotnet pack src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj -c Release -o "$out" "${ver_args[@]}"
           dotnet pack src/System.Text.Xml.AspNetCore/System.Text.Xml.AspNetCore.csproj -c Release -o "$out" "${ver_args[@]}"
+          dotnet pack src/System.Net.Http.Xml/System.Net.Http.Xml.csproj -c Release -o "$out" "${ver_args[@]}"
       - uses: actions/setup-dotnet@v6
         with:
           dotnet-version: 11.0.100
