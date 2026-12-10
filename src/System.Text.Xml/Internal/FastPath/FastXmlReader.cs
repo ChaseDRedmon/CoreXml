@@ -466,6 +466,18 @@ public ref struct FastXmlReader
 
     public bool TryReadBase64(out byte[] value)
     {
+        if (StructuralError)
+        {
+            value = [];
+            return false;
+        }
+        if (IsSelfClosing)
+        {
+            IsSelfClosing = false;
+            PopNamespace();
+            value = [];
+            return true;
+        }
         int start = _i;
         int lt = _bytes.Slice(start).IndexOf((byte)'<');
         if (lt < 0 || start + lt + 1 >= _bytes.Length)

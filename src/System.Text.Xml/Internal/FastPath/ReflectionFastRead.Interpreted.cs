@@ -48,7 +48,11 @@ internal static partial class ReflectionFastRead
             }
         }
 
-        if (!r.IsSelfClosing)
+        if (plan.TextProp is { } textProp)
+        {
+            if (!ReadTextPropHelper(textProp, obj, ref r, ref seenMask)) return false;
+        }
+        else if (!r.IsSelfClosing)
         {
             FastReadProp[] elems = plan.Elements;
             object?[]? unwrappedBuilders = plan.HasUnwrappedCollections ? new object?[elems.Length] : null;

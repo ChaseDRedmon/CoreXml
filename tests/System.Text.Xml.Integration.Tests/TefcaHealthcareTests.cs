@@ -156,7 +156,7 @@ public sealed class TefcaHealthcareTests
             var doc = Assert.Single(actual.Documents!);
             Assert.Equal("Document001", doc.Id);
             Assert.Equal(expected.Documents![0].Content, doc.Content);
-        }, expectSourceGenFastPath: false);
+        }, expectSourceGenFastPath: true);
 
         await VerifyFullParityAsync(resp, (expected, actual) =>
         {
