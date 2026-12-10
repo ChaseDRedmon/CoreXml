@@ -1,6 +1,8 @@
 using System.Buffers.Text;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text.Xml.Internal;
 
 namespace System.Text.Xml;
@@ -60,7 +62,7 @@ internal static class Scalar
     internal static string FormatDeclared(object value, Type type)
     {
         var actualType = Nullable.GetUnderlyingType(type) ?? type;
-        if (!actualType.IsInstanceOfType(value)) ThrowHelper.ThrowArgumentException($"Value is not assignable to '{type}'.");
+        if (!actualType.IsInstanceOfType(value)) ThrowHelper.ThrowValueNotAssignable(type);
         return Format(value, type);
     }
 
@@ -172,6 +174,8 @@ internal static class Scalar
         return result;
     }
 
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static string FormatUnsupported(Type type)
     {
         ThrowHelper.ThrowNotAScalarXmlValue(type);

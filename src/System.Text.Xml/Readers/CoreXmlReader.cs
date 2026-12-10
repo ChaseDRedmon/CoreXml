@@ -68,7 +68,7 @@ public abstract partial class CoreXmlReader : IDisposable, ICoreXmlNamespaceReso
         CheckReaderOperation();
         ThrowIfReaderFailed();
         if (Settings?.EventObservation == true)
-            throw new NotSupportedException("Composite value operations are unsupported by the event reader; use Read and ReadAttributeValue.");
+            ThrowHelper.ThrowNotSupportedException("Composite value operations are unsupported by the event reader; use Read and ReadAttributeValue.");
     }
 
     public virtual bool CanResolveEntity => false;
@@ -96,7 +96,7 @@ public abstract partial class CoreXmlReader : IDisposable, ICoreXmlNamespaceReso
     {
         CheckCompositeOperation();
         if (NodeType != CoreXmlNodeType.Element)
-            throw new InvalidOperationException("ReadSubtree() can be called only if the reader is on an element node.");
+            ThrowHelper.ThrowInvalidOperationException("ReadSubtree() can be called only if the reader is on an element node.");
         return new CoreXmlSubtreeReader(this);
     }
     public virtual string ReadInnerXml() { CheckCompositeOperation(); return CoreXmlFragmentRenderer.Read(this, outer: false); }

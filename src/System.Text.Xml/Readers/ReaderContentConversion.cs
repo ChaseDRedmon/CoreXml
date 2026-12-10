@@ -4,7 +4,9 @@
 // See Internal/Reader/DOTNET-LICENSE.txt for the license text.
 
 using System.Collections;
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace System.Text.Xml;
 
@@ -38,7 +40,7 @@ internal static class ReaderContentConversion
         {
             decimal number = (decimal)Scalar.Parse(value, typeof(decimal));
             if (number < ulong.MinValue || number > ulong.MaxValue)
-                throw Overflow(number.ToString(NumberFormatInfo.InvariantInfo), "UInt64");
+                ThrowOverflow(number.ToString(NumberFormatInfo.InvariantInfo), "UInt64");
             return (ulong)number;
         }
 
@@ -78,7 +80,8 @@ internal static class ReaderContentConversion
             if (itemType == typeof(Uri)) return ToArray<Uri>(value);
         }
 
-        throw new InvalidCastException($"Xml type 'List of xdt:untypedAtomic' does not support a conversion from Clr type 'String' to Clr type '{destinationType.Name}'.");
+        ThrowHelper.ThrowInvalidCastException($"Xml type 'List of xdt:untypedAtomic' does not support a conversion from Clr type 'String' to Clr type '{destinationType.Name}'.");
+        return null!;
     }
 
     private static T[] ToArray<T>(string value)
@@ -93,12 +96,14 @@ internal static class ReaderContentConversion
     private static long InRange(long value, long minimum, long maximum, string typeName)
     {
         if (value < minimum || value > maximum)
-            throw Overflow(value.ToString(NumberFormatInfo.InvariantInfo), typeName);
+            ThrowOverflow(value.ToString(NumberFormatInfo.InvariantInfo), typeName);
         return value;
     }
 
-    private static OverflowException Overflow(string value, string typeName) =>
-        new($"Value '{value}' was either too large or too small for {typeName}.");
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowOverflow(string value, string typeName) =>
+        throw new OverflowException($"Value '{value}' was either too large or too small for {typeName}.");
 
     private static Uri ToUri(string value)
     {
@@ -107,13 +112,18 @@ internal static class ReaderContentConversion
         {
             value = value.Trim(XmlWhitespace);
             if (value.Length == 0 || value.Contains("##", StringComparison.Ordinal))
-                throw BadUri(value);
+                ThrowBadUri(value);
         }
         if (!Uri.TryCreate(value, UriKind.RelativeOrAbsolute, out Uri? uri))
-            throw BadUri(value);
+        {
+            ThrowBadUri(value);
+            return null!;
+        }
         return uri;
     }
 
-    private static FormatException BadUri(string value) =>
-        new($"The string '{value}' is not a valid Uri value.");
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowBadUri(string value) =>
+        throw new FormatException($"The string '{value}' is not a valid Uri value.");
 }

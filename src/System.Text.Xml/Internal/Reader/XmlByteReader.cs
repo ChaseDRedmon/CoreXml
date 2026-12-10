@@ -1139,7 +1139,7 @@ internal sealed class XmlByteReader : CoreXmlReader
         if (string.Equals(prefix, "xml", StringComparison.Ordinal)) return (local, prefix, XmlNamespaceUri);
         string? uri = _namespaces.LookupNamespace(prefix);
         if (uri is null || uri.Length == 0)
-            ThrowHelper.ThrowParserFailure(ParserErrorCode.MalformedDocument, "Undeclared namespace prefix '" + prefix + "'.", Location);
+            ThrowHelper.ThrowUndeclaredNamespacePrefix(prefix, Location);
         return (local, prefix, uri);
     }
 

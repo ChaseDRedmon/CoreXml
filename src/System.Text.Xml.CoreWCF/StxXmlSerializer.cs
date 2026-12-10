@@ -146,7 +146,7 @@ namespace System.Text.Xml.CoreWCF
             {
                 if (!reader.IsStartElement(_rootName, _rootNamespace))
                 {
-                    throw new XmlException($"Expected body root element '{_rootName}' in namespace '{_rootNamespace}' but found element '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
+                    CoreWcfThrowHelper.ThrowXmlException($"Expected body root element '{_rootName}' in namespace '{_rootNamespace}' but found element '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
                 }
                 if (reader.IsEmptyElement)
                 {
@@ -176,13 +176,13 @@ namespace System.Text.Xml.CoreWCF
             {
                 if (reader.MoveToContent() != XmlNodeType.EndElement)
                 {
-                    throw new XmlException($"Expected body root end element '{_rootName}' in namespace '{_rootNamespace}' but found {reader.NodeType} '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
+                    CoreWcfThrowHelper.ThrowXmlException($"Expected body root end element '{_rootName}' in namespace '{_rootNamespace}' but found {reader.NodeType} '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
                 }
                 reader.ReadEndElement();
             }
             else if (_bodyParts.Length > 0 && reader.IsStartElement())
             {
-                throw new XmlException($"Unexpected body element '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
+                CoreWcfThrowHelper.ThrowXmlException($"Unexpected body element '{reader.LocalName}' in namespace '{reader.NamespaceURI}'.");
             }
 
             object returnValue = null;
@@ -275,7 +275,7 @@ namespace System.Text.Xml.CoreWCF
                 {
                     if (part.Type.IsValueType && Nullable.GetUnderlyingType(part.Type) is null)
                     {
-                        throw new InvalidOperationException($"Null cannot represent '{part.Type}'.");
+                        CoreWcfThrowHelper.ThrowNullCannotRepresent(part.Type);
                     }
                     // Stock wire form for a null scalar: xsi:nil with no content.
                     writer.WriteAttributeString("nil", XsiNamespace, "true");
@@ -296,7 +296,7 @@ namespace System.Text.Xml.CoreWCF
             {
                 if (part.Type.IsValueType && Nullable.GetUnderlyingType(part.Type) is null)
                 {
-                    throw new InvalidOperationException($"Null cannot represent '{part.Type}'.");
+                    CoreWcfThrowHelper.ThrowNullCannotRepresent(part.Type);
                 }
                 writer.WriteStartElement(part.Name, part.SerializeNamespace);
                 writer.WriteAttributeString("nil", XsiNamespace, "true");
@@ -470,7 +470,7 @@ namespace System.Text.Xml.CoreWCF
                 _serializerContext = serializerContext;
                 if (value == null && part.Type.IsValueType && Nullable.GetUnderlyingType(part.Type) is null)
                 {
-                    throw new InvalidOperationException($"Null cannot represent '{part.Type}'.");
+                    CoreWcfThrowHelper.ThrowNullCannotRepresent(part.Type);
                 }
             }
 

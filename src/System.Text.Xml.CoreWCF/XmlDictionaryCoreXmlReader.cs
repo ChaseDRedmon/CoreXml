@@ -180,7 +180,7 @@ namespace System.Text.Xml.CoreWCF
 
         public override int ReadElementContentAsInt()
         {
-            if (_eof) throw new InvalidOperationException("The reader is at EOF.");
+            if (_eof) CoreWcfThrowHelper.ThrowReaderAtEof();
             bool atRoot = _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element;
             try
             {
@@ -197,7 +197,7 @@ namespace System.Text.Xml.CoreWCF
 
         public override long ReadElementContentAsLong()
         {
-            if (_eof) throw new InvalidOperationException("The reader is at EOF.");
+            if (_eof) CoreWcfThrowHelper.ThrowReaderAtEof();
             bool atRoot = _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element;
             try
             {
@@ -214,7 +214,7 @@ namespace System.Text.Xml.CoreWCF
 
         public override bool ReadElementContentAsBoolean()
         {
-            if (_eof) throw new InvalidOperationException("The reader is at EOF.");
+            if (_eof) CoreWcfThrowHelper.ThrowReaderAtEof();
             bool atRoot = _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element;
             try
             {
@@ -231,7 +231,7 @@ namespace System.Text.Xml.CoreWCF
 
         public override decimal ReadElementContentAsDecimal()
         {
-            if (_eof) throw new InvalidOperationException("The reader is at EOF.");
+            if (_eof) CoreWcfThrowHelper.ThrowReaderAtEof();
             bool atRoot = _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element;
             try
             {

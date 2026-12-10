@@ -68,9 +68,7 @@ internal sealed class ReaderAtomTable : CoreXmlNameTable
         if (len == 0) return string.Empty;
         if (start >= key.Length || start < 0 || (long)start + len > key.Length)
         {
-#pragma warning disable CA2201, MA0012 // Preserves BCL XmlNameTable.Add/Get exact IndexOutOfRangeException contract.
-            throw new IndexOutOfRangeException();
-#pragma warning restore CA2201, MA0012
+            ThrowHelper.ThrowIndexOutOfRangeException();
         }
         ArgumentOutOfRangeException.ThrowIfNegative(len);
         return Add(key.AsSpan(start, len));
@@ -81,9 +79,7 @@ internal sealed class ReaderAtomTable : CoreXmlNameTable
         if (len == 0) return string.Empty;
         if (start >= key.Length || start < 0 || (long)start + len > key.Length)
         {
-#pragma warning disable CA2201, MA0012 // Preserves BCL XmlNameTable.Add/Get exact IndexOutOfRangeException contract.
-            throw new IndexOutOfRangeException();
-#pragma warning restore CA2201, MA0012
+            ThrowHelper.ThrowIndexOutOfRangeException();
         }
         if (len < 0) return null;
         return Get(key.AsSpan(start, len));
@@ -139,7 +135,7 @@ internal sealed class ReaderNamespaceContext
         uri = _atoms.Add(uri);
         // Parser validation remains at the existing call site, before atomization.
         if (string.Equals(prefix, "xml", StringComparison.Ordinal) && !string.Equals(uri, XmlUri, StringComparison.Ordinal) || string.Equals(prefix, "xmlns", StringComparison.Ordinal))
-            throw new ArgumentException("Invalid reserved namespace prefix.", nameof(prefix));
+            ThrowHelper.ThrowArgumentException("Invalid reserved namespace prefix.", nameof(prefix));
         int previous = _active.TryGetValue(prefix, out int index) ? index : -1;
         if (previous >= _scopes.Peek())
             _declarations[previous] = _declarations[previous] with { Uri = uri };

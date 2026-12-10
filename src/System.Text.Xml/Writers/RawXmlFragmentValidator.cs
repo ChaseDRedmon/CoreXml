@@ -1,4 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.IO;
+using System.Runtime.CompilerServices;
 using System.Text.Xml.Internal.Reader;
 
 namespace System.Text.Xml;
@@ -14,7 +16,7 @@ internal sealed class RawXmlFragmentValidator
     internal void Charge(long units)
     {
         if (units < 0 || units > _remainingWork)
-            throw new InvalidOperationException("Raw XML validation work quota exceeded.");
+            ThrowHelper.ThrowInvalidOperationException("Raw XML validation work quota exceeded.");
         _remainingWork -= (int)units;
     }
 
@@ -28,7 +30,7 @@ internal sealed class RawXmlFragmentValidator
     private static void CheckBindingCount(Utf8XmlNamespaceScope scope)
     {
         if (scope.RawBindingCount > MaxBindings)
-            throw new InvalidOperationException("Raw XML namespace binding quota exceeded.");
+            ThrowHelper.ThrowInvalidOperationException("Raw XML namespace binding quota exceeded.");
     }
 
     internal void Validate(string content, Utf8XmlNamespaceScope scope, int bracketSuffix,
@@ -98,14 +100,14 @@ internal sealed class RawXmlFragmentValidator
             if (closed) InvalidFragment();
             if (reader.Name.Length > maxNameLength ||
                 (reader.NodeType == CoreXmlNodeType.Element && reader.AttributeCount > maxAttributes))
-                throw new InvalidOperationException("Raw XML fragment name or attribute quota exceeded.");
+                ThrowHelper.ThrowInvalidOperationException("Raw XML fragment name or attribute quota exceeded.");
             if (reader.NodeType == CoreXmlNodeType.Element)
             {
                 for (int i = 0; i < reader.AttributeCount; i++)
                 {
                     reader.MoveToAttribute(i);
                     if (reader.Name.Length > maxNameLength)
-                        throw new InvalidOperationException("Raw XML fragment attribute name quota exceeded.");
+                        ThrowHelper.ThrowInvalidOperationException("Raw XML fragment attribute name quota exceeded.");
                 }
                 reader.MoveToElement();
             }
@@ -127,8 +129,13 @@ string.Equals(reader.LocalName, "r", StringComparison.Ordinal) && reader.Prefix.
         }
     }
 
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void ContextLimit() =>
-        throw new InvalidOperationException("Raw XML escaped namespace context quota exceeded.");
+        ThrowHelper.ThrowInvalidOperationException("Raw XML escaped namespace context quota exceeded.");
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
     private static void InvalidFragment() =>
-        throw new XmlProcessingException("A complete XML element-content fragment is required per raw call.");
+        ThrowHelper.ThrowXmlProcessingException("A complete XML element-content fragment is required per raw call.");
 }

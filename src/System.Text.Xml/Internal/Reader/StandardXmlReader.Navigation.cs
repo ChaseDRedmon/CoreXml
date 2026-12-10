@@ -48,7 +48,7 @@ internal sealed partial class StandardXmlReader : global::System.Text.Xml.CoreXm
     private string CompleteAttributeValue(AttributeNode attribute)
     {
         if (EventObservation && attribute.ValueParts is not null)
-            throw new NotSupportedException("An attribute containing unresolved references has no complete value; use ReadAttributeValue.");
+            ThrowHelper.ThrowNotSupportedException("An attribute containing unresolved references has no complete value; use ReadAttributeValue.");
         return attribute.Value;
     }
 
@@ -79,7 +79,7 @@ internal sealed partial class StandardXmlReader : global::System.Text.Xml.CoreXm
         {
             // Empty element conversion occurs after leaving its scope, without wrapping.
             if (emptyElement)
-                throw new FormatException("The empty string '' is not a valid name.");
+                ThrowHelper.ThrowFormatException("The empty string '' is not a valid name.");
             return ParseQName(value, namespaceResolver, trim: true);
         }
 
@@ -105,7 +105,7 @@ internal sealed partial class StandardXmlReader : global::System.Text.Xml.CoreXm
         // IsNCName also rejects extra colons and malformed surrogate pairs.
         if (!XmlNameCharacters.IsNCName(localSpan, _input.FourthEdition) ||
             (colon >= 0 && !XmlNameCharacters.IsNCName(prefixSpan, _input.FourthEdition)))
-            throw new FormatException("The content is not a valid XML qualified name.");
+            ThrowHelper.ThrowFormatException("The content is not a valid XML qualified name.");
 
         string prefix = colon < 0 ? string.Empty : prefixSpan.ToString();
         string? ns;
@@ -130,7 +130,7 @@ internal sealed partial class StandardXmlReader : global::System.Text.Xml.CoreXm
             if (_namespaceLookupFailure is { } failure) throw failure;
         }
         if (ns is null || (prefix.Length != 0 && ns.Length == 0))
-            throw new InvalidCastException("The QName has no namespace binding in the supplied context.");
+            ThrowHelper.ThrowInvalidCastException("The QName has no namespace binding in the supplied context.");
         string localName = colon < 0 && name.Length == value.Length ? value : localSpan.ToString();
         return new XmlExpandedName(localName, ns);
     }
@@ -139,7 +139,7 @@ internal sealed partial class StandardXmlReader : global::System.Text.Xml.CoreXm
     public override int ReadValueChunk(char[] buffer, int index, int count)
     {
         GuardNavigation();
-        if (!HasValue) throw new InvalidOperationException("The current node has no value to read in chunks.");
+        if (!HasValue) ThrowHelper.ThrowInvalidOperationException("The current node has no value to read in chunks.");
         ArgumentNullException.ThrowIfNull(buffer);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         ArgumentOutOfRangeException.ThrowIfNegative(index);
@@ -321,7 +321,7 @@ internal sealed partial class StandardXmlReader : global::System.Text.Xml.CoreXm
     public override void ResolveEntity()
     {
         GuardNavigation();
-        throw new InvalidOperationException("Entity resolution is unsupported by this reader.");
+        ThrowHelper.ThrowInvalidOperationException("Entity resolution is unsupported by this reader.");
     }
 
     public override bool HasLineInfo() => CurrentLocation.Line > 0;

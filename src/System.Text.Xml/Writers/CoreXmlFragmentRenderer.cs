@@ -119,9 +119,7 @@ internal static class CoreXmlFragmentRenderer
                     foreach (char character in whitespace)
                         if (character is not (' ' or '\t' or '\r' or '\n'))
                         {
-#pragma warning disable MA0015 // Reached via zero-parameter ReadInnerXml/ReadOuterXml; preserve ParamName == null.
-                            throw new ArgumentException("XML whitespace is required.");
-#pragma warning restore MA0015
+                            ThrowHelper.ThrowArgumentException("XML whitespace is required.");
                         }
                     Escape(whitespace, attribute: false);
                     break;
@@ -132,9 +130,7 @@ internal static class CoreXmlFragmentRenderer
                     string comment = reader.Value;
                     if (comment.EndsWith('-'))
                     {
-#pragma warning disable MA0015 // Reached via zero-parameter ReadInnerXml/ReadOuterXml; preserve ParamName == null.
-                        throw new ArgumentException("Invalid XML comment.");
-#pragma warning restore MA0015
+                        ThrowHelper.ThrowArgumentException("Invalid XML comment.");
                     }
                     Literal("<!--", "-->", "--");
                     break;
@@ -150,7 +146,8 @@ internal static class CoreXmlFragmentRenderer
                 case CoreXmlNodeType.DocumentType:
                     // A DOCTYPE is not an ordinary element/attribute descendant.
                     // Never accept arbitrary internal-subset markup as raw output.
-                    throw new NotSupportedException("Document types cannot occur in an element fragment.");
+                    ThrowHelper.ThrowNotSupportedException("Document types cannot occur in an element fragment.");
+                    break;
             }
         }
 
@@ -252,9 +249,7 @@ internal static class CoreXmlFragmentRenderer
         {
             if (Utf8XmlNamespaceScope.InvalidBinding(prefix, uri))
             {
-#pragma warning disable MA0015 // Reached via zero-parameter ReadInnerXml/ReadOuterXml; preserve ParamName == null.
-                throw new ArgumentException("Invalid namespace binding.");
-#pragma warning restore MA0015
+                ThrowHelper.ThrowArgumentException("Invalid namespace binding.");
             }
             Utf8XmlWriter.ValidateCharacters(uri);
         }
@@ -273,9 +268,7 @@ internal static class CoreXmlFragmentRenderer
             if (!XmlNameCharacters.IsNCName(local, _fourthEdition) ||
                 prefix.Length != 0 && !XmlNameCharacters.IsNCName(prefix, _fourthEdition))
             {
-#pragma warning disable MA0015 // Reached via zero-parameter ReadInnerXml/ReadOuterXml; preserve ParamName == null.
-                throw new ArgumentException("An XML qualified name is required.");
-#pragma warning restore MA0015
+                ThrowHelper.ThrowArgumentException("An XML qualified name is required.");
             }
             return prefix.Length == 0 ? local : prefix + ":" + local;
         }
@@ -297,9 +290,7 @@ internal static class CoreXmlFragmentRenderer
             Utf8XmlWriter.ValidateCharacters(value);
             if (value.Contains(forbidden, StringComparison.Ordinal))
             {
-#pragma warning disable MA0015 // Reached via zero-parameter ReadInnerXml/ReadOuterXml; preserve ParamName == null.
-                throw new ArgumentException("Invalid XML delimited content.");
-#pragma warning restore MA0015
+                ThrowHelper.ThrowArgumentException("Invalid XML delimited content.");
             }
             Output.Append(start).Append(value).Append(end);
         }

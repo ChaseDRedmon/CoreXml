@@ -33,7 +33,8 @@ internal sealed class XmlStreamTextReader : TextReader
     internal XmlStreamTextReader(Stream source, bool strictUtf8Utf16 = false, bool historicalExperimentalSemantics = false,
         bool allowLatin1AndWindows1252 = false, int byteBufferSize = 4096)
     {
-        _source = source ?? throw new ArgumentNullException(nameof(source));
+        ArgumentNullException.ThrowIfNull(source);
+        _source = source;
         if (byteBufferSize is < 4 or > 4096) throw new ArgumentOutOfRangeException(nameof(byteBufferSize));
         _bytes = new byte[byteBufferSize];
         _strictUtf8Utf16 = strictUtf8Utf16;
@@ -53,7 +54,7 @@ internal sealed class XmlStreamTextReader : TextReader
         ArgumentNullException.ThrowIfNull(buffer);
         ArgumentOutOfRangeException.ThrowIfNegative(index);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
-        if (index > buffer.Length || count > buffer.Length - index) throw new ArgumentOutOfRangeException(nameof(count));
+        if (index > buffer.Length || count > buffer.Length - index) ThrowHelper.ThrowArgumentOutOfRangeException(nameof(count));
         BeginRead(needsOwner: count != 0);
         try
         {
@@ -155,7 +156,7 @@ internal sealed class XmlStreamTextReader : TextReader
                 if (bytesUsed == 0 && charsUsed == 0)
                 {
                     if (flush && completed) return true;
-                    throw new IOException("XML decoder made no progress.");
+                    ThrowHelper.ThrowIOException("XML decoder made no progress.");
                 }
                 continue;
             }
@@ -186,7 +187,8 @@ internal sealed class XmlStreamTextReader : TextReader
             case Kind.Utf32Be:
                 return DecodeUtf32(buffer, ref written, bigEndian: true);
             default:
-                throw new InvalidOperationException("Unknown XML encoding kind.");
+                ThrowHelper.ThrowInvalidOperationException("Unknown XML encoding kind.");
+                return false;
         }
     }
 
@@ -231,7 +233,7 @@ internal sealed class XmlStreamTextReader : TextReader
             if (ascii >= 16)
             {
                 if (Ascii.ToUtf16(bytes[..ascii], buffer.Slice(written, ascii), out int converted) != OperationStatus.Done || converted != ascii)
-                    throw new InvalidOperationException("ASCII decoding did not complete.");
+                    ThrowHelper.ThrowInvalidOperationException("ASCII decoding did not complete.");
                 _bytePosition += ascii;
                 written += ascii;
                 return true;
@@ -273,9 +275,11 @@ internal sealed class XmlStreamTextReader : TextReader
                 }
                 if (written > 0) return false;
                 _input!.Throw(ParserErrorCode.InvalidEncoding, "Invalid or truncated XML byte sequence.", _decodingError);
-                throw new InvalidOperationException();
+                ThrowHelper.ThrowInvalidOperationException();
+                return false;
             default:
-                throw new InvalidOperationException("Unexpected UTF-8 decoder status.");
+                ThrowHelper.ThrowInvalidOperationException("Unexpected UTF-8 decoder status.");
+                return false;
         }
     }
 
@@ -671,7 +675,7 @@ internal sealed class XmlStreamTextReader : TextReader
     private void CommitRawRead(int offset, int count, int read)
     {
         CheckReadState();
-        if (read < 0 || read > count) throw new IOException("Stream returned an invalid byte count.");
+        if (read < 0 || read > count) ThrowHelper.ThrowIOException("Stream returned an invalid byte count.");
         if (read == 0) _eof = true;
         if (!_initialized) _byteLength = offset + read;
         else if (!_configured) { _bytePosition = 0; _byteLength = read; }
@@ -686,7 +690,7 @@ internal sealed class XmlStreamTextReader : TextReader
             ObjectDisposedException.ThrowIf(_closed, this);
             // A missing owner is an admission error, not a terminal transport fault.
             if (!_failed && needsOwner && _input is null)
-                throw new InvalidOperationException("Byte input needs a parser owner.");
+                ThrowHelper.ThrowInvalidOperationException("Byte input needs a parser owner.");
             _reading = true;
         }
     }
@@ -704,7 +708,7 @@ internal sealed class XmlStreamTextReader : TextReader
         {
             if (!_reading) return;
             Fault();
-            if (_input is null) throw new InvalidOperationException("A byte input read is already in progress.");
+            if (_input is null) ThrowHelper.ThrowInvalidOperationException("A byte input read is already in progress.");
             _input.Throw(ParserErrorCode.ReentrantOperation, "A byte input read is already in progress.");
         }
     }

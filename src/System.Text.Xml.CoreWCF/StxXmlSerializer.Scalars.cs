@@ -79,10 +79,18 @@ namespace System.Text.Xml.CoreWCF
                 DateOnly v => v.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture),
                 TimeOnly v => v.ToString("HH:mm:ss.fffffff", CultureInfo.InvariantCulture),
                 Version v => v.ToString(),
-                _ => throw new NotSupportedException($"Unsupported scalar type: {t.FullName}.")
+                _ => FormatUnsupported(t)
             };
             GC.KeepAlive(value);
             return result;
+        }
+
+        [System.Diagnostics.CodeAnalysis.DoesNotReturn]
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static string FormatUnsupported(Type type)
+        {
+            CoreWcfThrowHelper.ThrowUnsupportedScalar(type);
+            return string.Empty;
         }
 
         internal static object ConvertScalar(string text, Type type)
@@ -123,7 +131,8 @@ namespace System.Text.Xml.CoreWCF
             if (t == typeof(DateOnly)) return DateOnly.ParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture);
             if (t == typeof(TimeOnly)) return TimeOnly.ParseExact(text, s_timeOnlyFormats, CultureInfo.InvariantCulture);
             if (t.IsEnum) return ParseEnum(text, t);
-            throw new NotSupportedException($"Unsupported scalar type: {t.FullName}.");
+            CoreWcfThrowHelper.ThrowUnsupportedScalar(t);
+            return null!;
         }
 
         private static string FormatSingle(float value) => float.IsNegativeInfinity(value) ? "-INF"
@@ -156,12 +165,14 @@ namespace System.Text.Xml.CoreWCF
             return result == 0 && value.Length > 0 && value[0] == '-' ? -0d : result;
         }
 
-        private static bool ParseBoolean(string text) => text.AsSpan().Trim(" \t\r\n") switch
+        private static bool ParseBoolean(string text)
         {
-            "true" or "1" => true,
-            "false" or "0" => false,
-            _ => throw new FormatException($"The string '{text}' is not a valid Boolean value.")
-        };
+            ReadOnlySpan<char> trimmed = text.AsSpan().Trim(" \t\r\n");
+            if (trimmed is "true" or "1") return true;
+            if (trimmed is "false" or "0") return false;
+            CoreWcfThrowHelper.ThrowInvalidBoolean(text);
+            return false;
+        }
 
         private static string FormatDateTime(DateTime value)
         {
@@ -189,7 +200,7 @@ namespace System.Text.Xml.CoreWCF
         private static string FormatEnum(Type enumType, object value)
         {
             EnumContract contract = _enumContracts.GetOrAdd(enumType, static t => new EnumContract(t));
-            if (contract.OversizedMessage != null) throw new OverflowException(contract.OversizedMessage);
+            if (contract.OversizedMessage != null) CoreWcfThrowHelper.ThrowOverflow(contract.OversizedMessage);
             long bits = Convert.ToInt64(value, CultureInfo.InvariantCulture);
             string[] names = contract.Names;
             long[] values = contract.Values;
@@ -199,7 +210,7 @@ namespace System.Text.Xml.CoreWCF
             }
             if (!contract.IsFlags)
             {
-                throw new InvalidOperationException($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
+                CoreWcfThrowHelper.ThrowInvalidOperation($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
             }
 
             var parts = new List<string>();
@@ -215,7 +226,7 @@ namespace System.Text.Xml.CoreWCF
             }
             if (covered != bits)
             {
-                throw new InvalidOperationException($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
+                CoreWcfThrowHelper.ThrowInvalidOperation($"Instance validation error: '{value}' is not a valid value for {contract.WriteDisplay}.");
             }
             return string.Join(' ', parts);
         }
@@ -224,7 +235,7 @@ namespace System.Text.Xml.CoreWCF
         {
             ArgumentNullException.ThrowIfNull(text);
             EnumContract contract = _enumContracts.GetOrAdd(enumType, static t => new EnumContract(t));
-            if (contract.OversizedMessage != null) throw new OverflowException(contract.OversizedMessage);
+            if (contract.OversizedMessage != null) CoreWcfThrowHelper.ThrowOverflow(contract.OversizedMessage);
             string[] names = contract.Names;
             long[] values = contract.Values;
             if (!contract.IsFlags)
@@ -236,7 +247,8 @@ namespace System.Text.Xml.CoreWCF
                         return Enum.ToObject(enumType, values[i]);
                     }
                 }
-                throw new InvalidOperationException($"Instance validation error: '{text}' is not a valid value for {enumType.Name}.");
+                CoreWcfThrowHelper.ThrowInvalidOperation($"Instance validation error: '{text}' is not a valid value for {enumType.Name}.");
+                return null!;
             }
 
             long result = 0;
@@ -253,7 +265,7 @@ namespace System.Text.Xml.CoreWCF
                 }
                 if (match < 0)
                 {
-                    throw new InvalidOperationException($"Instance validation error: '{token}' is not a valid value for global::{contract.WriteDisplay}.");
+                    CoreWcfThrowHelper.ThrowInvalidOperation($"Instance validation error: '{token}' is not a valid value for global::{contract.WriteDisplay}.");
                 }
                 result |= values[match];
             }

@@ -117,11 +117,12 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
 
     public override string GetAttribute(int i)
     {
-        if (!Active) throw new ArgumentOutOfRangeException(nameof(i));
+        if (!Active) ThrowHelper.ThrowArgumentOutOfRangeException(nameof(i));
         int count = _reader.AttributeCount;
         if (i < count) return _reader.GetAttribute(i);
         if (i - count < _nsAttributes.Count) return _nsAttributes[i - count].Value;
-        throw new ArgumentOutOfRangeException(nameof(i));
+        ThrowHelper.ThrowArgumentOutOfRangeException(nameof(i));
+        return string.Empty;
     }
 
     public override bool MoveToAttribute(string name)
@@ -154,7 +155,7 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
 
     public override void MoveToAttribute(int i)
     {
-        if (!Active) throw new ArgumentOutOfRangeException(nameof(i));
+        if (!Active) ThrowHelper.ThrowArgumentOutOfRangeException(nameof(i));
         int count = _reader.AttributeCount;
         if (i < count)
         {
@@ -163,7 +164,7 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
             _useCurNode = false;
         }
         else if (i - count < _nsAttributes.Count) MoveToNsAttribute(i - count);
-        else throw new ArgumentOutOfRangeException(nameof(i));
+        else ThrowHelper.ThrowArgumentOutOfRangeException(nameof(i));
     }
 
     public override bool MoveToFirstAttribute()
@@ -334,7 +335,7 @@ internal sealed partial class CoreXmlSubtreeReader : CoreXmlReader
     private void InitReadContent()
     {
         ThrowIfReaderFailed();
-        if (!Active) throw new InvalidOperationException("The XmlReader is closed or in error state.");
+        if (!Active) ThrowHelper.ThrowInvalidOperationException("The XmlReader is closed or in error state.");
     }
 
     protected override void ThrowIfReaderFailed()
