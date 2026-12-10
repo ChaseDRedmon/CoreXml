@@ -174,26 +174,42 @@ public static partial class XmlSerializer
         XmlSerializerOptions options, XmlTypeInfo? rootInfo, CancellationToken cancellationToken)
     {
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
-        if (!options.WriteIndented && !prepared.Participating && value is not null)
+        if (!prepared.Participating && value is not null)
         {
-            try
+            if (Internal.ReflectionFastWrite.TryGetStreamingPlan(value, prepared.EffectiveType, options, prepared.RootInfo, out var fastPlan))
             {
-                if (rootInfo is null &&
-                    options.TypeInfoResolver is XmlSerializerContext context &&
-                    ReferenceEquals(options, context.Options) &&
-                    Internal.ReflectionFastWrite.IsBoundedFastWriteCandidate(value, type, options, options.DefaultBufferSize) &&
-                    context.TrySerialize(type, value, utf8Xml))
+                if (!options.WriteIndented && fastPlan!.AllAutoProperties)
                 {
-                    return FlushPipeWriterFinalAsync(utf8Xml, cancellationToken);
+                    try
+                    {
+                        if (Internal.ReflectionFastWrite.IsPlanWithinBudget(fastPlan, value, options.DefaultBufferSize))
+                        {
+                            if (rootInfo is null &&
+                                options.TypeInfoResolver is XmlSerializerContext context &&
+                                ReferenceEquals(options, context.Options) &&
+                                context.TrySerialize(type, value, utf8Xml))
+                            {
+                                return FlushPipeWriterFinalAsync(utf8Xml, cancellationToken);
+                            }
+                            if (Internal.ReflectionFastWrite.TrySerializePlanToBufferWriterBounded(fastPlan, value, options, utf8Xml, options.DefaultBufferSize))
+                            {
+                                return FlushPipeWriterFinalAsync(utf8Xml, cancellationToken);
+                            }
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        return Task.FromException(ex);
+                    }
                 }
-                if (Internal.ReflectionFastWrite.TrySerializeToBufferWriterBounded(value, type, options, rootInfo, utf8Xml, options.DefaultBufferSize))
-                {
-                    return FlushPipeWriterFinalAsync(utf8Xml, cancellationToken);
-                }
+                return Internal.ReflectionFastWrite.WriteStreamingRootAsync(
+                    fastPlan!, value, options, new PipeWriterSink(utf8Xml, options.DefaultBufferSize), cancellationToken);
             }
-            catch (Exception ex)
+            if (Internal.ReflectionFastWrite.TryGetStreamingCollectionPlan(
+                value, prepared.EffectiveType, prepared.Name, prepared.Namespace, options, prepared.RootInfo, out var colPlan))
             {
-                return Task.FromException(ex);
+                return Internal.ReflectionFastWrite.WriteStreamingCollectionAsync(
+                    colPlan, value, options, new PipeWriterSink(utf8Xml, options.DefaultBufferSize), cancellationToken);
             }
         }
         return WriteRootStreamingAsync(new PipeWriterSink(utf8Xml, options.DefaultBufferSize), value, prepared, options, cancellationToken);
@@ -220,10 +236,26 @@ public static partial class XmlSerializer
         }
     }
 
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static Task StartStreamingToStreamAsync(Stream utf8Xml, object? value, Type type,
         XmlSerializerOptions options, XmlTypeInfo? rootInfo, CancellationToken cancellationToken)
     {
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
+        if (!prepared.Participating && value is not null)
+        {
+            if (Internal.ReflectionFastWrite.TryGetStreamingPlan(value, prepared.EffectiveType, options, prepared.RootInfo, out var fastPlan))
+            {
+                return Internal.ReflectionFastWrite.WriteStreamingRootAsync(
+                    fastPlan!, value, options, new PooledStreamSink(utf8Xml, options.DefaultBufferSize), cancellationToken);
+            }
+            if (Internal.ReflectionFastWrite.TryGetStreamingCollectionPlan(
+                value, prepared.EffectiveType, prepared.Name, prepared.Namespace, options, prepared.RootInfo, out var colPlan))
+            {
+                return Internal.ReflectionFastWrite.WriteStreamingCollectionAsync(
+                    colPlan, value, options, new PooledStreamSink(utf8Xml, options.DefaultBufferSize), cancellationToken);
+            }
+        }
         return WriteRootStreamingAsync(new PooledStreamSink(utf8Xml, options.DefaultBufferSize), value, prepared, options, cancellationToken);
     }
 
@@ -676,7 +708,7 @@ public static partial class XmlSerializer
         }
     }
 
-    private abstract class StreamingBufferSink : IBufferWriter<byte>, IDisposable
+    internal abstract class StreamingBufferSink : IBufferWriter<byte>, IDisposable
     {
         public abstract bool ShouldFlush { get; }
         public virtual bool IsCompleted => false;
@@ -685,6 +717,8 @@ public static partial class XmlSerializer
         public abstract Span<byte> GetSpan(int sizeHint = 0);
         public abstract ValueTask FlushThresholdAsync(CancellationToken cancellationToken);
         public abstract ValueTask FlushFinalAsync(CancellationToken cancellationToken);
+        public abstract ValueTask WriteAndFlushChunkAsync(ReadOnlyMemory<byte> chunk, CancellationToken cancellationToken);
+        public abstract ValueTask WriteAndFlushFinalAsync(ReadOnlyMemory<byte> chunk, CancellationToken cancellationToken);
         public virtual void Dispose() { }
     }
 
@@ -727,6 +761,36 @@ public static partial class XmlSerializer
             return FlushCoreAsync(cancellationToken);
         }
 
+        public override ValueTask WriteAndFlushChunkAsync(ReadOnlyMemory<byte> chunk, CancellationToken cancellationToken)
+        {
+            if (_isCompleted) return default;
+            CopyToPipe(_pipeWriter, chunk.Span);
+            _unflushedBytes = 0;
+            return FlushCoreAsync(cancellationToken);
+        }
+
+        public override ValueTask WriteAndFlushFinalAsync(ReadOnlyMemory<byte> chunk, CancellationToken cancellationToken)
+        {
+            if (_isCompleted) return default;
+            if (!chunk.IsEmpty) CopyToPipe(_pipeWriter, chunk.Span);
+            _unflushedBytes = 0;
+            return FlushCoreAsync(cancellationToken);
+        }
+
+        private static void CopyToPipe(PipeWriter writer, ReadOnlySpan<byte> source)
+        {
+            while (!source.IsEmpty)
+            {
+                Span<byte> dst = writer.GetSpan(source.Length);
+                if (dst.IsEmpty)
+                    throw new InvalidOperationException("The destination buffer writer returned an empty span.");
+                int toCopy = Math.Min(source.Length, dst.Length);
+                source.Slice(0, toCopy).CopyTo(dst);
+                writer.Advance(toCopy);
+                source = source.Slice(toCopy);
+            }
+        }
+
         private async ValueTask FlushCoreAsync(CancellationToken cancellationToken)
         {
             FlushResult result = await _pipeWriter.FlushAsync(cancellationToken).ConfigureAwait(false);
@@ -743,13 +807,12 @@ public static partial class XmlSerializer
         private readonly int _flushThreshold;
         private byte[]? _buffer;
         private int _written;
+        private bool _disposed;
 
         public PooledStreamSink(Stream stream, int flushThreshold)
         {
             _stream = stream;
             _flushThreshold = flushThreshold;
-            int initialSize = Math.Clamp(flushThreshold, 256, 256 * 1024);
-            _buffer = ArrayPool<byte>.Shared.Rent(initialSize);
         }
 
         public override bool ShouldFlush => _written >= _flushThreshold;
@@ -776,8 +839,15 @@ public static partial class XmlSerializer
 
         private void EnsureCapacity(int sizeHint)
         {
-            byte[] buf = _buffer ?? throw new ObjectDisposedException(nameof(PooledStreamSink));
+            ObjectDisposedException.ThrowIf(_disposed, this);
             int required = Math.Max(sizeHint, 1);
+            if (_buffer is null)
+            {
+                int initialSize = Math.Max(Math.Clamp(_flushThreshold, 256, 256 * 1024), required);
+                _buffer = ArrayPool<byte>.Shared.Rent(initialSize);
+                return;
+            }
+            byte[] buf = _buffer;
             if (buf.Length - _written >= required) return;
             long minNeeded = (long)_written + required;
             if (minNeeded > Array.MaxLength)
@@ -808,8 +878,39 @@ public static partial class XmlSerializer
             await _stream.FlushAsync(cancellationToken).ConfigureAwait(false);
         }
 
+        public override ValueTask WriteAndFlushChunkAsync(ReadOnlyMemory<byte> chunk, CancellationToken cancellationToken)
+        {
+            if (chunk.IsEmpty) return default;
+            if (_written == 0) return _stream.WriteAsync(chunk, cancellationToken);
+            return WriteBufferedAndChunkAsync(chunk, cancellationToken);
+        }
+
+        public override async ValueTask WriteAndFlushFinalAsync(ReadOnlyMemory<byte> chunk, CancellationToken cancellationToken)
+        {
+            if (_written > 0)
+            {
+                int count = _written;
+                _written = 0;
+                await _stream.WriteAsync(_buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
+            }
+            if (!chunk.IsEmpty)
+            {
+                await _stream.WriteAsync(chunk, cancellationToken).ConfigureAwait(false);
+            }
+            await _stream.FlushAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        private async ValueTask WriteBufferedAndChunkAsync(ReadOnlyMemory<byte> chunk, CancellationToken cancellationToken)
+        {
+            int count = _written;
+            _written = 0;
+            await _stream.WriteAsync(_buffer.AsMemory(0, count), cancellationToken).ConfigureAwait(false);
+            await _stream.WriteAsync(chunk, cancellationToken).ConfigureAwait(false);
+        }
+
         public override void Dispose()
         {
+            _disposed = true;
             byte[]? buf = _buffer;
             _buffer = null;
             _written = 0;
