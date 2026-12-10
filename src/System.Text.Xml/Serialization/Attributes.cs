@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.IO.Pipelines;
 using System.Runtime.CompilerServices;
 using System.Threading;
 
@@ -415,6 +416,21 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
     {
         ArgumentNullException.ThrowIfNull(reader);
         value = null;
+        return false;
+    }
+
+    /// <summary>
+    /// Attempts an incremental chunked UTF-8 serialization of <paramref name="value"/> directly into
+    /// a <see cref="PipeWriter"/> with threshold flushing, without buffering the full document.
+    /// </summary>
+    /// <remarks>Generated contexts override this to stream supported shapes directly into <see cref="PipeWriter"/>
+    /// segments. Returning false leaves <paramref name="destination"/> untouched and delegates to the general
+    /// streaming serializer path.</remarks>
+    public virtual bool TrySerializeAsync(Type type, object? value, PipeWriter destination,
+        CancellationToken cancellationToken, out Task? task)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        task = null;
         return false;
     }
 }

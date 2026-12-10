@@ -1,5 +1,25 @@
 # Performance probes
 
+## Milestone P6.2 E2E Benchmarks — Source-Generated Chunked `PipeWriter` Streaming (`#515`)
+
+Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, CancellationToken, out Task?)`, `PipeStreamingHelper`, and declarative `SourceWriter`-based chunked `PipeWriter` streaming code generation (`XmlSerializerGenerator.PipeStream.cs`). Large collection and `byte[]` Base64 responses now stream directly into `PipeWriter.GetSpan(DefaultBufferSize)` segments in synchronous zero-copy batches (`writer.Advance`) with threshold flushing and zero per-item heap allocation, while small payloads take a synchronous single-flush path without allocating an async state machine.
+
+**Immutable P6.2 evidence CSVs (Release `-c Release`, `.NET 10.0.8`, Linux CachyOS `x86_64`, loopback Kestrel HTTP/1.1):**
+- Core ASP.NET Core MVC (30 rows): [p6-2-aspnetcore-e2e-summary.csv](evidence/p6-2-aspnetcore-e2e-summary.csv) (SHA-256 `4a5816f53fd71905adbaa16cb8c8bfb8bd050deb6843140be52e00370c967188`)
+- Sequoia FHIR R4 Directory (21 rows): [p6-2-fhir-e2e-summary.csv](evidence/p6-2-fhir-e2e-summary.csv) (SHA-256 `60f837fa3bce8c16dbd2c9975f4b4c61986d72d943bf62c45d0713d6eb191f07`)
+
+### P6.2 Source-Gen Streaming GET Highlights (`#515`)
+
+| Suite & Workload | Native (`req/s` / `MiB/s` / `B/req`) | STX Reflection (`req/s` / `vs Native` / `B/req`) | STX Source-Gen (`req/s` / `vs Native` / `MiB/s` / `B/req`) |
+| --- | ---: | ---: | ---: |
+| `aspnetcore` `order-10` GET | `4,273.1` / `7.3` / `21.5 KB` | `9,799.0` (`2.29×`) / `6.3 KB` (`0.29×`) | **`17,268.1` (`4.04×`)** / `27.7` / **`6.3 KB` (`0.29×`)** |
+| `aspnetcore` `order-256` GET | `2,012.0` / `74.0` / `31.6 KB` | `6,413.1` (`3.19×`) / `6.9 KB` (`0.22×`) | **`9,901.3` (`4.92×`)** / `363.5` / **`6.6 KB` (`0.21×`)** |
+| `aspnetcore` `order-1mb` GET | `189.4` / `204.4` / `264.5 KB` | `589.6` (`3.11×`) / `23.8 KB` (`0.09×`) | **`731.9` (`3.87×`)** / **`789.9`** / **`20.5 KB` (`0.08×`)** *(was `446.3 KB`, `1.65×`)* |
+| `aspnetcore` `order-10mb` GET | `20.5` / `223.1` / `2.38 MB` | `88.8` (`4.32×`) / `197.0 KB` (`0.08×`) | **`72.2` (`3.51×`)** / **`784.2`** / **`181.4 KB` (`0.07×`)** *(was `4.41 MB`, `1.78×`)* |
+| `fhir-aspnetcore` `bundle-50` GET | `410.1` / `33.8` / `29.0 KB` | `498.0` (`1.21×`) / `12.3 KB` (`0.43×`) | **`2,019.1` (`4.92×`)** / `166.3` / **`8.5 KB` (`0.29×`)** |
+| `fhir-aspnetcore` `bundle-500` GET | `47.0` / `38.7` / `50.8 KB` | `117.8` (`2.51×`) / `50.5 KB` (`1.00×`) | **`246.6` (`5.24×`)** / `202.7` / **`20.3 KB` (`0.40×`)** *(was `50.8 KB`, `0.99×`)* |
+| `fhir-aspnetcore` `bundle-5000` GET | `6.7` / `55.0` / `270.2 KB` | `27.0` (`4.04×`) / `440.7 KB` (`1.63×`) | **`63.3` (`9.48×`)** / **`521.0`** / **`134.7 KB` (`0.50×`)** *(was `440.3 KB`, `1.64×`)* |
+
 ## Milestone P9 E2E Benchmarks — Streaming Deserialization & Direct CoreWCF Bridging (`3813ef9`, `#505`–`#508`)
 
 **Measured source:** `3813ef96074070f78af8543799220f7e2f120f15` (Release build `-c Release`, `0` compiler warnings / `0` errors), landing all four Milestone P9 optimizations:

@@ -448,6 +448,10 @@ public sealed partial class XmlSerializerGenerator
                 {
                     EmitCoreWriterSerializer(b, coreAssembly, module, writeModels, editionCheck, writeInteropCheck);
                 }
+                if (CanEmitTrySerializeAsyncPipe(coreAssembly))
+                {
+                    EmitPipeStreamSerializer(b, coreAssembly, module, writeModels, nsModels, supportIndentation, supportsUtf8Literals, editionCheck, writeInteropCheck);
+                }
             }
             else
             {
