@@ -3,6 +3,7 @@ using System.Collections;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
@@ -821,7 +822,7 @@ public static partial class XmlSerializer
     internal static Type ValidateRootType(Type type)
     {
         if (type == typeof(void) || type.IsByRef || type.IsPointer || type.IsByRefLike || type.IsFunctionPointer || type.ContainsGenericParameters)
-            throw new NotSupportedException($"'{type}' cannot be used as an XML metadata root.");
+            ThrowHelper.ThrowNotSupportedException($"'{type}' cannot be used as an XML metadata root.");
         return type;
     }
 
@@ -896,9 +897,9 @@ public static partial class XmlSerializer
                 break;
             default:
                 if (reader.ReadState == CoreXmlReadState.Error)
-                    throw Error(reader, "The XML reader is in an error state.");
+                    ThrowError(reader, "The XML reader is in an error state.");
                 if (reader.ReadState == CoreXmlReadState.Closed)
-                    throw new InvalidOperationException("The XML reader is closed.");
+                    ThrowHelper.ThrowInvalidOperationException("The XML reader is closed.");
                 break;
         }
     }
@@ -1067,7 +1068,7 @@ public static partial class XmlSerializer
         VerifySelectedEditionName(root.Name, options);
         bool checkTrailingContent = reader.NodeType == CoreXmlNodeType.None || reader.Depth == 0;
         if (reader.MoveToContent() != CoreXmlNodeType.Element || !string.Equals(reader.LocalName, root.Name, StringComparison.Ordinal) || !string.Equals(reader.NamespaceURI, root.Namespace, StringComparison.Ordinal))
-            throw Error(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
+            ThrowError(reader, $"Expected root '{{{root.Namespace}}}{root.Name}'.");
         bool participating = rootInfo?.PolymorphicBase is not null;
         if (participating)
         {
@@ -1078,10 +1079,10 @@ public static partial class XmlSerializer
             var selected = rootInfo!.PolymorphicBase!;
             if (token is not null)
             {
-                if (isNil) throw Error(reader, "A nil root cannot carry a discriminator.");
+                if (isNil) ThrowError(reader, "A nil root cannot carry a discriminator.");
                 selected = ResolveDiscriminator(reader, rootInfo, token, options);
             }
-            else if (!isNil && selected.Type.IsAbstract) throw Error(reader, "An abstract root requires a discriminator.");
+            else if (!isNil && selected.Type.IsAbstract) ThrowError(reader, "An abstract root requires a discriminator.");
             ValidatePolymorphicConverter(options, selected);
             rootInfo = selected;
             type = selected.Type;
@@ -1092,7 +1093,7 @@ public static partial class XmlSerializer
         {
             var trailing = reader.MoveToContent();
             ThrowIfReaderFailed(reader);
-            if (trailing != CoreXmlNodeType.None) throw Error(reader, "Content after the root element.");
+            if (trailing != CoreXmlNodeType.None) ThrowError(reader, "Content after the root element.");
         }
         return result;
     }
@@ -1102,20 +1103,20 @@ public static partial class XmlSerializer
 
     private static XmlTypeInfo ResolveDiscriminator(CoreXmlReader reader, XmlTypeInfo polyInfo, string token, XmlSerializerOptions options)
     {
-        if (token.Length == 0) throw Error(reader, "Unknown root discriminator.");
+        if (token.Length == 0) ThrowError(reader, "Unknown root discriminator.");
         if (!options.UseXsiTypeDiscriminator)
         {
             Internal.XmlNameValidation.VerifyFourthEditionNCName(token);
             if (!polyInfo.DerivedTypes!.TryGetValue(token, out var selected))
-                throw Error(reader, "Unknown root discriminator.");
-            return selected;
+                ThrowError(reader, "Unknown root discriminator.");
+            return selected!;
         }
         string local = token;
         string? ns = null;
         int colon = token.IndexOf(':', StringComparison.Ordinal);
         if (colon >= 0)
         {
-            if (colon == 0 || colon == token.Length - 1) throw Error(reader, "Unknown root discriminator.");
+            if (colon == 0 || colon == token.Length - 1) ThrowError(reader, "Unknown root discriminator.");
             string prefix = token[..colon];
             local = token[(colon + 1)..];
             Internal.XmlNameValidation.VerifyFourthEditionNCName(prefix);
@@ -1133,7 +1134,8 @@ public static partial class XmlSerializer
         if (!baseInfo.Type.IsAbstract && string.Equals(local, baseInfo.RootName.Name, StringComparison.Ordinal) &&
             (ns is null || baseInfo.RootName.Namespace.Length == 0 || string.Equals(ns, baseInfo.RootName.Namespace, StringComparison.Ordinal) || string.Equals(ns, reader.NamespaceURI, StringComparison.Ordinal)))
             return baseInfo;
-        throw Error(reader, "Unknown root discriminator.");
+        ThrowError(reader, "Unknown root discriminator.");
+        return null!;
     }
 
     private static bool MatchesExpandedDiscriminator(CoreXmlReader reader, string token, XmlExpandedName target)
@@ -1162,18 +1164,16 @@ public static partial class XmlSerializer
     private static void ValidatePolymorphicConverter(XmlSerializerOptions options, XmlTypeInfo info)
     {
         if (options.FindConverter(info.Type) is not null)
-            throw new NotSupportedException("Root polymorphism cannot select an opaque converter.");
+            ThrowHelper.ThrowNotSupportedException("Root polymorphism cannot select an opaque converter.");
         string discriminatorNs = GetDiscriminatorNamespace(options);
         if (options.UseXsiTypeDiscriminator && info.Properties.Any(p => p.Kind == XmlMemberKind.Attribute &&
             string.Equals(p.NamespaceUri, discriminatorNs, StringComparison.Ordinal) && string.Equals(p.Name, "type", StringComparison.Ordinal)))
         {
-#pragma warning disable MA0015 // Internal contract validation; preserve ParamName == null.
-            throw new ArgumentException("The root discriminator conflicts with a mapped attribute.");
-#pragma warning restore MA0015
+            ThrowHelper.ThrowArgumentException("The root discriminator conflicts with a mapped attribute.");
         }
         if (options.PropertyNameCaseInsensitive && info.Properties.Any(p => p.Kind == XmlMemberKind.Attribute &&
             string.Equals(p.NamespaceUri, discriminatorNs, StringComparison.Ordinal) && StringComparer.OrdinalIgnoreCase.Equals(p.Name, "type")))
-            throw new InvalidOperationException("The root discriminator conflicts with a case-insensitive mapped attribute.");
+            ThrowHelper.ThrowInvalidOperationException("The root discriminator conflicts with a case-insensitive mapped attribute.");
     }
 
     private static void ValidateRootContract(XmlSerializerOptions options, XmlTypeInfo? rootInfo)
@@ -1182,8 +1182,8 @@ public static partial class XmlSerializer
         if (rootInfo is null || (!rootInfo.HasCallbacks && rootInfo.UnmappedMemberHandling is null) ||
             options.FindConverter(rootInfo.Type) is null) return;
         if (rootInfo.HasCallbacks)
-            throw new NotSupportedException("Lifecycle callbacks cannot be combined with an opaque converter.");
-        throw new NotSupportedException("Unmapped-member handling cannot be combined with an opaque converter.");
+            ThrowHelper.ThrowNotSupportedException("Lifecycle callbacks cannot be combined with an opaque converter.");
+        ThrowHelper.ThrowNotSupportedException("Unmapped-member handling cannot be combined with an opaque converter.");
     }
 
     // Definitions are edition-neutral. Validate only actually selected names/members
@@ -1207,7 +1207,7 @@ public static partial class XmlSerializer
         XmlSerializerOptions options, HashSet<object>? active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator = null, bool participatingRoot = false,
         string? collectionItemName = null, string? collectionItemNamespace = null)
     {
-        if (depth >= options.MaxDepth) throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+        if (depth >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         VerifySelectedEditionName(name, options);
         var actualType = Nullable.GetUnderlyingType(type) ?? type;
         bool hasConverters = options.Converters.Count != 0;
@@ -1253,12 +1253,12 @@ public static partial class XmlSerializer
         if (value is null)
         {
             if (type.IsValueType && actualType == type)
-                throw new InvalidOperationException($"Null cannot represent '{type}'.");
+                ThrowHelper.ThrowInvalidOperationException($"Null cannot represent '{type}'.");
             writer.WriteAttributeString("xsi", "nil", Xsi, "true");
             writer.WriteEndElement();
             return;
         }
-        if (!actualType.IsInstanceOfType(value)) throw new ArgumentException($"Value is not assignable to '{type}'.", nameof(value));
+        if (!actualType.IsInstanceOfType(value)) ThrowHelper.ThrowArgumentException($"Value is not assignable to '{type}'.", nameof(value));
         bool layoutContent = false, wroteChild = false;
         var converter = hasConverters ? options.FindConverter(type) : null;
         if (converter is not null) converter.WriteCore(writer, value, options);
@@ -1273,17 +1273,17 @@ public static partial class XmlSerializer
         else
         {
             bool cycle = active is not null && active.Contains(value);
-            if (cycle && !options.IgnoreReferenceCycles) throw new XmlProcessingException("A reference cycle was detected.");
+            if (cycle && !options.IgnoreReferenceCycles) ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
             bool addedToActive = false;
             try
             {
                 var shape = options.GetCollection(type);
                 if (shape.IsConcurrentQueue && value.GetType() != type)
-                    throw new NotSupportedException("ConcurrentQueue snapshot serialization requires an exact runtime type.");
+                    ThrowHelper.ThrowNotSupportedException("ConcurrentQueue snapshot serialization requires an exact runtime type.");
                 if (shape.IsConcurrentStack && value.GetType() != type)
-                    throw new NotSupportedException("ConcurrentStack snapshot serialization requires an exact runtime type.");
+                    ThrowHelper.ThrowNotSupportedException("ConcurrentStack snapshot serialization requires an exact runtime type.");
                 if (shape.ItemType is null && value.GetType() != type)
-                    throw new NotSupportedException("Polymorphism requires an explicit converter (not implicit type truncation).");
+                    Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();
                 if (cycle)
                 {
                     // Validate admission above, but do not repeat callbacks, getters or enumeration.
@@ -1312,7 +1312,7 @@ public static partial class XmlSerializer
                                 if (layoutContent) WriteLayout(writer, depth + 1, options);
                                 writer.WriteStartElement("Entry", "");
                                 writer.WriteAttributeString("key", attrKey);
-                                if (depth + 2 >= options.MaxDepth) throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                                if (depth + 2 >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
                                 if (layoutContent) WriteLayout(writer, depth + 2, options);
                                 writer.WriteStartElement("Value", "");
                                 System.Buffers.Text.Utf8Formatter.TryFormat(kvp.Value, intBuf, out int written);
@@ -1332,7 +1332,7 @@ public static partial class XmlSerializer
                                 if (layoutContent) WriteLayout(writer, depth + 1, options);
                                 writer.WriteStartElement("Entry", "");
                                 writer.WriteAttributeString("key", attrKey);
-                                if (depth + 2 >= options.MaxDepth) throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                                if (depth + 2 >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
                                 if (layoutContent) WriteLayout(writer, depth + 2, options);
                                 writer.WriteStartElement("Value", "");
                                 if (kvp.Value is null) writer.WriteAttributeString("xsi", "nil", Xsi, "true");
@@ -1405,7 +1405,7 @@ public static partial class XmlSerializer
                             if (!ShouldWriteMember(p, value, member, options)) continue;
                             if (member is null)
                             {
-                                if (p.IsRequired) throw new XmlProcessingException($"Required attribute '{p.Name}' is null.");
+                                if (p.IsRequired) ThrowHelper.ThrowXmlProcessingException($"Required attribute '{p.Name}' is null.");
                                 continue;
                             }
                             writer.WriteAttributeString(p.Name, p.NamespaceUri,
@@ -1424,9 +1424,7 @@ public static partial class XmlSerializer
                             {
                                 if (p.ActualType == typeof(byte[]) || p.ActualType == typeof(Memory<byte>) || p.ActualType == typeof(ReadOnlyMemory<byte>))
                                 {
-#pragma warning disable MA0015 // Contract pins ParamName == null for malformed getter assignability failures.
-                                    if (!p.ActualType.IsInstanceOfType(member)) throw new ArgumentException($"Value is not assignable to '{p.PropertyType}'.");
-#pragma warning restore MA0015
+                                    if (!p.ActualType.IsInstanceOfType(member)) ThrowHelper.ThrowValueNotAssignable(p.PropertyType);
                                     if (member is byte[] textBytes)
                                     {
                                         if (textBytes.Length > 0) writer.WriteBase64(textBytes, 0, textBytes.Length);
@@ -1437,7 +1435,7 @@ public static partial class XmlSerializer
                                         if (textRom.IsEmpty)
                                         {
                                             if (p.IsNullableValueType)
-                                                throw new XmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
+                                                ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
                                             writer.WriteString(string.Empty);
                                         }
                                         else
@@ -1450,7 +1448,7 @@ public static partial class XmlSerializer
                                         if (textMem.IsEmpty)
                                         {
                                             if (p.IsNullableValueType)
-                                                throw new XmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
+                                                ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
                                             writer.WriteString(string.Empty);
                                         }
                                         else
@@ -1463,20 +1461,18 @@ public static partial class XmlSerializer
                                 {
                                     string text = Scalar.FormatDeclared(member, p.PropertyType);
                                     if (text.Length == 0 && p.IsNullableValueType)
-                                        throw new XmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
+                                        ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
                                     writer.WriteString(text);
                                 }
                             }
                             else if (p.IsRequired || !p.IsNullableValueType)
-                                throw new XmlProcessingException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
+                                ThrowHelper.ThrowXmlProcessingException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
                         }
                         else if (p.IsScalar && !hasConverters && member is not null)
                         {
-                            if (depth + 1 >= options.MaxDepth) throw new XmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                            if (depth + 1 >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
                             VerifySelectedEditionName(p.Name, options);
-#pragma warning disable MA0015 // Contract pins ParamName == null for malformed getter assignability failures.
-                            if (!p.ActualType.IsInstanceOfType(member)) throw new ArgumentException($"Value is not assignable to '{p.PropertyType}'.");
-#pragma warning restore MA0015
+                            if (!p.ActualType.IsInstanceOfType(member)) ThrowHelper.ThrowValueNotAssignable(p.PropertyType);
                             if (layoutContent) WriteLayout(writer, depth + 1, options);
                             writer.WriteStartElement(p.Name, p.NamespaceUri);
                             WriteScalarElementContent(writer, member, p.ActualType);
@@ -1487,17 +1483,15 @@ public static partial class XmlSerializer
                         {
                             var unwrappedShape = options.GetCollection(p.PropertyType);
                             if (unwrappedShape.ItemType is null || unwrappedShape.IsDictionary)
-                                throw new NotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
+                                ThrowHelper.ThrowNotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
                             if (member is null)
                             {
-                                if (p.IsRequired) throw new XmlProcessingException($"Required member '{p.Name}' is null.");
+                                if (p.IsRequired) ThrowHelper.ThrowXmlProcessingException($"Required member '{p.Name}' is null.");
                                 continue;
                             }
                             if (!p.PropertyType.IsInstanceOfType(member))
                             {
-#pragma warning disable MA0015 // Contract pins ParamName == null for malformed getter assignability failures.
-                                throw new ArgumentException($"Value is not assignable to '{p.PropertyType}'.");
-#pragma warning restore MA0015
+                                ThrowHelper.ThrowValueNotAssignable(p.PropertyType);
                             }
                             bool trackActive = !Scalar.IsSupported(unwrappedShape.ItemType);
                             bool addedMember = false;
@@ -1506,7 +1500,7 @@ public static partial class XmlSerializer
                                 if (active is not null && active.Contains(member))
                                 {
                                     if (options.IgnoreReferenceCycles) continue;
-                                    throw new XmlProcessingException("A reference cycle was detected.");
+                                    ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
                                 }
                                 active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
                                 addedMember = active.Add(member);
@@ -1665,11 +1659,11 @@ public static partial class XmlSerializer
     private static string PrepareDictionaryEntryKey(string rawKey, int depth, XmlSerializerOptions options,
         XmlNamingPolicy? keyPolicy, HashSet<string>? keys)
     {
-        if (depth + 1 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
+        if (depth + 1 >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException("XML depth limit exceeded.");
         if (keyPolicy is null) return rawKey;
         ArgumentNullException.ThrowIfNull(rawKey);
         string converted = keyPolicy.ConvertName(rawKey) ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
-        if (!keys!.Add(converted)) throw new XmlProcessingException($"Dictionary key naming policy produced duplicate key '{converted}'.");
+        if (!keys!.Add(converted)) ThrowHelper.ThrowXmlProcessingException($"Dictionary key naming policy produced duplicate key '{converted}'.");
         return converted;
     }
 
@@ -1677,7 +1671,7 @@ public static partial class XmlSerializer
         XmlSerializerOptions options, HashSet<object>? active, int depth, XmlTypeInfo? rootInfo, bool layoutContent,
         XmlNamingPolicy? keyPolicy, HashSet<string>? keys)
     {
-        if (depth + 1 >= options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
+        if (depth + 1 >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException("XML depth limit exceeded.");
         string? key = null;
         if (keyPolicy is not null)
         {
@@ -1686,7 +1680,7 @@ public static partial class XmlSerializer
             ArgumentNullException.ThrowIfNull(key);
 #pragma warning restore MA0015
             key = keyPolicy.ConvertName(key) ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
-            if (!keys!.Add(key)) throw new XmlProcessingException($"Dictionary key naming policy produced duplicate key '{key}'.");
+            if (!keys!.Add(key)) ThrowHelper.ThrowXmlProcessingException($"Dictionary key naming policy produced duplicate key '{key}'.");
         }
         if (layoutContent) WriteLayout(writer, depth + 1, options);
         writer.WriteStartElement("Entry", "");
@@ -1703,9 +1697,8 @@ public static partial class XmlSerializer
         var token = text.AsSpan().Trim(" \t\r\n");
         if (token is "default") return "default";
         if (token is "preserve") return "preserve";
-#pragma warning disable MA0015 // xml:space contract requires a fixed non-value-bearing message without a parameter suffix.
-        throw new ArgumentException("xml:space must be 'default' or 'preserve'.");
-#pragma warning restore MA0015
+        ThrowHelper.ThrowArgumentException("xml:space must be 'default' or 'preserve'.");
+        return string.Empty;
     }
 
     private static void WriteLayout(CoreXmlWriter writer, int depth, XmlSerializerOptions options)
@@ -1730,7 +1723,7 @@ public static partial class XmlSerializer
     private static string? GetLayout(CoreXmlSpace xmlSpace, int depth, XmlSerializerOptions options)
     {
         if (xmlSpace == CoreXmlSpace.Preserve) return null;
-        if ((uint)depth >= (uint)options.MaxDepth) throw new XmlProcessingException("XML depth limit exceeded.");
+        if ((uint)depth >= (uint)options.MaxDepth) ThrowHelper.ThrowXmlProcessingException("XML depth limit exceeded.");
         if (depth == 0 || options.IndentSize == 0) return options.NewLine;
         if (depth < 17 && options.IndentSize == 2 && options.IndentCharacter == ' ')
         {
@@ -1751,7 +1744,7 @@ public static partial class XmlSerializer
     {
         if (property.ShouldSerialize?.Invoke(target, member) == false)
         {
-            if (property.IsRequired) throw new XmlProcessingException($"Required member '{property.Name}' cannot be suppressed by ShouldSerialize.");
+            if (property.IsRequired) ThrowHelper.ThrowXmlProcessingException($"Required member '{property.Name}' cannot be suppressed by ShouldSerialize.");
             return false;
         }
         var condition = property.IgnoreCondition ?? options.DefaultIgnoreCondition;
@@ -1766,7 +1759,7 @@ public static partial class XmlSerializer
         }
         if (member is null && options.RespectNullableAnnotations && !property.IsGetNullable &&
             (property.IsRequired || property.Kind == XmlMemberKind.Text || property.Kind == XmlMemberKind.Element && (property.IgnoreCondition is not null || !options.IgnoreNullValues)))
-            throw new XmlProcessingException($"Member '{property.Name}' does not allow a null getter result.");
+            ThrowHelper.ThrowXmlProcessingException($"Member '{property.Name}' does not allow a null getter result.");
         return true;
     }
 
@@ -1775,9 +1768,7 @@ public static partial class XmlSerializer
         if (property.DefaultValueTest is { } test) return test(member);
         if (!Scalar.IsSupported(property.PropertyType) && options.FindConverter(property.PropertyType) is { } converter)
         {
-#pragma warning disable MA0015 // Contract pins ParamName == null for malformed getter assignability failures.
-            if (!property.PropertyType.IsInstanceOfType(member)) throw new ArgumentException($"Value is not assignable to '{property.PropertyType}'.");
-#pragma warning restore MA0015
+            if (!property.PropertyType.IsInstanceOfType(member)) ThrowHelper.ThrowValueNotAssignable(property.PropertyType);
             return converter.IsDefaultValue(member);
         }
         return Scalar.IsDefault(member, property.PropertyType);
@@ -1821,7 +1812,8 @@ public static partial class XmlSerializer
                     ThrowIfReaderFailed(reader);
                     return whitespace;
                 case CoreXmlNodeType.Element:
-                    throw Error(reader, "A nil element must not contain child elements.");
+                    ThrowError(reader, "A nil element must not contain child elements.");
+                    break;
                 case CoreXmlNodeType.Text:
                 case CoreXmlNodeType.CDATA:
                 case CoreXmlNodeType.Whitespace:
@@ -1832,13 +1824,15 @@ public static partial class XmlSerializer
                 case CoreXmlNodeType.ProcessingInstruction:
                     break;
                 default:
-                    throw Error(reader, "Unexpected node in a nil element.");
+                    ThrowError(reader, "Unexpected node in a nil element.");
+                    break;
             }
             // Drain all values and parse later nodes even after finding non-S text.
             hasContent = reader.Read();
             ThrowIfReaderFailed(reader);
         }
-        throw Error(reader, "Unexpected end of XML.");
+        ThrowError(reader, "Unexpected end of XML.");
+        return false;
     }
 
     private static object? ReadElement(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false,
@@ -1847,11 +1841,11 @@ public static partial class XmlSerializer
         var nil = reader.GetAttribute("nil", Xsi);
         if (nil is not null && Scalar.ParseBoolean(nil))
         {
-            if (type.IsValueType && Nullable.GetUnderlyingType(type) is null) throw Error(reader, $"Null cannot represent '{type}'.");
+            if (type.IsValueType && Nullable.GetUnderlyingType(type) is null) ThrowError(reader, $"Null cannot represent '{type}'.");
             if (options.UseXsiTypeDiscriminator && reader.GetAttribute("type", Xsi) is not null)
-                throw Error(reader, "A nil element cannot carry a discriminator.");
+                ThrowError(reader, "A nil element cannot carry a discriminator.");
             ValidateAttributes(reader, options, allowKey: false, allowNil: true);
-            if (!ReadNilContentIsXmlWhitespace(reader)) throw Error(reader, "A nil element must not contain text.");
+            if (!ReadNilContentIsXmlWhitespace(reader)) ThrowError(reader, "A nil element must not contain text.");
             return null;
         }
         var converter = options.FindConverter(type);
@@ -1865,7 +1859,7 @@ public static partial class XmlSerializer
                 subtree.Read();
                 result = converter.ReadCore(subtree, options);
                 ThrowIfReaderFailed(reader);
-                if (!subtree.EOF) throw Error(subtree, "Converter must consume exactly one complete element.");
+                if (!subtree.EOF) ThrowError(subtree, "Converter must consume exactly one complete element.");
             }
             // Successful callbacks and subtree cleanup cannot hide a reader failure.
             ThrowIfReaderFailed(reader);
@@ -1911,7 +1905,7 @@ public static partial class XmlSerializer
                 }
                 else if (token is not null && !MatchesExpandedDiscriminator(reader, token, polyCandidate.RootName))
                 {
-                    throw Error(reader, "Unknown root discriminator.");
+                    ThrowError(reader, "Unknown root discriminator.");
                 }
             }
         }
@@ -1923,11 +1917,11 @@ public static partial class XmlSerializer
         var info = ResolveTypeInfo(type, options, rootInfo);
         if (participatingRoot) rootInfo = null;
         if (info.ConstructorParameterIndices is not null && !isOperationRoot && reader.Depth != 0 && !ReferenceEquals(info, rootInfo))
-            throw new NotSupportedException("Parameterized creation is supported only for the selected document root.");
+            ThrowHelper.ThrowNotSupportedException("Parameterized creation is supported only for the selected document root.");
         foreach (var property in info.Properties)
             if (property.ObjectCreationHandling == XmlObjectCreationHandling.Populate &&
                 options.FindConverter(property.PropertyType) is not null)
-                throw new NotSupportedException("Populate cannot bypass a selected list converter.");
+                ThrowHelper.ThrowNotSupportedException("Populate cannot bypass a selected list converter.");
         var lookup = options.PropertyNameCaseInsensitive ? info.GetCaseInsensitiveLookup() : info.Lookup;
         var unmapped = info.UnmappedMemberHandling ?? options.UnmappedMemberHandling;
         object? value = null;
@@ -1936,7 +1930,7 @@ public static partial class XmlSerializer
         else
         {
             value = info.CreateObject?.Invoke() ?? throw new NotSupportedException($"'{type}' needs a public parameterless constructor.");
-            if (participatingRoot ? value.GetType() != type : !type.IsInstanceOfType(value)) throw new InvalidOperationException("Contract factory produced a different type.");
+            if (participatingRoot ? value.GetType() != type : !type.IsInstanceOfType(value)) ThrowHelper.ThrowInvalidOperationException("Contract factory produced a different type.");
             info.OnDeserializing?.Invoke(value);
         }
         var assignmentOrder = gathered is null ? null : new List<int>(info.Properties.Count);
@@ -1952,7 +1946,7 @@ public static partial class XmlSerializer
                     var p = info.Properties[index];
                     if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
                     {
-                        if (seen[index]) throw Error(reader, $"Duplicate member '{reader.Name}'.");
+                        if (seen[index]) ThrowError(reader, $"Duplicate member '{reader.Name}'.");
                         seen[index] = true;
                     }
                     else Assign(value, p, Scalar.Parse(reader.Value, p.PropertyType), reader, options, seen, index, gathered, assignmentOrder);
@@ -1980,7 +1974,7 @@ public static partial class XmlSerializer
                 while (reader.NodeType != CoreXmlNodeType.EndElement)
                 {
                     ThrowIfReaderFailed(reader);
-                    if (reader.EOF || reader.NodeType == CoreXmlNodeType.None) throw Error(reader, "Unexpected end of XML.");
+                    if (reader.EOF || reader.NodeType == CoreXmlNodeType.None) ThrowError(reader, "Unexpected end of XML.");
                     if (reader.NodeType == CoreXmlNodeType.Element)
                     {
                         if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Element), out int index))
@@ -1998,14 +1992,14 @@ public static partial class XmlSerializer
                                 {
                                     var shape = options.GetCollection(p.PropertyType);
                                     if (shape.ItemType is null || shape.IsDictionary)
-                                        throw new NotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
+                                        ThrowHelper.ThrowNotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
                                     unwrappedBuilders ??= new Dictionary<int, (CollectionShape, object)>();
                                     if (!unwrappedBuilders.TryGetValue(index, out var entry))
                                     {
                                         object builder;
                                         if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
                                         {
-                                            if (gathered is not null) throw new NotSupportedException("Populate cannot use gathered creation.");
+                                            if (gathered is not null) ThrowHelper.ThrowNotSupportedException("Populate cannot use gathered creation.");
                                             builder = p.Get(value!) ?? throw new NotSupportedException("Populate requires an existing collection instance.");
                                         }
                                         else
@@ -2021,7 +2015,7 @@ public static partial class XmlSerializer
                                     if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) seen[index] = true;
                                 }
                             }
-                            else if (seen[index]) throw Error(reader, $"Duplicate member '{reader.Name}'.");
+                            else if (seen[index]) ThrowError(reader, $"Duplicate member '{reader.Name}'.");
                             else if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading)
                             {
                                 // Skip through the guarded reader, retaining lexical, depth and quota validation.
@@ -2031,12 +2025,12 @@ public static partial class XmlSerializer
                             }
                             else if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate)
                             {
-                                if (gathered is not null) throw new NotSupportedException("Populate cannot use gathered creation.");
+                                if (gathered is not null) ThrowHelper.ThrowNotSupportedException("Populate cannot use gathered creation.");
                                 var nil = reader.GetAttribute("nil", Xsi);
-                                if (nil is not null && Scalar.ParseBoolean(nil)) throw Error(reader, "Populate does not accept nil.");
+                                if (nil is not null && Scalar.ParseBoolean(nil)) ThrowError(reader, "Populate does not accept nil.");
                                 var target = p.Get(value!);
                                 if (target is null || target.GetType() != typeof(List<int>))
-                                    throw new NotSupportedException("Populate requires an existing exact List<int>.");
+                                    ThrowHelper.ThrowNotSupportedException("Populate requires an existing exact List<int>.");
                                 string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
                                 string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
                                 ReadCollection(reader, options.GetCollection(typeof(List<int>)), options, rootInfo, target, itemName, itemNs);
@@ -2074,12 +2068,12 @@ public static partial class XmlSerializer
                             else if (!(reader.CanReadValueChunk
                                 ? DrainWhitespaceChunks(reader, ref valueBuffer)
                                 : IsXmlWhitespaceOrEmpty(reader.Value)))
-                                throw Error(reader, "Unexpected text in an object element.");
+                                ThrowError(reader, "Unexpected text in an object element.");
                         }
                         if (!reader.Read())
                         {
                             ThrowIfReaderFailed(reader);
-                            throw Error(reader, "Unexpected end of XML.");
+                            ThrowError(reader, "Unexpected end of XML.");
                         }
                         ThrowIfReaderFailed(reader);
                     }
@@ -2131,10 +2125,10 @@ public static partial class XmlSerializer
             if (binaryBuf is not null) ArrayPool<byte>.Shared.Return(binaryBuf);
         }
         for (int i = 0; i < seen.Length; i++)
-            if (info.Properties[i].IsRequired && !seen[i]) throw Error(reader, $"Required member '{info.Properties[i].Name}' is missing.");
+            if (info.Properties[i].IsRequired && !seen[i]) ThrowError(reader, $"Required member '{info.Properties[i].Name}' is missing.");
         if (options.RespectRequiredConstructorParameters)
             foreach (int index in info.RequiredConstructorParameterIndices)
-                if (!seen[index]) throw Error(reader, $"Required constructor parameter member '{info.Properties[index].Name}' is missing.");
+                if (!seen[index]) ThrowError(reader, $"Required constructor parameter member '{info.Properties[index].Name}' is missing.");
         if (gathered is not null)
         {
             var indices = info.ConstructorParameterIndices!;
@@ -2143,7 +2137,7 @@ public static partial class XmlSerializer
                 arguments[i] = seen[indices[i]] ? gathered[indices[i]] : info.ConstructorParameterDefaults[i];
             // The creator may retain this array, including when it throws. Never pool, clear or reuse it.
             value = info.CreateObjectWithArgs!(arguments);
-            if (value is null || !type.IsInstanceOfType(value)) throw new InvalidOperationException("Contract factory produced a null or different type.");
+            if (value is null || !type.IsInstanceOfType(value)) ThrowHelper.ThrowInvalidOperationException("Contract factory produced a null or different type.");
             info.OnDeserializing?.Invoke(value);
             foreach (int index in assignmentOrder!)
                 if (!indices.Contains(index)) info.Properties[index].Set!(value, gathered[index]);
@@ -2154,11 +2148,11 @@ public static partial class XmlSerializer
 
     private static void Assign(object? target, XmlPropertyInfo property, object? value, CoreXmlReader reader, XmlSerializerOptions options, bool[] seen, int index, object?[]? gathered = null, List<int>? assignmentOrder = null)
     {
-        if (seen[index]) throw Error(reader, $"Duplicate member '{property.Name}'.");
+        if (seen[index]) ThrowError(reader, $"Duplicate member '{property.Name}'.");
         if (value is null && options.RespectNullableAnnotations && !property.IsSetNullable)
-            throw Error(reader, $"Member '{property.Name}' does not allow a null input.");
+            ThrowError(reader, $"Member '{property.Name}' does not allow a null input.");
         if (gathered is not null) { gathered[index] = value; assignmentOrder!.Add(index); seen[index] = true; return; }
-        if (property.Set is null) throw new NotSupportedException($"'{property.Name}' has no public setter; populate semantics are not yet supported.");
+        if (property.Set is null) ThrowHelper.ThrowNotSupportedException($"'{property.Name}' has no public setter; populate semantics are not yet supported.");
         property.Set(target!, value);
         seen[index] = true;
     }
@@ -2179,7 +2173,7 @@ public static partial class XmlSerializer
                 ThrowIfReaderFailed(reader);
                 if (content == CoreXmlNodeType.EndElement)
                     break;
-                if (content != CoreXmlNodeType.Element) throw Error(reader, "Expected a collection item.");
+                if (content != CoreXmlNodeType.Element) ThrowError(reader, "Expected a collection item.");
                 string expected = shape.IsDictionary ? "Entry" : (collectionItemName ?? "Item");
                 string expectedNs = shape.IsDictionary ? "" : (collectionItemNamespace ?? "");
                 if (!string.Equals(reader.LocalName, expected, StringComparison.Ordinal) || !string.Equals(reader.NamespaceURI, expectedNs, StringComparison.Ordinal))
@@ -2194,18 +2188,18 @@ public static partial class XmlSerializer
                     var key = reader.GetAttribute("key") ?? throw Error(reader, "A dictionary entry needs a key attribute.");
                     ValidateAttributes(reader, options, allowKey: true, allowNil: false);
                     var dictionary = (IDictionary)target;
-                    if (dictionary.Contains(key)) throw Error(reader, $"Duplicate dictionary key '{key}'.");
-                    if (reader.IsEmptyElement) throw Error(reader, "A dictionary entry needs one Value element.");
+                    if (dictionary.Contains(key)) ThrowError(reader, $"Duplicate dictionary key '{key}'.");
+                    if (reader.IsEmptyElement) ThrowError(reader, "A dictionary entry needs one Value element.");
                     reader.ReadStartElement();
                     ThrowIfReaderFailed(reader);
                     CoreXmlNodeType valueNode = reader.MoveToContent();
                     ThrowIfReaderFailed(reader);
                     if (valueNode != CoreXmlNodeType.Element || !string.Equals(reader.LocalName, "Value", StringComparison.Ordinal) || reader.NamespaceURI.Length != 0)
-                        throw Error(reader, "A dictionary entry needs one Value element.");
+                        ThrowError(reader, "A dictionary entry needs one Value element.");
                     object? item = ReadElement(reader, shape.ItemType!, options, rootInfo);
                     CoreXmlNodeType endNode = reader.MoveToContent();
                     ThrowIfReaderFailed(reader);
-                    if (endNode != CoreXmlNodeType.EndElement) throw Error(reader, "A dictionary entry needs exactly one Value.");
+                    if (endNode != CoreXmlNodeType.EndElement) ThrowError(reader, "A dictionary entry needs exactly one Value.");
                     reader.ReadEndElement();
                     ThrowIfReaderFailed(reader);
                     dictionary.Add(key, item);
@@ -2231,7 +2225,7 @@ public static partial class XmlSerializer
             if (string.Equals(reader.NamespaceURI, Xmlns, StringComparison.Ordinal)) continue;
             if (string.Equals(reader.NamespaceURI, Xsi, StringComparison.Ordinal) && string.Equals(reader.LocalName, "nil", StringComparison.Ordinal))
             {
-                if (!allowNil) throw Error(reader, "The xsi:nil attribute is not supported on this element.");
+                if (!allowNil) ThrowError(reader, "The xsi:nil attribute is not supported on this element.");
                 continue;
             }
             if (allowKey && reader.NamespaceURI.Length == 0 && string.Equals(reader.LocalName, "key", StringComparison.Ordinal)) continue;
@@ -2245,12 +2239,20 @@ public static partial class XmlSerializer
     private static void Unknown(CoreXmlReader reader, XmlUnmappedMemberHandling handling)
     {
         if (handling == XmlUnmappedMemberHandling.Disallow)
-            throw Error(reader, $"Unmapped XML member '{{{reader.NamespaceURI}}}{reader.LocalName}'.");
+            ThrowError(reader, $"Unmapped XML member '{{{reader.NamespaceURI}}}{reader.LocalName}'.");
     }
 
     private static XmlProcessingException Error(CoreXmlReader reader, string message)
     {
         bool hasLineInfo = reader.HasLineInfo();
         return new XmlProcessingException(message, null, hasLineInfo ? reader.LineNumber : 0, hasLineInfo ? reader.LinePosition : 0);
+    }
+
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowError(CoreXmlReader reader, string message)
+    {
+        bool hasLineInfo = reader.HasLineInfo();
+        throw new XmlProcessingException(message, null, hasLineInfo ? reader.LineNumber : 0, hasLineInfo ? reader.LinePosition : 0);
     }
 }

@@ -1,4 +1,6 @@
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 
 namespace System.Text.Xml;
@@ -216,8 +218,8 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
         if (!FactoryValueChunks) return base.ReadValueChunk(buffer, index, count);
         ThrowIfFailed();
         if (!_published || inner.ReadState != CoreXmlReadState.Interactive)
-            throw new InvalidOperationException("A successfully published node is required to read a value chunk.");
-        if (!inner.HasValue) throw new InvalidOperationException("The current node has no value to read in chunks.");
+            ThrowHelper.ThrowInvalidOperationException("A successfully published node is required to read a value chunk.");
+        if (!inner.HasValue) ThrowHelper.ThrowInvalidOperationException("The current node has no value to read in chunks.");
         ArgumentNullException.ThrowIfNull(buffer);
         ArgumentOutOfRangeException.ThrowIfNegative(count);
         ArgumentOutOfRangeException.ThrowIfNegative(index);
@@ -279,8 +281,10 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
         }
     }
 
-    private static XmlProcessingException GuardError(string message, int lineNumber = 0, int linePosition = 0) =>
-        new(message, null, lineNumber, linePosition);
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static void ThrowGuardError(string message, int lineNumber = 0, int linePosition = 0) =>
+        throw new XmlProcessingException(message, null, lineNumber, linePosition);
 
     private bool EventObservation => inner.EventObservation;
 
@@ -299,7 +303,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
     {
         if (!EventObservation) return;
         CheckReaderOperation();
-        throw new NotSupportedException("Composite value operations are unsupported by the event reader; use Read and ReadAttributeValue.");
+        ThrowHelper.ThrowNotSupportedException("Composite value operations are unsupported by the event reader; use Read and ReadAttributeValue.");
     }
 
     protected override object ConvertGenericContent(string value, Type returnType,
@@ -358,10 +362,10 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
             if (inner.NodeType == CoreXmlNodeType.Element)
             {
                 if (inner.Depth >= maxDepth)
-                    throw GuardError(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {maxDepth}."), LineNumber, LinePosition);
+                    ThrowGuardError(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {maxDepth}."), LineNumber, LinePosition);
                 // Namespaces 1.0 §3: xmlns declares bindings; it cannot prefix an element.
                 if (string.Equals(inner.Prefix, "xmlns", StringComparison.Ordinal))
-                    throw GuardError("Element names must not have the reserved 'xmlns' prefix.", LineNumber, LinePosition);
+                    ThrowGuardError("Element names must not have the reserved 'xmlns' prefix.", LineNumber, LinePosition);
                 // Value/GetAttribute can flatten incomplete values; inspect their events before exposing the element.
                 if (!EventObservation && inner.MoveToFirstAttribute())
                 {
@@ -394,7 +398,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
     private void RejectEntityReference()
     {
         if (!EventObservation && inner.NodeType == CoreXmlNodeType.EntityReference)
-            throw GuardError("Unexpanded XML entity references cannot be consumed as complete values.", LineNumber, LinePosition);
+            ThrowGuardError("Unexpanded XML entity references cannot be consumed as complete values.", LineNumber, LinePosition);
     }
 
     private Internal.Reader.StandardXmlReader NodeCursor

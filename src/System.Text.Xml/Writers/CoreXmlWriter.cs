@@ -95,7 +95,7 @@ public abstract class CoreXmlWriter : IDisposable
         // Deliberately finite untyped conversion: no framework QName, atomic, XPath or list fallback.
         if (value is not (bool or byte or sbyte or short or ushort or int or uint or long or ulong
             or string or byte[] or DateTime or DateTimeOffset or decimal or float or double or TimeSpan or Uri))
-            throw new NotSupportedException($"'{value.GetType()}' is not a supported untyped XML writer value.");
+            ThrowHelper.ThrowNotSupportedException($"'{value.GetType()}' is not a supported untyped XML writer value.");
         WriteString(Scalar.Format(value, value.GetType()));
     }
     public virtual void WriteValue(string? value)
@@ -126,7 +126,7 @@ public abstract class CoreXmlWriter : IDisposable
         }
         else if (reader.NodeType != CoreXmlNodeType.Attribute)
         {
-            throw new XmlProcessingException("The current position on the Reader is neither an element nor an attribute.");
+            ThrowHelper.ThrowXmlProcessingException("The current position on the Reader is neither an element nor an attribute.");
         }
         else
         {

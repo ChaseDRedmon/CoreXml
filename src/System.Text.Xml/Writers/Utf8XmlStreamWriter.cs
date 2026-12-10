@@ -64,7 +64,7 @@ public sealed class Utf8XmlStreamWriter
     {
         ArgumentNullException.ThrowIfNull(destination);
         if (stagingBudget is < 1 or > 1024 * 1024)
-            throw new ArgumentOutOfRangeException(nameof(stagingBudget));
+            ThrowHelper.ThrowArgumentOutOfRangeException(nameof(stagingBudget));
         _destination = destination;
         _stage = new Stage(stagingBudget);
         _writer = new Utf8XmlWriter(_stage, maxDepth, maxNameLength, maxAttributes,
@@ -320,16 +320,16 @@ public sealed class Utf8XmlStreamWriter
                 case Operation.FullEnd: _writer.FullEndElement(); break;
                 case Operation.Complete: _writer.Complete(); break;
                 case Operation.BinHex:
-                    if (binary.Length > _stage.Capacity / 2) throw new InvalidOperationException("Operation staging budget exceeded.");
+                    if (binary.Length > _stage.Capacity / 2) ThrowHelper.ThrowStagingBudgetExceeded();
                     _writer.BinHex(binary.Span);
                     break;
                 case Operation.Base64Value:
-                    if (binary.Length > 3 * (_stage.Capacity / 4)) throw new InvalidOperationException("Operation staging budget exceeded.");
+                    if (binary.Length > 3 * (_stage.Capacity / 4)) ThrowHelper.ThrowStagingBudgetExceeded();
                     _writer.Base64Value(binary.Span);
                     break;
                 case Operation.TextUtf8:
                 case Operation.AttributeUtf8:
-                    if (binary.Length > _stage.Capacity) throw new InvalidOperationException("Operation staging budget exceeded.");
+                    if (binary.Length > _stage.Capacity) ThrowHelper.ThrowStagingBudgetExceeded();
                     if (operation == Operation.TextUtf8) _writer.TextUtf8(binary.Span);
                     else _writer.AttributeUtf8(first!, binary.Span);
                     break;
@@ -412,7 +412,7 @@ public sealed class Utf8XmlStreamWriter
         public void Advance(int count)
         {
             if (count < 0 || count > Math.Min(_bytes.Length, _capacity) - Count)
-                throw new InvalidOperationException("Operation staging budget exceeded.");
+                ThrowHelper.ThrowStagingBudgetExceeded();
             Count += count;
         }
         public Memory<byte> GetMemory(int sizeHint = 0)
@@ -430,7 +430,7 @@ public sealed class Utf8XmlStreamWriter
             ArgumentOutOfRangeException.ThrowIfNegative(sizeHint);
             int needed = Math.Max(1, sizeHint);
             if (needed > _capacity - Count)
-                throw new InvalidOperationException("Operation staging budget exceeded.");
+                ThrowHelper.ThrowStagingBudgetExceeded();
             if (needed <= _bytes.Length - Count) return;
             int target = Math.Min(_capacity, Math.Max(4096, Math.Max(_bytes.Length * 2, Count + needed)));
             byte[] next = ArrayPool<byte>.Shared.Rent(target);

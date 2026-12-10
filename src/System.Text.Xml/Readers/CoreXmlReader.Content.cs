@@ -3,7 +3,9 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 // See src/System.Text.Xml/DOTNET-LICENSE.txt.
 
+using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.CompilerServices;
 
 namespace System.Text.Xml;
 
@@ -198,8 +200,9 @@ public abstract partial class CoreXmlReader
         }
         catch (FormatException error)
         {
-            throw new XmlProcessingException($"Content cannot be converted to the type {typeLabel}.",
+            ThrowHelper.ThrowXmlProcessingException($"Content cannot be converted to the type {typeLabel}.",
                 error, LineNumber, LinePosition, BaseURI);
+            return default!;
         }
     }
 
@@ -223,7 +226,7 @@ public abstract partial class CoreXmlReader
         if (NodeType is not (CoreXmlNodeType.Attribute or CoreXmlNodeType.Text or CoreXmlNodeType.CDATA or
             CoreXmlNodeType.EntityReference or CoreXmlNodeType.ProcessingInstruction or CoreXmlNodeType.Comment or
             CoreXmlNodeType.Whitespace or CoreXmlNodeType.SignificantWhitespace or CoreXmlNodeType.EndElement or CoreXmlNodeType.EndEntity))
-            throw StringCollectorNodeError(methodName, elementContent: false);
+            ThrowStringCollectorNodeError(methodName, elementContent: false);
 
         if (NodeType == CoreXmlNodeType.Attribute) return Value;
         string? first = null;
@@ -257,7 +260,7 @@ public abstract partial class CoreXmlReader
     {
         CheckContentOperation();
         if (NodeType != CoreXmlNodeType.Element)
-            throw StringCollectorNodeError(methodName, elementContent: true);
+            ThrowStringCollectorNodeError(methodName, elementContent: true);
 
         bool empty = IsEmptyElement;
         Read();
@@ -268,7 +271,7 @@ public abstract partial class CoreXmlReader
             return false;
         }
         if (NodeType == CoreXmlNodeType.Element)
-            throw new XmlProcessingException("ReadElementContentAs() methods cannot be called on an element that has child elements.",
+            ThrowHelper.ThrowXmlProcessingException("ReadElementContentAs() methods cannot be called on an element that has child elements.",
                 null, LineNumber, LinePosition, BaseURI);
         return true;
     }
@@ -278,7 +281,7 @@ public abstract partial class CoreXmlReader
         ThrowIfReaderFailed();
         if (NodeType != CoreXmlNodeType.EndElement)
             // The prior finishing diagnostic carries no source location.
-            throw new XmlProcessingException($"'{NodeType}' is an invalid XmlNodeType.");
+            ThrowHelper.ThrowXmlProcessingException($"'{NodeType}' is an invalid XmlNodeType.");
         Read();
     }
 
@@ -288,10 +291,10 @@ public abstract partial class CoreXmlReader
         ArgumentNullException.ThrowIfNull(namespaceURI);
         CheckContentOperation();
         if (NodeType != CoreXmlNodeType.Element)
-            throw new XmlProcessingException($"'{NodeType}' is an invalid XmlNodeType.",
+            ThrowHelper.ThrowXmlProcessingException($"'{NodeType}' is an invalid XmlNodeType.",
                 null, LineNumber, LinePosition, BaseURI);
         if (!string.Equals(LocalName, localName, StringComparison.Ordinal) || !string.Equals(NamespaceURI, namespaceURI, StringComparison.Ordinal))
-            throw new XmlProcessingException($"Element '{localName}' with namespace name '{namespaceURI}' was not found.",
+            ThrowHelper.ThrowXmlProcessingException($"Element '{localName}' with namespace name '{namespaceURI}' was not found.",
                 null, LineNumber, LinePosition, BaseURI);
     }
 
@@ -301,11 +304,13 @@ public abstract partial class CoreXmlReader
         ThrowIfReaderFailed();
     }
 
-    private InvalidOperationException StringCollectorNodeError(string methodName, bool elementContent)
+    [DoesNotReturn]
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private void ThrowStringCollectorNodeError(string methodName, bool elementContent)
     {
         string message = $"The {methodName} method is not supported on node type {NodeType}.";
         if (!elementContent) message += " If you want to read typed content of an element, use the ReadElementContentAs method.";
-        return new InvalidOperationException(message + string.Create(CultureInfo.InvariantCulture, $" Line {LineNumber}, position {LinePosition}."));
+        throw new InvalidOperationException(message + string.Create(CultureInfo.InvariantCulture, $" Line {LineNumber}, position {LinePosition}."));
     }
     public virtual object ReadElementContentAs(Type returnType, ICoreXmlNamespaceResolver namespaceResolver)
     {
@@ -344,8 +349,9 @@ public abstract partial class CoreXmlReader
             try { typeLabel = returnType.ToString(); }
             catch { ThrowIfReaderFailed(); throw; }
             ThrowIfReaderFailed();
-            throw new XmlProcessingException($"Content cannot be converted to the type {typeLabel}.",
+            ThrowHelper.ThrowXmlProcessingException($"Content cannot be converted to the type {typeLabel}.",
                 error, LineNumber, LinePosition);
+            return null!;
         }
     }
 
@@ -355,7 +361,7 @@ public abstract partial class CoreXmlReader
         ThrowIfReaderFailed();
         if (returnType == typeof(XmlExpandedName))
         {
-            if (emptyElement) throw new FormatException("The empty string '' is not a valid name.");
+            if (emptyElement) ThrowHelper.ThrowFormatException("The empty string '' is not a valid name.");
             return ParseExpandedName(value, namespaceResolver, trim: true);
         }
         if (returnType == typeof(XmlExpandedName[]))
@@ -379,11 +385,11 @@ public abstract partial class CoreXmlReader
         bool fourth = Settings?.XmlEdition == Xml10Edition.Fourth;
         if (!Internal.XmlNameCharacters.IsNCName(local, fourth) ||
             (colon >= 0 && !Internal.XmlNameCharacters.IsNCName(prefix, fourth)))
-            throw new FormatException("The content is not a valid XML qualified name.");
+            ThrowHelper.ThrowFormatException("The content is not a valid XML qualified name.");
         string? ns = (namespaceResolver ?? this).LookupNamespace(prefix.ToString());
         ThrowIfReaderFailed();
         if (ns is null || (prefix.Length != 0 && ns.Length == 0))
-            throw new InvalidCastException("The QName has no namespace binding in the supplied context.");
-        return new XmlExpandedName(local.ToString(), ns);
+            ThrowHelper.ThrowInvalidCastException("The QName has no namespace binding in the supplied context.");
+        return new XmlExpandedName(local.ToString(), ns!);
     }
 }
