@@ -37,32 +37,33 @@ public sealed partial class XmlSerializerGenerator
         }
 
         var w = new SourceWriter(b);
-        w.OpenBlock("public override bool TrySerialize(global::System.Type type, global::System.Object? value, global::System.Text.Xml.CoreXmlWriter writer)");
-        w.WriteLine("if (writer is null) throw new global::System.ArgumentNullException(nameof(writer));");
-        w.WriteIndented("if (");
-        w.Append(editionCheck).Append(writeInteropCheck)
-            .AppendLine("Options.WriteIndented || Options.Converters.Count != 0 || (Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never && Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingNull && Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault) || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) return false;");
-        w.WriteLine("bool __ignoreNull = Options.IgnoreNullValues || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never;");
-        w.WriteLine("bool __ignoreDefault = Options.DefaultIgnoreCondition == global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault;");
-
-        foreach (var m in writeModels)
+        using (w.Method("public override bool TrySerialize(global::System.Type type, global::System.Object? value, global::System.Text.Xml.CoreXmlWriter writer)"))
         {
-            var full = ModelSymbolCache.Get(m).FullyQualifiedName;
-            var rootName = GetRoot(coreAssembly, m);
-            var rootNs = GetRootNamespace(coreAssembly, m);
-            w.OpenBlock($"if (type == typeof({full}))");
-            w.WriteLine($"var __v = value as {full};");
-            w.WriteLine($"if (__v is null || ((global::System.Object)__v).GetType() != typeof({full})) return false;");
-            w.WriteIndented("writer.WriteStartElement(");
-            w.AppendLiteral(rootName).Append(", ").AppendLiteral(rootNs).AppendLine(");");
-            w.WriteLine($"__WriteCore_{FastMethodName(m)}(writer, __v, __ignoreNull, __ignoreDefault);");
-            w.WriteLine("writer.WriteEndElement();");
-            w.WriteLine("return true;");
-            w.CloseBlock();
-        }
+            w.WriteLine("if (writer is null) throw new global::System.ArgumentNullException(nameof(writer));");
+            w.WriteIndented("if (")
+                .Append(editionCheck).Append(writeInteropCheck)
+                .AppendLine("Options.WriteIndented || Options.Converters.Count != 0 || (Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never && Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingNull && Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault) || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) return false;");
+            w.WriteLine("bool __ignoreNull = Options.IgnoreNullValues || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never;");
+            w.WriteLine("bool __ignoreDefault = Options.DefaultIgnoreCondition == global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault;");
 
-        w.WriteLine("return false;");
-        w.CloseBlock();
+            foreach (var m in writeModels)
+            {
+                var full = ModelSymbolCache.Get(m).FullyQualifiedName;
+                var rootName = GetRoot(coreAssembly, m);
+                var rootNs = GetRootNamespace(coreAssembly, m);
+                using (w.If($"type == typeof({full})"))
+                {
+                    w.WriteLine($"var __v = value as {full};");
+                    w.WriteLine($"if (__v is null || ((global::System.Object)__v).GetType() != typeof({full})) return false;");
+                    w.WriteCall("writer.WriteStartElement", SourceWriter.Literal(rootName), SourceWriter.Literal(rootNs));
+                    w.WriteCall($"__WriteCore_{FastMethodName(m)}", "writer", "__v", "__ignoreNull", "__ignoreDefault");
+                    w.WriteCall("writer.WriteEndElement");
+                    w.WriteReturn("true");
+                }
+            }
+
+            w.WriteReturn("false");
+        }
     }
 
     private static void EmitCoreWriteModelMethod(
