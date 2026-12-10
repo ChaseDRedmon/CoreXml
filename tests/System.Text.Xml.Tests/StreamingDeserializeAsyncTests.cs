@@ -286,6 +286,195 @@ public sealed class StreamingDeserializeAsyncTests
         AssertEnvelopeEqual(large, got);
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    [InlineData(5)]
+    [InlineData(7)]
+    [InlineData(64)]
+    public async Task StreamingBase64_decodes_element_and_XmlText_across_arbitrary_chunk_boundaries(int chunkSize)
+    {
+        byte[] payload = new byte[4099]; // non-multiple of 3 to exercise '=' / '==' padding
+        for (int i = 0; i < payload.Length; i++) payload[i] = (byte)((i * 37 + 13) & 0xFF);
+        string b64 = Convert.ToBase64String(payload);
+        // Insert CRLF + spaces + XML char ref inside Base64 to verify general & escaped paths.
+        string wrappedB64 = b64[..20] + "\r\n  " + b64[20..76] + "&#xA;\t" + b64[76..];
+        string xml = $"<StreamBinaryHolder><Raw>{wrappedB64}</Raw><Mem>{b64}</Mem><RoMem>{b64}</RoMem><Empty /><TextDoc kind=\"bin\">{wrappedB64}</TextDoc><EmptyNullableText /></StreamBinaryHolder>";
+        byte[] bytes = Encoding.UTF8.GetBytes(xml);
+
+        var pipe = new Pipe();
+        Task writerTask = WriteChunkedAsync(pipe.Writer, bytes, chunkSize);
+        var got = await S.DeserializeAsync<StreamBinaryHolder>(pipe.Reader);
+        await writerTask;
+
+        Assert.NotNull(got);
+        Assert.Equal(payload, got.Raw);
+        Assert.Equal(payload, got.Mem.ToArray());
+        Assert.Equal(payload, got.RoMem.ToArray());
+        Assert.Empty(got.Empty);
+        Assert.NotNull(got.TextDoc);
+        Assert.Equal("bin", got.TextDoc.Kind);
+        Assert.Equal(payload, got.TextDoc.Content);
+        Assert.NotNull(got.EmptyNullableText);
+        Assert.Null(got.EmptyNullableText.Content);
+    }
+
+    [Theory]
+    [InlineData("<StreamBinaryHolder><Raw>!!!</Raw></StreamBinaryHolder>", 5)]
+    [InlineData("<StreamBinaryHolder><Raw>ABC</Raw></StreamBinaryHolder>", 2)]
+    [InlineData("<StreamBinaryHolder><Raw>AA==AAAA</Raw></StreamBinaryHolder>", 4)]
+    [InlineData("<StreamBinaryHolder><Raw>AA==  AAAA</Raw></StreamBinaryHolder>", 3)]
+    [InlineData("<StreamBinaryHolder><TextDoc>AA==A</TextDoc></StreamBinaryHolder>", 2)]
+    public async Task StreamingBase64_rejects_malformed_or_post_padding_data(string xml, int chunkSize)
+    {
+        byte[] bytes = Encoding.UTF8.GetBytes(xml);
+        var pipe = new Pipe();
+        Task writerTask = WriteChunkedAsync(pipe.Writer, bytes, chunkSize);
+        await Assert.ThrowsAsync<FormatException>(() =>
+            S.DeserializeAsync<StreamBinaryHolder>(pipe.Reader).AsTask());
+        await writerTask;
+    }
+
+    [Fact]
+    public async Task StreamingDeserializer_handles_over_64_properties_SeenOverflow_and_utf8_scalar_attributes()
+    {
+        // Build an explicit XmlTypeInfo with 70 properties (exceeding 64-bit SeenMask -> exercises SeenOverflow).
+        const int propCount = 70;
+        var props = new List<XmlPropertyInfo>(propCount);
+        for (int i = 0; i < propCount; i++)
+        {
+            int idx = i;
+            props.Add(new XmlPropertyInfo(
+                $"P{idx:D2}",
+                typeof(int),
+                o => ((WideSeenModel)o).Values[idx],
+                (o, v) => ((WideSeenModel)o).Values[idx] = (int)v!,
+                XmlMemberKind.Element,
+                string.Empty,
+                isRequired: idx == 68));
+        }
+        var typeInfo = new XmlTypeInfo(typeof(WideSeenModel), "WideRoot", () => new WideSeenModel(), props);
+        var sb = new StringBuilder("<WideRoot>");
+        for (int i = 0; i < propCount; i++)
+            sb.Append("<P").Append(i.ToString("D2", CultureInfo.InvariantCulture)).Append('>').Append(i + 1).Append("</P").Append(i.ToString("D2", CultureInfo.InvariantCulture)).Append('>');
+        sb.Append("</WideRoot>");
+        byte[] validBytes = Encoding.UTF8.GetBytes(sb.ToString());
+
+        var pipe = new Pipe();
+        Task w1 = WriteChunkedAsync(pipe.Writer, validBytes, chunkSize: 19);
+        var wide = (WideSeenModel?)await S.DeserializeAsync(pipe.Reader, new XmlSerializerOptions(), typeInfo);
+        await w1;
+        Assert.NotNull(wide);
+        Assert.Equal(1, wide.Values[0]);
+        Assert.Equal(69, wide.Values[68]);
+        Assert.Equal(70, wide.Values[69]);
+
+        // Duplicate on property #68 (> 64) must throw XmlProcessingException.
+        byte[] dupBytes = Encoding.UTF8.GetBytes("<WideRoot><P68>1</P68><P68>2</P68></WideRoot>");
+        var dupPipe = new Pipe();
+        Task w2 = WriteChunkedAsync(dupPipe.Writer, dupBytes, chunkSize: 11);
+        await Assert.ThrowsAsync<XmlProcessingException>(() =>
+            S.DeserializeAsync(dupPipe.Reader, new XmlSerializerOptions(), typeInfo).AsTask());
+        await w2;
+
+        // Missing required property #68 (> 64) must throw XmlProcessingException.
+        byte[] missingBytes = Encoding.UTF8.GetBytes("<WideRoot><P00>1</P00></WideRoot>");
+        var missPipe = new Pipe();
+        Task w3 = WriteChunkedAsync(missPipe.Writer, missingBytes, chunkSize: 11);
+        await Assert.ThrowsAsync<XmlProcessingException>(() =>
+            S.DeserializeAsync(missPipe.Reader, new XmlSerializerOptions(), typeInfo).AsTask());
+        await w3;
+
+        // UTF-8 scalar attributes + case-insensitive non-ASCII fallback (é/É).
+        var guid = Guid.Parse("01234567-89ab-cdef-0123-456789abcdef");
+        byte[] attrBytes = Encoding.UTF8.GetBytes(
+            $"<StreamScalarAttrModel b1=\" 1 \" b2=\"false\" i=\"-42\" l=\"9876543210123\" d=\"123.45\" u=\"42\" ul=\"999\" s=\"-7\" us=\"7\" by=\"255\" sb=\"-128\" g=\"{guid}\"><CAFÉ>ok</CAFÉ></StreamScalarAttrModel>");
+        var attrPipe = new Pipe();
+        Task w4 = WriteChunkedAsync(attrPipe.Writer, attrBytes, chunkSize: 13);
+        var scalarModel = await S.DeserializeAsync<StreamScalarAttrModel>(attrPipe.Reader, new XmlSerializerOptions { PropertyNameCaseInsensitive = true });
+        await w4;
+        Assert.NotNull(scalarModel);
+        Assert.True(scalarModel.B1);
+        Assert.False(scalarModel.B2);
+        Assert.Equal(-42, scalarModel.I);
+        Assert.Equal(9876543210123L, scalarModel.L);
+        Assert.Equal(123.45m, scalarModel.D);
+        Assert.Equal(42u, scalarModel.U);
+        Assert.Equal(999ul, scalarModel.Ul);
+        Assert.Equal((short)-7, scalarModel.S);
+        Assert.Equal((ushort)7, scalarModel.Us);
+        Assert.Equal((byte)255, scalarModel.By);
+        Assert.Equal((sbyte)-128, scalarModel.Sb);
+        Assert.Equal(guid, scalarModel.G);
+        Assert.Equal("ok", scalarModel.Cafe);
+    }
+
+    [Fact]
+    public async Task StreamingDeserializer_xsi_nil_binds_null_for_object_interface_and_collections()
+    {
+        const string xml =
+            "<StreamNilPolymorphicHolder xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\">" +
+            "<Any xsi:nil=\"true\"/>" +
+            "<Handle xsi:nil=\"true\"/>" +
+            "<UnwrappedAny xsi:nil=\"true\"/>" +
+            "<Items><Item xsi:nil=\"true\"/></Items>" +
+            "<Map><Entry key=\"k\"><Value xsi:nil=\"true\"/></Entry></Map>" +
+            "</StreamNilPolymorphicHolder>";
+        byte[] bytes = Encoding.UTF8.GetBytes(xml);
+
+        var pipe = new Pipe();
+        Task w = WriteChunkedAsync(pipe.Writer, bytes, chunkSize: 17);
+        var got = await S.DeserializeAsync<StreamNilPolymorphicHolder>(pipe.Reader);
+        await w;
+
+        Assert.NotNull(got);
+        Assert.Null(got.Any);
+        Assert.Null(got.Handle);
+        Assert.NotNull(got.UnwrappedAny);
+        Assert.Single(got.UnwrappedAny);
+        Assert.Null(got.UnwrappedAny[0]);
+        Assert.NotNull(got.Items);
+        Assert.Single(got.Items);
+        Assert.Null(got.Items[0]);
+        Assert.NotNull(got.Map);
+        Assert.True(got.Map.ContainsKey("k"));
+        Assert.Null(got.Map["k"]);
+    }
+
+    [Fact]
+    public async Task StreamingDeserializer_concurrent_deserialization_on_shared_options_is_thread_safe()
+    {
+        var sharedOptions = new XmlSerializerOptions();
+        const string xml =
+            "<StreamConcurrentRoot>" +
+            "<CustomList><EntryItem>10</EntryItem><EntryItem>20</EntryItem></CustomList>" +
+            "<Tag>alpha</Tag><Tag>beta</Tag>" +
+            "<Child><Sku>7</Sku><Name>Widget</Name><Price>2.5</Price></Child>" +
+            "</StreamConcurrentRoot>";
+        byte[] bytes = Encoding.UTF8.GetBytes(xml);
+
+        Task[] tasks = new Task[8];
+        for (int t = 0; t < tasks.Length; t++)
+        {
+            tasks[t] = Task.Run(async () =>
+            {
+                for (int iter = 0; iter < 25; iter++)
+                {
+                    var pipe = new Pipe();
+                    Task w = WriteChunkedAsync(pipe.Writer, bytes, chunkSize: 19);
+                    var got = await S.DeserializeAsync<StreamConcurrentRoot>(pipe.Reader, sharedOptions);
+                    await w;
+                    Assert.NotNull(got);
+                    Assert.Equal([10, 20], got.CustomList);
+                    Assert.Equal(["alpha", "beta"], got.Tags);
+                    Assert.NotNull(got.Child);
+                    Assert.Equal("Widget", got.Child.Name);
+                }
+            });
+        }
+        await Task.WhenAll(tasks);
+    }
+
     private static PipeReader CompletedPipe(byte[] bytes)
     {
         var pipe = new Pipe();
@@ -444,6 +633,71 @@ public sealed class StreamWhenReadingModel
     [XmlIgnore(Condition = XmlIgnoreCondition.WhenReading)]
     public string Secret { get; set; } = "initial";
     public string Visible { get; set; } = "";
+}
+
+public sealed class StreamBinaryTextDoc
+{
+    [XmlAttribute("kind")]
+    public string Kind { get; set; } = "";
+    [XmlText]
+    public byte[] Content { get; set; } = [];
+}
+
+public sealed class StreamNullableBinaryTextDoc
+{
+    [XmlText]
+    public ReadOnlyMemory<byte>? Content { get; set; }
+}
+
+public sealed class StreamBinaryHolder
+{
+    public byte[] Raw { get; set; } = [];
+    public Memory<byte> Mem { get; set; }
+    public ReadOnlyMemory<byte> RoMem { get; set; }
+    public byte[] Empty { get; set; } = [1];
+    public StreamBinaryTextDoc? TextDoc { get; set; }
+    public StreamNullableBinaryTextDoc? EmptyNullableText { get; set; }
+}
+
+public sealed class StreamScalarAttrModel
+{
+    [XmlAttribute("b1")] public bool B1 { get; set; }
+    [XmlAttribute("b2")] public bool B2 { get; set; } = true;
+    [XmlAttribute("i")] public int I { get; set; }
+    [XmlAttribute("l")] public long L { get; set; }
+    [XmlAttribute("d")] public decimal D { get; set; }
+    [XmlAttribute("u")] public uint U { get; set; }
+    [XmlAttribute("ul")] public ulong Ul { get; set; }
+    [XmlAttribute("s")] public short S { get; set; }
+    [XmlAttribute("us")] public ushort Us { get; set; }
+    [XmlAttribute("by")] public byte By { get; set; }
+    [XmlAttribute("sb")] public sbyte Sb { get; set; }
+    [XmlAttribute("g")] public Guid G { get; set; }
+    [XmlElement("café")] public string Cafe { get; set; } = "";
+}
+
+public sealed class WideSeenModel
+{
+    public int[] Values { get; } = new int[70];
+}
+
+public sealed class StreamNilPolymorphicHolder
+{
+    public object? Any { get; set; } = new object();
+    public IDisposable? Handle { get; set; }
+    [XmlElement("UnwrappedAny", IsUnwrapped = true)]
+    public List<object?>? UnwrappedAny { get; set; }
+    public List<object?>? Items { get; set; }
+    public Dictionary<string, object?>? Map { get; set; }
+}
+
+public sealed class StreamConcurrentRoot
+{
+    [XmlArrayItem("EntryItem")]
+    public List<int> CustomList { get; set; } = [];
+    [XmlElement("Tag", IsUnwrapped = true)]
+    public List<string> Tags { get; set; } = [];
+    public StreamReadItem? Child { get; set; }
 }
 
 internal sealed class ThrowingTryDeserializeContext : XmlSerializerContext

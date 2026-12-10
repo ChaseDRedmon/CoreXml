@@ -32,6 +32,10 @@ public sealed class XmlSerializerOptions
     private readonly ConverterCollection _converters;
     private volatile XmlConverter[]? _frozenConverters;
     private volatile ConcurrentDictionary<Type, XmlConverter?>? _resolvedConverters;
+    private volatile ConcurrentDictionary<Type, object>? _streamingReadPlans;
+
+    internal ConcurrentDictionary<Type, object> StreamingReadPlans =>
+        _streamingReadPlans ?? Interlocked.CompareExchange(ref _streamingReadPlans, new ConcurrentDictionary<Type, object>(), null) ?? _streamingReadPlans!;
     [ThreadStatic]
     private static HashSet<(XmlSerializerOptions Options, Type Type)>? s_resolvingConverters;
 
