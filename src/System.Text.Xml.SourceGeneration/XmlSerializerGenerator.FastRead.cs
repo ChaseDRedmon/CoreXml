@@ -10,25 +10,28 @@ public sealed partial class XmlSerializerGenerator
     // path (scalars, nested objects, arrays, and List<T> collections). Returns the supported models so
     // Generate can emit the TryDeserialize override; reports a warning for each unsupported model.
     // See issue #279.
-    private static bool CanEmitFastBase64Read(IAssemblySymbol coreAssembly)
-    {
-        var reader = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastXmlReader");
-        if (reader is not INamedTypeSymbol readerType) return false;
-        return readerType.GetMembers("TryReadBase64").OfType<IMethodSymbol>().Any(m =>
-            !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
-            m.ReturnType.SpecialType == SpecialType.System_Boolean &&
-            m.Parameters.Length == 1 && m.Parameters[0].RefKind == RefKind.Out &&
-            IsByteArray(m.Parameters[0].Type));
-    }
+    private static bool CanEmitFastBase64Read(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitFastBase64Read", static asm =>
+        {
+            var reader = CoreAssemblyCache.Get(asm).GetType("System.Text.Xml.Internal.FastXmlReader");
+            if (reader is not INamedTypeSymbol readerType) return false;
+            return readerType.GetMembers("TryReadBase64").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 1 && m.Parameters[0].RefKind == RefKind.Out &&
+                IsByteArray(m.Parameters[0].Type));
+        });
 
     private static List<INamedTypeSymbol> ComputeReadSupportedModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models)
     {
         bool fastBase64 = CanEmitFastBase64Read(coreAssembly);
+        var modelSet = new HashSet<INamedTypeSymbol>(models, SymbolEqualityComparer.Default);
         var supported = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         var inProgress = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var model in models)
         {
-            var reason = IsReadSupportedModel(coreAssembly, module, models, supported, inProgress, model, fastBase64);
+            if (supported.Contains(model)) continue;
+            var reason = IsReadSupportedModel(coreAssembly, module, modelSet, supported, inProgress, model, fastBase64);
             if (reason is null)
                 supported.Add(model);
         }
@@ -36,16 +39,15 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static bool HasXmlOnCallback(IAssemblySymbol coreAssembly, INamedTypeSymbol model) =>
-        s_xmlOnCallbackNames.Any(name => model.AllInterfaces.Any(i =>
-            SymbolEqualityComparer.Default.Equals(i, coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.IXmlOn" + name))));
+        ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).HasXmlOnCallback;
 
     private static IPropertySymbol? GetTextMember(IAssemblySymbol coreAssembly, INamedTypeSymbol model) =>
-        Properties(model).FirstOrDefault(p => string.Equals(GetKind(coreAssembly, p), "Text", StringComparison.Ordinal));
+        ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).TextMember;
 
     private static bool IsNullableValueType(ITypeSymbol type) =>
         type is INamedTypeSymbol named && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
 
-    private static string? IsReadSupportedModel(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models,
+    private static string? IsReadSupportedModel(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
         HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, INamedTypeSymbol model, bool fastBase64)
     {
         if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsRecord ||
@@ -54,7 +56,7 @@ public sealed partial class XmlSerializerGenerator
             model.BaseType?.SpecialType != SpecialType.System_Object ||
             model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable))
             return "model is not an ordinary public nonnested nongeneric class";
-        if (MappedFields(coreAssembly, model).Any()) return "model has mapped fields";
+        if (MappedFields(coreAssembly, model).Length != 0) return "model has mapped fields";
         if (UnmappedAttribute(model, coreAssembly) is not null) return "model has XmlUnmappedMemberHandling";
         var rootNs = GetRootNamespace(coreAssembly, model);
         if (rootNs.Length != 0 && (string.Equals(rootNs, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
@@ -111,13 +113,13 @@ public sealed partial class XmlSerializerGenerator
                     return $"property '{p.Name}' type is unsupported: attribute members must be scalars";
                 continue;
             }
-            var tr = IsReadSupportedType(coreAssembly, module, models, supported, inProgress, p.Type, fastBase64);
+            var tr = IsReadSupportedType(coreAssembly, module, modelSet, supported, inProgress, p.Type, fastBase64);
             if (tr is not null) return $"property '{p.Name}' type is unsupported: {tr}";
         }
         return null;
     }
 
-    private static string? IsReadSupportedType(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models,
+    private static string? IsReadSupportedType(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
         HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol type, bool fastBase64)
     {
         type = UnwrapNullable(coreAssembly, type);
@@ -125,19 +127,19 @@ public sealed partial class XmlSerializerGenerator
         {
             if (IsByteArray(array))
                 return fastBase64 ? null : "byte[] is serialized as base64 by the reflection path; not supported by the fast path";
-            return IsReadSupportedCollectionItem(coreAssembly, module, models, supported, inProgress, array.ElementType, fastBase64);
+            return IsReadSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, array.ElementType, fastBase64);
         }
         if (type is INamedTypeSymbol named)
         {
             if (IsReadSupportedScalar(coreAssembly, named)) return null;
             if (IsSupportedCollectionType(module, named))
-                return IsReadSupportedCollectionItem(coreAssembly, module, models, supported, inProgress, named.TypeArguments[0], fastBase64);
-            if (named.TypeKind == TypeKind.Class && models.Exists(m => SymbolEqualityComparer.Default.Equals(m, named)))
+                return IsReadSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, named.TypeArguments[0], fastBase64);
+            if (named.TypeKind == TypeKind.Class && modelSet.Contains(named))
             {
                 if (inProgress.Contains(named)) return "reference cycle";
                 if (supported.Contains(named)) return null;
                 inProgress.Add(named);
-                var r = IsReadSupportedModel(coreAssembly, module, models, supported, inProgress, named, fastBase64);
+                var r = IsReadSupportedModel(coreAssembly, module, modelSet, supported, inProgress, named, fastBase64);
                 inProgress.Remove(named);
                 if (r is null) supported.Add(named);
                 return r;
@@ -157,23 +159,8 @@ public sealed partial class XmlSerializerGenerator
 
     /// <summary>Derives a unique C# identifier from a model's fully-qualified name so same-simple-name models in different
     /// namespaces each get a distinct generated method name.</summary>
-    private static string FastMethodName(INamedTypeSymbol model)
-    {
-        var name = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
-        var sb = new StringBuilder();
-        // Issue #361: mapping every non-alphanumeric character to '_' collided distinct fully qualified
-        // names (class C in namespace A_B vs class B_C in namespace A both became global__A_B_C, emitting
-        // duplicate pending classes and members). Each non-alphanumeric UTF-16 unit now escapes as a fixed-
-        // width hexadecimal token — the same per-unit convention as SafeHint — so distinct names always map
-        // to distinct identifiers and no shared state or emission-order disambiguation is needed.
-        foreach (var c in name)
-        {
-            if (char.IsLetterOrDigit(c)) sb.Append(c);
-            else sb.Append('_').Append(((int)c).ToString("X4", System.Globalization.CultureInfo.InvariantCulture));
-        }
-        if (sb.Length == 0 || char.IsDigit(sb[0])) sb.Insert(0, '_');
-        return sb.ToString();
-    }
+    private static string FastMethodName(INamedTypeSymbol model) =>
+        ModelSymbolCache.Get(model).FastMethodName;
 
     /// <summary>Supported collection container types (single-generic list/interface types); arrays are handled by callers.</summary>
     private static bool IsSupportedCollectionType(IModuleSymbol module, INamedTypeSymbol named)
@@ -187,19 +174,19 @@ public sealed partial class XmlSerializerGenerator
     }
 
     /// <summary>Collection element types: non-nullable scalars or registered models (null elements cannot be represented in a non-nullable element type).</summary>
-    private static string? IsReadSupportedCollectionItem(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models,
+    private static string? IsReadSupportedCollectionItem(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
         HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol itemType, bool fastBase64)
     {
         if (UnwrapNullable(coreAssembly, itemType) != itemType) return "collection item type is nullable; use a non-nullable element type";
         if (itemType is INamedTypeSymbol named)
         {
             if (IsReadSupportedScalar(coreAssembly, named)) return null;
-            if (named.TypeKind == TypeKind.Class && models.Exists(m => SymbolEqualityComparer.Default.Equals(m, named)))
+            if (named.TypeKind == TypeKind.Class && modelSet.Contains(named))
             {
                 if (inProgress.Contains(named)) return "reference cycle";
                 if (supported.Contains(named)) return null;
                 inProgress.Add(named);
-                var r = IsReadSupportedModel(coreAssembly, module, models, supported, inProgress, named, fastBase64);
+                var r = IsReadSupportedModel(coreAssembly, module, modelSet, supported, inProgress, named, fastBase64);
                 inProgress.Remove(named);
                 if (r is null) supported.Add(named);
                 return r;
@@ -208,19 +195,19 @@ public sealed partial class XmlSerializerGenerator
         return "collection item type '" + itemType.ToDisplayString() + "' is not a supported scalar or registered model";
     }
 
-    private static string? IsWriteSupportedCollectionItem(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models,
+    private static string? IsWriteSupportedCollectionItem(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
         HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol itemType, bool extendedWriteScalars, bool fastBase64)
     {
         if (UnwrapNullable(coreAssembly, itemType) != itemType) return "collection item type is nullable; use a non-nullable element type";
         if (itemType is INamedTypeSymbol named)
         {
             if (IsWriteSupportedScalar(coreAssembly, named, extendedWriteScalars)) return null;
-            if (named.TypeKind == TypeKind.Class && models.Exists(m => SymbolEqualityComparer.Default.Equals(m, named)))
+            if (named.TypeKind == TypeKind.Class && modelSet.Contains(named))
             {
                 if (inProgress.Contains(named)) return "reference cycle";
                 if (supported.Contains(named)) return null;
                 inProgress.Add(named);
-                var r = IsWriteSupportedModel(coreAssembly, module, models, supported, inProgress, named, extendedWriteScalars, fastBase64);
+                var r = IsWriteSupportedModel(coreAssembly, module, modelSet, supported, inProgress, named, extendedWriteScalars, fastBase64);
                 inProgress.Remove(named);
                 if (r is null) supported.Add(named);
                 return r;
@@ -271,55 +258,59 @@ public sealed partial class XmlSerializerGenerator
         "<" + name + " xsi:nil=\"true\" xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"" +
         (ns is null ? "" : " xmlns=\"" + EscapeXmlAttribute(ns) + "\"") + " />";
 
-    private static bool CanEmitExtendedWriteScalars(IAssemblySymbol coreAssembly)
-    {
-        var buf = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastUtf8Buffer");
-        if (buf is not INamedTypeSymbol bufType) return false;
-        var paramTypes = bufType.GetMembers("WriteFormat").OfType<IMethodSymbol>()
-            .Where(m => !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 1)
-            .Select(m => m.Parameters[0].Type)
-            .ToArray();
-        return paramTypes.Any(t => t.SpecialType == SpecialType.System_Int64) &&
-               paramTypes.Any(t => t.SpecialType == SpecialType.System_Single) &&
-               paramTypes.Any(t => t.SpecialType == SpecialType.System_Decimal) &&
-               paramTypes.Any(t => string.Equals(t.ToDisplayString(), "System.DateTime", StringComparison.Ordinal)) &&
-               paramTypes.Any(t => string.Equals(t.ToDisplayString(), "System.DateTimeOffset", StringComparison.Ordinal)) &&
-               paramTypes.Any(t => string.Equals(t.ToDisplayString(), "System.TimeSpan", StringComparison.Ordinal)) &&
-               paramTypes.Any(t => string.Equals(t.ToDisplayString(), "System.Guid", StringComparison.Ordinal));
-    }
+    private static bool CanEmitExtendedWriteScalars(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitExtendedWriteScalars", static asm =>
+        {
+            var buf = CoreAssemblyCache.Get(asm).GetType("System.Text.Xml.Internal.FastUtf8Buffer");
+            if (buf is not INamedTypeSymbol bufType) return false;
+            var paramTypes = bufType.GetMembers("WriteFormat").OfType<IMethodSymbol>()
+                .Where(m => !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.Parameters.Length == 1)
+                .Select(m => m.Parameters[0].Type)
+                .ToArray();
+            return paramTypes.Any(t => t.SpecialType == SpecialType.System_Int64) &&
+                   paramTypes.Any(t => t.SpecialType == SpecialType.System_Single) &&
+                   paramTypes.Any(t => t.SpecialType == SpecialType.System_Decimal) &&
+                   paramTypes.Any(t => t is INamedTypeSymbol n && BindingCache.HasMetadataName(n, "System", "DateTime")) &&
+                   paramTypes.Any(t => t is INamedTypeSymbol n && BindingCache.HasMetadataName(n, "System", "DateTimeOffset")) &&
+                   paramTypes.Any(t => t is INamedTypeSymbol n && BindingCache.HasMetadataName(n, "System", "TimeSpan")) &&
+                   paramTypes.Any(t => t is INamedTypeSymbol n && BindingCache.HasMetadataName(n, "System", "Guid"));
+        });
 
-    private static bool CanEmitTrySkipElement(IAssemblySymbol coreAssembly)
-    {
-        var reader = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastXmlReader");
-        if (reader is not INamedTypeSymbol readerType) return false;
-        return readerType.GetMembers("TrySkipElement").OfType<IMethodSymbol>().Any(m =>
-            !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
-            m.ReturnType.SpecialType == SpecialType.System_Boolean &&
-            m.Parameters.Length == 1 &&
-            m.Parameters[0].Type is INamedTypeSymbol { Name: "ReadOnlySpan", TypeArguments.Length: 1 } span &&
-string.Equals(span.ContainingNamespace.ToDisplayString(), "System", StringComparison.Ordinal) &&
-            span.TypeArguments[0].SpecialType == SpecialType.System_Byte);
-    }
+    private static bool CanEmitTrySkipElement(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitTrySkipElement", static asm =>
+        {
+            var reader = CoreAssemblyCache.Get(asm).GetType("System.Text.Xml.Internal.FastXmlReader");
+            if (reader is not INamedTypeSymbol readerType) return false;
+            return readerType.GetMembers("TrySkipElement").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 1 &&
+                m.Parameters[0].Type is INamedTypeSymbol { Name: "ReadOnlySpan", TypeArguments.Length: 1 } span &&
+                BindingCache.HasMetadataName(span.OriginalDefinition, "System", "ReadOnlySpan`1") &&
+                span.TypeArguments[0].SpecialType == SpecialType.System_Byte);
+        });
 
-    private static bool CanEmitSupportsFastDeserialize(IAssemblySymbol coreAssembly)
-    {
-        var ctx = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializerContext");
-        if (ctx is not INamedTypeSymbol ctxType) return false;
-        return ctxType.GetMembers("SupportsFastDeserialize").OfType<IMethodSymbol>().Any(m =>
-            !m.IsStatic && m.IsVirtual && m.DeclaredAccessibility == Accessibility.Protected &&
-            m.Parameters.Length == 0 && m.ReturnType.SpecialType == SpecialType.System_Boolean);
-    }
+    private static bool CanEmitSupportsFastDeserialize(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitSupportsFastDeserialize", static asm =>
+        {
+            var ctx = CoreAssemblyCache.Get(asm).GetType("System.Text.Xml.Serialization.XmlSerializerContext");
+            if (ctx is not INamedTypeSymbol ctxType) return false;
+            return ctxType.GetMembers("SupportsFastDeserialize").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && m.IsVirtual && m.DeclaredAccessibility == Accessibility.Protected &&
+                m.Parameters.Length == 0 && m.ReturnType.SpecialType == SpecialType.System_Boolean);
+        });
 
-    private static bool CanEmitFastScalarReads(IAssemblySymbol coreAssembly)
-    {
-        var reader = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastXmlReader");
-        if (reader is not INamedTypeSymbol readerType) return false;
-        return readerType.GetMembers("TryReadInt32").OfType<IMethodSymbol>().Any(m =>
-            !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
-            m.ReturnType.SpecialType == SpecialType.System_Boolean &&
-            m.Parameters.Length == 1 && m.Parameters[0].RefKind == RefKind.Out &&
-            m.Parameters[0].Type.SpecialType == SpecialType.System_Int32);
-    }
+    private static bool CanEmitFastScalarReads(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitFastScalarReads", static asm =>
+        {
+            var reader = CoreAssemblyCache.Get(asm).GetType("System.Text.Xml.Internal.FastXmlReader");
+            if (reader is not INamedTypeSymbol readerType) return false;
+            return readerType.GetMembers("TryReadInt32").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 1 && m.Parameters[0].RefKind == RefKind.Out &&
+                m.Parameters[0].Type.SpecialType == SpecialType.System_Int32);
+        });
 
     private static string? TryGetFastScalarReaderMethod(IAssemblySymbol coreAssembly, ITypeSymbol type)
     {
@@ -334,17 +325,13 @@ string.Equals(span.ContainingNamespace.ToDisplayString(), "System", StringCompar
             SpecialType.System_Single => "TryReadFloat",
             SpecialType.System_Decimal => "TryReadDecimal",
             SpecialType.System_DateTime => "TryReadDateTime",
-            _ => named.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat) switch
-            {
-                "global::System.Guid" => "TryReadGuid",
-                "global::System.DateTimeOffset" => "TryReadDateTimeOffset",
-                _ => null
-            }
+            _ => BindingCache.HasMetadataName(named, "System", "Guid") ? "TryReadGuid" :
+                 BindingCache.HasMetadataName(named, "System", "DateTimeOffset") ? "TryReadDateTimeOffset" : null
         };
     }
 
     private static bool CanEmitPendingBuffer(IAssemblySymbol coreAssembly) =>
-        coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.PendingBuffer`1") is INamedTypeSymbol;
+        CoreAssemblyCache.Get(coreAssembly).GetType("System.Text.Xml.Internal.PendingBuffer`1") is INamedTypeSymbol;
 
     private static HashSet<INamedTypeSymbol> ComputeStructPendingModels(
         IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> readModels, bool canPendingBuffer)
@@ -458,71 +445,79 @@ string.Equals(span.ContainingNamespace.ToDisplayString(), "System", StringCompar
         return itemNamed is INamedTypeSymbol nn && nn.TypeKind == TypeKind.Class && structModels.Contains(nn);
     }
 
-    private static bool CanEmitTryConsumeNilElementBody(IAssemblySymbol coreAssembly)
-    {
-        var reader = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastXmlReader");
-        if (reader is not INamedTypeSymbol readerType) return false;
-        return readerType.GetMembers("TryConsumeNilElementBody").OfType<IMethodSymbol>().Any(m =>
-            !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
-            m.ReturnType.SpecialType == SpecialType.System_Boolean &&
-            m.Parameters.Length == 0);
-    }
+    private static bool CanEmitTryConsumeNilElementBody(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitTryConsumeNilElementBody", static asm =>
+        {
+            var reader = CoreAssemblyCache.Get(asm).GetType("System.Text.Xml.Internal.FastXmlReader");
+            if (reader is not INamedTypeSymbol readerType) return false;
+            return readerType.GetMembers("TryConsumeNilElementBody").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 0);
+        });
 
-    private static bool CanEmitTrySerializeBufferWriter(IAssemblySymbol coreAssembly)
-    {
-        var ctx = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializerContext");
-        var buf = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastUtf8Buffer");
-        if (ctx is not INamedTypeSymbol ctxType || buf is not INamedTypeSymbol bufType) return false;
-        bool hasCtxMethod = ctxType.GetMembers("TrySerialize").OfType<IMethodSymbol>().Any(m =>
-            !m.IsStatic && m.IsVirtual && m.DeclaredAccessibility == Accessibility.Public &&
-            m.ReturnType.SpecialType == SpecialType.System_Boolean &&
-            m.Parameters.Length == 3 &&
-            m.Parameters[2].RefKind == RefKind.None &&
-            m.Parameters[2].Type is INamedTypeSymbol { Name: "IBufferWriter", TypeArguments.Length: 1 } bw &&
-string.Equals(bw.ContainingNamespace.ToDisplayString(), "System.Buffers", StringComparison.Ordinal) &&
-            bw.TypeArguments[0].SpecialType == SpecialType.System_Byte);
-        bool hasBufCopyTo = bufType.GetMembers("CopyTo").OfType<IMethodSymbol>().Any(m =>
-            !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
-            m.Parameters.Length == 1 &&
-            m.Parameters[0].Type is INamedTypeSymbol { Name: "IBufferWriter", TypeArguments.Length: 1 } bw &&
-string.Equals(bw.ContainingNamespace.ToDisplayString(), "System.Buffers", StringComparison.Ordinal) &&
-            bw.TypeArguments[0].SpecialType == SpecialType.System_Byte);
-        return hasCtxMethod && hasBufCopyTo;
-    }
+    private static bool CanEmitTrySerializeBufferWriter(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitTrySerializeBufferWriter", static asm =>
+        {
+            var core = CoreAssemblyCache.Get(asm);
+            var ctx = core.GetType("System.Text.Xml.Serialization.XmlSerializerContext");
+            var buf = core.GetType("System.Text.Xml.Internal.FastUtf8Buffer");
+            if (ctx is not INamedTypeSymbol ctxType || buf is not INamedTypeSymbol bufType) return false;
+            bool hasCtxMethod = ctxType.GetMembers("TrySerialize").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && m.IsVirtual && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 3 &&
+                m.Parameters[2].RefKind == RefKind.None &&
+                m.Parameters[2].Type is INamedTypeSymbol { Name: "IBufferWriter", TypeArguments.Length: 1 } bw &&
+                BindingCache.HasMetadataName(bw.OriginalDefinition, "System.Buffers", "IBufferWriter`1") &&
+                bw.TypeArguments[0].SpecialType == SpecialType.System_Byte);
+            bool hasBufCopyTo = bufType.GetMembers("CopyTo").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 1 &&
+                m.Parameters[0].Type is INamedTypeSymbol { Name: "IBufferWriter", TypeArguments.Length: 1 } bw &&
+                BindingCache.HasMetadataName(bw.OriginalDefinition, "System.Buffers", "IBufferWriter`1") &&
+                bw.TypeArguments[0].SpecialType == SpecialType.System_Byte);
+            return hasCtxMethod && hasBufCopyTo;
+        });
 
-    private static bool CanEmitTrySerializeStream(IAssemblySymbol coreAssembly)
-    {
-        var ctx = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializerContext");
-        var buf = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastUtf8Buffer");
-        if (ctx is not INamedTypeSymbol ctxType || buf is not INamedTypeSymbol bufType) return false;
-        bool hasCtxMethod = ctxType.GetMembers("TrySerialize").OfType<IMethodSymbol>().Any(m =>
-            !m.IsStatic && m.IsVirtual && m.DeclaredAccessibility == Accessibility.Public &&
-            m.ReturnType.SpecialType == SpecialType.System_Boolean &&
-            m.Parameters.Length == 3 &&
-            m.Parameters[2].RefKind == RefKind.None &&
-string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", StringComparison.Ordinal));
-        bool hasBufSpan = bufType.GetMembers("WrittenSpan").OfType<IPropertySymbol>().Any(p =>
-            !p.IsStatic && p.DeclaredAccessibility == Accessibility.Public && p.GetMethod is not null);
-        return hasCtxMethod && hasBufSpan;
-    }
+    private static bool CanEmitTrySerializeStream(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitTrySerializeStream", static asm =>
+        {
+            var core = CoreAssemblyCache.Get(asm);
+            var ctx = core.GetType("System.Text.Xml.Serialization.XmlSerializerContext");
+            var buf = core.GetType("System.Text.Xml.Internal.FastUtf8Buffer");
+            if (ctx is not INamedTypeSymbol ctxType || buf is not INamedTypeSymbol bufType) return false;
+            bool hasCtxMethod = ctxType.GetMembers("TrySerialize").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && m.IsVirtual && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 3 &&
+                m.Parameters[2].RefKind == RefKind.None &&
+                m.Parameters[2].Type is INamedTypeSymbol st &&
+                BindingCache.HasMetadataName(st, "System.IO", "Stream"));
+            bool hasBufSpan = bufType.GetMembers("WrittenSpan").OfType<IPropertySymbol>().Any(p =>
+                !p.IsStatic && p.DeclaredAccessibility == Accessibility.Public && p.GetMethod is not null);
+            return hasCtxMethod && hasBufSpan;
+        });
 
-    private static bool CanEmitTrySerializeToString(IAssemblySymbol coreAssembly)
-    {
-        var ctx = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializerContext");
-        var buf = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastUtf8Buffer");
-        if (ctx is not INamedTypeSymbol ctxType || buf is not INamedTypeSymbol bufType) return false;
-        bool hasCtxMethod = ctxType.GetMembers("TrySerializeToString").OfType<IMethodSymbol>().Any(m =>
-            !m.IsStatic && m.IsVirtual && m.DeclaredAccessibility == Accessibility.Public &&
-            m.ReturnType.SpecialType == SpecialType.System_Boolean &&
-            m.Parameters.Length == 3 &&
-            m.Parameters[2].RefKind == RefKind.Out &&
-            m.Parameters[2].Type.SpecialType == SpecialType.System_String);
-        bool hasBufMethod = bufType.GetMembers("ToUtf16String").OfType<IMethodSymbol>().Any(m =>
-            !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
-            m.ReturnType.SpecialType == SpecialType.System_String &&
-            m.Parameters.Length == 0);
-        return hasCtxMethod && hasBufMethod;
-    }
+    private static bool CanEmitTrySerializeToString(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitTrySerializeToString", static asm =>
+        {
+            var core = CoreAssemblyCache.Get(asm);
+            var ctx = core.GetType("System.Text.Xml.Serialization.XmlSerializerContext");
+            var buf = core.GetType("System.Text.Xml.Internal.FastUtf8Buffer");
+            if (ctx is not INamedTypeSymbol ctxType || buf is not INamedTypeSymbol bufType) return false;
+            bool hasCtxMethod = ctxType.GetMembers("TrySerializeToString").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && m.IsVirtual && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 3 &&
+                m.Parameters[2].RefKind == RefKind.Out &&
+                m.Parameters[2].Type.SpecialType == SpecialType.System_String);
+            bool hasBufMethod = bufType.GetMembers("ToUtf16String").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+                m.ReturnType.SpecialType == SpecialType.System_String &&
+                m.Parameters.Length == 0);
+            return hasCtxMethod && hasBufMethod;
+        });
 
     private static bool IsWriteSupportedScalar(IAssemblySymbol coreAssembly, INamedTypeSymbol named, bool extendedWriteScalars)
     {
@@ -534,12 +529,8 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
         if (!extendedWriteScalars) return false;
         if (named.SpecialType is SpecialType.System_Int64 or SpecialType.System_Single or SpecialType.System_Decimal)
             return true;
-        string name = named.ToDisplayString();
-        return name is ("System.DateTime" or "System.DateTimeOffset" or "System.TimeSpan" or "System.Guid") &&
-            coreAssembly.Modules.SelectMany(m => m.ReferencedAssemblySymbols).Any(a =>
-                SymbolEqualityComparer.Default.Equals(named, a.GetTypeByMetadataName(name) ?? a.ResolveForwardedType(name)));
+        return CoreAssemblyCache.Get(coreAssembly).IsExtendedFastScalar(named);
     }
-
 
     private static bool IsReadSupportedScalar(IAssemblySymbol coreAssembly, INamedTypeSymbol named)
     {
@@ -548,10 +539,7 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
             SpecialType.System_Int64 or SpecialType.System_UInt64 or SpecialType.System_Single or SpecialType.System_Double or
             SpecialType.System_Decimal)
             return true;
-        string name = named.ToDisplayString();
-        return name is ("System.DateTime" or "System.DateTimeOffset" or "System.TimeSpan" or "System.Guid") &&
-            coreAssembly.Modules.SelectMany(m => m.ReferencedAssemblySymbols).Any(a =>
-                SymbolEqualityComparer.Default.Equals(named, a.GetTypeByMetadataName(name) ?? a.ResolveForwardedType(name)));
+        return CoreAssemblyCache.Get(coreAssembly).IsExtendedFastScalar(named);
     }
 
     /// <summary>Models whose generated read/write methods must handle namespaces: those that declare a namespaced element member, or
@@ -559,6 +547,7 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
     /// Models outside this set keep their existing generated bytes (so golden-file expectations are unchanged).</summary>
     private static HashSet<INamedTypeSymbol> ComputeNamespaceModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models)
     {
+        var modelSet = new HashSet<INamedTypeSymbol>(models, SymbolEqualityComparer.Default);
         var set = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var m in models)
             if (GetRootNamespace(coreAssembly, m).Length != 0 ||
@@ -578,7 +567,7 @@ string.Equals(m.Parameters[2].Type.ToDisplayString(), "System.IO.Stream", String
                     var t = UnwrapNullable(coreAssembly, p.Type);
                     if (t is IArrayTypeSymbol array) t = array.ElementType;
                     else if (t is INamedTypeSymbol listed && IsSupportedCollectionType(module, listed)) t = listed.TypeArguments[0];
-                    if (t is INamedTypeSymbol named && models.Exists(x => SymbolEqualityComparer.Default.Equals(x, named)) && set.Add(named))
+                    if (t is INamedTypeSymbol named && modelSet.Contains(named) && set.Add(named))
                         changed = true;
                 }
             }
