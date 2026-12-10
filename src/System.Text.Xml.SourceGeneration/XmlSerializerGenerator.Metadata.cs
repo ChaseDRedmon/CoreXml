@@ -571,8 +571,15 @@ public sealed partial class XmlSerializerGenerator
             attributes = attributes.Concat(output ? property.GetMethod!.GetReturnTypeAttributes() : property.SetMethod!.Parameters.Last().GetAttributes());
         }
         // C# moves property flow attributes onto accessor parameters when emitting PE metadata.
-        if (attributes.Any(a => string.Equals(a.AttributeClass?.ToDisplayString(), "System.Diagnostics.CodeAnalysis." + (output ? "NotNullAttribute" : "DisallowNullAttribute"), StringComparison.Ordinal))) return false;
-        if (attributes.Any(a => string.Equals(a.AttributeClass?.ToDisplayString(), "System.Diagnostics.CodeAnalysis." + (output ? "MaybeNullAttribute" : "AllowNullAttribute"), StringComparison.Ordinal))) return true;
+        string notNullName = output ? "NotNullAttribute" : "DisallowNullAttribute";
+        string maybeNullName = output ? "MaybeNullAttribute" : "AllowNullAttribute";
+        bool sawMaybeNull = false;
+        foreach (var a in attributes)
+        {
+            if (BindingCache.HasMetadataName(a.AttributeClass, "System.Diagnostics.CodeAnalysis", notNullName)) return false;
+            if (BindingCache.HasMetadataName(a.AttributeClass, "System.Diagnostics.CodeAnalysis", maybeNullName)) sawMaybeNull = true;
+        }
+        if (sawMaybeNull) return true;
         return type.NullableAnnotation != NullableAnnotation.NotAnnotated;
     }
 
@@ -603,35 +610,17 @@ public sealed partial class XmlSerializerGenerator
         }
     }
 
-    private static AttributeData? UnmappedAttribute(INamedTypeSymbol model, IAssemblySymbol coreAssembly)
-    {
-        var contract = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlUnmappedMemberHandlingAttribute");
-        return contract is null ? null : model.GetAttributes().FirstOrDefault(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, contract));
-    }
+    private static AttributeData? UnmappedAttribute(INamedTypeSymbol model, IAssemblySymbol coreAssembly) =>
+        ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).UnmappedAttribute;
 
-    private static int? GetCreationHandling(IAssemblySymbol coreAssembly, IPropertySymbol property)
-    {
-        var attribute = Find(coreAssembly, property, "System.Text.Xml.Serialization.XmlObjectCreationHandlingAttribute");
-        if (attribute is null) return null;
-        return attribute.ConstructorArguments.Length == 1 &&
-            attribute.ConstructorArguments[0] is { Kind: TypedConstantKind.Enum, Value: int value } argument &&
-            SymbolEqualityComparer.Default.Equals(argument.Type,
-                coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlObjectCreationHandling")) ? value : -1;
-    }
+    private static int? GetCreationHandling(IAssemblySymbol coreAssembly, IPropertySymbol property) =>
+        PropertyFactsCache.Get(property, coreAssembly).CreationHandling;
 
     private static string CreationLiteral(int value) =>
         "global::System.Text.Xml.Serialization.XmlObjectCreationHandling." + (value == 0 ? "Replace" : "Populate");
 
-    private static int? GetIgnoreCondition(IAssemblySymbol coreAssembly, IPropertySymbol property)
-    {
-        var attribute = Find(coreAssembly, property, Ignore);
-        if (attribute is null) return null;
-        var argument = attribute.NamedArguments.FirstOrDefault(a => string.Equals(a.Key, "Condition", StringComparison.Ordinal));
-        if (argument.Key is null) return 1;
-        return argument.Value.Kind == TypedConstantKind.Enum && argument.Value.Value is int value &&
-            SymbolEqualityComparer.Default.Equals(argument.Value.Type,
-                coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlIgnoreCondition")) ? value : -1;
-    }
+    private static int? GetIgnoreCondition(IAssemblySymbol coreAssembly, IPropertySymbol property) =>
+        PropertyFactsCache.Get(property, coreAssembly).IgnoreCondition;
 
     private static string ConditionLiteral(int condition) => "global::System.Text.Xml.Serialization.XmlIgnoreCondition." + (condition switch
     {
@@ -644,16 +633,24 @@ public sealed partial class XmlSerializerGenerator
         _ => throw new ArgumentOutOfRangeException(nameof(condition))
     });
 
-    private static string? GetKind(IAssemblySymbol coreAssembly, IPropertySymbol p)
-    {
-        if (GetIgnoreCondition(coreAssembly, p) == 1) return null;
-        if (Find(coreAssembly, p, Text) is not null) return "Text";
-        if (Find(coreAssembly, p, Attribute) is not null) return "Attribute";
-        return "Element";
-    }
+    private static string? GetKind(IAssemblySymbol coreAssembly, IPropertySymbol p) =>
+        PropertyFactsCache.Get(p, coreAssembly).Kind;
+
     private static AttributeData? Find(IAssemblySymbol coreAssembly, ISymbol symbol, string name)
     {
-        var contract = coreAssembly.GetTypeByMetadataName(name);
+        if (symbol is IPropertySymbol prop)
+        {
+            var pf = PropertyFactsCache.Get(prop, coreAssembly);
+            if (string.Equals(name, Element, StringComparison.Ordinal)) return pf.ElementAttr;
+            if (string.Equals(name, Attribute, StringComparison.Ordinal)) return pf.AttributeAttr;
+            if (string.Equals(name, Text, StringComparison.Ordinal)) return pf.TextAttr;
+            if (string.Equals(name, Ignore, StringComparison.Ordinal)) return pf.IgnoreAttr;
+            if (string.Equals(name, Required, StringComparison.Ordinal)) return pf.RequiredAttr;
+            if (string.Equals(name, PropertyOrder, StringComparison.Ordinal)) return pf.OrderAttr;
+            if (string.Equals(name, ArrayItem, StringComparison.Ordinal)) return pf.ArrayItemAttr;
+            if (string.Equals(name, "System.Text.Xml.Serialization.XmlObjectCreationHandlingAttribute", StringComparison.Ordinal)) return pf.CreationHandlingAttr;
+        }
+        var contract = CoreAssemblyCache.Get(coreAssembly).GetType(name);
         if (contract is null) return null;
         for (ISymbol? current = symbol; current is not null; current = current switch
         {
@@ -664,12 +661,20 @@ public sealed partial class XmlSerializerGenerator
             if (current.GetAttributes().FirstOrDefault(a => SymbolEqualityComparer.Default.Equals(a.AttributeClass, contract)) is { } attribute) return attribute;
         return null;
     }
-    private static string GetRoot(IAssemblySymbol coreAssembly, INamedTypeSymbol t) => Find(coreAssembly, t, Root)?.ConstructorArguments.FirstOrDefault().Value as string ?? t.Name;
-    private static string GetRootNamespace(IAssemblySymbol coreAssembly, INamedTypeSymbol t) => Find(coreAssembly, t, Root)?.NamedArguments.FirstOrDefault(a => string.Equals(a.Key, "Namespace", StringComparison.Ordinal)).Value.Value as string ?? "";
-    private static string GetMemberName(IAssemblySymbol coreAssembly, IPropertySymbol p) => Find(coreAssembly, p, string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal) ? Attribute : Element)?.ConstructorArguments.FirstOrDefault().Value as string ?? p.Name;
-    private static string GetNamespace(IAssemblySymbol coreAssembly, IPropertySymbol p) => Find(coreAssembly, p, string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal) ? Attribute : Element)?.NamedArguments.FirstOrDefault(a => string.Equals(a.Key, "Namespace", StringComparison.Ordinal)).Value.Value as string ?? "";
+
+    private static string GetRoot(IAssemblySymbol coreAssembly, INamedTypeSymbol t) =>
+        ModelSymbolCache.Get(t).GetCoreFacts(coreAssembly).RootName;
+
+    private static string GetRootNamespace(IAssemblySymbol coreAssembly, INamedTypeSymbol t) =>
+        ModelSymbolCache.Get(t).GetCoreFacts(coreAssembly).RootNamespace;
+
+    private static string GetMemberName(IAssemblySymbol coreAssembly, IPropertySymbol p) =>
+        PropertyFactsCache.Get(p, coreAssembly).MemberName;
+
+    private static string GetNamespace(IAssemblySymbol coreAssembly, IPropertySymbol p) =>
+        PropertyFactsCache.Get(p, coreAssembly).Namespace;
+
     private static string Literal(string value) => SymbolDisplay.FormatLiteral(value, true);
-    // ponytail: four hex digits per UTF16 unit; compact encoding if long on-disk generated paths are required.
-    private static string SafeHint(INamedTypeSymbol type) => string.Concat(type.ToDisplayString().Select(c => ((int)c).ToString("X4", System.Globalization.CultureInfo.InvariantCulture)));
+    private static string SafeHint(INamedTypeSymbol type) => ModelSymbolCache.Get(type).SafeHint;
     private static string Escape(string name) => SyntaxFacts.GetKeywordKind(name) != SyntaxKind.None || SyntaxFacts.GetContextualKeywordKind(name) != SyntaxKind.None ? "@" + name : name;
 }

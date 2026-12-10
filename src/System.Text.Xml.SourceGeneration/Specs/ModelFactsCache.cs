@@ -1,0 +1,506 @@
+using System.Globalization;
+using System.Runtime.CompilerServices;
+using System.Text;
+using Microsoft.CodeAnalysis;
+
+namespace System.Text.Xml.SourceGeneration;
+
+/// <summary>
+/// Weakly-cached, compilation-scoped pure symbol facts for <see cref="INamedTypeSymbol"/> models.
+/// Automatically reclaimed when Roslyn collects the owning <see cref="Compilation"/>.
+/// </summary>
+internal sealed class ModelSymbolCache
+{
+    private static readonly ConditionalWeakTable<INamedTypeSymbol, ModelSymbolCache> s_byType = new();
+
+    private readonly INamedTypeSymbol _type;
+    private readonly Lazy<IPropertySymbol[]> _allProperties;
+    private readonly Lazy<IPropertySymbol[]> _publicReadableProperties;
+    private readonly Lazy<string> _fullyQualifiedName;
+    private readonly Lazy<string> _fastMethodName;
+    private readonly Lazy<string> _safeHint;
+    private readonly ConditionalWeakTable<IAssemblySymbol, ModelCoreFacts> _coreFacts = new();
+
+    private ModelSymbolCache(INamedTypeSymbol type)
+    {
+        _type = type;
+        _allProperties = new Lazy<IPropertySymbol[]>(ComputeAllProperties, LazyThreadSafetyMode.ExecutionAndPublication);
+        _publicReadableProperties = new Lazy<IPropertySymbol[]>(ComputePublicReadableProperties, LazyThreadSafetyMode.ExecutionAndPublication);
+        _fullyQualifiedName = new Lazy<string>(() => _type.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat), LazyThreadSafetyMode.ExecutionAndPublication);
+        _fastMethodName = new Lazy<string>(ComputeFastMethodName, LazyThreadSafetyMode.ExecutionAndPublication);
+        _safeHint = new Lazy<string>(ComputeSafeHint, LazyThreadSafetyMode.ExecutionAndPublication);
+    }
+
+    public static ModelSymbolCache Get(INamedTypeSymbol type) =>
+        s_byType.GetValue(type, static t => new ModelSymbolCache(t));
+
+    public IPropertySymbol[] AllProperties => _allProperties.Value;
+
+    public IPropertySymbol[] Properties => _publicReadableProperties.Value;
+
+    public string FullyQualifiedName => _fullyQualifiedName.Value;
+
+    public string FastMethodName => _fastMethodName.Value;
+
+    public string SafeHint => _safeHint.Value;
+
+    public ModelCoreFacts GetCoreFacts(IAssemblySymbol coreAssembly) =>
+        _coreFacts.GetValue(coreAssembly, core => ModelCoreFacts.Build(_type, this, core));
+
+    private IPropertySymbol[] ComputeAllProperties()
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var list = new List<IPropertySymbol>();
+        for (var t = _type; t is not null; t = t.BaseType)
+        {
+            foreach (var member in t.GetMembers())
+            {
+                if (member is IPropertySymbol p && seen.Add(p.Name))
+                    list.Add(p);
+            }
+        }
+        return list.ToArray();
+    }
+
+    private IPropertySymbol[] ComputePublicReadableProperties()
+    {
+        var all = AllProperties;
+        var list = new List<IPropertySymbol>(all.Length);
+        for (int i = 0; i < all.Length; i++)
+        {
+            var p = all[i];
+            if (!p.IsStatic && !p.IsIndexer &&
+                p.GetMethod is { DeclaredAccessibility: Accessibility.Public })
+            {
+                list.Add(p);
+            }
+        }
+        return list.ToArray();
+    }
+
+    private string ComputeFastMethodName()
+    {
+        string fqn = FullyQualifiedName;
+        var sb = new StringBuilder(fqn.Length + 16);
+        for (int i = 0; i < fqn.Length; i++)
+        {
+            char c = fqn[i];
+            if (char.IsLetterOrDigit(c))
+                sb.Append(c);
+            else
+                sb.Append('_').Append(((int)c).ToString("X4", CultureInfo.InvariantCulture));
+        }
+        if (sb.Length == 0 || char.IsDigit(sb[0]))
+            sb.Insert(0, '_');
+        return sb.ToString();
+    }
+
+    private string ComputeSafeHint()
+    {
+        string display = _type.ToDisplayString();
+        var sb = new StringBuilder(display.Length * 4);
+        for (int i = 0; i < display.Length; i++)
+        {
+            sb.Append(((int)display[i]).ToString("X4", CultureInfo.InvariantCulture));
+        }
+        return sb.ToString();
+    }
+}
+
+/// <summary>
+/// Single-pass core-attribute and member summary for a model <see cref="INamedTypeSymbol"/>.
+/// </summary>
+internal sealed class ModelCoreFacts
+{
+    public string RootName { get; }
+    public string RootNamespace { get; }
+    public AttributeData? UnmappedAttribute { get; }
+    public bool HasXmlInclude { get; }
+    public bool HasXmlOnCallback { get; }
+    public IFieldSymbol[] MappedFields { get; }
+    public IPropertySymbol? TextMember { get; }
+    public bool HasAttributeProperties { get; }
+    public bool HasStringAttribute { get; }
+
+    private ModelCoreFacts(
+        string rootName,
+        string rootNamespace,
+        AttributeData? unmappedAttribute,
+        bool hasXmlInclude,
+        bool hasXmlOnCallback,
+        IFieldSymbol[] mappedFields,
+        IPropertySymbol? textMember,
+        bool hasAttributeProperties,
+        bool hasStringAttribute)
+    {
+        RootName = rootName;
+        RootNamespace = rootNamespace;
+        UnmappedAttribute = unmappedAttribute;
+        HasXmlInclude = hasXmlInclude;
+        HasXmlOnCallback = hasXmlOnCallback;
+        MappedFields = mappedFields;
+        TextMember = textMember;
+        HasAttributeProperties = hasAttributeProperties;
+        HasStringAttribute = hasStringAttribute;
+    }
+
+    public static ModelCoreFacts Build(INamedTypeSymbol model, ModelSymbolCache modelCache, IAssemblySymbol coreAssembly)
+    {
+        var core = CoreAssemblyCache.Get(coreAssembly);
+        var rootContract = core.GetType("System.Text.Xml.Serialization.XmlRootAttribute");
+        var includeContract = core.GetType("System.Text.Xml.Serialization.XmlIncludeAttribute");
+        var unmappedContract = core.GetType("System.Text.Xml.Serialization.XmlUnmappedMemberHandlingAttribute");
+        var elementContract = core.GetType("System.Text.Xml.Serialization.XmlElementAttribute");
+
+        AttributeData? rootAttr = null;
+        AttributeData? includeAttr = null;
+        AttributeData? unmappedAttr = null;
+
+        bool firstType = true;
+        for (INamedTypeSymbol? current = model; current is not null; current = current.BaseType)
+        {
+            var attrs = current.GetAttributes();
+            for (int i = 0; i < attrs.Length; i++)
+            {
+                var attr = attrs[i];
+                var attrClass = attr.AttributeClass;
+                if (attrClass is null) continue;
+                if (rootAttr is null && rootContract is not null && SymbolEqualityComparer.Default.Equals(attrClass, rootContract))
+                    rootAttr = attr;
+                if (includeAttr is null && includeContract is not null && SymbolEqualityComparer.Default.Equals(attrClass, includeContract))
+                    includeAttr = attr;
+                if (firstType && unmappedAttr is null && unmappedContract is not null && SymbolEqualityComparer.Default.Equals(attrClass, unmappedContract))
+                    unmappedAttr = attr;
+            }
+            firstType = false;
+            if (rootAttr is not null && includeAttr is not null)
+                break;
+        }
+
+        string rootName = rootAttr is { ConstructorArguments.Length: > 0 } && rootAttr.ConstructorArguments[0].Value is string rn
+            ? rn
+            : model.Name;
+        string rootNs = "";
+        if (rootAttr is not null)
+        {
+            foreach (var arg in rootAttr.NamedArguments)
+            {
+                if (string.Equals(arg.Key, "Namespace", StringComparison.Ordinal))
+                {
+                    rootNs = arg.Value.Value as string ?? "";
+                    break;
+                }
+            }
+        }
+
+        bool hasXmlOnCallback = false;
+        var onSerializing = core.GetType("System.Text.Xml.Serialization.IXmlOnSerializing");
+        var onSerialized = core.GetType("System.Text.Xml.Serialization.IXmlOnSerialized");
+        var onDeserializing = core.GetType("System.Text.Xml.Serialization.IXmlOnDeserializing");
+        var onDeserialized = core.GetType("System.Text.Xml.Serialization.IXmlOnDeserialized");
+        foreach (var iface in model.AllInterfaces)
+        {
+            if ((onSerializing is not null && SymbolEqualityComparer.Default.Equals(iface, onSerializing)) ||
+                (onSerialized is not null && SymbolEqualityComparer.Default.Equals(iface, onSerialized)) ||
+                (onDeserializing is not null && SymbolEqualityComparer.Default.Equals(iface, onDeserializing)) ||
+                (onDeserialized is not null && SymbolEqualityComparer.Default.Equals(iface, onDeserialized)))
+            {
+                hasXmlOnCallback = true;
+                break;
+            }
+        }
+
+        var mappedFieldsList = new List<IFieldSymbol>();
+        if (elementContract is not null)
+        {
+            for (var t = model; t is not null; t = t.BaseType)
+            {
+                foreach (var member in t.GetMembers())
+                {
+                    if (member is IFieldSymbol f)
+                    {
+                        var fAttrs = f.GetAttributes();
+                        for (int i = 0; i < fAttrs.Length; i++)
+                        {
+                            if (SymbolEqualityComparer.Default.Equals(fAttrs[i].AttributeClass, elementContract))
+                            {
+                                mappedFieldsList.Add(f);
+                                break;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        IPropertySymbol? textMember = null;
+        bool hasAttrProps = false;
+        bool hasStringAttr = false;
+        var props = modelCache.Properties;
+        for (int i = 0; i < props.Length; i++)
+        {
+            var p = props[i];
+            var pf = PropertyFactsCache.Get(p, coreAssembly);
+            if (textMember is null && string.Equals(pf.Kind, "Text", StringComparison.Ordinal))
+                textMember = p;
+            if (string.Equals(pf.Kind, "Attribute", StringComparison.Ordinal))
+            {
+                hasAttrProps = true;
+                var unwrapped = p.Type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } n
+                    ? n.TypeArguments[0]
+                    : p.Type;
+                if (unwrapped is INamedTypeSymbol { SpecialType: SpecialType.System_String })
+                    hasStringAttr = true;
+            }
+        }
+
+        return new ModelCoreFacts(
+            rootName,
+            rootNs,
+            unmappedAttr,
+            includeAttr is not null,
+            hasXmlOnCallback,
+            mappedFieldsList.Count == 0 ? [] : mappedFieldsList.ToArray(),
+            textMember,
+            hasAttrProps,
+            hasStringAttr);
+    }
+}
+
+/// <summary>
+/// Single-pass attribute and mapping facts for an <see cref="IPropertySymbol"/>, cached weakly on the property.
+/// Eliminates 10–15 redundant <c>Find(coreAssembly, property, ...)</c> override-chain walks per property.
+/// </summary>
+internal sealed class PropertyFacts
+{
+    public AttributeData? ElementAttr { get; }
+    public AttributeData? AttributeAttr { get; }
+    public AttributeData? TextAttr { get; }
+    public AttributeData? IgnoreAttr { get; }
+    public AttributeData? RequiredAttr { get; }
+    public AttributeData? OrderAttr { get; }
+    public AttributeData? ArrayItemAttr { get; }
+    public AttributeData? CreationHandlingAttr { get; }
+
+    public int? IgnoreCondition { get; }
+    public int? CreationHandling { get; }
+    public string? Kind { get; }
+    public string MemberName { get; }
+    public string Namespace { get; }
+    public bool HasArrayItem { get; }
+    public string? ArrayItemElementName { get; }
+    public string? ArrayItemNamespace { get; }
+    public bool IsUnwrapped { get; }
+    public int MappingAttributeCount { get; }
+    public bool IsRequiredAttr => RequiredAttr is not null;
+    public int Order { get; }
+
+    private PropertyFacts(
+        AttributeData? elementAttr,
+        AttributeData? attributeAttr,
+        AttributeData? textAttr,
+        AttributeData? ignoreAttr,
+        AttributeData? requiredAttr,
+        AttributeData? orderAttr,
+        AttributeData? arrayItemAttr,
+        AttributeData? creationHandlingAttr,
+        int? ignoreCondition,
+        int? creationHandling,
+        string? kind,
+        string memberName,
+        string ns,
+        bool hasArrayItem,
+        string? arrayItemElementName,
+        string? arrayItemNamespace,
+        bool isUnwrapped,
+        int mappingAttributeCount,
+        int order)
+    {
+        ElementAttr = elementAttr;
+        AttributeAttr = attributeAttr;
+        TextAttr = textAttr;
+        IgnoreAttr = ignoreAttr;
+        RequiredAttr = requiredAttr;
+        OrderAttr = orderAttr;
+        ArrayItemAttr = arrayItemAttr;
+        CreationHandlingAttr = creationHandlingAttr;
+        IgnoreCondition = ignoreCondition;
+        CreationHandling = creationHandling;
+        Kind = kind;
+        MemberName = memberName;
+        Namespace = ns;
+        HasArrayItem = hasArrayItem;
+        ArrayItemElementName = arrayItemElementName;
+        ArrayItemNamespace = arrayItemNamespace;
+        IsUnwrapped = isUnwrapped;
+        MappingAttributeCount = mappingAttributeCount;
+        Order = order;
+    }
+
+    public static PropertyFacts Build(IPropertySymbol property, IAssemblySymbol coreAssembly)
+    {
+        var core = CoreAssemblyCache.Get(coreAssembly);
+        var elementType = core.GetType("System.Text.Xml.Serialization.XmlElementAttribute");
+        var attrType = core.GetType("System.Text.Xml.Serialization.XmlAttributeAttribute");
+        var textType = core.GetType("System.Text.Xml.Serialization.XmlTextAttribute");
+        var ignoreType = core.GetType("System.Text.Xml.Serialization.XmlIgnoreAttribute");
+        var requiredType = core.GetType("System.Text.Xml.Serialization.XmlRequiredAttribute");
+        var orderType = core.GetType("System.Text.Xml.Serialization.XmlPropertyOrderAttribute");
+        var arrayItemType = core.GetType("System.Text.Xml.Serialization.XmlArrayItemAttribute");
+        var creationType = core.GetType("System.Text.Xml.Serialization.XmlObjectCreationHandlingAttribute");
+
+        AttributeData? elementAttr = null;
+        AttributeData? attributeAttr = null;
+        AttributeData? textAttr = null;
+        AttributeData? ignoreAttr = null;
+        AttributeData? requiredAttr = null;
+        AttributeData? orderAttr = null;
+        AttributeData? arrayItemAttr = null;
+        AttributeData? creationAttr = null;
+
+        for (IPropertySymbol? current = property; current is not null; current = current.OverriddenProperty)
+        {
+            var attrs = current.GetAttributes();
+            for (int i = 0; i < attrs.Length; i++)
+            {
+                var a = attrs[i];
+                var cls = a.AttributeClass;
+                if (cls is null) continue;
+                if (elementAttr is null && elementType is not null && SymbolEqualityComparer.Default.Equals(cls, elementType))
+                    elementAttr = a;
+                else if (attributeAttr is null && attrType is not null && SymbolEqualityComparer.Default.Equals(cls, attrType))
+                    attributeAttr = a;
+                else if (textAttr is null && textType is not null && SymbolEqualityComparer.Default.Equals(cls, textType))
+                    textAttr = a;
+                else if (ignoreAttr is null && ignoreType is not null && SymbolEqualityComparer.Default.Equals(cls, ignoreType))
+                    ignoreAttr = a;
+                else if (requiredAttr is null && requiredType is not null && SymbolEqualityComparer.Default.Equals(cls, requiredType))
+                    requiredAttr = a;
+                else if (orderAttr is null && orderType is not null && SymbolEqualityComparer.Default.Equals(cls, orderType))
+                    orderAttr = a;
+                else if (arrayItemAttr is null && arrayItemType is not null && SymbolEqualityComparer.Default.Equals(cls, arrayItemType))
+                    arrayItemAttr = a;
+                else if (creationAttr is null && creationType is not null && SymbolEqualityComparer.Default.Equals(cls, creationType))
+                    creationAttr = a;
+            }
+        }
+
+        int? ignoreCondition = null;
+        if (ignoreAttr is not null)
+        {
+            bool foundCondition = false;
+            foreach (var arg in ignoreAttr.NamedArguments)
+            {
+                if (string.Equals(arg.Key, "Condition", StringComparison.Ordinal))
+                {
+                    foundCondition = true;
+                    ignoreCondition = arg.Value.Kind == TypedConstantKind.Enum &&
+                        arg.Value.Value is int v &&
+                        SymbolEqualityComparer.Default.Equals(arg.Value.Type, core.GetType("System.Text.Xml.Serialization.XmlIgnoreCondition"))
+                            ? v : -1;
+                    break;
+                }
+            }
+            if (!foundCondition)
+                ignoreCondition = 1;
+        }
+
+        int? creationHandling = null;
+        if (creationAttr is not null)
+        {
+            creationHandling = creationAttr.ConstructorArguments.Length == 1 &&
+                creationAttr.ConstructorArguments[0] is { Kind: TypedConstantKind.Enum, Value: int cv } carg &&
+                SymbolEqualityComparer.Default.Equals(carg.Type, core.GetType("System.Text.Xml.Serialization.XmlObjectCreationHandling"))
+                    ? cv : -1;
+        }
+
+        string? kind = ignoreCondition == 1
+            ? null
+            : textAttr is not null
+                ? "Text"
+                : attributeAttr is not null
+                    ? "Attribute"
+                    : "Element";
+
+        var nameSource = string.Equals(kind, "Attribute", StringComparison.Ordinal) ? attributeAttr : elementAttr;
+        string memberName = nameSource is { ConstructorArguments.Length: > 0 } && nameSource.ConstructorArguments[0].Value is string mn
+            ? mn
+            : property.Name;
+        string ns = "";
+        if (nameSource is not null)
+        {
+            foreach (var arg in nameSource.NamedArguments)
+            {
+                if (string.Equals(arg.Key, "Namespace", StringComparison.Ordinal))
+                {
+                    ns = arg.Value.Value as string ?? "";
+                    break;
+                }
+            }
+        }
+
+        bool hasArrayItem = arrayItemAttr is not null;
+        string? arrayItemElementName = null;
+        string? arrayItemNs = null;
+        if (arrayItemAttr is not null)
+        {
+            if (arrayItemAttr.ConstructorArguments.Length == 1 && arrayItemAttr.ConstructorArguments[0].Value is string ctorName)
+                arrayItemElementName = ctorName;
+            foreach (var arg in arrayItemAttr.NamedArguments)
+            {
+                if (string.Equals(arg.Key, "ElementName", StringComparison.Ordinal))
+                    arrayItemElementName = arg.Value.Value as string;
+                else if (string.Equals(arg.Key, "Namespace", StringComparison.Ordinal))
+                    arrayItemNs = arg.Value.Value as string;
+            }
+        }
+
+        bool isUnwrapped = false;
+        if (elementAttr is not null)
+        {
+            foreach (var arg in elementAttr.NamedArguments)
+            {
+                if (string.Equals(arg.Key, "IsUnwrapped", StringComparison.Ordinal) && arg.Value.Value is true)
+                {
+                    isUnwrapped = true;
+                    break;
+                }
+            }
+        }
+
+        int mappingCount = (elementAttr is not null ? 1 : 0) + (attributeAttr is not null ? 1 : 0) + (textAttr is not null ? 1 : 0);
+        int order = orderAttr is { ConstructorArguments.Length: 1 } && orderAttr.ConstructorArguments[0].Value is int ord ? ord : 0;
+
+        return new PropertyFacts(
+            elementAttr,
+            attributeAttr,
+            textAttr,
+            ignoreAttr,
+            requiredAttr,
+            orderAttr,
+            arrayItemAttr,
+            creationAttr,
+            ignoreCondition,
+            creationHandling,
+            kind,
+            memberName,
+            ns,
+            hasArrayItem,
+            arrayItemElementName,
+            arrayItemNs,
+            isUnwrapped,
+            mappingCount,
+            order);
+    }
+}
+
+internal static class PropertyFactsCache
+{
+    private static readonly ConditionalWeakTable<IPropertySymbol, ConditionalWeakTable<IAssemblySymbol, PropertyFacts>> s_byProperty = new();
+
+    public static PropertyFacts Get(IPropertySymbol property, IAssemblySymbol coreAssembly)
+    {
+        var byCore = s_byProperty.GetValue(property, static _ => new ConditionalWeakTable<IAssemblySymbol, PropertyFacts>());
+        return byCore.GetValue(coreAssembly, core => PropertyFacts.Build(property, core));
+    }
+}

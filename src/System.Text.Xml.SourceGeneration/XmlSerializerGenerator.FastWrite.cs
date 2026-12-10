@@ -9,34 +9,37 @@ public sealed partial class XmlSerializerGenerator
     private static bool IsByteArray(ITypeSymbol type) =>
         type is IArrayTypeSymbol array && array.IsSZArray && array.ElementType.SpecialType == SpecialType.System_Byte;
 
-    private static bool CanEmitFastBase64Write(IAssemblySymbol coreAssembly)
-    {
-        var buffer = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.FastUtf8Buffer");
-        if (buffer is not INamedTypeSymbol bufferType) return false;
-        return bufferType.GetMembers("WriteBase64").OfType<IMethodSymbol>().Any(m =>
-            !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
-            m.Parameters.Length == 1 &&
-            m.Parameters[0].Type is INamedTypeSymbol span &&
-            string.Equals(span.OriginalDefinition.ToDisplayString(), "System.ReadOnlySpan<T>", StringComparison.Ordinal) &&
-            span.TypeArguments[0].SpecialType == SpecialType.System_Byte);
-    }
+    private static bool CanEmitFastBase64Write(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitFastBase64Write", static asm =>
+        {
+            var buffer = CoreAssemblyCache.Get(asm).GetType("System.Text.Xml.Internal.FastUtf8Buffer");
+            if (buffer is not INamedTypeSymbol bufferType) return false;
+            return bufferType.GetMembers("WriteBase64").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 1 &&
+                m.Parameters[0].Type is INamedTypeSymbol span &&
+                string.Equals(span.OriginalDefinition.ToDisplayString(), "System.ReadOnlySpan<T>", StringComparison.Ordinal) &&
+                span.TypeArguments[0].SpecialType == SpecialType.System_Byte);
+        });
 
     private static List<INamedTypeSymbol> ComputeWriteSupportedModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models)
     {
         bool extendedWriteScalars = CanEmitExtendedWriteScalars(coreAssembly);
         bool fastBase64 = CanEmitFastBase64Write(coreAssembly);
+        var modelSet = new HashSet<INamedTypeSymbol>(models, SymbolEqualityComparer.Default);
         var supported = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         var inProgress = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var model in models)
         {
-            var reason = IsWriteSupportedModel(coreAssembly, module, models, supported, inProgress, model, extendedWriteScalars, fastBase64);
+            if (supported.Contains(model)) continue;
+            var reason = IsWriteSupportedModel(coreAssembly, module, modelSet, supported, inProgress, model, extendedWriteScalars, fastBase64);
             if (reason is null)
                 supported.Add(model);
         }
         return models.Where(m => supported.Contains(m)).ToList();
     }
 
-    private static string? IsWriteSupportedModel(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models,
+    private static string? IsWriteSupportedModel(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
         HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, INamedTypeSymbol model, bool extendedWriteScalars, bool fastBase64)
     {
         if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsRecord ||
@@ -45,7 +48,7 @@ public sealed partial class XmlSerializerGenerator
             model.BaseType?.SpecialType != SpecialType.System_Object ||
             model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable))
             return "model is not an ordinary public nonnested nongeneric class";
-        if (MappedFields(coreAssembly, model).Any()) return "model has mapped fields";
+        if (MappedFields(coreAssembly, model).Length != 0) return "model has mapped fields";
         if (UnmappedAttribute(model, coreAssembly) is not null) return "model has XmlUnmappedMemberHandling";
         var rootNs = GetRootNamespace(coreAssembly, model);
         if (rootNs.Length != 0 && (string.Equals(rootNs, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
@@ -95,12 +98,12 @@ public sealed partial class XmlSerializerGenerator
                     return $"property '{p.Name}' type is unsupported: attribute members must be scalars";
                 continue;
             }
-            if (IsWriteSupportedType(coreAssembly, module, models, supported, inProgress, p.Type, extendedWriteScalars, fastBase64) is not null) return $"property '{p.Name}' type is unsupported";
+            if (IsWriteSupportedType(coreAssembly, module, modelSet, supported, inProgress, p.Type, extendedWriteScalars, fastBase64) is not null) return $"property '{p.Name}' type is unsupported";
         }
         return null;
     }
 
-    private static string? IsWriteSupportedType(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models,
+    private static string? IsWriteSupportedType(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
         HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol type, bool extendedWriteScalars, bool fastBase64)
     {
         type = UnwrapNullable(coreAssembly, type);
@@ -108,19 +111,19 @@ public sealed partial class XmlSerializerGenerator
         {
             if (IsByteArray(array))
                 return fastBase64 ? null : "byte[] is serialized as base64 by the reflection path; not supported by the fast path";
-            return IsWriteSupportedCollectionItem(coreAssembly, module, models, supported, inProgress, array.ElementType, extendedWriteScalars, fastBase64);
+            return IsWriteSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, array.ElementType, extendedWriteScalars, fastBase64);
         }
         if (type is INamedTypeSymbol named)
         {
             if (IsWriteSupportedScalar(coreAssembly, named, extendedWriteScalars)) return null;
             if (IsSupportedCollectionType(module, named))
-                return IsWriteSupportedCollectionItem(coreAssembly, module, models, supported, inProgress, named.TypeArguments[0], extendedWriteScalars, fastBase64);
-            if (named.TypeKind == TypeKind.Class && models.Exists(m => SymbolEqualityComparer.Default.Equals(m, named)))
+                return IsWriteSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, named.TypeArguments[0], extendedWriteScalars, fastBase64);
+            if (named.TypeKind == TypeKind.Class && modelSet.Contains(named))
             {
                 if (inProgress.Contains(named)) return "reference cycle";
                 if (supported.Contains(named)) return null;
                 inProgress.Add(named);
-                var r = IsWriteSupportedModel(coreAssembly, module, models, supported, inProgress, named, extendedWriteScalars, fastBase64);
+                var r = IsWriteSupportedModel(coreAssembly, module, modelSet, supported, inProgress, named, extendedWriteScalars, fastBase64);
                 inProgress.Remove(named);
                 if (r is null) supported.Add(named);
                 return r;
@@ -277,19 +280,20 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static bool HasAttributeProperties(IAssemblySymbol coreAssembly, INamedTypeSymbol model) =>
-        Properties(model).Any(p => string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal));
+        ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).HasAttributeProperties;
 
-    private static bool HasReadableBoolOption(IAssemblySymbol coreAssembly, string propertyName)
-    {
-        var options = coreAssembly.GetTypeByMetadataName("System.Text.Xml.XmlSerializerOptions");
-        if (options is not INamedTypeSymbol optionsType) return false;
-        var property = optionsType.GetMembers(propertyName).OfType<IPropertySymbol>().FirstOrDefault();
-        return property is not null && !property.IsStatic && !property.IsIndexer &&
-            property.Type.SpecialType == SpecialType.System_Boolean &&
-            property.DeclaredAccessibility == Accessibility.Public &&
-            property.GetMethod is not null && !property.GetMethod.IsStatic &&
-            property.GetMethod.DeclaredAccessibility == Accessibility.Public;
-    }
+    private static bool HasReadableBoolOption(IAssemblySymbol coreAssembly, string propertyName) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("BoolOption:" + propertyName, asm =>
+        {
+            var options = CoreAssemblyCache.Get(asm).GetType("System.Text.Xml.XmlSerializerOptions");
+            if (options is not INamedTypeSymbol optionsType) return false;
+            var property = optionsType.GetMembers(propertyName).OfType<IPropertySymbol>().FirstOrDefault();
+            return property is not null && !property.IsStatic && !property.IsIndexer &&
+                property.Type.SpecialType == SpecialType.System_Boolean &&
+                property.DeclaredAccessibility == Accessibility.Public &&
+                property.GetMethod is not null && !property.GetMethod.IsStatic &&
+                property.GetMethod.DeclaredAccessibility == Accessibility.Public;
+        });
 
     private static bool CanEmitCollectionItemOptionGuard(IAssemblySymbol coreAssembly) =>
         HasReadableBoolOption(coreAssembly, "UseCollectionPropertyNameAsItemName");
@@ -332,34 +336,25 @@ public sealed partial class XmlSerializerGenerator
         return false;
     }
 
-    private static bool CanEmitCollectionItemMetadata(IAssemblySymbol coreAssembly)
-    {
-        var propInfo = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlPropertyInfo");
-        if (propInfo is not INamedTypeSymbol propInfoType) return false;
-        return propInfoType.GetMembers("WithCollectionItem").OfType<IMethodSymbol>().Any(m =>
-            !m.IsStatic &&
-            m.DeclaredAccessibility == Accessibility.Public &&
-            m.Parameters.Length == 2 &&
-            m.Parameters[0].Type.SpecialType == SpecialType.System_String &&
-            m.Parameters[1].Type.SpecialType == SpecialType.System_String);
-    }
+    private static bool CanEmitCollectionItemMetadata(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitCollectionItemMetadata", static asm =>
+        {
+            var propInfo = CoreAssemblyCache.Get(asm).GetType("System.Text.Xml.Serialization.Metadata.XmlPropertyInfo");
+            if (propInfo is not INamedTypeSymbol propInfoType) return false;
+            return propInfoType.GetMembers("WithCollectionItem").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic &&
+                m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 2 &&
+                m.Parameters[0].Type.SpecialType == SpecialType.System_String &&
+                m.Parameters[1].Type.SpecialType == SpecialType.System_String);
+        });
 
     private static bool GetArrayItem(IAssemblySymbol coreAssembly, IPropertySymbol property, out string? elementName, out string? namespaceUri)
     {
-        elementName = null;
-        namespaceUri = null;
-        var attr = Find(coreAssembly, property, ArrayItem);
-        if (attr is null) return false;
-        if (attr.ConstructorArguments.Length == 1 && attr.ConstructorArguments[0].Value is string ctorName)
-            elementName = ctorName;
-        foreach (var arg in attr.NamedArguments)
-        {
-            if (string.Equals(arg.Key, "ElementName", StringComparison.Ordinal))
-                elementName = arg.Value.Value as string;
-            else if (string.Equals(arg.Key, "Namespace", StringComparison.Ordinal))
-                namespaceUri = arg.Value.Value as string;
-        }
-        return true;
+        var pf = PropertyFactsCache.Get(property, coreAssembly);
+        elementName = pf.ArrayItemElementName;
+        namespaceUri = pf.ArrayItemNamespace;
+        return pf.HasArrayItem;
     }
 
     private static string? GetArrayItemError(IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p, string kind)
@@ -386,27 +381,19 @@ public sealed partial class XmlSerializerGenerator
         return null;
     }
 
-    private static bool CanEmitUnwrappedCollectionMetadata(IAssemblySymbol coreAssembly)
-    {
-        var propInfo = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.Metadata.XmlPropertyInfo");
-        if (propInfo is not INamedTypeSymbol propInfoType) return false;
-        return propInfoType.GetMembers("WithUnwrappedCollection").OfType<IMethodSymbol>().Any(m =>
-            !m.IsStatic &&
-            m.DeclaredAccessibility == Accessibility.Public &&
-            m.Parameters.Length == 0);
-    }
-
-    private static bool IsUnwrappedElement(IAssemblySymbol coreAssembly, IPropertySymbol property)
-    {
-        var attr = Find(coreAssembly, property, Element);
-        if (attr is null) return false;
-        foreach (var arg in attr.NamedArguments)
+    private static bool CanEmitUnwrappedCollectionMetadata(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitUnwrappedCollectionMetadata", static asm =>
         {
-            if (string.Equals(arg.Key, "IsUnwrapped", StringComparison.Ordinal) && arg.Value.Value is true)
-                return true;
-        }
-        return false;
-    }
+            var propInfo = CoreAssemblyCache.Get(asm).GetType("System.Text.Xml.Serialization.Metadata.XmlPropertyInfo");
+            if (propInfo is not INamedTypeSymbol propInfoType) return false;
+            return propInfoType.GetMembers("WithUnwrappedCollection").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic &&
+                m.DeclaredAccessibility == Accessibility.Public &&
+                m.Parameters.Length == 0);
+        });
+
+    private static bool IsUnwrappedElement(IAssemblySymbol coreAssembly, IPropertySymbol property) =>
+        PropertyFactsCache.Get(property, coreAssembly).IsUnwrapped;
 
     private static string? GetUnwrappedCollectionError(IAssemblySymbol coreAssembly, IModuleSymbol module, IPropertySymbol p, string kind)
     {
@@ -427,31 +414,32 @@ public sealed partial class XmlSerializerGenerator
         return null;
     }
 
-    private static bool CanEmitIndentation(IAssemblySymbol coreAssembly)
-    {
-        var options = coreAssembly.GetTypeByMetadataName("System.Text.Xml.XmlSerializerOptions");
-        if (options is not INamedTypeSymbol optionsType) return false;
-        var shapes = new (string Name, SpecialType Type)[]
+    private static bool CanEmitIndentation(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitIndentation", static asm =>
         {
-            ("IndentCharacter", SpecialType.System_Char),
-            ("IndentSize", SpecialType.System_Int32),
-            ("NewLine", SpecialType.System_String),
-        };
-        foreach (var (name, expected) in shapes)
-        {
-            var property = optionsType.GetMembers(name).OfType<IPropertySymbol>().FirstOrDefault();
-            if (property is null || property.IsStatic || property.IsIndexer ||
-                property.Type.SpecialType != expected ||
-                property.DeclaredAccessibility != Accessibility.Public ||
-                property.GetMethod is null || property.GetMethod.IsStatic ||
-                property.GetMethod.DeclaredAccessibility != Accessibility.Public)
-                return false;
-        }
-        return true;
-    }
+            var options = CoreAssemblyCache.Get(asm).GetType("System.Text.Xml.XmlSerializerOptions");
+            if (options is not INamedTypeSymbol optionsType) return false;
+            (string Name, SpecialType Type)[] shapes =
+            [
+                ("IndentCharacter", SpecialType.System_Char),
+                ("IndentSize", SpecialType.System_Int32),
+                ("NewLine", SpecialType.System_String),
+            ];
+            foreach (var (name, expected) in shapes)
+            {
+                var property = optionsType.GetMembers(name).OfType<IPropertySymbol>().FirstOrDefault();
+                if (property is null || property.IsStatic || property.IsIndexer ||
+                    property.Type.SpecialType != expected ||
+                    property.DeclaredAccessibility != Accessibility.Public ||
+                    property.GetMethod is null || property.GetMethod.IsStatic ||
+                    property.GetMethod.DeclaredAccessibility != Accessibility.Public)
+                    return false;
+            }
+            return true;
+        });
 
     private static bool HasStringAttribute(IAssemblySymbol coreAssembly, INamedTypeSymbol model) =>
-        Properties(model).Any(p => string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal) && UnwrapNullable(coreAssembly, p.Type) is INamedTypeSymbol s && s.SpecialType == SpecialType.System_String);
+        ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).HasStringAttribute;
 
     private static string NonDefaultCondition(string expr, INamedTypeSymbol named) => named.SpecialType switch
     {

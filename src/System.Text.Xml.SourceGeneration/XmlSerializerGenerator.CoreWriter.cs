@@ -6,19 +6,21 @@ namespace System.Text.Xml.SourceGeneration;
 
 public sealed partial class XmlSerializerGenerator
 {
-    private static bool CanEmitTrySerializeCoreWriter(IAssemblySymbol coreAssembly)
-    {
-        if (coreAssembly.GetTypeByMetadataName("System.Text.Xml.Internal.CoreXmlFastHelper") is null)
-            return false;
-        var ctx = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializerContext");
-        var writer = coreAssembly.GetTypeByMetadataName("System.Text.Xml.CoreXmlWriter");
-        if (ctx is not INamedTypeSymbol ctxType || writer is null) return false;
-        return ctxType.GetMembers("TrySerialize").OfType<IMethodSymbol>().Any(m =>
-            !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.IsVirtual &&
-            m.ReturnType.SpecialType == SpecialType.System_Boolean &&
-            m.Parameters.Length == 3 &&
-            SymbolEqualityComparer.Default.Equals(m.Parameters[2].Type, writer));
-    }
+    private static bool CanEmitTrySerializeCoreWriter(IAssemblySymbol coreAssembly) =>
+        CoreAssemblyCache.Get(coreAssembly).GetCapability("CanEmitTrySerializeCoreWriter", static asm =>
+        {
+            var core = CoreAssemblyCache.Get(asm);
+            if (core.GetType("System.Text.Xml.Internal.CoreXmlFastHelper") is null)
+                return false;
+            var ctx = core.GetType("System.Text.Xml.Serialization.XmlSerializerContext");
+            var writer = core.GetType("System.Text.Xml.CoreXmlWriter");
+            if (ctx is not INamedTypeSymbol ctxType || writer is null) return false;
+            return ctxType.GetMembers("TrySerialize").OfType<IMethodSymbol>().Any(m =>
+                !m.IsStatic && m.DeclaredAccessibility == Accessibility.Public && m.IsVirtual &&
+                m.ReturnType.SpecialType == SpecialType.System_Boolean &&
+                m.Parameters.Length == 3 &&
+                SymbolEqualityComparer.Default.Equals(m.Parameters[2].Type, writer));
+        });
 
     private static void EmitCoreWriterSerializer(
         StringBuilder b,
@@ -28,35 +30,39 @@ public sealed partial class XmlSerializerGenerator
         string editionCheck,
         string writeInteropCheck)
     {
+        var writeSet = new HashSet<INamedTypeSymbol>(writeModels, SymbolEqualityComparer.Default);
         foreach (var m in writeModels)
         {
-            EmitCoreWriteModelMethod(b, coreAssembly, module, m, writeModels);
+            EmitCoreWriteModelMethod(b, coreAssembly, module, m, writeSet);
         }
 
-        b.AppendLine("public override bool TrySerialize(global::System.Type type, global::System.Object? value, global::System.Text.Xml.CoreXmlWriter writer) {");
-        b.AppendLine("if (writer is null) throw new global::System.ArgumentNullException(nameof(writer));");
-        b.Append("if (").Append(editionCheck).Append(writeInteropCheck)
+        var w = new SourceWriter(b);
+        w.OpenBlock("public override bool TrySerialize(global::System.Type type, global::System.Object? value, global::System.Text.Xml.CoreXmlWriter writer)");
+        w.WriteLine("if (writer is null) throw new global::System.ArgumentNullException(nameof(writer));");
+        w.WriteIndented("if (");
+        w.Append(editionCheck).Append(writeInteropCheck)
             .AppendLine("Options.WriteIndented || Options.Converters.Count != 0 || (Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never && Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingNull && Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault) || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.DictionaryKeyPolicy is not null || Options.MaxDepth != 64) return false;");
-        b.AppendLine("bool __ignoreNull = Options.IgnoreNullValues || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never;");
-        b.AppendLine("bool __ignoreDefault = Options.DefaultIgnoreCondition == global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault;");
+        w.WriteLine("bool __ignoreNull = Options.IgnoreNullValues || Options.DefaultIgnoreCondition != global::System.Text.Xml.Serialization.XmlIgnoreCondition.Never;");
+        w.WriteLine("bool __ignoreDefault = Options.DefaultIgnoreCondition == global::System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault;");
 
         foreach (var m in writeModels)
         {
-            var full = m.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+            var full = ModelSymbolCache.Get(m).FullyQualifiedName;
             var rootName = GetRoot(coreAssembly, m);
             var rootNs = GetRootNamespace(coreAssembly, m);
-            b.Append("if (type == typeof(").Append(full).AppendLine(")) {");
-            b.Append("var __v = value as ").Append(full).AppendLine(";");
-            b.Append("if (__v is null || ((global::System.Object)__v).GetType() != typeof(").Append(full).AppendLine(")) return false;");
-            b.Append("writer.WriteStartElement(").Append(Literal(rootName)).Append(", ").Append(Literal(rootNs)).AppendLine(");");
-            b.Append("__WriteCore_").Append(FastMethodName(m)).AppendLine("(writer, __v, __ignoreNull, __ignoreDefault);");
-            b.AppendLine("writer.WriteEndElement();");
-            b.AppendLine("return true;");
-            b.AppendLine("}");
+            w.OpenBlock($"if (type == typeof({full}))");
+            w.WriteLine($"var __v = value as {full};");
+            w.WriteLine($"if (__v is null || ((global::System.Object)__v).GetType() != typeof({full})) return false;");
+            w.WriteIndented("writer.WriteStartElement(");
+            w.AppendLiteral(rootName).Append(", ").AppendLiteral(rootNs).AppendLine(");");
+            w.WriteLine($"__WriteCore_{FastMethodName(m)}(writer, __v, __ignoreNull, __ignoreDefault);");
+            w.WriteLine("writer.WriteEndElement();");
+            w.WriteLine("return true;");
+            w.CloseBlock();
         }
 
-        b.AppendLine("return false;");
-        b.AppendLine("}");
+        w.WriteLine("return false;");
+        w.CloseBlock();
     }
 
     private static void EmitCoreWriteModelMethod(
@@ -64,25 +70,26 @@ public sealed partial class XmlSerializerGenerator
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         INamedTypeSymbol m,
-        List<INamedTypeSymbol> writeModels)
+        HashSet<INamedTypeSymbol> writeSet)
     {
-        var full = m.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
+        var full = ModelSymbolCache.Get(m).FullyQualifiedName;
         b.Append("private static void __WriteCore_").Append(FastMethodName(m))
             .Append("(global::System.Text.Xml.CoreXmlWriter w, ").Append(full).AppendLine(" v, bool ignoreNull, bool ignoreDefault) {");
 
         // 1. Attributes first (ordered by [XmlPropertyOrder], preserving declaration order on ties)
         var attrProps = Properties(m)
-            .Where(p => string.Equals(GetKind(coreAssembly, p), "Attribute", StringComparison.Ordinal))
-            .OrderBy(p => Find(coreAssembly, p, PropertyOrder)?.ConstructorArguments.FirstOrDefault().Value as int? ?? 0);
+            .Where(p => string.Equals(PropertyFactsCache.Get(p, coreAssembly).Kind, "Attribute", StringComparison.Ordinal))
+            .OrderBy(p => PropertyFactsCache.Get(p, coreAssembly).Order);
         foreach (var p in attrProps)
         {
+            var pf = PropertyFactsCache.Get(p, coreAssembly);
             var propExpr = "v." + Escape(p.Name);
-            var xmlName = GetMemberName(coreAssembly, p);
+            var xmlName = pf.MemberName;
             var attrName = Literal(xmlName);
             var t = UnwrapNullable(coreAssembly, p.Type);
             bool nullableVal = IsNullableValueType(p.Type);
-            bool isRequired = Find(coreAssembly, p, Required) is not null;
-            bool neverIgnore = isRequired || GetIgnoreCondition(coreAssembly, p) == 0;
+            bool isRequired = pf.IsRequiredAttr;
+            bool neverIgnore = isRequired || pf.IgnoreCondition == 0;
 
             if (t.SpecialType == SpecialType.System_String)
             {
@@ -172,7 +179,7 @@ public sealed partial class XmlSerializerGenerator
             bool neverIgnore = isRequired || GetIgnoreCondition(coreAssembly, p) == 0;
             string suffix = idx.ToString(CultureInfo.InvariantCulture);
 
-            EmitCoreWriteElementProperty(b, coreAssembly, module, p, propExpr, xmlName, elemName, elemNs, isUnwrapped, isRequired, neverIgnore, writeModels, suffix);
+            EmitCoreWriteElementProperty(b, coreAssembly, module, p, propExpr, xmlName, elemName, elemNs, isUnwrapped, isRequired, neverIgnore, writeSet, suffix);
         }
 
         b.AppendLine("}");
@@ -190,7 +197,7 @@ public sealed partial class XmlSerializerGenerator
         bool isUnwrapped,
         bool isRequired,
         bool neverIgnore,
-        List<INamedTypeSymbol> writeModels,
+        HashSet<INamedTypeSymbol> writeSet,
         string suffix)
     {
         var type = p.Type;
@@ -216,7 +223,7 @@ public sealed partial class XmlSerializerGenerator
         }
 
         // Nested registered model
-        if (unwrapped is INamedTypeSymbol namedModel && writeModels.Exists(w => SymbolEqualityComparer.Default.Equals(w, namedModel)))
+        if (unwrapped is INamedTypeSymbol namedModel && writeSet.Contains(namedModel))
         {
             var full = namedModel.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             b.Append("if (").Append(propExpr).Append(" is { } __m").Append(suffix).AppendLine(") {");
@@ -281,7 +288,7 @@ public sealed partial class XmlSerializerGenerator
             b.Append("foreach (var __it").Append(suffix).Append(" in __c").Append(suffix).AppendLine(") {");
         }
 
-        EmitCoreWriteCollectionItem(b, coreAssembly, itemType, "__it" + suffix, itemName, itemNs, writeModels, suffix);
+        EmitCoreWriteCollectionItem(b, coreAssembly, itemType, "__it" + suffix, itemName, itemNs, writeSet, suffix);
         b.AppendLine("}");
 
         if (!isUnwrapped)
@@ -313,7 +320,7 @@ public sealed partial class XmlSerializerGenerator
         string itemExpr,
         string itemName,
         string itemNs,
-        List<INamedTypeSymbol> writeModels,
+        HashSet<INamedTypeSymbol> writeSet,
         string suffix)
     {
         var unwrapped = UnwrapNullable(coreAssembly, itemType);
@@ -334,7 +341,7 @@ public sealed partial class XmlSerializerGenerator
             EmitCoreWriteScalarValue(b, namedScalar, nullableVal, itemExpr, itemName, itemNs, suffix + "i", emitNilWhenNull: true, checkIgnoreDefault: false, alwaysEmitNil: true);
             return;
         }
-        if (unwrapped is INamedTypeSymbol namedModel && writeModels.Exists(w => SymbolEqualityComparer.Default.Equals(w, namedModel)))
+        if (unwrapped is INamedTypeSymbol namedModel && writeSet.Contains(namedModel))
         {
             var full = namedModel.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
             b.Append("if (").Append(itemExpr).Append(" is null) global::System.Text.Xml.Internal.CoreXmlFastHelper.WriteNilElement(w, ").Append(itemName).Append(", ").Append(itemNs).AppendLine(");");

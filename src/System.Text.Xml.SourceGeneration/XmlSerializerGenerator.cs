@@ -106,12 +106,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             string? metadataTypeName = null;
             if (location?.SourceTree is { } tree)
             {
-                int idx = 0;
-                foreach (var candidate in _compilation.SyntaxTrees)
-                {
-                    if (candidate == tree) { treeIndex = idx; break; }
-                    idx++;
-                }
+                treeIndex = CompilationSymbolCache.Get(_compilation).GetSyntaxTreeIndex(tree);
                 span = location.SourceSpan;
             }
             else if (location is { IsInMetadata: true } && metadataTarget is not null)
@@ -220,44 +215,45 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         out IAssemblySymbol coreAssembly,
         out INamedTypeSymbol contextContract,
         out INamedTypeSymbol registrationContract,
-        out INamedTypeSymbol settingsContract)
-    {
-        // Referenced dependencies are trusted inputs, not authenticated publishers. Never choose an ambiguous anchor.
-        var assemblies = compilation.SourceModule.ReferencedAssemblySymbols
-            .Where(a => a.GetTypeByMetadataName("System.Text.Xml.XmlSerializer") is { DeclaredAccessibility: Accessibility.Public })
-            .Distinct<IAssemblySymbol>(SymbolEqualityComparer.Default).Take(2).ToArray();
-        if (assemblies.Length == 1)
-        {
-            coreAssembly = assemblies[0];
-            var cc = coreAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlSerializerContext");
-            var rc = coreAssembly.GetTypeByMetadataName(Serializable);
-            var sc = coreAssembly.GetTypeByMetadataName(GenerationOptions);
-            if (cc is not null && rc is not null && sc is not null)
-            {
-                contextContract = cc;
-                registrationContract = rc;
-                settingsContract = sc;
-                return true;
-            }
-        }
-        coreAssembly = null!;
-        contextContract = null!;
-        registrationContract = null!;
-        settingsContract = null!;
-        return false;
-    }
+        out INamedTypeSymbol settingsContract) =>
+        CompilationSymbolCache.Get(compilation).TryGetCoreContracts(
+            out coreAssembly, out contextContract, out registrationContract, out settingsContract);
 
     private static ClassDeclarationSyntax? FirstAttributeDeclaration(INamedTypeSymbol type, INamedTypeSymbol contract)
     {
+        var attrs = type.GetAttributes();
+        var matchingRefs = new List<SyntaxReference>(attrs.Length);
+        for (int i = 0; i < attrs.Length; i++)
+        {
+            var attr = attrs[i];
+            if (attr.ApplicationSyntaxReference is { } appRef &&
+                SymbolEqualityComparer.Default.Equals(attr.AttributeClass, contract))
+            {
+                matchingRefs.Add(appRef);
+            }
+        }
+        if (matchingRefs.Count == 0)
+            return null;
+
         foreach (var syntaxRef in type.DeclaringSyntaxReferences)
         {
+            bool treeHasAttr = false;
+            for (int i = 0; i < matchingRefs.Count; i++)
+            {
+                if (matchingRefs[i].SyntaxTree == syntaxRef.SyntaxTree)
+                {
+                    treeHasAttr = true;
+                    break;
+                }
+            }
+            if (!treeHasAttr)
+                continue;
             if (syntaxRef.GetSyntax() is ClassDeclarationSyntax decl)
             {
-                foreach (var attr in type.GetAttributes())
+                for (int i = 0; i < matchingRefs.Count; i++)
                 {
-                    if (SymbolEqualityComparer.Default.Equals(attr.AttributeClass, contract) &&
-                        attr.ApplicationSyntaxReference?.SyntaxTree == syntaxRef.SyntaxTree &&
-                        decl.Span.Contains(attr.ApplicationSyntaxReference.Span))
+                    if (matchingRefs[i].SyntaxTree == syntaxRef.SyntaxTree &&
+                        decl.Span.Contains(matchingRefs[i].Span))
                         return decl;
                 }
             }
@@ -521,12 +517,26 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
     private static void ReportModeError(AttributeData attribute, DiagnosticBag diagnostics, string message) =>
         diagnostics.Report(InvalidGenerationMode, attribute.ApplicationSyntaxReference?.GetSyntax().GetLocation(), message);
 
+    private static readonly string[] s_runtimeSettingNames =
+    [
+        "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth",
+        "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling",
+        "PropertyNameCaseInsensitive", "RespectRequiredConstructorParameters",
+        "RespectNullableAnnotations", "DefaultIgnoreCondition", "DictionaryKeyPolicy",
+        "IndentCharacter", "IndentSize", "NewLine", "XmlEdition",
+    ];
+
+    private static readonly string[] s_knownNamingPolicyNames =
+        ["", "CamelCase", "SnakeCaseLower", "SnakeCaseUpper", "KebabCaseLower", "KebabCaseUpper"];
+
     private static string? RuntimeSettings(AttributeData[] settings, DiagnosticBag diagnostics)
     {
         var assignments = new List<string>();
         bool invalid = false;
         foreach (var attribute in settings)
-            foreach (string name in new[] { "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth", "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling", "PropertyNameCaseInsensitive", "RespectRequiredConstructorParameters", "RespectNullableAnnotations", "DefaultIgnoreCondition", "DictionaryKeyPolicy", "IndentCharacter", "IndentSize", "NewLine", "XmlEdition" })
+        {
+            var attrCore = attribute.AttributeClass?.ContainingAssembly is { } attrAsm ? CoreAssemblyCache.Get(attrAsm) : null;
+            foreach (string name in s_runtimeSettingNames)
             {
                 var argument = attribute.NamedArguments.FirstOrDefault(a => string.Equals(a.Key, name, StringComparison.Ordinal));
                 if (argument.Key is null && !(string.Equals(name, "XmlEdition", StringComparison.Ordinal) &&
@@ -542,18 +552,18 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                     "MaxDepth" => value is int depth && depth is >= 1 and <= 1024 ? depth.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
                     "MaxCharactersInDocument" or "MaxCharactersFromEntities" => value is long limit && limit > 0 ? limit.ToString(System.Globalization.CultureInfo.InvariantCulture) + "L" : null,
                     "XmlEdition" => argument.Value.Kind == TypedConstantKind.Enum &&
-                        SymbolEqualityComparer.Default.Equals(argument.Value.Type, attribute.AttributeClass?.ContainingAssembly.GetTypeByMetadataName("System.Text.Xml.Xml10Edition")) &&
+                        SymbolEqualityComparer.Default.Equals(argument.Value.Type, attrCore?.GetType("System.Text.Xml.Xml10Edition")) &&
                         value is int edition && edition is 4 or 5
                         ? "global::System.Text.Xml.Xml10Edition." + (edition == 4 ? "Fourth" : "Fifth") : null,
                     "UnmappedMemberHandling" => value is int mode && mode is 0 or 1 ? "global::System.Text.Xml.XmlUnmappedMemberHandling." + (mode == 0 ? "Skip" : "Disallow") : null,
                     "DefaultIgnoreCondition" => argument.Value.Kind == TypedConstantKind.Enum &&
-                        SymbolEqualityComparer.Default.Equals(argument.Value.Type, attribute.AttributeClass?.ContainingAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlIgnoreCondition")) &&
+                        SymbolEqualityComparer.Default.Equals(argument.Value.Type, attrCore?.GetType("System.Text.Xml.Serialization.XmlIgnoreCondition")) &&
                         value is int condition && condition is 0 or 2 or 3
                         ? "global::System.Text.Xml.Serialization.XmlIgnoreCondition." + (condition == 0 ? "Never" : condition == 2 ? "WhenWritingDefault" : "WhenWritingNull") : null,
                     "DictionaryKeyPolicy" => argument.Value.Kind == TypedConstantKind.Enum &&
-                        SymbolEqualityComparer.Default.Equals(argument.Value.Type, attribute.AttributeClass?.ContainingAssembly.GetTypeByMetadataName("System.Text.Xml.Serialization.XmlKnownNamingPolicy")) &&
+                        SymbolEqualityComparer.Default.Equals(argument.Value.Type, attrCore?.GetType("System.Text.Xml.Serialization.XmlKnownNamingPolicy")) &&
                         value is int policy && policy is >= 0 and <= 5
-                        ? policy == 0 ? "" : "global::System.Text.Xml.XmlNamingPolicy." + new[] { "", "CamelCase", "SnakeCaseLower", "SnakeCaseUpper", "KebabCaseLower", "KebabCaseUpper" }[policy]
+                        ? policy == 0 ? "" : "global::System.Text.Xml.XmlNamingPolicy." + s_knownNamingPolicyNames[policy]
                         : null,
                     _ => null
                 };
@@ -576,6 +586,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 diagnostics.Report(InvalidRuntimeSetting, location, $"'{name}' must be {expected}.");
                 invalid = true;
             }
+        }
         foreach (var attribute in settings)
             if (attribute.NamedArguments.Any(a => string.Equals(a.Key, "IgnoreNullValues", StringComparison.Ordinal) && a.Value.Value is true) &&
                 attribute.NamedArguments.Any(a => string.Equals(a.Key, "DefaultIgnoreCondition", StringComparison.Ordinal) && a.Value.Value is int condition && condition is 2 or 3))
