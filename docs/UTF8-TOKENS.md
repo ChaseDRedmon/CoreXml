@@ -31,13 +31,13 @@ source movement avoids adding a native runtime dependency, but still requires re
 all original license/provenance notices, including adapted runtime MIT attribution.
 Use one shared XML 1.0 Fifth Edition name table, not diverging reader/writer copies.
 The intended final Core source anchors are the
-[token reader](../src/System.Text.Xml/Utf8XmlReader.cs),
-[lexical reader](../src/System.Text.Xml/Utf8XmlReader.Lexical.cs),
-[writer](../src/System.Text.Xml/Utf8XmlWriter.cs),
-[stream reader](../src/System.Text.Xml/Utf8XmlStreamReader.cs) and
-[stream writer](../src/System.Text.Xml/Utf8XmlStreamWriter.cs), with shared
-[name validation](../src/System.Text.Xml/XmlNameCharacters.cs) and
-[namespace scope](../src/System.Text.Xml/Utf8XmlNamespaceScope.cs).
+[token reader](../src/System.Text.Xml/Readers/Utf8XmlReader.cs),
+[lexical reader](../src/System.Text.Xml/Readers/Utf8XmlReader.Lexical.cs),
+[writer](../src/System.Text.Xml/Writers/Utf8XmlWriter.cs),
+[stream reader](../src/System.Text.Xml/Readers/Utf8XmlStreamReader.cs) and
+[stream writer](../src/System.Text.Xml/Writers/Utf8XmlStreamWriter.cs), with shared
+[name validation](../src/System.Text.Xml/Text/XmlNameCharacters.cs) and
+[namespace scope](../src/System.Text.Xml/Readers/Utf8XmlNamespaceScope.cs).
 These candidate sources do not establish shipped or verified API status.
 Historical migration inputs are pinned to immutable commit
 [`9429a937b37d82389e94e58e0e46cb966dbdf46f`](https://github.com/ChaseDRedmon/System.Text.Xml/tree/9429a937b37d82389e94e58e0e46cb966dbdf46f/experiments/System.Text.Xml.Reader)
