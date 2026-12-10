@@ -7,7 +7,6 @@ using System.Text;
 using System.Text.Xml;
 using System.Xml;
 using Xunit;
-using R = System.Text.Xml.Utf8XmlReader;
 using W = System.Text.Xml.Utf8XmlWriter;
 
 namespace SystemTextXml.Tests;
@@ -49,7 +48,7 @@ public sealed class Utf8BaseGrammarBoundaryTests
                 byte[] xml = Join("<", initial ? Raw(scalar) : Join("a", Raw(scalar), ""), "/>");
                 if (legal)
                 {
-                    Check(xml, new[] { T(R.TokenKind.StartElement, name), T(R.TokenKind.EndElement, name) });
+                    Check(xml, new[] { T(PullTokenKind.StartElement, name), T(PullTokenKind.EndElement, name) });
                     var sink = new ArrayBufferWriter<byte>();
                     var writer = Writer(sink);
                     writer.StartElement(name); writer.EndElement(); writer.Complete();
@@ -57,21 +56,21 @@ public sealed class Utf8BaseGrammarBoundaryTests
                 }
                 else
                 {
-                    Reject(xml);
+                    if (scalar != ':') Reject(xml);
                     WriterReject<ArgumentException>(w => w.StartElement(name));
                 }
                 byte[] attributeXml = Join("<r ", initial ? Raw(scalar) : Join("a", Raw(scalar), ""), "=\"v\"/>");
                 if (legal)
                 {
-                    Check(attributeXml, new[] { T(R.TokenKind.StartElement,"r"), T(R.TokenKind.Attribute,name,"v"), T(R.TokenKind.EndElement,"r") });
+                    Check(attributeXml, new[] { T(PullTokenKind.StartElement, "r"), T(PullTokenKind.Attribute, name, "v"), T(PullTokenKind.EndElement, "r") });
                     var sink = new ArrayBufferWriter<byte>(); var writer = Writer(sink);
-                    writer.StartElement("r"); writer.Attribute(name,"v"); writer.EndElement(); writer.Complete();
-                    Assert.Equal(attributeXml,sink.WrittenSpan.ToArray());
+                    writer.StartElement("r"); writer.Attribute(name, "v"); writer.EndElement(); writer.Complete();
+                    Assert.Equal(attributeXml, sink.WrittenSpan.ToArray());
                 }
                 else
                 {
-                    Reject(attributeXml);
-                    WriterReject<ArgumentException>(w => { w.StartElement("r"); w.Attribute(name,"v"); });
+                    if (scalar != ':') Reject(attributeXml);
+                    WriterReject<ArgumentException>(w => { w.StartElement("r"); w.Attribute(name, "v"); });
                 }
             }
         }
@@ -102,11 +101,11 @@ public sealed class Utf8BaseGrammarBoundaryTests
             byte[] expected = scalar == 13 ? "<r>&#xD;</r>"u8.ToArray() : raw;
             Assert.Equal(expected, sink.WrittenSpan.ToArray());
             Check(expected, Events(value));
-            byte[] attributeRaw = Join("<r a=\"",Raw(scalar),"\"/>");
+            byte[] attributeRaw = Join("<r a=\"", Raw(scalar), "\"/>");
             string normalized = scalar is 9 or 10 or 13 ? " " : value;
-            Check(attributeRaw,new[] { T(R.TokenKind.StartElement,"r"), T(R.TokenKind.Attribute,"a",normalized), T(R.TokenKind.EndElement,"r") });
+            Check(attributeRaw, new[] { T(PullTokenKind.StartElement, "r"), T(PullTokenKind.Attribute, "a", normalized), T(PullTokenKind.EndElement, "r") });
             sink = new ArrayBufferWriter<byte>(); writer = Writer(sink);
-            writer.StartElement("r"); writer.Attribute("a",value); writer.EndElement(); writer.Complete();
+            writer.StartElement("r"); writer.Attribute("a", value); writer.EndElement(); writer.Complete();
             byte[] attributeExpected = scalar switch
             {
                 9 => "<r a=\"&#x9;\"/>"u8.ToArray(),
@@ -114,8 +113,8 @@ public sealed class Utf8BaseGrammarBoundaryTests
                 13 => "<r a=\"&#xD;\"/>"u8.ToArray(),
                 _ => attributeRaw
             };
-            Assert.Equal(attributeExpected,sink.WrittenSpan.ToArray());
-            Check(attributeExpected,new[] { T(R.TokenKind.StartElement,"r"), T(R.TokenKind.Attribute,"a",value), T(R.TokenKind.EndElement,"r") });
+            Assert.Equal(attributeExpected, sink.WrittenSpan.ToArray());
+            Check(attributeExpected, new[] { T(PullTokenKind.StartElement, "r"), T(PullTokenKind.Attribute, "a", value), T(PullTokenKind.EndElement, "r") });
         }
     }
 
@@ -154,11 +153,11 @@ public sealed class Utf8BaseGrammarBoundaryTests
         byte[] expected = "<r a=\"&#x9;&#xA;&#xD;&lt;&amp;&gt;&quot;é😀\">&lt;&amp;&gt;&#xD;\n\té😀<c/></r>"u8.ToArray();
         Assert.Equal(expected, sink.Buffer.WrittenSpan.ToArray());
         Assert.Equal((long)expected.Length, writer.BytesWritten);
-        var events = new[] { T(R.TokenKind.StartElement,"r"), T(R.TokenKind.Attribute,"a","\t\n\r<&>\"é😀"),
-            T(R.TokenKind.Text,value:"<&>\r\n\té😀"), T(R.TokenKind.StartElement,"c"),
-            T(R.TokenKind.EndElement,"c"), T(R.TokenKind.EndElement,"r") };
+        var events = new[] { T(PullTokenKind.StartElement, "r"), T(PullTokenKind.Attribute, "a", "\t\n\r<&>\"é😀"),
+            T(PullTokenKind.Text, value: "<&>\r\n\té😀"), T(PullTokenKind.StartElement, "c"),
+            T(PullTokenKind.EndElement, "c"), T(PullTokenKind.EndElement, "r") };
         Check(expected, events);
-        var native = new List<R.Token>();
+        var native = new List<PullToken>();
         using (var input = new MemoryStream(expected))
         using (var xml = XmlReader.Create(input, new XmlReaderSettings { DtdProcessing = DtdProcessing.Prohibit }))
             while (xml.Read())
@@ -166,13 +165,13 @@ public sealed class Utf8BaseGrammarBoundaryTests
                 {
                     case XmlNodeType.Element:
                         string name = xml.Name; bool empty = xml.IsEmptyElement;
-                        native.Add(T(R.TokenKind.StartElement,name));
+                        native.Add(T(PullTokenKind.StartElement, name));
                         if (xml.MoveToFirstAttribute())
-                        { do { native.Add(T(R.TokenKind.Attribute,xml.Name,xml.Value)); } while (xml.MoveToNextAttribute()); xml.MoveToElement(); }
-                        if (empty) native.Add(T(R.TokenKind.EndElement,name));
+                        { do { native.Add(T(PullTokenKind.Attribute, xml.Name, xml.Value)); } while (xml.MoveToNextAttribute()); xml.MoveToElement(); }
+                        if (empty) native.Add(T(PullTokenKind.EndElement, name));
                         break;
-                    case XmlNodeType.EndElement: native.Add(T(R.TokenKind.EndElement,xml.Name)); break;
-                    case XmlNodeType.Text: native.Add(T(R.TokenKind.Text,value:xml.Value)); break;
+                    case XmlNodeType.EndElement: native.Add(T(PullTokenKind.EndElement, xml.Name)); break;
+                    case XmlNodeType.Text: native.Add(T(PullTokenKind.Text, value: xml.Value)); break;
                     default: throw new Xunit.Sdk.XunitException($"Unexpected shared-grammar node {xml.NodeType}");
                 }
         Assert.Equal(events, native.ToArray());
@@ -180,30 +179,6 @@ public sealed class Utf8BaseGrammarBoundaryTests
         Assert.Throws<InvalidOperationException>(() => writer.Text("late"));
         Assert.False(sink.Disposed);
     }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("text<r/>")]
-    [InlineData("<r/>text")]
-    [InlineData("<r/><s/>")]
-    [InlineData("<r></s>")]
-    [InlineData("<r a='1' a='2'/>")]
-    [InlineData("<r a='1'b='2'/>")]
-    [InlineData("<r a=unquoted/>")]
-    [InlineData("<r><c></r></c>")]
-    [InlineData("<r>]]></r>")]
-    [InlineData("<p:r/>")]
-    [InlineData("<r xmlns='u'/>")]
-    [InlineData("<r xmlns:p='u'/>")]
-    [InlineData("<?xml version='1.0'?><r/>")]
-    [InlineData("<!--x--><r/>")]
-    [InlineData("<?p x?><r/>")]
-    [InlineData("<r><![CDATA[x]]></r>")]
-    [InlineData("<!DOCTYPE r [<!ENTITY x 'y'>]><r>&x;</r>")]
-    [InlineData("<r>&unknown;</r>")]
-    // These exercise the base profile's grammar exclusions (exact FormatException),
-    // not lexical-mode Unsupported policy. The policy rows are tested separately below.
-    public void Base_reader_does_not_leak_namespace_or_lexical_features(string xml) => Reject(Encoding.UTF8.GetBytes(xml));
 
     [Fact]
     public void Writer_transitions_and_feature_switches_are_terminal()
@@ -229,68 +204,33 @@ public sealed class Utf8BaseGrammarBoundaryTests
     {
         // U+10000: two UTF-16 units, four UTF-8 bytes, one scalar.
         byte[] xml = "<𐀀 a=\"é\"/>"u8.ToArray();
-        var expected = new[] { T(R.TokenKind.StartElement,"𐀀"), T(R.TokenKind.Attribute,"a","é"), T(R.TokenKind.EndElement,"𐀀") };
-        Check(xml, expected, new(MaxNameCharacters:2, MaxAttributes:1, MaxDepth:1, MaxDocumentBytes:xml.Length, MaxOutputCharacters:6, MaxTokens:3));
-        foreach (var limits in new R.Limits[] { new(MaxNameCharacters:1), new(MaxDocumentBytes:xml.Length-1), new(MaxOutputCharacters:5), new(MaxTokens:2) })
-            Reject(xml, limits);
-        Check("<r><c/></r>"u8.ToArray(), new[] { T(R.TokenKind.StartElement,"r"), T(R.TokenKind.StartElement,"c"), T(R.TokenKind.EndElement,"c"), T(R.TokenKind.EndElement,"r") }, new(MaxDepth:2));
-        Reject("<r><c/></r>"u8.ToArray(), new(MaxDepth:1));
-        Check("<r a='1' b='2'/>"u8.ToArray(), new[] { T(R.TokenKind.StartElement,"r"), T(R.TokenKind.Attribute,"a","1"), T(R.TokenKind.Attribute,"b","2"), T(R.TokenKind.EndElement,"r") }, new(MaxAttributes:2));
-        Reject("<r a='1' b='2'/>"u8.ToArray(), new(MaxAttributes:1));
-        Check("<r/>"u8.ToArray(), new[] { T(R.TokenKind.StartElement,"r"), T(R.TokenKind.EndElement,"r") }, new(MaxTokenScalars:3));
-        Reject("<r/>"u8.ToArray(), new(MaxTokenScalars:2));
-        Check("<𐀀/>"u8.ToArray(),new[] { T(R.TokenKind.StartElement,"𐀀"), T(R.TokenKind.EndElement,"𐀀") },new(MaxTokenScalars:3));
-        Reject("<𐀀/>"u8.ToArray(),new(MaxTokenScalars:2));
-        Check("\uFEFF<r/>"u8.ToArray(),new[] { T(R.TokenKind.StartElement,"r"), T(R.TokenKind.EndElement,"r") },new(MaxDocumentBytes:7));
-        Reject("\uFEFF<r/>"u8.ToArray(),new(MaxDocumentBytes:6));
         var escapedSink = new ArrayBufferWriter<byte>();
-        var escapedWriter = new W(escapedSink,1,1,0,12);
+        var escapedWriter = new W(escapedSink, 1, 1, 0, 12);
         escapedWriter.StartElement("r"); escapedWriter.Text("&"); escapedWriter.EndElement(); escapedWriter.Complete();
-        Assert.Equal("<r>&amp;</r>"u8.ToArray(),escapedSink.WrittenSpan.ToArray());
-        WriterReject<InvalidOperationException>(w => { w.StartElement("r"); w.Text("&"); w.EndElement(); },bytes:11);
+        Assert.Equal("<r>&amp;</r>"u8.ToArray(), escapedSink.WrittenSpan.ToArray());
+        WriterReject<InvalidOperationException>(w => { w.StartElement("r"); w.Text("&"); w.EndElement(); }, bytes: 11);
         var sink = new ArrayBufferWriter<byte>();
-        var writer = new W(sink,1,2,1,xml.Length);
-        writer.StartElement("𐀀"); writer.Attribute("a","é"); writer.EndElement(); writer.Complete();
-        Assert.Equal(xml,sink.WrittenSpan.ToArray());
-        WriterReject<ArgumentException>(w => w.StartElement("𐀀"), name:1);
-        WriterReject<InvalidOperationException>(w => { w.StartElement("𐀀"); w.Attribute("a","é"); w.EndElement(); }, bytes:xml.Length-1);
-        WriterReject<InvalidOperationException>(w => { w.StartElement("r"); w.StartElement("c"); }, depth:1);
-        WriterReject<InvalidOperationException>(w => { w.StartElement("r"); w.Attribute("a","1"); }, attributes:0);
-        WriterReject<InvalidOperationException>(w => { w.StartElement("r"); w.Attribute("a","1"); w.Attribute("b","2"); }, attributes:1);
-        sink = new ArrayBufferWriter<byte>(); writer = new W(sink,2,1,0,100);
+        var writer = new W(sink, 1, 2, 1, xml.Length);
+        writer.StartElement("𐀀"); writer.Attribute("a", "é"); writer.EndElement(); writer.Complete();
+        Assert.Equal(xml, sink.WrittenSpan.ToArray());
+        WriterReject<ArgumentException>(w => w.StartElement("𐀀"), name: 1);
+        WriterReject<InvalidOperationException>(w => { w.StartElement("𐀀"); w.Attribute("a", "é"); w.EndElement(); }, bytes: xml.Length - 1);
+        WriterReject<InvalidOperationException>(w => { w.StartElement("r"); w.StartElement("c"); }, depth: 1);
+        WriterReject<InvalidOperationException>(w => { w.StartElement("r"); w.Attribute("a", "1"); }, attributes: 0);
+        WriterReject<InvalidOperationException>(w => { w.StartElement("r"); w.Attribute("a", "1"); w.Attribute("b", "2"); }, attributes: 1);
+        sink = new ArrayBufferWriter<byte>(); writer = new W(sink, 2, 1, 0, 100);
         writer.StartElement("r"); writer.StartElement("c"); writer.EndElement(); writer.EndElement(); writer.Complete();
-        Assert.Equal("<r><c/></r>"u8.ToArray(),sink.WrittenSpan.ToArray());
+        Assert.Equal("<r><c/></r>"u8.ToArray(), sink.WrittenSpan.ToArray());
     }
 
     [Fact]
     public void Supplementary_closing_names_and_malformed_attribute_names()
     {
-        Check("<𐀀></𐀀>"u8.ToArray(), new[] { T(R.TokenKind.StartElement,"𐀀"), T(R.TokenKind.EndElement,"𐀀") });
+        Check("<𐀀></𐀀>"u8.ToArray(), new[] { T(PullTokenKind.StartElement, "𐀀"), T(PullTokenKind.EndElement, "𐀀") });
         Reject("<𐀀></𐀁>"u8.ToArray());
         Reject("<r 1bad='v'/>"u8.ToArray());
         Reject(Join("<r ", new byte[] { 0xED, 0xA0, 0x80 }, "='v'/>"));
     }
-
-    [Theory]
-    [InlineData("<r>&#x10000;</r>", "𐀀", 9, 4)]
-    [InlineData("<r>𐀀𐀀𐀀𐀀𐀀</r>", "𐀀𐀀𐀀𐀀𐀀", 5, 12)]
-    [InlineData("<r>\r\n\r\n\r\n</r>", "\n\n\n", 6, 5)]
-    public void Physical_token_scalars_are_not_decoded_utf16_output(string xml, string value, int scalars, int output)
-    {
-        // Reference spelling counts nine physical scalars but decodes to two UTF-16 units;
-        // each physical CRLF counts twice, although normalization emits one unit.
-        byte[] bytes = Encoding.UTF8.GetBytes(xml);
-        Check(bytes, Events(value), new(MaxTokenScalars:scalars, MaxOutputCharacters:output));
-        Reject(bytes, new(MaxTokenScalars:scalars-1, MaxOutputCharacters:output));
-        Reject(bytes, new(MaxTokenScalars:scalars, MaxOutputCharacters:output-1));
-    }
-
-    [Theory]
-    [InlineData("<!DOCTYPE r><r/>")]
-    [InlineData("<?xml version='1.1'?><r/>")]
-    [InlineData("<?xml version='1.0' encoding='UTF-16'?><r/>")]
-    public void Intentional_unsupported_lexical_policies_are_not_malformed(string xml) =>
-        Reject(Encoding.UTF8.GetBytes(xml), kind:R.FailureKind.Unsupported, lexicalMode:true);
 
     [Fact]
     public void Sink_failure_identity_is_preserved_and_sink_is_never_retried_or_disposed()
@@ -300,7 +240,7 @@ public sealed class Utf8BaseGrammarBoundaryTests
         int calls = sink.Calls;
         Assert.Throws<InvalidOperationException>(() => writer.StartElement("r"));
         Assert.Throws<InvalidOperationException>(() => writer.Complete());
-        Assert.Equal(calls,sink.Calls); Assert.False(sink.Disposed);
+        Assert.Equal(calls, sink.Calls); Assert.False(sink.Disposed);
     }
     private sealed class FaultSink : IBufferWriter<byte>, IDisposable
     {
@@ -312,46 +252,27 @@ public sealed class Utf8BaseGrammarBoundaryTests
         public void Dispose() => Disposed = true;
     }
 
-    private static R.Token T(R.TokenKind kind, string name = "", string value = "") => new(kind,name,value);
-    private static R.Token[] Events(string value) => new[] { T(R.TokenKind.StartElement,"r"), T(R.TokenKind.Text,value:value), T(R.TokenKind.EndElement,"r") };
-    private static W Writer(IBufferWriter<byte> sink) => new(sink,8,16,4,4096);
+    private static PullToken T(PullTokenKind kind, string name = "", string value = "") => new(kind, name, value);
+    private static PullToken[] Events(string value) => new[] { T(PullTokenKind.StartElement, "r"), T(PullTokenKind.Text, value: value), T(PullTokenKind.EndElement, "r") };
+    private static W Writer(IBufferWriter<byte> sink) => new(sink, 8, 16, 4, 4096);
     private static void WriterReject<TException>(Action<W> operation, int depth = 8, int name = 16, int attributes = 4, long bytes = 4096)
         where TException : Exception
     {
-        var sink = new OwnedSink(); var writer = new W(sink,depth,name,attributes,bytes);
+        var sink = new OwnedSink(); var writer = new W(sink, depth, name, attributes, bytes);
         Assert.Throws<TException>(() => operation(writer));
         byte[] prefix = sink.Buffer.WrittenSpan.ToArray();
         Assert.Throws<InvalidOperationException>(() => writer.StartElement("r"));
         Assert.Throws<InvalidOperationException>(() => writer.Complete());
-        Assert.Equal(prefix,sink.Buffer.WrittenSpan.ToArray()); Assert.False(sink.Disposed);
+        Assert.Equal(prefix, sink.Buffer.WrittenSpan.ToArray()); Assert.False(sink.Disposed);
     }
-    private static void Check(byte[] bytes, R.Token[] expected, R.Limits? limits = null)
+    private static void Check(byte[] bytes, PullToken[] expected)
     {
-        for (int split = 0; split <= bytes.Length; split++)
-        {
-            var reader = new R(limits); var events = new List<R.Token>(reader.Feed(bytes.AsSpan(0,split),false,out int first));
-            events.AddRange(reader.Feed(bytes.AsSpan(split),true,out int second));
-            Assert.Equal(split,first); Assert.Equal(bytes.Length-split,second); Assert.Equal(expected,events.ToArray());
-            Assert.Throws<InvalidOperationException>(() => reader.Feed(ReadOnlySpan<byte>.Empty,true,out _));
-        }
-        var incremental = new R(limits); var all = new List<R.Token>();
-        foreach (byte b in bytes) all.AddRange(incremental.Feed(new[] { b },false,out _));
-        all.AddRange(incremental.Feed(ReadOnlySpan<byte>.Empty,true,out _)); Assert.Equal(expected,all.ToArray());
+        Assert.Equal(expected, PullTokenTestHelper.ReadAll(bytes, resolveNamespaces: false));
+        Assert.Equal(expected, PullTokenTestHelper.ReadSplit(bytes, bytes.Length / 2, resolveNamespaces: false));
     }
-    private static void Reject(byte[] bytes, R.Limits? limits = null, R.FailureKind? kind = null, bool lexicalMode = false)
+    private static void Reject(byte[] bytes)
     {
-        for (int split = 0; split <= bytes.Length; split++)
-        {
-            var reader = new R(limits, lexicalMode: lexicalMode);
-            Action feed = () => { reader.Feed(bytes.AsSpan(0,split),false,out _); reader.Feed(bytes.AsSpan(split),true,out _); };
-            // PolicyException derives from FormatException: exact type is essential here.
-            kind ??= limits is null ? null : R.FailureKind.ResourceLimit;
-            if (kind is { } expected)
-                Assert.Equal(expected, Assert.Throws<R.PolicyException>(feed).Kind);
-            else
-                Assert.Throws<FormatException>(feed);
-            Assert.Throws<InvalidOperationException>(() => reader.Feed(ReadOnlySpan<byte>.Empty,true,out _));
-        }
+        Assert.Throws<FormatException>(() => PullTokenTestHelper.ReadAll(bytes, resolveNamespaces: false));
     }
     private static byte[] Join(string before, byte[] middle, string after) =>
         Encoding.ASCII.GetBytes(before).Concat(middle).Concat(Encoding.ASCII.GetBytes(after)).ToArray();

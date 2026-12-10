@@ -4,8 +4,8 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Text.Xml;
 using System.Xml;
-using Kind = System.Text.Xml.Utf8XmlReader.TokenKind;
-using Token = System.Text.Xml.Utf8XmlReader.Token;
+using Kind = P4Performance.BenchTokenKind;
+using Token = P4Performance.BenchToken;
 
 namespace P4Performance;
 
@@ -136,10 +136,8 @@ internal static class TokenPeakMemoryProbe
         }
         else
         {
-            using var reader = new Utf8XmlStreamReader(stream, bufferSize: 4096, namespaceAware: true);
-            while (reader.Read() is { } batch)
-                foreach (var token in batch) Match(token);
-            if (reader.BytesProcessed != pin.Bytes || reader.CompletedReadBytes != (ulong)pin.Bytes)
+            long processed = NamespaceTokenBench.ReadPullStream(stream, Match);
+            if (processed != pin.Bytes)
                 throw new InvalidOperationException("Incremental public reader did not complete the document.");
         }
         // No prior event array or batch is retained by the consumer.

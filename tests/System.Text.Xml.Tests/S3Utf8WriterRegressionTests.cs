@@ -213,52 +213,6 @@ public sealed class S3Utf8WriterRegressionTests
         Assert.Throws<ArgumentException>(() => exp.WriteCData("a\r\nb"));
     }
 
-    // #427: Utf8XmlReader.Append quota pre-growth check includes output
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void Issue427_Utf8XmlReader_enforces_MaxOutputCharacters_before_growth_across_tokens(bool namespaceAware, bool singleByteFeeds)
-    {
-        var limits = new Utf8XmlReader.Limits(MaxOutputCharacters: 1000, MaxTokenScalars: 10000, MaxDocumentBytes: 10000);
-        var reader = new Utf8XmlReader(limits, namespaceAware: namespaceAware);
-        byte[] payload = Encoding.UTF8.GetBytes("<r>" + new string('a', 990) + "<b>" + new string('b', 999) + "</b></r>");
-
-        var ex = Assert.Throws<Utf8XmlReader.PolicyException>(() =>
-        {
-            if (singleByteFeeds)
-            {
-                for (int i = 0; i < payload.Length; i++)
-                    reader.Feed(payload.AsSpan(i, 1), i == payload.Length - 1, out _);
-            }
-            else
-            {
-                reader.Feed(payload, finalBlock: true, out _);
-            }
-        });
-        Assert.Equal(Utf8XmlReader.FailureKind.ResourceLimit, ex.Kind);
-    }
-
-    [Fact]
-    public void Issue427_Utf8XmlReader_surrogate_pair_and_lexical_tokens_respect_remaining_output_quota()
-    {
-        // "<r>a</r>" -> output = 3 ("r" + "a" + "r"). With MaxOutputCharacters = 4, only 1 char remains before "</b>".
-        var limits = new Utf8XmlReader.Limits(MaxOutputCharacters: 4);
-        var reader = new Utf8XmlReader(limits);
-        // After "<r>aa</r>" -> wait: "<r>a<b>😀</b></r>" -> "r" (1) + "a" (1) + "b" (1) = 3; remaining = 1; "😀" needs 2 UTF-16 chars!
-        byte[] payload = Encoding.UTF8.GetBytes("<r>a<b>😀</b></r>");
-        var ex = Assert.Throws<Utf8XmlReader.PolicyException>(() => reader.Feed(payload, finalBlock: true, out _));
-        Assert.Equal(Utf8XmlReader.FailureKind.ResourceLimit, ex.Kind);
-
-        // Lexical comment token after prior text must also stop before exceeding MaxOutputCharacters.
-        var lexLimits = new Utf8XmlReader.Limits(MaxOutputCharacters: 10);
-        var lexReader = new Utf8XmlReader(lexLimits, lexicalMode: true);
-        byte[] lexPayload = Encoding.UTF8.GetBytes("<r>" + new string('a', 7) + "<!--" + new string('c', 5) + "--></r>");
-        var lexEx = Assert.Throws<Utf8XmlReader.PolicyException>(() => lexReader.Feed(lexPayload, finalBlock: true, out _));
-        Assert.Equal(Utf8XmlReader.FailureKind.ResourceLimit, lexEx.Kind);
-    }
-
     // #428: Utf8XmlWriter.TextUtf8 & AttributeUtf8 single-pass UTF-8
 
     [Theory]
@@ -403,19 +357,38 @@ public sealed class S3Utf8WriterRegressionTests
                 sb.Append(CultureInfo.InvariantCulture, $" p:a{i}=\"{i}\"");
             sb.Append("><c xmlns:p=\"urn:p2\" p:x=\"1\"/><d p:y=\"2\"/></r>");
 
-            byte[] utf8 = Encoding.UTF8.GetBytes(sb.ToString());
-            var reader = new Utf8XmlReader(namespaceAware: true);
-            var tokens = reader.Feed(utf8, finalBlock: true, out int consumed);
-            Assert.Equal(utf8.Length, consumed);
-            Assert.Equal(count + 2 + 2 + 1, tokens.Count(t => t.Kind is Utf8XmlReader.TokenKind.Attribute or Utf8XmlReader.TokenKind.NamespaceDeclaration));
+            var sink = new ArrayBufferWriter<byte>();
+            var writer = new Utf8XmlWriter(sink, 8, 64, 32, 4096, namespaceMode: true);
+            writer.StartElement("r");
+            writer.Attribute("xmlns:p", "urn:p");
+            writer.Attribute("xmlns:q", "urn:q");
+            for (int i = 0; i < count; i++)
+                writer.Attribute($"p:a{i}", i.ToString(CultureInfo.InvariantCulture));
+            writer.StartElement("c");
+            writer.Attribute("xmlns:p", "urn:p2");
+            writer.Attribute("p:x", "1");
+            writer.EndElement();
+            writer.StartElement("d");
+            writer.Attribute("p:y", "2");
+            writer.EndElement();
+            writer.EndElement();
+            writer.Complete();
+
+            byte[] utf8 = sink.WrittenSpan.ToArray();
+            Assert.Equal(sb.ToString(), Encoding.UTF8.GetString(utf8));
+            var tokens = PullTokenTestHelper.ReadAll(utf8);
+            Assert.Equal(count + 2 + 2 + 1, tokens.Count(t => t.Kind is PullTokenKind.Attribute or PullTokenKind.NamespaceDeclaration));
 
             // Duplicate expanded attribute across distinct prefixes must fail cleanly at any count.
-            var dup = new StringBuilder("<r xmlns:p=\"urn:same\" xmlns:q=\"urn:same\"");
+            var dupSink = new ArrayBufferWriter<byte>();
+            var dupWriter = new Utf8XmlWriter(dupSink, 8, 64, 32, 4096, namespaceMode: true);
+            dupWriter.StartElement("r");
+            dupWriter.Attribute("xmlns:p", "urn:same");
+            dupWriter.Attribute("xmlns:q", "urn:same");
             for (int i = 0; i < count; i++)
-                dup.Append(CultureInfo.InvariantCulture, $" p:a{i}=\"{i}\"");
-            dup.Append(" q:a0=\"dup\"/>");
-            var rDup = new Utf8XmlReader(namespaceAware: true);
-            Assert.Throws<FormatException>(() => rDup.Feed(Encoding.UTF8.GetBytes(dup.ToString()), true, out _));
+                dupWriter.Attribute($"p:a{i}", i.ToString(CultureInfo.InvariantCulture));
+            dupWriter.Attribute("q:a0", "dup");
+            Assert.Throws<FormatException>(() => dupWriter.EndElement());
         }
     }
 
@@ -475,17 +448,6 @@ public sealed class S3Utf8WriterRegressionTests
         public void Advance(int count) => Advances++;
         public Memory<byte> GetMemory(int sizeHint = 0) => _scratch;
         public Span<byte> GetSpan(int sizeHint = 0) => _scratch;
-    }
-
-    private sealed class Segment : ReadOnlySequenceSegment<byte>
-    {
-        public Segment(ReadOnlyMemory<byte> memory) => Memory = memory;
-        public Segment Add(ReadOnlyMemory<byte> memory)
-        {
-            var next = new Segment(memory) { RunningIndex = RunningIndex + Memory.Length };
-            Next = next;
-            return next;
-        }
     }
 
     // Adversarial Gate 2 Challenge Tests (#424-#429)
@@ -698,64 +660,6 @@ public sealed class S3Utf8WriterRegressionTests
         var direct = new Utf8XmlWriter(directSink, 8, 64, 8, 4096, lexicalMode: true);
         direct.StartElement("r");
         Assert.Throws<ArgumentException>(() => direct.CData("a]]>b"));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void Issue427_Utf8XmlReader_stops_at_exact_overflowing_scalar_and_astral_boundary(bool namespaceAware)
-    {
-        // Verify consumed stops at the exact 9th 'b' byte (consumed = 3 + 990 + 3 + 9 = 1005),
-        // proving buffer never grows past remaining MaxOutputCharacters (1000 - 992 = 8).
-        var limits = new Utf8XmlReader.Limits(MaxOutputCharacters: 1000, MaxTokenScalars: 10000, MaxDocumentBytes: 20000);
-        byte[] payload = Encoding.UTF8.GetBytes("<r>" + new string('a', 990) + "<b>" + new string('b', 999) + "</b></r>");
-
-        var r1 = new Utf8XmlReader(limits, namespaceAware: namespaceAware);
-        int consumed1 = 0;
-        Assert.Throws<Utf8XmlReader.PolicyException>(() => r1.Feed(payload, finalBlock: true, out consumed1));
-        Assert.Equal(3 + 990 + 3 + 9, consumed1);
-
-        // Multi-segment ReadOnlySequence<byte> with 1-byte segments stops at the exact same offset.
-        var rSeq = new Utf8XmlReader(limits, namespaceAware: namespaceAware);
-        var head = new Segment(payload.AsMemory(0, 1));
-        var tail = head;
-        for (int i = 1; i < payload.Length; i++)
-            tail = tail.Add(payload.AsMemory(i, 1));
-        var seq = new ReadOnlySequence<byte>(head, 0, tail, tail.Memory.Length);
-        SequencePosition seqConsumed = default;
-        Assert.Throws<Utf8XmlReader.PolicyException>(() => rSeq.Feed(seq, finalBlock: true, out seqConsumed));
-        Assert.Equal(3 + 990 + 3 + 9, seq.Slice(0, seqConsumed).Length);
-
-        // Exact boundary with astral surrogate pair (n = 2) in text and element name:
-        byte[] astralPass = Encoding.UTF8.GetBytes("<r>aa😀</r>");
-        Assert.Equal(3, new Utf8XmlReader(new Utf8XmlReader.Limits(MaxOutputCharacters: 6), namespaceAware: namespaceAware).Feed(astralPass, true, out _).Length);
-        byte[] astralNamePass = Encoding.UTF8.GetBytes("<\U00010000/>");
-        Assert.Equal(2, new Utf8XmlReader(new Utf8XmlReader.Limits(MaxOutputCharacters: 4), namespaceAware: namespaceAware).Feed(astralNamePass, true, out _).Length);
-        Assert.Throws<Utf8XmlReader.PolicyException>(() =>
-            new Utf8XmlReader(new Utf8XmlReader.Limits(MaxOutputCharacters: 3), namespaceAware: namespaceAware).Feed(astralNamePass, true, out _));
-
-        // "<r>a<b>" = 7 bytes -> output = 3; MaxOutputCharacters = 4 leaves 1 char, "😀" needs 2 -> fails at offset 11.
-        byte[] astralText = Encoding.UTF8.GetBytes("<r>a<b>😀</b></r>");
-        var rAstral = new Utf8XmlReader(new Utf8XmlReader.Limits(MaxOutputCharacters: 4), namespaceAware: namespaceAware);
-        int astralConsumed = 0;
-        Assert.Throws<Utf8XmlReader.PolicyException>(() => rAstral.Feed(astralText, true, out astralConsumed));
-        Assert.Equal(11, astralConsumed);
-
-        // Attribute, CDATA, PI, and comment with astral pair at MaxOutputCharacters - 1.
-        foreach (string xml in new[]
-        {
-            "<r a='x' b='😀'/>",
-            "<r>x<!--😀--></r>",
-            "<r>x<![CDATA[😀]]></r>",
-            "<r>x<?p 😀?></r>"
-        })
-        {
-            int tightLimit = xml.Contains("a='x'") ? 5 : xml.Contains("<?p") ? 4 : 3;
-            var rl = new Utf8XmlReader(new Utf8XmlReader.Limits(MaxOutputCharacters: tightLimit), namespaceAware: namespaceAware, lexicalMode: true);
-            byte[] bytes = Encoding.UTF8.GetBytes(xml);
-            var ex = Assert.Throws<Utf8XmlReader.PolicyException>(() => rl.Feed(bytes, true, out _));
-            Assert.Equal(Utf8XmlReader.FailureKind.ResourceLimit, ex.Kind);
-        }
     }
 
     [Theory]

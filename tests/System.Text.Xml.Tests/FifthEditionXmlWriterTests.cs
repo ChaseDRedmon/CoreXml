@@ -5,7 +5,6 @@ using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Internal.Writer;
 using System.Xml;
 using Xunit;
-using TokenReader = System.Text.Xml.Utf8XmlReader;
 
 namespace SystemTextXml.Tests;
 
@@ -56,19 +55,15 @@ public sealed class FifthEditionXmlWriterTests
         // Every split includes splits inside four-byte name scalars.
         for (int split = 0; split <= bytes.Length; split++)
         {
-            var tokens = new TokenReader();
-            var actual = tokens.Feed(bytes.AsSpan(0, split), false, out int first).ToList();
-            actual.AddRange(tokens.Feed(bytes.AsSpan(split), true, out int second));
-            Assert.Equal(split, first);
-            Assert.Equal(bytes.Length - split, second);
+            var actual = PullTokenTestHelper.ReadSplit(bytes, split, resolveNamespaces: false);
             Assert.Equal(new[] {
-                new TokenReader.Token(TokenReader.TokenKind.StartElement, element, ""),
-                new TokenReader.Token(TokenReader.TokenKind.Attribute, attribute, "first<&\""),
-                new TokenReader.Token(TokenReader.TokenKind.Text, "", "é😀<&>"),
-                new TokenReader.Token(TokenReader.TokenKind.StartElement, attribute, ""),
-                new TokenReader.Token(TokenReader.TokenKind.Attribute, element, "second"),
-                new TokenReader.Token(TokenReader.TokenKind.EndElement, attribute, ""),
-                new TokenReader.Token(TokenReader.TokenKind.EndElement, element, "") }, actual.ToArray());
+                new PullToken(PullTokenKind.StartElement, element, ""),
+                new PullToken(PullTokenKind.Attribute, attribute, "first<&\""),
+                new PullToken(PullTokenKind.Text, "", "é😀<&>"),
+                new PullToken(PullTokenKind.StartElement, attribute, ""),
+                new PullToken(PullTokenKind.Attribute, element, "second"),
+                new PullToken(PullTokenKind.EndElement, attribute, ""),
+                new PullToken(PullTokenKind.EndElement, element, "") }, actual);
         }
     }
 

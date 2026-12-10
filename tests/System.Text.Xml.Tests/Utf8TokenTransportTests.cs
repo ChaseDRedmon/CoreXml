@@ -11,93 +11,14 @@ namespace SystemTextXml.Tests;
 public sealed class Utf8TokenTransportTests
 {
     [Fact]
-    public async Task Reader_async_only_nonseekable_owned_batches_and_idempotent_eof()
-    {
-        using var stream = new AsyncOnlyStream();
-        var reader = new Utf8XmlStreamReader(stream, 16);
-        stream.ReadResult = "<r/>"u8.ToArray();
-        var batch = await reader.ReadAsync();
-        Assert.Equal(new[] { new Utf8XmlReader.Token(Utf8XmlReader.TokenKind.StartElement,"r",""), new Utf8XmlReader.Token(Utf8XmlReader.TokenKind.EndElement,"r","") }, batch);
-        stream.ReadResult = Array.Empty<byte>();
-        Assert.Null(await reader.ReadAsync());
-        Assert.Null(await reader.ReadAsync());
-        Assert.Equal(2,stream.ReadCalls);
-        reader.Dispose(); reader.Dispose();
-        Assert.False(stream.Disposed);
-        Assert.Equal("r",batch![0].Name);
-        await Assert.ThrowsAsync<ObjectDisposedException>(() => reader.ReadAsync().AsTask());
-    }
-
-    [Fact]
-    public async Task Returned_batch_remains_owned_after_nonempty_buffer_overwrite()
-    {
-        using var stream = new AsyncOnlyStream { ReadResult = "<r>"u8.ToArray() };
-        using var reader = new Utf8XmlStreamReader(stream,16);
-        var batch = await reader.ReadAsync();
-        var expected = new[] { new Utf8XmlReader.Token(Utf8XmlReader.TokenKind.StartElement,"r","") };
-        Assert.Equal(expected, batch);
-        stream.ReadResult = "text</r>"u8.ToArray();
-        Assert.Equal(new[] { new Utf8XmlReader.Token(Utf8XmlReader.TokenKind.Text,"","text"), new Utf8XmlReader.Token(Utf8XmlReader.TokenKind.EndElement,"r","") }, await reader.ReadAsync());
-        Assert.Equal(expected, batch);
-    }
-
-    [Theory]
-    [InlineData(-1)]
-    [InlineData(17)]
-    public async Task Invalid_read_counts_fault_adapter(int count)
-    {
-        using var stream = new AsyncOnlyStream { Count = count };
-        using var reader = new Utf8XmlStreamReader(stream,16);
-        await Assert.ThrowsAsync<IOException>(() => reader.ReadAsync().AsTask());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadAsync().AsTask());
-        Assert.Equal(1,stream.ReadCalls);
-    }
-
-    [Fact]
     public async Task Precancel_touches_neither_transport_and_is_terminal()
     {
         using var stream = new AsyncOnlyStream();
         using var canceled = new CancellationTokenSource(); canceled.Cancel();
-        using var reader = new Utf8XmlStreamReader(stream);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => reader.ReadAsync(canceled.Token).AsTask());
-        await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadAsync().AsTask());
         var writer = Writer(stream);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => writer.StartElementAsync("r",canceled.Token).AsTask());
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => writer.StartElementAsync("r", canceled.Token).AsTask());
         await Assert.ThrowsAsync<InvalidOperationException>(() => writer.StartElementAsync("r").AsTask());
-        Assert.Equal(0,stream.ReadCalls); Assert.Equal(0,stream.WriteCalls);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task Read_cancellation_waits_for_settlement_and_late_fault_wins(bool fault)
-    {
-        using var stream = new AsyncOnlyStream { GateRead = true, ReadResult = "<r/>"u8.ToArray() };
-        using var reader = new Utf8XmlStreamReader(stream,16);
-        using var cancel = new CancellationTokenSource();
-        Task pending = reader.ReadAsync(cancel.Token).AsTask();
-        try
-        {
-            await stream.Entered.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            cancel.Cancel();
-            Assert.False(pending.IsCompleted);
-            Assert.Throws<InvalidOperationException>(() => reader.Dispose());
-            await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
-            var error = new IOException("late read");
-            if (fault) stream.Release.SetException(error); else stream.Release.SetResult(true);
-            if (fault) Assert.Same(error,await Assert.ThrowsAsync<IOException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10))));
-            else await Assert.ThrowsAnyAsync<OperationCanceledException>(() => pending.WaitAsync(TimeSpan.FromSeconds(10)));
-            Assert.Equal(0,stream.Active);
-            await Assert.ThrowsAsync<InvalidOperationException>(() => reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
-            Assert.False(stream.Disposed);
-        }
-        finally
-        {
-            stream.Release.TrySetResult(true);
-            // Observe settlement even when an earlier assertion fails; preserve that failure.
-            try { await pending.WaitAsync(TimeSpan.FromSeconds(10)); }
-            catch { }
-        }
+        Assert.Equal(0, stream.ReadCalls); Assert.Equal(0, stream.WriteCalls);
     }
 
     [Theory]
@@ -229,18 +150,9 @@ public sealed class Utf8TokenTransportTests
     [Fact]
     public async Task Synchronous_transport_callbacks_reject_reentry_without_poisoning_owner()
     {
-        using var stream = new AsyncOnlyStream { ReadResult = "<r/>"u8.ToArray() };
-        using var reader = new Utf8XmlStreamReader(stream, 16);
+        using var stream = new AsyncOnlyStream();
         var writer = Writer(stream);
-        int reads = 0, writes = 0, flushes = 0;
-        stream.OnRead = () =>
-        {
-            reads++;
-            var rejected = reader.ReadAsync().AsTask();
-            Assert.True(rejected.IsCompleted);
-            Assert.Throws<InvalidOperationException>(() => rejected.GetAwaiter().GetResult());
-            Assert.Throws<InvalidOperationException>(() => reader.Dispose());
-        };
+        int writes = 0, flushes = 0;
         stream.OnWrite = () =>
         {
             writes++;
@@ -255,15 +167,11 @@ public sealed class Utf8TokenTransportTests
             Assert.True(rejected.IsCompleted);
             Assert.Throws<InvalidOperationException>(() => rejected.GetAwaiter().GetResult());
         };
-        Assert.Equal(2, (await reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)))!.Length);
-        stream.ReadResult = Array.Empty<byte>();
-        Assert.Null(await reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)));
         await writer.StartElementAsync("r").AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         await writer.EndElementAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         await writer.CompleteAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(0, flushes);
         await writer.FlushAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal(2, reads);
         Assert.Equal(2, writes);
         Assert.Equal(1, flushes);
         Assert.Equal("<r/>"u8.ToArray(), stream.Output.ToArray());
@@ -310,10 +218,8 @@ public sealed class Utf8TokenTransportTests
         public readonly TaskCompletionSource<bool> Entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly TaskCompletionSource<bool> Release = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public readonly MemoryStream Output = new();
-        public byte[] ReadResult = Array.Empty<byte>();
-        public int? Count;
-        public bool GateRead, GateWrite, GateFlush, Disposed;
-        public Action? OnRead, OnWrite, OnFlush;
+        public bool GateWrite, GateFlush, Disposed;
+        public Action? OnWrite, OnFlush;
         public int ReadCalls, WriteCalls, FlushCalls, Active;
         public ReadOnlyMemory<byte> Pending { get; private set; }
         public override bool CanRead => true;
@@ -326,11 +232,10 @@ public sealed class Utf8TokenTransportTests
         public override void Flush() => throw new InvalidOperationException("Synchronous flush");
         public override long Seek(long offset,SeekOrigin origin) => throw new NotSupportedException();
         public override void SetLength(long value) => throw new NotSupportedException();
-        public override async ValueTask<int> ReadAsync(Memory<byte> buffer,CancellationToken cancellationToken = default)
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer,CancellationToken cancellationToken = default)
         {
-            ReadCalls++; Active++;
-            try { OnRead?.Invoke(); Entered.TrySetResult(true); if (GateRead) await Release.Task; ReadResult.AsMemory().CopyTo(buffer); return Count ?? ReadResult.Length; }
-            finally { Active--; }
+            ReadCalls++;
+            return ValueTask.FromResult(0);
         }
         public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer,CancellationToken cancellationToken = default)
         {

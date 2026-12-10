@@ -523,7 +523,7 @@ namespace System.Text.Xml.CoreWCF
                 return;
             }
 
-            var reader = new Utf8XmlTokenReader(utf8, isFinalBlock: true, new Utf8XmlReaderState(s_tokenReaderOptions));
+            var reader = new Utf8XmlReader(utf8, isFinalBlock: true, new Utf8XmlReaderState(s_tokenReaderOptions));
             var nsBindings = new List<(int Depth, string Prefix, string Uri)>(4);
             List<(string Prefix, string LocalName, string Value)> pendingAttrs = null;
             byte[][] nameKeys = ArrayPool<byte[]>.Shared.Rent(32);

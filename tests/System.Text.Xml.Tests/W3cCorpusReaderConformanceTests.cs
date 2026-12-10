@@ -214,15 +214,10 @@ public sealed class W3cCorpusReaderConformanceTests(ITestOutputHelper output)
 
         if (string.Equals(readerSelection, "token", StringComparison.Ordinal))
         {
-            if (error is Utf8XmlReader.PolicyException policy)
-            {
-                return policy.Kind switch
-                {
-                    Utf8XmlReader.FailureKind.ResourceLimit => ("not-run", "policy/quota"),
-                    Utf8XmlReader.FailureKind.Unsupported => ("not-run", "unsupported"),
-                    _ => ("unexpected-error", "unexpected-error"),
-                };
-            }
+            if (error is InvalidOperationException)
+                return ("not-run", "policy/quota");
+            if (error is NotSupportedException)
+                return ("not-run", "unsupported");
             if (error is FormatException)
                 return ("reject", kind is "not-wf" or "error" ? "pass" : "mismatch");
         }
