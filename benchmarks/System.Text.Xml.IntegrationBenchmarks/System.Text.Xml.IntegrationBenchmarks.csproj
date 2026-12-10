@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <RootNamespace>System.Text.Xml.IntegrationBenchmarks</RootNamespace>
+    <AssemblyName>System.Text.Xml.IntegrationBenchmarks</AssemblyName>
+    <!-- CoreWCF's hosting API uses WebHostBuilder/IWebHost (ASPDEPR004/008) and CoreWCF.Primitives 1.9.2
+         transitively references Microsoft.AspNetCore.WebUtilities 2.3.10 (NU1902). -->
+    <NoWarn>$(NoWarn);ASPDEPR004;ASPDEPR008</NoWarn>
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1902</WarningsNotAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="CoreWCF.Primitives" Version="1.9.2" />
+    <PackageReference Include="CoreWCF.Http" Version="1.9.2" />
+    <PackageReference Include="System.ServiceModel.Primitives" Version="8.1.2" />
+    <PackageReference Include="System.ServiceModel.Http" Version="8.1.2" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\System.Text.Xml\System.Text.Xml.csproj" />
+    <ProjectReference Include="..\..\src\System.Text.Xml.AspNetCore\System.Text.Xml.AspNetCore.csproj" />
+    <ProjectReference Include="..\..\src\System.Text.Xml.CoreWCF\System.Text.Xml.CoreWCF.csproj" />
+    <ProjectReference Include="..\..\src\System.Text.Xml.SourceGeneration\System.Text.Xml.SourceGeneration.csproj" OutputItemType="Analyzer" ReferenceOutputAssembly="false" />
+  </ItemGroup>
+</Project>
