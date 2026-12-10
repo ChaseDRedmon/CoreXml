@@ -68,7 +68,9 @@ jobs:
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/stx-dotnet
         with:
-          global-json-file: global.json
+          # Pin exact 10.0.300 (do not rollForward via global.json latestPatch) so the installed
+          # Microsoft.NETCore.App.Ref 10.0.8 pack matches STX_XML_AUDIT_REFERENCE_PROFILE.
+          dotnet-version: '10.0.300'
       - name: Record runner, selected SDK and bundled Roslyn identity
         shell: bash
         env:
