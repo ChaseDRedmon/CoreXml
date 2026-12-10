@@ -2,6 +2,7 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Buffers;
 using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
@@ -13,6 +14,7 @@ using System.Text;
 using System.Xml;
 using CoreWCF.Channels;
 using System.Text.Xml;
+using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 
 namespace System.Text.Xml.CoreWCF
@@ -34,18 +36,23 @@ namespace System.Text.Xml.CoreWCF
     {
         internal const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";
         internal const string XmlnsNamespace = "http://www.w3.org/2000/xmlns/";
+        private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
+        private const string UnqualifiedMismatchNamespace = "urn:stx-corewcf:unqualified-mismatch";
+        private const int MaxRetainedBufferCapacity = 64 * 1024;
         private const NumberStyles FloatingStyle = NumberStyles.AllowLeadingSign | NumberStyles.AllowDecimalPoint | NumberStyles.AllowExponent;
         private const NumberStyles UnsignedStyle = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;
 
         private static readonly string[] s_timeOnlyFormats = ["HH:mm:ss", "HH:mm:ss.FFFFFFF"];
-        private static readonly UTF8Encoding s_utf8NoBom = new UTF8Encoding(encoderShouldEmitUTF8Identifier: false);
-        private static readonly XmlWriterSettings s_fragmentWriterSettings = new XmlWriterSettings
+        private static readonly XmlSerializerOptions s_plainReflectionOptions = CreatePlainReflectionOptions();
+        private static readonly Utf8XmlReaderOptions s_tokenReaderOptions = new()
         {
-            OmitXmlDeclaration = true,
-            CloseOutput = false,
-            Encoding = s_utf8NoBom,
-            NewLineHandling = NewLineHandling.Entitize
+            MaxDepth = 256,
+            MaxNameLength = 65536,
+            MaxAttributes = 256
         };
+
+        [ThreadStatic]
+        private static ArrayBufferWriter<byte> t_buffer;
 
         private readonly string _rootName;
         private readonly string _rootNamespace;
@@ -53,6 +60,28 @@ namespace System.Text.Xml.CoreWCF
         private readonly PartInfo[] _bodyParts;
         private readonly PartInfo[] _headerParts;
         private readonly bool _isTypedMessage;
+        private readonly XmlSerializerContext _serializerContext;
+
+        private enum PartFastMode : byte
+        {
+            RebuildOptions = 0,
+            ExactNamespaceMatch = 1,
+            EmptyToContractNamespace = 2
+        }
+
+        private sealed class PartFastPlan
+        {
+            public PartFastMode Mode { get; }
+            public string NativeRootName { get; }
+            public XmlSerializerOptions RebuildOptions { get; }
+
+            public PartFastPlan(PartFastMode mode, string nativeRootName, XmlSerializerOptions rebuildOptions)
+            {
+                Mode = mode;
+                NativeRootName = nativeRootName;
+                RebuildOptions = rebuildOptions;
+            }
+        }
 
         internal sealed class PartInfo
         {
@@ -78,7 +107,8 @@ namespace System.Text.Xml.CoreWCF
             bool hasReturnValue,
             PartInfo[] bodyParts,
             PartInfo[] headerParts,
-            bool isTypedMessage)
+            bool isTypedMessage,
+            XmlSerializerContext serializerContext = null)
         {
             _rootName = rootName;
             _rootNamespace = rootNamespace;
@@ -86,6 +116,7 @@ namespace System.Text.Xml.CoreWCF
             _bodyParts = bodyParts ?? Array.Empty<PartInfo>();
             _headerParts = headerParts ?? Array.Empty<PartInfo>();
             _isTypedMessage = isTypedMessage;
+            _serializerContext = serializerContext;
         }
 
         public void SerializeBody(XmlDictionaryWriter writer, object returnValue, object[] parameters)
@@ -105,11 +136,11 @@ namespace System.Text.Xml.CoreWCF
             int index = hasReturnValue ? 1 : 0;
             if (hasReturnValue)
             {
-                WritePart(writer, returnValue, _bodyParts[0]);
+                WritePart(writer, returnValue, _bodyParts[0], _serializerContext);
             }
             for (int i = index; i < _bodyParts.Length; i++)
             {
-                WritePart(writer, parameters[_bodyParts[i].Index], _bodyParts[i]);
+                WritePart(writer, parameters[_bodyParts[i].Index], _bodyParts[i], _serializerContext);
             }
             if (_rootName != null)
             {
@@ -151,7 +182,7 @@ namespace System.Text.Xml.CoreWCF
                     results[i] = DefaultValue(part.Type);
                     continue;
                 }
-                results[i] = DeserializePart(reader, part);
+                results[i] = DeserializePart(reader, part, _serializerContext);
             }
 
             if (_rootName != null)
@@ -199,7 +230,7 @@ namespace System.Text.Xml.CoreWCF
 
             for (int i = 0; i < _headerParts.Length; i++)
             {
-                WritePart(writer, headerValues[i], _headerParts[i]);
+                WritePart(writer, headerValues[i], _headerParts[i], _serializerContext);
             }
         }
 
@@ -210,7 +241,7 @@ namespace System.Text.Xml.CoreWCF
             var headers = new MessageHeader[_headerParts.Length];
             for (int i = 0; i < _headerParts.Length; i++)
             {
-                headers[i] = new StxPartMessageHeader(_headerParts[i], headerValues[i]);
+                headers[i] = new StxPartMessageHeader(_headerParts[i], headerValues[i], _serializerContext);
             }
             return headers;
         }
@@ -239,7 +270,7 @@ namespace System.Text.Xml.CoreWCF
                     results[i] = DefaultValue(part.Type);
                     continue;
                 }
-                results[i] = DeserializePart(reader, part);
+                results[i] = DeserializePart(reader, part, _serializerContext);
             }
             if (reader.MoveToContent() == XmlNodeType.EndElement)
             {
@@ -248,7 +279,7 @@ namespace System.Text.Xml.CoreWCF
             return results;
         }
 
-        private static void WritePart(XmlDictionaryWriter writer, object value, PartInfo part)
+        private static void WritePart(XmlDictionaryWriter writer, object value, PartInfo part, XmlSerializerContext serializerContext)
         {
             if (IsScalarType(part.Type))
             {
@@ -286,28 +317,81 @@ namespace System.Text.Xml.CoreWCF
                 return;
             }
 
-            byte[] utf8 = SerializeNonScalarPartToUtf8Bytes(value, part);
-            using var ms = new MemoryStream(utf8, writable: false);
-            using var xmlReader = XmlDictionaryReader.CreateTextReader(ms, XmlDictionaryReaderQuotas.Max);
-            xmlReader.MoveToContent();
-            WriteElement(xmlReader, writer);
+            WriteNonScalarPart(writer, value, part, serializerContext, contentsOnly: false);
         }
 
-        internal static byte[] SerializeNonScalarPartToUtf8Bytes(object value, PartInfo part)
+        private static void WriteNonScalarPart(XmlDictionaryWriter writer, object value, PartInfo part, XmlSerializerContext serializerContext, bool contentsOnly)
+        {
+            if (IsCollectionType(part.Type))
+            {
+                byte[] collectionUtf8 = SerializeNonScalarPartToUtf8Bytes(value, part, serializerContext);
+                WriteUtf8XmlToDictionaryWriter(collectionUtf8, writer, rootNameOverride: null, rootNamespaceOverride: null, defaultEmptyElementNamespace: null, contentsOnly);
+                return;
+            }
+
+            PartFastPlan plan = GetPartFastPlan(part.Type, part.Name, part.SerializeNamespace, serializerContext);
+            if (plan.Mode != PartFastMode.RebuildOptions)
+            {
+                string promoteNs = plan.Mode == PartFastMode.EmptyToContractNamespace ? part.SerializeNamespace : null;
+                if (serializerContext is not null)
+                {
+                    ArrayBufferWriter<byte> buffer = RentBuffer();
+                    try
+                    {
+                        if (serializerContext.TrySerialize(part.Type, value, buffer))
+                        {
+                            WriteUtf8XmlToDictionaryWriter(buffer.WrittenSpan, writer, part.Name, part.SerializeNamespace, promoteNs, contentsOnly);
+                            return;
+                        }
+                    }
+                    finally
+                    {
+                        ReturnBuffer(buffer);
+                    }
+
+                    byte[] ctxUtf8 = XmlSerializer.SerializeToUtf8Bytes(value, part.Type, serializerContext);
+                    WriteUtf8XmlToDictionaryWriter(ctxUtf8, writer, part.Name, part.SerializeNamespace, promoteNs, contentsOnly);
+                    return;
+                }
+
+                byte[] fastUtf8 = XmlSerializer.SerializeToUtf8Bytes(value, part.Type, s_plainReflectionOptions);
+                WriteUtf8XmlToDictionaryWriter(fastUtf8, writer, part.Name, part.SerializeNamespace, promoteNs, contentsOnly);
+                return;
+            }
+
+            byte[] utf8 = XmlSerializer.SerializeToUtf8Bytes(value, part.Type, plan.RebuildOptions);
+            WriteUtf8XmlToDictionaryWriter(utf8, writer, rootNameOverride: null, rootNamespaceOverride: null, defaultEmptyElementNamespace: null, contentsOnly);
+        }
+
+        internal static byte[] SerializeNonScalarPartToUtf8Bytes(object value, PartInfo part, XmlSerializerContext serializerContext = null)
         {
             if (IsCollectionType(part.Type))
             {
                 var typeInfo = GetCollectionTypeInfo(part.Name, part.Type, part.SerializeNamespace);
-                return XmlSerializer.SerializeToUtf8Bytes(value, s_collectionPartOptions, typeInfo);
+                var collectionOptions = serializerContext is not null
+                    ? GetContextCollectionOptions(serializerContext)
+                    : s_collectionPartOptions;
+                return XmlSerializer.SerializeToUtf8Bytes(value, collectionOptions, typeInfo);
             }
-            var options = GetPartOptions(part.Name, part.Type, part.SerializeNamespace);
+            var options = GetPartOptions(part.Name, part.Type, part.SerializeNamespace, serializerContext);
             return XmlSerializer.SerializeToUtf8Bytes(value, part.Type, options);
         }
 
-        // Caches frozen options per part (type, name, namespace) so the reflection contract
+        // Caches frozen options per part (type, name, namespace, context) so contract
         // resolution and property reconstruction are not repeated on every message.
         private static readonly XmlSerializerOptions s_collectionPartOptions = CreateCollectionPartOptions();
-        private static readonly ConcurrentDictionary<(Type, string, string), XmlSerializerOptions> _optionsCache = new();
+        private static readonly ConcurrentDictionary<XmlSerializerContext, XmlSerializerOptions> _contextCollectionOptionsCache = new();
+        private static readonly ConcurrentDictionary<(Type, string, string, XmlSerializerContext), XmlSerializerOptions> _optionsCache = new();
+        private static readonly ConcurrentDictionary<(Type, string, string, XmlSerializerContext), PartFastPlan> _fastPlanCache = new();
+        private static readonly ConcurrentDictionary<(Type, string, string), XmlTypeInfo> _collectionTypeInfoCache = new();
+        private static readonly ConcurrentDictionary<Type, EnumContract> _enumContracts = new();
+
+        private static XmlSerializerOptions CreatePlainReflectionOptions()
+        {
+            var options = new XmlSerializerOptions();
+            options.MakeReadOnly(populateMissingResolver: true);
+            return options;
+        }
 
         private static XmlSerializerOptions CreateCollectionPartOptions()
         {
@@ -315,13 +399,187 @@ namespace System.Text.Xml.CoreWCF
             options.MakeReadOnly(populateMissingResolver: true);
             return options;
         }
-        private static readonly ConcurrentDictionary<(Type, string, string), XmlTypeInfo> _collectionTypeInfoCache = new();
-        private static readonly ConcurrentDictionary<Type, EnumContract> _enumContracts = new();
 
-        internal static XmlSerializerOptions GetPartOptions(string rootName, Type rootType, string namespaceUri)
+        private static XmlSerializerOptions GetContextCollectionOptions(XmlSerializerContext context)
         {
-            return _optionsCache.GetOrAdd((rootType, rootName, namespaceUri),
-                static key => CreatePartOptions(key.Item2, key.Item1, key.Item3));
+            return _contextCollectionOptionsCache.GetOrAdd(context, static ctx =>
+            {
+                var options = new XmlSerializerOptions { TypeInfoResolver = ctx, UseXsiTypeDiscriminator = true };
+                options.MakeReadOnly();
+                return options;
+            });
+        }
+
+        private static PartFastPlan GetPartFastPlan(Type rootType, string rootName, string namespaceUri, XmlSerializerContext serializerContext)
+        {
+            return _fastPlanCache.GetOrAdd((rootType, rootName, namespaceUri ?? string.Empty, serializerContext),
+                static key => BuildPartFastPlan(key.Item1, key.Item2, key.Item3, key.Item4));
+        }
+
+        private static PartFastPlan BuildPartFastPlan(Type rootType, string rootName, string namespaceUri, XmlSerializerContext serializerContext)
+        {
+            IXmlTypeInfoResolver baseResolver = (IXmlTypeInfoResolver)serializerContext ?? ReflectionXmlTypeInfoResolver.Instance;
+            XmlTypeInfo rootInfo;
+            try
+            {
+                rootInfo = baseResolver.GetTypeInfo(rootType);
+            }
+            catch
+            {
+                return new PartFastPlan(PartFastMode.RebuildOptions, rootName, GetPartOptions(rootName, rootType, namespaceUri, serializerContext));
+            }
+
+            if (rootInfo is null || !rootType.IsClass || rootType == typeof(object) || rootType.IsAbstract)
+            {
+                return new PartFastPlan(PartFastMode.RebuildOptions, rootName, GetPartOptions(rootName, rootType, namespaceUri, serializerContext));
+            }
+
+            string targetNs = namespaceUri ?? string.Empty;
+            string nativeRootNs = rootInfo.RootName.Namespace ?? string.Empty;
+            PartFastMode candidateMode;
+            if (string.Equals(nativeRootNs, targetNs, StringComparison.Ordinal))
+            {
+                candidateMode = PartFastMode.ExactNamespaceMatch;
+            }
+            else if (nativeRootNs.Length == 0)
+            {
+                candidateMode = PartFastMode.EmptyToContractNamespace;
+            }
+            else
+            {
+                return new PartFastPlan(PartFastMode.RebuildOptions, rootName, GetPartOptions(rootName, rootType, targetNs, serializerContext));
+            }
+
+            string expectedMemberNs = candidateMode == PartFastMode.ExactNamespaceMatch ? targetNs : string.Empty;
+            var visiting = new HashSet<Type>();
+            if (!IsGraphEligibleForDirectFastMode(rootInfo, baseResolver, expectedMemberNs, targetNs, candidateMode, visiting))
+            {
+                return new PartFastPlan(PartFastMode.RebuildOptions, rootName, GetPartOptions(rootName, rootType, targetNs, serializerContext));
+            }
+
+            return new PartFastPlan(candidateMode, rootInfo.RootName.Name, null);
+        }
+
+        private static bool IsGraphEligibleForDirectFastMode(
+            XmlTypeInfo info,
+            IXmlTypeInfoResolver baseResolver,
+            string expectedMemberNs,
+            string contractNs,
+            PartFastMode mode,
+            HashSet<Type> visiting)
+        {
+            if (info is null || (info.DerivedTypes is { Count: > 0 }))
+            {
+                return false;
+            }
+
+            if (!visiting.Add(info.Type))
+            {
+                return true;
+            }
+
+            foreach (XmlPropertyInfo p in info.Properties)
+            {
+                if (p.Kind == XmlMemberKind.Element)
+                {
+                    if (!string.Equals(p.NamespaceUri, expectedMemberNs, StringComparison.Ordinal))
+                    {
+                        return false;
+                    }
+                }
+
+                Type memberType = Nullable.GetUnderlyingType(p.PropertyType) ?? p.PropertyType;
+                if (IsScalarType(memberType))
+                {
+                    continue;
+                }
+
+                if (memberType == typeof(object) || memberType.IsAbstract || memberType.IsInterface)
+                {
+                    return false;
+                }
+
+                if (IsCollectionType(memberType))
+                {
+                    if (mode == PartFastMode.EmptyToContractNamespace && contractNs.Length != 0)
+                    {
+                        return false;
+                    }
+
+                    Type itemType = TryGetCollectionElementType(memberType);
+                    if (itemType is null)
+                    {
+                        return false;
+                    }
+
+                    Type actualItem = Nullable.GetUnderlyingType(itemType) ?? itemType;
+                    if (!IsScalarType(actualItem))
+                    {
+                        if (actualItem == typeof(object) || actualItem.IsAbstract || actualItem.IsInterface || IsCollectionType(actualItem))
+                        {
+                            return false;
+                        }
+
+                        XmlTypeInfo itemInfo;
+                        try
+                        {
+                            itemInfo = baseResolver.GetTypeInfo(actualItem);
+                        }
+                        catch
+                        {
+                            return false;
+                        }
+
+                        if (!IsGraphEligibleForDirectFastMode(itemInfo, baseResolver, expectedMemberNs, contractNs, mode, visiting))
+                        {
+                            return false;
+                        }
+                    }
+                    continue;
+                }
+
+                XmlTypeInfo childInfo;
+                try
+                {
+                    childInfo = baseResolver.GetTypeInfo(memberType);
+                }
+                catch
+                {
+                    return false;
+                }
+
+                if (!IsGraphEligibleForDirectFastMode(childInfo, baseResolver, expectedMemberNs, contractNs, mode, visiting))
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static Type TryGetCollectionElementType(Type collectionType)
+        {
+            if (collectionType.IsArray)
+            {
+                return collectionType.GetArrayRank() == 1 ? collectionType.GetElementType() : null;
+            }
+
+            if (collectionType.IsGenericType)
+            {
+                Type def = collectionType.GetGenericTypeDefinition();
+                if (def == typeof(List<>) || def == typeof(IList<>) || def == typeof(ICollection<>) || def == typeof(IEnumerable<>))
+                {
+                    return collectionType.GetGenericArguments()[0];
+                }
+            }
+
+            return null;
+        }
+
+        internal static XmlSerializerOptions GetPartOptions(string rootName, Type rootType, string namespaceUri, XmlSerializerContext serializerContext = null)
+        {
+            return _optionsCache.GetOrAdd((rootType, rootName, namespaceUri ?? string.Empty, serializerContext),
+                static key => CreatePartOptions(key.Item2, key.Item1, key.Item3, key.Item4));
         }
 
         internal static XmlTypeInfo GetCollectionTypeInfo(string rootName, Type rootType, string namespaceUri)
@@ -339,15 +597,18 @@ namespace System.Text.Xml.CoreWCF
         // plans), so it forwards them through the fullest public constructor each shape
         // supports; creator argument members are re-bound to the rebuilt instances because
         // the constructors validate against exact member identity.
-        internal static XmlSerializerOptions CreatePartOptions(string rootName, Type rootType, string namespaceUri)
+        internal static XmlSerializerOptions CreatePartOptions(string rootName, Type rootType, string namespaceUri, XmlSerializerContext serializerContext = null)
         {
-            var resolver = XmlTypeInfoResolver.WithAddedModifier(ReflectionXmlTypeInfoResolver.Instance, info =>
+            IXmlTypeInfoResolver baseResolver = (IXmlTypeInfoResolver)serializerContext ?? ReflectionXmlTypeInfoResolver.Instance;
+            var resolver = XmlTypeInfoResolver.WithAddedModifier(baseResolver, info =>
             {
                 bool isRoot = info.Type == rootType;
                 return RebuildTypeInfo(info, isRoot ? rootName : info.RootName.Name, isRoot ? namespaceUri : info.RootName.Namespace, namespaceUri);
             });
 
-            return new XmlSerializerOptions { TypeInfoResolver = resolver, UseXsiTypeDiscriminator = true };
+            var options = new XmlSerializerOptions { TypeInfoResolver = resolver, UseXsiTypeDiscriminator = true };
+            options.MakeReadOnly();
+            return options;
         }
 
         private static XmlTypeInfo RebuildTypeInfo(XmlTypeInfo info, string outRootName, string outNamespace, string memberNamespace)
@@ -410,12 +671,12 @@ namespace System.Text.Xml.CoreWCF
             return rebuiltBase;
         }
 
-        private static object DeserializePart(XmlDictionaryReader reader, PartInfo part)
+        private static object DeserializePart(XmlDictionaryReader reader, PartInfo part, XmlSerializerContext serializerContext)
         {
-            return DeserializePart(reader, part.Type, part.Name, part.DeserializeNamespace);
+            return DeserializePart(reader, part.Type, part.Name, part.DeserializeNamespace, serializerContext);
         }
 
-        internal static object DeserializePart(XmlDictionaryReader reader, Type type, string name, string deserializeNamespace)
+        internal static object DeserializePart(XmlDictionaryReader reader, Type type, string name, string deserializeNamespace, XmlSerializerContext serializerContext = null)
         {
             if (reader.NodeType == XmlNodeType.None)
             {
@@ -436,23 +697,375 @@ namespace System.Text.Xml.CoreWCF
                 return ConvertScalar(reader.ReadElementContentAsString(), type);
             }
 
-            using var ms = new MemoryStream();
-            using (var tempWriter = XmlWriter.Create(ms, s_fragmentWriterSettings))
-            {
-                WriteElement(reader, tempWriter);
-                tempWriter.Flush();
-            }
-            reader.Read();
-            ms.Position = 0;
-
             if (IsCollectionType(type))
             {
-                var typeInfo = GetCollectionTypeInfo(name, type, deserializeNamespace);
-                return XmlSerializer.Deserialize(ms, s_collectionPartOptions, typeInfo);
+                ArrayBufferWriter<byte> colBuf = RentBuffer();
+                try
+                {
+                    CopyReaderElementToUtf8Buffer(reader, colBuf, rootNameOverride: null, stripContractNamespace: null);
+                    reader.Read();
+                    var typeInfo = GetCollectionTypeInfo(name, type, deserializeNamespace);
+                    var collectionOptions = serializerContext is not null
+                        ? GetContextCollectionOptions(serializerContext)
+                        : s_collectionPartOptions;
+                    return XmlSerializer.Deserialize(colBuf.WrittenSpan, collectionOptions, typeInfo);
+                }
+                finally
+                {
+                    ReturnBuffer(colBuf);
+                }
             }
 
-            var options = GetPartOptions(name, type, deserializeNamespace);
-            return XmlSerializer.Deserialize(ms, type, options);
+            PartFastPlan plan = GetPartFastPlan(type, name, deserializeNamespace, serializerContext);
+            ArrayBufferWriter<byte> buffer = RentBuffer();
+            try
+            {
+                if (plan.Mode != PartFastMode.RebuildOptions)
+                {
+                    string stripNs = plan.Mode == PartFastMode.EmptyToContractNamespace ? (deserializeNamespace ?? string.Empty) : null;
+                    CopyReaderElementToUtf8Buffer(reader, buffer, plan.NativeRootName, stripNs);
+                    reader.Read();
+                    if (serializerContext is not null)
+                    {
+                        if (serializerContext.TryDeserialize(type, buffer.WrittenSpan, out object fastResult))
+                        {
+                            return fastResult;
+                        }
+                        return XmlSerializer.Deserialize(buffer.WrittenSpan, type, serializerContext);
+                    }
+                    return XmlSerializer.Deserialize(buffer.WrittenSpan, type, s_plainReflectionOptions);
+                }
+
+                CopyReaderElementToUtf8Buffer(reader, buffer, rootNameOverride: null, stripContractNamespace: null);
+                reader.Read();
+                return XmlSerializer.Deserialize(buffer.WrittenSpan, type, plan.RebuildOptions);
+            }
+            finally
+            {
+                ReturnBuffer(buffer);
+            }
+        }
+
+        private static ArrayBufferWriter<byte> RentBuffer()
+        {
+            ArrayBufferWriter<byte> buf = t_buffer;
+            if (buf is not null)
+            {
+                t_buffer = null;
+                buf.ResetWrittenCount();
+                return buf;
+            }
+            return new ArrayBufferWriter<byte>(4096);
+        }
+
+        private static void ReturnBuffer(ArrayBufferWriter<byte> buf)
+        {
+            if (buf.Capacity <= MaxRetainedBufferCapacity)
+            {
+                buf.ResetWrittenCount();
+                t_buffer = buf;
+            }
+        }
+
+        private static void CopyReaderElementToUtf8Buffer(
+            XmlDictionaryReader reader,
+            ArrayBufferWriter<byte> destination,
+            string rootNameOverride,
+            string stripContractNamespace)
+        {
+            var utf8Writer = new Utf8XmlWriter(
+                destination,
+                maxDepth: 256,
+                maxNameLength: 65536,
+                maxAttributes: 256,
+                maxDocumentBytes: long.MaxValue,
+                namespaceMode: true,
+                lexicalMode: true);
+            CopyElementToUtf8Writer(reader, utf8Writer, depth: 0, parentDefaultNs: string.Empty, rootNameOverride, stripContractNamespace);
+            utf8Writer.Complete();
+        }
+
+        private static void CopyElementToUtf8Writer(
+            XmlDictionaryReader reader,
+            Utf8XmlWriter writer,
+            int depth,
+            string parentDefaultNs,
+            string rootNameOverride,
+            string stripContractNamespace)
+        {
+            string rawNs = reader.NamespaceURI ?? string.Empty;
+            string effectiveNs;
+            if (stripContractNamespace is not null)
+            {
+                if (string.Equals(rawNs, stripContractNamespace, StringComparison.Ordinal))
+                {
+                    effectiveNs = string.Empty;
+                }
+                else if (rawNs.Length == 0 && stripContractNamespace.Length != 0)
+                {
+                    effectiveNs = UnqualifiedMismatchNamespace;
+                }
+                else
+                {
+                    effectiveNs = rawNs;
+                }
+            }
+            else
+            {
+                effectiveNs = rawNs;
+            }
+
+            string localName = (depth == 0 && rootNameOverride is not null) ? rootNameOverride : reader.LocalName;
+            writer.StartElement(localName);
+            if (!string.Equals(effectiveNs, parentDefaultNs, StringComparison.Ordinal))
+            {
+                writer.Attribute("xmlns", effectiveNs);
+            }
+
+            bool isEmpty = reader.IsEmptyElement;
+            bool declaredXsi = false;
+            List<(string Prefix, string Uri)> extraNs = null;
+            int prefixSeq = 0;
+
+            while (reader.MoveToNextAttribute())
+            {
+                string attrNs = reader.NamespaceURI ?? string.Empty;
+                if (string.Equals(attrNs, XmlnsNamespace, StringComparison.Ordinal))
+                {
+                    continue;
+                }
+
+                if (attrNs.Length == 0)
+                {
+                    writer.Attribute(reader.LocalName, reader.Value);
+                }
+                else if (string.Equals(attrNs, XmlNamespace, StringComparison.Ordinal))
+                {
+                    writer.Attribute("xml:" + reader.LocalName, reader.Value);
+                }
+                else if (string.Equals(attrNs, XsiNamespace, StringComparison.Ordinal))
+                {
+                    if (!declaredXsi)
+                    {
+                        writer.Attribute("xmlns:xsi", XsiNamespace);
+                        declaredXsi = true;
+                    }
+                    writer.Attribute("xsi:" + reader.LocalName, reader.Value);
+                }
+                else
+                {
+                    string prefix = null;
+                    if (extraNs is not null)
+                    {
+                        for (int i = 0; i < extraNs.Count; i++)
+                        {
+                            if (string.Equals(extraNs[i].Uri, attrNs, StringComparison.Ordinal))
+                            {
+                                prefix = extraNs[i].Prefix;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (prefix is null)
+                    {
+                        prefix = "p" + (++prefixSeq).ToString(CultureInfo.InvariantCulture);
+                        extraNs ??= new List<(string, string)>(2);
+                        extraNs.Add((prefix, attrNs));
+                        writer.Attribute("xmlns:" + prefix, attrNs);
+                    }
+                    writer.Attribute(prefix + ":" + reader.LocalName, reader.Value);
+                }
+            }
+
+            reader.MoveToElement();
+            if (!isEmpty)
+            {
+                reader.Read();
+                while (reader.NodeType != XmlNodeType.EndElement && reader.NodeType != XmlNodeType.None)
+                {
+                    if (reader.NodeType == XmlNodeType.Element)
+                    {
+                        CopyElementToUtf8Writer(reader, writer, depth + 1, effectiveNs, rootNameOverride: null, stripContractNamespace);
+                        reader.Read();
+                    }
+                    else if (reader.NodeType == XmlNodeType.Text || reader.NodeType == XmlNodeType.CDATA
+                        || reader.NodeType == XmlNodeType.Whitespace || reader.NodeType == XmlNodeType.SignificantWhitespace)
+                    {
+                        writer.Text(reader.Value);
+                        reader.Read();
+                    }
+                    else if (reader.NodeType == XmlNodeType.Comment)
+                    {
+                        writer.Comment(reader.Value);
+                        reader.Read();
+                    }
+                    else if (reader.NodeType == XmlNodeType.ProcessingInstruction)
+                    {
+                        writer.ProcessingInstruction(reader.Name, reader.Value);
+                        reader.Read();
+                    }
+                    else
+                    {
+                        reader.Read();
+                    }
+                }
+            }
+
+            writer.EndElement();
+        }
+
+        private static void WriteUtf8XmlToDictionaryWriter(
+            ReadOnlySpan<byte> utf8,
+            XmlDictionaryWriter writer,
+            string rootNameOverride,
+            string rootNamespaceOverride,
+            string defaultEmptyElementNamespace,
+            bool contentsOnly)
+        {
+            var reader = new Utf8XmlTokenReader(utf8, isFinalBlock: true, new Utf8XmlReaderState(s_tokenReaderOptions));
+            var nsBindings = new List<(int Depth, string Prefix, string Uri)>(4);
+            List<(string Prefix, string LocalName, string Value)> pendingAttrs = null;
+
+            bool hasPendingStart = false;
+            string pendingPrefix = null;
+            string pendingLocalName = null;
+            int pendingDepth = 0;
+
+            void FlushPendingStart()
+            {
+                if (!hasPendingStart)
+                {
+                    return;
+                }
+                hasPendingStart = false;
+
+                string elemNs = ResolveNamespace(nsBindings, pendingPrefix, isAttribute: false);
+                if (elemNs.Length == 0 && defaultEmptyElementNamespace is not null)
+                {
+                    elemNs = defaultEmptyElementNamespace;
+                }
+
+                if (pendingDepth == 0)
+                {
+                    if (!contentsOnly)
+                    {
+                        writer.WriteStartElement(rootNameOverride ?? pendingLocalName, rootNamespaceOverride ?? elemNs);
+                    }
+                }
+                else
+                {
+                    writer.WriteStartElement(pendingLocalName, elemNs);
+                }
+
+                if (pendingAttrs is { Count: > 0 })
+                {
+                    for (int i = 0; i < pendingAttrs.Count; i++)
+                    {
+                        var attr = pendingAttrs[i];
+                        string attrNs = attr.Prefix.Length == 0 ? string.Empty : ResolveNamespace(nsBindings, attr.Prefix, isAttribute: true);
+                        if (string.Equals(attrNs, XmlNamespace, StringComparison.Ordinal))
+                        {
+                            writer.WriteAttributeString("xml", attr.LocalName, null, attr.Value);
+                        }
+                        else
+                        {
+                            writer.WriteAttributeString(attr.LocalName, attrNs, attr.Value);
+                        }
+                    }
+                    pendingAttrs.Clear();
+                }
+            }
+
+            while (reader.Read())
+            {
+                switch (reader.TokenType)
+                {
+                    case XmlTokenType.StartElement:
+                        FlushPendingStart();
+                        hasPendingStart = true;
+                        pendingDepth = reader.CurrentDepth - 1;
+                        pendingPrefix = reader.PrefixSpan.IsEmpty ? string.Empty : reader.GetPrefix();
+                        pendingLocalName = reader.GetLocalName();
+                        break;
+
+                    case XmlTokenType.Attribute:
+                        if (reader.PrefixSpan.IsEmpty && reader.LocalNameEquals("xmlns"u8))
+                        {
+                            nsBindings.Add((pendingDepth, string.Empty, reader.GetString()));
+                        }
+                        else if (reader.PrefixEquals("xmlns"u8))
+                        {
+                            nsBindings.Add((pendingDepth, reader.GetLocalName(), reader.GetString()));
+                        }
+                        else
+                        {
+                            pendingAttrs ??= new List<(string, string, string)>(4);
+                            pendingAttrs.Add((
+                                reader.PrefixSpan.IsEmpty ? string.Empty : reader.GetPrefix(),
+                                reader.GetLocalName(),
+                                reader.GetString()));
+                        }
+                        break;
+
+                    case XmlTokenType.Text:
+                    case XmlTokenType.Whitespace:
+                    case XmlTokenType.CData:
+                        FlushPendingStart();
+                        writer.WriteString(reader.GetString());
+                        break;
+
+                    case XmlTokenType.Comment:
+                        FlushPendingStart();
+                        writer.WriteComment(reader.GetString());
+                        break;
+
+                    case XmlTokenType.ProcessingInstruction:
+                        FlushPendingStart();
+                        writer.WriteProcessingInstruction(reader.GetName(), reader.GetString());
+                        break;
+
+                    case XmlTokenType.EndElement:
+                        FlushPendingStart();
+                        int endDepth = reader.CurrentDepth;
+                        for (int i = nsBindings.Count - 1; i >= 0; i--)
+                        {
+                            if (nsBindings[i].Depth >= endDepth)
+                            {
+                                nsBindings.RemoveAt(i);
+                            }
+                            else
+                            {
+                                break;
+                            }
+                        }
+                        if (!(contentsOnly && endDepth == 0))
+                        {
+                            writer.WriteEndElement();
+                        }
+                        break;
+                }
+            }
+        }
+
+        private static string ResolveNamespace(List<(int Depth, string Prefix, string Uri)> bindings, string prefix, bool isAttribute)
+        {
+            if (prefix.Length == 0 && isAttribute)
+            {
+                return string.Empty;
+            }
+            if (string.Equals(prefix, "xml", StringComparison.Ordinal))
+            {
+                return XmlNamespace;
+            }
+            for (int i = bindings.Count - 1; i >= 0; i--)
+            {
+                if (string.Equals(bindings[i].Prefix, prefix, StringComparison.Ordinal))
+                {
+                    return bindings[i].Uri;
+                }
+            }
+            return string.Empty;
         }
 
         // Scalar body/header parts are serialized with the WCF part name as the root
@@ -856,8 +1469,9 @@ namespace System.Text.Xml.CoreWCF
             private readonly PartInfo _part;
             private readonly object _value;
             private readonly byte[] _utf8Element;
+            private readonly string _promoteEmptyNs;
 
-            public StxPartMessageHeader(PartInfo part, object value)
+            public StxPartMessageHeader(PartInfo part, object value, XmlSerializerContext serializerContext)
             {
                 _part = part;
                 _value = value;
@@ -870,7 +1484,19 @@ namespace System.Text.Xml.CoreWCF
                 }
                 else if (!IsScalarType(part.Type))
                 {
-                    _utf8Element = SerializeNonScalarPartToUtf8Bytes(value, part);
+                    if (!IsCollectionType(part.Type))
+                    {
+                        PartFastPlan plan = GetPartFastPlan(part.Type, part.Name, part.SerializeNamespace, serializerContext);
+                        if (plan.Mode != PartFastMode.RebuildOptions)
+                        {
+                            _promoteEmptyNs = plan.Mode == PartFastMode.EmptyToContractNamespace ? part.SerializeNamespace : null;
+                            _utf8Element = serializerContext is not null
+                                ? XmlSerializer.SerializeToUtf8Bytes(value, part.Type, serializerContext)
+                                : XmlSerializer.SerializeToUtf8Bytes(value, part.Type, s_plainReflectionOptions);
+                            return;
+                        }
+                    }
+                    _utf8Element = SerializeNonScalarPartToUtf8Bytes(value, part, serializerContext);
                 }
             }
 
@@ -894,10 +1520,7 @@ namespace System.Text.Xml.CoreWCF
                     }
                     return;
                 }
-                using var ms = new MemoryStream(_utf8Element, writable: false);
-                using var reader = XmlDictionaryReader.CreateTextReader(ms, XmlDictionaryReaderQuotas.Max);
-                reader.MoveToContent();
-                WriteElementContents(reader, writer);
+                WriteUtf8XmlToDictionaryWriter(_utf8Element, writer, rootNameOverride: null, rootNamespaceOverride: null, defaultEmptyElementNamespace: _promoteEmptyNs, contentsOnly: true);
             }
         }
     }

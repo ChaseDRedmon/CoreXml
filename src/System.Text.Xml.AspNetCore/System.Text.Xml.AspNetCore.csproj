@@ -1,7 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFramework>net10.0</TargetFramework>
-    <Description>ASP.NET Core MVC input/output formatters backed by System.Text.Xml (flat-scalar, non-blocking).</Description>
+    <Description>ASP.NET Core MVC input/output formatters backed by System.Text.Xml (PipeReader/PipeWriter streaming, full object graphs, and source-generated contexts).</Description>
     <IsPackable>false</IsPackable>
   </PropertyGroup>
   <ItemGroup>

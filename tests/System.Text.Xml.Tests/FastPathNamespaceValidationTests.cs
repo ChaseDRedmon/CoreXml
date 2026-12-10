@@ -207,12 +207,13 @@ public sealed class FastPathNamespaceValidationTests
     }
 
     [Fact]
-    public void RootNamespaceModel_StaysOnReflection()
+    public void RootNamespaceModel_ReadsOnFastPath()
     {
-        // R3 control: a model with a root namespace is ineligible for the generated path (unchanged by this
-        // fix) and reflection reads it correctly.
+        // R3 (#458): a model with a non-reserved root namespace now reads directly on the generated fast path.
         var ctx = new NsMappedContext();
-        Assert.False(ctx.TryDeserialize(typeof(NsMappedModel), Encoding.UTF8.GetBytes("<NsMappedModel xmlns=\"urn:x\"><A>1</A></NsMappedModel>"), out _));
+        Assert.True(ctx.TryDeserialize(typeof(NsMappedModel), Encoding.UTF8.GetBytes("<NsMappedModel xmlns=\"urn:x\"><A>1</A></NsMappedModel>"), out var fastObj));
+        var fastModel = Assert.IsType<NsMappedModel>(fastObj);
+        Assert.Equal(1, fastModel.A);
         var model = Assert.IsType<NsMappedModel>(S.Deserialize("<NsMappedModel xmlns=\"urn:x\"><A>1</A></NsMappedModel>", typeof(NsMappedModel), ctx));
         Assert.Equal(1, model.A);
     }
@@ -220,18 +221,19 @@ public sealed class FastPathNamespaceValidationTests
     [Fact]
     public void RootNamespaceModel_WrongRoot_StillReflectionThrow()
     {
-        // R4 control: the wrong-root document for the ineligible mapped model keeps reflection's throw.
+        // R4 control: the wrong-root document for the mapped model keeps reflection's throw.
         Declined(new NsMappedContext(), typeof(NsMappedModel),
             "<NsMappedModel xmlns=\"urn:y\"><A>1</A></NsMappedModel>", "Expected root '{urn:x}NsMappedModel'");
     }
 
     [Fact]
-    public void ClassNamespaceWithUnmappedMember_FallsBackToReflection()
+    public void ClassNamespaceWithUnmappedMember_SkippedOnFastPathLikeReflection()
     {
-        // R5 control: class-level namespace with an unmapped member — reflection skips the member (A=0);
-        // the fast path declines, unchanged by this fix.
+        // R5 (#458): class-level namespace with an unmapped member — the fast path matches reflection and skips <A> in urn:x (A=0).
         var ctx = new NsClsContext();
-        Assert.False(ctx.TryDeserialize(typeof(NsClsModel), Encoding.UTF8.GetBytes("<NsClsModel xmlns=\"urn:x\"><A>1</A></NsClsModel>"), out _));
+        Assert.True(ctx.TryDeserialize(typeof(NsClsModel), Encoding.UTF8.GetBytes("<NsClsModel xmlns=\"urn:x\"><A>1</A></NsClsModel>"), out var fastObj));
+        var fastModel = Assert.IsType<NsClsModel>(fastObj);
+        Assert.Equal(0, fastModel.A);
         var model = Assert.IsType<NsClsModel>(S.Deserialize("<NsClsModel xmlns=\"urn:x\"><A>1</A></NsClsModel>", typeof(NsClsModel), ctx));
         Assert.Equal(0, model.A);
     }

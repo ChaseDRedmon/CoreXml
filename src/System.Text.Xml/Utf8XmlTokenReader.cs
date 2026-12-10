@@ -74,6 +74,7 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
     public bool SkipComments { get; init; }
     public bool SkipProcessingInstructions { get; init; }
     public bool SkipWhitespace { get; init; }
+    internal bool ExpectUtf16Declaration { get; init; }
 
     public bool Equals(Utf8XmlReaderOptions other) =>
         Edition == other.Edition &&
@@ -82,12 +83,13 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
         MaxAttributes == other.MaxAttributes &&
         SkipComments == other.SkipComments &&
         SkipProcessingInstructions == other.SkipProcessingInstructions &&
-        SkipWhitespace == other.SkipWhitespace;
+        SkipWhitespace == other.SkipWhitespace &&
+        ExpectUtf16Declaration == other.ExpectUtf16Declaration;
 
     public override bool Equals(object? obj) => obj is Utf8XmlReaderOptions other && Equals(other);
 
     public override int GetHashCode() =>
-        HashCode.Combine(Edition, MaxDepth, MaxNameLength, MaxAttributes, SkipComments, SkipProcessingInstructions, SkipWhitespace);
+        HashCode.Combine(Edition, MaxDepth, MaxNameLength, MaxAttributes, SkipComments, SkipProcessingInstructions, SkipWhitespace, ExpectUtf16Declaration);
 
     public static bool operator ==(Utf8XmlReaderOptions left, Utf8XmlReaderOptions right) => left.Equals(right);
     public static bool operator !=(Utf8XmlReaderOptions left, Utf8XmlReaderOptions right) => !left.Equals(right);
@@ -1778,7 +1780,7 @@ public ref partial struct Utf8XmlTokenReader
                     if (rem[scan + 1] == (byte)'>')
                     {
                         ReadOnlySpan<byte> data = rem[dataStart..scan];
-                        if (isXmlDecl) ValidateXmlDeclarationData(data, _fourthEdition);
+                        if (isXmlDecl) ValidateXmlDeclarationData(data, _fourthEdition, _options.ExpectUtf16Declaration);
                         _docFlags |= FlagAnyMarkupSeen;
                         _tokenType = isXmlDecl ? XmlTokenType.XmlDeclaration : XmlTokenType.ProcessingInstruction;
                         _nameSpan = target;
@@ -1906,12 +1908,12 @@ public ref partial struct Utf8XmlTokenReader
                     ReadOnlySequence<byte> dataSeq = _sequence.Slice(dataStartPos, dataLen);
                     if (isXmlDecl)
                     {
-                        if (dataSeq.IsSingleSegment) ValidateXmlDeclarationData(dataSeq.FirstSpan, _fourthEdition);
+                        if (dataSeq.IsSingleSegment) ValidateXmlDeclarationData(dataSeq.FirstSpan, _fourthEdition, _options.ExpectUtf16Declaration);
                         else if (dataSeq.Length <= 256)
                         {
                             Span<byte> tmp = stackalloc byte[(int)dataSeq.Length];
                             dataSeq.CopyTo(tmp);
-                            ValidateXmlDeclarationData(tmp, _fourthEdition);
+                            ValidateXmlDeclarationData(tmp, _fourthEdition, _options.ExpectUtf16Declaration);
                         }
                         else
                         {
@@ -1920,7 +1922,7 @@ public ref partial struct Utf8XmlTokenReader
                             try
                             {
                                 dataSeq.CopyTo(rented);
-                                ValidateXmlDeclarationData(rented.AsSpan(0, dLen), _fourthEdition);
+                                ValidateXmlDeclarationData(rented.AsSpan(0, dLen), _fourthEdition, _options.ExpectUtf16Declaration);
                             }
                             finally { ArrayPool<byte>.Shared.Return(rented); }
                         }
@@ -1956,7 +1958,7 @@ public ref partial struct Utf8XmlTokenReader
         return false;
     }
 
-    private static void ValidateXmlDeclarationData(ReadOnlySpan<byte> data, bool fourthEdition)
+    private static void ValidateXmlDeclarationData(ReadOnlySpan<byte> data, bool fourthEdition, bool expectUtf16)
     {
         // Expect: version = ('1.0' | '1.[0-9]+') [ S encoding = EncName ] [ S standalone = ('yes'|'no') ] S?
         ReadOnlySpan<byte> s = data;
@@ -1987,9 +1989,15 @@ public ref partial struct Utf8XmlTokenReader
                       (c is >= (byte)'0' and <= (byte)'9') || c is (byte)'.' or (byte)'_' or (byte)'-'))
                     throw new FormatException("Invalid XML declaration encoding name.");
             }
-            // Non-UTF-8 encoding declarations cannot be parsed as UTF-8.
-            if (!EqualsAsciiIgnoreCase(enc, "utf-8"u8) && !EqualsAsciiIgnoreCase(enc, "utf8"u8))
+            if (expectUtf16)
+            {
+                if (!EqualsAsciiIgnoreCase(enc, "utf-16"u8))
+                    throw new NotSupportedException("UTF-16 stream requires a UTF-16 encoding declaration.");
+            }
+            else if (!EqualsAsciiIgnoreCase(enc, "utf-8"u8) && !EqualsAsciiIgnoreCase(enc, "utf8"u8))
+            {
                 throw new NotSupportedException("Non-UTF-8 encoding declarations are not supported by Utf8XmlTokenReader.");
+            }
             hadSpace = SkipDeclSpace(ref s);
         }
         if (!s.IsEmpty && s[0] == (byte)'s')
