@@ -43,7 +43,7 @@ internal static partial class ReflectionFastWrite
             return plan.CompiledBody;
 
         // Only compile when all elements match plan.RootNamespace and are auto-properties of fast-supported shapes.
-        if (plan.Elements.Length == 0) return null;
+        if (plan.Elements.Length == 0 || plan.HasTextProp) return null;
         for (int i = 0; i < plan.Elements.Length; i++)
         {
             FastWriteProp p = plan.Elements[i];

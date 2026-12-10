@@ -398,6 +398,25 @@ public abstract class XmlSerializerContext : Metadata.IXmlTypeInfoResolver
         xml = null;
         return false;
     }
+
+    /// <summary>Attempts a fast one-pass serialization of value directly into a <see cref="CoreXmlWriter"/> without intermediate buffering.</summary>
+    /// <remarks>Generated contexts override this to dispatch to emitted direct-writer serializers for supported shapes.
+    /// Returning false leaves the writer untouched and delegates to the general writer path.</remarks>
+    public virtual bool TrySerialize(Type type, object? value, CoreXmlWriter writer)
+    {
+        ArgumentNullException.ThrowIfNull(writer);
+        return false;
+    }
+
+    /// <summary>Attempts a fast one-pass deserialization of type directly from a <see cref="CoreXmlReader"/> without intermediate buffering.</summary>
+    /// <remarks>Generated contexts override this to dispatch to emitted direct-reader deserializers for supported shapes.
+    /// The reader must be positioned on the root element. Returning false leaves the reader untouched and delegates to the general reader path.</remarks>
+    public virtual bool TryDeserialize(Type type, CoreXmlReader reader, out object? value)
+    {
+        ArgumentNullException.ThrowIfNull(reader);
+        value = null;
+        return false;
+    }
 }
 
 /// <summary>Converts the contents of an XML element. Read must consume exactly that element.</summary>

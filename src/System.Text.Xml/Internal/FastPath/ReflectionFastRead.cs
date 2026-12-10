@@ -31,6 +31,7 @@ internal static partial class ReflectionFastRead
         internal readonly Type Type;
         internal readonly ConstructorInfo Ctor;
         internal readonly Func<object> CreateObject;
+        internal readonly string RootName;
         internal readonly byte[] RootNameUtf8;
         internal readonly string RootNamespace;
         internal readonly bool ValidForFourthEdition;
@@ -56,6 +57,7 @@ internal static partial class ReflectionFastRead
             Type = type;
             Ctor = ctor;
             CreateObject = createObject;
+            RootName = rootName;
             RootNameUtf8 = Encoding.UTF8.GetBytes(rootName);
             RootNamespace = rootNamespace;
             ValidForFourthEdition = valid4e;
@@ -106,12 +108,14 @@ internal static partial class ReflectionFastRead
         internal readonly FastScalarKind Scalar;
         internal readonly bool IsNullableValueType;
         internal readonly bool IsUnwrapped;
+        internal readonly string Name;
         internal readonly byte[] NameUtf8;
         internal readonly string NamespaceUri;
         internal readonly Action<object, object?> Setter;
         internal readonly PropertyInfo AutoProp;
         internal readonly Type ItemType;
         internal readonly FastReadPlan? ChildPlan;
+        internal readonly string ItemName;
         internal readonly byte[] ItemNameUtf8;
         internal readonly string ItemNamespace;
         internal readonly int PropIndex;
@@ -127,12 +131,14 @@ internal static partial class ReflectionFastRead
             Scalar = scalar;
             IsNullableValueType = isNullable;
             IsUnwrapped = isUnwrapped;
+            Name = name;
             NameUtf8 = Encoding.UTF8.GetBytes(name);
             NamespaceUri = namespaceUri;
             Setter = setter;
             AutoProp = autoProp;
             ItemType = itemType;
             ChildPlan = childPlan;
+            ItemName = itemName;
             ItemNameUtf8 = Encoding.UTF8.GetBytes(itemName);
             ItemNamespace = itemNamespace;
             PropIndex = propIndex;

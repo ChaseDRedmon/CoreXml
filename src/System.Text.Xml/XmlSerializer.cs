@@ -692,6 +692,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(inputType);
         _ = ValidateRootType(inputType);
         options = Prepare(options);
+        if (Internal.ReflectionFastWrite.TrySerializeToCoreWriter(writer, value, inputType, options, rootInfo: null))
+            return;
         WriteRoot(writer, value, inputType, options, disposeWriter: false);
     }
 
@@ -762,6 +764,8 @@ public static partial class XmlSerializer
         ArgumentNullException.ThrowIfNull(returnType);
         _ = ValidateRootType(returnType);
         options = Prepare(options);
+        if (Internal.ReflectionFastRead.TryDeserializeFromCoreReader(reader, returnType, options, rootInfo: null, out object? fastValue))
+            return fastValue;
         return ReadRoot(reader, returnType, options);
     }
 
