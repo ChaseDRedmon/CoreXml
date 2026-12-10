@@ -434,6 +434,202 @@ public sealed class StreamingSerializeAsyncTests
         Assert.Equal("<elem\u037F />", await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, new StreamingCustomer(), new XmlSerializerOptions { XmlEdition = Xml10Edition.Fifth }, fifthOnlyInfo)));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task Large_poco_order_streams_incrementally_with_exact_sync_parity_on_pipe_and_stream(bool indented)
+    {
+        const int lineCount = 8_000;
+        var lines = new List<StreamingLine>(lineCount);
+        for (int i = 0; i < lineCount; i++)
+        {
+            lines.Add(new StreamingLine
+            {
+                Sku = "SKU-" + i.ToString(CultureInfo.InvariantCulture),
+                Quantity = (i % 7) + 1,
+                UnitPrice = 10.25m + (i % 50) * 0.50m
+            });
+        }
+
+        var order = new StreamingFastOrder
+        {
+            OrderId = 42_000,
+            Customer = "Contoso & Sons <West>",
+            Total = 123_456.78m,
+            CreatedUtc = new DateTime(2026, 6, 15, 12, 30, 45, DateTimeKind.Utc),
+            Lines = lines
+        };
+
+        var options = new XmlSerializerOptions
+        {
+            WriteIndented = indented,
+            NewLine = "\n",
+            DefaultBufferSize = 16 * 1024
+        };
+        byte[] expected = XmlSerializer.SerializeToUtf8Bytes(order, options);
+        Assert.True(expected.Length > 500_000);
+
+        // Stream incremental flush check
+        using var countingStream = new CountingWriteStream();
+        await XmlSerializer.SerializeAsync(countingStream, order, options);
+        Assert.Equal(expected.Length, countingStream.TotalBytes);
+        Assert.True(countingStream.WriteCalls >= 25, $"Expected >=25 chunked writes, got {countingStream.WriteCalls}");
+        Assert.True(countingStream.MaxWriteBytes <= 32 * 1024, $"Expected bounded write slices <=32 KiB, got {countingStream.MaxWriteBytes}");
+        Assert.Equal(1, countingStream.FlushCalls);
+
+        // Stream byte-for-byte parity
+        using (var ms = new MemoryStream())
+        {
+            await XmlSerializer.SerializeAsync(ms, order, options);
+            Assert.Equal(expected, ms.ToArray());
+        }
+
+        // PipeWriter byte-for-byte parity
+        string pipeText = await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, order, options));
+        Assert.Equal(s_utf8.GetString(expected), pipeText);
+    }
+
+    [Fact]
+    public async Task Fast_streaming_poco_handles_empty_root_nested_collections_large_strings_and_errors()
+    {
+        // 1. Empty root & empty nested elements with IgnoreNullValues / WhenWritingDefault
+        var emptyOrder = new StreamingFastOrder { OrderId = 0, Customer = null, Total = 0m, CreatedUtc = default, Lines = null };
+        foreach (var opts in new[]
+        {
+            new XmlSerializerOptions { IgnoreNullValues = true },
+            new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault },
+            new XmlSerializerOptions { DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault, WriteIndented = true, NewLine = "\n" }
+        })
+        {
+            string expected = XmlSerializer.Serialize(emptyOrder, opts);
+            Assert.Equal(expected, await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, emptyOrder, opts)));
+            using var ms = new MemoryStream();
+            await XmlSerializer.SerializeAsync(ms, emptyOrder, opts);
+            Assert.Equal(expected, s_utf8.GetString(ms.ToArray()));
+        }
+
+        // 2. Nested wrapper containing a large inner collection + large string with surrogate pair across 4096-char boundary
+        var wrapper = new StreamingFastWrapper
+        {
+            Tag = "wrap&1",
+            EmptyChild = new StreamingFastOrder { OrderId = 0, Customer = null, Total = 0m, CreatedUtc = default, Lines = null },
+            BigNote = new string('x', 4095) + "😀" + new string('y', 5000) + "<&>\r\n",
+            Strings = [new string('a', 4095) + "😀" + new string('b', 4500), "", null, "ok"],
+            Inner = new StreamingFastOrder
+            {
+                OrderId = 7,
+                Customer = "Inner",
+                Total = 9.99m,
+                CreatedUtc = new DateTime(2026, 1, 2, 3, 4, 5, DateTimeKind.Utc),
+                Lines = Enumerable.Range(0, 600).Select(i => new StreamingLine { Sku = "S-" + i.ToString(CultureInfo.InvariantCulture), Quantity = 1, UnitPrice = 1.5m }).ToList()
+            }
+        };
+
+        foreach (bool indented in new[] { false, true })
+        {
+            var opts = new XmlSerializerOptions
+            {
+                WriteIndented = indented,
+                NewLine = "\n",
+                DefaultBufferSize = 4096,
+                DefaultIgnoreCondition = XmlIgnoreCondition.WhenWritingDefault
+            };
+            string expected = XmlSerializer.Serialize(wrapper, opts);
+            Assert.Equal(expected, await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, wrapper, opts), pauseThreshold: 8192));
+            using var ms = new MemoryStream();
+            await XmlSerializer.SerializeAsync(ms, wrapper, opts);
+            Assert.Equal(expected, s_utf8.GetString(ms.ToArray()));
+        }
+
+        // 3. Early PipeReader completion stops cleanly without throwing
+        var completedPipe = new Pipe(new PipeOptions(pauseWriterThreshold: 16 * 1024, resumeWriterThreshold: 8 * 1024));
+        await completedPipe.Reader.CompleteAsync();
+        await XmlSerializer.SerializeAsync(completedPipe.Writer, wrapper, new XmlSerializerOptions { DefaultBufferSize = 2048 });
+
+        // 4. Invalid XML char in large POCO string throws ArgumentException cleanly
+        var badWrapper = new StreamingFastWrapper { BigNote = new string('z', 5000) + "\ud800" };
+        using var badStream = new CountingWriteStream();
+        await Assert.ThrowsAsync<ArgumentException>(() => XmlSerializer.SerializeAsync(badStream, badWrapper, new XmlSerializerOptions { DefaultBufferSize = 2048 }));
+        Assert.Equal(0, badStream.FlushCalls);
+
+        // 5. Multi-megabyte string inside a flat nested POCO property & inside List<FlatPoco> streams in bounded chunks
+        string bigSurrogateBody = new string('m', 4095) + "😀" + string.Concat(Enumerable.Repeat("chunk<&>Ω ", 60_000));
+        var flatLeafWrapper = new StreamingFlatLeafWrapper
+        {
+            Leaf = new StreamingFlatLeaf { Id = 1, Body = bigSurrogateBody },
+            Leaves =
+            [
+                new StreamingFlatLeaf { Id = 2, Body = "short" },
+                new StreamingFlatLeaf { Id = 3, Body = bigSurrogateBody },
+                new StreamingFlatLeaf { Id = 4, Body = "tail" }
+            ]
+        };
+        var boundedOpts = new XmlSerializerOptions { DefaultBufferSize = 16 * 1024 };
+        byte[] expectedFlat = XmlSerializer.SerializeToUtf8Bytes(flatLeafWrapper, boundedOpts);
+
+        using var leafCountingStream = new CountingWriteStream();
+        await XmlSerializer.SerializeAsync(leafCountingStream, flatLeafWrapper, boundedOpts);
+        Assert.Equal(expectedFlat.Length, leafCountingStream.TotalBytes);
+        Assert.True(leafCountingStream.WriteCalls >= 50, $"Expected >=50 chunked writes for flat leaf strings, got {leafCountingStream.WriteCalls}");
+        Assert.True(leafCountingStream.MaxWriteBytes <= 32 * 1024, $"Expected bounded writes <=32 KiB for flat leaf strings, got {leafCountingStream.MaxWriteBytes}");
+        Assert.Equal(1, leafCountingStream.FlushCalls);
+
+        using (var leafMs = new MemoryStream())
+        {
+            await XmlSerializer.SerializeAsync(leafMs, flatLeafWrapper, boundedOpts);
+            Assert.Equal(expectedFlat, leafMs.ToArray());
+        }
+        Assert.Equal(s_utf8.GetString(expectedFlat), await ReadPipeAsync(pw => XmlSerializer.SerializeAsync(pw, flatLeafWrapper, boundedOpts)));
+
+        // Top-level List<FlatPoco> with large string also stays bounded
+        using var topListStream = new CountingWriteStream();
+        await XmlSerializer.SerializeAsync(topListStream, flatLeafWrapper.Leaves, boundedOpts);
+        Assert.True(topListStream.WriteCalls >= 25);
+        Assert.True(topListStream.MaxWriteBytes <= 32 * 1024);
+
+        // 6. Non-SZ 1D array with non-zero lower bound rejects with NotSupportedException (matching sync Serialize)
+        Array nonZeroBound = Array.CreateInstance(typeof(int), [3], [1]);
+        nonZeroBound.SetValue(10, 1);
+        Assert.Throws<NotSupportedException>(() => XmlSerializer.Serialize(nonZeroBound, nonZeroBound.GetType()));
+        Assert.Throws<NotSupportedException>(() => { _ = XmlSerializer.SerializeAsync(Stream.Null, nonZeroBound, nonZeroBound.GetType()); });
+        Assert.Throws<NotSupportedException>(() => { _ = XmlSerializer.SerializeAsync(new Pipe().Writer, nonZeroBound, nonZeroBound.GetType()); });
+    }
+
+    public sealed class StreamingFlatLeaf
+    {
+        public int Id { get; set; }
+        public string Body { get; set; } = string.Empty;
+    }
+
+    public sealed class StreamingFlatLeafWrapper
+    {
+        public StreamingFlatLeaf? Leaf { get; set; }
+        public List<StreamingFlatLeaf> Leaves { get; set; } = [];
+    }
+
+    [XmlRoot("FastOrder", Namespace = "urn:fast:order")]
+    public sealed class StreamingFastOrder
+    {
+        [XmlAttribute("id")]
+        public int OrderId { get; set; }
+        public string? Customer { get; set; }
+        public decimal Total { get; set; }
+        public DateTime CreatedUtc { get; set; }
+
+        [XmlArrayItem("Line")]
+        public List<StreamingLine>? Lines { get; set; }
+    }
+
+    public sealed class StreamingFastWrapper
+    {
+        [XmlAttribute("tag")]
+        public string? Tag { get; set; }
+        public StreamingFastOrder? EmptyChild { get; set; }
+        public string? BigNote { get; set; }
+        public List<string?>? Strings { get; set; }
+        public StreamingFastOrder? Inner { get; set; }
+    }
+
     private sealed class CustomStreamingIntConverter : XmlConverter<int>
     {
         public override int Read(CoreXmlReader reader, XmlSerializerOptions options) =>
