@@ -82,7 +82,16 @@ namespace System.Text.Xml.CoreWCF
             {
                 if (p.Kind == XmlMemberKind.Element)
                 {
-                    if (!string.Equals(p.NamespaceUri, expectedMemberNs, StringComparison.Ordinal))
+                    if (mode == PartFastMode.ExactNamespaceMatch)
+                    {
+                        // RebuildTypeInfo only rewrites element properties with an empty NamespaceUri
+                        // to contractNs; explicit non-empty descendant namespaces are preserved verbatim.
+                        if (contractNs.Length != 0 && p.NamespaceUri.Length == 0)
+                        {
+                            return false;
+                        }
+                    }
+                    else if (!string.Equals(p.NamespaceUri, expectedMemberNs, StringComparison.Ordinal))
                     {
                         return false;
                     }
