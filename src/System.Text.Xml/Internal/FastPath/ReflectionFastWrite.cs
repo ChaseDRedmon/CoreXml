@@ -105,6 +105,7 @@ internal static partial class ReflectionFastWrite
         internal readonly FastPropKind Kind;
         internal readonly FastScalarKind Scalar;
         internal readonly bool IsNullableValueType;
+        internal readonly bool IsUnwrapped;
         internal readonly Func<object, object?> Getter;
         internal readonly PropertyInfo? AutoProp;
         internal readonly Type ActualType;
@@ -133,11 +134,12 @@ internal static partial class ReflectionFastWrite
             FastPropKind kind, FastScalarKind scalar, bool isNullable,
             Func<object, object?> getter, PropertyInfo? autoProp, Type actualType, Type memberType,
             string name, string namespaceUri, FastWritePlan? childPlan,
-            string itemName, string itemNs, int literalBase)
+            string itemName, string itemNs, int literalBase, bool isUnwrapped = false)
         {
             Kind = kind;
             Scalar = scalar;
             IsNullableValueType = isNullable;
+            IsUnwrapped = isUnwrapped;
             Getter = getter;
             AutoProp = autoProp;
             ActualType = actualType;
@@ -548,8 +550,9 @@ internal static partial class ReflectionFastWrite
                 if (propType.IsSZArray)
                 {
                     Type elemType = propType.GetElementType()!;
-                    string itemName = p.CollectionItemName ?? "Item";
-                    string itemNs = p.CollectionItemNamespace ?? "";
+                    bool isUnwrapped = p.IsUnwrappedCollection;
+                    string itemName = isUnwrapped ? p.Name : p.CollectionItemName ?? "Item";
+                    string itemNs = isUnwrapped ? p.NamespaceUri : p.CollectionItemNamespace ?? "";
                     if (!ReflectionFastCommon.IsSafeName(itemName, out bool item4e) || !ReflectionFastCommon.IsSafeNamespace(itemNs)) return null;
                     valid4e &= item4e;
                     if (itemNs.Length != 0) hasNamespaces = true;
@@ -559,10 +562,11 @@ internal static partial class ReflectionFastWrite
                     FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem);
                     if (itemScalar != FastScalarKind.None)
                     {
-                        if (requiredMaxDepth < 3) requiredMaxDepth = 3;
+                        int depthNeeded = isUnwrapped ? 2 : 3;
+                        if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         hasCollections = true;
                         var fp = new FastWriteProp(FastPropKind.ScalarArray, itemScalar, nullableItem,
-                            p.Get, autoProp, propType, propType, p.Name, p.NamespaceUri, null, itemName, itemNs, litBase);
+                            p.Get, autoProp, propType, propType, p.Name, p.NamespaceUri, null, itemName, itemNs, litBase, isUnwrapped);
                         AddPropLiterals(literals, fp);
                         childPlans.Add(null);
                         elems.Add(fp);
@@ -580,10 +584,10 @@ internal static partial class ReflectionFastWrite
                         hasNestedChildren = true;
                         hasCollections = true;
                         allAutoProps &= cp.AllAutoProperties;
-                        int depthNeeded = 2 + cp.RequiredMaxDepth;
+                        int depthNeeded = (isUnwrapped ? 1 : 2) + cp.RequiredMaxDepth;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         var fp = new FastWriteProp(FastPropKind.NestedArray, FastScalarKind.None, false,
-                            p.Get, autoProp, propType, propType, p.Name, p.NamespaceUri, cp, itemName, itemNs, litBase);
+                            p.Get, autoProp, propType, propType, p.Name, p.NamespaceUri, cp, itemName, itemNs, litBase, isUnwrapped);
                         AddPropLiterals(literals, fp);
                         childPlans.Add(cp);
                         elems.Add(fp);
@@ -595,8 +599,9 @@ internal static partial class ReflectionFastWrite
                 if (propType.IsGenericType && propType.GetGenericTypeDefinition() == typeof(List<>))
                 {
                     Type elemType = propType.GetGenericArguments()[0];
-                    string itemName = p.CollectionItemName ?? "Item";
-                    string itemNs = p.CollectionItemNamespace ?? "";
+                    bool isUnwrapped = p.IsUnwrappedCollection;
+                    string itemName = isUnwrapped ? p.Name : p.CollectionItemName ?? "Item";
+                    string itemNs = isUnwrapped ? p.NamespaceUri : p.CollectionItemNamespace ?? "";
                     if (!ReflectionFastCommon.IsSafeName(itemName, out bool item4e) || !ReflectionFastCommon.IsSafeNamespace(itemNs)) return null;
                     valid4e &= item4e;
                     if (itemNs.Length != 0) hasNamespaces = true;
@@ -606,10 +611,11 @@ internal static partial class ReflectionFastWrite
                     FastScalarKind itemScalar = ReflectionFastCommon.GetScalarKind(actualItem);
                     if (itemScalar != FastScalarKind.None)
                     {
-                        if (requiredMaxDepth < 3) requiredMaxDepth = 3;
+                        int depthNeeded = isUnwrapped ? 2 : 3;
+                        if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         hasCollections = true;
                         var fp = new FastWriteProp(FastPropKind.ScalarList, itemScalar, nullableItem,
-                            p.Get, autoProp, propType, propType, p.Name, p.NamespaceUri, null, itemName, itemNs, litBase);
+                            p.Get, autoProp, propType, propType, p.Name, p.NamespaceUri, null, itemName, itemNs, litBase, isUnwrapped);
                         AddPropLiterals(literals, fp);
                         childPlans.Add(null);
                         elems.Add(fp);
@@ -627,10 +633,10 @@ internal static partial class ReflectionFastWrite
                         hasNestedChildren = true;
                         hasCollections = true;
                         allAutoProps &= cp.AllAutoProperties;
-                        int depthNeeded = 2 + cp.RequiredMaxDepth;
+                        int depthNeeded = (isUnwrapped ? 1 : 2) + cp.RequiredMaxDepth;
                         if (requiredMaxDepth < depthNeeded) requiredMaxDepth = depthNeeded;
                         var fp = new FastWriteProp(FastPropKind.NestedList, FastScalarKind.None, false,
-                            p.Get, autoProp, propType, propType, p.Name, p.NamespaceUri, cp, itemName, itemNs, litBase);
+                            p.Get, autoProp, propType, propType, p.Name, p.NamespaceUri, cp, itemName, itemNs, litBase, isUnwrapped);
                         AddPropLiterals(literals, fp);
                         childPlans.Add(cp);
                         elems.Add(fp);
@@ -638,6 +644,8 @@ internal static partial class ReflectionFastWrite
                     }
                     return null;
                 }
+
+                if (p.IsUnwrappedCollection) return null;
 
                 if (!allowNested) return null;
                 if (propType.IsClass && propType != typeof(object) && !propType.IsAbstract && !typeof(IEnumerable).IsAssignableFrom(propType))

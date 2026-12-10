@@ -51,6 +51,7 @@ internal static partial class ReflectionFastRead
         if (!r.IsSelfClosing)
         {
             FastReadProp[] elems = plan.Elements;
+            object?[]? unwrappedBuilders = plan.HasUnwrappedCollections ? new object?[elems.Length] : null;
             while (true)
             {
                 if (!r.NextTag(out ReadOnlySpan<byte> tagName))
@@ -59,17 +60,36 @@ internal static partial class ReflectionFastRead
                     break;
                 }
                 if (r.StructuralError || r.HasNamespacePrefix) return false;
-                FastReadProp? matched = MatchElement(elems, tagName, r.NamespaceUri);
-                if (matched is null)
+                int matchedIndex = MatchElementIndex(elems, tagName, r.NamespaceUri);
+                if (matchedIndex < 0)
                 {
                     if (!r.TrySkipElement(tagName)) return false;
                     continue;
                 }
+                FastReadProp matched = elems[matchedIndex];
                 ulong bit = 1UL << matched.PropIndex;
-                if ((seenMask & bit) != 0) return false; // Duplicate member -> decline for exact diagnostic.
-                seenMask |= bit;
+                if (matched.IsUnwrapped)
+                {
+                    seenMask |= bit;
+                    if (!TryReadUnwrappedItemInterpreted(matched, ref unwrappedBuilders![matchedIndex], ref r)) return false;
+                }
+                else
+                {
+                    if ((seenMask & bit) != 0) return false; // Duplicate member -> decline for exact diagnostic.
+                    seenMask |= bit;
+                    if (!ReadPropertyInterpreted(matched, obj, ref r)) return false;
+                }
+            }
 
-                if (!ReadPropertyInterpreted(matched, obj, ref r)) return false;
+            if (unwrappedBuilders is not null)
+            {
+                for (int i = 0; i < unwrappedBuilders.Length; i++)
+                {
+                    if (unwrappedBuilders[i] is { } builder)
+                    {
+                        FinalizeUnwrappedBuilder(elems[i], obj, builder);
+                    }
+                }
             }
         }
 
@@ -78,15 +98,71 @@ internal static partial class ReflectionFastRead
         return true;
     }
 
-    private static FastReadProp? MatchElement(FastReadProp[] elems, ReadOnlySpan<byte> tagName, string? currentNs)
+    private static int MatchElementIndex(FastReadProp[] elems, ReadOnlySpan<byte> tagName, string? currentNs)
     {
         for (int i = 0; i < elems.Length; i++)
         {
             FastReadProp p = elems[i];
             if (tagName.SequenceEqual(p.NameUtf8) && NamespaceEquals(currentNs, p.NamespaceUri))
-                return p;
+                return i;
         }
-        return null;
+        return -1;
+    }
+
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Reflection fast-read is already annotated with RequiresDynamicCode at entry points.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection fast-read is already annotated with RequiresUnreferencedCode at entry points.")]
+    private static bool TryReadUnwrappedItemInterpreted(FastReadProp p, ref object? builder, ref FastXmlReader r)
+    {
+        object? item;
+        if (r.HasAttributes && r.IsNilElement())
+        {
+            if (r.StructuralError) return false;
+            if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList &&
+                !p.IsNullableValueType && p.Scalar != FastScalarKind.String)
+                return false;
+            if (!r.TryConsumeNilElementBody()) return false;
+            item = null;
+        }
+        else if (r.StructuralError)
+        {
+            return false;
+        }
+        else if (p.Kind is FastPropKind.ScalarArray or FastPropKind.ScalarList)
+        {
+            if (!TryReadScalarElementBoxed(p.Scalar, ref r, out item)) return false;
+        }
+        else
+        {
+            if (!ReadObjectDispatch(p.ChildPlan!, ref r, out item)) return false;
+        }
+
+        if (p.Kind is FastPropKind.ScalarArray or FastPropKind.NestedArray)
+        {
+            var list = (List<object?>?)(builder) ?? (List<object?>)(builder = new List<object?>());
+            list.Add(item);
+        }
+        else
+        {
+            var list = (IList?)(builder) ?? (IList)(builder = Activator.CreateInstance(typeof(List<>).MakeGenericType(p.ItemType))!);
+            list.Add(item);
+        }
+        return true;
+    }
+
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Reflection fast-read is already annotated with RequiresDynamicCode at entry points.")]
+    private static void FinalizeUnwrappedBuilder(FastReadProp p, object target, object builder)
+    {
+        if (p.Kind is FastPropKind.ScalarArray or FastPropKind.NestedArray)
+        {
+            var items = (List<object?>)builder;
+            Array arr = Array.CreateInstance(p.ItemType, items.Count);
+            for (int i = 0; i < items.Count; i++) arr.SetValue(items[i], i);
+            p.Setter(target, arr);
+        }
+        else
+        {
+            p.Setter(target, builder);
+        }
     }
 
     private static bool ReadPropertyInterpreted(FastReadProp p, object target, ref FastXmlReader r)

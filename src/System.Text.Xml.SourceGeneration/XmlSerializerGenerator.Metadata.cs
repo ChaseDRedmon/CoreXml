@@ -489,6 +489,8 @@ public sealed partial class XmlSerializerGenerator
             b.Append(')');
             if (string.Equals(kind, "Element", StringComparison.Ordinal) && GetArrayItem(coreAssembly, p, out var arrayItemName, out var arrayItemNs) && CanEmitCollectionItemMetadata(coreAssembly))
                 b.Append(".WithCollectionItem(").Append(arrayItemName is null ? "null" : Literal(arrayItemName)).Append(", ").Append(arrayItemNs is null ? "null" : Literal(arrayItemNs)).Append(')');
+            if (string.Equals(kind, "Element", StringComparison.Ordinal) && IsUnwrappedElement(coreAssembly, p) && CanEmitUnwrappedCollectionMetadata(coreAssembly))
+                b.Append(".WithUnwrappedCollection()");
             b.AppendLine(",");
         }
         foreach (var field in MappedFields(coreAssembly, model).OrderBy(f => f.Name, StringComparer.Ordinal))

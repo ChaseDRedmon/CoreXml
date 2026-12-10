@@ -113,6 +113,12 @@ public sealed class XmlElementAttribute(string name) : Attribute
 {
     public string Name { get; } = name;
     public string Namespace { get; set; } = "";
+    /// <summary>
+    /// When <see langword="true"/> on a non-dictionary collection member, serializes and deserializes
+    /// items directly as repeated sibling elements with <see cref="Name"/> and <see cref="Namespace"/>
+    /// instead of wrapping them in an outer collection element.
+    /// </summary>
+    public bool IsUnwrapped { get; set; }
 }
 
 [AttributeUsage(AttributeTargets.Property | AttributeTargets.Field, AllowMultiple = false)]

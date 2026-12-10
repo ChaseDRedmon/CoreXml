@@ -42,6 +42,7 @@ internal static partial class ReflectionFastRead
     private static CompiledObjectReader? TryEnsureCompiledReader(FastReadPlan plan)
     {
         if (!RuntimeFeature.IsDynamicCodeSupported) return null;
+        if (plan.HasUnwrappedCollections) return null;
         if (Interlocked.CompareExchange(ref plan.CompilationState, 1, 0) != 0)
             return plan.CompiledReader;
 
