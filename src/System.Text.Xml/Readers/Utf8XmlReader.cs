@@ -147,24 +147,24 @@ public readonly struct Utf8XmlReaderState
         PendingEmptyEndElement = 2,
     }
 
-    [InlineArray(128)]
-    internal struct NameBytes128
+    [InlineArray(256)]
+    internal struct NameBytes256
     {
         private byte _element;
     }
 
-    [InlineArray(16)]
-    internal struct NameLengths16
+    [InlineArray(24)]
+    internal struct NameLengths24
     {
         private byte _element;
     }
 
-    // Zero-allocation exact-byte stack for up to 16 entries / 128 cumulative UTF-8 bytes;
+    // Zero-allocation exact-byte stack for up to 24 entries / 256 cumulative UTF-8 bytes;
     // transparently spills to a List<byte[]> only for deep nesting or very long names.
     internal struct InlineNameStack
     {
-        private NameBytes128 _bytes;
-        private NameLengths16 _lengths;
+        private NameBytes256 _bytes;
+        private NameLengths24 _lengths;
         private int _inlineCount;
         private int _inlineBytesUsed;
         private List<byte[]>? _overflow;
@@ -173,7 +173,7 @@ public readonly struct Utf8XmlReaderState
 
         public void Push(ReadOnlySpan<byte> name)
         {
-            if (_overflow is null && _inlineCount < 16 && name.Length <= 128 - _inlineBytesUsed)
+            if (_overflow is null && _inlineCount < 24 && name.Length <= 255 && name.Length <= 256 - _inlineBytesUsed)
             {
                 name.CopyTo(((Span<byte>)_bytes).Slice(_inlineBytesUsed, name.Length));
                 _lengths[_inlineCount++] = (byte)name.Length;
@@ -377,7 +377,7 @@ public ref partial struct Utf8XmlReader
     private Utf8XmlReaderState.InlineNameStack _attributeNames;
 
     // Synthetic end-element name buffer (copied from _elementStack on self-closing tags).
-    private Utf8XmlReaderState.NameBytes128 _syntheticEndNameBuf;
+    private Utf8XmlReaderState.NameBytes256 _syntheticEndNameBuf;
     private int _syntheticEndNameLen;
     private byte[]? _syntheticEndNameOverflow;
 
@@ -502,7 +502,7 @@ public ref partial struct Utf8XmlReader
 
     /// <summary>
     /// Raw UTF-8 QName (or PI target) when <see cref="HasNameSequence"/> is false.
-    /// For synthetic self-closing <see cref="XmlTokenType.EndElement"/> tokens of at most 128 bytes,
+    /// For synthetic self-closing <see cref="XmlTokenType.EndElement"/> tokens of at most 256 bytes,
     /// the returned span aliases reader-internal storage that is overwritten on subsequent reads.
     /// </summary>
     [UnscopedRef]
@@ -606,7 +606,7 @@ public ref partial struct Utf8XmlReader
     private bool EmitPendingEmptyEndElement()
     {
         ReadOnlySpan<byte> top = _elementStack.TopSpan();
-        if (top.Length <= 128)
+        if (top.Length <= 256)
         {
             top.CopyTo(_syntheticEndNameBuf);
             _syntheticEndNameLen = top.Length;
@@ -783,12 +783,14 @@ public ref partial struct Utf8XmlReader
             throw new InvalidOperationException("Element depth quota exceeded.");
 
         long startConsumed = BytesConsumed;
-        if (_isSingleSegment)
+        if (_isSingleSegment || _consumed + 1 < _buffer.Length)
         {
             ReadOnlySpan<byte> rem = _buffer[(_consumed + 1)..];
             int termIdx = rem.IndexOfAny(s_nameTerminators);
             if (termIdx < 0)
             {
+                if (!_isSingleSegment)
+                    return ReadStartElementMultiSegment(startConsumed);
                 if (rem.Length > _options.MaxNameLength)
                     throw new InvalidOperationException("XML name length quota exceeded.");
                 if (_isFinalBlock) throw new FormatException("Unterminated start tag.");
@@ -807,6 +809,8 @@ public ref partial struct Utf8XmlReader
             {
                 if (termIdx + 1 >= rem.Length)
                 {
+                    if (!_isSingleSegment)
+                        return ReadStartElementMultiSegment(startConsumed);
                     if (_isFinalBlock) throw new FormatException("Unterminated empty element tag.");
                     return false;
                 }
@@ -918,12 +922,19 @@ public ref partial struct Utf8XmlReader
 
     private bool ReadAttributeOrCloseStartTag()
     {
-        if (_isSingleSegment)
+        if (!_isSingleSegment && _consumed >= _buffer.Length && !AdvanceToNextNonEmptySegment())
         {
+            if (_isFinalBlock) throw new FormatException("Unterminated start tag.");
+            return false;
+        }
+        if (_isSingleSegment || _consumed < _buffer.Length)
+        {
+            bool spanIsFinal = _isSingleSegment && _isFinalBlock;
             ReadOnlySpan<byte> rem = _buffer[_consumed..];
             int wsCount = rem.IndexOfAnyExcept(s_xmlWhitespace);
             if (wsCount < 0)
             {
+                if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
                 if (_isFinalBlock) throw new FormatException("Unterminated start tag.");
                 return false;
             }
@@ -939,6 +950,7 @@ public ref partial struct Utf8XmlReader
             {
                 if (wsCount + 1 >= rem.Length)
                 {
+                    if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
                     if (_isFinalBlock) throw new FormatException("Unterminated empty element tag.");
                     return false;
                 }
@@ -958,6 +970,7 @@ public ref partial struct Utf8XmlReader
             int nameLen = afterWs.IndexOfAny(s_nameTerminators);
             if (nameLen < 0)
             {
+                if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
                 if (afterWs.Length > _options.MaxNameLength)
                     throw new InvalidOperationException("XML name length quota exceeded.");
                 if (_isFinalBlock) throw new FormatException("Unterminated attribute name.");
@@ -971,6 +984,7 @@ public ref partial struct Utf8XmlReader
             while (eqIdx < rem.Length && IsXmlSpace(rem[eqIdx])) eqIdx++;
             if (eqIdx >= rem.Length)
             {
+                if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
                 if (_isFinalBlock) throw new FormatException("Expected '=' after attribute name.");
                 return false;
             }
@@ -979,6 +993,7 @@ public ref partial struct Utf8XmlReader
             while (qIdx < rem.Length && IsXmlSpace(rem[qIdx])) qIdx++;
             if (qIdx >= rem.Length)
             {
+                if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
                 if (_isFinalBlock) throw new FormatException("Expected quote for attribute value.");
                 return false;
             }
@@ -995,6 +1010,7 @@ public ref partial struct Utf8XmlReader
                 int nextSpecial = afterQuote[scan..].IndexOfAnyExcept(plainAttr);
                 if (nextSpecial < 0)
                 {
+                    if (!_isSingleSegment) return ReadAttributeOrCloseStartTagMultiSegment();
                     if (_isFinalBlock) throw new FormatException("Unterminated attribute value.");
                     return false;
                 }
@@ -1005,9 +1021,10 @@ public ref partial struct Utf8XmlReader
                 if (ch == (byte)'&')
                 {
                     escaped = true;
-                    if (!ValidateReferenceInSpan(afterQuote, ref scan, _isFinalBlock, out bool needMore))
+                    if (!ValidateReferenceInSpan(afterQuote, ref scan, spanIsFinal, out bool needMore))
                     {
-                        if (needMore) return false;
+                        if (needMore)
+                            return _isSingleSegment ? false : ReadAttributeOrCloseStartTagMultiSegment();
                         throw new FormatException("Invalid entity or character reference in attribute value.");
                     }
                     continue;
@@ -1020,9 +1037,10 @@ public ref partial struct Utf8XmlReader
                 }
                 if (ch < 0x80)
                     throw new FormatException("Invalid XML character in attribute value.");
-                if (!ValidateUtf8ScalarInSpan(afterQuote, ref scan, _isFinalBlock, out bool needMoreUtf8))
+                if (!ValidateUtf8ScalarInSpan(afterQuote, ref scan, spanIsFinal, out bool needMoreUtf8))
                 {
-                    if (needMoreUtf8) return false;
+                    if (needMoreUtf8)
+                        return _isSingleSegment ? false : ReadAttributeOrCloseStartTagMultiSegment();
                     throw new FormatException("Invalid UTF-8 or XML character in attribute value.");
                 }
             }
@@ -1205,12 +1223,14 @@ public ref partial struct Utf8XmlReader
     {
         if (_depth == 0) throw new FormatException("Unexpected end tag outside any element.");
         long startConsumed = BytesConsumed;
-        if (_isSingleSegment)
+        if (_isSingleSegment || _consumed + 2 < _buffer.Length)
         {
             ReadOnlySpan<byte> rem = _buffer[(_consumed + 2)..];
             int gtIdx = rem.IndexOf((byte)'>');
             if (gtIdx < 0)
             {
+                if (!_isSingleSegment)
+                    return ReadEndElementMultiSegment(startConsumed);
                 if (_isFinalBlock) throw new FormatException("Unterminated end tag.");
                 return false;
             }
@@ -1296,12 +1316,14 @@ public ref partial struct Utf8XmlReader
 
     private bool ReadText()
     {
-        if (_isSingleSegment)
+        if (_isSingleSegment || _consumed < _buffer.Length)
         {
+            bool spanIsFinal = _isSingleSegment && _isFinalBlock;
             ReadOnlySpan<byte> rem = _buffer[_consumed..];
             int scan = 0;
             bool escaped = false;
             int safeEnd = 0;
+            bool hitLt = false;
             while (scan < rem.Length)
             {
                 int nextSpecial = rem[scan..].IndexOfAnyExcept(s_validPlainTextAscii);
@@ -1316,12 +1338,13 @@ public ref partial struct Utf8XmlReader
                 if (ch == (byte)'<')
                 {
                     safeEnd = scan;
+                    hitLt = true;
                     break;
                 }
                 if (ch == (byte)'&')
                 {
                     int refStart = scan;
-                    if (!ValidateReferenceInSpan(rem, ref scan, _isFinalBlock, out bool needMore))
+                    if (!ValidateReferenceInSpan(rem, ref scan, spanIsFinal, out bool needMore))
                     {
                         if (needMore)
                         {
@@ -1336,7 +1359,7 @@ public ref partial struct Utf8XmlReader
                 }
                 if (ch == (byte)'\r')
                 {
-                    if (!_isFinalBlock && scan + 1 >= rem.Length)
+                    if (!spanIsFinal && scan + 1 >= rem.Length)
                     {
                         safeEnd = scan;
                         break;
@@ -1356,7 +1379,7 @@ public ref partial struct Utf8XmlReader
                         safeEnd = scan;
                         continue;
                     }
-                    if (!_isFinalBlock)
+                    if (!spanIsFinal)
                     {
                         safeEnd = scan;
                         break;
@@ -1368,7 +1391,7 @@ public ref partial struct Utf8XmlReader
                 if (ch < 0x80)
                     throw new FormatException("Invalid XML character in text.");
                 int utf8Start = scan;
-                if (!ValidateUtf8ScalarInSpan(rem, ref scan, _isFinalBlock, out bool needMoreUtf8))
+                if (!ValidateUtf8ScalarInSpan(rem, ref scan, spanIsFinal, out bool needMoreUtf8))
                 {
                     if (needMoreUtf8)
                     {
@@ -1379,13 +1402,16 @@ public ref partial struct Utf8XmlReader
                 }
                 safeEnd = scan;
             }
-            if (safeEnd == 0) return false;
-            ReadOnlySpan<byte> text = rem[..safeEnd];
-            _consumed += safeEnd;
-            _tokenType = XmlTokenType.Text;
-            _valueSpan = text;
-            _valueIsEscaped = escaped;
-            return true;
+            if (_isSingleSegment || hitLt)
+            {
+                if (safeEnd == 0) return false;
+                ReadOnlySpan<byte> text = rem[..safeEnd];
+                _consumed += safeEnd;
+                _tokenType = XmlTokenType.Text;
+                _valueSpan = text;
+                _valueIsEscaped = escaped;
+                return true;
+            }
         }
         return ReadTextMultiSegment();
     }
@@ -1397,8 +1423,25 @@ public ref partial struct Utf8XmlReader
         var seqReader = new SequenceReader<byte>(_sequence.Slice(startPos));
         long safeLen = 0;
         bool escaped = false;
-        while (seqReader.TryRead(out byte ch))
+        while (!seqReader.End)
         {
+            ReadOnlySpan<byte> unread = seqReader.UnreadSpan;
+            if (!unread.IsEmpty)
+            {
+                int nextSpecial = unread.IndexOfAnyExcept(s_validPlainTextAscii);
+                if (nextSpecial < 0)
+                {
+                    seqReader.Advance(unread.Length);
+                    safeLen += unread.Length;
+                    continue;
+                }
+                if (nextSpecial > 0)
+                {
+                    seqReader.Advance(nextSpecial);
+                    safeLen += nextSpecial;
+                }
+            }
+            if (!seqReader.TryRead(out byte ch)) break;
             if (ch == (byte)'<') break;
             if (ch == (byte)'&')
             {

@@ -561,4 +561,42 @@ public sealed class Utf8XmlReaderTests
         Assert.True(badDec.Read());
         Assert.False(badDec.TryGetDecimal(out _));
     }
+
+    [Fact]
+    public void DeepCcdaStyleNameStack_Over128Bytes_ZeroAllocatesAcrossMultiSegmentSimd()
+    {
+        // Cumulative element name bytes = 136 B (> 128 B legacy stack limit, <= 256 B upgraded stack).
+        const string xml =
+            "<ClinicalDocument><component><structuredBody><component><section><entry>" +
+            "<substanceAdministration><consumable><manufacturedProduct><manufacturedMaterial>" +
+            "<code code=\"12345\" displayName=\"Synthetic &amp; Med\"/>" +
+            "</manufacturedMaterial></manufacturedProduct></consumable></substanceAdministration>" +
+            "</entry></section></component></structuredBody></component></ClinicalDocument>";
+        byte[] bytes = s_utf8.GetBytes(xml);
+        ReadOnlySequence<byte> multiSeq = SplitIntoSequence(bytes, chunkSize: 17);
+
+        // Verify parity against single-segment scan across multiple chunk sizes.
+        var expected = ReadAllContiguous(bytes);
+        foreach (int chunk in new[] { 1, 2, 3, 5, 7, 13, 17, 64 })
+            Assert.Equal(expected, ReadAllSequence(SplitIntoSequence(bytes, chunk)));
+
+        // Verify 0 bytes allocated when scanning the deep C-CDA-style multi-segment sequence.
+        int warm = ScanDeep(multiSeq);
+        Assert.True(warm > 20);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        int total = 0;
+        for (int i = 0; i < 50; i++)
+            total += ScanDeep(multiSeq);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(warm * 50, total);
+        Assert.Equal(0L, allocated);
+
+        static int ScanDeep(ReadOnlySequence<byte> seq)
+        {
+            var r = new Utf8XmlReader(seq);
+            int n = 0;
+            while (r.Read()) n++;
+            return n;
+        }
+    }
 }
