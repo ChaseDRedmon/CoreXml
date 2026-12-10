@@ -967,6 +967,16 @@ argument constructors remain excluded; P1 StructuralStruct is a separate explici
 and the [actual packaged-generator fixture](tests/System.Text.Xml.OpaqueElementDeployment/README.md).
 Broader member/struct profiles and global directional behavior remain open in #6/#3.
 
+## Publish-smoke profiles and reflection preservation
+
+`tests/System.Text.Xml.PublishSmoke/IsolatedSmoke.csproj` provides separate consumer compilations for four metadata strategies (`StxSmokeCase=generated|manual|converter|reflection`), plus a `reflection-collections` witness. Explicitly supply distinct per-case/per-profile absolute `BaseIntermediateOutputPath`, `OutputPath` and `PublishDir` paths outside the source tree; SDK defaults do not provide isolation. The generated analyzer is attached only to the generated case, so its registrations and preservation roots cannot leak into the other three. The existing `System.Text.Xml.PublishSmoke.csproj` remains the broader legacy smoke consumer; the new fixtures are not wired into the existing workflow.
+
+Reflection support is limited to a caller-preserved, finite declared-type graph. For every reached object type, preserve the property metadata and accessors discovered by the resolver, applicable mapping attributes, required/init-only validation facts, lifecycle callbacks, and constructors needed for reads. Preserve nested contracts and the exact closed collection types and constructors used by the collection engine; retaining only the root type or executable getters is insufficient. Generated or manual root metadata does not eliminate reflective collection construction.
+
+Incomplete caller preservation is unsupported and cannot generally be detected, including partial stripping. Legitimately empty or all-ignored classes are valid; there is no empty-property heuristic or production resolver change. Guaranteed completeness detection would require an independently supplied expected contract or another explicit verification mechanism. Existing trimming/dynamic-code warnings remain conservative.
+
+The object reflection fixture explicitly preserves `Record`, its `Base`, nested `Child`, and `Empty`. The separate `reflection-collections` case explicitly preserves its root, leaf and exact list/dictionary/array types and checks six resolver routes. These are bounded witnesses, not arbitrary trimmed or globally reflection-disabled support. Fixture source alone is not compile, publish or execution evidence. See [isolated publish instructions, offline capture controls and limitations](tests/System.Text.Xml.PublishSmoke/README.md).
+
 ## Current boundaries
 
 - Generated object contracts use direct getters/setters/construction and eligible generated write handlers.
