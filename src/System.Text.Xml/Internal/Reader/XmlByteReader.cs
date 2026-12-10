@@ -10,7 +10,7 @@ namespace System.Text.Xml.Internal.Reader;
 /// namespaces, character references). When it reaches a construct it does not support (a DTD, an entity
 /// reference, or XML 1.1) it sets <see cref="RequiresFallback"/> and throws
 /// <see cref="XmlByteReaderFallbackException"/>; the caller then re-reads the same bytes with
-/// <see cref="CandidateXmlReader"/>.
+/// <see cref="StandardXmlReader"/>.
 /// </summary>
 internal sealed class XmlByteReader : CoreXmlReader
 {
@@ -720,7 +720,7 @@ internal sealed class XmlByteReader : CoreXmlReader
                 else if (string.Equals(al, "space", StringComparison.Ordinal))
                 {
                     if (string.Equals(av, "default", StringComparison.Ordinal)) space = CoreXmlSpace.Default;
-                    else RequireFallback("xml:space requires CandidateXmlReader handling.");
+                    else RequireFallback("xml:space requires StandardXmlReader handling.");
                 }
             }
             else if (_namespaces.LookupNamespace(ap) is { Length: > 0 } resolvedUri) au = resolvedUri;

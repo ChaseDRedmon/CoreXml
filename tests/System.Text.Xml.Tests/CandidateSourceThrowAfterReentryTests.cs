@@ -16,8 +16,8 @@ public sealed class CandidateSourceThrowAfterReentryTests
         {
             using var stream = new CallbackStream();
             using var text = new CallbackReader();
-            using var reader = byteSource ? new CandidateXmlReader(stream, bufferSize: buffer, historicalExperimentalSemantics: true)
-                : new CandidateXmlReader(text, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = byteSource ? new StandardXmlReader(stream, bufferSize: buffer, historicalExperimentalSemantics: true)
+                : new StandardXmlReader(text, bufferSize: buffer, historicalExperimentalSemantics: true);
             int calls = 0;
             Exception sourceFailure = decoderException ? new System.Text.DecoderFallbackException("source after reentry")
                 : new IOException("source after reentry");

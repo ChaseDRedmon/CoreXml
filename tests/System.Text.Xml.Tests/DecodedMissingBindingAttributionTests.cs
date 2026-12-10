@@ -59,7 +59,7 @@ public sealed class DecodedMissingBindingAttributionTests
         string xml = "<!DOCTYPE r [<!ENTITY e '&missing;'><!ATTLIST r a CDATA '&e;'>" + later + "]><r/>";
         foreach (string kind in new[] { "not-wf", "valid", "invalid" })
             Assert.Equal("unverified", Evaluate(xml, kind));
-        using var reader = new CandidateXmlReader(new StringReader(xml), allowDtd: true, historicalExperimentalSemantics: true);
+        using var reader = new StandardXmlReader(new StringReader(xml), allowDtd: true, historicalExperimentalSemantics: true);
         var failure = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
         Assert.True(failure.IsInGeneralEntityReplacement);
         Assert.False(failure.UnresolvedReference!.HasParameterEntityReferences);

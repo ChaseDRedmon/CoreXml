@@ -317,7 +317,7 @@ public sealed class P3CandidateClosureTests
         {
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
             using var text = new StringReader(xml);
-            using var reader = bytes ? new CandidateXmlReader(stream, bufferSize: 1) : new CandidateXmlReader(text, bufferSize: 1);
+            using var reader = bytes ? new StandardXmlReader(stream, bufferSize: 1) : new StandardXmlReader(text, bufferSize: 1);
             var error = Assert.Throws<ParserFailure>(() => { while (reader.Read()) { } });
             Assert.Equal(Enum.Parse<ParserErrorCode>(code), error.Code); Assert.Null(reader.HasExternalSubset); Assert.Null(reader.Dtd);
             Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
@@ -380,7 +380,7 @@ public sealed class P3CandidateClosureTests
         Assert.Equal(CoreXmlReadState.Error, reader.ReadState); Assert.False(reader.Read());
     }
 
-    private static CandidateXmlReader Open(string xml, int buffer, bool dtd = false) => new(new StringReader(xml), dtd, bufferSize: buffer);
+    private static StandardXmlReader Open(string xml, int buffer, bool dtd = false) => new(new StringReader(xml), dtd, bufferSize: buffer);
 
     private sealed class Resolver(Func<string, string?> lookup) : ICoreXmlNamespaceResolver
     {

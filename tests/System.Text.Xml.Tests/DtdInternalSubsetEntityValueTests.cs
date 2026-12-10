@@ -38,8 +38,8 @@ public sealed class DtdInternalSubsetEntityValueTests
         foreach (bool bytes in new[] { false, true })
         {
             using var text = new RecordingReader(xml, chunk); using var stream = new ChunkStream(Encoding.UTF8.GetBytes(xml), chunk);
-            using var reader = bytes ? new CandidateXmlReader(stream, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true)
-                : new CandidateXmlReader(text, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true);
+            using var reader = bytes ? new StandardXmlReader(stream, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true)
+                : new StandardXmlReader(text, true, bufferSize: chunk, baseUri: Base, historicalExperimentalSemantics: true);
             Drain(reader); Assert.NotNull(reader.Dtd);
             Assert.Equal(!string.Equals(history, "none", StringComparison.Ordinal), reader.Dtd.HasParameterEntityReferences);
             Assert.Equal(duplicate ? "kept" : "é😀&missing;", reader.Dtd.Entities[("owner", parameter)].Text);
@@ -68,7 +68,7 @@ public sealed class DtdInternalSubsetEntityValueTests
         foreach (string? standalone in new string?[] { null, "no" })
         {
             string xml = Declaration(standalone) + "<!DOCTYPE r [<!ENTITY owner 'é😀&" + name + ";'>" + target + "]><r/>";
-            using var reader = new CandidateXmlReader(new StringReader(xml), true, bufferSize: 1, baseUri: Base, historicalExperimentalSemantics: true);
+            using var reader = new StandardXmlReader(new StringReader(xml), true, bufferSize: 1, baseUri: Base, historicalExperimentalSemantics: true);
             Drain(reader); Assert.False(reader.Dtd!.HasParameterEntityReferences);
             Assert.Equal("é😀&" + name + ";", reader.Dtd.Entities[("owner", false)].Text);
             Assert.Equal(bound, reader.Dtd.Entities.ContainsKey((name, false)));
@@ -160,7 +160,7 @@ public sealed class DtdInternalSubsetEntityValueTests
         foreach (string? standalone in new string?[] { null, "no" })
         {
             string xml = Declaration(standalone) + "<!DOCTYPE r []>" + (string.Equals(context, "Content", StringComparison.Ordinal) ? "<r>&missing;</r>" : "<r a='&missing;'/>");
-            using var reader = new CandidateXmlReader(new StringReader(xml), true, bufferSize: 1, baseUri: Base, historicalExperimentalSemantics: true);
+            using var reader = new StandardXmlReader(new StringReader(xml), true, bufferSize: 1, baseUri: Base, historicalExperimentalSemantics: true);
             var error = Assert.Throws<ParserFailure>(() => Drain(reader)); Assert.NotNull(reader.Dtd);
             var reference = Assert.IsType<UnresolvedEntityReference>(error.UnresolvedReference);
             Assert.Equal(Enum.Parse<EntityReferenceContext>(context), reference.Context); Assert.Equal("missing", reference.Name);
@@ -187,7 +187,7 @@ public sealed class DtdInternalSubsetEntityValueTests
         foreach (int chunk in new[] { 1, 7, 64 })
         {
             using var source = new ChunkStream(bytes, chunk);
-            using var reader = new CandidateXmlReader(source, true, bufferSize: chunk, historicalExperimentalSemantics: true);
+            using var reader = new StandardXmlReader(source, true, bufferSize: chunk, historicalExperimentalSemantics: true);
             Assert.Equal("&foo;", XDocument.Load(new CoreXmlFrameworkReader(reader)).Root!.Value);
             Assert.False(source.IsDisposed);
         }
@@ -201,7 +201,7 @@ public sealed class DtdInternalSubsetEntityValueTests
         int index = source.IndexOf(token, StringComparison.Ordinal); Assert.True(index >= 0);
         return new(Base, source.AsSpan(0, index).Count('\n') + 1, index - source.LastIndexOf('\n', index), 0);
     }
-    private static void Drain(CandidateXmlReader reader) { while (reader.Read()) { } }
+    private static void Drain(StandardXmlReader reader) { while (reader.Read()) { } }
     private sealed class ChunkStream(byte[] bytes, int chunk) : MemoryStream(bytes)
     {
         internal int Calls { get; private set; }

@@ -330,7 +330,7 @@ public sealed class Utf8XmlTokenReaderTests
         Assert.Equal(3, ReadAllContiguous(ver11Doc, new Utf8XmlReaderOptions { Edition = Xml10Edition.Fifth }).Count);
         Assert.Throws<FormatException>(() => ReadAllContiguous(ver11Doc, new Utf8XmlReaderOptions { Edition = Xml10Edition.Fourth }));
 
-        // DTD rejected with NotSupportedException (caller can fall back to CandidateXmlReader if AllowDtd)
+        // DTD rejected with NotSupportedException (caller can fall back to StandardXmlReader if AllowDtd)
         Assert.Throws<NotSupportedException>(() => ReadAllContiguous(s_utf8.GetBytes("<!DOCTYPE r><r/>")));
         // Non-UTF-8 encoding declaration rejected with NotSupportedException
         Assert.Throws<NotSupportedException>(() => ReadAllContiguous(s_utf8.GetBytes("<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><r/>")));

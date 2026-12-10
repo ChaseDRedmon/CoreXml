@@ -264,7 +264,7 @@ public static partial class XmlSerializer
     {
         try
         {
-            var writer = FifthEditionXmlWriter.Create(sink, options);
+            var writer = CoreUtf8XmlWriter.Create(sink, options);
             await WriteElementStreamingAsync(writer, sink, root.Name, root.Namespace, value, root.EffectiveType,
                 options, null, 0, root.RootInfo, false, root.Discriminator, root.Participating, null, null, cancellationToken).ConfigureAwait(false);
             if (sink.IsCompleted) return;
@@ -279,7 +279,7 @@ public static partial class XmlSerializer
         }
     }
 
-    private static async ValueTask WriteElementStreamingAsync(FifthEditionXmlWriter writer, StreamingBufferSink sink,
+    private static async ValueTask WriteElementStreamingAsync(CoreUtf8XmlWriter writer, StreamingBufferSink sink,
         string name, string ns, object? value, Type type, XmlSerializerOptions options, HashSet<object>? active,
         int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator, bool participatingRoot,
         string? collectionItemName, string? collectionItemNamespace, CancellationToken cancellationToken)
@@ -603,7 +603,7 @@ public static partial class XmlSerializer
         if (sink.ShouldFlush) await sink.FlushThresholdAsync(cancellationToken).ConfigureAwait(false);
     }
 
-    private static void WriteIntDictionaryEntrySync(FifthEditionXmlWriter writer, string rawKey, int entryValue,
+    private static void WriteIntDictionaryEntrySync(CoreUtf8XmlWriter writer, string rawKey, int entryValue,
         int depth, XmlSerializerOptions options, bool layoutContent, XmlNamingPolicy? keyPolicy, HashSet<string>? keys)
     {
         string attrKey = PrepareDictionaryEntryKey(rawKey, depth, options, keyPolicy, keys);
@@ -622,7 +622,7 @@ public static partial class XmlSerializer
         writer.WriteEndElement();
     }
 
-    private static async ValueTask WriteDictionaryEntryStreamingAsync(FifthEditionXmlWriter writer, StreamingBufferSink sink,
+    private static async ValueTask WriteDictionaryEntryStreamingAsync(CoreUtf8XmlWriter writer, StreamingBufferSink sink,
         object rawKey, object? entryValue, Type valueType, XmlSerializerOptions options, HashSet<object>? active,
         int depth, XmlTypeInfo? rootInfo, bool layoutContent, XmlNamingPolicy? keyPolicy, HashSet<string>? keys,
         CancellationToken cancellationToken)
@@ -648,7 +648,7 @@ public static partial class XmlSerializer
         writer.WriteEndElement();
     }
 
-    private static ValueTask WriteScalarElementContentStreamingAsync(FifthEditionXmlWriter writer, StreamingBufferSink sink,
+    private static ValueTask WriteScalarElementContentStreamingAsync(CoreUtf8XmlWriter writer, StreamingBufferSink sink,
         object value, Type actualType, CancellationToken cancellationToken)
     {
         if (value is string s)
@@ -680,7 +680,7 @@ public static partial class XmlSerializer
         return WriteStringStreamingAsync(writer, sink, scalarText, cancellationToken);
     }
 
-    private static async ValueTask WriteStringStreamingAsync(FifthEditionXmlWriter writer, StreamingBufferSink sink,
+    private static async ValueTask WriteStringStreamingAsync(CoreUtf8XmlWriter writer, StreamingBufferSink sink,
         string text, CancellationToken cancellationToken)
     {
         if (text.Length <= StreamingStringChunkChars)

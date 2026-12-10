@@ -16,8 +16,8 @@ public sealed class CandidateSourceFaultPrecedenceTests
         {
             using var stream = new CallbackStream();
             using var text = new CallbackReader();
-            using var reader = byteSource ? new CandidateXmlReader(stream, bufferSize: buffer, historicalExperimentalSemantics: true)
-                : new CandidateXmlReader(text, bufferSize: buffer, historicalExperimentalSemantics: true);
+            using var reader = byteSource ? new StandardXmlReader(stream, bufferSize: buffer, historicalExperimentalSemantics: true)
+                : new StandardXmlReader(text, bufferSize: buffer, historicalExperimentalSemantics: true);
             int calls = 0;
             Func<int, int> sourceRead = count =>
             {

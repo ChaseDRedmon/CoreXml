@@ -12,7 +12,7 @@ public sealed class FifthEditionBinHexContentTests
     [Fact]
     public void Binhex_switch_retains_its_original_position_and_optional_false_default()
     {
-        var parameters = Assert.Single(typeof(FifthEditionXmlWriter).GetConstructors()).GetParameters();
+        var parameters = Assert.Single(typeof(CoreUtf8XmlWriter).GetConstructors()).GetParameters();
         var option = parameters[12];
         Assert.Equal("binHexContent", option.Name);
         Assert.Equal(typeof(bool), option.ParameterType);
@@ -29,7 +29,7 @@ public sealed class FifthEditionBinHexContentTests
         {
             byte[] bytes = Bytes(length);
             var sink = new Sink();
-            var writer = new FifthEditionXmlWriter(sink, binHexContent: true);
+            var writer = new CoreUtf8XmlWriter(sink, binHexContent: true);
             writer.WriteStartElement("r");
             writer.WriteBinHex(bytes, 0, first);
             writer.WriteBinHex(bytes, first, second - first);
@@ -51,7 +51,7 @@ public sealed class FifthEditionBinHexContentTests
     {
         byte[] expected = Bytes(length);
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, binHexContent: true);
+        var writer = new CoreUtf8XmlWriter(sink, binHexContent: true);
         writer.WriteStartElement("r");
         using var nativeStream = new MemoryStream();
         using (var native = XmlWriter.Create(nativeStream, new XmlWriterSettings
@@ -87,7 +87,7 @@ public sealed class FifthEditionBinHexContentTests
     public void Empty_slice_commits_start_and_matches_native_content_state(bool fullEnd)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, binHexContent: true);
+        var writer = new CoreUtf8XmlWriter(sink, binHexContent: true);
         var text = new StringBuilder();
         using var native = XmlWriter.Create(text, new XmlWriterSettings { OmitXmlDeclaration = true });
         writer.WriteStartElement("r"); native.WriteStartElement("r");
@@ -110,7 +110,7 @@ public sealed class FifthEditionBinHexContentTests
     public void Empty_slice_seals_attributes()
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, binHexContent: true);
+        var writer = new CoreUtf8XmlWriter(sink, binHexContent: true);
         writer.WriteStartElement("r"); writer.WriteBinHex(Array.Empty<byte>(), 0, 0);
         byte[] before = sink.Buffer.WrittenSpan.ToArray();
         int calls = sink.Calls;
@@ -123,7 +123,7 @@ public sealed class FifthEditionBinHexContentTests
     public void BinHex_is_not_a_sequence_fence_and_allows_normal_element_operations()
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, namespaceAware: true,
+        var writer = new CoreUtf8XmlWriter(sink, namespaceAware: true,
             qualifiedNameContent: true, binHexContent: true);
         writer.WriteStartElement("r"); writer.WriteString("before");
         writer.WriteBinHex(new byte[] { 0, 171, 255 }, 0, 3);
@@ -146,7 +146,7 @@ public sealed class FifthEditionBinHexContentTests
     public void Default_and_explicit_false_reject_even_empty_binhex(bool explicitFalse, int count)
     {
         var sink = new Sink();
-        var writer = explicitFalse ? new FifthEditionXmlWriter(sink, binHexContent: false) : new FifthEditionXmlWriter(sink);
+        var writer = explicitFalse ? new CoreUtf8XmlWriter(sink, binHexContent: false) : new CoreUtf8XmlWriter(sink);
         writer.WriteStartElement("r");
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
         Assert.Throws<NotSupportedException>(() => writer.WriteBinHex(new byte[] { 1 }, 0, count));
@@ -161,7 +161,7 @@ public sealed class FifthEditionBinHexContentTests
     public void Empty_slice_requires_active_element_without_pending_attribute(int position)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, binHexContent: true);
+        var writer = new CoreUtf8XmlWriter(sink, binHexContent: true);
         if (position != 0) writer.WriteStartElement("r");
         if (position == 1) writer.WriteStartAttribute("a");
         if (position == 2) writer.WriteEndElement();
@@ -181,7 +181,7 @@ public sealed class FifthEditionBinHexContentTests
     public void Entire_slice_is_validated_before_start_commit_or_sink_access(int invalid)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, binHexContent: true);
+        var writer = new CoreUtf8XmlWriter(sink, binHexContent: true);
         writer.WriteStartElement("r");
         byte[]? bytes = invalid == 0 ? null : Bytes(4097);
         int index = invalid == 1 ? -1 : invalid == 3 ? 4098 : invalid == 4 ? int.MaxValue : 0;
@@ -202,7 +202,7 @@ public sealed class FifthEditionBinHexContentTests
     public void Active_base64_rejects_binhex_including_empty(int base64Count, int hexCount)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, base64Content: true, binHexContent: true);
+        var writer = new CoreUtf8XmlWriter(sink, base64Content: true, binHexContent: true);
         writer.WriteStartElement("r"); writer.WriteBase64(Bytes(3), 0, base64Count);
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
         Assert.Throws<InvalidOperationException>(() => writer.WriteBinHex(Bytes(1), 0, hexCount));
@@ -218,13 +218,13 @@ public sealed class FifthEditionBinHexContentTests
         byte[] bytes = Bytes(length);
         string wire = "<r>" + Convert.ToHexString(bytes) + "</r>";
         var exact = new Sink();
-        var writer = new FifthEditionXmlWriter(exact, maxDocumentBytes: wire.Length, binHexContent: true);
+        var writer = new CoreUtf8XmlWriter(exact, maxDocumentBytes: wire.Length, binHexContent: true);
         writer.WriteStartElement("r"); writer.WriteBinHex(bytes, 0, length); writer.WriteEndElement();
         AssertWire(exact, wire); AssertDecoded(exact, bytes); AssertBorrowed(writer, exact);
         foreach (int budget in new[] { wire.Length - 1, 3 + length * 2 - 1 })
         {
             var sink = new Sink();
-            var limited = new FifthEditionXmlWriter(sink, maxDocumentBytes: budget, binHexContent: true);
+            var limited = new CoreUtf8XmlWriter(sink, maxDocumentBytes: budget, binHexContent: true);
             limited.WriteStartElement("r");
             Assert.Throws<InvalidOperationException>(() => { limited.WriteBinHex(bytes, 0, length); limited.WriteEndElement(); });
             Assert.InRange(sink.Buffer.WrittenCount, 0, budget);
@@ -240,7 +240,7 @@ public sealed class FifthEditionBinHexContentTests
     public void Sink_failure_or_caught_reentry_is_terminal(bool advance, bool reenter)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, binHexContent: true);
+        var writer = new CoreUtf8XmlWriter(sink, binHexContent: true);
         writer.WriteStartElement("r");
         writer.WriteBinHex(Array.Empty<byte>(), 0, 0); // Exercise encoded output, not just tag commit.
         var primary = new IOException("binhex sink");
@@ -279,7 +279,7 @@ public sealed class FifthEditionBinHexContentTests
         Assert.False(reader.Read()); Assert.True(reader.EOF);
     }
 
-    private static void AssertFaulted(FifthEditionXmlWriter writer, Sink sink)
+    private static void AssertFaulted(CoreUtf8XmlWriter writer, Sink sink)
     {
         Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
@@ -293,7 +293,7 @@ public sealed class FifthEditionBinHexContentTests
         sink.Callback = null; sink.GetSpan(1)[0] = 42; sink.Advance(1);
     }
 
-    private static void AssertBorrowed(FifthEditionXmlWriter writer, Sink sink)
+    private static void AssertBorrowed(CoreUtf8XmlWriter writer, Sink sink)
     {
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
         writer.Flush(); writer.Close(); writer.Close();

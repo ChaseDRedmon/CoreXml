@@ -154,9 +154,9 @@ public sealed class CandidateXml11TextEntityTests
     {
         using var stream = new UnreadStream();
         using var text = new UnreadText();
-        Assert.Throws<ArgumentException>(() => new CandidateXmlReader(stream, xml11: xml11,
+        Assert.Throws<ArgumentException>(() => new StandardXmlReader(stream, xml11: xml11,
             xml11ElementDeclarations: elements, allowDtd: dtd, xml11TextEntities: true, historicalExperimentalSemantics: true));
-        Assert.Throws<ArgumentException>(() => new CandidateXmlReader(text, xml11: xml11,
+        Assert.Throws<ArgumentException>(() => new StandardXmlReader(text, xml11: xml11,
             xml11ElementDeclarations: elements, allowDtd: dtd, xml11TextEntities: true, historicalExperimentalSemantics: true));
         Assert.Equal(0, stream.Reads);
         Assert.Equal(0, text.Reads);
@@ -230,9 +230,9 @@ public sealed class CandidateXml11TextEntityTests
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
             using var text = new StringReader(xml);
             using (var reader = bytes
-                ? new CandidateXmlReader(stream, xml11: true, xml11ElementDeclarations: true, xml11TextEntities: true,
+                ? new StandardXmlReader(stream, xml11: true, xml11ElementDeclarations: true, xml11TextEntities: true,
                     documentLimit: limits.Document, entityLimit: limits.Entity, bufferSize: buffer, historicalExperimentalSemantics: true)
-                : new CandidateXmlReader(text, xml11: true, xml11ElementDeclarations: true, xml11TextEntities: true,
+                : new StandardXmlReader(text, xml11: true, xml11ElementDeclarations: true, xml11TextEntities: true,
                     documentLimit: limits.Document, entityLimit: limits.Entity, bufferSize: buffer, historicalExperimentalSemantics: true))
             {
                 if (limits.Error is { } code)
@@ -261,9 +261,9 @@ public sealed class CandidateXml11TextEntityTests
             using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
             using var text = new StringReader(xml);
             using var reader = bytes
-                ? new CandidateXmlReader(stream, xml11: true, xml11ElementDeclarations: true,
+                ? new StandardXmlReader(stream, xml11: true, xml11ElementDeclarations: true,
                     xml11TextEntities: true, entityLimit: limit, bufferSize: buffer, historicalExperimentalSemantics: true)
-                : new CandidateXmlReader(text, xml11: true, xml11ElementDeclarations: true,
+                : new StandardXmlReader(text, xml11: true, xml11ElementDeclarations: true,
                     xml11TextEntities: true, entityLimit: limit, bufferSize: buffer, historicalExperimentalSemantics: true);
             Assert.Equal("abc", ReadContent(reader));
             Assert.NotNull(reader.Dtd);
@@ -306,7 +306,7 @@ public sealed class CandidateXml11TextEntityTests
         => Declaration + "<!DOCTYPE r [" + subset + "]>" + body;
 
     // Capture only document-element content, never prolog/trailing whitespace.
-    private static string ReadContent(CandidateXmlReader reader, string? attribute = null)
+    private static string ReadContent(StandardXmlReader reader, string? attribute = null)
     {
         var value = new StringBuilder();
         bool inside = false, root = false;
@@ -325,13 +325,13 @@ public sealed class CandidateXml11TextEntityTests
         return value.ToString();
     }
 
-    private static CandidateXmlReader Open(string xml, bool bytes, int buffer = 1, bool attributes = false,
+    private static StandardXmlReader Open(string xml, bool bytes, int buffer = 1, bool attributes = false,
         bool models = false, bool entities = true, byte[]? original = null)
         => bytes
-            ? new CandidateXmlReader(new MemoryStream(original ?? Encoding.UTF8.GetBytes(xml)), xml11: true,
+            ? new StandardXmlReader(new MemoryStream(original ?? Encoding.UTF8.GetBytes(xml)), xml11: true,
                 xml11ElementDeclarations: true, xml11TextEntities: entities, xml11SimpleAttributes: attributes,
                 xml11ContentModels: models, bufferSize: buffer, historicalExperimentalSemantics: true)
-            : new CandidateXmlReader(new StringReader(xml), xml11: true,
+            : new StandardXmlReader(new StringReader(xml), xml11: true,
                 xml11ElementDeclarations: true, xml11TextEntities: entities, xml11SimpleAttributes: attributes,
                 xml11ContentModels: models, bufferSize: buffer, historicalExperimentalSemantics: true);
 

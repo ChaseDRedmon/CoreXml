@@ -13,7 +13,7 @@ public sealed class FifthEditionNmTokenContentTests
     [Fact]
     public void NmToken_switch_follows_binhex_and_is_an_optional_boolean_defaulting_to_false()
     {
-        var option = Assert.Single(typeof(FifthEditionXmlWriter).GetConstructors()).GetParameters()[13];
+        var option = Assert.Single(typeof(CoreUtf8XmlWriter).GetConstructors()).GetParameters()[13];
         Assert.Equal("nmTokenContent", option.Name);
         Assert.Equal(typeof(bool), option.ParameterType);
         Assert.True(option.IsOptional);
@@ -31,7 +31,7 @@ public sealed class FifthEditionNmTokenContentTests
     public void Common_subset_matches_actual_native_lexical_writer_reader_and_schema_datatype(string token)
     {
         var sink = new Sink();
-        using var writer = new FifthEditionXmlWriter(sink, nmTokenContent: true);
+        using var writer = new CoreUtf8XmlWriter(sink, nmTokenContent: true);
         writer.WriteStartElement("r"); writer.WriteNmToken(token); writer.WriteEndElement();
         var text = new StringBuilder();
         using (var native = XmlWriter.Create(text, new XmlWriterSettings { OmitXmlDeclaration = true }))
@@ -66,7 +66,7 @@ public sealed class FifthEditionNmTokenContentTests
     public void Edition_scoped_namechar_boundaries_are_literal_not_native_typed_claims(string token)
     {
         var sink = new Sink();
-        using var writer = new FifthEditionXmlWriter(sink, nmTokenContent: true);
+        using var writer = new CoreUtf8XmlWriter(sink, nmTokenContent: true);
         writer.WriteStartElement("r"); writer.WriteNmToken(token); writer.WriteEndElement();
         Wire(sink, "<r>" + token + "</r>");
     }
@@ -77,7 +77,7 @@ public sealed class FifthEditionNmTokenContentTests
     public void Colons_are_literal_without_namespace_lookup_and_content_does_not_form_a_fence(bool namespaces)
     {
         var sink = new Sink();
-        using var writer = new FifthEditionXmlWriter(sink, namespaceAware: namespaces, nmTokenContent: true);
+        using var writer = new CoreUtf8XmlWriter(sink, namespaceAware: namespaces, nmTokenContent: true);
         writer.WriteStartElement("r"); writer.WriteNmToken(":missing::p:");
         Assert.Equal(CoreXmlWriteState.Content, writer.WriteState);
         writer.WriteString(" "); writer.WriteStartElement("c"); writer.WriteEndElement();
@@ -110,7 +110,7 @@ public sealed class FifthEditionNmTokenContentTests
     private static void RejectToken(string? token)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, nmTokenContent: true);
+        var writer = new CoreUtf8XmlWriter(sink, nmTokenContent: true);
         writer.WriteStartElement("r");
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
         Assert.IsAssignableFrom<ArgumentException>(Xunit.Record.Exception(() => writer.WriteNmToken(token!)));
@@ -123,7 +123,7 @@ public sealed class FifthEditionNmTokenContentTests
     public void Default_and_explicit_false_reject(bool explicitFalse)
     {
         var sink = new Sink();
-        var writer = explicitFalse ? new FifthEditionXmlWriter(sink, nmTokenContent: false) : new FifthEditionXmlWriter(sink);
+        var writer = explicitFalse ? new CoreUtf8XmlWriter(sink, nmTokenContent: false) : new CoreUtf8XmlWriter(sink);
         writer.WriteStartElement("r");
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
         Assert.Throws<NotSupportedException>(() => writer.WriteNmToken("a"));
@@ -137,7 +137,7 @@ public sealed class FifthEditionNmTokenContentTests
     public void Requires_active_element_and_no_pending_attribute(int position)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, nmTokenContent: true);
+        var writer = new CoreUtf8XmlWriter(sink, nmTokenContent: true);
         if (position != 0) writer.WriteStartElement("r");
         if (position == 1) writer.WriteStartAttribute("a");
         if (position == 2) writer.WriteEndElement();
@@ -150,7 +150,7 @@ public sealed class FifthEditionNmTokenContentTests
     public void Successful_token_commits_start_tag_and_seals_attributes()
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, nmTokenContent: true);
+        var writer = new CoreUtf8XmlWriter(sink, nmTokenContent: true);
         writer.WriteStartElement("r"); writer.WriteNmToken("0");
         Assert.Equal(CoreXmlWriteState.Content, writer.WriteState); Wire(sink, "<r>0");
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
@@ -165,7 +165,7 @@ public sealed class FifthEditionNmTokenContentTests
     public void Even_empty_or_complete_base64_sequences_fence_nmToken(int count)
     {
         var sink = new Sink();
-        var writer = new FifthEditionXmlWriter(sink, base64Content: true, nmTokenContent: true);
+        var writer = new CoreUtf8XmlWriter(sink, base64Content: true, nmTokenContent: true);
         writer.WriteStartElement("r"); writer.WriteBase64(new byte[] { 1, 2, 3 }, 0, count);
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;
         Assert.Throws<InvalidOperationException>(() => writer.WriteNmToken("a"));
@@ -177,22 +177,22 @@ public sealed class FifthEditionNmTokenContentTests
     {
         const string token = "\U00010000"; // two UTF-16 units, four UTF-8 bytes
         var sink = new Sink();
-        using (var writer = new FifthEditionXmlWriter(sink, maxNameLength: 2, maxDocumentBytes: 11, nmTokenContent: true))
+        using (var writer = new CoreUtf8XmlWriter(sink, maxNameLength: 2, maxDocumentBytes: 11, nmTokenContent: true))
         { writer.WriteStartElement("r"); writer.WriteNmToken(token); writer.WriteEndElement(); }
         Wire(sink, "<r>" + token + "</r>");
         var shortName = new Sink();
-        var rejected = new FifthEditionXmlWriter(shortName, maxNameLength: 1, nmTokenContent: true);
+        var rejected = new CoreUtf8XmlWriter(shortName, maxNameLength: 1, nmTokenContent: true);
         rejected.WriteStartElement("r");
         byte[] before = shortName.Buffer.WrittenSpan.ToArray(); int calls = shortName.Calls;
         Assert.IsAssignableFrom<ArgumentException>(Xunit.Record.Exception(() => rejected.WriteNmToken(token)));
         Unchanged(shortName, before, calls); Faulted(rejected, shortName);
         var shortBytes = new Sink();
-        var limited = new FifthEditionXmlWriter(shortBytes, maxNameLength: 2, maxDocumentBytes: 10, nmTokenContent: true);
+        var limited = new CoreUtf8XmlWriter(shortBytes, maxNameLength: 2, maxDocumentBytes: 10, nmTokenContent: true);
         limited.WriteStartElement("r"); limited.WriteNmToken(token);
         Assert.Throws<InvalidOperationException>(() => limited.WriteEndElement());
         Assert.InRange(shortBytes.Buffer.WrittenCount, 0, 10); Faulted(limited, shortBytes);
         var contentBytes = new Sink();
-        var contentLimited = new FifthEditionXmlWriter(contentBytes, maxNameLength: 2, maxDocumentBytes: 6, nmTokenContent: true);
+        var contentLimited = new CoreUtf8XmlWriter(contentBytes, maxNameLength: 2, maxDocumentBytes: 6, nmTokenContent: true);
         contentLimited.WriteStartElement("r");
         Assert.Throws<InvalidOperationException>(() => contentLimited.WriteNmToken(token));
         Assert.InRange(contentBytes.Buffer.WrittenCount, 0, 6); Faulted(contentLimited, contentBytes);
@@ -206,7 +206,7 @@ public sealed class FifthEditionNmTokenContentTests
         Assert.Equal(before, sink.Buffer.WrittenSpan.ToArray()); Assert.Equal(calls, sink.Calls);
     }
 
-    private static void Faulted(FifthEditionXmlWriter writer, Sink sink)
+    private static void Faulted(CoreUtf8XmlWriter writer, Sink sink)
     {
         Assert.Equal(CoreXmlWriteState.Error, writer.WriteState);
         byte[] before = sink.Buffer.WrittenSpan.ToArray(); int calls = sink.Calls;

@@ -36,7 +36,7 @@ internal static class MatrixEngineIdentity
             "experimental" => new[] { Describe("public-experimental-UTF8-token", typeof(Utf8XmlReader).Assembly) },
             "decoded" or "decoded-xml11" => new[]
             {
-                Describe(string.Equals(engine, "decoded-xml11", StringComparison.Ordinal) ? "decoded-xml11-historical-profile" : "decoded-historical-profile", typeof(CandidateXmlReader).Assembly),
+                Describe(string.Equals(engine, "decoded-xml11", StringComparison.Ordinal) ? "decoded-xml11-historical-profile" : "decoded-historical-profile", typeof(StandardXmlReader).Assembly),
                 Describe("decoded-owned-reader-base", typeof(CoreXmlReader).Assembly),
                 Describe("System.Xml-support-not-production-parser", typeof(XmlReader).Assembly)
             },

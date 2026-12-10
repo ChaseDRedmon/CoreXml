@@ -899,16 +899,16 @@ public static partial class XmlSerializer
     }
 
     // O(n) SIMD pre-screen for the synchronous byte reader (#490): avoids a full second XML
-    // tokenization pass while guaranteeing that any valid XML document requiring CandidateXmlReader
+    // tokenization pass while guaranteeing that any valid XML document requiring StandardXmlReader
     // (non-UTF-8 BOM/encoding, XML 1.1, DTDs, xml:space, or MaxCharactersInDocument) is routed to
-    // CandidateXmlReader before any user constructors, setters, converters, or callbacks execute.
+    // StandardXmlReader before any user constructors, setters, converters, or callbacks execute.
     private static bool ByteReaderEligible(ReadOnlySpan<byte> bytes, XmlSerializerOptions options)
     {
         if (bytes.IsEmpty) return false;
         bool utf8Bom = bytes.Length >= 3 && bytes[0] == 0xEF && bytes[1] == 0xBB && bytes[2] == 0xBF;
         if (!utf8Bom)
         {
-            // Defer UTF-16/UTF-32 BOMs, NUL-padded UTF-16/UTF-32 without BOM, and EBCDIC to CandidateXmlReader.
+            // Defer UTF-16/UTF-32 BOMs, NUL-padded UTF-16/UTF-32 without BOM, and EBCDIC to StandardXmlReader.
             if (bytes[0] is 0x00 or 0x4C ||
                 (bytes.Length >= 2 && ((bytes[0] == 0xFF && bytes[1] == 0xFE) ||
                                        (bytes[0] == 0xFE && bytes[1] == 0xFF) ||
@@ -923,11 +923,11 @@ public static partial class XmlSerializer
             return false;
 
         // Validate UTF-8 once via SIMD (XmlByteReader skips repeating Utf8.IsValid via validatedUtf8: true)
-        // so invalid UTF-8 defers to CandidateXmlReader for exact ParserErrorCode.InvalidEncoding diagnostics.
+        // so invalid UTF-8 defers to StandardXmlReader for exact ParserErrorCode.InvalidEncoding diagnostics.
         if (!System.Text.Unicode.Utf8.IsValid(payload))
             return false;
 
-        // Defer DTDs (and any DTD-declared named entities) and xml:space handling to CandidateXmlReader.
+        // Defer DTDs (and any DTD-declared named entities) and xml:space handling to StandardXmlReader.
         if (payload.IndexOf("<!D"u8) >= 0 || payload.IndexOf("xml:space"u8) >= 0)
             return false;
 
@@ -1296,7 +1296,7 @@ public static partial class XmlSerializer
                     {
                         var keyPolicy = options.DictionaryKeyPolicy;
                         var keys = keyPolicy is null ? null : new HashSet<string>(StringComparer.Ordinal);
-                        if (!hasConverters && writer is Internal.Writer.FifthEditionXmlWriter feDictWriter &&
+                        if (!hasConverters && writer is Internal.Writer.CoreUtf8XmlWriter feDictWriter &&
                             value.GetType() == typeof(Dictionary<string, int>) && shape.ItemType == typeof(int))
                         {
                             var intDict = (Dictionary<string, int>)value;
@@ -1464,7 +1464,7 @@ public static partial class XmlSerializer
             if (s.Length > 0) writer.WriteString(s);
             return;
         }
-        if (writer is Internal.Writer.FifthEditionXmlWriter feWriter && !actualType.IsEnum)
+        if (writer is Internal.Writer.CoreUtf8XmlWriter feWriter && !actualType.IsEnum)
         {
             Span<byte> buf = stackalloc byte[64];
             if (Scalar.TryFormatAsciiUtf8(value, actualType, buf, out int written))

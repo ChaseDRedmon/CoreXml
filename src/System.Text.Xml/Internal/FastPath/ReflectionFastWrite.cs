@@ -222,7 +222,7 @@ internal static partial class ReflectionFastWrite
     {
         // Only buffer into FastUtf8Buffer for plain BCL MemoryStream with pure compiler-generated auto-property
         // getters, so custom Stream subclasses and throwing getters preserve incremental partial-output and
-        // writer-cleanup contracts on the general FifthEditionXmlWriter path.
+        // writer-cleanup contracts on the general CoreUtf8XmlWriter path.
         if (stream.GetType() != typeof(MemoryStream))
             return false;
         if (!TryGetEligiblePlan(value, type, options, rootInfo, out FastWritePlan? plan) || !plan!.AllAutoProperties)

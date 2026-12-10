@@ -19,7 +19,7 @@ public sealed class FifthEditionLexicalOptInTests
     {
         const string value = "a]]>b]]>c";
         var sink = new ArrayBufferWriter<byte>();
-        using (var writer = new FifthEditionXmlWriter(sink, splitCDataSections: true))
+        using (var writer = new CoreUtf8XmlWriter(sink, splitCDataSections: true))
         {
             writer.WriteStartElement("r");
             WriteNode(new CoreXmlFrameworkWriter(writer), value, linq);
@@ -41,8 +41,8 @@ public sealed class FifthEditionLexicalOptInTests
     {
         var sink = new ArrayBufferWriter<byte>();
         using var writer = explicitFalse
-            ? new FifthEditionXmlWriter(sink, splitCDataSections: false)
-            : new FifthEditionXmlWriter(sink);
+            ? new CoreUtf8XmlWriter(sink, splitCDataSections: false)
+            : new CoreUtf8XmlWriter(sink);
         writer.WriteStartElement("r");
         byte[] before = sink.WrittenSpan.ToArray();
         Assert.Throws<ArgumentException>(() => WriteNode(new CoreXmlFrameworkWriter(writer), "a]]>b", linq));
@@ -52,7 +52,7 @@ public sealed class FifthEditionLexicalOptInTests
     [Fact]
     public void Split_option_is_appended_without_changing_existing_optional_positions()
     {
-        var parameters = Assert.Single(typeof(FifthEditionXmlWriter).GetConstructors()).GetParameters();
+        var parameters = Assert.Single(typeof(CoreUtf8XmlWriter).GetConstructors()).GetParameters();
         Assert.Equal(18, parameters.Length);
         Assert.Equal("sink", parameters[0].Name);
         Assert.Equal("documentOperations", parameters[7].Name);

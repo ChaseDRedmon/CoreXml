@@ -6,7 +6,7 @@ namespace System.Text.Xml;
 /// <summary>Checks all consumed candidate nodes, including skipped subtrees and converter reads.</summary>
 internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
 {
-    private readonly Internal.Reader.CandidateXmlReader inner;
+    private readonly Internal.Reader.StandardXmlReader inner;
     private readonly int maxDepth;
     private readonly bool trustedDtdSubset;
     private readonly bool _normalizeParserFailures;
@@ -17,7 +17,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
     private List<XmlDtdProcessingInstruction>? _dtdInstructions;
 
     // Factories pass the same frozen policy used to construct the candidate parser.
-    internal DepthLimitedXmlReader(Internal.Reader.CandidateXmlReader candidate, XmlSerializerOptions options, bool normalizeParserFailures = false)
+    internal DepthLimitedXmlReader(Internal.Reader.StandardXmlReader candidate, XmlSerializerOptions options, bool normalizeParserFailures = false)
     {
         inner = candidate;
         maxDepth = options.MaxDepth;
@@ -397,7 +397,7 @@ internal sealed partial class DepthLimitedXmlReader : CoreXmlReader
             throw GuardError("Unexpanded XML entity references cannot be consumed as complete values.", LineNumber, LinePosition);
     }
 
-    private Internal.Reader.CandidateXmlReader NodeCursor
+    private Internal.Reader.StandardXmlReader NodeCursor
     {
         get
         {

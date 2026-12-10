@@ -7,7 +7,7 @@ namespace System.Text.Xml.Internal.Writer;
 
 /// <summary>Owned writer engine with namespace auto-binding. The sink is borrowed; failures are terminal.
 /// The settings-null direct constructor retains the original bounded opt-in profile.</summary>
-internal sealed class FifthEditionXmlWriter : CoreXmlWriter
+internal sealed class CoreUtf8XmlWriter : CoreXmlWriter
 {
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
     private static readonly UTF8Encoding s_utf8 = new(false, true);
@@ -58,7 +58,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     private bool _startOpen, _busy, _closed, _failed, _completed;
     private CoreXmlWriteState _state = CoreXmlWriteState.Start;
 
-    public FifthEditionXmlWriter(IBufferWriter<byte> sink, int maxDepth = 64,
+    public CoreUtf8XmlWriter(IBufferWriter<byte> sink, int maxDepth = 64,
         int maxNameLength = 256, int maxAttributes = 64, int maxDocumentBytes = 1048576,
         bool namespaceAware = false, bool autoAttributePrefixes = false, bool documentOperations = false,
         bool scalarRawText = false, bool explicitNamespaceDeclarations = false,
@@ -73,7 +73,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     {
     }
 
-    private FifthEditionXmlWriter(IBufferWriter<byte> sink, int maxDepth,
+    private CoreUtf8XmlWriter(IBufferWriter<byte> sink, int maxDepth,
         int maxNameLength, int maxAttributes, long maxDocumentBytes,
         bool namespaceAware, bool autoAttributePrefixes, bool documentOperations,
         bool scalarRawText, bool explicitNamespaceDeclarations,
@@ -128,7 +128,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     }
 
     // Finite synchronous candidate transport; public owned-output selection is in XmlSerializer.
-    internal static FifthEditionXmlWriter Create(Stream output, XmlSerializerOptions options)
+    internal static CoreUtf8XmlWriter Create(Stream output, XmlSerializerOptions options)
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(options);
@@ -137,7 +137,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
             options.FourthEdition ? s_fourthSyncUtf8 : s_fifthSyncUtf8, options.FourthEdition);
     }
 
-    internal static FifthEditionXmlWriter Create(TextWriter output, XmlSerializerOptions options)
+    internal static CoreUtf8XmlWriter Create(TextWriter output, XmlSerializerOptions options)
     {
         ArgumentNullException.ThrowIfNull(output);
         ArgumentNullException.ThrowIfNull(options);
@@ -148,7 +148,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     }
 
     // Owned in-memory output uses the same synchronous profile without an intermediate stream.
-    internal static FifthEditionXmlWriter Create(IBufferWriter<byte> output, XmlSerializerOptions options)
+    internal static CoreUtf8XmlWriter Create(IBufferWriter<byte> output, XmlSerializerOptions options)
     {
         ArgumentNullException.ThrowIfNull(output);
         if (!options.IsReadOnly) throw new InvalidOperationException("Writer qualification requires frozen options.");
@@ -157,7 +157,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     }
 
     // Encoding only: the caller owns the fixed stage and all awaited transport.
-    internal static FifthEditionXmlWriter CreateAsyncStage(IBufferWriter<byte> sink, XmlSerializerOptions options)
+    internal static CoreUtf8XmlWriter CreateAsyncStage(IBufferWriter<byte> sink, XmlSerializerOptions options)
     {
         ArgumentNullException.ThrowIfNull(sink);
         ArgumentNullException.ThrowIfNull(options);
@@ -175,10 +175,10 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
 
     public override CoreXmlWriterSettings? Settings => _settings;
 
-    private static FifthEditionXmlWriter Create(BorrowedSink sink, int maxDepth, CoreXmlWriterSettings settings,
+    private static CoreUtf8XmlWriter Create(BorrowedSink sink, int maxDepth, CoreXmlWriterSettings settings,
         bool fourthEdition) => Create(sink, maxDepth, settings, fourthEdition, sink);
 
-    private static FifthEditionXmlWriter Create(IBufferWriter<byte> sink, int maxDepth, CoreXmlWriterSettings settings,
+    private static CoreUtf8XmlWriter Create(IBufferWriter<byte> sink, int maxDepth, CoreXmlWriterSettings settings,
         bool fourthEdition, BorrowedSink? borrowedSink) =>
         new(sink, maxDepth, settings.Async ? AsyncMaxNameLength : int.MaxValue,
             settings.Async ? AsyncMaxAttributes : int.MaxValue, long.MaxValue,
@@ -291,7 +291,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
     public override CoreXmlSpace XmlSpace => !_closed && !_failed && _contextsActive && _contexts!.Count != 0
         ? _contexts[^1].Space : CoreXmlSpace.None;
 
-    private TResult Run<TState, TResult>(TState state, Func<FifthEditionXmlWriter, TState, TResult> action,
+    private TResult Run<TState, TResult>(TState state, Func<CoreUtf8XmlWriter, TState, TResult> action,
         bool allowCompleted = false, bool allowBase64 = false)
     {
         if (_busy) _failed = true;
@@ -318,7 +318,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
 
     // Keep a single lifecycle/failure fence; hot operations carry their arguments as values
     // rather than allocating a capturing delegate for each writer event.
-    private void Run<TState>(TState state, Action<FifthEditionXmlWriter, TState> action,
+    private void Run<TState>(TState state, Action<CoreUtf8XmlWriter, TState> action,
         bool allowCompleted = false, bool allowBase64 = false)
     {
         if (_busy) _failed = true;
@@ -352,7 +352,7 @@ internal sealed class FifthEditionXmlWriter : CoreXmlWriter
 
     // Check on both sides: a callback may catch a nested operation's rejection.
     // Already completed advances remain visible, but no later sink call is allowed.
-    private sealed class FencedSink(FifthEditionXmlWriter owner, IBufferWriter<byte> sink) : IBufferWriter<byte>
+    private sealed class FencedSink(CoreUtf8XmlWriter owner, IBufferWriter<byte> sink) : IBufferWriter<byte>
     {
         public Span<byte> GetSpan(int sizeHint = 0)
         {
@@ -1000,7 +1000,7 @@ string.Equals(uri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
         _state = _depth == 0 ? CoreXmlWriteState.Prolog : CoreXmlWriteState.Content;
     }
 
-    private void Lexical<TState>(TState state, Action<FifthEditionXmlWriter, TState> action) =>
+    private void Lexical<TState>(TState state, Action<CoreUtf8XmlWriter, TState> action) =>
         Run((state, action), static (writer, args) =>
         {
             writer.NoAttribute();

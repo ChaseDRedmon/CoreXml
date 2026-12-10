@@ -5,7 +5,7 @@ using System.Xml.Schema;
 using System.Xml.XPath;
 using Xunit;
 using XmlTools.Shared.HistoricalNativeReader;
-using RawReader = System.Text.Xml.Internal.Reader.CandidateXmlReader;
+using RawReader = System.Text.Xml.Internal.Reader.StandardXmlReader;
 
 namespace SystemTextXml.Tests;
 

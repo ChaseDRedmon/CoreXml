@@ -9,7 +9,7 @@ internal sealed class CoreXmlFrameworkWriter : XmlWriter
 {
     private readonly CoreXmlWriter _writer;
 
-    internal CoreXmlFrameworkWriter(FifthEditionXmlWriter writer) =>
+    internal CoreXmlFrameworkWriter(CoreUtf8XmlWriter writer) =>
         _writer = writer ?? throw new ArgumentNullException(nameof(writer));
 
     // The experimental instances admitted by this view have no settings observation.

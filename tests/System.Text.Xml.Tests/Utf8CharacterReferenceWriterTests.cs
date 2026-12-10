@@ -138,7 +138,7 @@ public sealed class Utf8CharacterReferenceWriterTests
         using (var native = NativeXmlWriter.Create(nativeText, new NativeXmlWriterSettings { OmitXmlDeclaration = true }))
         { native.WriteStartElement("r"); Entity(native, scalar); native.WriteEndElement(); }
         var sink = new ArrayBufferWriter<byte>();
-        CoreXmlWriter adapter = new FifthEditionXmlWriter(sink, characterReferenceContent: true);
+        CoreXmlWriter adapter = new CoreUtf8XmlWriter(sink, characterReferenceContent: true);
         adapter.WriteStartElement("r"); Entity(adapter, scalar); adapter.WriteEndElement(); adapter.Flush();
         string expected = "<r>" + reference + "</r>";
         Assert.Equal(expected, nativeText.ToString()); Assert.Equal(expected, Encoding.UTF8.GetString(sink.WrittenSpan));
@@ -152,7 +152,7 @@ public sealed class Utf8CharacterReferenceWriterTests
     public void Malformed_low_high_arguments_reject_before_tag_commit(char low, char high)
     {
         var sink = new ArrayBufferWriter<byte>();
-        var writer = new FifthEditionXmlWriter(sink, namespaceAware: true, characterReferenceContent: true);
+        var writer = new CoreUtf8XmlWriter(sink, namespaceAware: true, characterReferenceContent: true);
         writer.WriteStartElement("r");
         Assert.Throws<ArgumentException>(() => writer.WriteSurrogateCharEntity(low, high));
         Assert.Empty(sink.WrittenSpan.ToArray());
@@ -165,7 +165,7 @@ public sealed class Utf8CharacterReferenceWriterTests
         for (int position = 0; position < 3; position++)
         {
             var sink = new ArrayBufferWriter<byte>();
-            var writer = new FifthEditionXmlWriter(sink, characterReferenceContent: true);
+            var writer = new CoreUtf8XmlWriter(sink, characterReferenceContent: true);
             if (position != 0) writer.WriteStartElement("r");
             if (position == 1) writer.WriteStartAttribute("a");
             if (position == 2) writer.WriteEndElement();
@@ -183,7 +183,7 @@ public sealed class Utf8CharacterReferenceWriterTests
         foreach (bool base64 in new[] { false, true })
         {
             var sink = new ArrayBufferWriter<byte>();
-            var writer = new FifthEditionXmlWriter(sink, characterReferenceContent: base64, base64Content: base64);
+            var writer = new CoreUtf8XmlWriter(sink, characterReferenceContent: base64, base64Content: base64);
             writer.WriteStartElement("r");
             if (base64) writer.WriteBase64(new byte[] { 1 }, 0, 1);
             byte[] before = sink.WrittenSpan.ToArray();

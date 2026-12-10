@@ -159,7 +159,7 @@ public sealed class Utf8TokenVersionNumberTests
         await Check(bytes, error: typeof(R.PolicyException), message: "Unsupported declaration.");
         // Separate full-fixture decoded candidate control; no deletion of the DTD or version rewrite.
         using var text = new StringReader(new UTF8Encoding(false, true).GetString(bytes));
-        using var candidate = new CandidateXmlReader(text, allowDtd: true, historicalExperimentalSemantics: true);
+        using var candidate = new StandardXmlReader(text, allowDtd: true, historicalExperimentalSemantics: true);
         var elements = new List<string>();
         while (candidate.Read())
             if (candidate.NodeType == CoreXmlNodeType.Element) elements.Add(candidate.Name);

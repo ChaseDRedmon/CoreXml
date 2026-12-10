@@ -69,8 +69,8 @@ public static partial class XmlSerializer
 
     private static void VerifyAsyncMetadataBounds(string name, string ns)
     {
-        if (name.Length > FifthEditionXmlWriter.AsyncMaxNameLength ||
-            ns.Length > FifthEditionXmlWriter.AsyncPendingTagBudget)
+        if (name.Length > CoreUtf8XmlWriter.AsyncMaxNameLength ||
+            ns.Length > CoreUtf8XmlWriter.AsyncPendingTagBudget)
             throw new NotSupportedException("Async XML metadata exceeds the bounded name or namespace profile.");
     }
 
@@ -150,8 +150,8 @@ public static partial class XmlSerializer
         }
         else
         {
-            stage = new Utf8XmlStreamWriter.Stage(FifthEditionXmlWriter.AsyncPendingTagBudget + 4096);
-            writer = FifthEditionXmlWriter.CreateAsyncStage(stage, options);
+            stage = new Utf8XmlStreamWriter.Stage(CoreUtf8XmlWriter.AsyncPendingTagBudget + 4096);
+            writer = CoreUtf8XmlWriter.CreateAsyncStage(stage, options);
         }
         try
         {
@@ -317,7 +317,7 @@ public static partial class XmlSerializer
             {
                 token.ThrowIfCancellationRequested();
                 text = NormalizeAttributeText(name, ns, text);
-                if (text.Length > FifthEditionXmlWriter.AsyncPendingTagBudget)
+                if (text.Length > CoreUtf8XmlWriter.AsyncPendingTagBudget)
                     throw new InvalidOperationException("Attribute staging quota exceeded.");
                 Utf8XmlWriter.ValidateCharacters(text);
                 await StageAsync(() => writer!.WriteStartAttribute(prefix, name, ns)).ConfigureAwait(false);

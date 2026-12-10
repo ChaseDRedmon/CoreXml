@@ -18,7 +18,7 @@ public sealed class CanonicalSubsetPiTests
     public void Ordinary_reader_does_not_expose_subset_PIs_as_document_nodes()
     {
         using var input = new StringReader("<?before?><!DOCTYPE r [<?hidden?>]><r><?inside?></r><?after?>");
-        using var reader = new System.Text.Xml.Internal.Reader.CandidateXmlReader(input, allowDtd: true, historicalExperimentalSemantics: true);
+        using var reader = new System.Text.Xml.Internal.Reader.StandardXmlReader(input, allowDtd: true, historicalExperimentalSemantics: true);
         var names = new List<string>();
         while (reader.Read())
             if (reader.NodeType == System.Text.Xml.CoreXmlNodeType.ProcessingInstruction) names.Add(reader.Name);

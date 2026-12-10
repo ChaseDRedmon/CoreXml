@@ -181,7 +181,7 @@ public sealed class ReaderRoutingContractTests
     private static JsonNode Matrix(string route, string generation)
     {
         var report = new JsonObject { ["RoutingContract"] = generation, ["EngineLabelSemantics"] = Label, ["Mode"] = "edition-matrix", ["Engine"] = Routes.Single(r => string.Equals(r.Route, route, StringComparison.Ordinal)).Engine, ["Runtime"] = "synthetic-runtime", ["EngineIdentity"] = Identity(route, generation) };
-        if (string.Equals(generation, Current, StringComparison.Ordinal) && (route is "decoded" or "decoded-xml11")) report["DecodedPolicy"] = new JsonObject { ["Reader"] = "System.Text.Xml.Internal.Reader.CandidateXmlReader", ["ReaderContract"] = "System.Text.Xml.CoreXmlReader", ["HistoricalExperimentalSemantics"] = true };
+        if (string.Equals(generation, Current, StringComparison.Ordinal) && (route is "decoded" or "decoded-xml11")) report["DecodedPolicy"] = new JsonObject { ["Reader"] = "System.Text.Xml.Internal.Reader.StandardXmlReader", ["ReaderContract"] = "System.Text.Xml.CoreXmlReader", ["HistoricalExperimentalSemantics"] = true };
         return report;
     }
     private static void RemoveMarker(JsonNode r) { r.AsObject().Remove("RoutingContract"); r.AsObject().Remove("EngineLabelSemantics"); }

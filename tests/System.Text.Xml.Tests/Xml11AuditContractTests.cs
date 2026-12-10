@@ -49,7 +49,7 @@ public sealed class Xml11AuditContractTests(ITestOutputHelper output)
         // Exact old declaration self-test samples, lexical check only.
         byte[] sample = "<?xml version=\"1.1\"?><r/>"u8.ToArray(); Assert.True(Declaration(sample));
         foreach (byte[] data in new[] { "<r/>"u8.ToArray(), "<?xml version=\"1.0\"?><r/>"u8.ToArray(), "<?xml version=\"1.1\""u8.ToArray() }) Assert.False(Declaration(data));
-        const string reasonPrefix = "CandidateXmlReader; original bytes; encoding=utf-8; ";
+        const string reasonPrefix = "StandardXmlReader; original bytes; encoding=utf-8; ";
         var source = new Source(sample, Hash(sample));
         var negative = Node(new { Status = "pass", CoverageStatus = "applicable", InputSha256 = source.Sha256, Attributes = new { RECOMMENDATION = "XML1.1", VERSION = "1.1", EDITION = "2", TYPE = "not-wf" }, Reason = reasonPrefix + "UnsupportedDtdProfile: rejected" });
         foreach (var (profile, data) in new[] { ("XML10-ed5", "<?xml version=\"1.1\"?>"u8.ToArray()), ("XML11-ed2", "<r/>"u8.ToArray()), ("XML11-ed2", "<?xml version=\"1.1\"?>"u8.ToArray()) })
@@ -95,7 +95,7 @@ public sealed class Xml11AuditContractTests(ITestOutputHelper output)
         {
             report["RoutingContract"] = generation; report["Runtime"] = "fixture";
             report["EngineLabelSemantics"] = "Engine is a logical selection key. production with --production-native-reader is the nonshipping historical native control, not the shipping owned factory; EngineIdentity.Components records the actual route. Other engines retain their existing meaning.";
-            if (consolidated) { report["DecodedPolicy"]!["Reader"] = "System.Text.Xml.Internal.Reader.CandidateXmlReader"; report["DecodedPolicy"]!["HistoricalExperimentalSemantics"] = true; }
+            if (consolidated) { report["DecodedPolicy"]!["Reader"] = "System.Text.Xml.Internal.Reader.StandardXmlReader"; report["DecodedPolicy"]!["HistoricalExperimentalSemantics"] = true; }
         }
         return report;
     }
@@ -118,7 +118,7 @@ public sealed class Xml11AuditContractTests(ITestOutputHelper output)
         else Refuse(header, r => r["DecodedPolicy"]!["TextEntityReplacementCharacterLimit"] = 1024, Policy);
         if (entities) Refuse(header, r => r["ProcessingAxes"]!["Dtd"] = Get(report.GetProperty("ProcessingAxes"), "Dtd").Split('+')[0], Policy);
         var matrix = report.GetProperty("Rows").EnumerateArray().ToDictionary(r => Get(r.GetProperty("Profile"), "Id"), r => r.GetProperty("Results").EnumerateArray().ToDictionary(c => Get(c, "Id"), StringComparer.Ordinal), StringComparer.Ordinal);
-        const string prefix = "CandidateXmlReader; original bytes; encoding=utf-8; ";
+        const string prefix = "StandardXmlReader; original bytes; encoding=utf-8; ";
         foreach (var pin in context.Pins)
         {
             string id = Get(pin, "Id"), group = Get(pin, "Group"); if (string.Equals(group, "physical", StringComparison.Ordinal) || string.Equals(group, "always", StringComparison.Ordinal) && mask != 0) continue;

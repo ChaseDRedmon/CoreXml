@@ -109,7 +109,7 @@ public sealed class FifthEditionGeneratedPrefixTests
         using (var w = Create(sink, attributes: 2, bytes: Encoding.UTF8.GetByteCount(literal), name: 8))
         { w.WriteStartElement("r"); w.WriteAttributeString("", "a", "u", "v"); w.WriteEndElement(); }
         Wire(sink, literal, "E|r||", "A|a|u|v");
-        Action<FifthEditionXmlWriter> write = w => { w.WriteStartElement("r"); w.WriteAttributeString("", "a", "u", "v"); w.WriteEndElement(); };
+        Action<CoreUtf8XmlWriter> write = w => { w.WriteStartElement("r"); w.WriteAttributeString("", "a", "u", "v"); w.WriteEndElement(); };
         Reject(write, attributes: 1);
         Reject(write, bytes: Encoding.UTF8.GetByteCount(literal) - 1);
         Reject(write, name: 3);
@@ -121,7 +121,7 @@ public sealed class FifthEditionGeneratedPrefixTests
     public void Old_modes_still_reject_prefixless_namespaced_attributes(bool namespaceAware)
     {
         var sink = new ArrayBufferWriter<byte>();
-        using var w = new FifthEditionXmlWriter(sink, namespaceAware: namespaceAware);
+        using var w = new CoreUtf8XmlWriter(sink, namespaceAware: namespaceAware);
         w.WriteStartElement("r");
         byte[] prefix = sink.WrittenSpan.ToArray(); // Namespace-free mode already emitted <r.
         Assert.NotNull(Xunit.Record.Exception(() => w.WriteAttributeString("", "a", "u", "v")));
@@ -160,10 +160,10 @@ public sealed class FifthEditionGeneratedPrefixTests
         Assert.Equal(before, sink.WrittenSpan.ToArray());
     }
 
-    private static FifthEditionXmlWriter Create(ArrayBufferWriter<byte> sink, int attributes = 64, int bytes = 1048576, int name = 256) =>
+    private static CoreUtf8XmlWriter Create(ArrayBufferWriter<byte> sink, int attributes = 64, int bytes = 1048576, int name = 256) =>
         new(sink, maxAttributes: attributes, maxDocumentBytes: bytes, maxNameLength: name, namespaceAware: true, autoAttributePrefixes: true);
 
-    private static void Reject(Action<FifthEditionXmlWriter> action, int attributes = 64, int bytes = 1048576, int name = 256)
+    private static void Reject(Action<CoreUtf8XmlWriter> action, int attributes = 64, int bytes = 1048576, int name = 256)
     {
         var sink = new ArrayBufferWriter<byte>();
         var w = Create(sink, attributes, bytes, name);
@@ -180,7 +180,7 @@ public sealed class FifthEditionGeneratedPrefixTests
     {
         byte[] bytes = sink.WrittenSpan.ToArray();
         Assert.Equal(Encoding.UTF8.GetBytes(literal), bytes);
-        using var reader = new CandidateXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
+        using var reader = new StandardXmlReader(new StringReader(Encoding.UTF8.GetString(bytes)), bufferSize: 1, historicalExperimentalSemantics: true);
         var trace = new List<string>();
         while (reader.Read())
         {
