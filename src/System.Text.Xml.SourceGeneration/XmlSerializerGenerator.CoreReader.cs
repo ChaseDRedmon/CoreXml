@@ -40,30 +40,32 @@ public sealed partial class XmlSerializerGenerator
         }
 
         var w = new SourceWriter(b);
-        w.OpenBlock("public override bool TryDeserialize(global::System.Type type, global::System.Text.Xml.CoreXmlReader reader, out object? value)");
-        w.WriteLine("if (reader is null) throw new global::System.ArgumentNullException(nameof(reader));");
-        w.WriteIndented("if (");
-        w.Append(editionCheck).Append(readInteropCheck)
-            .AppendLine("Options.Converters.Count != 0 || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.UnmappedMemberHandling != default || Options.MaxDepth != 64 || reader.NodeType != global::System.Text.Xml.CoreXmlNodeType.Element) { value = null; return false; }");
-
-        foreach (var m in readModels)
+        using (w.Method("public override bool TryDeserialize(global::System.Type type, global::System.Text.Xml.CoreXmlReader reader, out object? value)"))
         {
-            var full = ModelSymbolCache.Get(m).FullyQualifiedName;
-            var rootName = GetRoot(coreAssembly, m);
-            var rootNs = GetRootNamespace(coreAssembly, m);
-            w.OpenBlock($"if (type == typeof({full}))");
-            w.WriteIndented("if (!string.Equals(reader.LocalName, ");
-            w.AppendLiteral(rootName).Append(", global::System.StringComparison.Ordinal) || !string.Equals(reader.NamespaceURI, ")
-                .AppendLiteral(rootNs).AppendLine(", global::System.StringComparison.Ordinal)) { value = null; return false; }");
-            w.WriteLine("if (global::System.Text.Xml.Internal.CoreXmlFastHelper.IsNilElement(reader)) { global::System.Text.Xml.Internal.CoreXmlFastHelper.ConsumeNilElement(reader); value = null; return true; }");
-            w.WriteLine($"value = __ReadCore_{FastMethodName(m)}(reader, 0);");
-            w.WriteLine("return true;");
-            w.CloseBlock();
-        }
+            w.WriteLine("if (reader is null) throw new global::System.ArgumentNullException(nameof(reader));");
+            w.WriteIndented("if (")
+                .Append(editionCheck).Append(readInteropCheck)
+                .AppendLine("Options.Converters.Count != 0 || Options.PropertyNameCaseInsensitive || Options.RespectRequiredConstructorParameters || Options.RespectNullableAnnotations || Options.UnmappedMemberHandling != default || Options.MaxDepth != 64 || reader.NodeType != global::System.Text.Xml.CoreXmlNodeType.Element) { value = null; return false; }");
 
-        w.WriteLine("value = null;");
-        w.WriteLine("return false;");
-        w.CloseBlock();
+            foreach (var m in readModels)
+            {
+                var full = ModelSymbolCache.Get(m).FullyQualifiedName;
+                var rootName = GetRoot(coreAssembly, m);
+                var rootNs = GetRootNamespace(coreAssembly, m);
+                using (w.If($"type == typeof({full})"))
+                {
+                    w.WriteIndented("if (!string.Equals(reader.LocalName, ")
+                        .AppendLiteral(rootName).Append(", global::System.StringComparison.Ordinal) || !string.Equals(reader.NamespaceURI, ")
+                        .AppendLiteral(rootNs).AppendLine(", global::System.StringComparison.Ordinal)) { value = null; return false; }");
+                    w.WriteLine("if (global::System.Text.Xml.Internal.CoreXmlFastHelper.IsNilElement(reader)) { global::System.Text.Xml.Internal.CoreXmlFastHelper.ConsumeNilElement(reader); value = null; return true; }");
+                    w.WriteLine($"value = __ReadCore_{FastMethodName(m)}(reader, 0);");
+                    w.WriteReturn("true");
+                }
+            }
+
+            w.WriteLine("value = null;");
+            w.WriteReturn("false");
+        }
     }
 
     private static void EmitCoreReadModelMethod(
