@@ -18,7 +18,45 @@ Multi-targeted all four runtime libraries (`System.Text.Xml`, `System.Net.Http.X
 | `PipeRoundTrip(SG)` | `121.56 µs/op` / `12,112 B/op` | `110.68 µs/op` / `12,112 B/op` | `102.43 µs/op` / `11,424 B/op` |
 | `DeserializeAsync(YieldingStream, Refl)` | **`125.83 µs/op`** / `13,672 B/op` | `141.16 µs/op` / `13,743 B/op` | `72.42 µs/op` / `13,744 B/op` |
 
-*Takeaway:* On `.NET 11.0.0`, Runtime Async V2 delivers substantial assembly size reduction (`-12.5%` to `-28.0%`), modest per-op allocation reductions (`-2` to `-80 B/op`), cleaner live stack traces, and zero-warning NativeAOT compatibility (`RUNTIME 11.0.0 aot` `PASS aot-gate`), while micro-latency varies by shape (`-5.9%` to `-10.9%` faster on `SerializeAsync` SG and `DeserializeAsync` Refl; `+9.8%` to `+12.8%` slower on tight yielding SG `DeserializeAsync`/`Pipe` loops compared to conventional lowering on `.NET 11.0.0`).
+*Takeaway:* On `.NET 11.0.0`, Runtime Async V2 delivers substantial assembly size reduction (`-12.5%` to `-28.0%`), modest per-op allocation reductions (`-2` to `-80 B/op`) on short single-stream microbenchmarks, cleaner live stack traces, and zero-warning NativeAOT compatibility (`RUNTIME 11.0.0 aot` `PASS aot-gate`), while micro-latency varies by shape (`-5.9%` to `-10.9%` faster on `SerializeAsync` SG and `DeserializeAsync` Refl; `+9.8%` to `+12.8%` slower on tight yielding SG `DeserializeAsync`/`Pipe` loops compared to conventional lowering on `.NET 11.0.0`).
+
+### P7A Kestrel ASP.NET Core MVC E2E Comparison (`e113d94`, `.NET 10.0.8` vs. `.NET 11.0.0` Conventional vs. `.NET 11.0.0` Runtime Async V2)
+
+**Immutable evidence CSV (90 rows = 30 rows × 3 verified builds):** [p7a-runtime-async-aspnetcore-e2e-summary.csv](evidence/p7a-runtime-async-aspnetcore-e2e-summary.csv) (SHA-256 `c2d843498a1eec57d3c00be2b0f73cdcbb6dc993cc57fa023835d1729c6a7026`).
+
+**Verified runtime metadata per build (`Release`, Linux CachyOS `x86_64`, `DOTNET_TieredCompilation=1 DOTNET_TieredPGO=1 DOTNET_TC_QuickJit=1 DOTNET_TC_QuickJitForLoops=0 DOTNET_ReadyToRun=1`, loopback Kestrel HTTP/1.1, `AllowSynchronousIO = false`):**
+- `net10` (`.NET 10.0.8`): `System.Text.Xml.dll = 968,192 B`, `MethodImplAttributes.Async` counts `STX=0, AspNetCore=0, App=0`.
+- `net11-conv` (`.NET 11.0.0`, `UseRuntimeAsync=false` control): `System.Text.Xml.dll = 968,192 B`, `STX=0, AspNetCore=0, App=0`.
+- `net11-ra` (`.NET 11.0.0`, `runtime-async=on`): `System.Text.Xml.dll = 791,552 B`, `STX=117, AspNetCore=2, App=18`.
+
+| Mode | Workload | Op (`c`) | `.NET 10.0.8` (`req/s` / `B/req`) | `.NET 11.0.0` Conv (`req/s` / `B/req`) | `.NET 11.0.0` RA (`req/s` / `B/req`) | Throughput (`RA/10` / `RA/11c`) | Alloc Delta (`RA - 11c`) | Isolated Peak RSS (`net10` / `11c` / `11ra` KiB) |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| `stx-sourcegen` | `flat` | POST (`1`) | `20,959.4` / `7,081 B` | `18,682.2` / `7,041 B` | `17,074.3` / **`6,810 B`** | `0.81×` / `0.91×` | **`-231 B` (`-3.3%`)** | — |
+| `stx-sourcegen` | `flat` | POST (`4`) | `63,351.9` / `7,089 B` | `62,636.2` / `7,042 B` | `61,749.9` / **`6,810 B`** | `0.97×` / `0.99×` | **`-232 B` (`-3.3%`)** | — |
+| `stx-sourcegen` | `order-10` | POST (`1`) | `16,765.5` / `9,219 B` | `15,397.8` / `9,181 B` | `13,638.1` / **`8,949 B`** | `0.81×` / `0.89×` | **`-232 B` (`-2.5%`)** | — |
+| `stx-sourcegen` | `order-10` | GET (`1`) | `25,054.6` / `6,419 B` | `20,848.0` / `6,380 B` | `20,114.3` / **`6,228 B`** | `0.80×` / `0.96×` | **`-152 B` (`-2.4%`)** | — |
+| `stx-sourcegen` | `order-256` | POST (`1`) | `2,353.3` / `95,936 B` | `2,400.0` / `95,954 B` | `2,312.2` / **`95,535 B`** | `0.98×` / `0.96×` | **`-419 B` (`-0.4%`)** | — |
+| `stx-sourcegen` | `order-256` | GET (`1`) | `9,068.8` / `7,053 B` | `7,900.2` / `7,027 B` | `7,345.0` / **`6,653 B`** | `0.81×` / `0.93×` | **`-374 B` (`-5.3%`)** | — |
+| `stx-sourcegen` | `order-1mb` | POST (`1`) | `110.4` / `2.39 MB` | `114.0` / `2.39 MB` | **`115.8`** / **`2.38 MB`** | **`1.05×`** / **`1.02×`** | **`-8,875 B` (`-0.4%`)** | `121,524` / `114,332` / **`114,652`** |
+| `stx-sourcegen` | `order-1mb` | GET (`1`) | `841.1` / `25,969 B` | `773.5` / `27,027 B` | `711.5` / **`18,305 B`** | `0.85×` / `0.92×` | **`-8,722 B` (`-32.3%`)** | `90,272` / `87,200` / **`86,604`** |
+| `stx-sourcegen` | `order-10mb` | POST (`1`) | `9.5` / `24.52 MB` | `9.4` / `24.53 MB` | `9.3` / **`24.45 MB`** | `0.98×` / `0.99×` | **`-88,387 B` (`-0.3%`)** | `207,348` / `215,192` / **`207,108`** |
+| `stx-sourcegen` | `order-10mb` | GET (`1`) | `83.5` / `206,153 B` | `78.0` / `216,796 B` | `78.4` / **`127,946 B`** | `0.94×` / **`1.01×`** | **`-88,850 B` (`-41.0%`)** | `101,976` / `103,512` / **`102,820`** |
+| `stx-reflection` | `flat` | POST (`1`) | `17,266.9` / `6,897 B` | `15,512.3` / `6,857 B` | `15,457.4` / **`6,625 B`** | `0.90×` / `1.00×` | **`-232 B` (`-3.4%`)** | — |
+| `stx-reflection` | `flat` | POST (`4`) | `57,149.1` / `6,901 B` | `53,380.2` / `6,857 B` | `52,877.5` / **`6,630 B`** | `0.93×` / `0.99×` | **`-227 B` (`-3.3%`)** | — |
+| `stx-reflection` | `order-10` | POST (`1`) | `12,561.5` / `9,450 B` | `14,157.2` / `9,411 B` | `13,215.1` / **`9,179 B`** | **`1.05×`** / `0.93×` | **`-232 B` (`-2.5%`)** | — |
+| `stx-reflection` | `order-10` | GET (`1`) | `19,473.9` / `6,458 B` | `18,282.4` / `6,419 B` | `16,829.6` / **`6,268 B`** | `0.86×` / `0.92×` | **`-151 B` (`-2.4%`)** | — |
+| `stx-reflection` | `order-256` | POST (`1`) | `1,031.1` / `96,121 B` | `928.1` / `96,201 B` | `948.6` / **`95,783 B`** | `0.92×` / **`1.02×`** | **`-418 B` (`-0.4%`)** | — |
+| `stx-reflection` | `order-256` | GET (`1`) | `9,994.3` / `7,112 B` | `9,087.8` / `7,164 B` | `9,095.2` / **`6,824 B`** | `0.91×` / **`1.00×`** | **`-340 B` (`-4.7%`)** | — |
+| `stx-reflection` | `order-1mb` | POST (`1`) | `105.0` / `2.39 MB` | `108.4` / `2.39 MB` | `102.4` / **`2.38 MB`** | `0.98×` / `0.94×` | **`-9,551 B` (`-0.4%`)** | `123,036` / `117,636` / **`116,916`** |
+| `stx-reflection` | `order-1mb` | GET (`1`) | `716.9` / `26,314 B` | `686.5` / `28,529 B` | `617.8` / **`18,541 B`** | `0.86×` / `0.90×` | **`-9,988 B` (`-35.0%`)** | `95,316` / `92,396` / **`92,196`** |
+| `stx-reflection` | `order-10mb` | POST (`1`) | `8.9` / `24.54 MB` | `9.2` / `24.54 MB` | `8.7` / **`24.45 MB`** | `0.98×` / `0.95×` | **`-87,208 B` (`-0.3%`)** | `209,168` / `207,756` / `212,112` |
+| `stx-reflection` | `order-10mb` | GET (`1`) | `72.8` / `206,284 B` | `74.0` / `216,944 B` | `68.4` / **`127,101 B`** | `0.94×` / `0.92×` | **`-89,843 B` (`-41.4%`)** | `107,488` / `109,076` / **`108,108`** |
+| `native` *(control)* | `flat` | POST (`1`) | `5,243.7` / `38,597 B` | `5,492.0` / `38,428 B` | `5,585.3` / `38,301 B` | `1.07×` / `1.02×` | `-127 B` (`-0.3%`) | — |
+| `native` *(control)* | `order-10` | GET (`1`) | `6,210.0` / `22,081 B` | `6,173.6` / `22,049 B` | `6,405.2` / `21,929 B` | `1.03×` / `1.04×` | `-120 B` (`-0.5%`) | — |
+| `native` *(control)* | `order-256` | POST (`1`) | `289.2` / `242,062 B` | `249.4` / `243,163 B` | `260.1` / `242,981 B` | `0.90×` / `1.04×` | `-182 B` (`-0.1%`) | — |
+| `native` *(control)* | `order-1mb` | GET (`1`) | `231.3` / `269,448 B` | `247.7` / `273,291 B` | `251.3` / `268,938 B` | `1.09×` / `1.01×` | `-4,353 B` (`-1.6%`) | `102,152` / `97,532` / `97,636` |
+
+*E2E Takeaway:* Across all **20/20** STX ASP.NET Core workloads, `.NET 11.0.0` Runtime Async V2 reduces managed heap allocations relative to both `.NET 11.0.0` conventional lowering and `.NET 10.0.8` — cutting multi-megabyte streaming GET allocations by **`-32.3%` to `-41.4%`** (`-8.7` to `-10.0 KB` on `1 MiB` GET; `-88.9` to `-89.8 KB` on `10 MiB` GET, with roughly half attributed to STX's server streaming path and half to the `net11` client drain loop based on the `native order-1mb GET` control of `-4.4 KB`) and cutting small RPC allocations by **`-151` to `-232 B/req`** (`-2.4%` to `-3.4%`). Isolated Peak RSS also drops `3–7 MiB` on `order-1mb` workloads under `.NET 11.0.0`. Throughput on `.NET 11.0.0` RA is within `0.89×–1.02×` of `.NET 11.0.0` conventional lowering (and `0.80×–1.05×` of `.NET 10.0.8`, where `.NET 11.0.0` conventional itself trails `.NET 10.0.8` by `~3%–18%` on several tight loopback Kestrel endpoints).
 
 ## Milestone P6.2 E2E Benchmarks — Source-Generated Chunked `PipeWriter` Streaming (`#515`)
 
