@@ -16,7 +16,7 @@ public sealed class XmlSerializerOptions
     private bool _ignoreReferenceCycles, _allowLatin1AndWindows1252;
     private Xml10Edition _xmlEdition = Xml10Edition.Fifth;
     private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters, _respectNullableAnnotations;
-    private bool _useCollectionPropertyNameAsItemName, _useXsiTypeDiscriminator, _inferClosedTypePolymorphism;
+    private bool _useCollectionPropertyNameAsItemName, _useXsiTypeDiscriminator, _inferClosedTypePolymorphism, _preserveInitOnlyPropertyDefaults;
     private int _maxDepth = 64;
     private int _defaultBufferSize = 16 * 1024;
     private char _indentCharacter = ' ';
@@ -28,6 +28,7 @@ public sealed class XmlSerializerOptions
     private IXmlTypeInfoResolver? _resolver;
     private XmlNamingPolicy? _dictionaryKeyPolicy;
     private readonly ConcurrentDictionary<Type, Lazy<(XmlTypeInfo? Info, NotSupportedException? Missing)>> _contracts = new();
+    private volatile ConcurrentDictionary<Type, XmlTypeInfo>? _typedContracts;
     private readonly ConcurrentDictionary<Type, CollectionShape> _collections = new();
     private readonly ConverterCollection _converters;
     private readonly UnionClassifierCollection _unionClassifiers;
@@ -92,6 +93,7 @@ public sealed class XmlSerializerOptions
         _useCollectionPropertyNameAsItemName = options._useCollectionPropertyNameAsItemName;
         _useXsiTypeDiscriminator = options._useXsiTypeDiscriminator;
         _inferClosedTypePolymorphism = options._inferClosedTypePolymorphism;
+        _preserveInitOnlyPropertyDefaults = options._preserveInitOnlyPropertyDefaults;
         _maxDepth = options._maxDepth;
         _defaultBufferSize = options._defaultBufferSize;
         _maxCharactersInDocument = options._maxCharactersInDocument;
@@ -194,6 +196,8 @@ public sealed class XmlSerializerOptions
     public bool UseXsiTypeDiscriminator { get => _useXsiTypeDiscriminator; set { VerifyMutable(); _useXsiTypeDiscriminator = value; } }
     /// <summary>Enables opt-in discovery of polymorphic derived types from C# 15 <c>closed</c> type hierarchies; defaults to false.</summary>
     public bool InferClosedTypePolymorphism { get => _inferClosedTypePolymorphism; set { VerifyMutable(); _inferClosedTypePolymorphism = value; } }
+    /// <summary>Preserves constructor and property-initializer defaults for omitted <c>init</c>-only properties by invoking their setters only when present in XML; defaults to false to preserve existing XML wire behavior.</summary>
+    public bool PreserveInitOnlyPropertyDefaults { get => _preserveInitOnlyPropertyDefaults; set { VerifyMutable(); _preserveInitOnlyPropertyDefaults = value; } }
     public int MaxDepth
     {
         get => _maxDepth;
@@ -306,6 +310,43 @@ public sealed class XmlSerializerOptions
         _ = XmlSerializer.ValidateRootType(type);
         typeInfo = GetContract(type).Info;
         return typeInfo is not null;
+    }
+
+    /// <summary>Gets the strongly typed immutable definition for <typeparamref name="T"/>, freezing these options and sharing the options cache.</summary>
+    /// <remarks>Returns the exact <see cref="XmlTypeInfo{T}"/> instance when supplied by a generated context or typed resolver,
+    /// or a cached strongly typed projection when supplied as an untyped <see cref="XmlTypeInfo"/>. Throws <see cref="NotSupportedException"/>
+    /// when no resolver supplies metadata for <typeparamref name="T"/>.</remarks>
+    [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public XmlTypeInfo<T> GetTypeInfo<T>()
+    {
+        _ = XmlSerializer.ValidateRootType(typeof(T));
+        return AsTypedInfo<T>(GetTypeInfoCore(typeof(T)));
+    }
+
+    /// <summary>Tries to get the strongly typed immutable definition for <typeparamref name="T"/>, freezing these options and sharing the options cache.</summary>
+    /// <remarks>Only a resolver's normal null result returns false. Resolver/discovery failures and wrong-type definitions still throw.</remarks>
+    [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public bool TryGetTypeInfo<T>([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XmlTypeInfo<T>? typeInfo)
+    {
+        _ = XmlSerializer.ValidateRootType(typeof(T));
+        XmlTypeInfo? info = GetContract(typeof(T)).Info;
+        if (info is null)
+        {
+            typeInfo = null;
+            return false;
+        }
+        typeInfo = AsTypedInfo<T>(info);
+        return true;
+    }
+
+    private XmlTypeInfo<T> AsTypedInfo<T>(XmlTypeInfo info)
+    {
+        if (info is XmlTypeInfo<T> typed)
+            return typed;
+        var cache = _typedContracts ?? Interlocked.CompareExchange(ref _typedContracts, new ConcurrentDictionary<Type, XmlTypeInfo>(), null) ?? _typedContracts!;
+        return (XmlTypeInfo<T>)cache.GetOrAdd(typeof(T), static (_, src) => new XmlTypeInfo<T>(src), info);
     }
 
     internal XmlTypeInfo GetTypeInfoCore(Type type)

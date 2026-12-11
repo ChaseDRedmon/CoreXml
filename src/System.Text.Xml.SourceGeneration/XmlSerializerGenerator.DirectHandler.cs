@@ -15,15 +15,16 @@ public sealed partial class XmlSerializerGenerator
 
     // Optional capability: a binding miss leaves the existing metadata expression untouched.
     private static string? DirectHandler(IAssemblySymbol coreAssembly, IModuleSymbol module,
-        (SemanticModel Model, int Position) binding, INamedTypeSymbol model)
+        (SemanticModel Model, int Position) binding, INamedTypeSymbol model, bool contextPreserveInitOnly = false)
     {
         if (IsCSharpUnion(module, model)) return null;
+        if (HasIncludedMembers(coreAssembly, model)) return null;
         if (model.TypeKind != TypeKind.Class || !model.IsSealed || model.IsAbstract || model.IsRecord ||
             model.ContainingType is not null || model.IsGenericType || model.DeclaredAccessibility != Accessibility.Public ||
             model.BaseType?.SpecialType != SpecialType.System_Object ||
             model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable) ||
-            MappedFields(coreAssembly, model).Length != 0 || UnmappedAttribute(model, coreAssembly) is not null ||
-            ScalarConstructor(coreAssembly, module, model, out _) is not null ||
+            AllMappedFields(coreAssembly, model).Length != 0 || UnmappedAttribute(model, coreAssembly) is not null ||
+            ScalarConstructor(coreAssembly, module, model, out _, contextPreserveInitOnly) is not null ||
             model.InstanceConstructors.Any(c => Find(coreAssembly, c, Constructor) is not null) ||
             ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).HasXmlInclude ||
             AllProperties(model).Any(p => p.IsRequired || p.SetMethod?.IsInitOnly == true ||

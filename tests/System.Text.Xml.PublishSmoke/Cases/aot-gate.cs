@@ -291,6 +291,23 @@ internal static class AotGateProgram
         var genPolyBack = Serializer.Deserialize<GateOpenGenBase<int>>(genPolyXml, openGenContext);
         Require(genPolyBack is GateOpenGenDerived<int> { Label: "aot-gen", Payload: 777 }, "AOT open-generic polymorphism round-trip failed");
 
+        // P7E (#135): [UnsafeAccessor] private members/ctor, byref in/out ctor params, and PreserveInitOnlyPropertyDefaults under NativeAOT/trimming
+        var p7eContext = P7EGateContext.Default;
+        GateP7ESecret? secretBack = Serializer.Deserialize<GateP7ESecret>(
+            "<GateP7ESecret><Id>19</Id><Secret>aot-secret</Secret><_count>42</_count></GateP7ESecret>",
+            p7eContext);
+        Require(secretBack is not null && secretBack.Id == 19 && secretBack.ReadSecret() == "aot-secret" && secretBack.ReadCount() == 42,
+            "AOT P7E UnsafeAccessor + byref ctor failed");
+        string secretXml = Serializer.Serialize(secretBack!, p7eContext);
+        Require(secretXml.Contains("<Secret>aot-secret</Secret>", StringComparison.Ordinal) && secretXml.Contains("<_count>42</_count>", StringComparison.Ordinal),
+            "AOT P7E UnsafeAccessor serialize failed");
+
+        GateP7EInitSeed? seedBack = Serializer.Deserialize<GateP7EInitSeed>(
+            "<GateP7EInitSeed><Port>9090</Port></GateP7EInitSeed>",
+            p7eContext);
+        Require(seedBack is not null && seedBack.Host == "aot-host" && seedBack.Port == 9090,
+            "AOT P7E PreserveInitOnlyPropertyDefaults failed");
+
 #if NET11_0_OR_GREATER
         // Source-generated C# 15 unions + boxing-free custom [Union] with reflection disabled under NativeAOT/trimming
         var unionContext = UnionGateContext.Default;
@@ -682,3 +699,35 @@ public sealed class GateOpenGenDerived<T> : GateOpenGenBase<T>
 
 [XmlSerializable(typeof(GateOpenGenBase<int>), TypeInfoPropertyName = "GateOpenGenInt")]
 public partial class OpenGenGateContext : XmlSerializerContext;
+
+public sealed class GateP7ESecret
+{
+    [XmlConstructor]
+    private GateP7ESecret(in int id, out int token)
+    {
+        Id = id;
+        token = id * 2;
+    }
+
+    public int Id { get; }
+
+    [XmlIncludeMember]
+    private string Secret { get; set; } = string.Empty;
+
+    [XmlIncludeMember]
+    private int _count = -1;
+
+    public string ReadSecret() => Secret;
+    public int ReadCount() => _count;
+}
+
+public sealed class GateP7EInitSeed
+{
+    public string Host { get; init; } = "aot-host";
+    public int Port { get; init; } = 8080;
+}
+
+[XmlSourceGenerationOptions(PreserveInitOnlyPropertyDefaults = true)]
+[XmlSerializable(typeof(GateP7ESecret))]
+[XmlSerializable(typeof(GateP7EInitSeed))]
+public partial class P7EGateContext : XmlSerializerContext;

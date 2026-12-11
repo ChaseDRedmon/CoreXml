@@ -396,6 +396,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
             }
         if (invalid) return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         bool contextInferClosed = ContextInfersClosedPolymorphism(settings);
+        bool contextPreserveInitOnly = ContextPreservesInitOnlyDefaults(settings);
         var closedGenericAllowed = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         var models = new List<INamedTypeSymbol>();
         var collections = new Dictionary<INamedTypeSymbol, SortedSet<string>>(SymbolEqualityComparer.Default);
@@ -403,7 +404,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         var validated = new HashSet<INamedTypeSymbol>(SymbolEqualityComparer.Default);
         foreach (var model in models)
         {
-            if (!Validate(coreAssembly, module, binding, model, diagnostics, validated, structuralRequests.TryGetValue(model, out bool structural) && structural, contextInferClosed, closedGenericAllowed)) { invalid = true; continue; }
+            if (!Validate(coreAssembly, module, binding, model, diagnostics, validated, structuralRequests.TryGetValue(model, out bool structural) && structural, contextInferClosed, closedGenericAllowed, contextPreserveInitOnly)) { invalid = true; continue; }
             if (UnmappedAttribute(model, coreAssembly) is not { } unmapped) continue;
             if (unmapped.ConstructorArguments.Length == 1 &&
                 unmapped.ConstructorArguments[0] is { Kind: TypedConstantKind.Enum, Value: int policy } && policy is 0 or 1 &&
@@ -416,7 +417,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         if (invalid) return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         // Preserve admission diagnostics before checking emitted identities.
         foreach (var model in models)
-            if (!CanEmitMetadata(coreAssembly, module, binding, model, contextInferClosed))
+            if (!CanEmitMetadata(coreAssembly, module, binding, model, contextInferClosed, structuralRequests.TryGetValue(model, out bool sMeta) && sMeta, contextPreserveInitOnly))
             {
                 diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(),
                     model.ToDisplayString(), "model metadata cannot be emitted with the expected globally bound identities", model);
@@ -438,18 +439,18 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 $"Context '{type}' cannot emit generated options with the expected globally bound Core identities.");
             return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         }
-        var names = PropertyNames(type, coreAssembly, module, contextInferClosed, structuralRequests, models, registrations, defaults.Length != 0, collections, diagnostics);
+        var names = PropertyNames(type, coreAssembly, module, contextInferClosed, contextPreserveInitOnly, structuralRequests, models, registrations, defaults.Length != 0, collections, diagnostics);
         if (names is null) return new ContextResult(null, null, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
         var handlers = new Dictionary<INamedTypeSymbol, string>(SymbolEqualityComparer.Default);
         foreach (var model in models)
             if (requests.TryGetValue(model, out int mode) && mode == 0 &&
                 !IsPolymorphicCandidate(coreAssembly, module, model, contextInferClosed) &&
-                DirectHandler(coreAssembly, module, binding, model) is { } handler)
+                DirectHandler(coreAssembly, module, binding, model, contextPreserveInitOnly) is { } handler)
                 handlers.Add(model, handler);
         bool metadataOnly = models.Exists(m => requests.TryGetValue(m, out int mode) && mode != 0);
         bool providerShadowed = module.ContainingAssembly.GetTypeByMetadataName("System.Globalization.CultureInfo") is not null;
-        var readModels = ComputeReadSupportedModels(coreAssembly, module, models, contextInferClosed);
-        var writeModels = providerShadowed ? new List<INamedTypeSymbol>() : ComputeWriteSupportedModels(coreAssembly, module, models, contextInferClosed);
+        var readModels = ComputeReadSupportedModels(coreAssembly, module, models, contextInferClosed, contextPreserveInitOnly);
+        var writeModels = providerShadowed ? new List<INamedTypeSymbol>() : ComputeWriteSupportedModels(coreAssembly, module, models, contextInferClosed, contextPreserveInitOnly);
         if (metadataOnly)
         {
             readModels.RemoveAll(m => requests.ContainsKey(m));
@@ -467,7 +468,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 ? "Options.XmlEdition == global::System.Text.Xml.Xml10Edition.Fourth || "
                 : "Options.XmlEdition != global::System.Text.Xml.Xml10Edition.Fifth || ";
         }
-        var source = Generate(coreAssembly, module, compilation, contextInferClosed, type, models, names, defaults, collections, structuralRequests, handlers, readModels, writeModels, supportsUtf8Literals, editionGuard);
+        var source = Generate(coreAssembly, module, compilation, contextInferClosed, contextPreserveInitOnly, type, models, names, defaults, collections, structuralRequests, handlers, readModels, writeModels, supportsUtf8Literals, editionGuard);
         return new ContextResult(SafeHint(type) + ".XmlSerializer.g.cs", source, new EquatableArray<DiagnosticRecord>(diagnostics.Items.ToArray()));
     }
 
@@ -533,7 +534,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         "WriteIndented", "IgnoreNullValues", "AllowDtd", "MaxDepth",
         "MaxCharactersInDocument", "MaxCharactersFromEntities", "UnmappedMemberHandling",
         "PropertyNameCaseInsensitive", "RespectRequiredConstructorParameters",
-        "RespectNullableAnnotations", "InferClosedTypePolymorphism", "DefaultIgnoreCondition", "DictionaryKeyPolicy",
+        "RespectNullableAnnotations", "InferClosedTypePolymorphism", "PreserveInitOnlyPropertyDefaults", "DefaultIgnoreCondition", "DictionaryKeyPolicy",
         "IndentCharacter", "IndentSize", "NewLine", "XmlEdition",
     ];
 
@@ -556,7 +557,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 object? value = argument.Value.Kind is TypedConstantKind.Primitive or TypedConstantKind.Enum ? argument.Value.Value : null;
                 string? literal = name switch
                 {
-                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" or "RespectRequiredConstructorParameters" or "RespectNullableAnnotations" or "InferClosedTypePolymorphism" => value is bool flag ? flag ? "true" : "false" : null,
+                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" or "RespectRequiredConstructorParameters" or "RespectNullableAnnotations" or "InferClosedTypePolymorphism" or "PreserveInitOnlyPropertyDefaults" => value is bool flag ? flag ? "true" : "false" : null,
                     "IndentCharacter" => argument.Value.Kind == TypedConstantKind.Primitive && value is char character && character is ' ' or '\t' ? SymbolDisplay.FormatLiteral(character, true) : null,
                     "IndentSize" => argument.Value.Kind == TypedConstantKind.Primitive && value is int size && size is >= 0 and <= 127 ? size.ToString(System.Globalization.CultureInfo.InvariantCulture) : null,
                     "NewLine" => argument.Value.Kind == TypedConstantKind.Primitive && value is string newline && newline is "\n" or "\r\n" ? Literal(newline) : null,
@@ -581,7 +582,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 if (literal is not null) { if (literal.Length != 0) assignments.Add(name + " = " + literal); continue; }
                 string expected = name switch
                 {
-                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" or "RespectRequiredConstructorParameters" or "RespectNullableAnnotations" or "InferClosedTypePolymorphism" => "a Boolean constant",
+                    "WriteIndented" or "IgnoreNullValues" or "AllowDtd" or "PropertyNameCaseInsensitive" or "RespectRequiredConstructorParameters" or "RespectNullableAnnotations" or "InferClosedTypePolymorphism" or "PreserveInitOnlyPropertyDefaults" => "a Boolean constant",
                     "IndentCharacter" => "a space or horizontal tab character constant",
                     "IndentSize" => "an integer constant from 0 through 127",
                     "NewLine" => "a non-null LF or CRLF string constant",
@@ -609,7 +610,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
         return invalid ? null : string.Join(", ", assignments);
     }
 
-    private static string[]? PropertyNames(INamedTypeSymbol type, IAssemblySymbol coreAssembly, IModuleSymbol module, bool contextInferClosed, Dictionary<INamedTypeSymbol, bool> structuralRequests, List<INamedTypeSymbol> models, AttributeData[] registrations, bool emitsDefaults, Dictionary<INamedTypeSymbol, SortedSet<string>> collections, DiagnosticBag diagnostics)
+    private static string[]? PropertyNames(INamedTypeSymbol type, IAssemblySymbol coreAssembly, IModuleSymbol module, bool contextInferClosed, bool contextPreserveInitOnly, Dictionary<INamedTypeSymbol, bool> structuralRequests, List<INamedTypeSymbol> models, AttributeData[] registrations, bool emitsDefaults, Dictionary<INamedTypeSymbol, SortedSet<string>> collections, DiagnosticBag diagnostics)
     {
         var explicitNames = new Dictionary<INamedTypeSymbol, string>(SymbolEqualityComparer.Default);
         bool invalid = false;
@@ -641,6 +642,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 {
                     reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{i}Create"));
                 }
+                CollectModelUnsafeAccessorMemberNames(reserved, i, coreAssembly, module, models[i], isStruct, contextPreserveInitOnly);
                 return reserved;
             })
             .Concat(s_reservedContextMembers))

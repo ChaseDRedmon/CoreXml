@@ -881,7 +881,7 @@ public sealed partial class XmlSerializerGenerator
             return "root polymorphism requires unwrapped ordinary parameterless class contracts";
         }
 
-        foreach (IPropertySymbol prop in Properties(target))
+        foreach (IPropertySymbol prop in ReadableProperties(coreAssembly, target))
         {
             if (string.Equals(GetKind(coreAssembly, prop), "Attribute", StringComparison.Ordinal) &&
                 string.Equals(GetMemberName(coreAssembly, prop), "type", StringComparison.Ordinal) &&
@@ -949,6 +949,7 @@ public sealed partial class XmlSerializerGenerator
         IModuleSymbol module,
         Compilation compilation,
         bool contextInferClosed,
+        bool contextPreserveInitOnly,
         List<INamedTypeSymbol> models)
     {
         b.AppendLine(".WithDerivedTypes(new global::System.Collections.Generic.KeyValuePair<string, global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo>[] {");
@@ -967,14 +968,14 @@ public sealed partial class XmlSerializerGenerator
             else
             {
                 bool inlineBlock = !(entry.DerivedType.IsAbstract || entry.DerivedType.TypeKind == TypeKind.Interface) &&
-                    ScalarConstructor(coreAssembly, module, entry.DerivedType, out _) is not null;
+                    ScalarConstructor(coreAssembly, module, entry.DerivedType, out _, contextPreserveInitOnly) is not null;
                 if (inlineBlock)
                 {
                     b.Append("((global::System.Func<global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo<")
                         .Append(entry.DerivedType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
                         .Append(">>)(() => ");
                 }
-                AppendConcreteBaseTypeInfo(b, entry.DerivedType, coreAssembly, module, structural: false, handler: null);
+                AppendConcreteBaseTypeInfo(b, idx, entry.DerivedType, coreAssembly, module, structural: false, handler: null, contextPreserveInitOnly: contextPreserveInitOnly);
                 if (inlineBlock)
                     b.Append("))()");
             }

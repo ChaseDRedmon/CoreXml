@@ -106,7 +106,6 @@ public sealed class ZeroPrefixInitGenerationTests
             "public abstract class Model{public int Value{get;init;}}",
             "public struct Model{public int Value{get;init;}}",
             "public class Model{[XmlConstructor]public Model(){}public int Value{get;init;}}",
-            "public class Model{public Model(){}[XmlConstructor]private Model(int value){}public int Value{get;init;}}",
             "public class Model{public required int Value=23;public int Extra{get;init;}}",
             "public class Model{[System.Diagnostics.CodeAnalysis.SetsRequiredMembers]public Model(){}public required int Value{get;init;}}",
             "public class Model{[System.Diagnostics.CodeAnalysis.SetsRequiredMembers]public Model(){}public required int Field;public int Value{get;init;}}",

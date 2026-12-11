@@ -86,13 +86,14 @@ public sealed class AutomaticConstructorTests
     [Fact]
     public void Unsupported_automatic_shapes_do_not_probe_or_choose_a_different_constructor()
     {
-        foreach (var type in new[] { typeof(AutoOptionalMissing), typeof(AutoMismatch), typeof(AutoMany), typeof(AutoComputed), typeof(InheritedGenericRejected), typeof(AutoRef), typeof(AutoCaseCollision), typeof(AutoWireAlias) })
+        foreach (var type in new[] { typeof(AutoOptionalMissing), typeof(AutoMismatch), typeof(AutoMany), typeof(AutoComputed), typeof(InheritedGenericRejected), typeof(AutoCaseCollision), typeof(AutoWireAlias) })
         {
             var info = ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type)!; Assert.Null(info.CreateObjectWithArgs); Assert.Null(info.CreateObject);
             Assert.Throws<NotSupportedException>(() => S.Deserialize("<" + type.Name + "/>", type));
         }
-        Assert.Equal(0, AutoOptional.Created); Assert.Equal(0, AutoMany.Created); Assert.Equal(0, AutoRef.Created);
+        Assert.Equal(0, AutoOptional.Created); Assert.Equal(0, AutoMany.Created);
         Assert.Equal(8, S.Deserialize<AutoOptional>("<AutoOptional/>")!.Value); Assert.Equal(1, AutoOptional.Created);
+        Assert.Equal(42, S.Deserialize<AutoRef>("<AutoRef><Value>42</Value></AutoRef>")!.Value); Assert.Equal(1, AutoRef.Created);
     }
     [Fact]
     public void Unsupported_nested_plans_keep_legacy_parent_effects_and_never_create_the_child()

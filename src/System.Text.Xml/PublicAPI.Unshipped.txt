@@ -256,6 +256,8 @@ System.Text.Xml.Serialization.XmlAttributeAttribute.Namespace.set -> void
 System.Text.Xml.Serialization.XmlAttributeAttribute.XmlAttributeAttribute(string! name) -> void
 System.Text.Xml.Serialization.XmlConstructorAttribute
 System.Text.Xml.Serialization.XmlConstructorAttribute.XmlConstructorAttribute() -> void
+System.Text.Xml.Serialization.XmlIncludeMemberAttribute
+System.Text.Xml.Serialization.XmlIncludeMemberAttribute.XmlIncludeMemberAttribute() -> void
 System.Text.Xml.Serialization.XmlConverter
 System.Text.Xml.Serialization.XmlConverter.XmlConverter() -> void
 System.Text.Xml.Serialization.XmlConverter<T>
@@ -349,6 +351,8 @@ System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.IndentSize.get
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.IndentSize.set -> void
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.InferClosedTypePolymorphism.get -> bool
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.InferClosedTypePolymorphism.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.PreserveInitOnlyPropertyDefaults.get -> bool
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.PreserveInitOnlyPropertyDefaults.set -> void
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.MaxCharactersFromEntities.get -> long
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.MaxCharactersFromEntities.set -> void
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.MaxCharactersInDocument.get -> long
@@ -702,6 +706,7 @@ System.Text.Xml.XmlSerializerOptions.DefaultIgnoreCondition.set -> void
 System.Text.Xml.XmlSerializerOptions.DictionaryKeyPolicy.get -> System.Text.Xml.XmlNamingPolicy?
 System.Text.Xml.XmlSerializerOptions.DictionaryKeyPolicy.set -> void
 System.Text.Xml.XmlSerializerOptions.GetTypeInfo(System.Type! type) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo!
+System.Text.Xml.XmlSerializerOptions.GetTypeInfo<T>() -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>!
 System.Text.Xml.XmlSerializerOptions.IgnoreNullValues.get -> bool
 System.Text.Xml.XmlSerializerOptions.IgnoreNullValues.set -> void
 System.Text.Xml.XmlSerializerOptions.IgnoreReferenceCycles.get -> bool
@@ -712,6 +717,8 @@ System.Text.Xml.XmlSerializerOptions.IndentSize.get -> int
 System.Text.Xml.XmlSerializerOptions.IndentSize.set -> void
 System.Text.Xml.XmlSerializerOptions.InferClosedTypePolymorphism.get -> bool
 System.Text.Xml.XmlSerializerOptions.InferClosedTypePolymorphism.set -> void
+System.Text.Xml.XmlSerializerOptions.PreserveInitOnlyPropertyDefaults.get -> bool
+System.Text.Xml.XmlSerializerOptions.PreserveInitOnlyPropertyDefaults.set -> void
 System.Text.Xml.XmlSerializerOptions.IsReadOnly.get -> bool
 System.Text.Xml.XmlSerializerOptions.MakeReadOnly() -> void
 System.Text.Xml.XmlSerializerOptions.MakeReadOnly(bool populateMissingResolver) -> void
@@ -730,6 +737,7 @@ System.Text.Xml.XmlSerializerOptions.RespectNullableAnnotations.set -> void
 System.Text.Xml.XmlSerializerOptions.RespectRequiredConstructorParameters.get -> bool
 System.Text.Xml.XmlSerializerOptions.RespectRequiredConstructorParameters.set -> void
 System.Text.Xml.XmlSerializerOptions.TryGetTypeInfo(System.Type! type, out System.Text.Xml.Serialization.Metadata.XmlTypeInfo? typeInfo) -> bool
+System.Text.Xml.XmlSerializerOptions.TryGetTypeInfo<T>(out System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>? typeInfo) -> bool
 System.Text.Xml.XmlSerializerOptions.TypeInfoResolver.get -> System.Text.Xml.Serialization.Metadata.IXmlTypeInfoResolver?
 System.Text.Xml.XmlSerializerOptions.TypeInfoResolver.set -> void
 System.Text.Xml.XmlSerializerOptions.UnionClassifiers.get -> System.Collections.Generic.IList<System.Text.Xml.Serialization.XmlUnionTypeClassifierFactory!>!
