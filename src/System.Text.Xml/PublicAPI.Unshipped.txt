@@ -1,0 +1,1102 @@
+#nullable enable
+abstract System.Text.Xml.CoreXmlNameTable.Add(char[]! array, int offset, int length) -> string!
+abstract System.Text.Xml.CoreXmlNameTable.Add(string! value) -> string!
+abstract System.Text.Xml.CoreXmlNameTable.Get(char[]! array, int offset, int length) -> string?
+abstract System.Text.Xml.CoreXmlNameTable.Get(string! value) -> string?
+abstract System.Text.Xml.CoreXmlReader.AttributeCount.get -> int
+abstract System.Text.Xml.CoreXmlReader.BaseURI.get -> string!
+abstract System.Text.Xml.CoreXmlReader.Close() -> void
+abstract System.Text.Xml.CoreXmlReader.Depth.get -> int
+abstract System.Text.Xml.CoreXmlReader.EOF.get -> bool
+abstract System.Text.Xml.CoreXmlReader.GetAttribute(int i) -> string!
+abstract System.Text.Xml.CoreXmlReader.GetAttribute(string! name) -> string?
+abstract System.Text.Xml.CoreXmlReader.GetAttribute(string! name, string? namespaceURI) -> string?
+abstract System.Text.Xml.CoreXmlReader.GetNamespacesInScope(System.Text.Xml.CoreXmlNamespaceScope scope) -> System.Collections.Generic.IDictionary<string!, string!>!
+abstract System.Text.Xml.CoreXmlReader.HasValue.get -> bool
+abstract System.Text.Xml.CoreXmlReader.IsDefault.get -> bool
+abstract System.Text.Xml.CoreXmlReader.IsEmptyElement.get -> bool
+abstract System.Text.Xml.CoreXmlReader.LocalName.get -> string!
+abstract System.Text.Xml.CoreXmlReader.LookupNamespace(string! prefix) -> string?
+abstract System.Text.Xml.CoreXmlReader.LookupPrefix(string! namespaceName) -> string?
+abstract System.Text.Xml.CoreXmlReader.MoveToAttribute(int i) -> void
+abstract System.Text.Xml.CoreXmlReader.MoveToAttribute(string! name) -> bool
+abstract System.Text.Xml.CoreXmlReader.MoveToAttribute(string! name, string? ns) -> bool
+abstract System.Text.Xml.CoreXmlReader.MoveToElement() -> bool
+abstract System.Text.Xml.CoreXmlReader.MoveToFirstAttribute() -> bool
+abstract System.Text.Xml.CoreXmlReader.MoveToNextAttribute() -> bool
+abstract System.Text.Xml.CoreXmlReader.Name.get -> string!
+abstract System.Text.Xml.CoreXmlReader.NamespaceURI.get -> string!
+abstract System.Text.Xml.CoreXmlReader.NameTable.get -> System.Text.Xml.CoreXmlNameTable!
+abstract System.Text.Xml.CoreXmlReader.NodeType.get -> System.Text.Xml.CoreXmlNodeType
+abstract System.Text.Xml.CoreXmlReader.Prefix.get -> string!
+abstract System.Text.Xml.CoreXmlReader.QuoteChar.get -> char
+abstract System.Text.Xml.CoreXmlReader.Read() -> bool
+abstract System.Text.Xml.CoreXmlReader.ReadAsync() -> System.Threading.Tasks.Task<bool>!
+abstract System.Text.Xml.CoreXmlReader.ReadAttributeValue() -> bool
+abstract System.Text.Xml.CoreXmlReader.ReadState.get -> System.Text.Xml.CoreXmlReadState
+abstract System.Text.Xml.CoreXmlReader.Value.get -> string!
+abstract System.Text.Xml.CoreXmlReader.XmlLang.get -> string!
+abstract System.Text.Xml.CoreXmlReader.XmlSpace.get -> System.Text.Xml.CoreXmlSpace
+abstract System.Text.Xml.CoreXmlWriter.Flush() -> void
+abstract System.Text.Xml.CoreXmlWriter.LookupPrefix(string! ns) -> string?
+abstract System.Text.Xml.CoreXmlWriter.WriteBase64(byte[]! buffer, int index, int count) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteBinHex(byte[]! buffer, int index, int count) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteCData(string? text) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteCharEntity(char ch) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteChars(char[]! buffer, int index, int count) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteComment(string? text) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteDocType(string! name, string? pubid, string? sysid, string? subset) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteEndAttribute() -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteEndDocument() -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteEndElement() -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteEntityRef(string! name) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteFullEndElement() -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteName(string! name) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteNmToken(string! name) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteProcessingInstruction(string! name, string? text) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteQualifiedName(string! localName, string? ns) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteRaw(char[]! buffer, int index, int count) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteRaw(string! data) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteStartAttribute(string? prefix, string! localName, string? ns) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteStartDocument() -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteStartDocument(bool standalone) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteStartElement(string? prefix, string! localName, string? ns) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteState.get -> System.Text.Xml.CoreXmlWriteState
+abstract System.Text.Xml.CoreXmlWriter.WriteString(string? text) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteSurrogateCharEntity(char lowChar, char highChar) -> void
+abstract System.Text.Xml.CoreXmlWriter.WriteWhitespace(string? ws) -> void
+abstract System.Text.Xml.Serialization.XmlConverter.Type.get -> System.Type?
+abstract System.Text.Xml.Serialization.XmlConverter<T>.Read(System.Text.Xml.CoreXmlReader! reader, System.Text.Xml.XmlSerializerOptions! options) -> T?
+abstract System.Text.Xml.Serialization.XmlConverter<T>.Write(System.Text.Xml.CoreXmlWriter! writer, T value, System.Text.Xml.XmlSerializerOptions! options) -> void
+abstract System.Text.Xml.Serialization.XmlConverterFactory.CanConvert(System.Type! typeToConvert) -> bool
+abstract System.Text.Xml.Serialization.XmlConverterFactory.CreateConverter(System.Type! typeToConvert, System.Text.Xml.XmlSerializerOptions! options) -> System.Text.Xml.Serialization.XmlConverter?
+abstract System.Text.Xml.Serialization.XmlSerializerContext.GetTypeInfo(System.Type! type) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo?
+abstract System.Text.Xml.XmlNamingPolicy.ConvertName(string! name) -> string!
+const System.Text.Xml.Internal.CoreXmlFastHelper.XmlnsNamespace = "http://www.w3.org/2000/xmlns/" -> string!
+const System.Text.Xml.Internal.CoreXmlFastHelper.XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance" -> string!
+const System.Text.Xml.Serialization.Metadata.XmlTypeInfo.SupportsDirectAttributeHandlers = true -> bool
+const System.Text.Xml.Serialization.Metadata.XmlTypeInfo.SupportsDirectDefaultNamespaceHandlers = true -> bool
+const System.Text.Xml.Serialization.Metadata.XmlTypeInfo.SupportsDirectIntegralWidthHandlers = true -> bool
+const System.Text.Xml.Serialization.Metadata.XmlTypeInfo.SupportsDirectNullableAttributeHandlers = true -> bool
+const System.Text.Xml.Serialization.Metadata.XmlTypeInfo.SupportsDirectNullableElementHandlers = true -> bool
+const System.Text.Xml.Serialization.Metadata.XmlTypeInfo.SupportsDirectNullOmissionHandlers = true -> bool
+const System.Text.Xml.Serialization.Metadata.XmlTypeInfo.SupportsDirectTextHandlers = true -> bool
+const System.Text.Xml.Serialization.Metadata.XmlTypeInfo.SupportsDirectWideNumericHandlers = true -> bool
+override sealed System.Text.Xml.Serialization.XmlConverter<T>.Type.get -> System.Type!
+override sealed System.Text.Xml.Serialization.XmlConverterFactory.Type.get -> System.Type?
+override System.Text.Xml.Utf8XmlReaderOptions.Equals(object? obj) -> bool
+override System.Text.Xml.Utf8XmlReaderOptions.GetHashCode() -> int
+override System.Text.Xml.XmlDtdEntityUse.Equals(object? obj) -> bool
+override System.Text.Xml.XmlDtdEntityUse.GetHashCode() -> int
+override System.Text.Xml.XmlDtdEntityUse.ToString() -> string!
+override System.Text.Xml.XmlDtdNotation.Equals(object? obj) -> bool
+override System.Text.Xml.XmlDtdNotation.GetHashCode() -> int
+override System.Text.Xml.XmlDtdNotation.ToString() -> string!
+override System.Text.Xml.XmlDtdProcessingInstruction.Equals(object? obj) -> bool
+override System.Text.Xml.XmlDtdProcessingInstruction.GetHashCode() -> int
+override System.Text.Xml.XmlDtdProcessingInstruction.ToString() -> string!
+override System.Text.Xml.XmlDtdUnparsedEntity.Equals(object? obj) -> bool
+override System.Text.Xml.XmlDtdUnparsedEntity.GetHashCode() -> int
+override System.Text.Xml.XmlDtdUnparsedEntity.ToString() -> string!
+override System.Text.Xml.XmlDtdWhitespace.Equals(object? obj) -> bool
+override System.Text.Xml.XmlDtdWhitespace.GetHashCode() -> int
+override System.Text.Xml.XmlDtdWhitespace.ToString() -> string!
+override System.Text.Xml.XmlEncodedText.Equals(object? obj) -> bool
+override System.Text.Xml.XmlEncodedText.GetHashCode() -> int
+override System.Text.Xml.XmlEncodedText.ToString() -> string!
+override System.Text.Xml.XmlExpandedName.Equals(object? obj) -> bool
+override System.Text.Xml.XmlExpandedName.GetHashCode() -> int
+override System.Text.Xml.XmlExpandedName.ToString() -> string!
+static System.Text.Xml.Internal.CoreXmlFastHelper.ConsumeNilElement(System.Text.Xml.CoreXmlReader! reader) -> void
+static System.Text.Xml.Internal.CoreXmlFastHelper.Error(System.Text.Xml.CoreXmlReader! reader, string! message) -> System.Text.Xml.XmlProcessingException!
+static System.Text.Xml.Internal.CoreXmlFastHelper.IsNilElement(System.Text.Xml.CoreXmlReader! reader) -> bool
+static System.Text.Xml.Internal.CoreXmlFastHelper.IsXmlWhitespaceOrEmpty(string! text) -> bool
+static System.Text.Xml.Internal.CoreXmlFastHelper.ParseScalar(string! text, System.Type! targetType) -> object!
+static System.Text.Xml.Internal.CoreXmlFastHelper.ReadElementBase64(System.Text.Xml.CoreXmlReader! reader) -> byte[]!
+static System.Text.Xml.Internal.CoreXmlFastHelper.ReadElementBoolean(System.Text.Xml.CoreXmlReader! reader) -> bool
+static System.Text.Xml.Internal.CoreXmlFastHelper.ReadElementDecimal(System.Text.Xml.CoreXmlReader! reader) -> decimal
+static System.Text.Xml.Internal.CoreXmlFastHelper.ReadElementInt32(System.Text.Xml.CoreXmlReader! reader) -> int
+static System.Text.Xml.Internal.CoreXmlFastHelper.ReadElementInt64(System.Text.Xml.CoreXmlReader! reader) -> long
+static System.Text.Xml.Internal.CoreXmlFastHelper.ReadElementScalar(System.Text.Xml.CoreXmlReader! reader, System.Type! targetType) -> object!
+static System.Text.Xml.Internal.CoreXmlFastHelper.ReadElementString(System.Text.Xml.CoreXmlReader! reader) -> string!
+static System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementBase64(System.Text.Xml.CoreXmlReader! reader) -> byte[]!
+static System.Text.Xml.Internal.CoreXmlFastHelper.ReadTextElementString(System.Text.Xml.CoreXmlReader! reader) -> string!
+static System.Text.Xml.Internal.CoreXmlFastHelper.ThrowDuplicateMember(System.Text.Xml.CoreXmlReader! reader) -> void
+static System.Text.Xml.Internal.CoreXmlFastHelper.ThrowError(System.Text.Xml.CoreXmlReader! reader, string! message) -> void
+static System.Text.Xml.Internal.CoreXmlFastHelper.ThrowNullCannotRepresent(System.Text.Xml.CoreXmlReader! reader, System.Type! type) -> void
+static System.Text.Xml.Internal.CoreXmlFastHelper.ValidateScalarAttributes(System.Text.Xml.CoreXmlReader! reader, bool allowNil = true) -> void
+static System.Text.Xml.Internal.CoreXmlFastHelper.WriteBase64Element(System.Text.Xml.CoreXmlWriter! writer, string! name, string! ns, byte[]? value, bool ignoreNull) -> void
+static System.Text.Xml.Internal.CoreXmlFastHelper.WriteBooleanElement(System.Text.Xml.CoreXmlWriter! writer, string! name, string! ns, bool value) -> void
+static System.Text.Xml.Internal.CoreXmlFastHelper.WriteDecimalElement(System.Text.Xml.CoreXmlWriter! writer, string! name, string! ns, decimal value) -> void
+static System.Text.Xml.Internal.CoreXmlFastHelper.WriteFormattedAttribute(System.Text.Xml.CoreXmlWriter! writer, string! name, object! value, System.Type! actualType) -> void
+static System.Text.Xml.Internal.CoreXmlFastHelper.WriteFormattedElement(System.Text.Xml.CoreXmlWriter! writer, string! name, string! ns, object! value, System.Type! actualType) -> void
+static System.Text.Xml.Internal.CoreXmlFastHelper.WriteInt32Element(System.Text.Xml.CoreXmlWriter! writer, string! name, string! ns, int value) -> void
+static System.Text.Xml.Internal.CoreXmlFastHelper.WriteInt64Element(System.Text.Xml.CoreXmlWriter! writer, string! name, string! ns, long value) -> void
+static System.Text.Xml.Internal.CoreXmlFastHelper.WriteNilElement(System.Text.Xml.CoreXmlWriter! writer, string! name, string! ns) -> void
+static System.Text.Xml.Internal.CoreXmlFastHelper.WriteStringAttribute(System.Text.Xml.CoreXmlWriter! writer, string! name, string! value) -> void
+static System.Text.Xml.Internal.CoreXmlFastHelper.WriteStringElement(System.Text.Xml.CoreXmlWriter! writer, string! name, string! ns, string? value, bool ignoreNull) -> void
+static System.Text.Xml.Internal.CoreXmlFastHelper.WriteTextBase64(System.Text.Xml.CoreXmlWriter! writer, byte[]! value) -> void
+static System.Text.Xml.Internal.CoreXmlFastHelper.WriteTextFormatted(System.Text.Xml.CoreXmlWriter! writer, object! value, System.Type! actualType) -> void
+static System.Text.Xml.Internal.CoreXmlFastHelper.WriteTextString(System.Text.Xml.CoreXmlWriter! writer, string! value) -> void
+static System.Text.Xml.Internal.FastScalar.ParseBoolean(string! text) -> bool
+static System.Text.Xml.Internal.FastScalar.ParseByte(string! text) -> byte
+static System.Text.Xml.Internal.FastScalar.ParseDateTime(string! text) -> System.DateTime
+static System.Text.Xml.Internal.FastScalar.ParseDateTimeOffset(string! text) -> System.DateTimeOffset
+static System.Text.Xml.Internal.FastScalar.ParseDecimal(string! text) -> decimal
+static System.Text.Xml.Internal.FastScalar.ParseDouble(string! text) -> double
+static System.Text.Xml.Internal.FastScalar.ParseGuid(string! text) -> System.Guid
+static System.Text.Xml.Internal.FastScalar.ParseInt16(string! text) -> short
+static System.Text.Xml.Internal.FastScalar.ParseInt32(string! text) -> int
+static System.Text.Xml.Internal.FastScalar.ParseInt64(string! text) -> long
+static System.Text.Xml.Internal.FastScalar.ParseSByte(string! text) -> sbyte
+static System.Text.Xml.Internal.FastScalar.ParseSingle(string! text) -> float
+static System.Text.Xml.Internal.FastScalar.ParseTimeSpan(string! text) -> System.TimeSpan
+static System.Text.Xml.Internal.FastScalar.ParseUInt16(string! text) -> ushort
+static System.Text.Xml.Internal.FastScalar.ParseUInt32(string! text) -> uint
+static System.Text.Xml.Internal.FastScalar.ParseUInt64(string! text) -> ulong
+static System.Text.Xml.Internal.FastScalar.TryParseBoolean(string! text, out bool value) -> bool
+static System.Text.Xml.Internal.FastWriteValidation.Validate(string! value) -> void
+static System.Text.Xml.Internal.FastXmlEscape.AppendAttribute(System.Text.StringBuilder! sb, string! value) -> void
+static System.Text.Xml.Internal.FastXmlEscape.AppendText(System.Text.StringBuilder! sb, string! value) -> void
+static System.Text.Xml.Internal.FastXmlEscape.WriteAttribute(ref System.Text.Xml.Internal.FastUtf8Buffer buffer, string! value) -> void
+static System.Text.Xml.Internal.FastXmlEscape.WriteText(ref System.Text.Xml.Internal.FastUtf8Buffer buffer, string! value) -> void
+static System.Text.Xml.Internal.FastXmlReader.IsName(System.ReadOnlySpan<byte> name, string! expected) -> bool
+static System.Text.Xml.Internal.PipeStreamingHelper.CommitBuffer(System.IO.Pipelines.PipeWriter! writer, ref System.Text.Xml.Internal.FastUtf8Buffer sb) -> int
+static System.Text.Xml.Internal.PipeStreamingHelper.FlushChunkAsync(System.IO.Pipelines.PipeWriter! writer, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<bool>
+static System.Text.Xml.Internal.PipeStreamingHelper.FlushFinalAsync(System.IO.Pipelines.PipeWriter! writer, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask
+static System.Text.Xml.Internal.PipeStreamingHelper.FlushFinalTask(System.IO.Pipelines.PipeWriter! writer, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.Task!
+static System.Text.Xml.Internal.PipeStreamingHelper.WriteLargeBase64StreamingAsync(System.IO.Pipelines.PipeWriter! writer, byte[]! bytes, int flushThreshold, System.Threading.CancellationToken cancellationToken) -> System.Threading.Tasks.ValueTask<bool>
+static System.Text.Xml.Internal.PipeStreamingHelper.WriteLayout(System.IO.Pipelines.PipeWriter! writer, System.Text.Xml.XmlSerializerOptions! options, int depth) -> void
+static System.Text.Xml.Internal.PipeStreamingHelper.WriteSpan(System.IO.Pipelines.PipeWriter! writer, System.ReadOnlySpan<byte> bytes) -> void
+static System.Text.Xml.Internal.XmlThrowHelper.ThrowNullTextMember(string! memberName) -> void
+static System.Text.Xml.Internal.XmlThrowHelper.ThrowPolymorphismNotSupported() -> void
+static System.Text.Xml.Internal.XmlThrowHelper.ThrowRequiredAttributeNull(string! xmlName) -> void
+static System.Text.Xml.Internal.XmlThrowHelper.ThrowRequiredMemberNull(string! xmlName) -> void
+static System.Text.Xml.Schema.XmlSchemaProjection.Export(System.Text.Xml.Serialization.Metadata.XmlTypeInfo! typeInfo, System.Text.Xml.XmlSerializerOptions! options) -> string!
+static System.Text.Xml.Serialization.Metadata.ReflectionXmlTypeInfoResolver.Instance.get -> System.Text.Xml.Serialization.Metadata.ReflectionXmlTypeInfoResolver!
+static System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.Create<T>(string! name, System.Func<object!, T>! get, System.Action<object!, T>? set, System.Text.Xml.Serialization.Metadata.XmlMemberKind kind = System.Text.Xml.Serialization.Metadata.XmlMemberKind.Element, string! namespaceUri = "", bool isRequired = false, int order = 0, System.Func<object!, T, bool>? shouldSerialize = null) -> System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!
+static System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.Create<T>(string! name, System.Func<object!, T>! get, System.Action<object!, T>? set, System.Text.Xml.Serialization.Metadata.XmlMemberKind kind, string! namespaceUri, bool isRequired, int order, System.Func<object!, T, bool>? shouldSerialize, System.Text.Xml.Serialization.XmlIgnoreCondition? ignoreCondition) -> System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!
+static System.Text.Xml.Serialization.Metadata.XmlTypeInfoResolver.Combine(params System.ReadOnlySpan<System.Text.Xml.Serialization.Metadata.IXmlTypeInfoResolver?> resolvers) -> System.Text.Xml.Serialization.Metadata.IXmlTypeInfoResolver!
+static System.Text.Xml.Serialization.Metadata.XmlTypeInfoResolver.Combine(params System.Text.Xml.Serialization.Metadata.IXmlTypeInfoResolver?[]! resolvers) -> System.Text.Xml.Serialization.Metadata.IXmlTypeInfoResolver!
+static System.Text.Xml.Serialization.Metadata.XmlTypeInfoResolver.WithAddedModifier(this System.Text.Xml.Serialization.Metadata.IXmlTypeInfoResolver! resolver, System.Func<System.Text.Xml.Serialization.Metadata.XmlTypeInfo!, System.Text.Xml.Serialization.Metadata.XmlTypeInfo!>! modifier) -> System.Text.Xml.Serialization.Metadata.IXmlTypeInfoResolver!
+static System.Text.Xml.Utf8XmlReaderOptions.operator !=(System.Text.Xml.Utf8XmlReaderOptions left, System.Text.Xml.Utf8XmlReaderOptions right) -> bool
+static System.Text.Xml.Utf8XmlReaderOptions.operator ==(System.Text.Xml.Utf8XmlReaderOptions left, System.Text.Xml.Utf8XmlReaderOptions right) -> bool
+static System.Text.Xml.XmlDtdEntityUse.operator !=(System.Text.Xml.XmlDtdEntityUse? left, System.Text.Xml.XmlDtdEntityUse? right) -> bool
+static System.Text.Xml.XmlDtdEntityUse.operator ==(System.Text.Xml.XmlDtdEntityUse? left, System.Text.Xml.XmlDtdEntityUse? right) -> bool
+static System.Text.Xml.XmlDtdNotation.operator !=(System.Text.Xml.XmlDtdNotation? left, System.Text.Xml.XmlDtdNotation? right) -> bool
+static System.Text.Xml.XmlDtdNotation.operator ==(System.Text.Xml.XmlDtdNotation? left, System.Text.Xml.XmlDtdNotation? right) -> bool
+static System.Text.Xml.XmlDtdProcessingInstruction.operator !=(System.Text.Xml.XmlDtdProcessingInstruction? left, System.Text.Xml.XmlDtdProcessingInstruction? right) -> bool
+static System.Text.Xml.XmlDtdProcessingInstruction.operator ==(System.Text.Xml.XmlDtdProcessingInstruction? left, System.Text.Xml.XmlDtdProcessingInstruction? right) -> bool
+static System.Text.Xml.XmlDtdUnparsedEntity.operator !=(System.Text.Xml.XmlDtdUnparsedEntity? left, System.Text.Xml.XmlDtdUnparsedEntity? right) -> bool
+static System.Text.Xml.XmlDtdUnparsedEntity.operator ==(System.Text.Xml.XmlDtdUnparsedEntity? left, System.Text.Xml.XmlDtdUnparsedEntity? right) -> bool
+static System.Text.Xml.XmlDtdWhitespace.operator !=(System.Text.Xml.XmlDtdWhitespace? left, System.Text.Xml.XmlDtdWhitespace? right) -> bool
+static System.Text.Xml.XmlDtdWhitespace.operator ==(System.Text.Xml.XmlDtdWhitespace? left, System.Text.Xml.XmlDtdWhitespace? right) -> bool
+static System.Text.Xml.XmlEncodedText.EncodeAttributeValue(string! value) -> System.Text.Xml.XmlEncodedText
+static System.Text.Xml.XmlEncodedText.EncodeAttributeValue(System.ReadOnlySpan<byte> utf8Value) -> System.Text.Xml.XmlEncodedText
+static System.Text.Xml.XmlEncodedText.EncodeAttributeValue(System.ReadOnlySpan<char> value) -> System.Text.Xml.XmlEncodedText
+static System.Text.Xml.XmlEncodedText.EncodeName(string! value, System.Text.Xml.Xml10Edition edition = System.Text.Xml.Xml10Edition.Fifth) -> System.Text.Xml.XmlEncodedText
+static System.Text.Xml.XmlEncodedText.EncodeName(System.ReadOnlySpan<byte> utf8Value, System.Text.Xml.Xml10Edition edition = System.Text.Xml.Xml10Edition.Fifth) -> System.Text.Xml.XmlEncodedText
+static System.Text.Xml.XmlEncodedText.EncodeName(System.ReadOnlySpan<char> value, System.Text.Xml.Xml10Edition edition = System.Text.Xml.Xml10Edition.Fifth) -> System.Text.Xml.XmlEncodedText
+static System.Text.Xml.XmlEncodedText.EncodeQName(string! value, System.Text.Xml.Xml10Edition edition = System.Text.Xml.Xml10Edition.Fifth) -> System.Text.Xml.XmlEncodedText
+static System.Text.Xml.XmlEncodedText.EncodeQName(System.ReadOnlySpan<byte> utf8Value, System.Text.Xml.Xml10Edition edition = System.Text.Xml.Xml10Edition.Fifth) -> System.Text.Xml.XmlEncodedText
+static System.Text.Xml.XmlEncodedText.EncodeQName(System.ReadOnlySpan<char> value, System.Text.Xml.Xml10Edition edition = System.Text.Xml.Xml10Edition.Fifth) -> System.Text.Xml.XmlEncodedText
+static System.Text.Xml.XmlEncodedText.EncodeText(string! value) -> System.Text.Xml.XmlEncodedText
+static System.Text.Xml.XmlEncodedText.EncodeText(System.ReadOnlySpan<byte> utf8Value) -> System.Text.Xml.XmlEncodedText
+static System.Text.Xml.XmlEncodedText.EncodeText(System.ReadOnlySpan<char> value) -> System.Text.Xml.XmlEncodedText
+static System.Text.Xml.XmlEncodedText.operator !=(System.Text.Xml.XmlEncodedText left, System.Text.Xml.XmlEncodedText right) -> bool
+static System.Text.Xml.XmlEncodedText.operator ==(System.Text.Xml.XmlEncodedText left, System.Text.Xml.XmlEncodedText right) -> bool
+static System.Text.Xml.XmlExpandedName.operator !=(System.Text.Xml.XmlExpandedName? left, System.Text.Xml.XmlExpandedName? right) -> bool
+static System.Text.Xml.XmlExpandedName.operator ==(System.Text.Xml.XmlExpandedName? left, System.Text.Xml.XmlExpandedName? right) -> bool
+static System.Text.Xml.XmlNamingPolicy.CamelCase.get -> System.Text.Xml.XmlNamingPolicy!
+static System.Text.Xml.XmlNamingPolicy.KebabCaseLower.get -> System.Text.Xml.XmlNamingPolicy!
+static System.Text.Xml.XmlNamingPolicy.KebabCaseUpper.get -> System.Text.Xml.XmlNamingPolicy!
+static System.Text.Xml.XmlNamingPolicy.SnakeCaseLower.get -> System.Text.Xml.XmlNamingPolicy!
+static System.Text.Xml.XmlNamingPolicy.SnakeCaseUpper.get -> System.Text.Xml.XmlNamingPolicy!
+static System.Text.Xml.XmlSerializer.Deserialize(string! xml, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo! typeInfo) -> object?
+static System.Text.Xml.XmlSerializer.Deserialize(string! xml, System.Type! returnType, System.Text.Xml.Serialization.XmlSerializerContext! context) -> object?
+static System.Text.Xml.XmlSerializer.Deserialize(string! xml, System.Type! returnType, System.Text.Xml.XmlSerializerOptions? options = null) -> object?
+static System.Text.Xml.XmlSerializer.Deserialize(System.IO.Stream! xml, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo! typeInfo) -> object?
+static System.Text.Xml.XmlSerializer.Deserialize(System.IO.Stream! xml, System.Type! returnType, System.Text.Xml.Serialization.XmlSerializerContext! context) -> object?
+static System.Text.Xml.XmlSerializer.Deserialize(System.IO.Stream! xml, System.Type! returnType, System.Text.Xml.XmlSerializerOptions? options = null) -> object?
+static System.Text.Xml.XmlSerializer.Deserialize(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo! typeInfo) -> object?
+static System.Text.Xml.XmlSerializer.Deserialize(System.ReadOnlySpan<byte> utf8Xml, System.Type! returnType, System.Text.Xml.Serialization.XmlSerializerContext! context) -> object?
+static System.Text.Xml.XmlSerializer.Deserialize(System.ReadOnlySpan<byte> utf8Xml, System.Type! returnType, System.Text.Xml.XmlSerializerOptions? options = null) -> object?
+static System.Text.Xml.XmlSerializer.Deserialize(System.ReadOnlySpan<char> xml, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo! typeInfo) -> object?
+static System.Text.Xml.XmlSerializer.Deserialize(System.ReadOnlySpan<char> xml, System.Type! returnType, System.Text.Xml.Serialization.XmlSerializerContext! context) -> object?
+static System.Text.Xml.XmlSerializer.Deserialize(System.ReadOnlySpan<char> xml, System.Type! returnType, System.Text.Xml.XmlSerializerOptions? options = null) -> object?
+static System.Text.Xml.XmlSerializer.Deserialize(System.Text.Xml.CoreXmlReader! reader, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo! typeInfo) -> object?
+static System.Text.Xml.XmlSerializer.Deserialize(System.Text.Xml.CoreXmlReader! reader, System.Type! returnType, System.Text.Xml.Serialization.XmlSerializerContext! context) -> object?
+static System.Text.Xml.XmlSerializer.Deserialize(System.Text.Xml.CoreXmlReader! reader, System.Type! returnType, System.Text.Xml.XmlSerializerOptions? options = null) -> object?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(string! xml, System.Text.Xml.Serialization.XmlSerializerContext! context) -> T?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(string! xml, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo) -> T?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(string! xml, System.Text.Xml.XmlSerializerOptions? options = null) -> T?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(System.IO.Stream! xml, System.Text.Xml.Serialization.XmlSerializerContext! context) -> T?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(System.IO.Stream! xml, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo) -> T?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(System.IO.Stream! xml, System.Text.Xml.XmlSerializerOptions? options = null) -> T?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.Serialization.XmlSerializerContext! context) -> T?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo) -> T?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(System.ReadOnlySpan<byte> utf8Xml, System.Text.Xml.XmlSerializerOptions? options = null) -> T?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(System.ReadOnlySpan<char> xml, System.Text.Xml.Serialization.XmlSerializerContext! context) -> T?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(System.ReadOnlySpan<char> xml, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo) -> T?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(System.ReadOnlySpan<char> xml, System.Text.Xml.XmlSerializerOptions? options = null) -> T?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(System.Text.Xml.CoreXmlReader! reader, System.Text.Xml.Serialization.XmlSerializerContext! context) -> T?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(System.Text.Xml.CoreXmlReader! reader, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo) -> T?
+static System.Text.Xml.XmlSerializer.Deserialize<T>(System.Text.Xml.CoreXmlReader! reader, System.Text.Xml.XmlSerializerOptions? options = null) -> T?
+static System.Text.Xml.XmlSerializer.DeserializeAsync(System.IO.Pipelines.PipeReader! utf8Xml, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo! typeInfo, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<object?>
+static System.Text.Xml.XmlSerializer.DeserializeAsync(System.IO.Pipelines.PipeReader! utf8Xml, System.Type! returnType, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<object?>
+static System.Text.Xml.XmlSerializer.DeserializeAsync(System.IO.Pipelines.PipeReader! utf8Xml, System.Type! returnType, System.Text.Xml.XmlSerializerOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<object?>
+static System.Text.Xml.XmlSerializer.DeserializeAsync(System.IO.Stream! xml, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo! typeInfo, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<object?>
+static System.Text.Xml.XmlSerializer.DeserializeAsync(System.IO.Stream! xml, System.Type! returnType, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<object?>
+static System.Text.Xml.XmlSerializer.DeserializeAsync(System.IO.Stream! xml, System.Type! returnType, System.Text.Xml.XmlSerializerOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<object?>
+static System.Text.Xml.XmlSerializer.DeserializeAsync<T>(System.IO.Pipelines.PipeReader! utf8Xml, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<T?>
+static System.Text.Xml.XmlSerializer.DeserializeAsync<T>(System.IO.Pipelines.PipeReader! utf8Xml, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<T?>
+static System.Text.Xml.XmlSerializer.DeserializeAsync<T>(System.IO.Pipelines.PipeReader! utf8Xml, System.Text.Xml.XmlSerializerOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<T?>
+static System.Text.Xml.XmlSerializer.DeserializeAsync<T>(System.IO.Stream! xml, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<T?>
+static System.Text.Xml.XmlSerializer.DeserializeAsync<T>(System.IO.Stream! xml, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<T?>
+static System.Text.Xml.XmlSerializer.DeserializeAsync<T>(System.IO.Stream! xml, System.Text.Xml.XmlSerializerOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask<T?>
+static System.Text.Xml.XmlSerializer.DeserializeAsyncEnumerable<T>(System.IO.Stream! xml, System.Text.Xml.XmlSerializerOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Collections.Generic.IAsyncEnumerable<T?>!
+static System.Text.Xml.XmlSerializer.Serialize(object? value, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo! typeInfo) -> string!
+static System.Text.Xml.XmlSerializer.Serialize(object? value, System.Type! inputType, System.Text.Xml.Serialization.XmlSerializerContext! context) -> string!
+static System.Text.Xml.XmlSerializer.Serialize(object? value, System.Type! inputType, System.Text.Xml.XmlSerializerOptions? options = null) -> string!
+static System.Text.Xml.XmlSerializer.Serialize(System.IO.Stream! utf8Xml, object? value, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo! typeInfo) -> void
+static System.Text.Xml.XmlSerializer.Serialize(System.IO.Stream! utf8Xml, object? value, System.Type! inputType, System.Text.Xml.Serialization.XmlSerializerContext! context) -> void
+static System.Text.Xml.XmlSerializer.Serialize(System.IO.Stream! utf8Xml, object? value, System.Type! inputType, System.Text.Xml.XmlSerializerOptions? options = null) -> void
+static System.Text.Xml.XmlSerializer.Serialize(System.Text.Xml.CoreXmlWriter! writer, object? value, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo! typeInfo) -> void
+static System.Text.Xml.XmlSerializer.Serialize(System.Text.Xml.CoreXmlWriter! writer, object? value, System.Type! inputType, System.Text.Xml.Serialization.XmlSerializerContext! context) -> void
+static System.Text.Xml.XmlSerializer.Serialize(System.Text.Xml.CoreXmlWriter! writer, object? value, System.Type! inputType, System.Text.Xml.XmlSerializerOptions? options = null) -> void
+static System.Text.Xml.XmlSerializer.Serialize<T>(System.IO.Stream! utf8Xml, T value, System.Text.Xml.Serialization.XmlSerializerContext! context) -> void
+static System.Text.Xml.XmlSerializer.Serialize<T>(System.IO.Stream! utf8Xml, T value, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo) -> void
+static System.Text.Xml.XmlSerializer.Serialize<T>(System.IO.Stream! utf8Xml, T value, System.Text.Xml.XmlSerializerOptions? options = null) -> void
+static System.Text.Xml.XmlSerializer.Serialize<T>(System.Text.Xml.CoreXmlWriter! writer, T value, System.Text.Xml.Serialization.XmlSerializerContext! context) -> void
+static System.Text.Xml.XmlSerializer.Serialize<T>(System.Text.Xml.CoreXmlWriter! writer, T value, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo) -> void
+static System.Text.Xml.XmlSerializer.Serialize<T>(System.Text.Xml.CoreXmlWriter! writer, T value, System.Text.Xml.XmlSerializerOptions? options = null) -> void
+static System.Text.Xml.XmlSerializer.Serialize<T>(T value, System.Text.Xml.Serialization.XmlSerializerContext! context) -> string!
+static System.Text.Xml.XmlSerializer.Serialize<T>(T value, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo) -> string!
+static System.Text.Xml.XmlSerializer.Serialize<T>(T value, System.Text.Xml.XmlSerializerOptions? options = null) -> string!
+static System.Text.Xml.XmlSerializer.SerializeAsync(System.IO.Pipelines.PipeWriter! utf8Xml, object? value, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo! typeInfo, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static System.Text.Xml.XmlSerializer.SerializeAsync(System.IO.Pipelines.PipeWriter! utf8Xml, object? value, System.Type! inputType, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static System.Text.Xml.XmlSerializer.SerializeAsync(System.IO.Pipelines.PipeWriter! utf8Xml, object? value, System.Type! inputType, System.Text.Xml.XmlSerializerOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static System.Text.Xml.XmlSerializer.SerializeAsync(System.IO.Stream! utf8Xml, object? value, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo! typeInfo, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static System.Text.Xml.XmlSerializer.SerializeAsync(System.IO.Stream! utf8Xml, object? value, System.Type! inputType, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static System.Text.Xml.XmlSerializer.SerializeAsync(System.IO.Stream! utf8Xml, object? value, System.Type! inputType, System.Text.Xml.XmlSerializerOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static System.Text.Xml.XmlSerializer.SerializeAsync<T>(System.IO.Pipelines.PipeWriter! utf8Xml, T value, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static System.Text.Xml.XmlSerializer.SerializeAsync<T>(System.IO.Pipelines.PipeWriter! utf8Xml, T value, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static System.Text.Xml.XmlSerializer.SerializeAsync<T>(System.IO.Pipelines.PipeWriter! utf8Xml, T value, System.Text.Xml.XmlSerializerOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static System.Text.Xml.XmlSerializer.SerializeAsync<T>(System.IO.Stream! utf8Xml, T value, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static System.Text.Xml.XmlSerializer.SerializeAsync<T>(System.IO.Stream! utf8Xml, T value, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static System.Text.Xml.XmlSerializer.SerializeAsync<T>(System.IO.Stream! utf8Xml, T value, System.Text.Xml.XmlSerializerOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static System.Text.Xml.XmlSerializer.SerializeToUtf8Bytes(object? value, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo! typeInfo) -> byte[]!
+static System.Text.Xml.XmlSerializer.SerializeToUtf8Bytes(object? value, System.Type! inputType, System.Text.Xml.Serialization.XmlSerializerContext! context) -> byte[]!
+static System.Text.Xml.XmlSerializer.SerializeToUtf8Bytes(object? value, System.Type! inputType, System.Text.Xml.XmlSerializerOptions? options = null) -> byte[]!
+static System.Text.Xml.XmlSerializer.SerializeToUtf8Bytes<T>(T value, System.Text.Xml.Serialization.XmlSerializerContext! context) -> byte[]!
+static System.Text.Xml.XmlSerializer.SerializeToUtf8Bytes<T>(T value, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo) -> byte[]!
+static System.Text.Xml.XmlSerializer.SerializeToUtf8Bytes<T>(T value, System.Text.Xml.XmlSerializerOptions? options = null) -> byte[]!
+static System.Text.Xml.XmlSerializerOptions.Default.get -> System.Text.Xml.XmlSerializerOptions!
+System.Text.Xml.CoreXmlConformanceLevel
+System.Text.Xml.CoreXmlConformanceLevel.Auto = 0 -> System.Text.Xml.CoreXmlConformanceLevel
+System.Text.Xml.CoreXmlConformanceLevel.Document = 2 -> System.Text.Xml.CoreXmlConformanceLevel
+System.Text.Xml.CoreXmlConformanceLevel.Fragment = 1 -> System.Text.Xml.CoreXmlConformanceLevel
+System.Text.Xml.CoreXmlNamespaceScope
+System.Text.Xml.CoreXmlNamespaceScope.All = 0 -> System.Text.Xml.CoreXmlNamespaceScope
+System.Text.Xml.CoreXmlNamespaceScope.ExcludeXml = 1 -> System.Text.Xml.CoreXmlNamespaceScope
+System.Text.Xml.CoreXmlNamespaceScope.Local = 2 -> System.Text.Xml.CoreXmlNamespaceScope
+System.Text.Xml.CoreXmlNameTable
+System.Text.Xml.CoreXmlNameTable.CoreXmlNameTable() -> void
+System.Text.Xml.CoreXmlNewLineHandling
+System.Text.Xml.CoreXmlNewLineHandling.Entitize = 1 -> System.Text.Xml.CoreXmlNewLineHandling
+System.Text.Xml.CoreXmlNewLineHandling.None = 2 -> System.Text.Xml.CoreXmlNewLineHandling
+System.Text.Xml.CoreXmlNewLineHandling.Replace = 0 -> System.Text.Xml.CoreXmlNewLineHandling
+System.Text.Xml.CoreXmlNodeType
+System.Text.Xml.CoreXmlNodeType.Attribute = 2 -> System.Text.Xml.CoreXmlNodeType
+System.Text.Xml.CoreXmlNodeType.CDATA = 4 -> System.Text.Xml.CoreXmlNodeType
+System.Text.Xml.CoreXmlNodeType.Comment = 8 -> System.Text.Xml.CoreXmlNodeType
+System.Text.Xml.CoreXmlNodeType.DocumentType = 10 -> System.Text.Xml.CoreXmlNodeType
+System.Text.Xml.CoreXmlNodeType.Element = 1 -> System.Text.Xml.CoreXmlNodeType
+System.Text.Xml.CoreXmlNodeType.EndElement = 15 -> System.Text.Xml.CoreXmlNodeType
+System.Text.Xml.CoreXmlNodeType.EndEntity = 16 -> System.Text.Xml.CoreXmlNodeType
+System.Text.Xml.CoreXmlNodeType.EntityReference = 5 -> System.Text.Xml.CoreXmlNodeType
+System.Text.Xml.CoreXmlNodeType.None = 0 -> System.Text.Xml.CoreXmlNodeType
+System.Text.Xml.CoreXmlNodeType.ProcessingInstruction = 7 -> System.Text.Xml.CoreXmlNodeType
+System.Text.Xml.CoreXmlNodeType.SignificantWhitespace = 14 -> System.Text.Xml.CoreXmlNodeType
+System.Text.Xml.CoreXmlNodeType.Text = 3 -> System.Text.Xml.CoreXmlNodeType
+System.Text.Xml.CoreXmlNodeType.Whitespace = 13 -> System.Text.Xml.CoreXmlNodeType
+System.Text.Xml.CoreXmlNodeType.XmlDeclaration = 17 -> System.Text.Xml.CoreXmlNodeType
+System.Text.Xml.CoreXmlReader
+System.Text.Xml.CoreXmlReader.CoreXmlReader() -> void
+System.Text.Xml.CoreXmlReader.Dispose() -> void
+System.Text.Xml.CoreXmlReaderSettings
+System.Text.Xml.CoreXmlReaderSettings.AllowDtd.get -> bool
+System.Text.Xml.CoreXmlReaderSettings.Async.get -> bool
+System.Text.Xml.CoreXmlReaderSettings.CheckCharacters.get -> bool
+System.Text.Xml.CoreXmlReaderSettings.CloseInput.get -> bool
+System.Text.Xml.CoreXmlReaderSettings.EventObservation.get -> bool
+System.Text.Xml.CoreXmlReaderSettings.MaxCharactersFromEntities.get -> long
+System.Text.Xml.CoreXmlReaderSettings.MaxCharactersInDocument.get -> long
+System.Text.Xml.CoreXmlReaderSettings.MaxContentModelDepth.get -> int
+System.Text.Xml.CoreXmlReaderSettings.MaxDepth.get -> int
+System.Text.Xml.CoreXmlReaderSettings.MaxEntityDepth.get -> int
+System.Text.Xml.CoreXmlReaderSettings.XmlEdition.get -> System.Text.Xml.Xml10Edition
+System.Text.Xml.CoreXmlReadState
+System.Text.Xml.CoreXmlReadState.Closed = 4 -> System.Text.Xml.CoreXmlReadState
+System.Text.Xml.CoreXmlReadState.EndOfFile = 3 -> System.Text.Xml.CoreXmlReadState
+System.Text.Xml.CoreXmlReadState.Error = 2 -> System.Text.Xml.CoreXmlReadState
+System.Text.Xml.CoreXmlReadState.Initial = 0 -> System.Text.Xml.CoreXmlReadState
+System.Text.Xml.CoreXmlReadState.Interactive = 1 -> System.Text.Xml.CoreXmlReadState
+System.Text.Xml.CoreXmlSpace
+System.Text.Xml.CoreXmlSpace.Default = 1 -> System.Text.Xml.CoreXmlSpace
+System.Text.Xml.CoreXmlSpace.None = 0 -> System.Text.Xml.CoreXmlSpace
+System.Text.Xml.CoreXmlSpace.Preserve = 2 -> System.Text.Xml.CoreXmlSpace
+System.Text.Xml.CoreXmlWriter
+System.Text.Xml.CoreXmlWriter.CoreXmlWriter() -> void
+System.Text.Xml.CoreXmlWriter.Dispose() -> void
+System.Text.Xml.CoreXmlWriter.WriteAttributeString(string! localName, string? ns, string? value) -> void
+System.Text.Xml.CoreXmlWriter.WriteAttributeString(string! localName, string? value) -> void
+System.Text.Xml.CoreXmlWriter.WriteAttributeString(string? prefix, string! localName, string? ns, string? value) -> void
+System.Text.Xml.CoreXmlWriter.WriteElementString(string! localName, string? ns, string? value) -> void
+System.Text.Xml.CoreXmlWriter.WriteElementString(string! localName, string? value) -> void
+System.Text.Xml.CoreXmlWriter.WriteElementString(string? prefix, string! localName, string? ns, string? value) -> void
+System.Text.Xml.CoreXmlWriter.WriteStartAttribute(string! localName) -> void
+System.Text.Xml.CoreXmlWriter.WriteStartAttribute(string! localName, string? ns) -> void
+System.Text.Xml.CoreXmlWriter.WriteStartElement(string! localName) -> void
+System.Text.Xml.CoreXmlWriter.WriteStartElement(string! localName, string? ns) -> void
+System.Text.Xml.CoreXmlWriterSettings
+System.Text.Xml.CoreXmlWriterSettings.Async.get -> bool
+System.Text.Xml.CoreXmlWriterSettings.CheckCharacters.get -> bool
+System.Text.Xml.CoreXmlWriterSettings.CloseOutput.get -> bool
+System.Text.Xml.CoreXmlWriterSettings.ConformanceLevel.get -> System.Text.Xml.CoreXmlConformanceLevel
+System.Text.Xml.CoreXmlWriterSettings.Encoding.get -> System.Text.Encoding!
+System.Text.Xml.CoreXmlWriterSettings.Indent.get -> bool
+System.Text.Xml.CoreXmlWriterSettings.NewLineHandling.get -> System.Text.Xml.CoreXmlNewLineHandling
+System.Text.Xml.CoreXmlWriterSettings.OmitXmlDeclaration.get -> bool
+System.Text.Xml.CoreXmlWriterSettings.XmlEdition.get -> System.Text.Xml.Xml10Edition
+System.Text.Xml.CoreXmlWriteState
+System.Text.Xml.CoreXmlWriteState.Attribute = 3 -> System.Text.Xml.CoreXmlWriteState
+System.Text.Xml.CoreXmlWriteState.Closed = 5 -> System.Text.Xml.CoreXmlWriteState
+System.Text.Xml.CoreXmlWriteState.Content = 4 -> System.Text.Xml.CoreXmlWriteState
+System.Text.Xml.CoreXmlWriteState.Element = 2 -> System.Text.Xml.CoreXmlWriteState
+System.Text.Xml.CoreXmlWriteState.Error = 6 -> System.Text.Xml.CoreXmlWriteState
+System.Text.Xml.CoreXmlWriteState.Prolog = 1 -> System.Text.Xml.CoreXmlWriteState
+System.Text.Xml.CoreXmlWriteState.Start = 0 -> System.Text.Xml.CoreXmlWriteState
+System.Text.Xml.ICoreXmlNamespaceResolver
+System.Text.Xml.ICoreXmlNamespaceResolver.GetNamespacesInScope(System.Text.Xml.CoreXmlNamespaceScope scope) -> System.Collections.Generic.IDictionary<string!, string!>!
+System.Text.Xml.ICoreXmlNamespaceResolver.LookupNamespace(string! prefix) -> string?
+System.Text.Xml.ICoreXmlNamespaceResolver.LookupPrefix(string! namespaceName) -> string?
+System.Text.Xml.Internal.CoreXmlFastHelper
+System.Text.Xml.Internal.FastScalar
+System.Text.Xml.Internal.FastUtf8Buffer
+System.Text.Xml.Internal.FastUtf8Buffer.Advance(int count) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.CopyTo(System.Buffers.IBufferWriter<byte>! destination) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.Dispose() -> void
+System.Text.Xml.Internal.FastUtf8Buffer.FastUtf8Buffer() -> void
+System.Text.Xml.Internal.FastUtf8Buffer.FastUtf8Buffer(System.Span<byte> initialBuffer) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.GetSpan(int sizeHint) -> System.Span<byte>
+System.Text.Xml.Internal.FastUtf8Buffer.Length.get -> int
+System.Text.Xml.Internal.FastUtf8Buffer.Length.set -> void
+System.Text.Xml.Internal.FastUtf8Buffer.ToArray() -> byte[]!
+System.Text.Xml.Internal.FastUtf8Buffer.ToUtf16String() -> string!
+System.Text.Xml.Internal.FastUtf8Buffer.Write(System.ReadOnlySpan<byte> utf8) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteBase64(System.ReadOnlySpan<byte> bytes) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteByte(byte value) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteFormat(byte value) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteFormat(decimal value) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteFormat(double value) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteFormat(float value) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteFormat(int value) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteFormat(long value) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteFormat(sbyte value) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteFormat(short value) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteFormat(System.DateTime value) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteFormat(System.DateTimeOffset value) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteFormat(System.Guid value) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteFormat(System.TimeSpan value) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteFormat(uint value) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteFormat(ulong value) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteFormat(ushort value) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteNewLine(string! newLine) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WriteNewLineAndIndent(string! newLine, char indentChar, int count) -> void
+System.Text.Xml.Internal.FastUtf8Buffer.WrittenSpan.get -> System.ReadOnlySpan<byte>
+System.Text.Xml.Internal.FastWriteValidation
+System.Text.Xml.Internal.FastXmlEscape
+System.Text.Xml.Internal.FastXmlReader
+System.Text.Xml.Internal.FastXmlReader.AtDocumentEnd() -> bool
+System.Text.Xml.Internal.FastXmlReader.FastXmlReader() -> void
+System.Text.Xml.Internal.FastXmlReader.FastXmlReader(byte[]! bytes) -> void
+System.Text.Xml.Internal.FastXmlReader.FastXmlReader(System.ReadOnlySpan<byte> bytes) -> void
+System.Text.Xml.Internal.FastXmlReader.HasAttributes.get -> bool
+System.Text.Xml.Internal.FastXmlReader.HasNamespacePrefix.get -> bool
+System.Text.Xml.Internal.FastXmlReader.IsNilElement() -> bool
+System.Text.Xml.Internal.FastXmlReader.IsSelfClosing.get -> bool
+System.Text.Xml.Internal.FastXmlReader.NamespaceUri.get -> string?
+System.Text.Xml.Internal.FastXmlReader.NextTag(out System.ReadOnlySpan<byte> name) -> bool
+System.Text.Xml.Internal.FastXmlReader.ReadAttribute(string! name) -> string?
+System.Text.Xml.Internal.FastXmlReader.ReadText() -> string!
+System.Text.Xml.Internal.FastXmlReader.SkipElement() -> void
+System.Text.Xml.Internal.FastXmlReader.SkipRootOpenTag() -> System.ReadOnlySpan<byte>
+System.Text.Xml.Internal.FastXmlReader.StructuralError.get -> bool
+System.Text.Xml.Internal.FastXmlReader.TryConsumeNilElementBody() -> bool
+System.Text.Xml.Internal.FastXmlReader.TryReadBase64(out byte[]! value) -> bool
+System.Text.Xml.Internal.FastXmlReader.TryReadBoolean(out bool value) -> bool
+System.Text.Xml.Internal.FastXmlReader.TryReadDateTime(out System.DateTime value) -> bool
+System.Text.Xml.Internal.FastXmlReader.TryReadDateTimeOffset(out System.DateTimeOffset value) -> bool
+System.Text.Xml.Internal.FastXmlReader.TryReadDecimal(out decimal value) -> bool
+System.Text.Xml.Internal.FastXmlReader.TryReadDouble(out double value) -> bool
+System.Text.Xml.Internal.FastXmlReader.TryReadFloat(out float value) -> bool
+System.Text.Xml.Internal.FastXmlReader.TryReadGuid(out System.Guid value) -> bool
+System.Text.Xml.Internal.FastXmlReader.TryReadInt32(out int value) -> bool
+System.Text.Xml.Internal.FastXmlReader.TryReadInt64(out long value) -> bool
+System.Text.Xml.Internal.FastXmlReader.TrySkipElement(System.ReadOnlySpan<byte> tagName) -> bool
+System.Text.Xml.Internal.PendingBuffer<T>
+System.Text.Xml.Internal.PendingBuffer<T>.AddSlot() -> T
+System.Text.Xml.Internal.PendingBuffer<T>.Count.get -> int
+System.Text.Xml.Internal.PendingBuffer<T>.Dispose() -> void
+System.Text.Xml.Internal.PendingBuffer<T>.MutableSpan.get -> System.Span<T>
+System.Text.Xml.Internal.PendingBuffer<T>.PendingBuffer() -> void
+System.Text.Xml.Internal.PendingBuffer<T>.Span.get -> System.ReadOnlySpan<T>
+System.Text.Xml.Internal.PipeStreamingHelper
+System.Text.Xml.Internal.XmlThrowHelper
+System.Text.Xml.Schema.XmlSchemaProjection
+System.Text.Xml.Serialization.IXmlOnDeserialized
+System.Text.Xml.Serialization.IXmlOnDeserialized.OnDeserialized() -> void
+System.Text.Xml.Serialization.IXmlOnDeserializing
+System.Text.Xml.Serialization.IXmlOnDeserializing.OnDeserializing() -> void
+System.Text.Xml.Serialization.IXmlOnSerialized
+System.Text.Xml.Serialization.IXmlOnSerialized.OnSerialized() -> void
+System.Text.Xml.Serialization.IXmlOnSerializing
+System.Text.Xml.Serialization.IXmlOnSerializing.OnSerializing() -> void
+System.Text.Xml.Serialization.Metadata.IXmlTypeInfoResolver
+System.Text.Xml.Serialization.Metadata.IXmlTypeInfoResolver.GetTypeInfo(System.Type! type) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo?
+System.Text.Xml.Serialization.Metadata.ReflectionXmlTypeInfoResolver
+System.Text.Xml.Serialization.Metadata.ReflectionXmlTypeInfoResolver.GetTypeInfo(System.Type! type) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo?
+System.Text.Xml.Serialization.Metadata.ReflectionXmlTypeInfoResolver.ReflectionXmlTypeInfoResolver() -> void
+System.Text.Xml.Serialization.Metadata.XmlMemberKind
+System.Text.Xml.Serialization.Metadata.XmlMemberKind.Attribute = 1 -> System.Text.Xml.Serialization.Metadata.XmlMemberKind
+System.Text.Xml.Serialization.Metadata.XmlMemberKind.Element = 0 -> System.Text.Xml.Serialization.Metadata.XmlMemberKind
+System.Text.Xml.Serialization.Metadata.XmlMemberKind.Text = 2 -> System.Text.Xml.Serialization.Metadata.XmlMemberKind
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.CollectionItemName.get -> string?
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.CollectionItemNamespace.get -> string?
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.Get.get -> System.Func<object!, object?>!
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.IgnoreCondition.get -> System.Text.Xml.Serialization.XmlIgnoreCondition?
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.IsGetNullable.get -> bool
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.IsRequired.get -> bool
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.IsSetNullable.get -> bool
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.IsUnwrappedCollection.get -> bool
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.Kind.get -> System.Text.Xml.Serialization.Metadata.XmlMemberKind
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.Name.get -> string!
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.NamespaceUri.get -> string!
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.ObjectCreationHandling.get -> System.Text.Xml.Serialization.XmlObjectCreationHandling
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.Order.get -> int
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.PropertyType.get -> System.Type!
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.Set.get -> System.Action<object!, object?>?
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.ShouldSerialize.get -> System.Func<object!, object?, bool>?
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.WithCollectionItem(string? elementName, string? namespaceUri = null) -> System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.WithUnwrappedCollection() -> System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.XmlPropertyInfo(string! name, System.Type! propertyType, System.Func<object!, object?>! get, System.Action<object!, object?>? set, System.Text.Xml.Serialization.Metadata.XmlMemberKind kind = System.Text.Xml.Serialization.Metadata.XmlMemberKind.Element, string! namespaceUri = "", bool isRequired = false) -> void
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.XmlPropertyInfo(string! name, System.Type! propertyType, System.Func<object!, object?>! get, System.Action<object!, object?>? set, System.Text.Xml.Serialization.Metadata.XmlMemberKind kind, string! namespaceUri, bool isRequired, int order) -> void
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.XmlPropertyInfo(string! name, System.Type! propertyType, System.Func<object!, object?>! get, System.Action<object!, object?>? set, System.Text.Xml.Serialization.Metadata.XmlMemberKind kind, string! namespaceUri, bool isRequired, int order, System.Func<object!, object?, bool>? shouldSerialize) -> void
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.XmlPropertyInfo(string! name, System.Type! propertyType, System.Func<object!, object?>! get, System.Action<object!, object?>? set, System.Text.Xml.Serialization.Metadata.XmlMemberKind kind, string! namespaceUri, bool isRequired, int order, System.Func<object!, object?, bool>? shouldSerialize, bool isGetNullable, bool isSetNullable) -> void
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.XmlPropertyInfo(string! name, System.Type! propertyType, System.Func<object!, object?>! get, System.Action<object!, object?>? set, System.Text.Xml.Serialization.Metadata.XmlMemberKind kind, string! namespaceUri, bool isRequired, int order, System.Func<object!, object?, bool>? shouldSerialize, bool isGetNullable, bool isSetNullable, System.Text.Xml.Serialization.XmlIgnoreCondition? ignoreCondition) -> void
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.XmlPropertyInfo(string! name, System.Type! propertyType, System.Func<object!, object?>! get, System.Action<object!, object?>? set, System.Text.Xml.Serialization.Metadata.XmlMemberKind kind, string! namespaceUri, bool isRequired, int order, System.Func<object!, object?, bool>? shouldSerialize, bool isGetNullable, bool isSetNullable, System.Text.Xml.Serialization.XmlIgnoreCondition? ignoreCondition, System.Text.Xml.Serialization.XmlObjectCreationHandling objectCreationHandling) -> void
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.ConstructorParameterDefaults.get -> System.Collections.Generic.IReadOnlyList<object?>!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.ConstructorParameters.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.CreateObject.get -> System.Func<object!>?
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.CreateObjectWithArgs.get -> System.Func<object?[]!, object!>?
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.DerivedTypes.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.Serialization.Metadata.XmlTypeInfo!>?
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.OnDeserialized.get -> System.Action<object!>?
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.OnDeserializing.get -> System.Action<object!>?
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.OnSerialized.get -> System.Action<object!>?
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.OnSerializing.get -> System.Action<object!>?
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.Properties.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.RequiredConstructorParameters.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.RootName.get -> System.Text.Xml.XmlExpandedName!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.Type.get -> System.Type!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.UnmappedMemberHandling.get -> System.Text.Xml.XmlUnmappedMemberHandling?
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.WithDerivedTypes(System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, System.Text.Xml.Serialization.Metadata.XmlTypeInfo!>>! derivedTypes) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.XmlTypeInfo(System.Type! type, string! rootName, System.Func<object!>? createObject, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! properties, string! namespaceUri = "") -> void
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.XmlTypeInfo(System.Type! type, string! rootName, System.Func<object!>? createObject, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! properties, string! namespaceUri, System.Action<object!>? onSerializing, System.Action<object!>? onSerialized, System.Action<object!>? onDeserializing, System.Action<object!>? onDeserialized) -> void
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.XmlTypeInfo(System.Type! type, string! rootName, System.Func<object!>? createObject, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! properties, string! namespaceUri, System.Action<object!>? onSerializing, System.Action<object!>? onSerialized, System.Action<object!>? onDeserializing, System.Action<object!>? onDeserialized, System.Text.Xml.XmlUnmappedMemberHandling? unmappedMemberHandling) -> void
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.XmlTypeInfo(System.Type! type, string! rootName, System.Func<object!>? createObject, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! properties, string! namespaceUri, System.Action<object!>? onSerializing, System.Action<object!>? onSerialized, System.Action<object!>? onDeserializing, System.Action<object!>? onDeserialized, System.Text.Xml.XmlUnmappedMemberHandling? unmappedMemberHandling, System.Func<object?[]!, object!>! createObjectWithArgs, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! constructorParameters, System.Collections.Generic.IEnumerable<object?>! constructorParameterDefaults) -> void
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.XmlTypeInfo(System.Type! type, string! rootName, System.Func<object!>? createObject, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! properties, string! namespaceUri, System.Action<object!>? onSerializing, System.Action<object!>? onSerialized, System.Action<object!>? onDeserializing, System.Action<object!>? onDeserialized, System.Text.Xml.XmlUnmappedMemberHandling? unmappedMemberHandling, System.Func<object?[]!, object!>! createObjectWithArgs, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! constructorParameters, System.Collections.Generic.IEnumerable<object?>! constructorParameterDefaults, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! requiredConstructorParameters) -> void
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.WithDerivedTypes(System.Collections.Generic.IEnumerable<System.Collections.Generic.KeyValuePair<string!, System.Text.Xml.Serialization.Metadata.XmlTypeInfo!>>! derivedTypes) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.XmlTypeInfo(string! rootName, System.Func<T>? createObject, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! properties, string! namespaceUri = "") -> void
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.XmlTypeInfo(string! rootName, System.Func<T>? createObject, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! properties, string! namespaceUri, System.Action<object!>? onSerializing, System.Action<object!>? onSerialized, System.Action<object!>? onDeserializing, System.Action<object!>? onDeserialized) -> void
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.XmlTypeInfo(string! rootName, System.Func<T>? createObject, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! properties, string! namespaceUri, System.Action<object!>? onSerializing, System.Action<object!>? onSerialized, System.Action<object!>? onDeserializing, System.Action<object!>? onDeserialized, System.Text.Xml.XmlUnmappedMemberHandling? unmappedMemberHandling) -> void
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.XmlTypeInfo(string! rootName, System.Func<T>? createObject, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! properties, string! namespaceUri, System.Action<object!>? onSerializing, System.Action<object!>? onSerialized, System.Action<object!>? onDeserializing, System.Action<object!>? onDeserialized, System.Text.Xml.XmlUnmappedMemberHandling? unmappedMemberHandling, System.Func<object?[]!, T>! createObjectWithArgs, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! constructorParameters, System.Collections.Generic.IEnumerable<object?>! constructorParameterDefaults) -> void
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.XmlTypeInfo(string! rootName, System.Func<T>? createObject, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! properties, string! namespaceUri, System.Action<object!>? onSerializing, System.Action<object!>? onSerialized, System.Action<object!>? onDeserializing, System.Action<object!>? onDeserialized, System.Text.Xml.XmlUnmappedMemberHandling? unmappedMemberHandling, System.Func<object?[]!, T>! createObjectWithArgs, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! constructorParameters, System.Collections.Generic.IEnumerable<object?>! constructorParameterDefaults, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! requiredConstructorParameters) -> void
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.XmlTypeInfo(string! rootName, System.Func<T>? createObject, System.Collections.Generic.IEnumerable<System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!>! properties, string! namespaceUri, System.Action<System.Text.Xml.Utf8XmlWriter!, T>! serializeHandler) -> void
+System.Text.Xml.Serialization.Metadata.XmlTypeInfoResolver
+System.Text.Xml.Serialization.XmlArrayItemAttribute
+System.Text.Xml.Serialization.XmlArrayItemAttribute.ElementName.get -> string?
+System.Text.Xml.Serialization.XmlArrayItemAttribute.ElementName.set -> void
+System.Text.Xml.Serialization.XmlArrayItemAttribute.Namespace.get -> string?
+System.Text.Xml.Serialization.XmlArrayItemAttribute.Namespace.set -> void
+System.Text.Xml.Serialization.XmlArrayItemAttribute.XmlArrayItemAttribute() -> void
+System.Text.Xml.Serialization.XmlArrayItemAttribute.XmlArrayItemAttribute(string? elementName) -> void
+System.Text.Xml.Serialization.XmlAttributeAttribute
+System.Text.Xml.Serialization.XmlAttributeAttribute.Name.get -> string!
+System.Text.Xml.Serialization.XmlAttributeAttribute.Namespace.get -> string!
+System.Text.Xml.Serialization.XmlAttributeAttribute.Namespace.set -> void
+System.Text.Xml.Serialization.XmlAttributeAttribute.XmlAttributeAttribute(string! name) -> void
+System.Text.Xml.Serialization.XmlConstructorAttribute
+System.Text.Xml.Serialization.XmlConstructorAttribute.XmlConstructorAttribute() -> void
+System.Text.Xml.Serialization.XmlConverter
+System.Text.Xml.Serialization.XmlConverter.XmlConverter() -> void
+System.Text.Xml.Serialization.XmlConverter<T>
+System.Text.Xml.Serialization.XmlConverter<T>.XmlConverter() -> void
+System.Text.Xml.Serialization.XmlConverterFactory
+System.Text.Xml.Serialization.XmlConverterFactory.XmlConverterFactory() -> void
+System.Text.Xml.Serialization.XmlElementAttribute
+System.Text.Xml.Serialization.XmlElementAttribute.IsUnwrapped.get -> bool
+System.Text.Xml.Serialization.XmlElementAttribute.IsUnwrapped.set -> void
+System.Text.Xml.Serialization.XmlElementAttribute.Name.get -> string!
+System.Text.Xml.Serialization.XmlElementAttribute.Namespace.get -> string!
+System.Text.Xml.Serialization.XmlElementAttribute.Namespace.set -> void
+System.Text.Xml.Serialization.XmlElementAttribute.XmlElementAttribute(string! name) -> void
+System.Text.Xml.Serialization.XmlIgnoreAttribute
+System.Text.Xml.Serialization.XmlIgnoreAttribute.Condition.get -> System.Text.Xml.Serialization.XmlIgnoreCondition
+System.Text.Xml.Serialization.XmlIgnoreAttribute.Condition.set -> void
+System.Text.Xml.Serialization.XmlIgnoreAttribute.XmlIgnoreAttribute() -> void
+System.Text.Xml.Serialization.XmlIgnoreCondition
+System.Text.Xml.Serialization.XmlIgnoreCondition.Always = 1 -> System.Text.Xml.Serialization.XmlIgnoreCondition
+System.Text.Xml.Serialization.XmlIgnoreCondition.Never = 0 -> System.Text.Xml.Serialization.XmlIgnoreCondition
+System.Text.Xml.Serialization.XmlIgnoreCondition.WhenReading = 5 -> System.Text.Xml.Serialization.XmlIgnoreCondition
+System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWriting = 4 -> System.Text.Xml.Serialization.XmlIgnoreCondition
+System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingDefault = 2 -> System.Text.Xml.Serialization.XmlIgnoreCondition
+System.Text.Xml.Serialization.XmlIgnoreCondition.WhenWritingNull = 3 -> System.Text.Xml.Serialization.XmlIgnoreCondition
+System.Text.Xml.Serialization.XmlIncludeAttribute
+System.Text.Xml.Serialization.XmlIncludeAttribute.Type.get -> System.Type!
+System.Text.Xml.Serialization.XmlIncludeAttribute.XmlIncludeAttribute(System.Type! type) -> void
+System.Text.Xml.Serialization.XmlKnownNamingPolicy
+System.Text.Xml.Serialization.XmlKnownNamingPolicy.CamelCase = 1 -> System.Text.Xml.Serialization.XmlKnownNamingPolicy
+System.Text.Xml.Serialization.XmlKnownNamingPolicy.KebabCaseLower = 4 -> System.Text.Xml.Serialization.XmlKnownNamingPolicy
+System.Text.Xml.Serialization.XmlKnownNamingPolicy.KebabCaseUpper = 5 -> System.Text.Xml.Serialization.XmlKnownNamingPolicy
+System.Text.Xml.Serialization.XmlKnownNamingPolicy.SnakeCaseLower = 2 -> System.Text.Xml.Serialization.XmlKnownNamingPolicy
+System.Text.Xml.Serialization.XmlKnownNamingPolicy.SnakeCaseUpper = 3 -> System.Text.Xml.Serialization.XmlKnownNamingPolicy
+System.Text.Xml.Serialization.XmlKnownNamingPolicy.Unspecified = 0 -> System.Text.Xml.Serialization.XmlKnownNamingPolicy
+System.Text.Xml.Serialization.XmlObjectCreationHandling
+System.Text.Xml.Serialization.XmlObjectCreationHandling.Populate = 1 -> System.Text.Xml.Serialization.XmlObjectCreationHandling
+System.Text.Xml.Serialization.XmlObjectCreationHandling.Replace = 0 -> System.Text.Xml.Serialization.XmlObjectCreationHandling
+System.Text.Xml.Serialization.XmlObjectCreationHandlingAttribute
+System.Text.Xml.Serialization.XmlObjectCreationHandlingAttribute.Handling.get -> System.Text.Xml.Serialization.XmlObjectCreationHandling
+System.Text.Xml.Serialization.XmlObjectCreationHandlingAttribute.XmlObjectCreationHandlingAttribute(System.Text.Xml.Serialization.XmlObjectCreationHandling handling) -> void
+System.Text.Xml.Serialization.XmlPropertyOrderAttribute
+System.Text.Xml.Serialization.XmlPropertyOrderAttribute.Order.get -> int
+System.Text.Xml.Serialization.XmlPropertyOrderAttribute.XmlPropertyOrderAttribute(int order) -> void
+System.Text.Xml.Serialization.XmlRequiredAttribute
+System.Text.Xml.Serialization.XmlRequiredAttribute.XmlRequiredAttribute() -> void
+System.Text.Xml.Serialization.XmlRootAttribute
+System.Text.Xml.Serialization.XmlRootAttribute.Name.get -> string!
+System.Text.Xml.Serialization.XmlRootAttribute.Namespace.get -> string!
+System.Text.Xml.Serialization.XmlRootAttribute.Namespace.set -> void
+System.Text.Xml.Serialization.XmlRootAttribute.XmlRootAttribute(string! name) -> void
+System.Text.Xml.Serialization.XmlSerializableAttribute
+System.Text.Xml.Serialization.XmlSerializableAttribute.GenerationMode.get -> System.Text.Xml.Serialization.XmlSourceGenerationMode
+System.Text.Xml.Serialization.XmlSerializableAttribute.GenerationMode.set -> void
+System.Text.Xml.Serialization.XmlSerializableAttribute.StructuralStruct.get -> bool
+System.Text.Xml.Serialization.XmlSerializableAttribute.StructuralStruct.set -> void
+System.Text.Xml.Serialization.XmlSerializableAttribute.Type.get -> System.Type!
+System.Text.Xml.Serialization.XmlSerializableAttribute.TypeInfoPropertyName.get -> string?
+System.Text.Xml.Serialization.XmlSerializableAttribute.TypeInfoPropertyName.set -> void
+System.Text.Xml.Serialization.XmlSerializableAttribute.XmlSerializableAttribute(System.Type! type) -> void
+System.Text.Xml.Serialization.XmlSerializerContext
+System.Text.Xml.Serialization.XmlSerializerContext.Options.get -> System.Text.Xml.XmlSerializerOptions!
+System.Text.Xml.Serialization.XmlSerializerContext.XmlSerializerContext() -> void
+System.Text.Xml.Serialization.XmlSerializerContext.XmlSerializerContext(System.Text.Xml.XmlSerializerOptions? options) -> void
+System.Text.Xml.Serialization.XmlSourceGenerationMode
+System.Text.Xml.Serialization.XmlSourceGenerationMode.Default = 0 -> System.Text.Xml.Serialization.XmlSourceGenerationMode
+System.Text.Xml.Serialization.XmlSourceGenerationMode.Metadata = 1 -> System.Text.Xml.Serialization.XmlSourceGenerationMode
+System.Text.Xml.Serialization.XmlSourceGenerationMode.Serialization = 2 -> System.Text.Xml.Serialization.XmlSourceGenerationMode
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.AllowDtd.get -> bool
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.AllowDtd.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.DefaultIgnoreCondition.get -> System.Text.Xml.Serialization.XmlIgnoreCondition
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.DefaultIgnoreCondition.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.DictionaryKeyPolicy.get -> System.Text.Xml.Serialization.XmlKnownNamingPolicy
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.DictionaryKeyPolicy.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.GenerationMode.get -> System.Text.Xml.Serialization.XmlSourceGenerationMode
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.GenerationMode.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.IgnoreNullValues.get -> bool
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.IgnoreNullValues.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.IndentCharacter.get -> char
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.IndentCharacter.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.IndentSize.get -> int
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.IndentSize.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.MaxCharactersFromEntities.get -> long
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.MaxCharactersFromEntities.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.MaxCharactersInDocument.get -> long
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.MaxCharactersInDocument.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.MaxDepth.get -> int
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.MaxDepth.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.NewLine.get -> string?
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.NewLine.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.PropertyNameCaseInsensitive.get -> bool
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.PropertyNameCaseInsensitive.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.RespectNullableAnnotations.get -> bool
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.RespectNullableAnnotations.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.RespectRequiredConstructorParameters.get -> bool
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.RespectRequiredConstructorParameters.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.UnmappedMemberHandling.get -> System.Text.Xml.XmlUnmappedMemberHandling
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.UnmappedMemberHandling.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.WriteIndented.get -> bool
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.WriteIndented.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.XmlEdition.get -> System.Text.Xml.Xml10Edition
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.XmlEdition.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.XmlSourceGenerationOptionsAttribute() -> void
+System.Text.Xml.Serialization.XmlTextAttribute
+System.Text.Xml.Serialization.XmlTextAttribute.XmlTextAttribute() -> void
+System.Text.Xml.Serialization.XmlUnmappedMemberHandlingAttribute
+System.Text.Xml.Serialization.XmlUnmappedMemberHandlingAttribute.UnmappedMemberHandling.get -> System.Text.Xml.XmlUnmappedMemberHandling
+System.Text.Xml.Serialization.XmlUnmappedMemberHandlingAttribute.XmlUnmappedMemberHandlingAttribute(System.Text.Xml.XmlUnmappedMemberHandling unmappedMemberHandling) -> void
+System.Text.Xml.Utf8XmlReader
+System.Text.Xml.Utf8XmlReader.BytesConsumed.get -> long
+System.Text.Xml.Utf8XmlReader.CurrentDepth.get -> int
+System.Text.Xml.Utf8XmlReader.CurrentState.get -> System.Text.Xml.Utf8XmlReaderState
+System.Text.Xml.Utf8XmlReader.GetBoolean() -> bool
+System.Text.Xml.Utf8XmlReader.GetDateTime() -> System.DateTime
+System.Text.Xml.Utf8XmlReader.GetDateTimeOffset() -> System.DateTimeOffset
+System.Text.Xml.Utf8XmlReader.GetDecimal() -> decimal
+System.Text.Xml.Utf8XmlReader.GetDouble() -> double
+System.Text.Xml.Utf8XmlReader.GetGuid() -> System.Guid
+System.Text.Xml.Utf8XmlReader.GetInt32() -> int
+System.Text.Xml.Utf8XmlReader.GetInt64() -> long
+System.Text.Xml.Utf8XmlReader.GetLocalName() -> string!
+System.Text.Xml.Utf8XmlReader.GetName() -> string!
+System.Text.Xml.Utf8XmlReader.GetPrefix() -> string!
+System.Text.Xml.Utf8XmlReader.GetString() -> string!
+System.Text.Xml.Utf8XmlReader.GetTimeSpan() -> System.TimeSpan
+System.Text.Xml.Utf8XmlReader.HasNameSequence.get -> bool
+System.Text.Xml.Utf8XmlReader.HasValueSequence.get -> bool
+System.Text.Xml.Utf8XmlReader.IsEmptyElement.get -> bool
+System.Text.Xml.Utf8XmlReader.IsFinalBlock.get -> bool
+System.Text.Xml.Utf8XmlReader.LocalNameEquals(System.ReadOnlySpan<byte> utf8LocalName) -> bool
+System.Text.Xml.Utf8XmlReader.LocalNameSpan.get -> System.ReadOnlySpan<byte>
+System.Text.Xml.Utf8XmlReader.NameEquals(System.ReadOnlySpan<byte> utf8Name) -> bool
+System.Text.Xml.Utf8XmlReader.NameSequence.get -> System.Buffers.ReadOnlySequence<byte>
+System.Text.Xml.Utf8XmlReader.NameSpan.get -> System.ReadOnlySpan<byte>
+System.Text.Xml.Utf8XmlReader.Position.get -> System.SequencePosition
+System.Text.Xml.Utf8XmlReader.PrefixEquals(System.ReadOnlySpan<byte> utf8Prefix) -> bool
+System.Text.Xml.Utf8XmlReader.PrefixSpan.get -> System.ReadOnlySpan<byte>
+System.Text.Xml.Utf8XmlReader.Read() -> bool
+System.Text.Xml.Utf8XmlReader.TokenType.get -> System.Text.Xml.XmlTokenType
+System.Text.Xml.Utf8XmlReader.TryCopyValueTo(System.Span<byte> destination, out int bytesWritten) -> bool
+System.Text.Xml.Utf8XmlReader.TryGetBoolean(out bool value) -> bool
+System.Text.Xml.Utf8XmlReader.TryGetDateTime(out System.DateTime value) -> bool
+System.Text.Xml.Utf8XmlReader.TryGetDateTimeOffset(out System.DateTimeOffset value) -> bool
+System.Text.Xml.Utf8XmlReader.TryGetDecimal(out decimal value) -> bool
+System.Text.Xml.Utf8XmlReader.TryGetDouble(out double value) -> bool
+System.Text.Xml.Utf8XmlReader.TryGetGuid(out System.Guid value) -> bool
+System.Text.Xml.Utf8XmlReader.TryGetInt32(out int value) -> bool
+System.Text.Xml.Utf8XmlReader.TryGetInt64(out long value) -> bool
+System.Text.Xml.Utf8XmlReader.TryGetTimeSpan(out System.TimeSpan value) -> bool
+System.Text.Xml.Utf8XmlReader.TrySkip() -> bool
+System.Text.Xml.Utf8XmlReader.Utf8XmlReader() -> void
+System.Text.Xml.Utf8XmlReader.Utf8XmlReader(System.Buffers.ReadOnlySequence<byte> xmlData, bool isFinalBlock = true, System.Text.Xml.Utf8XmlReaderState state = default(System.Text.Xml.Utf8XmlReaderState)) -> void
+System.Text.Xml.Utf8XmlReader.Utf8XmlReader(System.ReadOnlySpan<byte> xmlData, bool isFinalBlock = true, System.Text.Xml.Utf8XmlReaderState state = default(System.Text.Xml.Utf8XmlReaderState)) -> void
+System.Text.Xml.Utf8XmlReader.ValueIsEscaped.get -> bool
+System.Text.Xml.Utf8XmlReader.ValueSequence.get -> System.Buffers.ReadOnlySequence<byte>
+System.Text.Xml.Utf8XmlReader.ValueSpan.get -> System.ReadOnlySpan<byte>
+System.Text.Xml.Utf8XmlReader.ValueTextEquals(System.ReadOnlySpan<byte> utf8Text) -> bool
+System.Text.Xml.Utf8XmlReaderOptions
+System.Text.Xml.Utf8XmlReaderOptions.Edition.get -> System.Text.Xml.Xml10Edition
+System.Text.Xml.Utf8XmlReaderOptions.Edition.init -> void
+System.Text.Xml.Utf8XmlReaderOptions.Equals(System.Text.Xml.Utf8XmlReaderOptions other) -> bool
+System.Text.Xml.Utf8XmlReaderOptions.MaxAttributes.get -> int
+System.Text.Xml.Utf8XmlReaderOptions.MaxAttributes.init -> void
+System.Text.Xml.Utf8XmlReaderOptions.MaxDepth.get -> int
+System.Text.Xml.Utf8XmlReaderOptions.MaxDepth.init -> void
+System.Text.Xml.Utf8XmlReaderOptions.MaxNameLength.get -> int
+System.Text.Xml.Utf8XmlReaderOptions.MaxNameLength.init -> void
+System.Text.Xml.Utf8XmlReaderOptions.SkipComments.get -> bool
+System.Text.Xml.Utf8XmlReaderOptions.SkipComments.init -> void
+System.Text.Xml.Utf8XmlReaderOptions.SkipProcessingInstructions.get -> bool
+System.Text.Xml.Utf8XmlReaderOptions.SkipProcessingInstructions.init -> void
+System.Text.Xml.Utf8XmlReaderOptions.SkipWhitespace.get -> bool
+System.Text.Xml.Utf8XmlReaderOptions.SkipWhitespace.init -> void
+System.Text.Xml.Utf8XmlReaderOptions.Utf8XmlReaderOptions() -> void
+System.Text.Xml.Utf8XmlReaderState
+System.Text.Xml.Utf8XmlReaderState.Options.get -> System.Text.Xml.Utf8XmlReaderOptions
+System.Text.Xml.Utf8XmlReaderState.Utf8XmlReaderState() -> void
+System.Text.Xml.Utf8XmlReaderState.Utf8XmlReaderState(System.Text.Xml.Utf8XmlReaderOptions options = default(System.Text.Xml.Utf8XmlReaderOptions)) -> void
+System.Text.Xml.Utf8XmlStreamWriter
+System.Text.Xml.Utf8XmlStreamWriter.AttributeAsync(string! name, string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.AttributeAsync(System.Text.Xml.XmlEncodedText name, string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.AttributeAsync(System.Text.Xml.XmlEncodedText name, System.Text.Xml.XmlEncodedText value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.AttributeUtf8Async(string! name, System.ReadOnlyMemory<byte> value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.Base64ValueAsync(System.ReadOnlyMemory<byte> value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.BinHexAsync(System.ReadOnlyMemory<byte> value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.BytesWritten.get -> long
+System.Text.Xml.Utf8XmlStreamWriter.CDataAsync(string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.CDataSectionsAsync(string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.CharacterReferenceAsync(int scalar, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.CommentAsync(string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.CompleteAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.CompletedWriteBytes.get -> long
+System.Text.Xml.Utf8XmlStreamWriter.DocumentWhitespaceAsync(string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.EndElementAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.FlushAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.FullEndElementAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.PredefinedEntityReferenceAsync(string! name, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.ProcessingInstructionAsync(string! target, string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.StartElementAsync(string! name, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.StartElementAsync(System.Text.Xml.XmlEncodedText name, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.TextAsync(string! value, int index, int count, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.TextAsync(string! value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.TextAsync(System.Text.Xml.XmlEncodedText value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.TextUtf8Async(System.ReadOnlyMemory<byte> value, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.Utf8PreambleAsync(System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.Utf8XmlStreamWriter(System.IO.Stream! destination, int maxDepth, int maxNameLength, int maxAttributes, long maxDocumentBytes, int stagingBudget, bool namespaceMode = false, bool lexicalMode = false) -> void
+System.Text.Xml.Utf8XmlStreamWriter.Utf8XmlStreamWriter(System.IO.Stream! destination, System.Text.Xml.Xml10Edition edition, int maxDepth, int maxNameLength, int maxAttributes, long maxDocumentBytes, int stagingBudget, bool namespaceMode = false, bool lexicalMode = false) -> void
+System.Text.Xml.Utf8XmlStreamWriter.Xml10DeclarationAsync(string! version, bool includeEncoding, bool? standalone, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.XmlDeclarationAsync(bool includeEncoding, bool? standalone, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlWriter
+System.Text.Xml.Utf8XmlWriter.Attribute(string! name, string! value) -> void
+System.Text.Xml.Utf8XmlWriter.Attribute(System.Text.Xml.XmlEncodedText name, string! value) -> void
+System.Text.Xml.Utf8XmlWriter.Attribute(System.Text.Xml.XmlEncodedText name, System.Text.Xml.XmlEncodedText value) -> void
+System.Text.Xml.Utf8XmlWriter.AttributeUtf8(string! name, System.ReadOnlySpan<byte> value) -> void
+System.Text.Xml.Utf8XmlWriter.AttributeUtf8(System.ReadOnlySpan<byte> utf8Name, System.ReadOnlySpan<byte> utf8Value) -> void
+System.Text.Xml.Utf8XmlWriter.Base64Value(System.ReadOnlySpan<byte> value) -> void
+System.Text.Xml.Utf8XmlWriter.BinHex(System.ReadOnlySpan<byte> value) -> void
+System.Text.Xml.Utf8XmlWriter.BytesWritten.get -> long
+System.Text.Xml.Utf8XmlWriter.CData(string! value) -> void
+System.Text.Xml.Utf8XmlWriter.CDataSections(string! value) -> void
+System.Text.Xml.Utf8XmlWriter.CharacterReference(int scalar) -> void
+System.Text.Xml.Utf8XmlWriter.Comment(string! value) -> void
+System.Text.Xml.Utf8XmlWriter.Complete() -> void
+System.Text.Xml.Utf8XmlWriter.DocumentWhitespace(string! value) -> void
+System.Text.Xml.Utf8XmlWriter.EndElement() -> void
+System.Text.Xml.Utf8XmlWriter.FullEndElement() -> void
+System.Text.Xml.Utf8XmlWriter.PredefinedEntityReference(string! name) -> void
+System.Text.Xml.Utf8XmlWriter.ProcessingInstruction(string! target, string! value) -> void
+System.Text.Xml.Utf8XmlWriter.StartElement(string! name) -> void
+System.Text.Xml.Utf8XmlWriter.StartElement(System.Text.Xml.XmlEncodedText name) -> void
+System.Text.Xml.Utf8XmlWriter.StartElementUtf8(System.ReadOnlySpan<byte> utf8Name) -> void
+System.Text.Xml.Utf8XmlWriter.Text(string! value) -> void
+System.Text.Xml.Utf8XmlWriter.Text(string! value, int index, int count) -> void
+System.Text.Xml.Utf8XmlWriter.Text(System.Text.Xml.XmlEncodedText value) -> void
+System.Text.Xml.Utf8XmlWriter.TextUtf8(System.ReadOnlySpan<byte> value) -> void
+System.Text.Xml.Utf8XmlWriter.TextValue(bool value) -> void
+System.Text.Xml.Utf8XmlWriter.TextValue(decimal value) -> void
+System.Text.Xml.Utf8XmlWriter.TextValue(double value) -> void
+System.Text.Xml.Utf8XmlWriter.TextValue(int value) -> void
+System.Text.Xml.Utf8XmlWriter.TextValue(long value) -> void
+System.Text.Xml.Utf8XmlWriter.TextValue(System.DateTime value) -> void
+System.Text.Xml.Utf8XmlWriter.TextValue(System.DateTimeOffset value) -> void
+System.Text.Xml.Utf8XmlWriter.TextValue(System.Guid value) -> void
+System.Text.Xml.Utf8XmlWriter.Utf8Preamble() -> void
+System.Text.Xml.Utf8XmlWriter.Utf8XmlWriter(System.Buffers.IBufferWriter<byte>! sink, int maxDepth, int maxNameLength, int maxAttributes, long maxDocumentBytes) -> void
+System.Text.Xml.Utf8XmlWriter.Utf8XmlWriter(System.Buffers.IBufferWriter<byte>! sink, int maxDepth, int maxNameLength, int maxAttributes, long maxDocumentBytes, bool namespaceMode = false, bool lexicalMode = false) -> void
+System.Text.Xml.Utf8XmlWriter.Utf8XmlWriter(System.Buffers.IBufferWriter<byte>! sink, int maxDepth, int maxNameLength, int maxAttributes, long maxDocumentBytes, bool namespaceMode) -> void
+System.Text.Xml.Utf8XmlWriter.Utf8XmlWriter(System.Buffers.IBufferWriter<byte>! sink, System.Text.Xml.Xml10Edition edition, int maxDepth, int maxNameLength, int maxAttributes, long maxDocumentBytes, bool namespaceMode = false, bool lexicalMode = false) -> void
+System.Text.Xml.Utf8XmlWriter.Xml10Declaration(string! version, bool includeEncoding, bool? standalone) -> void
+System.Text.Xml.Utf8XmlWriter.XmlDeclaration(bool includeEncoding, bool? standalone) -> void
+System.Text.Xml.Xml10Edition
+System.Text.Xml.Xml10Edition.Fifth = 5 -> System.Text.Xml.Xml10Edition
+System.Text.Xml.Xml10Edition.Fourth = 4 -> System.Text.Xml.Xml10Edition
+System.Text.Xml.XmlDtdEntityUse
+System.Text.Xml.XmlDtdEntityUse.<Clone>$() -> System.Text.Xml.XmlDtdEntityUse!
+System.Text.Xml.XmlDtdEntityUse.AttributeName.get -> string!
+System.Text.Xml.XmlDtdEntityUse.AttributeName.init -> void
+System.Text.Xml.XmlDtdEntityUse.Deconstruct(out string! ElementName, out string! AttributeName, out string! EntityName, out bool IsDefault) -> void
+System.Text.Xml.XmlDtdEntityUse.ElementName.get -> string!
+System.Text.Xml.XmlDtdEntityUse.ElementName.init -> void
+System.Text.Xml.XmlDtdEntityUse.EntityName.get -> string!
+System.Text.Xml.XmlDtdEntityUse.EntityName.init -> void
+System.Text.Xml.XmlDtdEntityUse.Equals(System.Text.Xml.XmlDtdEntityUse? other) -> bool
+System.Text.Xml.XmlDtdEntityUse.IsDefault.get -> bool
+System.Text.Xml.XmlDtdEntityUse.IsDefault.init -> void
+System.Text.Xml.XmlDtdEntityUse.XmlDtdEntityUse(string! ElementName, string! AttributeName, string! EntityName, bool IsDefault) -> void
+System.Text.Xml.XmlDtdMetadata
+System.Text.Xml.XmlDtdMetadata.Notations.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.XmlDtdNotation!>!
+System.Text.Xml.XmlDtdMetadata.ProcessingInstructions.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.XmlDtdProcessingInstruction!>!
+System.Text.Xml.XmlDtdMetadata.UnparsedEntities.get -> System.Collections.Generic.IReadOnlyDictionary<string!, System.Text.Xml.XmlDtdUnparsedEntity!>!
+System.Text.Xml.XmlDtdNotation
+System.Text.Xml.XmlDtdNotation.<Clone>$() -> System.Text.Xml.XmlDtdNotation!
+System.Text.Xml.XmlDtdNotation.Deconstruct(out string! Name, out string? PublicId, out string? SystemId) -> void
+System.Text.Xml.XmlDtdNotation.Equals(System.Text.Xml.XmlDtdNotation? other) -> bool
+System.Text.Xml.XmlDtdNotation.Name.get -> string!
+System.Text.Xml.XmlDtdNotation.Name.init -> void
+System.Text.Xml.XmlDtdNotation.PublicId.get -> string?
+System.Text.Xml.XmlDtdNotation.PublicId.init -> void
+System.Text.Xml.XmlDtdNotation.SystemId.get -> string?
+System.Text.Xml.XmlDtdNotation.SystemId.init -> void
+System.Text.Xml.XmlDtdNotation.XmlDtdNotation(string! Name, string? PublicId, string? SystemId) -> void
+System.Text.Xml.XmlDtdProcessingInstruction
+System.Text.Xml.XmlDtdProcessingInstruction.<Clone>$() -> System.Text.Xml.XmlDtdProcessingInstruction!
+System.Text.Xml.XmlDtdProcessingInstruction.BaseUri.get -> string!
+System.Text.Xml.XmlDtdProcessingInstruction.BaseUri.init -> void
+System.Text.Xml.XmlDtdProcessingInstruction.Data.get -> string!
+System.Text.Xml.XmlDtdProcessingInstruction.Data.init -> void
+System.Text.Xml.XmlDtdProcessingInstruction.Deconstruct(out string! Target, out string! Data, out string! BaseUri, out int LineNumber, out int LinePosition) -> void
+System.Text.Xml.XmlDtdProcessingInstruction.Equals(System.Text.Xml.XmlDtdProcessingInstruction? other) -> bool
+System.Text.Xml.XmlDtdProcessingInstruction.LineNumber.get -> int
+System.Text.Xml.XmlDtdProcessingInstruction.LineNumber.init -> void
+System.Text.Xml.XmlDtdProcessingInstruction.LinePosition.get -> int
+System.Text.Xml.XmlDtdProcessingInstruction.LinePosition.init -> void
+System.Text.Xml.XmlDtdProcessingInstruction.Target.get -> string!
+System.Text.Xml.XmlDtdProcessingInstruction.Target.init -> void
+System.Text.Xml.XmlDtdProcessingInstruction.XmlDtdProcessingInstruction(string! Target, string! Data, string! BaseUri, int LineNumber, int LinePosition) -> void
+System.Text.Xml.XmlDtdUnparsedEntity
+System.Text.Xml.XmlDtdUnparsedEntity.<Clone>$() -> System.Text.Xml.XmlDtdUnparsedEntity!
+System.Text.Xml.XmlDtdUnparsedEntity.Deconstruct(out string! Name, out string? PublicId, out string? SystemId, out string! NotationName) -> void
+System.Text.Xml.XmlDtdUnparsedEntity.Equals(System.Text.Xml.XmlDtdUnparsedEntity? other) -> bool
+System.Text.Xml.XmlDtdUnparsedEntity.Name.get -> string!
+System.Text.Xml.XmlDtdUnparsedEntity.Name.init -> void
+System.Text.Xml.XmlDtdUnparsedEntity.NotationName.get -> string!
+System.Text.Xml.XmlDtdUnparsedEntity.NotationName.init -> void
+System.Text.Xml.XmlDtdUnparsedEntity.PublicId.get -> string?
+System.Text.Xml.XmlDtdUnparsedEntity.PublicId.init -> void
+System.Text.Xml.XmlDtdUnparsedEntity.SystemId.get -> string?
+System.Text.Xml.XmlDtdUnparsedEntity.SystemId.init -> void
+System.Text.Xml.XmlDtdUnparsedEntity.XmlDtdUnparsedEntity(string! Name, string? PublicId, string? SystemId, string! NotationName) -> void
+System.Text.Xml.XmlDtdValidationResult
+System.Text.Xml.XmlDtdValidationResult.BaseUri.get -> string?
+System.Text.Xml.XmlDtdValidationResult.DocumentTypeName.get -> string?
+System.Text.Xml.XmlDtdValidationResult.DtdMetadata.get -> System.Text.Xml.XmlDtdMetadata?
+System.Text.Xml.XmlDtdValidationResult.ElementContentWhitespace.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.XmlDtdWhitespace!>!
+System.Text.Xml.XmlDtdValidationResult.EntityUses.get -> System.Collections.Generic.IReadOnlyList<System.Text.Xml.XmlDtdEntityUse!>!
+System.Text.Xml.XmlDtdValidationResult.IsComplete.get -> bool
+System.Text.Xml.XmlDtdValidationResult.IsElementContentWhitespaceComplete.get -> bool
+System.Text.Xml.XmlDtdValidationResult.IsEntityUseComplete.get -> bool
+System.Text.Xml.XmlDtdValidationResult.LineNumber.get -> int?
+System.Text.Xml.XmlDtdValidationResult.LinePosition.get -> int?
+System.Text.Xml.XmlDtdValidationResult.Message.get -> string?
+System.Text.Xml.XmlDtdValidationResult.ReachedEndOfFile.get -> bool
+System.Text.Xml.XmlDtdValidationResult.Rule.get -> string?
+System.Text.Xml.XmlDtdValidationResult.Standalone.get -> bool?
+System.Text.Xml.XmlDtdValidationResult.Validity.get -> System.Text.Xml.XmlDtdValidity
+System.Text.Xml.XmlDtdValidity
+System.Text.Xml.XmlDtdValidity.Incomplete = 2 -> System.Text.Xml.XmlDtdValidity
+System.Text.Xml.XmlDtdValidity.Invalid = 1 -> System.Text.Xml.XmlDtdValidity
+System.Text.Xml.XmlDtdValidity.Valid = 0 -> System.Text.Xml.XmlDtdValidity
+System.Text.Xml.XmlDtdWhitespace
+System.Text.Xml.XmlDtdWhitespace.<Clone>$() -> System.Text.Xml.XmlDtdWhitespace!
+System.Text.Xml.XmlDtdWhitespace.BaseUri.get -> string!
+System.Text.Xml.XmlDtdWhitespace.BaseUri.init -> void
+System.Text.Xml.XmlDtdWhitespace.Deconstruct(out string! ElementName, out string! Value, out System.Text.Xml.CoreXmlSpace XmlSpace, out string! BaseUri, out int LineNumber, out int LinePosition) -> void
+System.Text.Xml.XmlDtdWhitespace.ElementName.get -> string!
+System.Text.Xml.XmlDtdWhitespace.ElementName.init -> void
+System.Text.Xml.XmlDtdWhitespace.Equals(System.Text.Xml.XmlDtdWhitespace? other) -> bool
+System.Text.Xml.XmlDtdWhitespace.LineNumber.get -> int
+System.Text.Xml.XmlDtdWhitespace.LineNumber.init -> void
+System.Text.Xml.XmlDtdWhitespace.LinePosition.get -> int
+System.Text.Xml.XmlDtdWhitespace.LinePosition.init -> void
+System.Text.Xml.XmlDtdWhitespace.Value.get -> string!
+System.Text.Xml.XmlDtdWhitespace.Value.init -> void
+System.Text.Xml.XmlDtdWhitespace.XmlDtdWhitespace(string! ElementName, string! Value, System.Text.Xml.CoreXmlSpace XmlSpace, string! BaseUri, int LineNumber, int LinePosition) -> void
+System.Text.Xml.XmlDtdWhitespace.XmlSpace.get -> System.Text.Xml.CoreXmlSpace
+System.Text.Xml.XmlDtdWhitespace.XmlSpace.init -> void
+System.Text.Xml.XmlEncodedText
+System.Text.Xml.XmlEncodedText.EncodedUtf8Bytes.get -> System.ReadOnlySpan<byte>
+System.Text.Xml.XmlEncodedText.Equals(System.Text.Xml.XmlEncodedText other) -> bool
+System.Text.Xml.XmlEncodedText.Value.get -> string!
+System.Text.Xml.XmlEncodedText.XmlEncodedText() -> void
+System.Text.Xml.XmlExpandedName
+System.Text.Xml.XmlExpandedName.<Clone>$() -> System.Text.Xml.XmlExpandedName!
+System.Text.Xml.XmlExpandedName.Equals(System.Text.Xml.XmlExpandedName? other) -> bool
+System.Text.Xml.XmlExpandedName.IsEmpty.get -> bool
+System.Text.Xml.XmlExpandedName.Name.get -> string!
+System.Text.Xml.XmlExpandedName.Namespace.get -> string!
+System.Text.Xml.XmlExpandedName.XmlExpandedName(string? name, string? namespaceUri = null) -> void
+System.Text.Xml.XmlNamingPolicy
+System.Text.Xml.XmlNamingPolicy.XmlNamingPolicy() -> void
+System.Text.Xml.XmlProcessingException
+System.Text.Xml.XmlProcessingException.LineNumber.get -> int
+System.Text.Xml.XmlProcessingException.LinePosition.get -> int
+System.Text.Xml.XmlProcessingException.SourceUri.get -> string?
+System.Text.Xml.XmlProcessingException.XmlProcessingException(string? message, System.Exception? innerException = null, int lineNumber = 0, int linePosition = 0, string? sourceUri = null) -> void
+System.Text.Xml.XmlSerializer
+System.Text.Xml.XmlSerializerOptions
+System.Text.Xml.XmlSerializerOptions.AllowDtd.get -> bool
+System.Text.Xml.XmlSerializerOptions.AllowDtd.set -> void
+System.Text.Xml.XmlSerializerOptions.AllowLatin1AndWindows1252.get -> bool
+System.Text.Xml.XmlSerializerOptions.AllowLatin1AndWindows1252.set -> void
+System.Text.Xml.XmlSerializerOptions.Converters.get -> System.Collections.Generic.IList<System.Text.Xml.Serialization.XmlConverter!>!
+System.Text.Xml.XmlSerializerOptions.CreateEventReader(System.IO.Stream! input) -> System.Text.Xml.CoreXmlReader!
+System.Text.Xml.XmlSerializerOptions.CreateEventReader(System.IO.TextReader! input) -> System.Text.Xml.CoreXmlReader!
+System.Text.Xml.XmlSerializerOptions.CreateReader(System.IO.Stream! input) -> System.Text.Xml.CoreXmlReader!
+System.Text.Xml.XmlSerializerOptions.CreateReader(System.IO.TextReader! input) -> System.Text.Xml.CoreXmlReader!
+System.Text.Xml.XmlSerializerOptions.DefaultBufferSize.get -> int
+System.Text.Xml.XmlSerializerOptions.DefaultBufferSize.set -> void
+System.Text.Xml.XmlSerializerOptions.DefaultIgnoreCondition.get -> System.Text.Xml.Serialization.XmlIgnoreCondition
+System.Text.Xml.XmlSerializerOptions.DefaultIgnoreCondition.set -> void
+System.Text.Xml.XmlSerializerOptions.DictionaryKeyPolicy.get -> System.Text.Xml.XmlNamingPolicy?
+System.Text.Xml.XmlSerializerOptions.DictionaryKeyPolicy.set -> void
+System.Text.Xml.XmlSerializerOptions.GetTypeInfo(System.Type! type) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo!
+System.Text.Xml.XmlSerializerOptions.IgnoreNullValues.get -> bool
+System.Text.Xml.XmlSerializerOptions.IgnoreNullValues.set -> void
+System.Text.Xml.XmlSerializerOptions.IgnoreReferenceCycles.get -> bool
+System.Text.Xml.XmlSerializerOptions.IgnoreReferenceCycles.set -> void
+System.Text.Xml.XmlSerializerOptions.IndentCharacter.get -> char
+System.Text.Xml.XmlSerializerOptions.IndentCharacter.set -> void
+System.Text.Xml.XmlSerializerOptions.IndentSize.get -> int
+System.Text.Xml.XmlSerializerOptions.IndentSize.set -> void
+System.Text.Xml.XmlSerializerOptions.IsReadOnly.get -> bool
+System.Text.Xml.XmlSerializerOptions.MakeReadOnly() -> void
+System.Text.Xml.XmlSerializerOptions.MakeReadOnly(bool populateMissingResolver) -> void
+System.Text.Xml.XmlSerializerOptions.MaxCharactersFromEntities.get -> long
+System.Text.Xml.XmlSerializerOptions.MaxCharactersFromEntities.set -> void
+System.Text.Xml.XmlSerializerOptions.MaxCharactersInDocument.get -> long
+System.Text.Xml.XmlSerializerOptions.MaxCharactersInDocument.set -> void
+System.Text.Xml.XmlSerializerOptions.MaxDepth.get -> int
+System.Text.Xml.XmlSerializerOptions.MaxDepth.set -> void
+System.Text.Xml.XmlSerializerOptions.NewLine.get -> string!
+System.Text.Xml.XmlSerializerOptions.NewLine.set -> void
+System.Text.Xml.XmlSerializerOptions.PropertyNameCaseInsensitive.get -> bool
+System.Text.Xml.XmlSerializerOptions.PropertyNameCaseInsensitive.set -> void
+System.Text.Xml.XmlSerializerOptions.RespectNullableAnnotations.get -> bool
+System.Text.Xml.XmlSerializerOptions.RespectNullableAnnotations.set -> void
+System.Text.Xml.XmlSerializerOptions.RespectRequiredConstructorParameters.get -> bool
+System.Text.Xml.XmlSerializerOptions.RespectRequiredConstructorParameters.set -> void
+System.Text.Xml.XmlSerializerOptions.TryGetTypeInfo(System.Type! type, out System.Text.Xml.Serialization.Metadata.XmlTypeInfo? typeInfo) -> bool
+System.Text.Xml.XmlSerializerOptions.TypeInfoResolver.get -> System.Text.Xml.Serialization.Metadata.IXmlTypeInfoResolver?
+System.Text.Xml.XmlSerializerOptions.TypeInfoResolver.set -> void
+System.Text.Xml.XmlSerializerOptions.UnmappedMemberHandling.get -> System.Text.Xml.XmlUnmappedMemberHandling
+System.Text.Xml.XmlSerializerOptions.UnmappedMemberHandling.set -> void
+System.Text.Xml.XmlSerializerOptions.UseCollectionPropertyNameAsItemName.get -> bool
+System.Text.Xml.XmlSerializerOptions.UseCollectionPropertyNameAsItemName.set -> void
+System.Text.Xml.XmlSerializerOptions.UseXsiTypeDiscriminator.get -> bool
+System.Text.Xml.XmlSerializerOptions.UseXsiTypeDiscriminator.set -> void
+System.Text.Xml.XmlSerializerOptions.ValidateInternalDtd(System.IO.Stream! input) -> System.Text.Xml.XmlDtdValidationResult!
+System.Text.Xml.XmlSerializerOptions.ValidateInternalDtd(System.IO.TextReader! input) -> System.Text.Xml.XmlDtdValidationResult!
+System.Text.Xml.XmlSerializerOptions.WriteIndented.get -> bool
+System.Text.Xml.XmlSerializerOptions.WriteIndented.set -> void
+System.Text.Xml.XmlSerializerOptions.XmlEdition.get -> System.Text.Xml.Xml10Edition
+System.Text.Xml.XmlSerializerOptions.XmlEdition.set -> void
+System.Text.Xml.XmlSerializerOptions.XmlSerializerOptions() -> void
+System.Text.Xml.XmlSerializerOptions.XmlSerializerOptions(System.Text.Xml.XmlSerializerOptions! options) -> void
+System.Text.Xml.XmlTokenType
+System.Text.Xml.XmlTokenType.Attribute = 3 -> System.Text.Xml.XmlTokenType
+System.Text.Xml.XmlTokenType.CData = 6 -> System.Text.Xml.XmlTokenType
+System.Text.Xml.XmlTokenType.Comment = 7 -> System.Text.Xml.XmlTokenType
+System.Text.Xml.XmlTokenType.EndElement = 4 -> System.Text.Xml.XmlTokenType
+System.Text.Xml.XmlTokenType.None = 0 -> System.Text.Xml.XmlTokenType
+System.Text.Xml.XmlTokenType.ProcessingInstruction = 8 -> System.Text.Xml.XmlTokenType
+System.Text.Xml.XmlTokenType.StartElement = 2 -> System.Text.Xml.XmlTokenType
+System.Text.Xml.XmlTokenType.Text = 5 -> System.Text.Xml.XmlTokenType
+System.Text.Xml.XmlTokenType.Whitespace = 9 -> System.Text.Xml.XmlTokenType
+System.Text.Xml.XmlTokenType.XmlDeclaration = 1 -> System.Text.Xml.XmlTokenType
+System.Text.Xml.XmlUnmappedMemberHandling
+System.Text.Xml.XmlUnmappedMemberHandling.Disallow = 1 -> System.Text.Xml.XmlUnmappedMemberHandling
+System.Text.Xml.XmlUnmappedMemberHandling.Skip = 0 -> System.Text.Xml.XmlUnmappedMemberHandling
+virtual System.Text.Xml.CoreXmlReader.CanReadBinaryContent.get -> bool
+virtual System.Text.Xml.CoreXmlReader.CanReadValueChunk.get -> bool
+virtual System.Text.Xml.CoreXmlReader.CanResolveEntity.get -> bool
+virtual System.Text.Xml.CoreXmlReader.CheckCompositeOperation() -> void
+virtual System.Text.Xml.CoreXmlReader.CheckReaderOperation() -> void
+virtual System.Text.Xml.CoreXmlReader.ConvertGenericContent(string! value, System.Type! returnType, System.Text.Xml.ICoreXmlNamespaceResolver? namespaceResolver, bool emptyElement) -> object!
+virtual System.Text.Xml.CoreXmlReader.Dispose(bool disposing) -> void
+virtual System.Text.Xml.CoreXmlReader.DtdMetadata.get -> System.Text.Xml.XmlDtdMetadata?
+virtual System.Text.Xml.CoreXmlReader.GetValueAsync() -> System.Threading.Tasks.Task<string!>!
+virtual System.Text.Xml.CoreXmlReader.HasAttributes.get -> bool
+virtual System.Text.Xml.CoreXmlReader.HasLineInfo() -> bool
+virtual System.Text.Xml.CoreXmlReader.IsStartElement() -> bool
+virtual System.Text.Xml.CoreXmlReader.IsStartElement(string! localname, string! ns) -> bool
+virtual System.Text.Xml.CoreXmlReader.IsStartElement(string! name) -> bool
+virtual System.Text.Xml.CoreXmlReader.LineNumber.get -> int
+virtual System.Text.Xml.CoreXmlReader.LinePosition.get -> int
+virtual System.Text.Xml.CoreXmlReader.MoveToContent() -> System.Text.Xml.CoreXmlNodeType
+virtual System.Text.Xml.CoreXmlReader.MoveToContentAsync() -> System.Threading.Tasks.Task<System.Text.Xml.CoreXmlNodeType>!
+virtual System.Text.Xml.CoreXmlReader.ReadContentAs(System.Type! returnType, System.Text.Xml.ICoreXmlNamespaceResolver? namespaceResolver) -> object!
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsAsync(System.Type! returnType, System.Text.Xml.ICoreXmlNamespaceResolver? namespaceResolver) -> System.Threading.Tasks.Task<object!>!
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsBase64(byte[]! buffer, int index, int count) -> int
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsBase64Async(byte[]! buffer, int index, int count) -> System.Threading.Tasks.Task<int>!
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsBinHex(byte[]! buffer, int index, int count) -> int
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsBinHexAsync(byte[]! buffer, int index, int count) -> System.Threading.Tasks.Task<int>!
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsBoolean() -> bool
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsDateTime() -> System.DateTime
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsDateTimeOffset() -> System.DateTimeOffset
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsDecimal() -> decimal
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsDouble() -> double
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsFloat() -> float
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsInt() -> int
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsLong() -> long
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsObject() -> object!
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsObjectAsync() -> System.Threading.Tasks.Task<object!>!
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsString() -> string!
+virtual System.Text.Xml.CoreXmlReader.ReadContentAsStringAsync() -> System.Threading.Tasks.Task<string!>!
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAs(System.Type! returnType, System.Text.Xml.ICoreXmlNamespaceResolver! namespaceResolver) -> object!
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAs(System.Type! returnType, System.Text.Xml.ICoreXmlNamespaceResolver! namespaceResolver, string! localName, string! namespaceURI) -> object!
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsAsync(System.Type! returnType, System.Text.Xml.ICoreXmlNamespaceResolver! namespaceResolver) -> System.Threading.Tasks.Task<object!>!
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsBase64(byte[]! buffer, int index, int count) -> int
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsBase64Async(byte[]! buffer, int index, int count) -> System.Threading.Tasks.Task<int>!
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsBinHex(byte[]! buffer, int index, int count) -> int
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsBinHexAsync(byte[]! buffer, int index, int count) -> System.Threading.Tasks.Task<int>!
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsBoolean() -> bool
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsBoolean(string! localName, string! namespaceURI) -> bool
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsDateTime() -> System.DateTime
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsDateTime(string! localName, string! namespaceURI) -> System.DateTime
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsDecimal() -> decimal
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsDecimal(string! localName, string! namespaceURI) -> decimal
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsDouble() -> double
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsDouble(string! localName, string! namespaceURI) -> double
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsFloat() -> float
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsFloat(string! localName, string! namespaceURI) -> float
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsInt() -> int
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsInt(string! localName, string! namespaceURI) -> int
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsLong() -> long
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsLong(string! localName, string! namespaceURI) -> long
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsObject() -> object!
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsObject(string! localName, string! namespaceURI) -> object!
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsObjectAsync() -> System.Threading.Tasks.Task<object!>!
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsString() -> string!
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsString(string! localName, string! namespaceURI) -> string!
+virtual System.Text.Xml.CoreXmlReader.ReadElementContentAsStringAsync() -> System.Threading.Tasks.Task<string!>!
+virtual System.Text.Xml.CoreXmlReader.ReadElementString() -> string!
+virtual System.Text.Xml.CoreXmlReader.ReadElementString(string! localname, string! ns) -> string!
+virtual System.Text.Xml.CoreXmlReader.ReadElementString(string! name) -> string!
+virtual System.Text.Xml.CoreXmlReader.ReadEndElement() -> void
+virtual System.Text.Xml.CoreXmlReader.ReadInnerXml() -> string!
+virtual System.Text.Xml.CoreXmlReader.ReadInnerXmlAsync() -> System.Threading.Tasks.Task<string!>!
+virtual System.Text.Xml.CoreXmlReader.ReadOuterXml() -> string!
+virtual System.Text.Xml.CoreXmlReader.ReadOuterXmlAsync() -> System.Threading.Tasks.Task<string!>!
+virtual System.Text.Xml.CoreXmlReader.ReadStartElement() -> void
+virtual System.Text.Xml.CoreXmlReader.ReadStartElement(string! localname, string! ns) -> void
+virtual System.Text.Xml.CoreXmlReader.ReadStartElement(string! name) -> void
+virtual System.Text.Xml.CoreXmlReader.ReadString() -> string!
+virtual System.Text.Xml.CoreXmlReader.ReadSubtree() -> System.Text.Xml.CoreXmlReader!
+virtual System.Text.Xml.CoreXmlReader.ReadToDescendant(string! localName, string! namespaceURI) -> bool
+virtual System.Text.Xml.CoreXmlReader.ReadToDescendant(string! name) -> bool
+virtual System.Text.Xml.CoreXmlReader.ReadToFollowing(string! localName, string! namespaceURI) -> bool
+virtual System.Text.Xml.CoreXmlReader.ReadToFollowing(string! name) -> bool
+virtual System.Text.Xml.CoreXmlReader.ReadToNextSibling(string! localName, string! namespaceURI) -> bool
+virtual System.Text.Xml.CoreXmlReader.ReadToNextSibling(string! name) -> bool
+virtual System.Text.Xml.CoreXmlReader.ReadValueChunk(char[]! buffer, int index, int count) -> int
+virtual System.Text.Xml.CoreXmlReader.ReadValueChunkAsync(char[]! buffer, int index, int count) -> System.Threading.Tasks.Task<int>!
+virtual System.Text.Xml.CoreXmlReader.ResolveEntity() -> void
+virtual System.Text.Xml.CoreXmlReader.Settings.get -> System.Text.Xml.CoreXmlReaderSettings?
+virtual System.Text.Xml.CoreXmlReader.Skip() -> void
+virtual System.Text.Xml.CoreXmlReader.SkipAsync() -> System.Threading.Tasks.Task!
+virtual System.Text.Xml.CoreXmlReader.this[int i].get -> string!
+virtual System.Text.Xml.CoreXmlReader.this[string! name, string? namespaceURI].get -> string?
+virtual System.Text.Xml.CoreXmlReader.this[string! name].get -> string?
+virtual System.Text.Xml.CoreXmlReader.ThrowIfReaderFailed() -> void
+virtual System.Text.Xml.CoreXmlReader.ValueType.get -> System.Type!
+virtual System.Text.Xml.CoreXmlWriter.Close() -> void
+virtual System.Text.Xml.CoreXmlWriter.Dispose(bool disposing) -> void
+virtual System.Text.Xml.CoreXmlWriter.Settings.get -> System.Text.Xml.CoreXmlWriterSettings?
+virtual System.Text.Xml.CoreXmlWriter.WriteAttributes(System.Text.Xml.CoreXmlReader! reader, bool defattr) -> void
+virtual System.Text.Xml.CoreXmlWriter.WriteNode(System.Text.Xml.CoreXmlReader! reader, bool defattr) -> void
+virtual System.Text.Xml.CoreXmlWriter.WriteValue(bool value) -> void
+virtual System.Text.Xml.CoreXmlWriter.WriteValue(decimal value) -> void
+virtual System.Text.Xml.CoreXmlWriter.WriteValue(double value) -> void
+virtual System.Text.Xml.CoreXmlWriter.WriteValue(float value) -> void
+virtual System.Text.Xml.CoreXmlWriter.WriteValue(int value) -> void
+virtual System.Text.Xml.CoreXmlWriter.WriteValue(long value) -> void
+virtual System.Text.Xml.CoreXmlWriter.WriteValue(object! value) -> void
+virtual System.Text.Xml.CoreXmlWriter.WriteValue(string? value) -> void
+virtual System.Text.Xml.CoreXmlWriter.WriteValue(System.DateTime value) -> void
+virtual System.Text.Xml.CoreXmlWriter.WriteValue(System.DateTimeOffset value) -> void
+virtual System.Text.Xml.CoreXmlWriter.XmlLang.get -> string?
+virtual System.Text.Xml.CoreXmlWriter.XmlSpace.get -> System.Text.Xml.CoreXmlSpace
+virtual System.Text.Xml.Serialization.XmlSerializerContext.CreateGeneratedOptions() -> System.Text.Xml.XmlSerializerOptions?
+virtual System.Text.Xml.Serialization.XmlSerializerContext.SupportsFastDeserialize() -> bool
+virtual System.Text.Xml.Serialization.XmlSerializerContext.TryDeserialize(System.Type! type, System.ReadOnlySpan<byte> xml, out object? value) -> bool
+virtual System.Text.Xml.Serialization.XmlSerializerContext.TryDeserialize(System.Type! type, System.Text.Xml.CoreXmlReader! reader, out object? value) -> bool
+virtual System.Text.Xml.Serialization.XmlSerializerContext.TrySerialize(System.Type! type, object? value, out byte[]? bytes) -> bool
+virtual System.Text.Xml.Serialization.XmlSerializerContext.TrySerialize(System.Type! type, object? value, System.Buffers.IBufferWriter<byte>! destination) -> bool
+virtual System.Text.Xml.Serialization.XmlSerializerContext.TrySerialize(System.Type! type, object? value, System.IO.Stream! destination) -> bool
+virtual System.Text.Xml.Serialization.XmlSerializerContext.TrySerialize(System.Type! type, object? value, System.Text.Xml.CoreXmlWriter! writer) -> bool
+virtual System.Text.Xml.Serialization.XmlSerializerContext.TrySerializeAsync(System.Type! type, object? value, System.IO.Pipelines.PipeWriter! destination, System.Threading.CancellationToken cancellationToken, out System.Threading.Tasks.Task? task) -> bool
+virtual System.Text.Xml.Serialization.XmlSerializerContext.TrySerializeToString(System.Type! type, object? value, out string? xml) -> bool

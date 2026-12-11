@@ -9,15 +9,19 @@
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
-    <NoWarn>$(NoWarn);CS1591</NoWarn>
     <IncludeSymbols>true</IncludeSymbols>
     <SymbolPackageFormat>snupkg</SymbolPackageFormat>
     <RootNamespace>System.Text.Xml.CoreWCF</RootNamespace>
     <!-- Mirrors the CoreWCF-Stx fork (nullable disabled) so the serializer bridge can return null for empty bodies/headers. -->
     <Nullable>disable</Nullable>
-    <!-- CoreWCF.Primitives 1.9.2 transitively references Microsoft.AspNetCore.WebUtilities 2.3.10, which carries the moderate-severity advisory GHSA-6527-9fp8-r4x6 (CVE-2026-118750, multipart-form buffering DoS; patched only in 2.3.14). The dependency is not controlled by this package and CoreWCF has no release on the patched version, so the audit warning is kept visible but not treated as an error. Revisit when a CoreWCF release moves to Microsoft.AspNetCore.WebUtilities >= 2.3.14. -->
-    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1902</WarningsNotAsErrors>
+    <!-- CoreWCF 1.9.2 transitively references Microsoft.AspNetCore.WebUtilities 2.3.10 (GHSA-6527-9fp8-r4x6, NU1902) and Microsoft.IdentityModel.Tokens 8.19.1 -> Microsoft.Bcl.Cryptography 10.0.2 (GHSA-jhxf-6qff-p2jg, NU1903). These transitive dependencies are controlled by upstream CoreWCF, so audit warnings remain visible without failing restore/pack. Revisit when CoreWCF releases patched transitive versions. -->
+    <WarningsNotAsErrors>$(WarningsNotAsErrors);NU1902;NU1903</WarningsNotAsErrors>
   </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
   <ItemGroup>
     <PackageReference Include="CoreWCF.Primitives" Version="1.9.2" />
     <PackageReference Include="CoreWCF.Http" Version="1.9.2" />

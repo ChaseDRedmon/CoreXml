@@ -107,6 +107,11 @@ namespace System.Text.Xml.CoreWCF
             }
         }
 
+        /// <summary>
+        /// Validates that the operation uses a supported literal <see cref="XmlSerializerFormatAttribute"/> layout
+        /// and that any configured <see cref="SerializerContextType"/> can be resolved.
+        /// </summary>
+        /// <param name="operationDescription">The operation description being validated.</param>
         public void Validate(OperationDescription operationDescription)
         {
             ArgumentNullException.ThrowIfNull(operationDescription);
@@ -114,11 +119,21 @@ namespace System.Text.Xml.CoreWCF
             _ = ResolveSerializerContext();
         }
 
+        /// <summary>
+        /// Passes data at runtime to bindings to support custom behavior. This implementation does not add binding parameters.
+        /// </summary>
+        /// <param name="operationDescription">The operation description being examined.</param>
+        /// <param name="bindingParameters">The collection of binding parameters.</param>
         public void AddBindingParameters(OperationDescription operationDescription, BindingParameterCollection bindingParameters)
         {
             // No binding parameters are required.
         }
 
+        /// <summary>
+        /// Attaches the <see cref="System.Text.Xml"/> dispatch message formatter to the operation.
+        /// </summary>
+        /// <param name="description">The operation description.</param>
+        /// <param name="dispatch">The dispatch operation to configure.</param>
         [SuppressMessage("Naming", "CA1725:Parameter names should match base declaration", Justification = "Preserve existing public API parameter names.")]
         public void ApplyDispatchBehavior(OperationDescription description, DispatchOperation dispatch)
         {
@@ -140,6 +155,11 @@ namespace System.Text.Xml.CoreWCF
             }
         }
 
+        /// <summary>
+        /// Attaches the <see cref="System.Text.Xml"/> client message formatter to the operation.
+        /// </summary>
+        /// <param name="description">The operation description.</param>
+        /// <param name="proxy">The client operation to configure.</param>
         [SuppressMessage("Naming", "CA1725:Parameter names should match base declaration", Justification = "Preserve existing public API parameter names.")]
         public void ApplyClientBehavior(OperationDescription description, ClientOperation proxy)
         {

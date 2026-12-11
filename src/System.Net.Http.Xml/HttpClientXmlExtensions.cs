@@ -12,6 +12,7 @@ public static class HttpClientXmlExtensions
 {
     // --- GET ---
 
+    /// <summary>Sends a GET request to the specified URI and deserializes the XML response body into <typeparamref name="TValue"/>.</summary>
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<TValue?> GetFromXmlAsync<TValue>(
@@ -24,6 +25,7 @@ public static class HttpClientXmlExtensions
         return GetFromXmlCoreAsync<TValue>(client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken), options, context: null, cancellationToken);
     }
 
+    /// <summary>Sends a GET request to the specified URI and deserializes the XML response body into <typeparamref name="TValue"/>.</summary>
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<TValue?> GetFromXmlAsync<TValue>(
@@ -36,6 +38,7 @@ public static class HttpClientXmlExtensions
         return GetFromXmlCoreAsync<TValue>(client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken), options, context: null, cancellationToken);
     }
 
+    /// <summary>Sends a GET request to the specified URI and deserializes the XML response body into <paramref name="type"/>.</summary>
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<object?> GetFromXmlAsync(
@@ -50,6 +53,7 @@ public static class HttpClientXmlExtensions
         return GetFromXmlCoreAsync(client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken), type, options, context: null, cancellationToken);
     }
 
+    /// <summary>Sends a GET request to the specified URI and deserializes the XML response body into <paramref name="type"/>.</summary>
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<object?> GetFromXmlAsync(
@@ -64,6 +68,7 @@ public static class HttpClientXmlExtensions
         return GetFromXmlCoreAsync(client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken), type, options, context: null, cancellationToken);
     }
 
+    /// <summary>Sends a GET request to the specified URI and deserializes the XML response body into <typeparamref name="TValue"/> using a source-generated context.</summary>
     public static Task<TValue?> GetFromXmlAsync<TValue>(
         this HttpClient client,
         string? requestUri,
@@ -75,6 +80,7 @@ public static class HttpClientXmlExtensions
         return GetFromXmlContextCoreAsync<TValue>(client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken), context, cancellationToken);
     }
 
+    /// <summary>Sends a GET request to the specified URI and deserializes the XML response body into <typeparamref name="TValue"/> using a source-generated context.</summary>
     public static Task<TValue?> GetFromXmlAsync<TValue>(
         this HttpClient client,
         Uri? requestUri,
@@ -86,6 +92,7 @@ public static class HttpClientXmlExtensions
         return GetFromXmlContextCoreAsync<TValue>(client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken), context, cancellationToken);
     }
 
+    /// <summary>Sends a GET request to the specified URI and deserializes the XML response body into <paramref name="type"/> using a source-generated context.</summary>
     public static Task<object?> GetFromXmlAsync(
         this HttpClient client,
         string? requestUri,
@@ -99,6 +106,7 @@ public static class HttpClientXmlExtensions
         return GetFromXmlContextCoreAsync(client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken), type, context, cancellationToken);
     }
 
+    /// <summary>Sends a GET request to the specified URI and deserializes the XML response body into <paramref name="type"/> using a source-generated context.</summary>
     public static Task<object?> GetFromXmlAsync(
         this HttpClient client,
         Uri? requestUri,
@@ -112,6 +120,7 @@ public static class HttpClientXmlExtensions
         return GetFromXmlContextCoreAsync(client.GetAsync(requestUri, HttpCompletionOption.ResponseHeadersRead, cancellationToken), type, context, cancellationToken);
     }
 
+    /// <summary>Sends a GET request to the specified URI and streams scalar XML items from the response body as an <see cref="IAsyncEnumerable{T}"/>.</summary>
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static IAsyncEnumerable<TValue?> GetFromXmlAsAsyncEnumerable<TValue>(
@@ -124,6 +133,7 @@ public static class HttpClientXmlExtensions
         return GetFromXmlAsAsyncEnumerableCore<TValue>(client, requestUri, requestUriObj: null, useUriObject: false, options, cancellationToken);
     }
 
+    /// <summary>Sends a GET request to the specified URI and streams scalar XML items from the response body as an <see cref="IAsyncEnumerable{T}"/>.</summary>
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static IAsyncEnumerable<TValue?> GetFromXmlAsAsyncEnumerable<TValue>(
@@ -138,6 +148,7 @@ public static class HttpClientXmlExtensions
 
     // --- POST ---
 
+    /// <summary>Sends a POST request to the specified URI containing <paramref name="value"/> serialized as XML.</summary>
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<HttpResponseMessage> PostAsXmlAsync<TValue>(
@@ -152,6 +163,7 @@ public static class HttpClientXmlExtensions
         return client.PostAsync(requestUri, content, cancellationToken);
     }
 
+    /// <summary>Sends a POST request to the specified URI containing <paramref name="value"/> serialized as XML.</summary>
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<HttpResponseMessage> PostAsXmlAsync<TValue>(
@@ -166,6 +178,7 @@ public static class HttpClientXmlExtensions
         return client.PostAsync(requestUri, content, cancellationToken);
     }
 
+    /// <summary>Sends a POST request to the specified URI containing <paramref name="value"/> serialized as XML using a source-generated context.</summary>
     public static Task<HttpResponseMessage> PostAsXmlAsync<TValue>(
         this HttpClient client,
         string? requestUri,
@@ -179,6 +192,7 @@ public static class HttpClientXmlExtensions
         return client.PostAsync(requestUri, content, cancellationToken);
     }
 
+    /// <summary>Sends a POST request to the specified URI containing <paramref name="value"/> serialized as XML using a source-generated context.</summary>
     public static Task<HttpResponseMessage> PostAsXmlAsync<TValue>(
         this HttpClient client,
         Uri? requestUri,
@@ -194,6 +208,7 @@ public static class HttpClientXmlExtensions
 
     // --- PUT ---
 
+    /// <summary>Sends a PUT request to the specified URI containing <paramref name="value"/> serialized as XML.</summary>
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<HttpResponseMessage> PutAsXmlAsync<TValue>(
@@ -208,6 +223,7 @@ public static class HttpClientXmlExtensions
         return client.PutAsync(requestUri, content, cancellationToken);
     }
 
+    /// <summary>Sends a PUT request to the specified URI containing <paramref name="value"/> serialized as XML.</summary>
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<HttpResponseMessage> PutAsXmlAsync<TValue>(
@@ -222,6 +238,7 @@ public static class HttpClientXmlExtensions
         return client.PutAsync(requestUri, content, cancellationToken);
     }
 
+    /// <summary>Sends a PUT request to the specified URI containing <paramref name="value"/> serialized as XML using a source-generated context.</summary>
     public static Task<HttpResponseMessage> PutAsXmlAsync<TValue>(
         this HttpClient client,
         string? requestUri,
@@ -235,6 +252,7 @@ public static class HttpClientXmlExtensions
         return client.PutAsync(requestUri, content, cancellationToken);
     }
 
+    /// <summary>Sends a PUT request to the specified URI containing <paramref name="value"/> serialized as XML using a source-generated context.</summary>
     public static Task<HttpResponseMessage> PutAsXmlAsync<TValue>(
         this HttpClient client,
         Uri? requestUri,
@@ -250,6 +268,7 @@ public static class HttpClientXmlExtensions
 
     // --- PATCH ---
 
+    /// <summary>Sends a PATCH request to the specified URI containing <paramref name="value"/> serialized as XML.</summary>
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<HttpResponseMessage> PatchAsXmlAsync<TValue>(
@@ -264,6 +283,7 @@ public static class HttpClientXmlExtensions
         return client.PatchAsync(requestUri, content, cancellationToken);
     }
 
+    /// <summary>Sends a PATCH request to the specified URI containing <paramref name="value"/> serialized as XML.</summary>
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<HttpResponseMessage> PatchAsXmlAsync<TValue>(
@@ -278,6 +298,7 @@ public static class HttpClientXmlExtensions
         return client.PatchAsync(requestUri, content, cancellationToken);
     }
 
+    /// <summary>Sends a PATCH request to the specified URI containing <paramref name="value"/> serialized as XML using a source-generated context.</summary>
     public static Task<HttpResponseMessage> PatchAsXmlAsync<TValue>(
         this HttpClient client,
         string? requestUri,
@@ -291,6 +312,7 @@ public static class HttpClientXmlExtensions
         return client.PatchAsync(requestUri, content, cancellationToken);
     }
 
+    /// <summary>Sends a PATCH request to the specified URI containing <paramref name="value"/> serialized as XML using a source-generated context.</summary>
     public static Task<HttpResponseMessage> PatchAsXmlAsync<TValue>(
         this HttpClient client,
         Uri? requestUri,
@@ -306,6 +328,7 @@ public static class HttpClientXmlExtensions
 
     // --- DELETE ---
 
+    /// <summary>Sends a DELETE request to the specified URI and deserializes the XML response body into <typeparamref name="TValue"/>.</summary>
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<TValue?> DeleteFromXmlAsync<TValue>(
@@ -318,6 +341,7 @@ public static class HttpClientXmlExtensions
         return GetFromXmlCoreAsync<TValue>(SendDeleteAsync(client, requestUri, cancellationToken), options, context: null, cancellationToken);
     }
 
+    /// <summary>Sends a DELETE request to the specified URI and deserializes the XML response body into <typeparamref name="TValue"/>.</summary>
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<TValue?> DeleteFromXmlAsync<TValue>(
@@ -330,6 +354,7 @@ public static class HttpClientXmlExtensions
         return GetFromXmlCoreAsync<TValue>(SendDeleteAsync(client, requestUri, cancellationToken), options, context: null, cancellationToken);
     }
 
+    /// <summary>Sends a DELETE request to the specified URI and deserializes the XML response body into <paramref name="type"/>.</summary>
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<object?> DeleteFromXmlAsync(
@@ -344,6 +369,7 @@ public static class HttpClientXmlExtensions
         return GetFromXmlCoreAsync(SendDeleteAsync(client, requestUri, cancellationToken), type, options, context: null, cancellationToken);
     }
 
+    /// <summary>Sends a DELETE request to the specified URI and deserializes the XML response body into <paramref name="type"/>.</summary>
     [RequiresUnreferencedCode(XmlHttpHelpers.UnreferencedCodeMessage)]
     [RequiresDynamicCode(XmlHttpHelpers.DynamicCodeMessage)]
     public static Task<object?> DeleteFromXmlAsync(
@@ -358,6 +384,7 @@ public static class HttpClientXmlExtensions
         return GetFromXmlCoreAsync(SendDeleteAsync(client, requestUri, cancellationToken), type, options, context: null, cancellationToken);
     }
 
+    /// <summary>Sends a DELETE request to the specified URI and deserializes the XML response body into <typeparamref name="TValue"/> using a source-generated context.</summary>
     public static Task<TValue?> DeleteFromXmlAsync<TValue>(
         this HttpClient client,
         string? requestUri,
@@ -369,6 +396,7 @@ public static class HttpClientXmlExtensions
         return GetFromXmlContextCoreAsync<TValue>(SendDeleteAsync(client, requestUri, cancellationToken), context, cancellationToken);
     }
 
+    /// <summary>Sends a DELETE request to the specified URI and deserializes the XML response body into <typeparamref name="TValue"/> using a source-generated context.</summary>
     public static Task<TValue?> DeleteFromXmlAsync<TValue>(
         this HttpClient client,
         Uri? requestUri,
@@ -380,6 +408,7 @@ public static class HttpClientXmlExtensions
         return GetFromXmlContextCoreAsync<TValue>(SendDeleteAsync(client, requestUri, cancellationToken), context, cancellationToken);
     }
 
+    /// <summary>Sends a DELETE request to the specified URI and deserializes the XML response body into <paramref name="type"/> using a source-generated context.</summary>
     public static Task<object?> DeleteFromXmlAsync(
         this HttpClient client,
         string? requestUri,
@@ -393,6 +422,7 @@ public static class HttpClientXmlExtensions
         return GetFromXmlContextCoreAsync(SendDeleteAsync(client, requestUri, cancellationToken), type, context, cancellationToken);
     }
 
+    /// <summary>Sends a DELETE request to the specified URI and deserializes the XML response body into <paramref name="type"/> using a source-generated context.</summary>
     public static Task<object?> DeleteFromXmlAsync(
         this HttpClient client,
         Uri? requestUri,
