@@ -241,6 +241,34 @@ public sealed class XmlContentAndExtensionsTests
         await Assert.ThrowsAsync<EncoderFallbackException>(async () => await asciiContent.ReadAsByteArrayAsync());
     }
 
+    [Theory]
+    [InlineData("utf-16", true, true)]
+    [InlineData("utf-16", false, false)]
+    [InlineData("utf-16le", false, false)]
+    [InlineData("utf-16be", true, false)]
+    public async Task Utf16_reads_use_the_declared_or_bom_byte_order(string charset, bool bigEndian, bool includeBom)
+    {
+        var encoding = new UnicodeEncoding(bigEndian, byteOrderMark: includeBom);
+        byte[] xml = encoding.GetBytes(Serializer.Serialize(CreateSample(1)));
+        using var content = new ByteArrayContent([.. encoding.GetPreamble(), .. xml]);
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = charset };
+
+        var result = await content.ReadFromXmlAsync<HttpOrderDto>();
+        Assert.Equal(CreateSample(1).Customer, result?.Customer);
+    }
+
+    [Theory]
+    [InlineData("utf-16le", true)]
+    [InlineData("utf-16be", false)]
+    public async Task Utf16_reads_reject_conflicting_bom(string charset, bool bigEndian)
+    {
+        using var content = new ByteArrayContent(new UnicodeEncoding(bigEndian, byteOrderMark: true).GetPreamble());
+        content.Headers.ContentType = new MediaTypeHeaderValue("application/xml") { CharSet = charset };
+
+        var error = await Assert.ThrowsAsync<XmlProcessingException>(() => content.ReadFromXmlAsync<HttpOrderDto>());
+        Assert.Contains("BOM conflicts", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     public async Task XmlContent_and_HttpClient_extensions_support_application_fhir_xml()
     {
