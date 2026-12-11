@@ -390,49 +390,25 @@ public static class HttpContentXmlExtensions
             ? seg.AsSpan()
             : buffer.ToArray();
 
-        if (kind == CharsetKind.Utf16Ambiguous)
+        if (kind is CharsetKind.Utf16Ambiguous or CharsetKind.Utf16Le or CharsetKind.Utf16Be && HasUtf16Bom(bytes))
         {
-            if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
-            {
-                return new UnicodeEncoding(bigEndian: true, byteOrderMark: false, throwOnInvalidBytes: true).GetString(bytes[2..]);
-            }
-
-            if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
-            {
-                return new UnicodeEncoding(bigEndian: false, byteOrderMark: false, throwOnInvalidBytes: true).GetString(bytes[2..]);
-            }
-
-            return new UnicodeEncoding(bigEndian: false, byteOrderMark: false, throwOnInvalidBytes: true).GetString(bytes);
-        }
-
-        if (kind == CharsetKind.Utf16Le)
-        {
-            if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+            bool bigEndian = bytes[0] == 0xFE;
+            if (bigEndian && kind == CharsetKind.Utf16Le)
             {
                 throw new XmlProcessingException("UTF-16BE BOM conflicts with Content-Type charset 'utf-16le'.");
             }
 
-            if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
-            {
-                bytes = bytes[2..];
-            }
-
-            return new UnicodeEncoding(bigEndian: false, byteOrderMark: false, throwOnInvalidBytes: true).GetString(bytes);
-        }
-
-        if (kind == CharsetKind.Utf16Be)
-        {
-            if (bytes.Length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE)
+            if (!bigEndian && kind == CharsetKind.Utf16Be)
             {
                 throw new XmlProcessingException("UTF-16LE BOM conflicts with Content-Type charset 'utf-16be'.");
             }
 
-            if (bytes.Length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF)
+            if (bigEndian && kind == CharsetKind.Utf16Ambiguous)
             {
-                bytes = bytes[2..];
+                strictEncoding = XmlHttpHelpers.StrictUtf16Be;
             }
 
-            return new UnicodeEncoding(bigEndian: true, byteOrderMark: false, throwOnInvalidBytes: true).GetString(bytes);
+            bytes = bytes[2..];
         }
 
         return strictEncoding.GetString(bytes);

@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
@@ -29,8 +28,7 @@ public static class ApiInventory
         if (assemblies.Length != 1) throw new InvalidDataException("Expected exactly one pinned System.Text.Json reference assembly.");
         var surface = Describe(assemblies[0]);
         return new(Auditor.ReferencePack, Auditor.ReferencePack.Files.Single(p => string.Equals(p.Path, "System.Text.Json.dll", StringComparison.Ordinal)),
-            new[] { typeof(CSharpCompilation).Assembly.Location, typeof(Compilation).Assembly.Location }
-                .Select(p => new SourcePin(Path.GetFileName(p), Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(p))))).ToArray(),
+            Auditor.GetCompilerAssemblyPins(),
             typeof(CSharpCompilation).Assembly.GetName().Version!.ToString(), surface,
             "Public/protected/protected-internal declarations with visible containing types; associated accessors on owner rows; no inherited duplicates. " +
             "Roslyn display signatures include nullable type annotations, ref forms and constraints; attributes/custom modifiers/ABI and explicit private interface implementations are not inventoried. " +

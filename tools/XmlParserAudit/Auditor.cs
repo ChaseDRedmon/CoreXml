@@ -75,6 +75,17 @@ public static class Auditor
         return bytes;
     }
 
+    internal static SourcePin[] GetCompilerAssemblyPins()
+    {
+        return [Pin(typeof(CSharpCompilation).Assembly.Location), Pin(typeof(Compilation).Assembly.Location)];
+
+        static SourcePin Pin(string path)
+        {
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 64 * 1024);
+            return new SourcePin(Path.GetFileName(path), Convert.ToHexString(SHA256.HashData(stream)));
+        }
+    }
+
     public static MetadataReference[] LoadReferences(string referenceDirectory)
     {
         // FrameworkList includes facades without ReferenceAssemblyAttribute. Pin the complete approved pack instead.
@@ -121,8 +132,7 @@ public static class Auditor
         var emit = compilation.Emit(assembly);
         var diagnostics = Describe(compilation.GetDiagnostics().Concat(emit.Diagnostics));
         return new(Environment.Version.ToString(), typeof(CSharpCompilation).Assembly.GetName().Version!.ToString(),
-            new[] { typeof(CSharpCompilation).Assembly.Location, typeof(Compilation).Assembly.Location }
-                .Select(p => new SourcePin(Path.GetFileName(p), Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(p))))).ToArray(),
+            GetCompilerAssemblyPins(),
             Pins, ReferencePack,
             new { LanguageVersion = "CSharp14", Output = "Library", AllowUnsafe = true, Nullable = "Enable", Optimize = "Release", Deterministic = true, Defines = Array.Empty<string>(), Transformations = Array.Empty<string>(), Resources = Array.Empty<string>() },
             emit.Success, diagnostics.Count(d => string.Equals(d.Severity, "Error", StringComparison.Ordinal)), diagnostics.Count(d => string.Equals(d.Severity, "Warning", StringComparison.Ordinal)),
