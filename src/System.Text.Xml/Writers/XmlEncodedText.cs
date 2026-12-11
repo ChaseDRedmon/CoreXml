@@ -226,14 +226,15 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
             var buffer = new FastUtf8Buffer(initial);
             try
             {
-                WriteEscapedChars(ref buffer, value, escapes);
+                if (attribute) WriteEscapedAttributeChars(ref buffer, value);
+                else FastXmlEscape.WriteText(ref buffer, value);
                 bytes = buffer.ToArray();
             }
             finally { buffer.Dispose(); }
         }
         string text = original ?? new string(value);
         byte flags = attribute ? FlagEscapedAttribute : FlagEscapedText;
-        if (!attribute && value.IndexOfAny(s_attributeEscapeChars) < 0)
+        if (!attribute && !hasEscapes && value.IndexOfAny(s_attributeEscapeChars) < 0)
             flags |= FlagEscapedAttribute;
         if (Ascii.IsValid(bytes)) flags |= FlagIsAscii;
         return new XmlEncodedText(bytes, text, -1, text.Length, flags);
@@ -273,11 +274,11 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
         return new XmlEncodedText(bytes, text, -1, text.Length, flags);
     }
 
-    private static void WriteEscapedChars(ref FastUtf8Buffer buffer, ReadOnlySpan<char> span, SearchValues<char> escapes)
+    private static void WriteEscapedAttributeChars(ref FastUtf8Buffer buffer, ReadOnlySpan<char> span)
     {
         while (!span.IsEmpty)
         {
-            int idx = span.IndexOfAny(escapes);
+            int idx = span.IndexOfAny(s_attributeEscapeChars);
             if (idx < 0)
             {
                 AppendCharsAsUtf8(ref buffer, span);

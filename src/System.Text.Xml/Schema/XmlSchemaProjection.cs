@@ -33,10 +33,10 @@ public static class XmlSchemaProjection
             Scalar.IsSupported(type) || typeof(IEnumerable).IsAssignableFrom(type) ||
             typeof(Delegate).IsAssignableFrom(type) || typeInfo.PolymorphicBase is not null || typeInfo.IsUnion ||
             typeInfo.DerivedTypes is not null || options.IgnoreReferenceCycles ||
-            typeInfo.RootName.Namespace.Length != 0 || typeInfo.Properties.Count > 64)
+            typeInfo.RootName.Namespace.Length != 0 || typeInfo.PropertyArray.Length > 64)
             throw Unsupported();
         VerifyName(typeInfo.RootName.Name);
-        foreach (var property in typeInfo.Properties)
+        foreach (var property in typeInfo.PropertyArray)
         {
             VerifyName(property.Name);
             if (property.NamespaceUri.Length != 0 ||
@@ -58,7 +58,7 @@ public static class XmlSchemaProjection
         bool hasElements = false;
         // XmlTypeInfo snapshots members in stable Order order; the serializer uses that list
         // in two phases (attributes first). XSD sequences describe only the content phase.
-        foreach (var property in typeInfo.Properties)
+        foreach (var property in typeInfo.PropertyArray)
         {
             if (property.Kind != XmlMemberKind.Element || Omitted(property, options)) continue;
             var condition = EffectiveCondition(property, options);
@@ -82,7 +82,7 @@ public static class XmlSchemaProjection
             text.Write("\" />");
         }
         text.Write(hasElements ? "</xs:sequence>" : " />");
-        foreach (var property in typeInfo.Properties)
+        foreach (var property in typeInfo.PropertyArray)
         {
             if (property.Kind != XmlMemberKind.Attribute || Omitted(property, options)) continue;
             // Even a value-typed optional attribute is omitted if its metadata getter returns null.
@@ -126,12 +126,8 @@ public static class XmlSchemaProjection
 
     private static void VerifyName(string name)
     {
-        if (name.Length is 0 or > 256) throw Unsupported();
-        try { Internal.XmlNameValidation.VerifyFourthEditionNCName(name); }
-        catch (XmlProcessingException) { throw Unsupported(); }
-        // XSD 1.0 names use the XML 1.0 fourth-edition name repertoire. Reject surrogate
-        // pairs rather than export names that the XML writer accepts but XSD cannot declare.
-        if (name.Any(char.IsSurrogate)) throw Unsupported();
+        // Fourth Edition NCNames already exclude surrogates and supplementary characters.
+        if (name.Length is 0 or > 256 || !Internal.XmlNameCharacters.IsFourthEditionNCName(name)) throw Unsupported();
     }
 
     private static NotSupportedException Unsupported() =>

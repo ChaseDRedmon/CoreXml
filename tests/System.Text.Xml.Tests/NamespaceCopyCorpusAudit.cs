@@ -38,7 +38,10 @@ internal static class NamespaceCopyCorpusAudit
         new("ht-ns10-048", "048", 88, "6f5ef7f5b2dcf696d84749898c3e523cfd4f9e96fc8a1d95a73022ae56dd2986", 3, "34546d915d30607d28a46df1465ce87eccbc40800d767548cddebe9dfcd399a2")
     ];
 
-    internal static void Authenticate(string archive, string corpus)
+    internal static void Authenticate(string archive, string corpus) =>
+        Authenticate(archive, relative => Path.Combine(corpus, relative));
+
+    internal static void Authenticate(string archive, Func<string, string> resolvePath)
     {
         byte[] bytes = ReadBounded(archive, 1574648); Assert.Equal(1574648, bytes.Length); Assert.Equal(ArchiveHash, Hash(bytes));
         using var zip = new ZipArchive(new MemoryStream(bytes, false), ZipArchiveMode.Read);
@@ -47,7 +50,7 @@ internal static class NamespaceCopyCorpusAudit
         {
             string relative = Relative + file; var entry = Assert.Single(zip.Entries, e => string.Equals(e.FullName, "xmlconf/" + relative, StringComparison.Ordinal));
             Assert.Equal(length, entry.Length); using var stream = entry.Open(); var original = new byte[length]; stream.ReadExactly(original); Assert.Equal(-1, stream.ReadByte());
-            Assert.Equal(sha, Hash(original)); Assert.Equal(original, ReadBounded(Path.Combine(corpus, relative), length));
+            Assert.Equal(sha, Hash(original)); Assert.Equal(original, ReadBounded(resolvePath(relative), length));
         }
         Original("rmt-ns10.xml", 7383, CatalogHash);
         foreach (var pin in Pins) Original(pin.Number + ".xml", pin.Length, pin.InputHash);

@@ -170,12 +170,19 @@ public sealed class NamespaceCopyAuditContractTests(ITestOutputHelper output)
     {
         string archive = CorpusRepository.ArchivePath, source = CorpusRepository.CorpusRoot;
         Authenticate(archive, source);
-        string root = Path.Combine(CorpusRepository.ReportRoot, $"namespace-original-drift-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(Path.Combine(root, Relative)); output.WriteLine($"Retained private namespace drift copy: {root}");
-        foreach (string file in Pins.Select(p => p.Number + ".xml").Append("rmt-ns10.xml")) File.Copy(Path.Combine(source, Relative, file), Path.Combine(root, Relative, file));
-        Authenticate(archive, root);
-        string drift = Path.Combine(root, Relative, "020.xml"); File.SetAttributes(drift, FileAttributes.Normal); using (var stream = new FileStream(drift, FileMode.Append)) stream.WriteByte((byte)' ');
-        Assert.ThrowsAny<XunitException>(() => Authenticate(archive, root));
+        const string target = Relative + "020.xml";
+        string drift = Path.GetTempFileName();
+        string Resolve(string relative) => string.Equals(relative, target, StringComparison.Ordinal)
+            ? drift : Path.Combine(source, relative);
+        try
+        {
+            // Copy only the bytes so the private file stays writable even with a read-only corpus.
+            File.WriteAllBytes(drift, File.ReadAllBytes(Path.Combine(source, target)));
+            Authenticate(archive, Resolve);
+            using (var stream = new FileStream(drift, FileMode.Append)) stream.WriteByte((byte)' ');
+            Assert.ThrowsAny<XunitException>(() => Authenticate(archive, Resolve));
+        }
+        finally { File.Delete(drift); }
         Authenticate(archive, source); // original remains exact
     }
 
