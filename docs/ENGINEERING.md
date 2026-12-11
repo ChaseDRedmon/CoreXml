@@ -251,3 +251,26 @@ Start from `System.Text.Xml.slnx`, [workflow CLI instructions](../tools/stx-work
     - Unframed concatenated multi-root XML streams and newline-delimited XML framing are intentionally excluded.
     - Synchronous `XmlSerializer.Serialize` rejects `IAsyncEnumerable<T>` with `NotSupportedException` (use `SerializeAsync` or `SerializeAsyncEnumerable`).
     - Deserializing nested `IAsyncEnumerable<T>` properties is excluded (`NotSupportedException`; use `DeserializeAsyncEnumerable<T>` for root scalar streams or deserialize into a concrete collection such as `List<T>`).
+
+## P7H reader conversions and platform audit
+
+Issue [#138](https://github.com/ChaseDRedmon/System.Text.Xml/issues/138) targets SDK 11.0.100 and the .NET 11.0.0 runtime source at `deae2e32bf0e018e09d64597b7c59b62b73bb3ce`.
+
+### XML contract
+
+For generic `CoreXmlReader.ReadContentAs` and `ReadElementContentAs`, `byte[]` is one Base64 value. Spaces, tabs, CR and LF can occur within it. For `byte[][]` those four characters delimit independent Base64 items. Empty ranges contribute no item. Nonbreaking space stays in the token and fails conversion. The reader still owns XML parsing, normalization, the failure location and cursor state.
+
+The net11 asset trims a scalar as a span and counts nonempty list ranges before decoding directly into the final array slots. This removes the trimmed string or split strings and token array. The BCL decoder can still use temporary storage and allocates decoded bytes. The net10 asset retains its Convert path. Nonzero unused pad bits follow the deployed runtime's Convert behavior, accepted on .NET 10 and rejected on .NET 11. Existing DTO conversion and generator contracts are independent of this reader conversion. [Convert delegation](https://github.com/dotnet/runtime/blob/deae2e32bf0e018e09d64597b7c59b62b73bb3ce/src/libraries/System.Private.CoreLib/src/System/Convert.cs#L2512-L2522) · [Base64.DecodeFromChars](https://github.com/dotnet/runtime/blob/deae2e32bf0e018e09d64597b7c59b62b73bb3ce/src/libraries/System.Private.CoreLib/src/System/Buffers/Text/Base64Decoder.cs#L234-L253)
+
+### Other candidates
+
+| Candidate | Decision |
+| --- | --- |
+| C# 15 collection arguments, extension indexers, labeled exits and nonvirtual static interface members | The list needs a fixed-length array. Counting ranges makes its size exact. No comparer, indexer surface, nested exit or interface dispatch is needed here. Existing ordinal comparers stay explicit. |
+| Unions, closed hierarchies and memory safety | #133 and #134 cover opt-in polymorphism. Keep generated consumer syntax compatible with C# 14 and the analyzer host on net10. Preview memory-safety annotations require separate opt-in. |
+| Rune casing, UTF-16 validation and UTF-8 invalid-subsequence search | XML names use ordinal identity. Unicode validity alone permits XML-forbidden controls and U+FFFE/U+FFFF. Keep XML checks and existing cursor diagnostics. The validated UTF-8 path needs a boolean and the segmented reader also distinguishes incomplete scalars. |
+| Partial numeric parsing and SIMD | Numeric elements require a whole token and XML-specific signs, exponent and infinity rules. Retain full consumption checks. Use BCL span search and decoding for portable vectorization without a hardware-specific dispatch path. |
+| Numeric types, compression and HTTP | #136 handles the new floating types and negative zero. #132 and #137 cover stream selection and sequence framing. Zstandard framing and HTTP negotiation belong to #531–533. HTTP charset staging has its own contract in #565. |
+| JIT, AOT, CPU and compatibility | Runtime code generation and instruction selection follow the target runtime. Preserve portable managed code and the SDK's supported CPU baseline. The reader change adds no dynamic code or reflection roots. Package execution and native publish checks are distinct evidence. Retain the runtime Base64 profile above and existing ConcurrentDictionary assembly handling. |
+
+[.NET 11 library changes](https://learn.microsoft.com/dotnet/core/whats-new/dotnet-11/libraries) · [C# 15](https://learn.microsoft.com/dotnet/csharp/whats-new/csharp-15) · [runtime and hardware](https://learn.microsoft.com/dotnet/core/whats-new/dotnet-11/runtime) · [breaking changes](https://learn.microsoft.com/dotnet/core/compatibility/11)
