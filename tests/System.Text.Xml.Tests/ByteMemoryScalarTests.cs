@@ -13,7 +13,7 @@ using ReadOnlyBytes = System.ReadOnlyMemory<byte>;
 
 namespace SystemTextXml.Tests;
 
-public sealed class ByteMemoryScalarTests
+public sealed partial class ByteMemoryScalarTests
 {
     [Theory]
     [InlineData("", "")] [InlineData("f", "Zg==")] [InlineData("fo", "Zm8=")]
@@ -52,21 +52,10 @@ public sealed class ByteMemoryScalarTests
     [InlineData("Zm9=", "fo")]
     public void Nonzero_base64_pad_bits_follow_runtime_Convert_profile(string base64, string expected)
     {
-#if NET11_0_OR_GREATER
-        // .NET 11 Convert.FromBase64String delegates to Base64.DecodeFromChars, which strictly
-        // rejects non-zero unused pad bits per RFC 4648 §3.5 / xs:base64Binary.
-        _ = expected;
-        Assert.Throws<FormatException>(() => Serializer.Deserialize<byte[]>("<Array>" + base64 + "</Array>"));
-        Assert.Throws<FormatException>(() => Serializer.Deserialize<Bytes>("<Memory>" + base64 + "</Memory>"));
-        Assert.Throws<FormatException>(() => Serializer.Deserialize<ReadOnlyBytes>("<ReadOnlyMemory>" + base64 + "</ReadOnlyMemory>"));
-#else
-        // .NET 10 Convert.FromBase64String accepts non-zero unused pad bits.
-        byte[] bytes = Encoding.ASCII.GetBytes(expected);
-        Assert.Equal(bytes, Serializer.Deserialize<byte[]>("<Array>" + base64 + "</Array>"));
-        Assert.Equal(bytes, Serializer.Deserialize<Bytes>("<Memory>" + base64 + "</Memory>").ToArray());
-        Assert.Equal(bytes, Serializer.Deserialize<ReadOnlyBytes>("<ReadOnlyMemory>" + base64 + "</ReadOnlyMemory>").ToArray());
-#endif
+        AssertNonzeroBase64PadBitsProfile(base64, expected);
     }
+
+    private static partial void AssertNonzeroBase64PadBitsProfile(string base64, string expected);
 
     [Fact]
     public void Binary_bytes_runtime_and_manual_roots_need_no_object_resolver()

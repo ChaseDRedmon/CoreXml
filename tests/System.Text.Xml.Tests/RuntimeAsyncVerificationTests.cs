@@ -27,7 +27,7 @@ public sealed class RuntimeAsyncOrder
 [XmlSerializable(typeof(RuntimeAsyncOrder))]
 public sealed partial class RuntimeAsyncOrderContext : XmlSerializerContext;
 
-public sealed class RuntimeAsyncVerificationTests
+public sealed partial class RuntimeAsyncVerificationTests
 {
     private const int RuntimeAsyncFlagBits = 0x2000;
 
@@ -72,23 +72,18 @@ public sealed class RuntimeAsyncVerificationTests
             }
         }
 
-#if NET11_0_OR_GREATER
-        // .NET 11 target is compiled with runtime-async=on: eligible async Task/ValueTask methods
-        // emit MethodImplAttributes.Async (0x2000) rather than compiler AsyncStateMachine structs.
-        // ScalarAsyncEnumerator<T> is also hand-written (no async iterator state machines in core).
-        Assert.True(runtimeAsyncMethodCount > 20, $"Expected >20 runtime-async methods on net11.0, observed {runtimeAsyncMethodCount}.");
-        Assert.Equal(0, compilerAsyncStateMachineCount);
-        Assert.Equal(0, asyncIteratorStateMachineCount);
-        Assert.Contains(runtimeAsyncMethodNames, name => name.Contains("Serialize", StringComparison.Ordinal) && name.Contains("Async", StringComparison.Ordinal));
-        Assert.Contains(runtimeAsyncMethodNames, name => name.Contains("Deserialize", StringComparison.Ordinal) && name.Contains("Async", StringComparison.Ordinal));
-        Assert.Contains(runtimeAsyncMethodNames, name => name.Contains("ReadAsync", StringComparison.Ordinal));
-#else
-        // .NET 10 target uses conventional compiler-generated state machines and emits zero runtime-async flags.
-        Assert.Equal(0, runtimeAsyncMethodCount);
-        Assert.True(compilerAsyncStateMachineCount > 20, $"Expected >20 compiler AsyncStateMachine methods on net10.0, observed {compilerAsyncStateMachineCount}.");
-        Assert.Equal(0, asyncIteratorStateMachineCount);
-#endif
+        AssertCompiledAssemblyAsyncLowering(
+            runtimeAsyncMethodCount,
+            compilerAsyncStateMachineCount,
+            asyncIteratorStateMachineCount,
+            runtimeAsyncMethodNames);
     }
+
+    private static partial void AssertCompiledAssemblyAsyncLowering(
+        int runtimeAsyncMethodCount,
+        int compilerAsyncStateMachineCount,
+        int asyncIteratorStateMachineCount,
+        HashSet<string> runtimeAsyncMethodNames);
 
     [Theory]
     [InlineData(false)]

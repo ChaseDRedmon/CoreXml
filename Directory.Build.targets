@@ -1,0 +1,45 @@
+<Project>
+  <!-- Central multi-targeting file-suffix routing (#540):
+       - **/*.net11.cs compiles only when TargetFramework is compatible with net11.0 (net11.0, future net12.0+).
+       - **/*.net10.cs compiles only on pre-net11.0 targets (e.g., net10.0).
+       Evaluated in Directory.Build.targets (after Microsoft.NET.Sdk.DefaultItems.props) and guarded on
+       '$(TargetFramework)' != '' so outer cross-targeting builds are unaffected. -->
+  <PropertyGroup Condition="'$(TargetFramework)' != ''">
+    <_StxIsNet11OrGreater>$([MSBuild]::IsTargetFrameworkCompatible('$(TargetFramework)', 'net11.0'))</_StxIsNet11OrGreater>
+  </PropertyGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' != '' And '$(_StxIsNet11OrGreater)' != 'true'">
+    <Compile Remove="**/*.net11.cs" />
+  </ItemGroup>
+
+  <ItemGroup Condition="'$(TargetFramework)' != '' And '$(_StxIsNet11OrGreater)' == 'true'">
+    <Compile Remove="**/*.net10.cs" />
+  </ItemGroup>
+
+  <!-- Automatic per-TFM PublicApiAnalyzers baselines when a library introduces TFM-exclusive public APIs. -->
+  <ItemGroup Condition="'$(TargetFramework)' != ''">
+    <AdditionalFiles Include="PublicAPI/$(TargetFramework)/PublicAPI.Shipped.txt"
+                     Condition="Exists('PublicAPI/$(TargetFramework)/PublicAPI.Shipped.txt')" />
+    <AdditionalFiles Include="PublicAPI/$(TargetFramework)/PublicAPI.Unshipped.txt"
+                     Condition="Exists('PublicAPI/$(TargetFramework)/PublicAPI.Unshipped.txt')" />
+  </ItemGroup>
+
+  <!-- Compile-time leak guard: fail loudly if a mismatched TFM-suffixed source file ever enters @(Compile). -->
+  <Target Name="VerifyNoMismatchedTfmSources"
+          BeforeTargets="CoreCompile"
+          Condition="'$(TargetFramework)' != ''">
+    <ItemGroup>
+      <_LeakedTfmSource Remove="@(_LeakedTfmSource)" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(_StxIsNet11OrGreater)' != 'true'">
+      <_LeakedTfmSource Include="@(Compile)"
+                        Condition="$([System.String]::Copy('%(Identity)').EndsWith('.net11.cs', System.StringComparison.OrdinalIgnoreCase))" />
+    </ItemGroup>
+    <ItemGroup Condition="'$(_StxIsNet11OrGreater)' == 'true'">
+      <_LeakedTfmSource Include="@(Compile)"
+                        Condition="$([System.String]::Copy('%(Identity)').EndsWith('.net10.cs', System.StringComparison.OrdinalIgnoreCase))" />
+    </ItemGroup>
+    <Error Condition="'@(_LeakedTfmSource)' != ''"
+           Text="Mismatched TFM-suffixed source file(s) leaked into '$(TargetFramework)' build: @(_LeakedTfmSource)." />
+  </Target>
+</Project>
