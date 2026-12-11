@@ -111,10 +111,10 @@ See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the complete BenchmarkDotNet 
 | Primitives & BCL scalars (`Int128`/`UInt128`, `Half`, `Version`, `DateOnly`/`TimeOnly`, `DateTimeOffset`, `TimeSpan`, `Guid`, Base64 `byte[]`/`Memory<byte>`) | Implemented |
 | Attributes, namespaces, text-only contracts, custom `XmlConverter<T>`, `WriteIndented` layout, frozen options | Implemented |
 | Arrays, lists, linked lists, sets, queues, stacks, concurrent collections, string-key dictionaries | Implemented |
-| Roslyn Source Generator (`[XmlSerializable]`, `XmlSerializerContext`) with direct UTF-8 fast paths | Implemented |
+| Roslyn Source Generator (`[XmlSerializable]`, `XmlSerializerContext`) with direct UTF-8 fast paths & NativeAOT compatibility (`IsAotCompatible`) | Implemented |
 | Owned XML 1.0 Fourth & Fifth Edition reader/writer + UTF-8 token APIs (`Utf8XmlReader`, `Utf8XmlWriter`) | Implemented |
 | HTTP client extensions (`System.Net.Http.Xml`), ASP.NET Core MVC formatters (`System.Text.Xml.AspNetCore`) & CoreWCF SOAP adapter (`System.Text.Xml.CoreWCF`) | Implemented (preview) |
-| `XmlDocument`/`XmlNode` DOM (`#519`), nested polymorphism & `ReferenceHandler.Preserve` (`#520`), XML 1.1 (`#304`), custom encodings (`#250`), Exc-C14N (`#305`), `.NET 11` P7 (`#130`–`#138`), public `1.0` NuGet release (`#515`–`#518`) | Tracked in [GitHub Issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues) |
+| `XmlDocument`/`XmlNode` DOM (`#519`), nested polymorphism & `ReferenceHandler.Preserve` (`#520`), XML 1.1 (`#304`), custom encodings (`#250`), Exc-C14N (`#305`), `.NET 11` P7 (`#130`–`#138`) | Tracked in [GitHub Issues](https://github.com/ChaseDRedmon/System.Text.Xml/issues) |
 
 ## Packages
 

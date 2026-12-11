@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.ComponentModel;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Runtime.CompilerServices;
@@ -12,6 +13,7 @@ namespace System.Text.Xml.Internal;
 /// <see cref="CoreXmlReader"/> deserialization used by both source-generated contexts and compiled
 /// reflection fast paths.
 /// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public static class CoreXmlFastHelper
 {
     public const string XsiNamespace = "http://www.w3.org/2001/XMLSchema-instance";

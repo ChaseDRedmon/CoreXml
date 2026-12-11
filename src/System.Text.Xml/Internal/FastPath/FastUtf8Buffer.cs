@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Buffers.Text;
+using System.ComponentModel;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 
@@ -9,6 +10,7 @@ namespace System.Text.Xml.Internal;
 /// Stack-first, pool-backed growable UTF-8 buffer for the source-generated one-pass serializer (#416).
 /// Supports <see cref="Length"/> truncation so empty elements rewrite <c>&gt;</c> to <c> /&gt;</c> in place.
 /// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public ref struct FastUtf8Buffer
 {
     private Span<byte> _span;

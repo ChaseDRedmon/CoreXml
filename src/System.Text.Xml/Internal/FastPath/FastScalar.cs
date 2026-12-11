@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Globalization;
 
 namespace System.Text.Xml.Internal;
@@ -6,6 +7,7 @@ namespace System.Text.Xml.Internal;
 /// Owned XML scalar parsing helpers for source-generated one-pass deserializers and <see cref="FastXmlReader"/>.
 /// Delegates to the exact <see cref="Scalar"/> lexical contracts without any <c>System.Xml.XmlConvert</c> dependency.
 /// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public static class FastScalar
 {
     private const NumberStyles UnsignedStyle = NumberStyles.AllowLeadingWhite | NumberStyles.AllowTrailingWhite;

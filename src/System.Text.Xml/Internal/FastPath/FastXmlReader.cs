@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text;
 
@@ -13,6 +14,7 @@ namespace System.Text.Xml.Internal;
 /// features the generated deserializer does not handle, it latches <see cref="StructuralError"/> or
 /// returns <c>false</c> so the deserializer declines cleanly to the reflection-based path.
 /// </remarks>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public ref partial struct FastXmlReader
 {
     [InlineArray(16)]

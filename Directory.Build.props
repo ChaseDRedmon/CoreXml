@@ -5,6 +5,9 @@
     <LangVersion>latest</LangVersion>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <Deterministic>true</Deterministic>
+    <ContinuousIntegrationBuild Condition="'$(CI)' == 'true'">true</ContinuousIntegrationBuild>
+    <PublishRepositoryUrl>true</PublishRepositoryUrl>
+    <EmbedUntrackedSources>true</EmbedUntrackedSources>
     <!-- Shared pre-release package metadata; pack-time -p:Version=... still overrides. -->
     <Version Condition="'$(Version)' == ''">0.1.0-preview.1</Version>
     <Authors>Chase Redmon</Authors>
