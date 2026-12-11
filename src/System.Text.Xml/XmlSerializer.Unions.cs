@@ -631,8 +631,8 @@ public static partial class XmlSerializer
         string rootNs = reader.NamespaceURI;
         var attrs = new List<XmlUnionAttributeInfo>();
         var children = new List<XmlUnionElementInfo>();
-        bool hasNonWsText = false;
-        string? textValue = null;
+        string? firstText = null;
+        StringBuilder? fragments = null;
 
         var copyOptions = new XmlSerializerOptions { XmlEdition = options.XmlEdition, MaxDepth = options.MaxDepth };
         copyOptions.MakeReadOnly();
@@ -689,8 +689,9 @@ public static partial class XmlSerializer
                         string val = subtree.Value;
                         if (elemDepth == 1 && !string.IsNullOrWhiteSpace(val))
                         {
-                            hasNonWsText = true;
-                            textValue = textValue is null ? val : textValue + val;
+                            // Most scalars have one text node. Copy only when a second fragment arrives.
+                            if (firstText is null) firstText = val;
+                            else (fragments ??= new StringBuilder(firstText)).Append(val);
                         }
                         if (subtree.NodeType == CoreXmlNodeType.CDATA)
                             writer.WriteCData(val);
@@ -715,7 +716,7 @@ public static partial class XmlSerializer
         reader.Read(); // advance outer reader past EndElement / empty Element
         ThrowIfReaderFailed(reader);
 
-        return new XmlUnionCandidateInfo(rootLocal, rootNs, attrs, children, hasNonWsText, textValue);
+        return new XmlUnionCandidateInfo(rootLocal, rootNs, attrs, children, firstText is not null, fragments?.ToString() ?? firstText);
     }
 
     private static object? ReadDirectUnionCaseElement(
