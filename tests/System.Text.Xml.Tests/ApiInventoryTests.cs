@@ -4,6 +4,7 @@ using System.Reflection;
 using System.Reflection.Metadata;
 using System.Reflection.PortableExecutable;
 using System.Runtime.InteropServices;
+using System.Security.Cryptography;
 using Microsoft.CodeAnalysis;
 using Microsoft.CodeAnalysis.CSharp;
 using XmlParserAudit;
@@ -120,7 +121,9 @@ public sealed class ApiInventoryTests
     {
         var report = ApiInventory.Run(ReferenceDirectory);
         Assert.Equal(Auditor.ReferencePack, report.References); Assert.Equal("System.Text.Json.dll", report.TargetReference.Path);
-        Assert.Equal(2, report.CompilerAssemblies.Length);
+        Assert.Collection(report.CompilerAssemblies,
+            pin => AssertCompilerPin(pin, typeof(CSharpCompilation).Assembly.Location),
+            pin => AssertCompilerPin(pin, typeof(Compilation).Assembly.Location));
         Assert.StartsWith("System.Text.Json, Version=10.0.0.0", report.Surface.AssemblyIdentity);
         Assert.All(report.Surface.Entries, e => Assert.Equal("NotAssessed", e.ParityAssessment));
         foreach (string id in new[] { "T:System.Text.Json.JsonSerializer", "T:System.Text.Json.Utf8JsonReader", "T:System.Text.Json.Utf8JsonWriter",
@@ -134,6 +137,12 @@ public sealed class ApiInventoryTests
         var metadata = pe.GetMetadataReader();
         var expected = metadata.TypeDefinitions.Where(Visible).Select(h => "T:" + Name(h)).Order(StringComparer.Ordinal);
         Assert.Equal(expected, report.Surface.Entries.Where(e => string.Equals(e.Kind, "NamedType", StringComparison.Ordinal)).Select(e => e.Id), StringComparer.Ordinal);
+        static void AssertCompilerPin(SourcePin pin, string path)
+        {
+            using var stream = File.OpenRead(path);
+            Assert.Equal(Path.GetFileName(path), pin.Path);
+            Assert.Equal(Convert.ToHexString(SHA256.HashData(stream)), pin.Sha256);
+        }
         bool Visible(TypeDefinitionHandle h)
         {
             var t = metadata.GetTypeDefinition(h); var access = t.Attributes & TypeAttributes.VisibilityMask;

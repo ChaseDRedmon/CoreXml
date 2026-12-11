@@ -18,6 +18,9 @@ internal static class XmlHttpHelpers
     internal const string UnreferencedCodeMessage = "XML serialization and deserialization might require types that cannot be statically analyzed. Use the overload that takes an XmlSerializerContext, or make sure all of the required types are preserved.";
     internal const string DynamicCodeMessage = "XML serialization and deserialization might require runtime code generation. Use the overload that takes an XmlSerializerContext.";
 
+    private static readonly UnicodeEncoding s_strictUtf16Le = new(bigEndian: false, byteOrderMark: true, throwOnInvalidBytes: true);
+    internal static readonly UnicodeEncoding StrictUtf16Be = new(bigEndian: true, byteOrderMark: true, throwOnInvalidBytes: true);
+
     internal static MediaTypeHeaderValue GetDefaultMediaType() =>
         new(DefaultMediaType) { CharSet = "utf-8" };
 
@@ -47,17 +50,17 @@ internal static class XmlHttpHelpers
 
         if (string.Equals(trimmed, "utf-16", StringComparison.OrdinalIgnoreCase))
         {
-            return (new UnicodeEncoding(bigEndian: false, byteOrderMark: true, throwOnInvalidBytes: true), CharsetKind.Utf16Ambiguous);
+            return (s_strictUtf16Le, CharsetKind.Utf16Ambiguous);
         }
 
         if (string.Equals(trimmed, "utf-16le", StringComparison.OrdinalIgnoreCase))
         {
-            return (new UnicodeEncoding(bigEndian: false, byteOrderMark: true, throwOnInvalidBytes: true), CharsetKind.Utf16Le);
+            return (s_strictUtf16Le, CharsetKind.Utf16Le);
         }
 
         if (string.Equals(trimmed, "utf-16be", StringComparison.OrdinalIgnoreCase))
         {
-            return (new UnicodeEncoding(bigEndian: true, byteOrderMark: true, throwOnInvalidBytes: true), CharsetKind.Utf16Be);
+            return (StrictUtf16Be, CharsetKind.Utf16Be);
         }
 
         if (string.Equals(trimmed, "us-ascii", StringComparison.OrdinalIgnoreCase) ||
