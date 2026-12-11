@@ -1,0 +1,20 @@
+#nullable enable
+override System.Text.Xml.AspNetCore.SystemTextXmlInputFormatter.ReadRequestBodyAsync(Microsoft.AspNetCore.Mvc.Formatters.InputFormatterContext! context, System.Text.Encoding! encoding) -> System.Threading.Tasks.Task<Microsoft.AspNetCore.Mvc.Formatters.InputFormatterResult!>!
+override System.Text.Xml.AspNetCore.SystemTextXmlOutputFormatter.CanWriteResult(Microsoft.AspNetCore.Mvc.Formatters.OutputFormatterCanWriteContext! context) -> bool
+override System.Text.Xml.AspNetCore.SystemTextXmlOutputFormatter.WriteResponseBodyAsync(Microsoft.AspNetCore.Mvc.Formatters.OutputFormatterWriteContext! context, System.Text.Encoding! selectedEncoding) -> System.Threading.Tasks.Task!
+static System.Text.Xml.AspNetCore.SystemTextXmlMvcBuilderExtensions.AddSystemTextXmlFormatters(this Microsoft.Extensions.DependencyInjection.IMvcBuilder! builder, System.Text.Xml.AspNetCore.SystemTextXmlOptions? options = null) -> Microsoft.Extensions.DependencyInjection.IMvcBuilder!
+static System.Text.Xml.AspNetCore.SystemTextXmlMvcBuilderExtensions.AddSystemTextXmlFormatters(this Microsoft.Extensions.DependencyInjection.IMvcBuilder! builder, System.Text.Xml.Serialization.XmlSerializerContext! context) -> Microsoft.Extensions.DependencyInjection.IMvcBuilder!
+static System.Text.Xml.AspNetCore.SystemTextXmlMvcBuilderExtensions.AddSystemTextXmlFormatters(this Microsoft.Extensions.DependencyInjection.IMvcCoreBuilder! builder, System.Text.Xml.AspNetCore.SystemTextXmlOptions? options = null) -> Microsoft.Extensions.DependencyInjection.IMvcCoreBuilder!
+static System.Text.Xml.AspNetCore.SystemTextXmlMvcBuilderExtensions.AddSystemTextXmlFormatters(this Microsoft.Extensions.DependencyInjection.IMvcCoreBuilder! builder, System.Text.Xml.Serialization.XmlSerializerContext! context) -> Microsoft.Extensions.DependencyInjection.IMvcCoreBuilder!
+System.Text.Xml.AspNetCore.SystemTextXmlInputFormatter
+System.Text.Xml.AspNetCore.SystemTextXmlInputFormatter.SystemTextXmlInputFormatter(System.Text.Xml.AspNetCore.SystemTextXmlOptions? options = null) -> void
+System.Text.Xml.AspNetCore.SystemTextXmlInputFormatter.SystemTextXmlInputFormatter(System.Text.Xml.Serialization.XmlSerializerContext! context) -> void
+System.Text.Xml.AspNetCore.SystemTextXmlMvcBuilderExtensions
+System.Text.Xml.AspNetCore.SystemTextXmlOptions
+System.Text.Xml.AspNetCore.SystemTextXmlOptions.SerializerContext.get -> System.Text.Xml.Serialization.XmlSerializerContext?
+System.Text.Xml.AspNetCore.SystemTextXmlOptions.SerializerOptions.get -> System.Text.Xml.XmlSerializerOptions!
+System.Text.Xml.AspNetCore.SystemTextXmlOptions.SystemTextXmlOptions(System.Text.Xml.Serialization.XmlSerializerContext! context) -> void
+System.Text.Xml.AspNetCore.SystemTextXmlOptions.SystemTextXmlOptions(System.Text.Xml.XmlSerializerOptions? serializerOptions = null) -> void
+System.Text.Xml.AspNetCore.SystemTextXmlOutputFormatter
+System.Text.Xml.AspNetCore.SystemTextXmlOutputFormatter.SystemTextXmlOutputFormatter(System.Text.Xml.AspNetCore.SystemTextXmlOptions? options = null) -> void
+System.Text.Xml.AspNetCore.SystemTextXmlOutputFormatter.SystemTextXmlOutputFormatter(System.Text.Xml.Serialization.XmlSerializerContext! context) -> void

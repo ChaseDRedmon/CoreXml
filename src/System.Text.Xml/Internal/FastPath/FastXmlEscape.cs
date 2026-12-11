@@ -1,4 +1,5 @@
 using System.Buffers;
+using System.ComponentModel;
 using System.Runtime.CompilerServices;
 using System.Text.Unicode;
 
@@ -8,6 +9,7 @@ namespace System.Text.Xml.Internal;
 /// Table-driven XML character escaping shared by the source-generated fast-path writers and the
 /// library writer's escaped-run path (issue #273), plus direct UTF-8 escaping for the one-pass writer (#416).
 /// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public static class FastXmlEscape
 {
     // kind: 0 = copy as-is; 1-4 always escape (&amp; &lt; &gt; &#xD;); 5-7 attribute position only (&quot; &#xA; &#x9;).

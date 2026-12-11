@@ -26,6 +26,11 @@
            Text="Debug conformance seam sources leaked into a '$(Configuration)' build: @(_LeakedConformanceSeam)." />
   </Target>
   <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.PublicApiAnalyzers" Version="5.6.0" PrivateAssets="all" />
+    <AdditionalFiles Include="PublicAPI.Shipped.txt" />
+    <AdditionalFiles Include="PublicAPI.Unshipped.txt" />
+  </ItemGroup>
+  <ItemGroup>
     <InternalsVisibleTo Include="System.Text.Xml.Tests" />
     <InternalsVisibleTo Include="System.Text.Xml.AspNetCore" />
     <InternalsVisibleTo Include="XmlConformance" />

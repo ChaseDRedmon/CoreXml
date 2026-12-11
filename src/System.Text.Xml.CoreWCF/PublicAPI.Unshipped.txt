@@ -1,0 +1,9 @@
+System.Text.Xml.CoreWCF.UseSystemTextXmlAttribute
+System.Text.Xml.CoreWCF.UseSystemTextXmlAttribute.AddBindingParameters(CoreWCF.Description.OperationDescription operationDescription, CoreWCF.Channels.BindingParameterCollection bindingParameters) -> void
+System.Text.Xml.CoreWCF.UseSystemTextXmlAttribute.ApplyClientBehavior(CoreWCF.Description.OperationDescription description, CoreWCF.Dispatcher.ClientOperation proxy) -> void
+System.Text.Xml.CoreWCF.UseSystemTextXmlAttribute.ApplyDispatchBehavior(CoreWCF.Description.OperationDescription description, CoreWCF.Dispatcher.DispatchOperation dispatch) -> void
+System.Text.Xml.CoreWCF.UseSystemTextXmlAttribute.SerializerContextType.get -> System.Type
+System.Text.Xml.CoreWCF.UseSystemTextXmlAttribute.SerializerContextType.set -> void
+System.Text.Xml.CoreWCF.UseSystemTextXmlAttribute.UseSystemTextXmlAttribute() -> void
+System.Text.Xml.CoreWCF.UseSystemTextXmlAttribute.UseSystemTextXmlAttribute(System.Type serializerContextType) -> void
+System.Text.Xml.CoreWCF.UseSystemTextXmlAttribute.Validate(CoreWCF.Description.OperationDescription operationDescription) -> void

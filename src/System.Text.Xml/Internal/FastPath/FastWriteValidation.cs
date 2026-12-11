@@ -1,3 +1,4 @@
+using System.ComponentModel;
 using System.Numerics;
 using System.Runtime.InteropServices;
 
@@ -11,6 +12,7 @@ namespace System.Text.Xml.Internal;
 /// windows - and anything the scan cannot prove legal is handed to the serializer's
 /// reflection-side validator, so diagnostics (type, message and parameter) stay byte-identical.
 /// </summary>
+[EditorBrowsable(EditorBrowsableState.Never)]
 public static class FastWriteValidation
 {
     /// <summary>

@@ -7,6 +7,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Milestone P6 — Stable 1.0 readiness (`#515`–`#518`, `#522`):**
+  - Overhauled `System.Text.Xml.SourceGeneration` with `CompilationSymbolCache`/`BindingCache`/`ModelFactsCache` caching and a declarative `ref struct`-scoped `SourceWriter` (`#522`), plus hot-path static `ThrowHelper` migration across core readers/writers/serializers for JIT inlining.
+  - Added full-graph streaming `PipeWriter` serialization with bounded `FlushThreshold` backpressure across `ReflectionFastWrite.Streaming` and `XmlSerializerGenerator.PipeStream` (`#515`).
+  - Split oversized core partial files into cohesive modules and consolidated shared UTF-8 / XML name validation primitives into `Utf8XmlPrimitives` and `XmlNameCharacters` (`#516`).
+  - Enabled `<IsAotCompatible>true</IsAotCompatible>` on `System.Text.Xml`, `System.Net.Http.Xml`, and `System.Text.Xml.AspNetCore` (plus trim/AOT analyzers on `System.Text.Xml.CoreWCF`), made all `XmlSerializerContext` overloads warning-free under trim/AOT, and added a strict zero-warning Trimmed + NativeAOT execution gate (`tests/System.Text.Xml.PublishSmoke/AotGate.csproj`) (`#517`).
+  - Enabled `Microsoft.CodeAnalysis.PublicApiAnalyzers` (`5.6.0`) with frozen `PublicAPI.Shipped.txt` / `PublicAPI.Unshipped.txt` baselines across all four shipping runtime packages, annotated all `System.Text.Xml.Internal.*` compiler helpers with `[EditorBrowsable(EditorBrowsableState.Never)]`, enforced `CS1591` XML docs on `System.Net.Http.Xml`, `System.Text.Xml.AspNetCore`, and `System.Text.Xml.CoreWCF`, enabled built-in `.NET 10` SDK SourceLink (`PublishRepositoryUrl`, `EmbedUntrackedSources`, `ContinuousIntegrationBuild` on CI), and documented the `net10.0` LTS TFM policy (`#518`).
 - **Milestone P9 — Streaming deserialization & direct CoreWCF bridging (`#505`–`#508`, PRs `#509`–`#513`):**
   - Overhauled `StreamingDeserializer` to zero-overhead UTF-8 struct frames and enabled per-token multi-segment SIMD scanning in `Utf8XmlReader` (`#505`).
   - Added compiled unwrapped pull readers (`ReflectionFastRead.Compiled`), zero-copy `[XmlText] byte[]` Base64 fast paths (reflection + source-gen), and a bounded `<= 128 KiB` known-`ContentLength` contiguous `ArrayPool<byte>` fast path in `System.Net.Http.Xml` (`#506`).
