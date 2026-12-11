@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
 using System.Reflection;
+using System.Text.Xml.Internal.Platform;
 
 namespace System.Text.Xml;
 
@@ -10,10 +11,12 @@ internal sealed class CollectionShape
 {
     internal static CollectionShape None { get; } = new();
     internal Type? ItemType { get; private init; }
+    internal Type? KeyType { get; private init; }
     internal bool IsDictionary { get; private init; }
     internal bool IsArray { get; private init; }
     internal bool IsConcurrentQueue { get; private init; }
     internal bool IsConcurrentStack { get; private init; }
+    internal bool IsAsyncEnumerable { get; private init; }
     internal Func<object>? Create { get; private init; }
     internal Action<object, object?>? Add { get; private init; }
     internal Func<object, object>? Complete { get; private init; }
@@ -82,7 +85,7 @@ internal sealed class CollectionShape
             bool sorted = definition == typeof(ImmutableSortedDictionary<,>);
             var factoryType = sorted ? typeof(ImmutableSortedDictionary) : typeof(ImmutableDictionary);
             var args = type.GetGenericArguments();
-            if (args[0] != typeof(string)) throw new NotSupportedException("XML dictionary keys must be strings.");
+            if (!IsSupportedDictionaryKey(args[0])) throw new NotSupportedException("XML dictionary keys must be strings.");
             var factory = factoryType.GetMethods(BindingFlags.Public | BindingFlags.Static)
                 .Single(m => m.DeclaringType == factoryType && string.Equals(m.Name, nameof(ImmutableDictionary.CreateRange), StringComparison.Ordinal) &&
                     m.IsGenericMethodDefinition && m.GetGenericArguments() is [var key, var value] &&
@@ -91,11 +94,12 @@ internal sealed class CollectionShape
             var invoker = MethodInvoker.Create(factory.MakeGenericMethod(args));
             return new()
             {
+                KeyType = args[0],
                 ItemType = args[1],
                 IsDictionary = true,
                 Create = Factory((sorted ? typeof(SortedDictionary<,>) : typeof(Dictionary<,>)).MakeGenericType(args)),
                 Complete = target => invoker.Invoke(null, target)!,
-                DictionaryEntries = CreateDictionaryEnumerator(args[1])
+                DictionaryEntries = CreateDictionaryEnumerator(args[0], args[1])
             };
         }
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(LinkedList<>))
@@ -111,15 +115,15 @@ internal sealed class CollectionShape
         if (dictionary is not null)
         {
             var args = dictionary.GetGenericArguments();
-            if (args[0] != typeof(string)) throw new NotSupportedException("XML dictionary keys must be strings.");
+            if (!IsSupportedDictionaryKey(args[0])) throw new NotSupportedException("XML dictionary keys must be strings.");
             var concrete = type.IsInterface ? typeof(Dictionary<,>).MakeGenericType(args) : type;
             if (!type.IsAssignableFrom(concrete) || !typeof(IDictionary).IsAssignableFrom(concrete))
                 throw new NotSupportedException("Dictionary must implement non-generic IDictionary.");
-            return new() { ItemType = args[1], IsDictionary = true, Create = Factory(concrete), DictionaryEntries = CreateDictionaryEnumerator(args[1]) };
+            return new() { KeyType = args[0], ItemType = args[1], IsDictionary = true, Create = Factory(concrete), DictionaryEntries = CreateDictionaryEnumerator(args[0], args[1]) };
         }
         if (type.IsGenericType && (type.GetGenericTypeDefinition() == typeof(HashSet<>) || type.GetGenericTypeDefinition() == typeof(SortedSet<>)))
             return SetShape(type, type.GetGenericArguments()[0]);
-        if (type.IsInterface && type.IsGenericType && type.GetGenericTypeDefinition() == typeof(ISet<>))
+        if (type.IsInterface && type.IsGenericType && (type.GetGenericTypeDefinition() == typeof(ISet<>) || type.GetGenericTypeDefinition() == typeof(IReadOnlySet<>)))
             return SetShape(typeof(HashSet<>).MakeGenericType(type.GetGenericArguments()), type.GetGenericArguments()[0]);
         if (type.IsGenericType && type.GetGenericTypeDefinition() == typeof(Queue<>))
         {
@@ -156,7 +160,35 @@ internal sealed class CollectionShape
         }
         if (typeof(IEnumerable).IsAssignableFrom(type))
             throw new NotSupportedException("Non-generic enumerables are not supported.");
+        var asyncEnumerable = interfaces.FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IAsyncEnumerable<>));
+        if (asyncEnumerable is not null)
+            return new() { ItemType = asyncEnumerable.GetGenericArguments()[0], IsAsyncEnumerable = true };
         return None;
+    }
+
+    private static readonly ConcurrentDictionary<Type, Func<object, CancellationToken, IAsyncEnumerator<object?>>> s_asyncEnumeratorFactories = new();
+
+    [RequiresUnreferencedCode("Async enumerable reflection adapter constructs closed generic enumerator wrappers.")]
+    [RequiresDynamicCode("Async enumerable reflection adapter constructs closed generic enumerator wrappers.")]
+    internal static IAsyncEnumerator<object?> CreateReflectionAsyncEnumerator(object source, Type itemType, CancellationToken cancellationToken)
+    {
+        var factory = s_asyncEnumeratorFactories.GetOrAdd(itemType, static t =>
+        {
+            var helper = typeof(CollectionShape).GetMethod(nameof(CreateBoxedAsyncEnumerator), BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(t);
+            return helper.CreateDelegate<Func<object, CancellationToken, IAsyncEnumerator<object?>>>();
+        });
+        return factory(source, cancellationToken);
+    }
+
+    internal static IAsyncEnumerator<object?> CreateBoxedAsyncEnumerator<TItem>(object source, CancellationToken cancellationToken) =>
+        new BoxedAsyncEnumerator<TItem>(((IAsyncEnumerable<TItem>)source).GetAsyncEnumerator(cancellationToken));
+
+    private sealed class BoxedAsyncEnumerator<TItem>(IAsyncEnumerator<TItem> inner) : IAsyncEnumerator<object?>
+    {
+        public object? Current => inner.Current;
+        public ValueTask<bool> MoveNextAsync() => inner.MoveNextAsync();
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 
     [RequiresUnreferencedCode("Set collection inspection reflects over Add and parameterless constructor.")]
@@ -176,14 +208,17 @@ internal sealed class CollectionShape
         return () => invoker.Invoke();
     }
 
+    internal static bool IsSupportedDictionaryKey(Type keyType) =>
+        keyType == typeof(string) || NumericCompat.IsExtendedNumeric(keyType);
+
     [RequiresUnreferencedCode("Dictionary enumeration reflects over generic KeyValuePair and IEnumerator members.")]
     [RequiresDynamicCode("Dictionary enumeration constructs closed generic KeyValuePair and IEnumerable types.")]
     [DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(IEnumerable<>))]
     [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(IEnumerator<>))]
     [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(KeyValuePair<,>))]
-    private static Func<object, IEnumerable<DictionaryEntry>> CreateDictionaryEnumerator(Type itemType)
+    private static Func<object, IEnumerable<DictionaryEntry>> CreateDictionaryEnumerator(Type keyType, Type itemType)
     {
-        var pairType = typeof(KeyValuePair<,>).MakeGenericType(typeof(string), itemType);
+        var pairType = typeof(KeyValuePair<,>).MakeGenericType(keyType, itemType);
         var enumerable = typeof(IEnumerable<>).MakeGenericType(pairType);
         var getEnumeratorInfo = enumerable.GetMethod(nameof(IEnumerable.GetEnumerator))!;
         var getEnumerator = MethodInvoker.Create(getEnumeratorInfo);
@@ -201,7 +236,7 @@ internal sealed class CollectionShape
                 while (cursor.MoveNext())
                 {
                     var pair = current.Invoke(cursor)!;
-                    var key = (string?)getKey.Invoke(pair);
+                    var key = getKey.Invoke(pair);
 #pragma warning disable MA0015 // Dictionary key contract pins ParamName == "key".
                     ArgumentNullException.ThrowIfNull(key);
 #pragma warning restore MA0015

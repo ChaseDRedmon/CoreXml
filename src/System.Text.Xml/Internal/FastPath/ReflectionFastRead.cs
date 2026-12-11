@@ -340,7 +340,8 @@ internal static partial class ReflectionFastRead
             return false;
 
         if (!returnType.IsClass || returnType == typeof(object) || returnType.IsAbstract ||
-            Scalar.IsSupported(returnType) || typeof(IEnumerable).IsAssignableFrom(returnType))
+            Scalar.IsSupported(returnType) || typeof(IEnumerable).IsAssignableFrom(returnType) ||
+            options.GetCollection(returnType).IsAsyncEnumerable)
             return false;
 
         XmlTypeInfo info;
@@ -359,7 +360,9 @@ internal static partial class ReflectionFastRead
         {
             info = options.GetTypeInfoCore(returnType);
         }
-        if (info.PolymorphicBase is not null) return false;
+        if (info.PolymorphicBase is not null || info.IsUnion ||
+            info.Converter is not null || info.ExtensionData is not null || info.HasMemberConverters ||
+            options.FindConverter(returnType, rootInfo) is not null) return false;
 
         bool allowNested = rootInfo is null &&
             options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or XmlSerializerContext;
@@ -398,14 +401,22 @@ internal static partial class ReflectionFastRead
         if (!RuntimeFeature.IsDynamicCodeSupported) return null;
         Type type = info.Type;
         if (!type.IsClass || type == typeof(object) || type.IsAbstract ||
-            info.PolymorphicBase is not null || info.HasCallbacks ||
+            info.PolymorphicBase is not null || info.IsUnion || info.HasCallbacks ||
+            info.Converter is not null || info.ExtensionData is not null || info.HasMemberConverters ||
+            options.FindConverter(type, info) is not null ||
             info.ConstructorParameterIndices is not null || info.UnmappedMemberHandling is not null ||
             info.CreateObject is null ||
-            Scalar.IsSupported(type) || typeof(IEnumerable).IsAssignableFrom(type))
+            Scalar.IsSupported(type) || typeof(IEnumerable).IsAssignableFrom(type) ||
+            options.GetCollection(type).IsAsyncEnumerable)
             return null;
 
         ConstructorInfo? ctor = type.GetConstructor(BindingFlags.Public | BindingFlags.Instance, binder: null, Type.EmptyTypes, modifiers: null);
         if (ctor is null || !IsDirectConstructorDelegate(info.CreateObject, ctor)) return null;
+        foreach (ConstructorInfo candidate in type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+        {
+            if (candidate != ctor && candidate.IsDefined(typeof(XmlConstructorAttribute), inherit: false))
+                return null;
+        }
         if (!IsPureConstructor(ctor, new HashSet<Type>())) return null;
 
         if (!visiting.Add(type)) return null;
@@ -431,6 +442,7 @@ internal static partial class ReflectionFastRead
                 XmlPropertyInfo p = props[i];
                 if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading) return null;
                 if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) return null;
+                if (p.Converter is not null) return null;
                 if (p.Set is null) return null;
 
                 PropertyInfo? autoProp = ResolvePureAutoSetter(type, p);
@@ -499,7 +511,8 @@ internal static partial class ReflectionFastRead
                         continue;
                     }
                     if (!allowNested || Scalar.IsSupported(elemType) || Scalar.IsSupported(actualItem)) return null;
-                    if (elemType.IsClass && elemType != typeof(object) && !elemType.IsAbstract && !typeof(IEnumerable).IsAssignableFrom(elemType))
+                    if (elemType.IsClass && elemType != typeof(object) && !elemType.IsAbstract &&
+                        !typeof(IEnumerable).IsAssignableFrom(elemType) && !options.GetCollection(elemType).IsAsyncEnumerable)
                     {
                         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
                         if (childInfo is null) return null;
@@ -537,7 +550,8 @@ internal static partial class ReflectionFastRead
                         continue;
                     }
                     if (!allowNested || Scalar.IsSupported(elemType) || Scalar.IsSupported(actualItem)) return null;
-                    if (elemType.IsClass && elemType != typeof(object) && !elemType.IsAbstract && !typeof(IEnumerable).IsAssignableFrom(elemType))
+                    if (elemType.IsClass && elemType != typeof(object) && !elemType.IsAbstract &&
+                        !typeof(IEnumerable).IsAssignableFrom(elemType) && !options.GetCollection(elemType).IsAsyncEnumerable)
                     {
                         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
                         if (childInfo is null) return null;
@@ -557,7 +571,8 @@ internal static partial class ReflectionFastRead
                 if (p.IsUnwrappedCollection) return null;
 
                 if (!allowNested) return null;
-                if (propType.IsClass && propType != typeof(object) && !propType.IsAbstract && !typeof(IEnumerable).IsAssignableFrom(propType))
+                if (propType.IsClass && propType != typeof(object) && !propType.IsAbstract &&
+                    !typeof(IEnumerable).IsAssignableFrom(propType) && !options.GetCollection(propType).IsAsyncEnumerable)
                 {
                     XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(propType, options);
                     if (childInfo is null) return null;

@@ -163,6 +163,13 @@ public sealed class SetCollectionTests
             Assert.Equal("<SortedSet><Item>1</Item><Item>3</Item></SortedSet>", Serializer.Serialize(value, type));
             Assert.Equal(System.Text.Json.JsonSerializer.Deserialize<SortedSet<int>>("[3,1,3]")!.ToArray(), value.ToArray());
         }
+        else if (type == typeof(IReadOnlySet<int>))
+        {
+            const string input = "<IReadOnlySet><Item>3</Item><Item>1</Item><Item>3</Item></IReadOnlySet>";
+            var value = Assert.IsType<HashSet<int>>(Serializer.Deserialize(input, type));
+            Assert.Equal(new[] { 1, 3 }, value.OrderBy(x => x).ToArray());
+            Assert.Equal([1, 3], XElement.Parse(Serializer.Serialize(value, type)).Elements("Item").Select(e => int.Parse(e.Value, System.Globalization.CultureInfo.InvariantCulture)).OrderBy(x => x).ToArray());
+        }
         else Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<anything/>", type));
     }
 

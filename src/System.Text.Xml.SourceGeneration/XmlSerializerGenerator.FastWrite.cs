@@ -22,7 +22,7 @@ public sealed partial class XmlSerializerGenerator
                 span.TypeArguments[0].SpecialType == SpecialType.System_Byte);
         });
 
-    private static List<INamedTypeSymbol> ComputeWriteSupportedModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models)
+    private static List<INamedTypeSymbol> ComputeWriteSupportedModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0)
     {
         bool extendedWriteScalars = CanEmitExtendedWriteScalars(coreAssembly);
         bool fastBase64 = CanEmitFastBase64Write(coreAssembly);
@@ -32,7 +32,7 @@ public sealed partial class XmlSerializerGenerator
         foreach (var model in models)
         {
             if (supported.Contains(model)) continue;
-            var reason = IsWriteSupportedModel(coreAssembly, module, modelSet, supported, inProgress, model, extendedWriteScalars, fastBase64);
+            var reason = IsWriteSupportedModel(coreAssembly, module, modelSet, supported, inProgress, model, extendedWriteScalars, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy);
             if (reason is null)
                 supported.Add(model);
         }
@@ -40,22 +40,26 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static string? IsWriteSupportedModel(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
-        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, INamedTypeSymbol model, bool extendedWriteScalars, bool fastBase64)
+        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, INamedTypeSymbol model, bool extendedWriteScalars, bool fastBase64, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0)
     {
+        if (IsCSharpUnion(module, model)) return "model is a C# union";
+        if (IsPolymorphicCandidate(coreAssembly, module, model, contextInferClosed)) return "model is polymorphic";
+        if (HasIncludedMembers(coreAssembly, model)) return "model has XmlIncludeMember";
+        if (HasAnyP7FFeature(coreAssembly, module, model, contextPropertyNamingPolicy)) return "model uses P7F naming/ignore/converter/extension/numeric contracts";
         if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsRecord ||
             model.ContainingType is not null || model.IsGenericType ||
             model.DeclaredAccessibility != Accessibility.Public ||
             model.BaseType?.SpecialType != SpecialType.System_Object ||
             model.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable))
             return "model is not an ordinary public nonnested nongeneric class";
-        if (MappedFields(coreAssembly, model).Length != 0) return "model has mapped fields";
+        if (AllMappedFields(coreAssembly, model).Length != 0) return "model has mapped fields";
         if (UnmappedAttribute(model, coreAssembly) is not null) return "model has XmlUnmappedMemberHandling";
         var rootNs = GetRootNamespace(coreAssembly, model);
         if (rootNs.Length != 0 && (string.Equals(rootNs, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal) ||
             string.Equals(rootNs, "http://www.w3.org/XML/1998/namespace", StringComparison.Ordinal) ||
             rootNs.Any(c => c < 0x20 || char.IsSurrogate(c) || c is '\uFFFE' or '\uFFFF')))
             return "model has an unsupported root namespace";
-        if (ScalarConstructor(coreAssembly, module, model, out _) is not null) return "model has a scalar constructor";
+        if (ScalarConstructor(coreAssembly, module, model, out _, contextPreserveInitOnly) is not null) return "model has a scalar constructor";
         if (model.InstanceConstructors.Any(c => Find(coreAssembly, c, Constructor) is not null)) return "model has an XmlConstructor";
         if (model.InstanceConstructors.FirstOrDefault(c => c.Parameters.Length == 0 &&
             c.DeclaredAccessibility == Accessibility.Public && !c.IsVararg && !IsObsolete(c)) is null)
@@ -69,6 +73,7 @@ public sealed partial class XmlSerializerGenerator
                 return "a model with a text member cannot also have element members";
             if (GetNamespace(coreAssembly, textMember).Length != 0) return $"property '{textMember.Name}' has a namespace";
             if (textMember.IsRequired) return $"property '{textMember.Name}' is required";
+            if (contextPreserveInitOnly && textMember.SetMethod?.IsInitOnly == true) return $"property '{textMember.Name}' is init-only";
             if (textMember.GetMethod is null) return $"property '{textMember.Name}' has no getter";
             if (IsObsolete(textMember) || (textMember.GetMethod is not null && IsObsolete(textMember.GetMethod)) || (textMember.SetMethod is not null && IsObsolete(textMember.SetMethod))) return $"property '{textMember.Name}' has an obsolete member";
             if (GetIgnoreCondition(coreAssembly, textMember) is not (null or 0)) return $"property '{textMember.Name}' has an ignore condition";
@@ -87,6 +92,8 @@ public sealed partial class XmlSerializerGenerator
             if (!string.Equals(kind, "Element", StringComparison.Ordinal) && !string.Equals(kind, "Attribute", StringComparison.Ordinal)) return $"property '{p.Name}' is not an element or attribute member";
             if (string.Equals(kind, "Attribute", StringComparison.Ordinal) && GetNamespace(coreAssembly, p).Length != 0) return $"property '{p.Name}' has a namespace";
             if (p.GetMethod is null) return $"property '{p.Name}' has no getter";
+            if (p.IsRequired) return $"property '{p.Name}' is required";
+            if (contextPreserveInitOnly && p.SetMethod?.IsInitOnly == true) return $"property '{p.Name}' is init-only";
             if (IsObsolete(p) || (p.GetMethod is not null && IsObsolete(p.GetMethod)) || (p.SetMethod is not null && IsObsolete(p.SetMethod))) return $"property '{p.Name}' has an obsolete member";
             if (GetIgnoreCondition(coreAssembly, p) is not (null or 0)) return $"property '{p.Name}' has an ignore condition";
             if (GetArrayItemError(coreAssembly, module, p, kind) is { } arrayItemError) return arrayItemError;
@@ -98,32 +105,32 @@ public sealed partial class XmlSerializerGenerator
                     return $"property '{p.Name}' type is unsupported: attribute members must be scalars";
                 continue;
             }
-            if (IsWriteSupportedType(coreAssembly, module, modelSet, supported, inProgress, p.Type, extendedWriteScalars, fastBase64) is not null) return $"property '{p.Name}' type is unsupported";
+            if (IsWriteSupportedType(coreAssembly, module, modelSet, supported, inProgress, p.Type, extendedWriteScalars, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy) is not null) return $"property '{p.Name}' type is unsupported";
         }
         return null;
     }
 
     private static string? IsWriteSupportedType(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
-        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol type, bool extendedWriteScalars, bool fastBase64)
+        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol type, bool extendedWriteScalars, bool fastBase64, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0)
     {
         type = UnwrapNullable(coreAssembly, type);
         if (type is IArrayTypeSymbol array)
         {
             if (IsByteArray(array))
                 return fastBase64 ? null : "byte[] is serialized as base64 by the reflection path; not supported by the fast path";
-            return IsWriteSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, array.ElementType, extendedWriteScalars, fastBase64);
+            return IsWriteSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, array.ElementType, extendedWriteScalars, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy);
         }
         if (type is INamedTypeSymbol named)
         {
             if (IsWriteSupportedScalar(coreAssembly, named, extendedWriteScalars)) return null;
             if (IsSupportedCollectionType(module, named))
-                return IsWriteSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, named.TypeArguments[0], extendedWriteScalars, fastBase64);
+                return IsWriteSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, named.TypeArguments[0], extendedWriteScalars, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy);
             if (named.TypeKind == TypeKind.Class && modelSet.Contains(named))
             {
                 if (inProgress.Contains(named)) return "reference cycle";
                 if (supported.Contains(named)) return null;
                 inProgress.Add(named);
-                var r = IsWriteSupportedModel(coreAssembly, module, modelSet, supported, inProgress, named, extendedWriteScalars, fastBase64);
+                var r = IsWriteSupportedModel(coreAssembly, module, modelSet, supported, inProgress, named, extendedWriteScalars, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy);
                 inProgress.Remove(named);
                 if (r is null) supported.Add(named);
                 return r;

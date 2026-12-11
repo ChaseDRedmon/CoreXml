@@ -10,7 +10,7 @@ using System.Runtime.CompilerServices;
 
 namespace System.Text.Xml;
 
-internal static class ReaderContentConversion
+internal static partial class ReaderContentConversion
 {
     private static readonly char[] XmlWhitespace = [' ', '\t', '\n', '\r'];
 
@@ -20,6 +20,7 @@ internal static class ReaderContentConversion
         ArgumentNullException.ThrowIfNull(destinationType);
 
         if (destinationType == typeof(string) || destinationType == typeof(object)) return value;
+        // Convert already accepts XML whitespace throughout a scalar Base64 value.
         if (destinationType == typeof(byte[])) return Convert.FromBase64String(value);
         if (destinationType == typeof(Uri)) return ToUri(value);
         if (destinationType == typeof(TimeSpan)) return ScalarDuration.ParseReaderDuration(value);
@@ -60,10 +61,15 @@ internal static class ReaderContentConversion
             // destination produces a vector. byte[] above remains a single Base64 value.
             Type? itemType = destinationType.GetElementType();
             if (itemType == typeof(object)) return ToArray<object>(value);
-            if (itemType == typeof(string)) return ToArray<string>(value);
+            if (itemType == typeof(string))
+            {
+                // Split already produces the correct vector. Keep empty results independently owned.
+                string[] tokens = value.Split(XmlWhitespace, StringSplitOptions.RemoveEmptyEntries);
+                return tokens.Length == 0 ? new string[tokens.Length] : tokens;
+            }
             if (itemType == typeof(bool)) return ToArray<bool>(value);
             if (itemType == typeof(byte)) return ToArray<byte>(value);
-            if (itemType == typeof(byte[])) return ToArray<byte[]>(value);
+            if (itemType == typeof(byte[])) return DecodeBase64List(value);
             if (itemType == typeof(sbyte)) return ToArray<sbyte>(value);
             if (itemType == typeof(short)) return ToArray<short>(value);
             if (itemType == typeof(ushort)) return ToArray<ushort>(value);
@@ -87,8 +93,6 @@ internal static class ReaderContentConversion
     private static T[] ToArray<T>(string value)
     {
         string[] tokens = value.Split(XmlWhitespace, StringSplitOptions.RemoveEmptyEntries);
-        // ChangeType is identity for strings. Preserve the fresh empty-array behavior.
-        if (typeof(T) == typeof(string) && tokens.Length != 0) return (T[])(object)tokens;
         T[] result = new T[tokens.Length];
         for (int i = 0; i < tokens.Length; i++)
             result[i] = (T)ChangeType(tokens[i], typeof(T));

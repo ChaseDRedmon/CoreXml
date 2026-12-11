@@ -1,14 +1,17 @@
+using System.Buffers;
 using System.IO.Pipelines;
 using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Xml;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.AspNetCore;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
+using System.Xml.Linq;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
@@ -39,6 +42,7 @@ internal static class AotGateProgram
 
             await VerifySourceGeneratedCoreRoundTripsAsync();
             await VerifyPolymorphismAndConverterAsync();
+            await VerifyUnionContractsAsync();
             await VerifyHttpXmlContextOverloadsAsync();
             await VerifyAspNetCoreContextFormattersAsync();
 
@@ -274,6 +278,174 @@ internal static class AotGateProgram
         Console.WriteLine("  OK System.Text.Xml.AspNetCore context formatters");
     }
 
+    private static async Task VerifyUnionContractsAsync()
+    {
+        // Manual AOT union contract on both net10.0 and net11.0 via XmlSerializerContext (zero IL2026/IL3050)
+        var manualContext = new ManualGateUnionContext();
+        var manualVal = new ManualGateUnion(new GateCat { Name = "AotCat", Lives = 9 });
+        string manualXml = Serializer.Serialize(manualVal, manualContext);
+        var manualBack = Serializer.Deserialize<ManualGateUnion>(manualXml, manualContext);
+        Require(manualBack.Value is GateCat { Name: "AotCat", Lives: 9 }, "Manual AOT union round-trip failed");
+
+        // Open-generic derived type polymorphism under NativeAOT/trimming on both net10.0 and net11.0
+        var openGenContext = OpenGenGateContext.Default;
+        GateOpenGenBase<int> genPoly = new GateOpenGenDerived<int> { Label = "aot-gen", Payload = 777 };
+        string genPolyXml = Serializer.Serialize(genPoly, openGenContext);
+        var genPolyBack = Serializer.Deserialize<GateOpenGenBase<int>>(genPolyXml, openGenContext);
+        Require(genPolyBack is GateOpenGenDerived<int> { Label: "aot-gen", Payload: 777 }, "AOT open-generic polymorphism round-trip failed");
+
+        // P7E (#135): [UnsafeAccessor] private members/ctor, byref in/out ctor params, and PreserveInitOnlyPropertyDefaults under NativeAOT/trimming
+        var p7eContext = P7EGateContext.Default;
+        GateP7ESecret? secretBack = Serializer.Deserialize<GateP7ESecret>(
+            "<GateP7ESecret><Id>19</Id><Secret>aot-secret</Secret><_count>42</_count></GateP7ESecret>",
+            p7eContext);
+        Require(secretBack is not null && secretBack.Id == 19 && secretBack.ReadSecret() == "aot-secret" && secretBack.ReadCount() == 42,
+            "AOT P7E UnsafeAccessor + byref ctor failed");
+        string secretXml = Serializer.Serialize(secretBack!, p7eContext);
+        Require(secretXml.Contains("<Secret>aot-secret</Secret>", StringComparison.Ordinal) && secretXml.Contains("<_count>42</_count>", StringComparison.Ordinal),
+            "AOT P7E UnsafeAccessor serialize failed");
+
+        GateP7EInitSeed? seedBack = Serializer.Deserialize<GateP7EInitSeed>(
+            "<GateP7EInitSeed><Port>9090</Port></GateP7EInitSeed>",
+            p7eContext);
+        Require(seedBack is not null && seedBack.Host == "aot-host" && seedBack.Port == 9090,
+            "AOT P7E PreserveInitOnlyPropertyDefaults failed");
+
+        // P7F (#136): naming policies, type-level ignore, open generic [XmlConverter], IReadOnlySet<T>, and [XmlExtensionData] under NativeAOT/trimming
+        var p7fContext = P7FGateContext.Default;
+        var p7fVal = new GateP7FModel
+        {
+            ReleaseVersion = "11.0",
+            OptionalNote = null,
+            Tags = new HashSet<string>(StringComparer.Ordinal) { "aot", "p7f" },
+            Wrapped = new GateP7FBox<int>(55),
+            Token = new GateP7FFactoryToken("tok"),
+            Overflow = new XElement("Overflow", new XAttribute("x", "1"), new XElement("Extra", "v"))
+        };
+        string p7fXml = Serializer.Serialize(p7fVal, p7fContext);
+        Require(p7fXml.Contains("<release_version>11.0</release_version>", StringComparison.Ordinal) &&
+            !p7fXml.Contains("optional_note", StringComparison.Ordinal) &&
+            p7fXml.Contains("<wrapped>box:55</wrapped>", StringComparison.Ordinal) &&
+            p7fXml.Contains("<token>fac:tok</token>", StringComparison.Ordinal) &&
+            p7fXml.Contains("<Extra>v</Extra>", StringComparison.Ordinal),
+            "AOT P7F serialize failed");
+        GateP7FModel? p7fBack = Serializer.Deserialize<GateP7FModel>(p7fXml, p7fContext);
+        Require(p7fBack is not null && p7fBack.ReleaseVersion == "11.0" && p7fBack.Tags is { Count: 2 } &&
+            p7fBack.Wrapped is { Value: 55 } && p7fBack.Token is { Text: "tok" } &&
+            p7fBack.Overflow?.Attribute("x")?.Value == "1" &&
+            p7fBack.Overflow?.Element("Extra")?.Value == "v",
+            "AOT P7F deserialize failed");
+
+        // P7G: SerializeAsyncEnumerable (WrappedDocument + FramedDocuments), nested IAsyncEnumerable<T>, and reusable writer Reset/XmlWriterOptions under NativeAOT
+        var p7gCtx = P7GGateContext.Default;
+        static async IAsyncEnumerable<GateP7GItem> YieldGateP7GItems()
+        {
+            await Task.Yield();
+            yield return new GateP7GItem { Id = 1, Name = "alpha" };
+            await Task.Yield();
+            yield return new GateP7GItem { Id = 2, Name = "beta" };
+        }
+
+        using (var p7gWrappedMs = new MemoryStream())
+        {
+            await Serializer.SerializeAsyncEnumerable(p7gWrappedMs, YieldGateP7GItems(), p7gCtx);
+            string wrappedXml = Encoding.UTF8.GetString(p7gWrappedMs.ToArray());
+            Require(wrappedXml == "<List><Item><Id>1</Id><Name>alpha</Name></Item><Item><Id>2</Id><Name>beta</Name></Item></List>",
+                $"AOT P7G WrappedDocument mismatch: {wrappedXml}");
+        }
+
+        var p7gPipe = new Pipe();
+        await Serializer.SerializeAsyncEnumerable(p7gPipe.Writer, YieldGateP7GItems(), p7gCtx, XmlAsyncSequenceMode.FramedDocuments);
+        await p7gPipe.Writer.CompleteAsync();
+        using (var p7gFramedMs = new MemoryStream())
+        {
+            await p7gPipe.Reader.CopyToAsync(p7gFramedMs);
+            await p7gPipe.Reader.CompleteAsync();
+            string framedXml = Encoding.UTF8.GetString(p7gFramedMs.ToArray());
+            Require(framedXml == "\u001E<GateP7GItem><Id>1</Id><Name>alpha</Name></GateP7GItem>\u001E<GateP7GItem><Id>2</Id><Name>beta</Name></GateP7GItem>",
+                $"AOT P7G FramedDocuments mismatch: {framedXml}");
+        }
+
+        using (var p7gNestedMs = new MemoryStream())
+        {
+            var envelope = new GateP7GEnvelope { BatchId = "b-1", Items = YieldGateP7GItems() };
+            await Serializer.SerializeAsync(p7gNestedMs, envelope, p7gCtx);
+            string nestedXml = Encoding.UTF8.GetString(p7gNestedMs.ToArray());
+            Require(nestedXml == "<GateP7GEnvelope><BatchId>b-1</BatchId><Items><Item><Id>1</Id><Name>alpha</Name></Item><Item><Id>2</Id><Name>beta</Name></Item></Items></GateP7GEnvelope>",
+                $"AOT P7G nested IAsyncEnumerable mismatch: {nestedXml}");
+        }
+
+        var p7gBuf1 = new ArrayBufferWriter<byte>();
+        var p7gBuf2 = new ArrayBufferWriter<byte>();
+        using (var reusableWriter = new Utf8XmlWriter(p7gBuf1, new XmlWriterOptions { XmlEdition = Xml10Edition.Fifth }))
+        {
+            reusableWriter.StartElement("A");
+            reusableWriter.Text("one");
+            reusableWriter.EndElement();
+            reusableWriter.Complete();
+            reusableWriter.Reset(p7gBuf2, new XmlWriterOptions { XmlEdition = Xml10Edition.Fourth, MaxDepth = 8 });
+            reusableWriter.StartElement("B");
+            reusableWriter.Text("two");
+            reusableWriter.EndElement();
+            reusableWriter.Complete();
+        }
+        Require(Encoding.UTF8.GetString(p7gBuf1.WrittenSpan) == "<A>one</A>" &&
+            Encoding.UTF8.GetString(p7gBuf2.WrittenSpan) == "<B>two</B>",
+            "AOT P7G Utf8XmlWriter.Reset mismatch");
+
+#if NET11_0_OR_GREATER
+        var p7fNumCtx = P7FNet11GateContext.Default;
+        var numVal = new GateP7FNet11Numeric
+        {
+            Bf = (BFloat16)2.5f,
+            D128 = Decimal128.PositiveInfinity,
+            Scores = new Dictionary<BFloat16, int> { [(BFloat16)1.0f] = 10, [BFloat16.NegativeInfinity] = -1 }
+        };
+        string numXml = Serializer.Serialize(numVal, p7fNumCtx);
+        Require(numXml.Contains("<D128>INF</D128>", StringComparison.Ordinal) && numXml.Contains("key=\"-INF\"", StringComparison.Ordinal),
+            "AOT P7F net11 numeric serialize failed");
+        var numBack = Serializer.Deserialize<GateP7FNet11Numeric>(numXml, p7fNumCtx);
+        Require(numBack is not null && Decimal128.IsPositiveInfinity(numBack.D128) && numBack.Scores![BFloat16.NegativeInfinity] == -1,
+            "AOT P7F net11 numeric deserialize failed");
+        // Source-generated C# 15 unions + boxing-free custom [Union] with reflection disabled under NativeAOT/trimming
+        var unionContext = UnionGateContext.Default;
+
+        var env = new GateUnionEnvelope
+        {
+            Primary = new GateCat { Name = "NativeCat", Lives = 7 },
+            Secondary = new GateDog { Breed = "Shiba" },
+        };
+        string envXml = Serializer.Serialize(env, unionContext);
+        var envBack = Serializer.Deserialize<GateUnionEnvelope>(envXml, unionContext);
+        Require(envBack is not null, "AOT C# 15 union envelope null");
+        Require(envBack!.Primary.Value is GateCat { Name: "NativeCat", Lives: 7 }, "AOT C# 15 Primary union mismatch");
+        Require(envBack.Secondary.HasValue && envBack.Secondary.Value.Value is GateDog { Breed: "Shiba" }, "AOT C# 15 Secondary union mismatch");
+
+        // Async PipeWriter / PipeReader C# 15 union round-trip under NativeAOT
+        var pipe = new Pipe();
+        await Serializer.SerializeAsync(pipe.Writer, env, unionContext);
+        await pipe.Writer.CompleteAsync();
+        var pipeBack = await Serializer.DeserializeAsync<GateUnionEnvelope>(pipe.Reader, unionContext);
+        await pipe.Reader.CompleteAsync();
+        Require(pipeBack is not null && pipeBack.Primary.Value is GateCat { Name: "NativeCat" }, "AOT C# 15 async pipe union mismatch");
+
+        // Boxing-free custom [Union] struct without IUnion
+        var bf = new BoxingFreeGateUnion(42);
+        string bfXml = Serializer.Serialize(bf, unionContext);
+        var bfBack = Serializer.Deserialize<BoxingFreeGateUnion>(bfXml, unionContext);
+        Require(bfBack.HasValue && bfBack.TryGetValue(out int iv) && iv == 42, "AOT boxing-free union mismatch");
+
+        // C# 15 closed hierarchy polymorphism under NativeAOT/trimming
+        var closedContext = ClosedHierarchyGateContext.Default;
+        GateClosedShape closedTri = new GateClosedTriangle { Color = "indigo", Sides = 3 };
+        string closedXml = Serializer.Serialize(closedTri, closedContext);
+        var closedBack = Serializer.Deserialize<GateClosedShape>(closedXml, closedContext);
+        Require(closedBack is GateClosedTriangle { Color: "indigo", Sides: 3 }, "AOT C# 15 closed hierarchy round-trip failed");
+#else
+        await Task.CompletedTask;
+#endif
+    }
+
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
@@ -493,3 +665,250 @@ public sealed class TaggedRecord
 
 [XmlSerializable(typeof(TaggedRecord))]
 public partial class ConverterGateContext : XmlSerializerContext;
+
+public sealed class GateCat
+{
+    public string Name { get; set; } = string.Empty;
+    public int Lives { get; set; }
+}
+
+public sealed class GateDog
+{
+    public string Breed { get; set; } = string.Empty;
+}
+
+public readonly struct ManualGateUnion
+{
+    public ManualGateUnion(GateCat cat) { CaseType = typeof(GateCat); Value = cat; }
+    public ManualGateUnion(GateDog dog) { CaseType = typeof(GateDog); Value = dog; }
+    public Type? CaseType { get; }
+    public object? Value { get; }
+}
+
+internal sealed class ManualGateUnionContext : XmlSerializerContext
+{
+    private readonly XmlTypeInfo<GateCat> _cat = new(
+        "GateCat",
+        static () => new GateCat(),
+        [
+            new XmlPropertyInfo("Name", typeof(string), static o => ((GateCat)o).Name, static (o, v) => ((GateCat)o).Name = (string)v!),
+            new XmlPropertyInfo("Lives", typeof(int), static o => ((GateCat)o).Lives, static (o, v) => ((GateCat)o).Lives = (int)v!),
+        ]);
+
+    private readonly XmlTypeInfo<GateDog> _dog = new(
+        "GateDog",
+        static () => new GateDog(),
+        [
+            new XmlPropertyInfo("Breed", typeof(string), static o => ((GateDog)o).Breed, static (o, v) => ((GateDog)o).Breed = (string)v!),
+        ]);
+
+    private readonly XmlTypeInfo<ManualGateUnion> _union = XmlTypeInfo.CreateUnion(
+        "ManualGateUnion",
+        [
+            new XmlUnionCaseInfo(typeof(GateCat), "GateCat"),
+            new XmlUnionCaseInfo(typeof(GateDog), "GateDog"),
+        ],
+        static (t, v) => t == typeof(GateCat) ? new ManualGateUnion((GateCat)v!) : new ManualGateUnion((GateDog)v!),
+        static u => (u.CaseType, u.Value));
+
+    public override XmlTypeInfo? GetTypeInfo(Type type)
+    {
+        if (type == typeof(ManualGateUnion)) return _union;
+        if (type == typeof(GateCat)) return _cat;
+        if (type == typeof(GateDog)) return _dog;
+        return null;
+    }
+}
+
+#if NET11_0_OR_GREATER
+public union GatePet(GateCat, GateDog);
+
+public sealed class GateUnionEnvelope
+{
+    public GatePet Primary { get; set; }
+    public GatePet? Secondary { get; set; }
+}
+
+[Union]
+public readonly struct BoxingFreeGateUnion
+{
+    private readonly byte _tag;
+    private readonly int _intVal;
+    private readonly string? _strVal;
+
+    public BoxingFreeGateUnion(int value) { _tag = 1; _intVal = value; _strVal = null; }
+    public BoxingFreeGateUnion(string value) { _tag = 2; _intVal = 0; _strVal = value; }
+
+    public bool HasValue => _tag != 0;
+
+    public object? Value => _tag switch { 1 => _intVal, 2 => _strVal, _ => null };
+
+    public bool TryGetValue(out int value)
+    {
+        if (_tag == 1) { value = _intVal; return true; }
+        value = default;
+        return false;
+    }
+
+    public bool TryGetValue(out string value)
+    {
+        if (_tag == 2) { value = _strVal!; return true; }
+        value = default!;
+        return false;
+    }
+}
+
+[XmlSerializable(typeof(GateUnionEnvelope))]
+[XmlSerializable(typeof(BoxingFreeGateUnion))]
+public partial class UnionGateContext : XmlSerializerContext;
+
+public closed class GateClosedShape
+{
+    public string Color { get; set; } = string.Empty;
+}
+
+public sealed class GateClosedCircle : GateClosedShape
+{
+    public double Radius { get; set; }
+}
+
+public closed class GateClosedPolygon : GateClosedShape
+{
+    public int Sides { get; set; }
+}
+
+public sealed class GateClosedTriangle : GateClosedPolygon;
+
+[XmlSourceGenerationOptions(InferClosedTypePolymorphism = true)]
+[XmlSerializable(typeof(GateClosedShape))]
+public partial class ClosedHierarchyGateContext : XmlSerializerContext;
+#endif
+
+[XmlDerivedType(typeof(GateOpenGenDerived<>), "derived")]
+public abstract class GateOpenGenBase<T>
+{
+    public string Label { get; set; } = string.Empty;
+}
+
+public sealed class GateOpenGenDerived<T> : GateOpenGenBase<T>
+{
+    public T? Payload { get; set; }
+}
+
+[XmlSerializable(typeof(GateOpenGenBase<int>), TypeInfoPropertyName = "GateOpenGenInt")]
+public partial class OpenGenGateContext : XmlSerializerContext;
+
+public sealed class GateP7ESecret
+{
+    [XmlConstructor]
+    private GateP7ESecret(in int id, out int token)
+    {
+        Id = id;
+        token = id * 2;
+    }
+
+    public int Id { get; }
+
+    [XmlIncludeMember]
+    private string Secret { get; set; } = string.Empty;
+
+    [XmlIncludeMember]
+    private int _count = -1;
+
+    public string ReadSecret() => Secret;
+    public int ReadCount() => _count;
+}
+
+public sealed class GateP7EInitSeed
+{
+    public string Host { get; init; } = "aot-host";
+    public int Port { get; init; } = 8080;
+}
+
+[XmlSourceGenerationOptions(PreserveInitOnlyPropertyDefaults = true)]
+[XmlSerializable(typeof(GateP7ESecret))]
+[XmlSerializable(typeof(GateP7EInitSeed))]
+public partial class P7EGateContext : XmlSerializerContext;
+
+public sealed class GateP7FBoxConverter<T> : XmlConverter<GateP7FBox<T>>
+{
+    public override GateP7FBox<T> Read(CoreXmlReader reader, XmlSerializerOptions options)
+    {
+        string text = reader.ReadElementContentAsString();
+        object parsed = typeof(T) == typeof(int) ? int.Parse(text[4..], System.Globalization.CultureInfo.InvariantCulture) : text[4..];
+        return new GateP7FBox<T>((T)parsed);
+    }
+
+    public override void Write(CoreXmlWriter writer, GateP7FBox<T> value, XmlSerializerOptions options) =>
+        writer.WriteString("box:" + value.Value);
+}
+
+[XmlConverter(typeof(GateP7FBoxConverter<>))]
+public sealed class GateP7FBox<T>(T value)
+{
+    public T Value { get; } = value;
+}
+
+public sealed class GateP7FTokenConverter : XmlConverter<GateP7FFactoryToken>
+{
+    public override GateP7FFactoryToken Read(CoreXmlReader reader, XmlSerializerOptions options)
+        => new(reader.ReadElementContentAsString().Replace("fac:", "", StringComparison.Ordinal));
+    public override void Write(CoreXmlWriter writer, GateP7FFactoryToken value, XmlSerializerOptions options)
+        => writer.WriteString("fac:" + value.Text);
+}
+
+public sealed class GateP7FTokenFactory : XmlConverterFactory
+{
+    public override bool CanConvert(Type typeToConvert) => typeToConvert == typeof(GateP7FFactoryToken);
+    public override XmlConverter CreateConverter(Type typeToConvert, XmlSerializerOptions options) => new GateP7FTokenConverter();
+}
+
+[XmlConverter(typeof(GateP7FTokenFactory))]
+public sealed class GateP7FFactoryToken(string text)
+{
+    public string Text { get; } = text;
+}
+
+[XmlNamingPolicy(XmlKnownNamingPolicy.SnakeCaseLower)]
+[XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
+public sealed class GateP7FModel
+{
+    public string ReleaseVersion { get; set; } = string.Empty;
+    public string? OptionalNote { get; set; }
+    public IReadOnlySet<string>? Tags { get; set; }
+    public GateP7FBox<int>? Wrapped { get; set; }
+    public GateP7FFactoryToken? Token { get; set; }
+    [XmlExtensionData]
+    public XElement? Overflow { get; set; }
+}
+
+[XmlSerializable(typeof(GateP7FModel))]
+public partial class P7FGateContext : XmlSerializerContext;
+
+public sealed class GateP7GItem
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+}
+
+public sealed class GateP7GEnvelope
+{
+    public string BatchId { get; set; } = string.Empty;
+    public IAsyncEnumerable<GateP7GItem>? Items { get; set; }
+}
+
+[XmlSerializable(typeof(GateP7GItem))]
+[XmlSerializable(typeof(GateP7GEnvelope))]
+public partial class P7GGateContext : XmlSerializerContext;
+
+#if NET11_0_OR_GREATER
+public sealed class GateP7FNet11Numeric
+{
+    public BFloat16 Bf { get; set; }
+    public Decimal128 D128 { get; set; }
+    public Dictionary<BFloat16, int>? Scores { get; set; }
+}
+
+[XmlSerializable(typeof(GateP7FNet11Numeric))]
+public partial class P7FNet11GateContext : XmlSerializerContext;
+#endif

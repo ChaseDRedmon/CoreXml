@@ -115,7 +115,7 @@ public sealed class XmlPropertyInfo
     internal readonly bool IsScalar;
     internal PropertyInfo? ClrProperty;
 
-    private XmlPropertyInfo(XmlPropertyInfo source, string? collectionItemName, string? collectionItemNamespace, bool isUnwrappedCollection)
+    private XmlPropertyInfo(XmlPropertyInfo source, string? collectionItemName, string? collectionItemNamespace, bool isUnwrappedCollection, XmlConverter? converter, Func<object, CancellationToken, IAsyncEnumerator<object?>>? asyncEnumeratorFactory = null)
     {
         Name = source.Name;
         PropertyType = source.PropertyType;
@@ -138,6 +138,8 @@ public sealed class XmlPropertyInfo
         CollectionItemName = collectionItemName;
         CollectionItemNamespace = collectionItemNamespace;
         IsUnwrappedCollection = isUnwrappedCollection;
+        Converter = converter;
+        AsyncEnumeratorFactory = asyncEnumeratorFactory ?? source.AsyncEnumeratorFactory;
     }
 
     /// <summary>Returns an immutable copy with an explicit non-dictionary collection item element name and optional namespace.</summary>
@@ -151,7 +153,7 @@ public sealed class XmlPropertyInfo
             XmlNameValidation.VerifyFourthEditionNCName(elementName);
         if (string.Equals(namespaceUri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal))
             throw new ArgumentException("The xmlns namespace is reserved.", nameof(namespaceUri));
-        return new(this, elementName, namespaceUri, isUnwrappedCollection: false);
+        return new(this, elementName, namespaceUri, isUnwrappedCollection: false, Converter);
     }
 
     /// <summary>Returns an immutable copy configured to serialize and deserialize a non-dictionary collection as unwrapped repeated sibling elements.</summary>
@@ -163,12 +165,39 @@ public sealed class XmlPropertyInfo
             throw new NotSupportedException("Unwrapped collections cannot also specify a collection item name or namespace.");
         if (IsScalar)
             throw new NotSupportedException("Unwrapped collection mapping requires a non-dictionary collection type.");
-        return new(this, null, null, isUnwrappedCollection: true);
+        return new(this, null, null, isUnwrappedCollection: true, Converter);
+    }
+
+    /// <summary>Returns an immutable copy bound to a member-level custom <see cref="XmlConverter"/>.</summary>
+    public XmlPropertyInfo WithConverter(XmlConverter converter)
+    {
+        ArgumentNullException.ThrowIfNull(converter);
+        if (converter is XmlConverterFactory)
+            throw new InvalidOperationException("Member metadata requires a resolved XmlConverter, not an XmlConverterFactory.");
+        if (Kind != XmlMemberKind.Element)
+            throw new NotSupportedException("Member-level XmlConverter requires an element member.");
+        if (converter.Type != PropertyType && converter.Type != ActualType)
+            throw new InvalidOperationException($"Converter '{converter.GetType()}' converts '{converter.Type}', not '{PropertyType}'.");
+        return new(this, CollectionItemName, CollectionItemNamespace, IsUnwrappedCollection, converter);
+    }
+
+    /// <summary>Returns an immutable copy bound to an AOT-safe async enumerator adapter for an <see cref="IAsyncEnumerable{T}"/> member.</summary>
+    public XmlPropertyInfo WithAsyncEnumerable<TItem>()
+    {
+        if (Kind != XmlMemberKind.Element)
+            throw new NotSupportedException("Async enumerable binding requires an element member.");
+        if (!typeof(IAsyncEnumerable<TItem>).IsAssignableFrom(PropertyType))
+            throw new InvalidOperationException($"Property type '{PropertyType}' does not implement IAsyncEnumerable<{typeof(TItem)}>.");
+        return new(this, CollectionItemName, CollectionItemNamespace, IsUnwrappedCollection, Converter,
+            static (source, ct) => CollectionShape.CreateBoxedAsyncEnumerator<TItem>(source, ct));
     }
 
     public string? CollectionItemName { get; }
     public string? CollectionItemNamespace { get; }
     public bool IsUnwrappedCollection { get; }
+    /// <summary>Optional member-level converter; takes precedence over <see cref="XmlSerializerOptions.Converters"/> and type-level <see cref="XmlConverterAttribute"/>.</summary>
+    public XmlConverter? Converter { get; }
+    internal Func<object, CancellationToken, IAsyncEnumerator<object?>>? AsyncEnumeratorFactory { get; }
 
     private XmlPropertyInfo(string name,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,
@@ -272,15 +301,157 @@ public class XmlTypeInfo
     internal const string DiscriminatorNamespace = "urn:system-text-xml:polymorphism:v1";
     internal XmlTypeInfo? PolymorphicBase { get; }
     public IReadOnlyDictionary<string, XmlTypeInfo>? DerivedTypes { get; }
+    internal XmlUnionMetadata? UnionMetadata { get; }
+    public bool IsUnion => UnionMetadata is not null;
+    public IReadOnlyList<XmlUnionCaseInfo>? UnionCases => UnionMetadata?.Cases;
+    public XmlUnionRepresentation UnionRepresentation => UnionMetadata?.Representation ?? XmlUnionRepresentation.Tagged;
+    public Func<XmlUnionCandidateInfo, XmlUnionClassifierContext, Type?>? UnionClassifier => UnionMetadata?.CustomClassifier;
     internal Action<Utf8XmlWriter, object>? SerializeHandler { get; }
     internal object? FastWritePlan;
     internal object? FastReadPlan;
+
+    /// <summary>Creates an immutable AOT-safe union metadata contract for <typeparamref name="T"/>.</summary>
+    public static XmlTypeInfo<T> CreateUnion<T>(
+        string rootName,
+        IEnumerable<XmlUnionCaseInfo> cases,
+        Func<Type, object?, T> constructor,
+        Func<T, (Type? CaseType, object? CaseValue)> deconstructor,
+        string namespaceUri = "",
+        XmlUnionRepresentation representation = XmlUnionRepresentation.Tagged,
+        XmlUnionTypeClassifierFactory? classifierFactory = null,
+        Func<XmlUnionCandidateInfo, XmlUnionClassifierContext, Type?>? classifier = null,
+        string? discriminatorAttributeName = null,
+        string? discriminatorNamespace = null)
+    {
+        ArgumentNullException.ThrowIfNull(cases);
+        ArgumentNullException.ThrowIfNull(constructor);
+        ArgumentNullException.ThrowIfNull(deconstructor);
+        XmlUnionCaseInfo[] snapshot = cases.ToArray();
+        if (snapshot.Length == 0)
+            throw new ArgumentException("At least one union case is required.", nameof(cases));
+        for (int i = 0; i < snapshot.Length; i++)
+            ArgumentNullException.ThrowIfNull(snapshot[i], nameof(cases));
+        Func<object>? defaultFactory = typeof(T).IsValueType ? static () => default(T)! : null;
+        var metadata = new XmlUnionMetadata(
+            typeof(T),
+            new ReadOnlyCollection<XmlUnionCaseInfo>(snapshot),
+            representation,
+            (caseType, val) => constructor(caseType, val)!,
+            unionValue => deconstructor((T)unionValue),
+            defaultFactory,
+            attributeClassifierFactory: classifierFactory,
+            attributeClassifierInstance: null,
+            customClassifier: classifier,
+            discriminatorAttributeName: discriminatorAttributeName,
+            discriminatorNamespace: discriminatorNamespace);
+        return new XmlTypeInfo<T>(rootName, namespaceUri, metadata);
+    }
+
+    internal static XmlTypeInfo CreateUnionCore(Type type, string rootName, string namespaceUri, XmlUnionMetadata unionMetadata) =>
+        new(type, rootName, namespaceUri, unionMetadata);
+
+    /// <summary>Returns an immutable copy of this union contract with a highest-precedence custom classifier delegate.</summary>
+    public XmlTypeInfo WithUnionClassifier(Func<XmlUnionCandidateInfo, XmlUnionClassifierContext, Type?> classifier)
+    {
+        if (UnionMetadata is null)
+            throw new InvalidOperationException($"'{Type}' is not a union contract.");
+        return new XmlTypeInfo(this, UnionMetadata.WithCustomClassifier(classifier));
+    }
+
+    /// <summary>Returns an immutable copy of this union contract with an updated XML representation and optional discriminator naming.</summary>
+    public XmlTypeInfo WithUnionRepresentation(
+        XmlUnionRepresentation representation,
+        string? discriminatorAttributeName = null,
+        string? discriminatorNamespace = null)
+    {
+        if (UnionMetadata is null)
+            throw new InvalidOperationException($"'{Type}' is not a union contract.");
+        return new XmlTypeInfo(this, UnionMetadata.WithRepresentation(representation, discriminatorAttributeName, discriminatorNamespace));
+    }
+
+    private protected XmlTypeInfo(Type type, string rootName, string namespaceUri, XmlUnionMetadata unionMetadata)
+        : this(type, rootName, unionMetadata.DefaultValueFactory, Array.Empty<XmlPropertyInfo>(), namespaceUri)
+    {
+        UnionMetadata = unionMetadata;
+    }
+
+    private protected XmlTypeInfo(XmlTypeInfo definition, XmlUnionMetadata unionMetadata)
+        : this(definition.Type, definition.RootName.Name, unionMetadata.DefaultValueFactory, Array.Empty<XmlPropertyInfo>(), definition.RootName.Namespace)
+    {
+        UnionMetadata = unionMetadata;
+    }
 
     /// <summary>Snapshots explicit, exact derived root contracts. Nested values do not participate.</summary>
     /// <remarks>Only registration membership is copied; explicit contract instances and their collaborators remain shared.
     /// Selection is limited to the document root. Options-only roots owned by opaque converters do not discover registrations;
     /// participating roots reject an opaque converter only for the selected contract, including a nil base.</remarks>
     public XmlTypeInfo WithDerivedTypes(IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes) => new(this, derivedTypes);
+
+    /// <summary>Returns an immutable copy bound to a type-level custom <see cref="XmlConverter"/>.</summary>
+    public XmlTypeInfo WithConverter(XmlConverter converter)
+    {
+        ArgumentNullException.ThrowIfNull(converter);
+        if (converter is XmlConverterFactory)
+            throw new InvalidOperationException("Type metadata requires a resolved XmlConverter, not an XmlConverterFactory.");
+        Type actualType = Nullable.GetUnderlyingType(Type) ?? Type;
+        if (converter.Type != Type && converter.Type != actualType)
+            throw new InvalidOperationException($"Converter '{converter.GetType()}' converts '{converter.Type}', not '{Type}'.");
+        return new XmlTypeInfo(this, converter: converter, extensionData: ExtensionData);
+    }
+
+    /// <summary>Returns an immutable copy configured with an <see cref="XmlExtensionDataAttribute"/> overflow member.</summary>
+    public XmlTypeInfo WithExtensionData(Type memberType, Func<object, object?> get, Action<object, object?>? set)
+    {
+        if (UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
+            throw new InvalidOperationException($"Type '{Type}' cannot combine [XmlExtensionData] with XmlUnmappedMemberHandling.Disallow.");
+        XmlExtensionDataInfo ext = XmlExtensionDataInfo.Create(memberType, get, set);
+        return new XmlTypeInfo(this, converter: Converter, extensionData: ext);
+    }
+
+    private protected XmlTypeInfo(XmlTypeInfo source, XmlConverter? converter, XmlExtensionDataInfo? extensionData)
+        : this(source)
+    {
+        Converter = converter;
+        ExtensionData = extensionData;
+        if (converter is not null || extensionData is not null)
+            SerializeHandler = null;
+    }
+
+    private protected XmlTypeInfo(XmlTypeInfo source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        Type = source.Type;
+        RootName = source.RootName;
+        CreateObject = source.CreateObject;
+        CreateObjectWithArgs = source.CreateObjectWithArgs;
+        ConstructorParameters = source.ConstructorParameters;
+        ConstructorParameterDefaults = source.ConstructorParameterDefaults;
+        RequiredConstructorParameters = source.RequiredConstructorParameters;
+        ConstructorParameterIndices = source.ConstructorParameterIndices;
+        RequiredConstructorParameterIndices = source.RequiredConstructorParameterIndices;
+        Properties = source.Properties;
+        PropertyArray = source.PropertyArray;
+        Lookup = source.Lookup;
+        _caseInsensitiveCache = Volatile.Read(ref source._caseInsensitiveCache);
+        _utf8Lookup = Volatile.Read(ref source._utf8Lookup);
+        _utf8LookupIgnoreCase = Volatile.Read(ref source._utf8LookupIgnoreCase);
+        HasNonScalarElement = source.HasNonScalarElement;
+        HasAttributes = source.HasAttributes;
+        HasPopulateProperties = source.HasPopulateProperties;
+        HasRequiredProperties = source.HasRequiredProperties;
+        TextIndex = source.TextIndex;
+        PolymorphicBase = source.PolymorphicBase;
+        DerivedTypes = source.DerivedTypes;
+        UnionMetadata = source.UnionMetadata;
+        SerializeHandler = source.SerializeHandler;
+        OnSerializing = source.OnSerializing;
+        OnSerialized = source.OnSerialized;
+        OnDeserializing = source.OnDeserializing;
+        OnDeserialized = source.OnDeserialized;
+        UnmappedMemberHandling = source.UnmappedMemberHandling;
+        Converter = source.Converter;
+        ExtensionData = source.ExtensionData;
+    }
 
     private protected XmlTypeInfo(XmlTypeInfo definition, IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes)
     {
@@ -294,7 +465,10 @@ public class XmlTypeInfo
             XmlNameValidation.VerifyFourthEditionNCName(entry.Key);
             ArgumentNullException.ThrowIfNull(entry.Value, nameof(derivedTypes));
             ValidatePolymorphicContract(entry.Value, true);
-            if (!entry.Value.Type.IsSubclassOf(definition.Type) || !tokens.TryAdd(entry.Key, entry.Value) || !types.Add(entry.Value.Type))
+            bool isStrictlyDerived = definition.Type.IsInterface
+                ? definition.Type.IsAssignableFrom(entry.Value.Type) && entry.Value.Type != definition.Type
+                : entry.Value.Type.IsSubclassOf(definition.Type);
+            if (!isStrictlyDerived || !tokens.TryAdd(entry.Key, entry.Value) || !types.Add(entry.Value.Type))
                 throw new ArgumentException("Derived contracts require unique tokens and strictly derived types.", nameof(derivedTypes));
         }
         if (tokens.Count == 0) throw new ArgumentException("At least one derived contract is required.", nameof(derivedTypes));
@@ -317,14 +491,17 @@ public class XmlTypeInfo
         OnDeserializing = definition.OnDeserializing;
         OnDeserialized = definition.OnDeserialized;
         UnmappedMemberHandling = definition.UnmappedMemberHandling;
+        Converter = definition.Converter;
+        ExtensionData = definition.ExtensionData;
     }
 
     private static void ValidatePolymorphicContract(XmlTypeInfo info, bool derived)
     {
-        if (info.PolymorphicBase is not null || !info.Type.IsClass || info.Type.ContainsGenericParameters ||
+        bool validKind = derived ? info.Type.IsClass : (info.Type.IsClass || info.Type.IsInterface);
+        if (info.PolymorphicBase is not null || info.IsUnion || !validKind || info.Type.ContainsGenericParameters ||
             info.Type == typeof(object) || Scalar.IsSupported(info.Type) ||
             typeof(System.Collections.IEnumerable).IsAssignableFrom(info.Type) || info.CreateObjectWithArgs is not null ||
-            (derived && info.Type.IsAbstract) || (!info.Type.IsAbstract && info.CreateObject is null))
+            (derived && info.Type.IsAbstract) || (!info.Type.IsAbstract && !info.Type.IsInterface && info.CreateObject is null))
             throw new NotSupportedException("Root polymorphism requires unwrapped ordinary parameterless class contracts.");
         if (info.Properties.Any(p => p.Kind == XmlMemberKind.Attribute && string.Equals(p.Name, "type", StringComparison.Ordinal) && string.Equals(p.NamespaceUri, DiscriminatorNamespace, StringComparison.Ordinal)))
         {
@@ -589,6 +766,19 @@ public class XmlTypeInfo
     public Action<object>? OnDeserialized { get; }
     internal bool HasCallbacks => OnSerializing is not null || OnSerialized is not null || OnDeserializing is not null || OnDeserialized is not null;
 
+    /// <summary>Optional type-level converter declared via <see cref="XmlConverterAttribute"/>; lower precedence than <see cref="XmlSerializerOptions.Converters"/> and member-level converters.</summary>
+    public XmlConverter? Converter { get; }
+    internal XmlExtensionDataInfo? ExtensionData { get; }
+    internal bool HasMemberConverters
+    {
+        get
+        {
+            for (int i = 0; i < PropertyArray.Length; i++)
+                if (PropertyArray[i].Converter is not null) return true;
+            return false;
+        }
+    }
+
     public Type Type { get; }
     public XmlExpandedName RootName { get; }
     public Func<object>? CreateObject { get; }
@@ -787,8 +977,40 @@ internal sealed class Utf8MemberLookup
 /// <summary>Immutable metadata associated with T; factory binding is typed, other members retain the base API.</summary>
 public sealed class XmlTypeInfo<T> : XmlTypeInfo
 {
+    internal XmlTypeInfo(XmlTypeInfo source)
+        : base(source)
+    {
+        if (source.Type != typeof(T))
+            throw new InvalidOperationException($"Cannot project metadata for '{source.Type}' as XmlTypeInfo<{typeof(T)}>.");
+    }
+
     private XmlTypeInfo(XmlTypeInfo<T> definition, IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes)
         : base(definition, derivedTypes) { }
+
+    internal XmlTypeInfo(string rootName, string namespaceUri, XmlUnionMetadata unionMetadata)
+        : base(typeof(T), rootName, namespaceUri, unionMetadata) { }
+
+    private XmlTypeInfo(XmlTypeInfo<T> definition, XmlUnionMetadata unionMetadata)
+        : base(definition, unionMetadata) { }
+
+    /// <summary>Returns an immutable copy of this union contract with a highest-precedence custom classifier delegate.</summary>
+    public new XmlTypeInfo<T> WithUnionClassifier(Func<XmlUnionCandidateInfo, XmlUnionClassifierContext, Type?> classifier)
+    {
+        if (UnionMetadata is null)
+            throw new InvalidOperationException($"'{Type}' is not a union contract.");
+        return new XmlTypeInfo<T>(this, UnionMetadata.WithCustomClassifier(classifier));
+    }
+
+    /// <summary>Returns an immutable copy of this union contract with an updated XML representation and optional discriminator naming.</summary>
+    public new XmlTypeInfo<T> WithUnionRepresentation(
+        XmlUnionRepresentation representation,
+        string? discriminatorAttributeName = null,
+        string? discriminatorNamespace = null)
+    {
+        if (UnionMetadata is null)
+            throw new InvalidOperationException($"'{Type}' is not a union contract.");
+        return new XmlTypeInfo<T>(this, UnionMetadata.WithRepresentation(representation, discriminatorAttributeName, discriminatorNamespace));
+    }
 
     /// <summary>Snapshots explicitly registered derived document-root contracts.</summary>
     /// <remarks>Registration membership is shallow-copied; contracts remain shared. Nested values do not participate.
@@ -861,4 +1083,11 @@ public sealed class XmlTypeInfo<T> : XmlTypeInfo
             onSerializing, onSerialized, onDeserializing, onDeserialized, unmappedMemberHandling,
             createObjectWithArgs is null ? null! : args => createObjectWithArgs(args)!, constructorParameters, constructorParameterDefaults,
             requiredConstructorParameters) { }
+
+    /// <summary>Returns a strongly typed immutable copy bound to a type-level custom <see cref="XmlConverter"/>.</summary>
+    public new XmlTypeInfo<T> WithConverter(XmlConverter converter) => new(base.WithConverter(converter));
+
+    /// <summary>Returns a strongly typed immutable copy configured with an <see cref="XmlExtensionDataAttribute"/> overflow member.</summary>
+    public new XmlTypeInfo<T> WithExtensionData(Type memberType, Func<object, object?> get, Action<object, object?>? set) =>
+        new(base.WithExtensionData(memberType, get, set));
 }

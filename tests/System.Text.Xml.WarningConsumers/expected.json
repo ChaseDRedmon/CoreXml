@@ -688,6 +688,54 @@
       ],
       "case": "route-78",
       "signature": "public static ValueTask<object?> DeserializeAsync(Stream xml, XmlSerializerOptions options, XmlTypeInfo typeInfo, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 96,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-79",
+      "signature": "public static Task SerializeAsyncEnumerable<T>(Stream utf8Xml, IAsyncEnumerable<T> value, XmlAsyncSequenceMode mode = XmlAsyncSequenceMode.WrappedDocument, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 97,
+      "ids": [],
+      "case": "route-80",
+      "signature": "public static Task SerializeAsyncEnumerable<T>(Stream utf8Xml, IAsyncEnumerable<T> value, XmlSerializerContext context, XmlAsyncSequenceMode mode = XmlAsyncSequenceMode.WrappedDocument, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 98,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-81",
+      "signature": "public static Task SerializeAsyncEnumerable<T>(Stream utf8Xml, IAsyncEnumerable<T> value, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo, XmlAsyncSequenceMode mode = XmlAsyncSequenceMode.WrappedDocument, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 99,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-82",
+      "signature": "public static Task SerializeAsyncEnumerable<T>(PipeWriter utf8Xml, IAsyncEnumerable<T> value, XmlAsyncSequenceMode mode = XmlAsyncSequenceMode.WrappedDocument, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 100,
+      "ids": [],
+      "case": "route-83",
+      "signature": "public static Task SerializeAsyncEnumerable<T>(PipeWriter utf8Xml, IAsyncEnumerable<T> value, XmlSerializerContext context, XmlAsyncSequenceMode mode = XmlAsyncSequenceMode.WrappedDocument, CancellationToken cancellationToken = default)"
+    },
+    {
+      "line": 101,
+      "ids": [
+        "IL2026",
+        "IL3050"
+      ],
+      "case": "route-84",
+      "signature": "public static Task SerializeAsyncEnumerable<T>(PipeWriter utf8Xml, IAsyncEnumerable<T> value, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo, XmlAsyncSequenceMode mode = XmlAsyncSequenceMode.WrappedDocument, CancellationToken cancellationToken = default)"
     }
   ],
   "positive": [],

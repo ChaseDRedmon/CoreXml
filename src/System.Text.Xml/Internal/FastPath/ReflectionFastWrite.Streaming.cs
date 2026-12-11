@@ -177,7 +177,9 @@ internal static partial class ReflectionFastWrite
             options.DefaultIgnoreCondition is not (XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenWritingNull or XmlIgnoreCondition.WhenWritingDefault))
             return false;
 
-        if (rootInfo is not null && (rootInfo.PolymorphicBase is not null || rootInfo.SerializeHandler is not null))
+        if (rootInfo is not null && (rootInfo.PolymorphicBase is not null || rootInfo.IsUnion || rootInfo.SerializeHandler is not null || rootInfo.Converter is not null))
+            return false;
+        if (options.FindConverter(type, rootInfo) is not null)
             return false;
 
         if (!ReflectionFastCommon.IsSafeName(rootName, out bool valid4e) || !ReflectionFastCommon.IsSafeNamespace(rootNs))
@@ -218,7 +220,7 @@ internal static partial class ReflectionFastWrite
         bool allowNested = rootInfo is null &&
             options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or XmlSerializerContext;
         if (!allowNested || !elemType.IsClass || elemType == typeof(object) || elemType.IsAbstract ||
-            typeof(IEnumerable).IsAssignableFrom(elemType))
+            typeof(IEnumerable).IsAssignableFrom(elemType) || options.GetCollection(elemType).IsAsyncEnumerable)
             return false;
 
         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);

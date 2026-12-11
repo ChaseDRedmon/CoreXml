@@ -160,7 +160,6 @@ public sealed class LinkedListCollectionTests
     [Theory]
     [InlineData(typeof(DerivedLinkedList))]
     [InlineData(typeof(ConcurrentBag<int>))]
-    [InlineData(typeof(IReadOnlySet<int>))]
     public void Other_declared_linked_list_shapes_are_not_silently_admitted(Type type) => Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<anything/>", type));
 
     public sealed class DerivedLinkedList : LinkedList<int> { }

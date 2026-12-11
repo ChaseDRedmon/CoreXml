@@ -61,7 +61,9 @@ public sealed class OwnedGenericValueReaderTests
         yield return [typeof(TimeSpan), "PT0S", TimeSpan.Zero];
         yield return [typeof(Uri), "  https://example.invalid/a%20b  ", new Uri("https://example.invalid/a%20b")];
         yield return [typeof(Uri), "folder/item", new Uri("folder/item", UriKind.Relative)];
+        yield return [typeof(byte[]), " \t&#xD;\n ", Array.Empty<byte>()];
         yield return [typeof(byte[]), " AQID BA== ", new byte[] { 1, 2, 3, 4 }];
+        yield return [typeof(byte[]), "\tZ m&#xD;9\nv ", new byte[] { 102, 111, 111 }];
     }
 
     public static IEnumerable<object[]> Lists()
@@ -85,6 +87,8 @@ public sealed class OwnedGenericValueReaderTests
         yield return [typeof(TimeSpan[]), "P1Y PT1.5S", new[] { TimeSpan.FromDays(365), TimeSpan.FromTicks(15000000) }];
         yield return [typeof(Uri[]), "folder/item https://example.invalid/", new[] { new Uri("folder/item", UriKind.Relative), new Uri("https://example.invalid/") }];
         yield return [typeof(byte[][]), "AQI= AwQ=", new byte[][] { [1, 2], [3, 4] }];
+        yield return [typeof(byte[][]), " \tAQ==&#xD;\n  AgM=\tBAUG  ", new byte[][] { [1], [2, 3], [4, 5, 6] }];
+        yield return [typeof(byte[][]), " \t\n ", Array.Empty<byte[]>()];
         yield return [typeof(IEnumerable), "one two", new object[] { "one", "two" }];
         yield return [typeof(ICollection), "one two", new object[] { "one", "two" }];
         yield return [typeof(IList), "one two", new object[] { "one", "two" }];
@@ -92,6 +96,41 @@ public sealed class OwnedGenericValueReaderTests
         yield return [typeof(byte[,]), "0 +255", new byte[] { 0, 255 }];
         yield return [typeof(int[,]), "1 2", new[] { 1, 2 }];
         yield return [typeof(string[,]), "one two", new[] { "one", "two" }];
+    }
+
+    [Fact]
+    public void String_lists_return_independent_vectors_without_narrowing_object_arrays()
+    {
+        static string[] ReadStrings(string text) =>
+            Assert.IsType<string[]>(ReaderContentConversion.ChangeType(text, typeof(string[])));
+
+        Assert.NotSame(ReadStrings(""), ReadStrings(" \t\r\n"));
+        var words = ReadStrings("one two");
+        words[0] = "changed";
+        Assert.Equal("one", ReadStrings("one two")[0]);
+        var objects = Assert.IsType<object[]>(ReaderContentConversion.ChangeType("one two", typeof(object[])));
+        objects[0] = 42;
+        Assert.Equal(42, objects[0]);
+    }
+
+    [Theory]
+    [InlineData("Zh==")]
+    [InlineData("Zm9=")]
+    public void Base64_list_items_follow_runtime_pad_bit_rules(string token)
+    {
+        using var input = new StringReader($"<value>AQ== {token}</value>");
+        using var reader = new XmlSerializerOptions().CreateReader(input);
+        Assert.True(reader.Read());
+        if (Environment.Version.Major >= 11)
+        {
+            var error = Assert.Throws<XmlProcessingException>(() => reader.ReadElementContentAs(typeof(byte[][]), null!));
+            Assert.IsType<FormatException>(error.InnerException);
+        }
+        else
+        {
+            var values = (byte[][])reader.ReadElementContentAs(typeof(byte[][]), null!);
+            Assert.Equal(Convert.FromBase64String(token), values[1]);
+        }
     }
 
     [Theory]
@@ -175,6 +214,7 @@ public sealed class OwnedGenericValueReaderTests
         yield return [typeof(TimeSpan[]), "PT1S ordinary"];
         yield return [typeof(TimeSpan[]), "PT1S PT1S2147483648S"];
         yield return [typeof(byte[]), "ordinary!"];
+        yield return [typeof(byte[]), " \u00A0AQI=\t"];
         yield return [typeof(Uri), " "];
         yield return [typeof(int), "1.5"];
         yield return [typeof(uint), "1.5"];
@@ -182,6 +222,8 @@ public sealed class OwnedGenericValueReaderTests
         yield return [typeof(bool[]), "true ordinary"];
         yield return [typeof(int[]), "1 ordinary"];
         yield return [typeof(byte[][]), "AQI= ordinary!"];
+        yield return [typeof(byte[][]), "AQI=\u00A0AwQ="];
+        yield return [typeof(byte[][]), "Z m9v"];
         yield return [typeof(Uri[]), "folder/item ##"];
     }
 

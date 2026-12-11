@@ -16,7 +16,7 @@ public sealed class XmlSerializerOptions
     private bool _ignoreReferenceCycles, _allowLatin1AndWindows1252;
     private Xml10Edition _xmlEdition = Xml10Edition.Fifth;
     private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters, _respectNullableAnnotations;
-    private bool _useCollectionPropertyNameAsItemName, _useXsiTypeDiscriminator;
+    private bool _useCollectionPropertyNameAsItemName, _useXsiTypeDiscriminator, _inferClosedTypePolymorphism, _preserveInitOnlyPropertyDefaults;
     private int _maxDepth = 64;
     private int _defaultBufferSize = 16 * 1024;
     private char _indentCharacter = ' ';
@@ -27,15 +27,24 @@ public sealed class XmlSerializerOptions
     private XmlIgnoreCondition _defaultIgnoreCondition;
     private IXmlTypeInfoResolver? _resolver;
     private XmlNamingPolicy? _dictionaryKeyPolicy;
+    private XmlNamingPolicy? _propertyNamingPolicy;
     private readonly ConcurrentDictionary<Type, Lazy<(XmlTypeInfo? Info, NotSupportedException? Missing)>> _contracts = new();
+    private volatile ConcurrentDictionary<Type, XmlTypeInfo>? _typedContracts;
     private readonly ConcurrentDictionary<Type, CollectionShape> _collections = new();
     private readonly ConverterCollection _converters;
+    private readonly UnionClassifierCollection _unionClassifiers;
     private volatile XmlConverter[]? _frozenConverters;
+    private volatile XmlUnionTypeClassifierFactory[]? _frozenUnionClassifiers;
     private volatile ConcurrentDictionary<Type, XmlConverter?>? _resolvedConverters;
+    private volatile ConcurrentDictionary<Type, XmlConverter?>? _resolvedTypeAttributeConverters;
     private volatile ConcurrentDictionary<Type, object>? _streamingReadPlans;
+    private volatile ConcurrentDictionary<Type, bool>? _graphContainsUnionCache;
 
     internal ConcurrentDictionary<Type, object> StreamingReadPlans =>
         _streamingReadPlans ?? Interlocked.CompareExchange(ref _streamingReadPlans, new ConcurrentDictionary<Type, object>(), null) ?? _streamingReadPlans!;
+
+    internal ConcurrentDictionary<Type, bool> GraphContainsUnionCache =>
+        _graphContainsUnionCache ?? Interlocked.CompareExchange(ref _graphContainsUnionCache, new ConcurrentDictionary<Type, bool>(), null) ?? _graphContainsUnionCache!;
     [ThreadStatic]
     private static HashSet<(XmlSerializerOptions Options, Type Type)>? s_resolvingConverters;
 
@@ -57,7 +66,11 @@ public sealed class XmlSerializerOptions
             throw new InvalidOperationException("Reflection-based XML contract discovery is disabled by the System.Text.Xml.Serialization.EnableReflectionContractDiscovery switch.");
     }
 
-    public XmlSerializerOptions() => _converters = new(this);
+    public XmlSerializerOptions()
+    {
+        _converters = new(this);
+        _unionClassifiers = new(this);
+    }
 
     /// <summary>Copies configuration and registrations into fresh, mutable options with empty caches.</summary>
     /// <remarks>Resolver, converter and naming-policy instances are shared, not cloned or synchronized. A context resolver
@@ -81,6 +94,8 @@ public sealed class XmlSerializerOptions
         _respectNullableAnnotations = options._respectNullableAnnotations;
         _useCollectionPropertyNameAsItemName = options._useCollectionPropertyNameAsItemName;
         _useXsiTypeDiscriminator = options._useXsiTypeDiscriminator;
+        _inferClosedTypePolymorphism = options._inferClosedTypePolymorphism;
+        _preserveInitOnlyPropertyDefaults = options._preserveInitOnlyPropertyDefaults;
         _maxDepth = options._maxDepth;
         _defaultBufferSize = options._defaultBufferSize;
         _maxCharactersInDocument = options._maxCharactersInDocument;
@@ -88,7 +103,9 @@ public sealed class XmlSerializerOptions
         _unmapped = options._unmapped;
         _resolver = options._resolver;
         _dictionaryKeyPolicy = options._dictionaryKeyPolicy;
+        _propertyNamingPolicy = options._propertyNamingPolicy;
         foreach (var converter in options._converters) _converters.Add(converter);
+        foreach (var classifier in options._unionClassifiers) _unionClassifiers.Add(classifier);
     }
 
     /// <summary>Gets the shared frozen options used when serializer options are omitted or null.</summary>
@@ -180,6 +197,10 @@ public sealed class XmlSerializerOptions
     public bool UseCollectionPropertyNameAsItemName { get => _useCollectionPropertyNameAsItemName; set { VerifyMutable(); _useCollectionPropertyNameAsItemName = value; } }
     /// <summary>Uses standard XML Schema instance xsi:type discriminators for root, member and collection-item polymorphism; defaults to false.</summary>
     public bool UseXsiTypeDiscriminator { get => _useXsiTypeDiscriminator; set { VerifyMutable(); _useXsiTypeDiscriminator = value; } }
+    /// <summary>Enables opt-in discovery of polymorphic derived types from C# 15 <c>closed</c> type hierarchies; defaults to false.</summary>
+    public bool InferClosedTypePolymorphism { get => _inferClosedTypePolymorphism; set { VerifyMutable(); _inferClosedTypePolymorphism = value; } }
+    /// <summary>Preserves constructor and property-initializer defaults for omitted <c>init</c>-only properties by invoking their setters only when present in XML; defaults to false to preserve existing XML wire behavior.</summary>
+    public bool PreserveInitOnlyPropertyDefaults { get => _preserveInitOnlyPropertyDefaults; set { VerifyMutable(); _preserveInitOnlyPropertyDefaults = value; } }
     public int MaxDepth
     {
         get => _maxDepth;
@@ -210,8 +231,13 @@ public sealed class XmlSerializerOptions
     /// <remarks>Reads retain literal wire keys, with no inverse transform. Duplicate transformed keys are rejected ordinally.
     /// Policies are caller-owned collaborators; freezing options does not freeze or synchronize them.</remarks>
     public XmlNamingPolicy? DictionaryKeyPolicy { get => _dictionaryKeyPolicy; set { VerifyMutable(); _dictionaryKeyPolicy = value; } }
+    /// <summary>Transforms implicit XML member local names on reflection contracts when not overridden by explicit XML mapping attributes or <see cref="XmlNamingPolicyAttribute"/>.</summary>
+    /// <remarks>Explicit <see cref="XmlElementAttribute"/> and <see cref="XmlAttributeAttribute"/> names always take precedence.
+    /// Policies are caller-owned collaborators; freezing options does not freeze or synchronize them.</remarks>
+    public XmlNamingPolicy? PropertyNamingPolicy { get => _propertyNamingPolicy; set { VerifyMutable(); _propertyNamingPolicy = value; } }
     public IXmlTypeInfoResolver? TypeInfoResolver { get => _resolver; set { VerifyMutable(); _resolver = value; } }
     public IList<XmlConverter> Converters => _converters;
+    public IList<XmlUnionTypeClassifierFactory> UnionClassifiers => _unionClassifiers;
 
     public void MakeReadOnly()
     {
@@ -249,6 +275,7 @@ public sealed class XmlSerializerOptions
     {
         var frozen = _converters.Count == 0 ? Array.Empty<XmlConverter>() : [.. _converters];
         _frozenConverters = frozen;
+        _frozenUnionClassifiers = _unionClassifiers.Count == 0 ? Array.Empty<XmlUnionTypeClassifierFactory>() : [.. _unionClassifiers];
         for (int i = 0; i < frozen.Length; i++)
         {
             if (frozen[i] is XmlConverterFactory)
@@ -258,6 +285,9 @@ public sealed class XmlSerializerOptions
             }
         }
     }
+
+    internal XmlUnionTypeClassifierFactory[] GetFrozenUnionClassifiers() =>
+        _frozenUnionClassifiers ?? (_unionClassifiers.Count == 0 ? Array.Empty<XmlUnionTypeClassifierFactory>() : [.. _unionClassifiers]);
 
     internal void VerifyMutable()
     {
@@ -289,6 +319,43 @@ public sealed class XmlSerializerOptions
         return typeInfo is not null;
     }
 
+    /// <summary>Gets the strongly typed immutable definition for <typeparamref name="T"/>, freezing these options and sharing the options cache.</summary>
+    /// <remarks>Returns the exact <see cref="XmlTypeInfo{T}"/> instance when supplied by a generated context or typed resolver,
+    /// or a cached strongly typed projection when supplied as an untyped <see cref="XmlTypeInfo"/>. Throws <see cref="NotSupportedException"/>
+    /// when no resolver supplies metadata for <typeparamref name="T"/>.</remarks>
+    [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public XmlTypeInfo<T> GetTypeInfo<T>()
+    {
+        _ = XmlSerializer.ValidateRootType(typeof(T));
+        return AsTypedInfo<T>(GetTypeInfoCore(typeof(T)));
+    }
+
+    /// <summary>Tries to get the strongly typed immutable definition for <typeparamref name="T"/>, freezing these options and sharing the options cache.</summary>
+    /// <remarks>Only a resolver's normal null result returns false. Resolver/discovery failures and wrong-type definitions still throw.</remarks>
+    [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    public bool TryGetTypeInfo<T>([System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XmlTypeInfo<T>? typeInfo)
+    {
+        _ = XmlSerializer.ValidateRootType(typeof(T));
+        XmlTypeInfo? info = GetContract(typeof(T)).Info;
+        if (info is null)
+        {
+            typeInfo = null;
+            return false;
+        }
+        typeInfo = AsTypedInfo<T>(info);
+        return true;
+    }
+
+    private XmlTypeInfo<T> AsTypedInfo<T>(XmlTypeInfo info)
+    {
+        if (info is XmlTypeInfo<T> typed)
+            return typed;
+        var cache = _typedContracts ?? Interlocked.CompareExchange(ref _typedContracts, new ConcurrentDictionary<Type, XmlTypeInfo>(), null) ?? _typedContracts!;
+        return (XmlTypeInfo<T>)cache.GetOrAdd(typeof(T), static (_, src) => new XmlTypeInfo<T>(src), info);
+    }
+
     internal XmlTypeInfo GetTypeInfoCore(Type type)
     {
         var result = GetContract(type);
@@ -312,8 +379,10 @@ public sealed class XmlSerializerOptions
         return _contracts.GetOrAdd(type, static (t, self) => new Lazy<(XmlTypeInfo? Info, NotSupportedException? Missing)>(() =>
         {
             XmlTypeInfo? info = self._resolver is null
-                ? ResolveReflectionTypeInfo(t)
-                : self._resolver.GetTypeInfo(t);
+                ? ResolveReflectionTypeInfo(t, self)
+                : self._resolver is IOptionsAwareXmlTypeInfoResolver optionsAware
+                    ? optionsAware.GetTypeInfo(t, self)
+                    : self._resolver.GetTypeInfo(t);
             if (info is null) return (null, new NotSupportedException($"No XML contract was supplied for '{t}'."));
             if (info.Type != t) throw new InvalidOperationException("Resolver returned metadata for a different type.");
             return (info, null);
@@ -324,10 +393,10 @@ public sealed class XmlSerializerOptions
         Justification = "Implicit reflection fallback is only reachable when TypeInfoResolver is null; all XmlSerializerOptions entrypoints and MakeReadOnly(true) carry RequiresUnreferencedCode. XmlSerializerContext always supplies a non-null resolver.")]
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AotAnalysis", "IL3050",
         Justification = "Implicit reflection fallback is only reachable when TypeInfoResolver is null; all XmlSerializerOptions entrypoints and MakeReadOnly(true) carry RequiresDynamicCode. XmlSerializerContext always supplies a non-null resolver.")]
-    private static XmlTypeInfo? ResolveReflectionTypeInfo(Type type)
+    private static XmlTypeInfo? ResolveReflectionTypeInfo(Type type, XmlSerializerOptions options)
     {
         VerifyReflectionContractDiscoveryEnabled();
-        return ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type);
+        return ReflectionXmlTypeInfoResolver.GetTypeInfoWithOptions(type, options);
     }
 
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026",
@@ -336,7 +405,77 @@ public sealed class XmlSerializerOptions
         Justification = "Source-generated XmlSerializerContext roots all reachable closed collection types and factory methods via __xmlInfo*Collections(); reflection entrypoints carry RequiresDynamicCode.")]
     internal CollectionShape GetCollection(Type type) => _collections.GetOrAdd(type, CollectionShape.Inspect);
 
+    // 1-arg overload used by root contract/name probes where an explicit operation-local rootInfo
+    // may be active; never triggers custom IXmlTypeInfoResolver/XmlSerializerContext discovery.
     internal XmlConverter? FindConverter(Type type)
+    {
+        XmlConverter? optionsConverter = FindOptionsConverter(type);
+        if (optionsConverter is not null)
+            return optionsConverter;
+
+        Type actualType = Nullable.GetUnderlyingType(type) ?? type;
+        if (IsBuiltInFrameworkTypeWithoutTypeConverter(actualType))
+            return null;
+
+        if (!IsReflectionContractDiscoveryEnabled || (_resolver is not null && _resolver is not ReflectionXmlTypeInfoResolver))
+            return null;
+
+        return ResolveTypeAttributeConverter(type);
+    }
+
+    internal XmlConverter? FindConverter(Type type, XmlTypeInfo? rootInfo)
+    {
+        XmlConverter? optionsConverter = FindOptionsConverter(type);
+        if (optionsConverter is not null)
+            return optionsConverter;
+
+        Type actualType = Nullable.GetUnderlyingType(type) ?? type;
+        if (rootInfo is not null && (rootInfo.Type == type || rootInfo.Type == actualType))
+            return rootInfo.Converter;
+
+        if (IsBuiltInFrameworkTypeWithoutTypeConverter(actualType))
+            return null;
+
+        if (TryGetCachedTypeInfo(type, out var cachedDirect))
+            return cachedDirect.Converter;
+        if (actualType != type && TryGetCachedTypeInfo(actualType, out var cachedActual))
+            return cachedActual.Converter;
+
+        if (_resolver is not null and not ReflectionXmlTypeInfoResolver)
+        {
+            if (actualType.IsEnum && !actualType.IsDefined(typeof(XmlConverterAttribute), inherit: false))
+                return null;
+            return GetContract(actualType).Info?.Converter;
+        }
+
+        if (!IsReflectionContractDiscoveryEnabled)
+            return null;
+
+        return ResolveTypeAttributeConverter(type);
+    }
+
+    private static bool IsBuiltInFrameworkTypeWithoutTypeConverter(Type actualType)
+    {
+        if (actualType.IsArray || actualType.IsPointer || actualType.IsByRef || actualType == typeof(object) || actualType == typeof(void))
+            return true;
+        if (Scalar.IsSupported(actualType) && !actualType.IsEnum)
+            return true;
+        if (actualType.IsGenericType)
+        {
+            string? ns = actualType.Namespace;
+            if (string.Equals(ns, "System.Collections.Generic", StringComparison.Ordinal) ||
+                string.Equals(ns, "System.Collections.Immutable", StringComparison.Ordinal) ||
+                string.Equals(ns, "System.Collections.Concurrent", StringComparison.Ordinal) ||
+                string.Equals(ns, "System.Collections.ObjectModel", StringComparison.Ordinal))
+                return true;
+        }
+        if (typeof(System.Collections.IEnumerable).IsAssignableFrom(actualType) &&
+            !actualType.IsDefined(typeof(XmlConverterAttribute), inherit: false))
+            return true;
+        return false;
+    }
+
+    private XmlConverter? FindOptionsConverter(Type type)
     {
         if (_resolvedConverters is not null) return ResolveConverter(type);
         if (_frozenConverters is { } snapshot)
@@ -349,6 +488,34 @@ public sealed class XmlSerializerOptions
         for (int i = 0; i < _converters.Count; i++)
             if (_converters[i].Type == type) return _converters[i];
         return null;
+    }
+
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026",
+        Justification = "Type-level [XmlConverter] reflection fallback is only reachable when TypeInfoResolver is null or ReflectionXmlTypeInfoResolver; generated XmlSerializerContext paths supply XmlTypeInfo.Converter directly.")]
+    [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AotAnalysis", "IL3050",
+        Justification = "Type-level [XmlConverter] reflection fallback is only reachable when TypeInfoResolver is null or ReflectionXmlTypeInfoResolver; generated XmlSerializerContext paths supply XmlTypeInfo.Converter directly.")]
+    private XmlConverter? ResolveTypeAttributeConverter(Type type)
+    {
+        var cache = _resolvedTypeAttributeConverters
+            ?? Interlocked.CompareExchange(ref _resolvedTypeAttributeConverters, new ConcurrentDictionary<Type, XmlConverter?>(), null)
+            ?? _resolvedTypeAttributeConverters!;
+        if (cache.TryGetValue(type, out XmlConverter? cached))
+            return cached;
+
+        var active = s_resolvingConverters ??= new();
+        var key = (this, type);
+        if (!active.Add(key))
+            throw new InvalidOperationException($"Recursive XML converter resolution for '{type}'.");
+        XmlConverter? resolved;
+        try
+        {
+            resolved = XmlConverterResolver.ResolveForType(type, this);
+        }
+        finally
+        {
+            active.Remove(key);
+        }
+        return cache.GetOrAdd(type, resolved);
     }
 
     private XmlConverter? ResolveConverter(Type type)
@@ -543,6 +710,14 @@ public sealed class XmlSerializerOptions
     {
         protected override void InsertItem(int index, XmlConverter item) { owner.VerifyMutable(); ArgumentNullException.ThrowIfNull(item); base.InsertItem(index, item); }
         protected override void SetItem(int index, XmlConverter item) { owner.VerifyMutable(); ArgumentNullException.ThrowIfNull(item); base.SetItem(index, item); }
+        protected override void RemoveItem(int index) { owner.VerifyMutable(); base.RemoveItem(index); }
+        protected override void ClearItems() { owner.VerifyMutable(); base.ClearItems(); }
+    }
+
+    private sealed class UnionClassifierCollection(XmlSerializerOptions owner) : Collection<XmlUnionTypeClassifierFactory>
+    {
+        protected override void InsertItem(int index, XmlUnionTypeClassifierFactory item) { owner.VerifyMutable(); ArgumentNullException.ThrowIfNull(item); base.InsertItem(index, item); }
+        protected override void SetItem(int index, XmlUnionTypeClassifierFactory item) { owner.VerifyMutable(); ArgumentNullException.ThrowIfNull(item); base.SetItem(index, item); }
         protected override void RemoveItem(int index) { owner.VerifyMutable(); base.RemoveItem(index); }
         protected override void ClearItems() { owner.VerifyMutable(); base.ClearItems(); }
     }

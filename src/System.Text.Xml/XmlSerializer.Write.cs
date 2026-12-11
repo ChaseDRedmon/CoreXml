@@ -29,19 +29,19 @@ public static partial class XmlSerializer
 
     private static void WriteElementCore(CoreXmlWriter writer, string name, string ns, object? value, Type type,
         XmlSerializerOptions options, HashSet<object>? active, int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator = null, bool participatingRoot = false,
-        string? collectionItemName = null, string? collectionItemNamespace = null)
+        string? collectionItemName = null, string? collectionItemNamespace = null, XmlConverter? memberConverter = null)
     {
         if (depth >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
         VerifySelectedEditionName(name, options);
         var actualType = Nullable.GetUnderlyingType(type) ?? type;
-        bool hasConverters = options.Converters.Count != 0;
+        var resolvedConverter = value is null ? null : (memberConverter ?? options.FindConverter(type, rootInfo));
         bool isScalar = Scalar.IsSupported(actualType);
         if (value is not null && !participatingRoot && options.UseXsiTypeDiscriminator && discriminator is null &&
             actualType.IsInstanceOfType(value) &&
-            (!hasConverters || options.FindConverter(type) is null) && !isScalar &&
+            resolvedConverter is null && !isScalar &&
             options.GetCollection(type).ItemType is null && type != typeof(object))
         {
-            var polyCandidate = rootInfo is not null && rootInfo.Type == type ? rootInfo : options.GetTypeInfoCore(type);
+            var polyCandidate = rootInfo is not null && (rootInfo.Type == type || rootInfo.Type == actualType) ? rootInfo : options.GetTypeInfoCore(actualType);
             if (polyCandidate.PolymorphicBase is { } baseInfo)
             {
                 var selected = baseInfo;
@@ -57,13 +57,14 @@ public static partial class XmlSerializer
                 isScalar = Scalar.IsSupported(actualType);
                 rootInfo = selected;
                 participatingRoot = true;
+                resolvedConverter = memberConverter ?? options.FindConverter(type, rootInfo);
             }
         }
         bool suppressDiscriminatorForCycle = discriminator is not null
             && value is not null
             && active is not null
             && active.Contains(value)
-            && (!hasConverters || options.FindConverter(type) is null)
+            && resolvedConverter is null
             && !isScalar;
         if (layoutBefore) WriteLayout(writer, depth, options);
         writer.WriteStartElement(name, ns);
@@ -84,8 +85,7 @@ public static partial class XmlSerializer
         }
         if (!actualType.IsInstanceOfType(value)) ThrowHelper.ThrowArgumentException($"Value is not assignable to '{type}'.", nameof(value));
         bool layoutContent = false, wroteChild = false;
-        var converter = hasConverters ? options.FindConverter(type) : null;
-        if (converter is not null) converter.WriteCore(writer, value, options);
+        if (resolvedConverter is not null) resolvedConverter.WriteCore(writer, value, options);
         else if (isScalar)
         {
             // Stock-aligned empty-content spelling (#392, oracle runs 1-3 in /var/tmp/stx-bcl-emptyelem-oracle01):
@@ -106,7 +106,7 @@ public static partial class XmlSerializer
                     ThrowHelper.ThrowNotSupportedException("ConcurrentQueue snapshot serialization requires an exact runtime type.");
                 if (shape.IsConcurrentStack && value.GetType() != type)
                     ThrowHelper.ThrowNotSupportedException("ConcurrentStack snapshot serialization requires an exact runtime type.");
-                if (shape.ItemType is null && value.GetType() != type)
+                if (shape.ItemType is null && value.GetType() != actualType && !IsPolymorphicUnionRuntime(actualType, rootInfo, options))
                     Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();
                 if (cycle)
                 {
@@ -123,7 +123,9 @@ public static partial class XmlSerializer
                     layoutContent = options.WriteIndented;
                     if (shape.IsDictionary)
                     {
-                        var keyPolicy = options.DictionaryKeyPolicy;
+                        bool hasConverters = options.Converters.Count != 0;
+                        Type dictKeyType = shape.KeyType ?? typeof(string);
+                        var keyPolicy = dictKeyType == typeof(string) ? options.DictionaryKeyPolicy : null;
                         var keys = keyPolicy is null ? null : new HashSet<string>(StringComparer.Ordinal);
                         if (!hasConverters && writer is Internal.Writer.CoreUtf8XmlWriter feDictWriter &&
                             value.GetType() == typeof(Dictionary<string, int>) && shape.ItemType == typeof(int))
@@ -171,7 +173,7 @@ public static partial class XmlSerializer
                         {
                             foreach (DictionaryEntry item in dictionary)
                             {
-                                WriteDictionaryEntry(writer, item.Key, item.Value, shape.ItemType!, options, active, depth, rootInfo, layoutContent, keyPolicy, keys);
+                                WriteDictionaryEntry(writer, item.Key, dictKeyType, item.Value, shape.ItemType!, options, active, depth, rootInfo, layoutContent, keyPolicy, keys);
                                 wroteChild = true;
                             }
                         }
@@ -179,13 +181,15 @@ public static partial class XmlSerializer
                         {
                             foreach (var item in shape.DictionaryEntries!(value))
                             {
-                                WriteDictionaryEntry(writer, item.Key, item.Value, shape.ItemType!, options, active, depth, rootInfo, layoutContent, keyPolicy, keys);
+                                WriteDictionaryEntry(writer, item.Key, dictKeyType, item.Value, shape.ItemType!, options, active, depth, rootInfo, layoutContent, keyPolicy, keys);
                                 wroteChild = true;
                             }
                         }
                     }
                     else
                     {
+                        if (shape.IsAsyncEnumerable)
+                            ThrowHelper.ThrowNotSupportedException("Synchronous serialization does not support IAsyncEnumerable<T>. Use SerializeAsync or SerializeAsyncEnumerable.");
                         string itemElementName = collectionItemName ?? "Item";
                         string itemElementNamespace = collectionItemNamespace ?? "";
                         if (!shape.ItemType.IsValueType && value is object[] array)
@@ -208,165 +212,197 @@ public static partial class XmlSerializer
                 }
                 else
                 {
-                    var info = ResolveTypeInfo(type, options, rootInfo);
+                    var info = ResolveTypeInfo(actualType, options, rootInfo);
+                    if (info.IsUnion)
+                    {
+                        if (!info.Type.IsValueType)
+                        {
+                            active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                            addedToActive = active.Add(value);
+                        }
+                        WriteUnionContent(writer, value, info, options, active, depth, ref layoutContent, ref wroteChild);
+                    }
+                    else
+                    {
                     if (info.HasNonScalarElement)
                     {
                         active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
                         addedToActive = active.Add(value);
                     }
                     if (participatingRoot) rootInfo = null;
-                    layoutContent = options.WriteIndented && info.TextIndex < 0;
-                    info.OnSerializing?.Invoke(value);
-                    // Attributes must precede content regardless of CLR declaration order.
-                    var properties = info.PropertyArray;
-                    if (info.HasAttributes)
-                    {
-                        for (int i = 0; i < properties.Length; i++)
-                        {
-                            var p = properties[i];
-                            if (p.Kind != XmlMemberKind.Attribute) continue;
-                            var member = p.Get(value);
-                            if (!ShouldWriteMember(p, value, member, options)) continue;
-                            if (member is null)
-                            {
-                                if (p.IsRequired) ThrowHelper.ThrowXmlProcessingException($"Required attribute '{p.Name}' is null.");
-                                continue;
-                            }
-                            writer.WriteAttributeString(p.Name, p.NamespaceUri,
-                                NormalizeAttributeText(p.Name, p.NamespaceUri, Scalar.FormatDeclared(member, p.PropertyType)));
-                        }
+                    WriteObjectBody(writer, value, info, options, active, depth, rootInfo, options.Converters.Count != 0, ref layoutContent, ref wroteChild);
                     }
-                    for (int i = 0; i < properties.Length; i++)
-                    {
-                        var p = properties[i];
-                        if (p.Kind == XmlMemberKind.Attribute) continue;
-                        var member = p.Get(value);
-                        if (!ShouldWriteMember(p, value, member, options)) continue;
-                        if (p.Kind == XmlMemberKind.Text)
-                        {
-                            if (member is not null)
-                            {
-                                if (p.ActualType == typeof(byte[]) || p.ActualType == typeof(Memory<byte>) || p.ActualType == typeof(ReadOnlyMemory<byte>))
-                                {
-                                    if (!p.ActualType.IsInstanceOfType(member)) ThrowHelper.ThrowValueNotAssignable(p.PropertyType);
-                                    if (member is byte[] textBytes)
-                                    {
-                                        if (textBytes.Length > 0) writer.WriteBase64(textBytes, 0, textBytes.Length);
-                                        else writer.WriteString(string.Empty);
-                                    }
-                                    else if (member is ReadOnlyMemory<byte> textRom)
-                                    {
-                                        if (textRom.IsEmpty)
-                                        {
-                                            if (p.IsNullableValueType)
-                                                ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
-                                            writer.WriteString(string.Empty);
-                                        }
-                                        else
-                                        {
-                                            WriteBase64Memory(writer, textRom);
-                                        }
-                                    }
-                                    else if (member is Memory<byte> textMem)
-                                    {
-                                        if (textMem.IsEmpty)
-                                        {
-                                            if (p.IsNullableValueType)
-                                                ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
-                                            writer.WriteString(string.Empty);
-                                        }
-                                        else
-                                        {
-                                            WriteBase64Memory(writer, textMem);
-                                        }
-                                    }
-                                }
-                                else
-                                {
-                                    string text = Scalar.FormatDeclared(member, p.PropertyType);
-                                    if (text.Length == 0 && p.IsNullableValueType)
-                                        ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
-                                    writer.WriteString(text);
-                                }
-                            }
-                            else if (p.IsRequired || !p.IsNullableValueType)
-                                ThrowHelper.ThrowXmlProcessingException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
-                        }
-                        else if (p.IsScalar && !hasConverters && member is not null)
-                        {
-                            if (depth + 1 >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
-                            VerifySelectedEditionName(p.Name, options);
-                            if (!p.ActualType.IsInstanceOfType(member)) ThrowHelper.ThrowValueNotAssignable(p.PropertyType);
-                            if (layoutContent) WriteLayout(writer, depth + 1, options);
-                            writer.WriteStartElement(p.Name, p.NamespaceUri);
-                            WriteScalarElementContent(writer, member, p.ActualType);
-                            writer.WriteEndElement();
-                            wroteChild = true;
-                        }
-                        else if (p.IsUnwrappedCollection)
-                        {
-                            var unwrappedShape = options.GetCollection(p.PropertyType);
-                            if (unwrappedShape.ItemType is null || unwrappedShape.IsDictionary)
-                                ThrowHelper.ThrowNotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
-                            if (member is null)
-                            {
-                                if (p.IsRequired) ThrowHelper.ThrowXmlProcessingException($"Required member '{p.Name}' is null.");
-                                continue;
-                            }
-                            if (!p.PropertyType.IsInstanceOfType(member))
-                            {
-                                ThrowHelper.ThrowValueNotAssignable(p.PropertyType);
-                            }
-                            bool trackActive = !Scalar.IsSupported(unwrappedShape.ItemType);
-                            bool addedMember = false;
-                            if (trackActive)
-                            {
-                                if (active is not null && active.Contains(member))
-                                {
-                                    if (options.IgnoreReferenceCycles) continue;
-                                    ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
-                                }
-                                active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
-                                addedMember = active.Add(member);
-                            }
-                            try
-                            {
-                                if (!unwrappedShape.ItemType.IsValueType && member is object[] unwrappedArray)
-                                {
-                                    for (int u = 0; u < unwrappedArray.Length; u++)
-                                    {
-                                        WriteElement(writer, p.Name, p.NamespaceUri, unwrappedArray[u], unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent);
-                                        wroteChild = true;
-                                    }
-                                }
-                                else
-                                {
-                                    foreach (var item in (IEnumerable)member)
-                                    {
-                                        WriteElement(writer, p.Name, p.NamespaceUri, item, unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent);
-                                        wroteChild = true;
-                                    }
-                                }
-                            }
-                            finally { if (addedMember) active!.Remove(member); }
-                        }
-                        else
-                        {
-                            if (member is null && p.IgnoreCondition is null && options.IgnoreNullValues && !p.IsRequired) continue;
-                            string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
-                            string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
-                            WriteElement(writer, p.Name, p.NamespaceUri, member, p.PropertyType, options, active, depth + 1, rootInfo, layoutContent,
-                                collectionItemName: itemName, collectionItemNamespace: itemNs);
-                            wroteChild = true;
-                        }
-                    }
-                    info.OnSerialized?.Invoke(value);
                 }
             }
             finally { if (addedToActive) active!.Remove(value); }
         }
         if (layoutContent && wroteChild) WriteLayout(writer, depth, options);
         writer.WriteEndElement();
+    }
+
+    private static void WriteObjectBody(
+        CoreXmlWriter writer,
+        object value,
+        XmlTypeInfo info,
+        XmlSerializerOptions options,
+        HashSet<object>? active,
+        int depth,
+        XmlTypeInfo? rootInfo,
+        bool hasConverters,
+        ref bool layoutContent,
+        ref bool wroteChild)
+    {
+        layoutContent = options.WriteIndented && info.TextIndex < 0;
+        info.OnSerializing?.Invoke(value);
+        // Attributes must precede content regardless of CLR declaration order.
+        var properties = info.PropertyArray;
+        if (info.HasAttributes)
+        {
+            for (int i = 0; i < properties.Length; i++)
+            {
+                var p = properties[i];
+                if (p.Kind != XmlMemberKind.Attribute) continue;
+                var member = p.Get(value);
+                if (!ShouldWriteMember(p, value, member, options)) continue;
+                if (member is null)
+                {
+                    if (p.IsRequired) ThrowHelper.ThrowXmlProcessingException($"Required attribute '{p.Name}' is null.");
+                    continue;
+                }
+                writer.WriteAttributeString(p.Name, p.NamespaceUri,
+                    NormalizeAttributeText(p.Name, p.NamespaceUri, Scalar.FormatDeclared(member, p.PropertyType)));
+            }
+        }
+        info.ExtensionData?.WriteAttributes(writer, value, info);
+        for (int i = 0; i < properties.Length; i++)
+        {
+            var p = properties[i];
+            if (p.Kind == XmlMemberKind.Attribute) continue;
+            var member = p.Get(value);
+            if (!ShouldWriteMember(p, value, member, options)) continue;
+            if (p.Kind == XmlMemberKind.Text)
+            {
+                if (member is not null)
+                {
+                    if (p.ActualType == typeof(byte[]) || p.ActualType == typeof(Memory<byte>) || p.ActualType == typeof(ReadOnlyMemory<byte>))
+                    {
+                        if (!p.ActualType.IsInstanceOfType(member)) ThrowHelper.ThrowValueNotAssignable(p.PropertyType);
+                        if (member is byte[] textBytes)
+                        {
+                            if (textBytes.Length > 0) writer.WriteBase64(textBytes, 0, textBytes.Length);
+                            else writer.WriteString(string.Empty);
+                        }
+                        else if (member is ReadOnlyMemory<byte> textRom)
+                        {
+                            if (textRom.IsEmpty)
+                            {
+                                if (p.IsNullableValueType)
+                                    ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
+                                writer.WriteString(string.Empty);
+                            }
+                            else
+                            {
+                                WriteBase64Memory(writer, textRom);
+                            }
+                        }
+                        else if (member is Memory<byte> textMem)
+                        {
+                            if (textMem.IsEmpty)
+                            {
+                                if (p.IsNullableValueType)
+                                    ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
+                                writer.WriteString(string.Empty);
+                            }
+                            else
+                            {
+                                WriteBase64Memory(writer, textMem);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        string text = Scalar.FormatDeclared(member, p.PropertyType);
+                        if (text.Length == 0 && p.IsNullableValueType)
+                            ThrowHelper.ThrowXmlProcessingException($"Empty nullable text '{p.Name}' would read as null; use an element member.");
+                        writer.WriteString(text);
+                    }
+                }
+                else if (p.IsRequired || !p.IsNullableValueType)
+                    ThrowHelper.ThrowXmlProcessingException($"Null text '{p.Name}' has no unambiguous XML representation; use an element member.");
+            }
+            else if (p.IsScalar && !hasConverters && p.Converter is null && (!p.ActualType.IsEnum || options.FindConverter(p.PropertyType, rootInfo) is null) && member is not null)
+            {
+                if (depth + 1 >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
+                VerifySelectedEditionName(p.Name, options);
+                if (!p.ActualType.IsInstanceOfType(member)) ThrowHelper.ThrowValueNotAssignable(p.PropertyType);
+                if (layoutContent) WriteLayout(writer, depth + 1, options);
+                writer.WriteStartElement(p.Name, p.NamespaceUri);
+                WriteScalarElementContent(writer, member, p.ActualType);
+                writer.WriteEndElement();
+                wroteChild = true;
+            }
+            else if (p.IsUnwrappedCollection)
+            {
+                var unwrappedShape = options.GetCollection(p.PropertyType);
+                if (unwrappedShape.ItemType is null || unwrappedShape.IsDictionary)
+                    ThrowHelper.ThrowNotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
+                if (unwrappedShape.IsAsyncEnumerable)
+                    ThrowHelper.ThrowNotSupportedException("Synchronous serialization does not support IAsyncEnumerable<T>. Use SerializeAsync or SerializeAsyncEnumerable.");
+                if (member is null)
+                {
+                    if (p.IsRequired) ThrowHelper.ThrowXmlProcessingException($"Required member '{p.Name}' is null.");
+                    continue;
+                }
+                if (!p.PropertyType.IsInstanceOfType(member))
+                {
+                    ThrowHelper.ThrowValueNotAssignable(p.PropertyType);
+                }
+                bool trackActive = !Scalar.IsSupported(unwrappedShape.ItemType);
+                bool addedMember = false;
+                if (trackActive)
+                {
+                    if (active is not null && active.Contains(member))
+                    {
+                        if (options.IgnoreReferenceCycles) continue;
+                        ThrowHelper.ThrowXmlProcessingException("A reference cycle was detected.");
+                    }
+                    active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                    addedMember = active.Add(member);
+                }
+                try
+                {
+                    if (!unwrappedShape.ItemType.IsValueType && member is object[] unwrappedArray)
+                    {
+                        for (int u = 0; u < unwrappedArray.Length; u++)
+                        {
+                            WriteElement(writer, p.Name, p.NamespaceUri, unwrappedArray[u], unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent);
+                            wroteChild = true;
+                        }
+                    }
+                    else
+                    {
+                        foreach (var item in (IEnumerable)member)
+                        {
+                            WriteElement(writer, p.Name, p.NamespaceUri, item, unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent);
+                            wroteChild = true;
+                        }
+                    }
+                }
+                finally { if (addedMember) active!.Remove(member); }
+            }
+            else
+            {
+                if (member is null && p.IgnoreCondition is null && options.IgnoreNullValues && !p.IsRequired) continue;
+                string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
+                string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
+                WriteElementCore(writer, p.Name, p.NamespaceUri, member, p.PropertyType, options, active, depth + 1, rootInfo, layoutContent,
+                    collectionItemName: itemName, collectionItemNamespace: itemNs, memberConverter: p.Converter);
+                wroteChild = true;
+            }
+        }
+        if (info.ExtensionData is { } extensionData && extensionData.WriteElements(writer, value, info, options, depth + 1, layoutContent))
+            wroteChild = true;
+        info.OnSerialized?.Invoke(value);
     }
 
     private static void WriteScalarElementContent(CoreXmlWriter writer, object value, Type actualType)
@@ -443,28 +479,45 @@ public static partial class XmlSerializer
         return converted;
     }
 
-    private static void WriteDictionaryEntry(CoreXmlWriter writer, object rawKey, object? entryValue, Type valueType,
+    private static void WriteDictionaryEntry(CoreXmlWriter writer, object rawKey, Type keyType, object? entryValue, Type valueType,
         XmlSerializerOptions options, HashSet<object>? active, int depth, XmlTypeInfo? rootInfo, bool layoutContent,
         XmlNamingPolicy? keyPolicy, HashSet<string>? keys)
     {
         if (depth + 1 >= options.MaxDepth) ThrowHelper.ThrowXmlProcessingException("XML depth limit exceeded.");
-        string? key = null;
-        if (keyPolicy is not null)
+        if (keyType == typeof(string) && keyPolicy is null)
         {
-            key = (string)rawKey;
-#pragma warning disable MA0015 // Dictionary key contract pins ParamName == "key".
-            ArgumentNullException.ThrowIfNull(key);
-#pragma warning restore MA0015
-            key = keyPolicy.ConvertName(key) ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
-            if (!keys!.Add(key)) ThrowHelper.ThrowXmlProcessingException($"Dictionary key naming policy produced duplicate key '{key}'.");
+            if (layoutContent) WriteLayout(writer, depth + 1, options);
+            writer.WriteStartElement("Entry", "");
+            writer.WriteAttributeString("key", (string)rawKey);
         }
-        if (layoutContent) WriteLayout(writer, depth + 1, options);
-        writer.WriteStartElement("Entry", "");
-        writer.WriteAttributeString("key", keyPolicy is null ? (string)rawKey : key);
+        else
+        {
+            string attrKey;
+            if (keyType == typeof(string))
+            {
+                string? key = (string)rawKey;
+#pragma warning disable MA0015 // Dictionary key contract pins ParamName == "key".
+                ArgumentNullException.ThrowIfNull(key);
+#pragma warning restore MA0015
+                key = keyPolicy!.ConvertName(key) ?? throw new InvalidOperationException("The dictionary key naming policy returned null.");
+                if (!keys!.Add(key)) ThrowHelper.ThrowXmlProcessingException($"Dictionary key naming policy produced duplicate key '{key}'.");
+                attrKey = key;
+            }
+            else
+            {
+                attrKey = Scalar.Format(rawKey, keyType);
+            }
+            if (layoutContent) WriteLayout(writer, depth + 1, options);
+            writer.WriteStartElement("Entry", "");
+            writer.WriteAttributeString("key", attrKey);
+        }
         WriteElement(writer, "Value", "", entryValue, valueType, options, active, depth + 2, rootInfo, layoutContent);
         if (layoutContent) WriteLayout(writer, depth + 1, options);
         writer.WriteEndElement();
     }
+
+    internal static void WriteLayoutForExtension(CoreXmlWriter writer, int depth, XmlSerializerOptions options) =>
+        WriteLayout(writer, depth, options);
 
     private static string NormalizeAttributeText(string name, string ns, string text)
     {
@@ -542,7 +595,7 @@ public static partial class XmlSerializer
     private static bool IsDefaultMemberValue(XmlPropertyInfo property, object member, XmlSerializerOptions options)
     {
         if (property.DefaultValueTest is { } test) return test(member);
-        if (!Scalar.IsSupported(property.PropertyType) && options.FindConverter(property.PropertyType) is { } converter)
+        if (!Scalar.IsSupported(property.PropertyType) && (property.Converter ?? options.FindConverter(property.PropertyType, rootInfo: null)) is { } converter)
         {
             if (!property.PropertyType.IsInstanceOfType(member)) ThrowHelper.ThrowValueNotAssignable(property.PropertyType);
             return converter.IsDefaultValue(member);

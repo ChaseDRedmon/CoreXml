@@ -60,7 +60,7 @@ public enum XmlSourceGenerationMode
     Serialization = 2
 }
 
-/// <summary>Built-in dictionary key naming policies; values match the corresponding serializer policy identifiers.</summary>
+/// <summary>Built-in naming policies; values match the corresponding serializer policy identifiers.</summary>
 public enum XmlKnownNamingPolicy
 {
     Unspecified = 0,
@@ -68,7 +68,39 @@ public enum XmlKnownNamingPolicy
     SnakeCaseLower = 2,
     SnakeCaseUpper = 3,
     KebabCaseLower = 4,
-    KebabCaseUpper = 5
+    KebabCaseUpper = 5,
+    PascalCase = 6
+}
+
+/// <summary>Selects a naming policy for implicit XML member local names at the type or member level.</summary>
+/// <remarks>Explicit <see cref="XmlElementAttribute"/> and <see cref="XmlAttributeAttribute"/> names always take precedence over naming policies.
+/// Member-level attributes take precedence over type-level attributes, which take precedence over <see cref="XmlSerializerOptions.PropertyNamingPolicy"/>.</remarks>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Property | AttributeTargets.Field | AttributeTargets.Interface, AllowMultiple = false)]
+public class XmlNamingPolicyAttribute : Attribute
+{
+    public XmlNamingPolicy NamingPolicy { get; }
+
+    public XmlNamingPolicyAttribute(XmlKnownNamingPolicy namingPolicy)
+    {
+        NamingPolicy = ResolveNamingPolicy(namingPolicy);
+    }
+
+    protected XmlNamingPolicyAttribute(XmlNamingPolicy namingPolicy)
+    {
+        ArgumentNullException.ThrowIfNull(namingPolicy);
+        NamingPolicy = namingPolicy;
+    }
+
+    internal static XmlNamingPolicy ResolveNamingPolicy(XmlKnownNamingPolicy namingPolicy) => namingPolicy switch
+    {
+        XmlKnownNamingPolicy.CamelCase => XmlNamingPolicy.CamelCase,
+        XmlKnownNamingPolicy.SnakeCaseLower => XmlNamingPolicy.SnakeCaseLower,
+        XmlKnownNamingPolicy.SnakeCaseUpper => XmlNamingPolicy.SnakeCaseUpper,
+        XmlKnownNamingPolicy.KebabCaseLower => XmlNamingPolicy.KebabCaseLower,
+        XmlKnownNamingPolicy.KebabCaseUpper => XmlNamingPolicy.KebabCaseUpper,
+        XmlKnownNamingPolicy.PascalCase => XmlNamingPolicy.PascalCase,
+        _ => throw new ArgumentOutOfRangeException(nameof(namingPolicy))
+    };
 }
 
 /// <summary>Controls registrations on this class; does not register types or create an empty context.</summary>
@@ -81,6 +113,8 @@ public sealed class XmlSourceGenerationOptionsAttribute : Attribute
     /// <summary>Sets the default options' XML edition; supplied runtime options remain authoritative.</summary>
     public Xml10Edition XmlEdition { get; set; } = Xml10Edition.Fifth;
     public XmlKnownNamingPolicy DictionaryKeyPolicy { get; set; }
+    /// <summary>Transforms implicit XML member local names across the generated context unless overridden by explicit names or <see cref="XmlNamingPolicyAttribute"/>.</summary>
+    public XmlKnownNamingPolicy PropertyNamingPolicy { get; set; }
     public bool WriteIndented { get; set; }
     public char IndentCharacter { get; set; } = ' ';
     public int IndentSize { get; set; } = 2;
@@ -100,6 +134,10 @@ public sealed class XmlSourceGenerationOptionsAttribute : Attribute
     public bool RespectRequiredConstructorParameters { get; set; }
     /// <summary>Checks member nullable metadata; omitted settings retain false, and supplied options remain authoritative.</summary>
     public bool RespectNullableAnnotations { get; set; }
+    /// <summary>Infers polymorphic derived types from C# 15 <c>closed</c> hierarchies across the context unless opted out per type.</summary>
+    public bool InferClosedTypePolymorphism { get; set; }
+    /// <summary>Preserves constructor/property-initializer defaults for omitted <c>init</c>-only properties by invoking their setters only when present in XML; defaults to false to preserve legacy XML seed-overwrite behavior.</summary>
+    public bool PreserveInitOnlyPropertyDefaults { get; set; }
 }
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]
@@ -147,18 +185,49 @@ public sealed class XmlAttributeAttribute(string name) : Attribute
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class XmlTextAttribute : Attribute;
 
-[AttributeUsage(AttributeTargets.Property)]
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Property | AttributeTargets.Field | AttributeTargets.Interface, AllowMultiple = false)]
 public sealed class XmlIgnoreAttribute : Attribute
 {
-    /// <summary>Always excludes the property; other conditions retain membership and control only their specified direction.</summary>
+    /// <summary>Always excludes the member (invalid at the type level); other conditions set member or type-level omission behavior.</summary>
     public XmlIgnoreCondition Condition { get; set; } = XmlIgnoreCondition.Always;
 }
+
+/// <summary>Specifies a custom <see cref="XmlConverter"/> or <see cref="XmlConverterFactory"/> (including open generic converters) on a type or member.</summary>
+[AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct | AttributeTargets.Enum | AttributeTargets.Property | AttributeTargets.Field | AttributeTargets.Interface, AllowMultiple = false)]
+public class XmlConverterAttribute : Attribute
+{
+    [System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)]
+    public Type? ConverterType { get; }
+
+    public XmlConverterAttribute([System.Diagnostics.CodeAnalysis.DynamicallyAccessedMembers(System.Diagnostics.CodeAnalysis.DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type converterType)
+    {
+        ArgumentNullException.ThrowIfNull(converterType);
+        ConverterType = converterType;
+    }
+
+    protected XmlConverterAttribute()
+    {
+    }
+
+    public virtual XmlConverter? CreateConverter(Type typeToConvert) => null;
+}
+
+/// <summary>Marks a property or field to capture unmapped XML elements/attributes on read and emit them directly into the containing element on write.</summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field, AllowMultiple = false)]
+public sealed class XmlExtensionDataAttribute : Attribute;
 
 [AttributeUsage(AttributeTargets.Property)]
 public sealed class XmlRequiredAttribute : Attribute;
 
-/// <summary>Selects a public instance constructor for deserialization.</summary>
-/// <remarks>Argument constructors require a supported flat scalar root contract. Nonpublic or conflicting selections fail without fallback.</remarks>
+/// <summary>
+/// Explicitly includes a non-public property, non-public property accessor, or field (public or non-public)
+/// in XML serialization and deserialization across reflection and Roslyn source generation.
+/// </summary>
+[AttributeUsage(AttributeTargets.Property | AttributeTargets.Field, AllowMultiple = false)]
+public sealed class XmlIncludeMemberAttribute : Attribute;
+
+/// <summary>Selects a public or explicitly attributed inaccessible instance constructor for deserialization.</summary>
+/// <remarks>Argument constructors support by-value, <c>in</c>, <c>ref</c>, <c>ref readonly</c>, and <c>out</c> parameters on supported flat scalar root contracts. Conflicting selections fail without fallback.</remarks>
 [AttributeUsage(AttributeTargets.Constructor, AllowMultiple = false)]
 public sealed class XmlConstructorAttribute : Attribute
 {
