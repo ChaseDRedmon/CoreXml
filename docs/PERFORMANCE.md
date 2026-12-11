@@ -1,5 +1,13 @@
 # Performance probes
 
+## Interpreting FHIR client results
+
+The `fhir-httpclient` `sync-50` workload measures GET through deserialization of 50 entries. Native copies the response into a `MemoryStream` before deserializing. The STX clients use `GetFromXmlAsync`. Timing and allocation include those different client paths. The operation does not independently measure the wire payload or time to response headers. Its CSV rows leave `response_bytes`, `mib_per_second` and `ttfb_p50_ms` empty. The console uses a dash for missing throughput. The separate `fhir-aspnetcore` GET rows measure transport directly.
+
+The retained P8 and P9 `sync-50` CSVs used a separately serialized fixture length and a zero placeholder for header time. Disregard those three fields in those historical rows. For example, P9's native GET measured 86,452 bytes, while its client row used the 86,353-byte STX fixture. Historical requests per second and latency percentiles are independent of that substitution.
+
+Run `python3 -I -B benchmarks/System.Text.Xml.IntegrationBenchmarks/verify_cli.py` after a Release build of the integration benchmark project to check suite selection and invalid arguments. Add `--check-fhir-csv` to exercise the timed FHIR reporter locally. This check validates field availability and distinct response sizes without setting a latency threshold.
+
 ## Milestone P7B — `.NET 11` Memory-Backed Streams & Sequence Inputs (`#132`)
 
 **Pinned upstream `.NET 11.0.0` GA types (SDK `11.0.100`, runtime `11.0.0`):**
@@ -196,7 +204,7 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
 | `fhir-aspnetcore` `bundle-50` (~86 KB) | POST | `291.0` / `48.0` / `3.397 ms` / `3.368 ms` / `307.2 KB` | **`761.7` (`2.62×`)** / `125.5` / `1.286 ms` / `0.961 ms` / **`255.9 KB` (`0.83×`)** | **`831.9` (`2.86×`)** / `137.0` / `1.192 ms` / `0.953 ms` / **`255.3 KB` (`0.83×`)** |
 | `fhir-aspnetcore` `bundle-500` (~862 KB) | POST | `32.7` / `53.7` / `30.413 ms` / `29.979 ms` / `2.50 MB` | **`90.5` (`2.77×`)** / `148.8` / `10.742 ms` / `7.754 ms` / **`2.43 MB` (`0.97×`)** | **`100.9` (`3.09×`)** / `165.8` / `9.491 ms` / `6.976 ms` / **`2.43 MB` (`0.97×`)** |
 | `fhir-aspnetcore` `bundle-5000` (~8.63 MB) | POST | `3.3` / `53.7` / `305.451 ms` / `301.418 ms` / `24.48 MB` | **`8.5` (`2.62×`)** / `140.5` / `115.949 ms` / `85.677 ms` / **`24.26 MB` (`0.99×`)** | **`9.5` (`2.92×`)** / `156.7` / `103.644 ms` / `80.193 ms` / **`24.26 MB` (`0.99×`)** |
-| `fhir-httpclient` `sync-50` (~86 KB) | GET+DESER | `637.9` / `52.5` / `1.533 ms` / — / `503.6 KB` | **`924.8` (`1.45×`)** / `76.2` / `1.020 ms` / — / **`254.7 KB` (`0.51×`)** | **`1,031.0` (`1.62×`)** / `84.9` / `0.922 ms` / — / **`254.1 KB` (`0.51×`)** |
+| `fhir-httpclient` `sync-50` (~86 KB) | GET+DESER | `637.9` / — / `1.533 ms` / — / `503.6 KB` | **`924.8` (`1.45×`)** / — / `1.020 ms` / — / **`254.7 KB` (`0.51×`)** | **`1,031.0` (`1.62×`)** / — / `0.922 ms` / — / **`254.1 KB` (`0.51×`)** |
 
 ### 4. P9 Core ASP.NET Core MVC E2E (`Kestrel` loopback HTTP/1.1, `AllowSynchronousIO = false`)
 
@@ -279,7 +287,7 @@ Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, Cancell
 | `fhir-aspnetcore` `bundle-50` (~86 KB) | POST | `299.8` / `49.4` / `3.315 ms` / `3.285 ms` / `307.2 KB` | **`403.8` (`1.35×`)** / `66.5` / `2.422 ms` / `2.091 ms` / `975.7 KB` (`3.18×`) | **`437.4` (`1.46×`)** / `72.0` / `2.233 ms` / `2.010 ms` / `975.1 KB` (`3.17×`) |
 | `fhir-aspnetcore` `bundle-500` (~862 KB) | POST | `33.7` / `55.4` / `29.445 ms` / `29.052 ms` / `2.50 MB` | **`44.4` (`1.32×`)** / `73.1` / `22.331 ms` / `18.835 ms` / `9.63 MB` (`3.85×`) | **`47.6` (`1.41×`)** / `78.3` / `20.504 ms` / `17.984 ms` / `9.63 MB` (`3.85×`) |
 | `fhir-aspnetcore` `bundle-5000` (~8.63 MB) | POST | `3.3` / `54.7` / `299.453 ms` / `295.753 ms` / `24.49 MB` | **`3.7` (`1.11×`)** / `60.7` / `269.278 ms` / `238.893 ms` / `96.30 MB` (`3.93×`) | **`3.9` (`1.16×`)** / `63.7` / `259.987 ms` / `237.976 ms` / `96.31 MB` (`3.93×`) |
-| `fhir-httpclient` `sync-50` (~86 KB) | GET+DESER | `626.8` / `51.6` / `1.577 ms` / — / `489.4 KB` | `532.5` (`0.85×`) / `43.9` / `1.815 ms` / — / `974.5 KB` (`1.99×`) | `598.9` (`0.96×`) / `49.3` / `1.665 ms` / — / `973.9 KB` (`1.99×`) |
+| `fhir-httpclient` `sync-50` (~86 KB) | GET+DESER | `626.8` / — / `1.577 ms` / — / `489.4 KB` | `532.5` (`0.85×`) / — / `1.815 ms` / — / `974.5 KB` (`1.99×`) | `598.9` (`0.96×`) / — / `1.665 ms` / — / `973.9 KB` (`1.99×`) |
 
 ### Key Healthcare Interoperability Takeaways (`#485`–`#487`)
 1. **ASP.NET Core raw XML & `application/fhir+xml` — STX beats Native `System.Xml` on all 15/15 server workloads across both reflection and source-gen:**
