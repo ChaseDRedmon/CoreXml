@@ -134,7 +134,7 @@ public static partial class XmlSerializer
         private readonly XmlTypeInfo? _explicitRootInfo;
         private StreamingReadPlan? _explicitRootPlan;
         private readonly XmlSerializerOptions _options;
-        private readonly bool _isUtf16Transcoded;
+        private readonly Utf16DeclarationMode _utf16Mode;
 
         private ReadFrame[] _frames = new ReadFrame[16];
         private int _depth;
@@ -161,7 +161,7 @@ public static partial class XmlSerializer
 
         internal void BeginReaderPhase() => InReaderPhase = true;
 
-        internal StreamingDeserializer(Type rootType, XmlExpandedName rootName, XmlTypeInfo? rootInfo, XmlTypeInfo? explicitRootInfo, XmlSerializerOptions options, bool isUtf16Transcoded = false)
+        internal StreamingDeserializer(Type rootType, XmlExpandedName rootName, XmlTypeInfo? rootInfo, XmlTypeInfo? explicitRootInfo, XmlSerializerOptions options, Utf16DeclarationMode utf16Mode = Utf16DeclarationMode.None)
         {
             _rootType = rootType;
             _rootName = rootName;
@@ -172,7 +172,7 @@ public static partial class XmlSerializer
             _rootInfo = rootInfo;
             _explicitRootInfo = explicitRootInfo;
             _options = options;
-            _isUtf16Transcoded = isUtf16Transcoded;
+            _utf16Mode = utf16Mode;
             _tagScratch = ArrayPool<byte>.Shared.Rent(1024);
         }
 
@@ -363,7 +363,7 @@ public static partial class XmlSerializer
                 case XmlTokenType.XmlDeclaration:
                     if (_rootStarted || _rootCompleted)
                         ThrowHelper.ThrowXmlProcessingException("XML declaration is only permitted at the start of the document.");
-                    if (!IsByteReaderDeclarationCompatible(reader.HasValueSequence ? reader.ValueSequence.ToArray() : reader.ValueSpan, _isUtf16Transcoded))
+                    if (!IsByteReaderDeclarationCompatible(reader.HasValueSequence ? reader.ValueSequence.ToArray() : reader.ValueSpan, _utf16Mode))
                         ThrowHelper.ThrowXmlProcessingException("Unsupported XML declaration version or encoding.");
                     break;
 

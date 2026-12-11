@@ -1,5 +1,33 @@
 # Performance probes
 
+## Milestone P7B — `.NET 11` Memory-Backed Streams & Sequence Inputs (`#132`)
+
+**Pinned upstream `.NET 11.0.0` GA types (SDK `11.0.100`, runtime `11.0.0`):**
+- `System.IO.ReadOnlyMemoryStream` (`System.Runtime.dll`, `CanRead`, `CanSeek`, `!CanWrite`, wraps borrowed `ReadOnlyMemory<byte>`).
+- `System.IO.WritableMemoryStream` (`System.Runtime.dll`, `CanRead`, `CanSeek`, `CanWrite`, fixed-capacity `Memory<byte>`, initializes `Length == buffer.Length`, throws `NotSupportedException` on capacity overflow).
+- `System.Buffers.ReadOnlySequenceStream` (`System.Memory.dll`, `CanRead`, `!CanSeek`, `!CanWrite`, streams multi-segment `ReadOnlySequence<byte>` without flattening).
+- `System.IO.StringStream` (`System.Runtime.dll`, `CanRead`, `!CanSeek`, `!CanWrite`, `Encoding`, encodes `string` / `ReadOnlyMemory<char>` on demand without emitting a BOM preamble).
+
+**Implementation & explicit XML contract (`Internal/Platform/StreamCompat.{cs,net10.cs,net11.cs}`, zero `#if NET*` in `src/`, zero new public overloads):**
+- **Direct in-memory fast paths:** `StreamCompat.IsDirectMemoryWriteStream` enables `FastUtf8Buffer` (`ReflectionFastWrite.TrySerializeToStream`) and direct synchronous `SerializeAsync` completion for `MemoryStream` and `.NET 11` `WritableMemoryStream` (atomic `NotSupportedException` on overflow before mutating the caller buffer, zero `PooledStreamSink` / 16 KiB `ArrayPool` rent). `StreamCompat.IsDirectMemoryReadStream` enables zero-`PipeReader` bounded synchronous reads (`stackalloc` `<= 2048 B` or `ArrayPool<byte>.Shared`) in `DeserializeAsync(Stream, ...)` for `MemoryStream`, `ReadOnlyMemoryStream`, and `WritableMemoryStream`.
+- **`WritableMemoryStream` read-back rule:** Because `WritableMemoryStream(Memory<byte>)` initializes `Length == buffer.Length`, callers reading back from a larger fixed buffer must call `stream.SetLength(written)` before seeking to `0`; otherwise trailing `0x00` bytes in the untouched tail are rejected per XML 1.0 §2.2.
+- **`StringStream` XML 1.0 §4.3.3 / Appendix F.1 encoding rule (sync/async parity):** `StringStream` does not emit a BOM preamble. `Encoding.UTF8` and `Encoding.ASCII` work directly; `Encoding.Unicode` / `Encoding.BigEndianUnicode` succeed with an explicit leading `'\uFEFF'` BOM **or** a BOM-less explicit-endian XML declaration (`encoding="utf-16le"` / `encoding="utf-16be"` via Appendix F.1 `3C 00 3F 00` / `00 3C 00 3F`, aligned across sync `XmlStreamTextReader` and async `Utf8XmlReader`/`StreamingDeserializer`). Generic BOM-less `encoding="utf-16"` and bare BOM-less UTF-16 without an XML declaration are rejected per XML 1.0 §4.3.3. `Encoding.Latin1` requires `AllowLatin1AndWindows1252 = true` on sync routes; `Encoding.UTF32` is rejected under the strict UTF-8/UTF-16 profile.
+- **Documented exclusions:** No private BCL field reflection / `UnsafeAccessor` is used against `ReadOnlyMemoryStream`/`WritableMemoryStream`/`ReadOnlySequenceStream`/`StringStream`. No new public `ReadOnlySequence<byte>` overloads were added to `XmlSerializer` (all four `.NET 11` types flow through existing `Stream` overloads, and `PipeReader.Create(ReadOnlySequence<byte>)` / `Utf8XmlReader(ReadOnlySequence<byte>)` already serve direct sequences, matching `System.Text.Json` 11).
+
+**Same-machine allocation & latency comparison (`Release`, 400 warmup / 4,000 iters for `1,816 B` 64-item order; 50 warmup / 300 iters for `56,038 B` 2,000-item segmented order):**
+
+| Workload | `.NET 10.0.8` Equivalent Adapter | `.NET 11.0.0` Equivalent Adapter | `.NET 11.0.0` Native Stream | Delta vs. Equivalent |
+| --- | ---: | ---: | ---: | ---: |
+| `Deserialize(ReadOnlyMemoryStream, SG)` (`1.8 KiB`) | `29.66 µs` / `5,096 B` *(MS ro)* | `29.33 µs` / `5,096 B` *(MS ro)* | `46.64 µs` / **`5,088 B`** | **`-8 B/op`** (no copy/pipe) |
+| `DeserializeAsync(ReadOnlyMemoryStream, SG)` (`1.8 KiB`) | `31.96 µs` / `5,096 B` *(MS ro)* | `28.82 µs` / `5,096 B` *(MS ro)* | `53.36 µs` / **`5,088 B`** | **`-8 B/op`** *(vs `9,136 B` via `PipeReader`)* |
+| `Serialize(WritableMemoryStream, SG)` (`1.8 KiB`) | `17.33 µs` / `64 B` *(MS buf)* | `13.84 µs` / `64 B` *(MS buf)* | **`13.44 µs` / `64 B`** | **`0 B`** serializer alloc |
+| `SerializeAsync(WritableMemoryStream, SG)` (`1.8 KiB`) | `16.26 µs` / `88 B` *(MS buf)* | `13.60 µs` / `88 B` *(MS buf)* | **`13.40 µs` / `88 B`** | **`-1.5%`**, exact alloc parity |
+| `Serialize(WritableMemoryStream, Refl)` (`1.8 KiB`) | `15.15 µs` / `88 B` *(MS buf)* | `12.32 µs` / `88 B` *(MS buf)* | **`12.44 µs` / `88 B`** | Exact `FastUtf8Buffer` parity |
+| `SerializeAsync(WritableMemoryStream, Refl)` (`1.8 KiB`) | `15.46 µs` / `144 B` *(MS buf)* | `12.96 µs` / `144 B` *(MS buf)* | **`13.09 µs` / `144 B`** | Exact direct-memory parity |
+| `DeserializeAsync(ReadOnlySequenceStream, SG)` (`1.8 KiB`, 8 segs) | `108.24 µs` / `9,120 B` *(custom seg)* | `88.48 µs` / `9,120 B` *(custom seg)* | **`75.45 µs`** / `9,136 B` | **`-14.7%`** vs. net11 custom (`-30.3%` vs. net10) |
+| `DeserializeAsync(ReadOnlySequenceStream, SG)` (`56 KiB`, 14 segs) | — | `1,194.58 µs` / `201,384 B` *(`ToArray`)* | `1,868.48 µs` / **`149,496 B`** | **`-51,888 B (-25.8%)`** (no flattening) |
+| `DeserializeAsync(StringStream(UTF8), SG)` (`56 KiB`) | — | `234.59 µs` / `201,384 B` *(`GetBytes`)* | `1,847.65 µs` / **`149,704 B`** | **`-51,680 B (-25.7%)`** *(use `Deserialize(string)` when not stream-bound)* |
+
 ## Milestone P7A — `.NET 11` Runtime Async V2 vs. Conventional Lowering (`#130`)
 
 Multi-targeted all four runtime libraries (`System.Text.Xml`, `System.Net.Http.Xml`, `System.Text.Xml.AspNetCore`, `System.Text.Xml.CoreWCF`) to `net10.0;net11.0`, enabling `<Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>` strictly on `net11.0` under pinned SDK `11.0.100` (Roslyn `5.12.0-1.26529.118`).

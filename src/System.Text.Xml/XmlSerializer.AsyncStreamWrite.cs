@@ -251,6 +251,28 @@ public static partial class XmlSerializer
         var prepared = PrepareStreamingRoot(value, type, options, rootInfo, cancellationToken);
         if (!prepared.Participating && value is not null)
         {
+            if (Internal.Platform.StreamCompat.IsDirectMemoryWriteStream(utf8Xml))
+            {
+                try
+                {
+                    if (rootInfo is null &&
+                        options.TypeInfoResolver is XmlSerializerContext context &&
+                        ReferenceEquals(options, context.Options) &&
+                        context.TrySerialize(type, value, utf8Xml))
+                    {
+                        return Task.CompletedTask;
+                    }
+                    if (Internal.ReflectionFastWrite.TrySerializeToStream(
+                        utf8Xml, value, prepared.EffectiveType, options, prepared.RootInfo))
+                    {
+                        return Task.CompletedTask;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    return Task.FromException(ex);
+                }
+            }
             if (Internal.ReflectionFastWrite.TryGetStreamingPlan(value, prepared.EffectiveType, options, prepared.RootInfo, out var fastPlan))
             {
                 return Internal.ReflectionFastWrite.WriteStreamingRootAsync(
