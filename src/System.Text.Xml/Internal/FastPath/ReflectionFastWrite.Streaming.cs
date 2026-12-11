@@ -220,7 +220,7 @@ internal static partial class ReflectionFastWrite
         bool allowNested = rootInfo is null &&
             options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or XmlSerializerContext;
         if (!allowNested || !elemType.IsClass || elemType == typeof(object) || elemType.IsAbstract ||
-            typeof(IEnumerable).IsAssignableFrom(elemType))
+            typeof(IEnumerable).IsAssignableFrom(elemType) || options.GetCollection(elemType).IsAsyncEnumerable)
             return false;
 
         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);

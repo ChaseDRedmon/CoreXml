@@ -19,17 +19,19 @@ namespace System.Text.Xml;
 /// Other failures, including observed cancellation, are terminal. Transport is always
 /// awaited to settlement, even if it ignores cancellation; a transport fault wins over
 /// cancellation observed after that await. No stream capability probes are performed.
+/// Call <see cref="Reset()"/> to reuse with the same or a different destination/options, and
+/// <see cref="Dispose"/> / <see cref="DisposeAsync"/> to return pooled staging memory while leaving the borrowed stream open.
 /// </summary>
-[SuppressMessage("Design", "CA1001:Types that own disposable fields should be disposable", Justification = "Stage returns pooled buffers on Complete or fault; public contract intentionally omits IDisposable.")]
-public sealed class Utf8XmlStreamWriter
+public sealed class Utf8XmlStreamWriter : IDisposable, IAsyncDisposable
 {
-    private readonly Stream _destination;
+    private Stream _destination;
     private readonly Stage _stage;
     private readonly Utf8XmlWriter _writer;
     private int _busy;
     private long _completedWriteBytes;
     private bool _faulted;
     private bool _completed;
+    private bool _disposed;
 
     /// <summary>Creates an async streaming UTF-8 XML writer over <paramref name="destination"/>.</summary>
     /// <param name="destination">Writable output stream receiving UTF-8 XML bytes.</param>
@@ -45,6 +47,14 @@ public sealed class Utf8XmlStreamWriter
         bool namespaceMode = false, bool lexicalMode = false)
         : this(destination, maxDepth, maxNameLength, maxAttributes, maxDocumentBytes,
             stagingBudget, namespaceMode, lexicalMode, spaceBeforeEmptyClose: false)
+    {
+    }
+
+    /// <summary>Creates an async streaming UTF-8 XML writer over <paramref name="destination"/> using the specified <paramref name="options"/>.</summary>
+    public Utf8XmlStreamWriter(Stream destination, XmlWriterOptions options = default, int stagingBudget = 65536)
+        : this(destination, options.MaxDepth, options.MaxNameLength, options.MaxAttributes, options.MaxDocumentBytes,
+            stagingBudget, options.NamespaceMode, options.LexicalMode, spaceBeforeEmptyClose: false,
+            fourthEdition: options.IsFourthEdition)
     {
     }
 
@@ -81,11 +91,91 @@ public sealed class Utf8XmlStreamWriter
     /// write even if the enclosing operation then reports cancellation. Not a durability receipt.</summary>
     public long CompletedWriteBytes => Volatile.Read(ref _completedWriteBytes);
 
+    /// <summary>Resets internal writer state for reuse with the current borrowed stream and options.</summary>
+    /// <remarks>The stream is borrowed and never flushed, closed, or disposed by <see cref="Reset()"/>. Rejects calls while an async operation is in progress.</remarks>
+    public void Reset()
+    {
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            ThrowHelper.ThrowInvalidOperationException("An operation is already in progress.");
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _stage.Reset();
+            _writer.Reset();
+            Volatile.Write(ref _completedWriteBytes, 0);
+            _faulted = false;
+            _completed = false;
+        }
+        finally { Volatile.Write(ref _busy, 0); }
+    }
+
+    /// <summary>Resets internal writer state for reuse with a new borrowed <paramref name="destination"/> stream while keeping the current options.</summary>
+    public void Reset(Stream destination)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            ThrowHelper.ThrowInvalidOperationException("An operation is already in progress.");
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _destination = destination;
+            _stage.Reset();
+            _writer.Reset(_stage);
+            Volatile.Write(ref _completedWriteBytes, 0);
+            _faulted = false;
+            _completed = false;
+        }
+        finally { Volatile.Write(ref _busy, 0); }
+    }
+
+    /// <summary>Resets internal writer state for reuse with a new borrowed <paramref name="destination"/> stream and new <paramref name="options"/>.</summary>
+    public void Reset(Stream destination, XmlWriterOptions options)
+    {
+        ArgumentNullException.ThrowIfNull(destination);
+        _ = options.IsFourthEdition;
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            ThrowHelper.ThrowInvalidOperationException("An operation is already in progress.");
+        try
+        {
+            ObjectDisposedException.ThrowIf(_disposed, this);
+            _writer.Reset(_stage, options, _stage.Capacity);
+            _destination = destination;
+            _stage.Reset();
+            Volatile.Write(ref _completedWriteBytes, 0);
+            _faulted = false;
+            _completed = false;
+        }
+        finally { Volatile.Write(ref _busy, 0); }
+    }
+
+    /// <summary>Returns pooled staging memory and detaches from the borrowed stream without flushing or disposing the stream.</summary>
+    public void Dispose()
+    {
+        if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
+            ThrowHelper.ThrowInvalidOperationException("An operation is already in progress.");
+        try
+        {
+            if (_disposed) return;
+            _disposed = true;
+            _stage.Dispose();
+            _writer.Dispose();
+            _destination = null!;
+        }
+        finally { Volatile.Write(ref _busy, 0); }
+    }
+
+    /// <summary>Returns pooled staging memory and detaches from the borrowed stream without flushing or disposing the stream.</summary>
+    public ValueTask DisposeAsync()
+    {
+        Dispose();
+        return ValueTask.CompletedTask;
+    }
+
     public ValueTask StartElementAsync(string name, CancellationToken cancellationToken = default)
     {
         if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
             return ValueTask.FromException(new InvalidOperationException("An operation is already in progress."));
-        if (_faulted || _completed) return FailClosed();
+        if (_disposed || _faulted || _completed) return FailClosed();
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -100,7 +190,7 @@ public sealed class Utf8XmlStreamWriter
     {
         if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
             return ValueTask.FromException(new InvalidOperationException("An operation is already in progress."));
-        if (_faulted || _completed) return FailClosed();
+        if (_disposed || _faulted || _completed) return FailClosed();
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -115,7 +205,7 @@ public sealed class Utf8XmlStreamWriter
     {
         if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
             return ValueTask.FromException(new InvalidOperationException("An operation is already in progress."));
-        if (_faulted || _completed) return FailClosed();
+        if (_disposed || _faulted || _completed) return FailClosed();
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -130,7 +220,7 @@ public sealed class Utf8XmlStreamWriter
     {
         if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
             return ValueTask.FromException(new InvalidOperationException("An operation is already in progress."));
-        if (_faulted || _completed) return FailClosed();
+        if (_disposed || _faulted || _completed) return FailClosed();
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -145,7 +235,7 @@ public sealed class Utf8XmlStreamWriter
     {
         if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
             return ValueTask.FromException(new InvalidOperationException("An operation is already in progress."));
-        if (_faulted || _completed) return FailClosed();
+        if (_disposed || _faulted || _completed) return FailClosed();
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -160,7 +250,7 @@ public sealed class Utf8XmlStreamWriter
     {
         if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
             return ValueTask.FromException(new InvalidOperationException("An operation is already in progress."));
-        if (_faulted || _completed) return FailClosed();
+        if (_disposed || _faulted || _completed) return FailClosed();
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -175,7 +265,7 @@ public sealed class Utf8XmlStreamWriter
     {
         if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
             return ValueTask.FromException(new InvalidOperationException("An operation is already in progress."));
-        if (_faulted || _completed) return FailClosed();
+        if (_disposed || _faulted || _completed) return FailClosed();
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -188,8 +278,11 @@ public sealed class Utf8XmlStreamWriter
 
     private ValueTask FailClosed()
     {
+        bool disposed = _disposed;
         bool faulted = _faulted;
         Volatile.Write(ref _busy, 0);
+        if (disposed)
+            return ValueTask.FromException(new ObjectDisposedException(nameof(Utf8XmlStreamWriter)));
         return ValueTask.FromException(new InvalidOperationException(faulted ? "The writer is faulted." : "The writer is completed."));
     }
 
@@ -259,7 +352,7 @@ public sealed class Utf8XmlStreamWriter
     {
         if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
             return ValueTask.FromException(new InvalidOperationException("An operation is already in progress."));
-        if (_faulted || _completed) return FailClosed();
+        if (_disposed || _faulted || _completed) return FailClosed();
         try
         {
             cancellationToken.ThrowIfCancellationRequested();
@@ -297,7 +390,7 @@ public sealed class Utf8XmlStreamWriter
         // cannot mutate the owner, reset its stage, or release its lease.
         if (Interlocked.CompareExchange(ref _busy, 1, 0) != 0)
             return ValueTask.FromException(new InvalidOperationException("An operation is already in progress."));
-        if (_faulted) return FailClosed();
+        if (_disposed || _faulted) return FailClosed();
         if (_completed && operation != Operation.Flush) return FailClosed();
         try
         {

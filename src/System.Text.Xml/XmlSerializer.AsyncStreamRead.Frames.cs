@@ -34,6 +34,8 @@ public static partial class XmlSerializer
             CollectionShape shape = _options.GetCollection(type);
             if (shape.ItemType is not null)
             {
+                if (shape.IsAsyncEnumerable)
+                    ThrowHelper.ThrowNotSupportedException("Deserializing IAsyncEnumerable<T> is not supported. Use DeserializeAsyncEnumerable<T> for root scalar sequences or deserialize into a collection.");
                 return new StreamingReadPlan(
                     shape.IsDictionary ? StreamingReadPlan.Kind.Dictionary : StreamingReadPlan.Kind.Collection,
                     type, shape, null, null, _options.UnmappedMemberHandling, null);
@@ -61,7 +63,10 @@ public static partial class XmlSerializer
                 if (mp.Kind != XmlMemberKind.Element) continue;
                 if (mp.IsUnwrappedCollection)
                 {
-                    propPlans[i].UnwrappedShape = _options.GetCollection(mp.PropertyType);
+                    var unwrappedShape = _options.GetCollection(mp.PropertyType);
+                    if (unwrappedShape.IsAsyncEnumerable)
+                        ThrowHelper.ThrowNotSupportedException("Deserializing IAsyncEnumerable<T> is not supported. Use DeserializeAsyncEnumerable<T> for root scalar sequences or deserialize into a collection.");
+                    propPlans[i].UnwrappedShape = unwrappedShape;
                 }
                 else
                 {

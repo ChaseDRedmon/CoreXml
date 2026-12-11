@@ -181,6 +181,8 @@ public static partial class XmlSerializer
     private static object? ReadRootCore(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
     {
         ValidateRootContract(options, rootInfo);
+        if (options.GetCollection(type).IsAsyncEnumerable)
+            ThrowHelper.ThrowNotSupportedException("Deserializing IAsyncEnumerable<T> is not supported. Use DeserializeAsyncEnumerable<T> for root sequences or deserialize into a collection.");
         var root = RootName(type, options, ref rootInfo);
         ThrowIfReaderFailed(reader);
         VerifySelectedEditionName(root.Name, options);
@@ -444,7 +446,11 @@ public static partial class XmlSerializer
         }
         var shape = options.GetCollection(type);
         if (shape.ItemType is not null)
+        {
+            if (shape.IsAsyncEnumerable)
+                ThrowHelper.ThrowNotSupportedException("Deserializing IAsyncEnumerable<T> is not supported. Use DeserializeAsyncEnumerable<T> for root scalar sequences or deserialize into a collection.");
             return ReadCollection(reader, shape, options, rootInfo, collectionItemName: collectionItemName, collectionItemNamespace: collectionItemNamespace);
+        }
         if (!participatingRoot && options.UseXsiTypeDiscriminator && type != typeof(object))
         {
             var token = reader.GetAttribute("type", Xsi);
@@ -578,6 +584,8 @@ public static partial class XmlSerializer
                                     var shape = options.GetCollection(p.PropertyType);
                                     if (shape.ItemType is null || shape.IsDictionary)
                                         ThrowHelper.ThrowNotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
+                                    if (shape.IsAsyncEnumerable)
+                                        ThrowHelper.ThrowNotSupportedException("Deserializing IAsyncEnumerable<T> is not supported. Use DeserializeAsyncEnumerable<T> for root scalar sequences or deserialize into a collection.");
                                     unwrappedBuilders ??= new Dictionary<int, (CollectionShape, object)>();
                                     if (!unwrappedBuilders.TryGetValue(index, out var entry))
                                     {

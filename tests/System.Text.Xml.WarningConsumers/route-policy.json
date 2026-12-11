@@ -2503,6 +2503,128 @@
         "RequiresUnreferencedCode",
         "RequiresDynamicCode"
       ]
+    },
+    {
+      "consumerCase": "route-79",
+      "signature": "public static Task SerializeAsyncEnumerable<T>(Stream utf8Xml, IAsyncEnumerable<T> value, XmlAsyncSequenceMode mode = XmlAsyncSequenceMode.WrappedDocument, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncSequenceWrite.cs:SerializeAsyncEnumerable<T>(Stream, IAsyncEnumerable<T>, XmlAsyncSequenceMode, XmlSerializerOptions?, CancellationToken)",
+      "chain": [
+        {
+          "entry": "SerializeAsyncEnumerable<T>(Stream,IAsyncEnumerable<T>,XmlAsyncSequenceMode,XmlSerializerOptions?,CancellationToken)",
+          "anchors": [
+            "ValidateAsyncSequenceMode(mode)",
+            "ValidateRootType(typeof(T))",
+            "Prepare(options)",
+            "SerializeAsyncEnumerableCore(newPooledStreamSink(utf8Xml,options.DefaultBufferSize),value,mode,options,itemTypeInfo:null,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-80",
+      "signature": "public static Task SerializeAsyncEnumerable<T>(Stream utf8Xml, IAsyncEnumerable<T> value, XmlSerializerContext context, XmlAsyncSequenceMode mode = XmlAsyncSequenceMode.WrappedDocument, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncSequenceWrite.cs:SerializeAsyncEnumerable<T>(Stream, IAsyncEnumerable<T>, XmlSerializerContext, XmlAsyncSequenceMode, CancellationToken)",
+      "chain": [
+        {
+          "entry": "SerializeAsyncEnumerable<T>(Stream,IAsyncEnumerable<T>,XmlSerializerContext,XmlAsyncSequenceMode,CancellationToken)",
+          "anchors": [
+            "ValidateAsyncSequenceMode(mode)",
+            "ValidateRootType(typeof(T))",
+            "Prepare(context.Options)",
+            "context.Options",
+            "SerializeAsyncEnumerableCore(newPooledStreamSink(utf8Xml,options.DefaultBufferSize),value,mode,options,itemTypeInfo:null,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": []
+    },
+    {
+      "consumerCase": "route-81",
+      "signature": "public static Task SerializeAsyncEnumerable<T>(Stream utf8Xml, IAsyncEnumerable<T> value, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo, XmlAsyncSequenceMode mode = XmlAsyncSequenceMode.WrappedDocument, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncSequenceWrite.cs:SerializeAsyncEnumerable<T>(Stream, IAsyncEnumerable<T>, XmlSerializerOptions, XmlTypeInfo<T>, XmlAsyncSequenceMode, CancellationToken)",
+      "chain": [
+        {
+          "entry": "SerializeAsyncEnumerable<T>(Stream,IAsyncEnumerable<T>,XmlSerializerOptions,XmlTypeInfo<T>,XmlAsyncSequenceMode,CancellationToken)",
+          "anchors": [
+            "ValidateAsyncSequenceMode(mode)",
+            "ValidateRootType(typeof(T))",
+            "Prepare(options)",
+            "SerializeAsyncEnumerableCore(newPooledStreamSink(utf8Xml,options.DefaultBufferSize),value,mode,options,itemTypeInfo:typeInfo,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-82",
+      "signature": "public static Task SerializeAsyncEnumerable<T>(PipeWriter utf8Xml, IAsyncEnumerable<T> value, XmlAsyncSequenceMode mode = XmlAsyncSequenceMode.WrappedDocument, XmlSerializerOptions? options = null, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncSequenceWrite.cs:SerializeAsyncEnumerable<T>(PipeWriter, IAsyncEnumerable<T>, XmlAsyncSequenceMode, XmlSerializerOptions?, CancellationToken)",
+      "chain": [
+        {
+          "entry": "SerializeAsyncEnumerable<T>(PipeWriter,IAsyncEnumerable<T>,XmlAsyncSequenceMode,XmlSerializerOptions?,CancellationToken)",
+          "anchors": [
+            "ValidateAsyncSequenceMode(mode)",
+            "ValidateRootType(typeof(T))",
+            "Prepare(options)",
+            "SerializeAsyncEnumerableCore(newPipeWriterSink(utf8Xml,options.DefaultBufferSize),value,mode,options,itemTypeInfo:null,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
+    },
+    {
+      "consumerCase": "route-83",
+      "signature": "public static Task SerializeAsyncEnumerable<T>(PipeWriter utf8Xml, IAsyncEnumerable<T> value, XmlSerializerContext context, XmlAsyncSequenceMode mode = XmlAsyncSequenceMode.WrappedDocument, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncSequenceWrite.cs:SerializeAsyncEnumerable<T>(PipeWriter, IAsyncEnumerable<T>, XmlSerializerContext, XmlAsyncSequenceMode, CancellationToken)",
+      "chain": [
+        {
+          "entry": "SerializeAsyncEnumerable<T>(PipeWriter,IAsyncEnumerable<T>,XmlSerializerContext,XmlAsyncSequenceMode,CancellationToken)",
+          "anchors": [
+            "ValidateAsyncSequenceMode(mode)",
+            "ValidateRootType(typeof(T))",
+            "Prepare(context.Options)",
+            "context.Options",
+            "SerializeAsyncEnumerableCore(newPipeWriterSink(utf8Xml,options.DefaultBufferSize),value,mode,options,itemTypeInfo:null,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": []
+    },
+    {
+      "consumerCase": "route-84",
+      "signature": "public static Task SerializeAsyncEnumerable<T>(PipeWriter utf8Xml, IAsyncEnumerable<T> value, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo, XmlAsyncSequenceMode mode = XmlAsyncSequenceMode.WrappedDocument, CancellationToken cancellationToken = default)",
+      "entry": "src/System.Text.Xml/XmlSerializer.AsyncSequenceWrite.cs:SerializeAsyncEnumerable<T>(PipeWriter, IAsyncEnumerable<T>, XmlSerializerOptions, XmlTypeInfo<T>, XmlAsyncSequenceMode, CancellationToken)",
+      "chain": [
+        {
+          "entry": "SerializeAsyncEnumerable<T>(PipeWriter,IAsyncEnumerable<T>,XmlSerializerOptions,XmlTypeInfo<T>,XmlAsyncSequenceMode,CancellationToken)",
+          "anchors": [
+            "ValidateAsyncSequenceMode(mode)",
+            "ValidateRootType(typeof(T))",
+            "Prepare(options)",
+            "SerializeAsyncEnumerableCore(newPipeWriterSink(utf8Xml,options.DefaultBufferSize),value,mode,options,itemTypeInfo:typeInfo,cancellationToken)"
+          ],
+          "forward": null
+        }
+      ],
+      "policy": [
+        "RequiresUnreferencedCode",
+        "RequiresDynamicCode"
+      ]
     }
   ],
   "reflectionAcquisitions": [

@@ -274,12 +274,15 @@ public sealed partial class XmlSerializerGenerator
             if (item is not null && TypeTreeHasP7FConverterOrNumeric(coreAssembly, module, item, depth + 1))
                 return true;
         }
+        if (TryAsyncEnumerable(module, type, out _))
+            return true;
         return false;
     }
 
     private static bool HasAnyP7FFeature(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, int contextPropertyNamingPolicy)
     {
         if (contextPropertyNamingPolicy != 0) return true;
+        if (TryAsyncEnumerable(module, model, out _)) return true;
         if (FindDirectAttributeOrSubclass(coreAssembly, model, NamingPolicyAttr) is not null) return true;
         if (GetTypeIgnoreCondition(coreAssembly, model, out _) is not null) return true;
         if (FindDirectAttributeOrSubclass(coreAssembly, model, ConverterAttr) is not null) return true;

@@ -17,9 +17,9 @@ public sealed class TrimWarningTests
     public void All_serializer_boundaries_keep_the_existing_warning_pair_and_family_surface()
     {
         var methods = typeof(Serializer).GetMethods(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
-        Assert.Equal(79, methods.Length);
+        Assert.Equal(85, methods.Length);
         var asyncMethods = methods.Where(m => m.GetParameters()[^1].ParameterType == typeof(CancellationToken)).ToArray();
-        Assert.Equal(25, asyncMethods.Length);
+        Assert.Equal(31, asyncMethods.Length);
         Assert.Equal(
             new[]
             {
@@ -29,7 +29,9 @@ public sealed class TrimWarningTests
                 "DeserializeAsyncEnumerable",
                 "SerializeAsync", "SerializeAsync", "SerializeAsync", "SerializeAsync",
                 "SerializeAsync", "SerializeAsync", "SerializeAsync", "SerializeAsync",
-                "SerializeAsync", "SerializeAsync", "SerializeAsync", "SerializeAsync"
+                "SerializeAsync", "SerializeAsync", "SerializeAsync", "SerializeAsync",
+                "SerializeAsyncEnumerable", "SerializeAsyncEnumerable", "SerializeAsyncEnumerable",
+                "SerializeAsyncEnumerable", "SerializeAsyncEnumerable", "SerializeAsyncEnumerable"
             },
             asyncMethods.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal), StringComparer.Ordinal);
         var synchronous = methods.Except(asyncMethods).ToArray();

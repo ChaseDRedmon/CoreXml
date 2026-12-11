@@ -508,7 +508,8 @@ internal static partial class ReflectionFastWrite
             return false;
 
         if (value.GetType() != type || !type.IsClass || type == typeof(object) || type.IsAbstract ||
-            Scalar.IsSupported(type) || typeof(IEnumerable).IsAssignableFrom(type))
+            Scalar.IsSupported(type) || typeof(IEnumerable).IsAssignableFrom(type) ||
+            options.GetCollection(type).IsAsyncEnumerable)
             return false;
 
         XmlTypeInfo info = rootInfo is not null && rootInfo.Type == type ? rootInfo : options.GetTypeInfoCore(type);
@@ -556,7 +557,8 @@ internal static partial class ReflectionFastWrite
             info.PolymorphicBase is not null || info.IsUnion || info.HasCallbacks ||
             info.Converter is not null || info.ExtensionData is not null || info.HasMemberConverters ||
             options.FindConverter(type, info) is not null ||
-            Scalar.IsSupported(type) || typeof(IEnumerable).IsAssignableFrom(type))
+            Scalar.IsSupported(type) || typeof(IEnumerable).IsAssignableFrom(type) ||
+            options.GetCollection(type).IsAsyncEnumerable)
             return null;
 
         if (!visiting.Add(type)) return null; // Cyclic type graph: fall back to general writer with active-set cycle check.
@@ -663,7 +665,8 @@ internal static partial class ReflectionFastWrite
                         continue;
                     }
                     if (!allowNested || Scalar.IsSupported(elemType) || Scalar.IsSupported(actualItem)) return null;
-                    if (elemType.IsClass && elemType != typeof(object) && !elemType.IsAbstract && !typeof(IEnumerable).IsAssignableFrom(elemType))
+                    if (elemType.IsClass && elemType != typeof(object) && !elemType.IsAbstract &&
+                        !typeof(IEnumerable).IsAssignableFrom(elemType) && !options.GetCollection(elemType).IsAsyncEnumerable)
                     {
                         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
                         if (childInfo is null) return null;
@@ -713,7 +716,8 @@ internal static partial class ReflectionFastWrite
                         continue;
                     }
                     if (!allowNested || Scalar.IsSupported(elemType) || Scalar.IsSupported(actualItem)) return null;
-                    if (elemType.IsClass && elemType != typeof(object) && !elemType.IsAbstract && !typeof(IEnumerable).IsAssignableFrom(elemType))
+                    if (elemType.IsClass && elemType != typeof(object) && !elemType.IsAbstract &&
+                        !typeof(IEnumerable).IsAssignableFrom(elemType) && !options.GetCollection(elemType).IsAsyncEnumerable)
                     {
                         XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(elemType, options);
                         if (childInfo is null) return null;
@@ -740,7 +744,8 @@ internal static partial class ReflectionFastWrite
                 if (p.IsUnwrappedCollection) return null;
 
                 if (!allowNested) return null;
-                if (propType.IsClass && propType != typeof(object) && !propType.IsAbstract && !typeof(IEnumerable).IsAssignableFrom(propType))
+                if (propType.IsClass && propType != typeof(object) && !propType.IsAbstract &&
+                    !typeof(IEnumerable).IsAssignableFrom(propType) && !options.GetCollection(propType).IsAsyncEnumerable)
                 {
                     XmlTypeInfo? childInfo = ReflectionFastCommon.TryResolveChildTypeInfoNoSideEffects(propType, options);
                     if (childInfo is null) return null;
