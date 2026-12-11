@@ -58,23 +58,27 @@ internal sealed partial class InternalSubsetReader
             _input.Throw(ParserErrorCode.MalformedSubset, "Quoted external identifier required.");
         }
         await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-        var value = retain ? new StringBuilder() : null;
-        bool fragment = false;
-        while (true)
+        var value = retain ? BorrowScratch() : null;
+        try
         {
-            int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-            if (ch < 0) Truncated("Unterminated external identifier.");
-            if (ch == quote)
+            bool fragment = false;
+            while (true)
             {
-                await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
-                if (fragment) _input.Throw(ParserErrorCode.SystemIdentifierFragment, "System identifier must not contain a fragment.");
-                return value?.ToString() ?? string.Empty;
+                int ch = await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                if (ch < 0) Truncated("Unterminated external identifier.");
+                if (ch == quote)
+                {
+                    await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
+                    if (fragment) _input.Throw(ParserErrorCode.SystemIdentifierFragment, "System identifier must not contain a fragment.");
+                    return value?.ToString() ?? string.Empty;
+                }
+                if (publicId && !IsPublicIdCharacter(ch))
+                    _input.Throw(ParserErrorCode.MalformedSubset, "Invalid character in public identifier.");
+                if (!publicId && ch == '#') fragment = true;
+                await ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
             }
-            if (publicId && !IsPublicIdCharacter(ch))
-                _input.Throw(ParserErrorCode.MalformedSubset, "Invalid character in public identifier.");
-            if (!publicId && ch == '#') fragment = true;
-            await ReadXmlCharacterAsync(value, asynchronous, cancellationToken).ConfigureAwait(false);
         }
+        finally { ReturnScratch(value); }
     }
 
     private static bool IsPublicIdCharacter(int ch) =>

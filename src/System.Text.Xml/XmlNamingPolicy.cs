@@ -1,5 +1,6 @@
 // Naming algorithms adapted from the .NET Foundation's JsonCamelCaseNamingPolicy and JsonSeparatorNamingPolicy.
 // Licensed under the MIT license; see DOTNET-LICENSE.txt in the package.
+using System.Buffers;
 using System.Globalization;
 
 namespace System.Text.Xml;
@@ -41,8 +42,25 @@ public abstract class XmlNamingPolicy
         public override string ConvertName(string name)
         {
             ArgumentNullException.ThrowIfNull(name);
-            // ponytail: local StringBuilder favors simplicity over pooled buffers; pool only after measured allocation pressure.
-            var output = new StringBuilder(name.Length);
+            // Each UTF-16 code unit emits at most one separator and one character.
+            int capacity = checked(name.Length * 2);
+            char[]? rented = null;
+            Span<char> buffer = capacity <= 256
+                ? stackalloc char[capacity]
+                : (rented = ArrayPool<char>.Shared.Rent(capacity));
+            try
+            {
+                return new string(buffer[..Convert(name, buffer)]);
+            }
+            finally
+            {
+                if (rented is not null) ArrayPool<char>.Shared.Return(rented, clearArray: true);
+            }
+        }
+
+        private int Convert(string name, Span<char> destination)
+        {
+            int written = 0;
             var state = SeparatorState.NotStarted;
             for (int i = 0; i < name.Length; i++)
             {
@@ -61,28 +79,28 @@ public abstract class XmlNamingPolicy
                             case SeparatorState.LowercaseLetterOrDigit:
                             case SeparatorState.SpaceSeparator:
                                 upperWordStart = true;
-                                if (_separator.HasValue) output.Append(_separator.Value);
+                                if (_separator.HasValue) destination[written++] = _separator.Value;
                                 break;
                             case SeparatorState.UppercaseLetter:
                                 if (i + 1 < name.Length && char.IsLower(name[i + 1]))
                                 {
                                     upperWordStart = true;
-                                    if (_separator.HasValue) output.Append(_separator.Value);
+                                    if (_separator.HasValue) destination[written++] = _separator.Value;
                                 }
                                 break;
                         }
-                        output.Append(_wordCasing switch
+                        destination[written++] = _wordCasing switch
                         {
                             WordCasing.LowerCase => char.ToLowerInvariant(current),
                             WordCasing.PascalCase => upperWordStart ? current : char.ToLowerInvariant(current),
                             _ => current
-                        });
+                        };
                         state = SeparatorState.UppercaseLetter;
                         break;
                     case UnicodeCategory.LowercaseLetter:
                     case UnicodeCategory.DecimalDigitNumber:
                         bool lowerWordStart = state is SeparatorState.NotStarted or SeparatorState.SpaceSeparator;
-                        if (state == SeparatorState.SpaceSeparator && _separator.HasValue) output.Append(_separator.Value);
+                        if (state == SeparatorState.SpaceSeparator && _separator.HasValue) destination[written++] = _separator.Value;
                         char ch = current;
                         if (category == UnicodeCategory.LowercaseLetter)
                         {
@@ -93,19 +111,19 @@ public abstract class XmlNamingPolicy
                                 _ => current
                             };
                         }
-                        output.Append(ch);
+                        destination[written++] = ch;
                         state = SeparatorState.LowercaseLetterOrDigit;
                         break;
                     case UnicodeCategory.SpaceSeparator:
                         if (state != SeparatorState.NotStarted) state = SeparatorState.SpaceSeparator;
                         break;
                     default:
-                        output.Append(current);
+                        destination[written++] = current;
                         state = SeparatorState.NotStarted;
                         break;
                 }
             }
-            return output.ToString();
+            return written;
         }
 
         private enum SeparatorState { NotStarted, UppercaseLetter, LowercaseLetterOrDigit, SpaceSeparator }

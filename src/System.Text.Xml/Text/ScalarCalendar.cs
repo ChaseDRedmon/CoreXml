@@ -20,8 +20,8 @@ internal static class ScalarCalendar
     }
 
     internal static string Format(DateTimeOffset value) =>
-        value.DateTime.ToString(TimestampFormat, CultureInfo.InvariantCulture)
-        + (value.Offset == TimeSpan.Zero ? "Z" : FormatOffset(value.Offset));
+        value.ToString(value.Offset == TimeSpan.Zero ? TimestampFormat + "'Z'" : TimestampFormat + "zzz",
+            CultureInfo.InvariantCulture);
 
     private static string FormatOffset(TimeSpan offset)
     {

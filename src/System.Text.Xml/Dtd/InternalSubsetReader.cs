@@ -444,9 +444,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     private async ValueTask<string> ReadNameTokenAsync(bool nmtoken, NameTokenContext context,
         bool asynchronous, CancellationToken cancellationToken, bool bufferedContinuation = false)
     {
-        var name = _nameScratch ?? new System.Text.StringBuilder();
-        _nameScratch = null; // The active operation exclusively owns this builder until it settles.
-        name.Clear();
+        var name = BorrowScratch();
         try
         {
             while (true)
@@ -510,9 +508,21 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
         }
         finally
         {
-            // Retain only modest scratch capacity; large values never make the reader a large-buffer cache.
-            if (name.Capacity <= 256) _nameScratch = name;
+            ReturnScratch(name);
         }
+    }
+
+    private System.Text.StringBuilder BorrowScratch()
+    {
+        var builder = _nameScratch ?? new System.Text.StringBuilder();
+        _nameScratch = null;
+        return builder.Clear();
+    }
+
+    private void ReturnScratch(System.Text.StringBuilder? value)
+    {
+        // Retain only modest scratch capacity after reading a name or external identifier.
+        if (value is { Capacity: <= 256 }) _nameScratch = value;
     }
 
     private void RequireWhitespace() => ParserInput.Complete(RequireWhitespaceAsync(false, default));

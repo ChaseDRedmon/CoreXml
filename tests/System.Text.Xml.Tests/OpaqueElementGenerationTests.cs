@@ -1,8 +1,8 @@
 using System.Reflection;using System.Runtime.Loader;using System.Text.Xml;using System.Text.Xml.SourceGeneration;using Microsoft.CodeAnalysis;using Microsoft.CodeAnalysis.CSharp;using Xunit;
+using static SystemTextXml.Tests.OpaqueGeneratorReferences;
 namespace SystemTextXml.Tests;
 public sealed class OpaqueElementGenerationTests
 {
- static readonly MetadataReference[] Refs=((string)AppContext.GetData("TRUSTED_PLATFORM_ASSEMBLIES")!).Split(Path.PathSeparator).Distinct(StringComparer.Ordinal).Where(p=> !string.Equals(p, typeof(XmlSerializerOptions).Assembly.Location, StringComparison.Ordinal)).Select(p=>MetadataReference.CreateFromFile(p)).Append(MetadataReference.CreateFromFile(typeof(XmlSerializerOptions).Assembly.Location)).ToArray();
  const string Globals="global using System;global using System.Collections.Generic;global using System.Linq;global using System.IO;global using System.Threading;global using System.Threading.Tasks;";
  static CSharpCompilation Input(IEnumerable<string>s,IEnumerable<MetadataReference>?r=null)=>CSharpCompilation.Create("Opaque"+Guid.NewGuid().ToString("N"),s.Prepend(Globals).Select(t=>CSharpSyntaxTree.ParseText(t)),r??Refs,new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary,optimizationLevel:OptimizationLevel.Release,nullableContextOptions:NullableContextOptions.Enable));
  static byte[] Emit(Compilation c){using var m=new MemoryStream();var e=c.Emit(m);Assert.True(e.Success,string.Join("\n",e.Diagnostics));Assert.DoesNotContain(e.Diagnostics,d=>d.Severity>=DiagnosticSeverity.Warning);return m.ToArray();}

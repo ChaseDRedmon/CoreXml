@@ -13,6 +13,19 @@ public sealed class SeparatorCaseNamingPolicyTests
     private static readonly XmlNamingPolicy[] Policies = [XmlNamingPolicy.KebabCaseLower, XmlNamingPolicy.KebabCaseUpper,
         XmlNamingPolicy.SnakeCaseLower, XmlNamingPolicy.SnakeCaseUpper];
 
+    [Theory]
+    [InlineData(127)]
+    [InlineData(128)]
+    [InlineData(129)]
+    [InlineData(4096)]
+    public void ExpandedNamesAndWhitespaceAcrossBufferBoundary(int length)
+    {
+        string name = new string('a', length - 8) + "XMLValue";
+        Assert.Equal(new string('a', length - 8) + "_xml_value", XmlNamingPolicy.SnakeCaseLower.ConvertName(name));
+        Assert.Equal("A" + new string('a', length - 9) + "XmlValue", XmlNamingPolicy.PascalCase.ConvertName(name));
+        Assert.Equal(string.Empty, XmlNamingPolicy.KebabCaseUpper.ConvertName(new string(' ', length)));
+    }
+
     [Fact]
     public void Public_API_is_exactly_five_immutable_singletons()
     {

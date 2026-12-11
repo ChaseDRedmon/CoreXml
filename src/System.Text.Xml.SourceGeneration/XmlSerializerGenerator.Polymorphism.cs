@@ -1,6 +1,8 @@
+using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Globalization;
 using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Xml.Internal;
 using Microsoft.CodeAnalysis;
@@ -193,7 +195,40 @@ public sealed partial class XmlSerializerGenerator
         return contextInferClosed && TryGetClosedDerivedSymbols(module, model, out _);
     }
 
+    // The compilation identifies its source module and its uniquely resolved STX assembly.
+    // Keep both inference policies separate even when contexts register the same model.
+    private static readonly ConditionalWeakTable<Compilation, ConcurrentDictionary<INamedTypeSymbol, PolymorphismResult>>
+        s_plansWithInference = new(), s_plansWithoutInference = new();
+
+    private readonly record struct PolymorphismResult(bool Success, PolymorphicPlan? Plan,
+        DiagnosticDescriptor? ErrorDescriptor, string? ErrorReason);
+
     private static bool TryAnalyzePolymorphism(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        Compilation compilation,
+        INamedTypeSymbol baseType,
+        bool contextInferClosed,
+        out PolymorphicPlan? plan,
+        out DiagnosticDescriptor? errorDescriptor,
+        out string? errorReason)
+    {
+        var tables = contextInferClosed ? s_plansWithInference : s_plansWithoutInference;
+        var plans = tables.GetValue(compilation, static _ => new(SymbolEqualityComparer.Default));
+        var result = plans.GetOrAdd(baseType, static (model, args) =>
+        {
+            bool success = ComputePolymorphism(args.coreAssembly, args.module, args.compilation, model,
+                args.contextInferClosed, out var computed, out var descriptor, out var reason);
+            return new PolymorphismResult(success, computed, descriptor, reason);
+        }, (coreAssembly, module, compilation, contextInferClosed));
+
+        plan = result.Plan;
+        errorDescriptor = result.ErrorDescriptor;
+        errorReason = result.ErrorReason;
+        return result.Success;
+    }
+
+    private static bool ComputePolymorphism(
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         Compilation compilation,
