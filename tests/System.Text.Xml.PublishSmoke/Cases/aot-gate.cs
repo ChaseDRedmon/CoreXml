@@ -284,6 +284,13 @@ internal static class AotGateProgram
         var manualBack = Serializer.Deserialize<ManualGateUnion>(manualXml, manualContext);
         Require(manualBack.Value is GateCat { Name: "AotCat", Lives: 9 }, "Manual AOT union round-trip failed");
 
+        // Open-generic derived type polymorphism under NativeAOT/trimming on both net10.0 and net11.0
+        var openGenContext = OpenGenGateContext.Default;
+        GateOpenGenBase<int> genPoly = new GateOpenGenDerived<int> { Label = "aot-gen", Payload = 777 };
+        string genPolyXml = Serializer.Serialize(genPoly, openGenContext);
+        var genPolyBack = Serializer.Deserialize<GateOpenGenBase<int>>(genPolyXml, openGenContext);
+        Require(genPolyBack is GateOpenGenDerived<int> { Label: "aot-gen", Payload: 777 }, "AOT open-generic polymorphism round-trip failed");
+
 #if NET11_0_OR_GREATER
         // Source-generated C# 15 unions + boxing-free custom [Union] with reflection disabled under NativeAOT/trimming
         var unionContext = UnionGateContext.Default;
@@ -312,6 +319,13 @@ internal static class AotGateProgram
         string bfXml = Serializer.Serialize(bf, unionContext);
         var bfBack = Serializer.Deserialize<BoxingFreeGateUnion>(bfXml, unionContext);
         Require(bfBack.HasValue && bfBack.TryGetValue(out int iv) && iv == 42, "AOT boxing-free union mismatch");
+
+        // C# 15 closed hierarchy polymorphism under NativeAOT/trimming
+        var closedContext = ClosedHierarchyGateContext.Default;
+        GateClosedShape closedTri = new GateClosedTriangle { Color = "indigo", Sides = 3 };
+        string closedXml = Serializer.Serialize(closedTri, closedContext);
+        var closedBack = Serializer.Deserialize<GateClosedShape>(closedXml, closedContext);
+        Require(closedBack is GateClosedTriangle { Color: "indigo", Sides: 3 }, "AOT C# 15 closed hierarchy round-trip failed");
 #else
         await Task.CompletedTask;
 #endif
@@ -632,4 +646,39 @@ public readonly struct BoxingFreeGateUnion
 [XmlSerializable(typeof(GateUnionEnvelope))]
 [XmlSerializable(typeof(BoxingFreeGateUnion))]
 public partial class UnionGateContext : XmlSerializerContext;
+
+public closed class GateClosedShape
+{
+    public string Color { get; set; } = string.Empty;
+}
+
+public sealed class GateClosedCircle : GateClosedShape
+{
+    public double Radius { get; set; }
+}
+
+public closed class GateClosedPolygon : GateClosedShape
+{
+    public int Sides { get; set; }
+}
+
+public sealed class GateClosedTriangle : GateClosedPolygon;
+
+[XmlSourceGenerationOptions(InferClosedTypePolymorphism = true)]
+[XmlSerializable(typeof(GateClosedShape))]
+public partial class ClosedHierarchyGateContext : XmlSerializerContext;
 #endif
+
+[XmlDerivedType(typeof(GateOpenGenDerived<>), "derived")]
+public abstract class GateOpenGenBase<T>
+{
+    public string Label { get; set; } = string.Empty;
+}
+
+public sealed class GateOpenGenDerived<T> : GateOpenGenBase<T>
+{
+    public T? Payload { get; set; }
+}
+
+[XmlSerializable(typeof(GateOpenGenBase<int>), TypeInfoPropertyName = "GateOpenGenInt")]
+public partial class OpenGenGateContext : XmlSerializerContext;

@@ -7,39 +7,84 @@ namespace System.Text.Xml.SourceGeneration;
 
 public sealed partial class XmlSerializerGenerator
 {
-    private static void AddModel(IAssemblySymbol coreAssembly, IModuleSymbol module, INamedTypeSymbol model, List<INamedTypeSymbol> models, Dictionary<INamedTypeSymbol, SortedSet<string>> collections)
+    private static void AddModel(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        Compilation compilation,
+        INamedTypeSymbol model,
+        bool contextInferClosed,
+        List<INamedTypeSymbol> models,
+        Dictionary<INamedTypeSymbol, SortedSet<string>> collections,
+        HashSet<INamedTypeSymbol> closedGenericAllowed)
     {
         if (collections.ContainsKey(model)) return;
         models.Add(model);
         collections[model] = new(StringComparer.Ordinal);
         if (IsCSharpUnion(module, model))
         {
-            AddUnionCaseModels(coreAssembly, module, model, models, collections);
+            AddUnionCaseModels(coreAssembly, module, compilation, model, contextInferClosed, models, collections, closedGenericAllowed);
             return;
         }
-        if (model.IsGenericType) return;
+        bool isPolymorphic = IsPolymorphicCandidate(coreAssembly, module, model, contextInferClosed);
+        if (isPolymorphic)
+        {
+            if (model.IsGenericType && !IsOpenGeneric(model))
+                closedGenericAllowed.Add(model);
+            AddPolymorphicDerivedModels(coreAssembly, module, compilation, model, contextInferClosed, models, collections, closedGenericAllowed);
+        }
+        if (model.IsGenericType && !closedGenericAllowed.Contains(model)) return;
         foreach (var property in Properties(model))
             if (GetKind(coreAssembly, property) is not null)
-                foreach (var nested in ObjectTypes(coreAssembly, module, property.Type, collections[model])) AddModel(coreAssembly, module, nested, models, collections);
+                foreach (var nested in ObjectTypes(coreAssembly, module, property.Type, collections[model], contextInferClosed))
+                    AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
     }
 
-    private static bool Validate(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, INamedTypeSymbol model, DiagnosticBag diagnostics, HashSet<INamedTypeSymbol> validated, bool structural = false)
+    private static bool Validate(
+        IAssemblySymbol coreAssembly,
+        IModuleSymbol module,
+        (SemanticModel Model, int Position) binding,
+        INamedTypeSymbol model,
+        DiagnosticBag diagnostics,
+        HashSet<INamedTypeSymbol> validated,
+        bool structural = false,
+        bool contextInferClosed = false,
+        HashSet<INamedTypeSymbol>? closedGenericAllowed = null)
     {
         if (!validated.Add(model) && !structural) return true;
         if (!structural && IsCSharpUnion(module, model))
-            return ValidateUnion(coreAssembly, module, binding, model, diagnostics, validated);
+            return ValidateUnion(coreAssembly, module, binding, model, diagnostics, validated, contextInferClosed, closedGenericAllowed);
+        PolymorphicPlan? polyPlan = null;
+        if (!structural && IsPolymorphicCandidate(coreAssembly, module, model, contextInferClosed))
+        {
+            if (!TryAnalyzePolymorphism(coreAssembly, module, binding.Model.Compilation, model, contextInferClosed, out polyPlan, out DiagnosticDescriptor? polyError, out string? polyReason))
+            {
+                diagnostics.Report(polyError ?? UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), polyReason ?? "invalid polymorphism configuration", model);
+                return false;
+            }
+            if (polyPlan is { WarnRedundantClosedInference: true })
+                diagnostics.Report(RedundantClosedInference, model.Locations.FirstOrDefault(), model.ToDisplayString(), null, model);
+        }
+        bool isPoly = polyPlan is not null;
+        bool allowClosedGeneric = model.IsGenericType && !IsOpenGeneric(model) && (isPoly || (closedGenericAllowed?.Contains(model) ?? false));
+        bool allowAbstractOrInterface = isPoly && (model.IsAbstract || model.TypeKind == TypeKind.Interface);
         string? reason = structural ? ValidateStructuralStruct(coreAssembly, module, binding, model) : null;
-        var parameterized = structural ? null : ScalarConstructor(coreAssembly, module, model, out reason);
+        var parameterized = structural || allowAbstractOrInterface ? null : ScalarConstructor(coreAssembly, module, model, out reason);
         if (reason is not null)
         {
             diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), reason, model);
             return false;
         }
-        if (!structural && (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsGenericType || model.ContainingType is not null || model.DeclaredAccessibility != Accessibility.Public))
+        if (isPoly && ValidatePolymorphicContractSymbol(coreAssembly, module, model, derived: false, parameterized) is { } basePolyReason)
+            reason = basePolyReason;
+        else if (!structural && ((model.TypeKind != TypeKind.Class && !allowAbstractOrInterface) ||
+            (model.IsAbstract && !allowAbstractOrInterface) ||
+            (model.IsGenericType && !allowClosedGeneric) ||
+            model.ContainingType is not null ||
+            model.DeclaredAccessibility != Accessibility.Public))
             reason = "only public, nonnested, nongeneric concrete classes are supported";
-        else if (parameterized is null && model.InstanceConstructors.All(c => c.Parameters.Length != 0 || c.DeclaredAccessibility != Accessibility.Public))
+        else if (!allowAbstractOrInterface && parameterized is null && model.InstanceConstructors.All(c => c.Parameters.Length != 0 || c.DeclaredAccessibility != Accessibility.Public))
             reason = "a public parameterless constructor is required";
-        else if (parameterized is null && model.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public &&
+        else if (!allowAbstractOrInterface && parameterized is null && model.InstanceConstructors.Any(c => c.Parameters.Length == 0 && c.DeclaredAccessibility == Accessibility.Public &&
             IsErrorObsolete(c)))
             reason = "a public parameterless constructor not marked Obsolete(error: true) is required";
         else
@@ -85,7 +130,7 @@ public sealed partial class XmlSerializerGenerator
                         creation != 1 && !bound && property.SetMethod is { DeclaredAccessibility: Accessibility.Public } setter && IsErrorObsolete(setter))
                     { reason = $"property '{property.Name}' requires generated access not marked Obsolete(error: true)"; break; }
                     if (string.Equals(GetKind(coreAssembly, property), "Element", StringComparison.Ordinal) && CanEmitOpaqueElement(coreAssembly, module, binding, property.Type)) continue;
-                    if (!ValidateType(coreAssembly, module, binding, property.Type, diagnostics, validated, out reason)) { reason = $"property '{property.Name}': {reason}"; break; }
+                    if (!ValidateType(coreAssembly, module, binding, property.Type, diagnostics, validated, out reason, contextInferClosed, closedGenericAllowed)) { reason = $"property '{property.Name}': {reason}"; break; }
                 }
             if (reason is null) reason = ValidateFields(coreAssembly, binding, model, parameterized);
             bool useFifthEditionNames = SupportsFifthEditionNames(coreAssembly, binding);
@@ -93,13 +138,35 @@ public sealed partial class XmlSerializerGenerator
             if (reason is null && string.Equals(GetRootNamespace(coreAssembly, model), "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal)) reason = "root uses a reserved xmlns name or namespace";
             if (reason is null)
             {
-                var root = GetRoot(coreAssembly, model);
+                var root = GetPolymorphicOrGenericRoot(coreAssembly, model);
                 // Keep implicit CLR spelling and its old admission; reflection encodes Fifth-only CLR names.
                 bool explicitRoot = Find(coreAssembly, model, Root)?.ConstructorArguments.FirstOrDefault().Value is string;
                 reason = ValidateXmlName(root, "root", useFifthEditionNames: useFifthEditionNames && explicitRoot);
             }
         }
-        if (reason is null) return true;
+        if (reason is null)
+        {
+            if (polyPlan is not null)
+            {
+                foreach (PolymorphicDerivedEntry entry in polyPlan.DerivedEntries)
+                {
+                    var derivedParam = ScalarConstructor(coreAssembly, module, entry.DerivedType, out string? derivedCtorReason);
+                    if (derivedCtorReason is not null)
+                    {
+                        diagnostics.Report(UnsupportedModel, entry.DerivedType.Locations.FirstOrDefault(), entry.DerivedType.ToDisplayString(), derivedCtorReason, entry.DerivedType);
+                        return false;
+                    }
+                    if (ValidatePolymorphicContractSymbol(coreAssembly, module, entry.DerivedType, derived: true, derivedParam) is { } derivedPolyReason)
+                    {
+                        diagnostics.Report(UnsupportedModel, entry.DerivedType.Locations.FirstOrDefault(), entry.DerivedType.ToDisplayString(), derivedPolyReason, entry.DerivedType);
+                        return false;
+                    }
+                    if (!Validate(coreAssembly, module, binding, entry.DerivedType, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed))
+                        return false;
+                }
+            }
+            return true;
+        }
         diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), reason, model);
         return false;
     }
@@ -347,7 +414,7 @@ public sealed partial class XmlSerializerGenerator
                 if (!field.IsStatic) yield return field;
     }
 
-    private static bool ValidateType(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, ITypeSymbol type, DiagnosticBag diagnostics, HashSet<INamedTypeSymbol> validated, out string? reason)
+    private static bool ValidateType(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, ITypeSymbol type, DiagnosticBag diagnostics, HashSet<INamedTypeSymbol> validated, out string? reason, bool contextInferClosed = false, HashSet<INamedTypeSymbol>? closedGenericAllowed = null)
     {
         reason = null;
         if (IsScalar(coreAssembly, type))
@@ -360,26 +427,29 @@ public sealed partial class XmlSerializerGenerator
         {
             if (array.Rank != 1 || !array.IsSZArray) { reason = $"unsupported array type '{type}'"; return false; }
             if (CanEmitOpaqueElement(coreAssembly, module, binding, array.ElementType)) return true;
-            return ValidateType(coreAssembly, module, binding, array.ElementType, diagnostics, validated, out reason);
+            return ValidateType(coreAssembly, module, binding, array.ElementType, diagnostics, validated, out reason, contextInferClosed, closedGenericAllowed);
         }
         if (TryCollection(module, type, out var item, out var unsupported))
         {
             if (!CanEmitCollection(binding, (INamedTypeSymbol)type, item!))
             { reason = $"collection type '{type}' or its preservation target cannot be emitted with the expected globally bound identity"; return false; }
             if (CanEmitOpaqueElement(coreAssembly, module, binding, item!)) return true;
-            return ValidateType(coreAssembly, module, binding, item!, diagnostics, validated, out reason);
+            return ValidateType(coreAssembly, module, binding, item!, diagnostics, validated, out reason, contextInferClosed, closedGenericAllowed);
         }
         if (unsupported) { reason = $"unsupported collection type '{type}'"; return false; }
         ITypeSymbol unwrappedType = UnwrapNullable(type);
         if (unwrappedType is INamedTypeSymbol unionNamed && IsCSharpUnion(module, unionNamed))
-            return Validate(coreAssembly, module, binding, unionNamed, diagnostics, validated);
+            return Validate(coreAssembly, module, binding, unionNamed, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed);
+        if (type is INamedTypeSymbol polyNamed && polyNamed.DeclaredAccessibility == Accessibility.Public &&
+            IsPolymorphicCandidate(coreAssembly, module, polyNamed, contextInferClosed))
+            return Validate(coreAssembly, module, binding, polyNamed, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed);
         if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class, DeclaredAccessibility: Accessibility.Public } named)
         { reason = $"unsupported type '{type}'"; return false; }
         var scalarConstructor = ScalarConstructor(coreAssembly, module, named, out reason);
         if (reason is not null) return false;
         if (scalarConstructor is not null)
         { reason = "constructor-bound scalar objects are supported only as document roots"; return false; }
-        return Validate(coreAssembly, module, binding, named, diagnostics, validated);
+        return Validate(coreAssembly, module, binding, named, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed);
     }
 
     private static bool ScalarHierarchy(INamedTypeSymbol model)
@@ -621,7 +691,7 @@ public sealed partial class XmlSerializerGenerator
         return true;
     }
 
-    private static bool CanEmitMetadata(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, INamedTypeSymbol model)
+    private static bool CanEmitMetadata(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, INamedTypeSymbol model, bool contextInferClosed = false)
     {
         if (IsCSharpUnion(module, model))
             return CanEmitUnionMetadata(coreAssembly, module, binding, model);
@@ -633,6 +703,16 @@ public sealed partial class XmlSerializerGenerator
             !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.Serialization.Metadata.XmlPropertyInfo") ||
             (properties.Length != 0 || MappedFields(coreAssembly, model).Length != 0) && !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.Serialization.Metadata.XmlMemberKind") ||
             UnmappedAttribute(model, coreAssembly) is not null && !CanEmitCoreType(coreAssembly, binding, "System.Text.Xml.XmlUnmappedMemberHandling")) return false;
+        if (IsPolymorphicCandidate(coreAssembly, module, model, contextInferClosed))
+        {
+            INamedTypeSymbol? kvp = ModuleTypeCache.Get(module).GetUniqueFrameworkType("System.Collections.Generic.KeyValuePair`2");
+            INamedTypeSymbol? xmlTypeInfo = CoreAssemblyCache.Get(coreAssembly).GetType("System.Text.Xml.Serialization.Metadata.XmlTypeInfo");
+            if (kvp is null || xmlTypeInfo is null ||
+                !CanEmitType(binding, kvp.Construct(binding.Model.Compilation.GetSpecialType(SpecialType.System_String), xmlTypeInfo)))
+            {
+                return false;
+            }
+        }
         foreach (var property in properties)
         {
             if (GetIgnoreCondition(coreAssembly, property) is not null &&
@@ -992,10 +1072,10 @@ public sealed partial class XmlSerializerGenerator
     private static bool IsFrameworkType(IModuleSymbol module, INamedTypeSymbol type, string metadataName) =>
         ModuleTypeCache.Get(module).IsFrameworkType(type, metadataName);
 
-    private static IEnumerable<INamedTypeSymbol> ObjectTypes(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol type, SortedSet<string> collections)
+    private static IEnumerable<INamedTypeSymbol> ObjectTypes(IAssemblySymbol coreAssembly, IModuleSymbol module, ITypeSymbol type, SortedSet<string> collections, bool contextInferClosed = false)
     {
         if (IsScalar(coreAssembly, type)) yield break;
-        if (type is IArrayTypeSymbol array) { foreach (var nested in ObjectTypes(coreAssembly, module, array.ElementType, collections)) yield return nested; yield break; }
+        if (type is IArrayTypeSymbol array) { foreach (var nested in ObjectTypes(coreAssembly, module, array.ElementType, collections, contextInferClosed)) yield return nested; yield break; }
         if (TryCollection(module, type, out var item, out _))
         {
             var collectionType = CollectionType(module, (INamedTypeSymbol)type);
@@ -1027,13 +1107,19 @@ public sealed partial class XmlSerializerGenerator
             if (IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableDictionary`2") ||
                 IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableSortedDictionary`2"))
                 collections.Add(collectionType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
-            foreach (var nested in ObjectTypes(coreAssembly, module, item, collections)) yield return nested;
+            foreach (var nested in ObjectTypes(coreAssembly, module, item, collections, contextInferClosed)) yield return nested;
             yield break;
         }
         ITypeSymbol unwrapped = UnwrapNullable(type);
         if (unwrapped is INamedTypeSymbol unionNamed && IsCSharpUnion(module, unionNamed))
         {
             yield return unionNamed;
+            yield break;
+        }
+        if (type is INamedTypeSymbol { TypeKind: TypeKind.Interface } ifaceNamed &&
+            IsPolymorphicCandidate(coreAssembly, module, ifaceNamed, contextInferClosed))
+        {
+            yield return ifaceNamed;
             yield break;
         }
         if (type is INamedTypeSymbol { TypeKind: TypeKind.Class } named) yield return named;

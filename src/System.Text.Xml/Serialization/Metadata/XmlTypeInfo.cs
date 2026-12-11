@@ -370,7 +370,10 @@ public class XmlTypeInfo
             XmlNameValidation.VerifyFourthEditionNCName(entry.Key);
             ArgumentNullException.ThrowIfNull(entry.Value, nameof(derivedTypes));
             ValidatePolymorphicContract(entry.Value, true);
-            if (!entry.Value.Type.IsSubclassOf(definition.Type) || !tokens.TryAdd(entry.Key, entry.Value) || !types.Add(entry.Value.Type))
+            bool isStrictlyDerived = definition.Type.IsInterface
+                ? definition.Type.IsAssignableFrom(entry.Value.Type) && entry.Value.Type != definition.Type
+                : entry.Value.Type.IsSubclassOf(definition.Type);
+            if (!isStrictlyDerived || !tokens.TryAdd(entry.Key, entry.Value) || !types.Add(entry.Value.Type))
                 throw new ArgumentException("Derived contracts require unique tokens and strictly derived types.", nameof(derivedTypes));
         }
         if (tokens.Count == 0) throw new ArgumentException("At least one derived contract is required.", nameof(derivedTypes));
@@ -397,10 +400,11 @@ public class XmlTypeInfo
 
     private static void ValidatePolymorphicContract(XmlTypeInfo info, bool derived)
     {
-        if (info.PolymorphicBase is not null || info.IsUnion || !info.Type.IsClass || info.Type.ContainsGenericParameters ||
+        bool validKind = derived ? info.Type.IsClass : (info.Type.IsClass || info.Type.IsInterface);
+        if (info.PolymorphicBase is not null || info.IsUnion || !validKind || info.Type.ContainsGenericParameters ||
             info.Type == typeof(object) || Scalar.IsSupported(info.Type) ||
             typeof(System.Collections.IEnumerable).IsAssignableFrom(info.Type) || info.CreateObjectWithArgs is not null ||
-            (derived && info.Type.IsAbstract) || (!info.Type.IsAbstract && info.CreateObject is null))
+            (derived && info.Type.IsAbstract) || (!info.Type.IsAbstract && !info.Type.IsInterface && info.CreateObject is null))
             throw new NotSupportedException("Root polymorphism requires unwrapped ordinary parameterless class contracts.");
         if (info.Properties.Any(p => p.Kind == XmlMemberKind.Attribute && string.Equals(p.Name, "type", StringComparison.Ordinal) && string.Equals(p.NamespaceUri, DiscriminatorNamespace, StringComparison.Ordinal)))
         {

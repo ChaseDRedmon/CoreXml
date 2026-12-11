@@ -22,7 +22,7 @@ public sealed partial class XmlSerializerGenerator
                 span.TypeArguments[0].SpecialType == SpecialType.System_Byte);
         });
 
-    private static List<INamedTypeSymbol> ComputeWriteSupportedModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models)
+    private static List<INamedTypeSymbol> ComputeWriteSupportedModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models, bool contextInferClosed = false)
     {
         bool extendedWriteScalars = CanEmitExtendedWriteScalars(coreAssembly);
         bool fastBase64 = CanEmitFastBase64Write(coreAssembly);
@@ -32,7 +32,7 @@ public sealed partial class XmlSerializerGenerator
         foreach (var model in models)
         {
             if (supported.Contains(model)) continue;
-            var reason = IsWriteSupportedModel(coreAssembly, module, modelSet, supported, inProgress, model, extendedWriteScalars, fastBase64);
+            var reason = IsWriteSupportedModel(coreAssembly, module, modelSet, supported, inProgress, model, extendedWriteScalars, fastBase64, contextInferClosed);
             if (reason is null)
                 supported.Add(model);
         }
@@ -40,9 +40,10 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static string? IsWriteSupportedModel(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
-        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, INamedTypeSymbol model, bool extendedWriteScalars, bool fastBase64)
+        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, INamedTypeSymbol model, bool extendedWriteScalars, bool fastBase64, bool contextInferClosed = false)
     {
         if (IsCSharpUnion(module, model)) return "model is a C# union";
+        if (IsPolymorphicCandidate(coreAssembly, module, model, contextInferClosed)) return "model is polymorphic";
         if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsRecord ||
             model.ContainingType is not null || model.IsGenericType ||
             model.DeclaredAccessibility != Accessibility.Public ||
@@ -99,32 +100,32 @@ public sealed partial class XmlSerializerGenerator
                     return $"property '{p.Name}' type is unsupported: attribute members must be scalars";
                 continue;
             }
-            if (IsWriteSupportedType(coreAssembly, module, modelSet, supported, inProgress, p.Type, extendedWriteScalars, fastBase64) is not null) return $"property '{p.Name}' type is unsupported";
+            if (IsWriteSupportedType(coreAssembly, module, modelSet, supported, inProgress, p.Type, extendedWriteScalars, fastBase64, contextInferClosed) is not null) return $"property '{p.Name}' type is unsupported";
         }
         return null;
     }
 
     private static string? IsWriteSupportedType(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
-        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol type, bool extendedWriteScalars, bool fastBase64)
+        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol type, bool extendedWriteScalars, bool fastBase64, bool contextInferClosed = false)
     {
         type = UnwrapNullable(coreAssembly, type);
         if (type is IArrayTypeSymbol array)
         {
             if (IsByteArray(array))
                 return fastBase64 ? null : "byte[] is serialized as base64 by the reflection path; not supported by the fast path";
-            return IsWriteSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, array.ElementType, extendedWriteScalars, fastBase64);
+            return IsWriteSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, array.ElementType, extendedWriteScalars, fastBase64, contextInferClosed);
         }
         if (type is INamedTypeSymbol named)
         {
             if (IsWriteSupportedScalar(coreAssembly, named, extendedWriteScalars)) return null;
             if (IsSupportedCollectionType(module, named))
-                return IsWriteSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, named.TypeArguments[0], extendedWriteScalars, fastBase64);
+                return IsWriteSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, named.TypeArguments[0], extendedWriteScalars, fastBase64, contextInferClosed);
             if (named.TypeKind == TypeKind.Class && modelSet.Contains(named))
             {
                 if (inProgress.Contains(named)) return "reference cycle";
                 if (supported.Contains(named)) return null;
                 inProgress.Add(named);
-                var r = IsWriteSupportedModel(coreAssembly, module, modelSet, supported, inProgress, named, extendedWriteScalars, fastBase64);
+                var r = IsWriteSupportedModel(coreAssembly, module, modelSet, supported, inProgress, named, extendedWriteScalars, fastBase64, contextInferClosed);
                 inProgress.Remove(named);
                 if (r is null) supported.Add(named);
                 return r;
