@@ -1,5 +1,10 @@
 namespace System.Text.Xml.Serialization.Metadata;
 
+internal interface IOptionsAwareXmlTypeInfoResolver : IXmlTypeInfoResolver
+{
+    XmlTypeInfo? GetTypeInfo(Type type, XmlSerializerOptions options);
+}
+
 /// <summary>Composition of XML contract resolvers; does not add implicit reflection fallback.</summary>
 public static class XmlTypeInfoResolver
 {
@@ -37,7 +42,7 @@ public static class XmlTypeInfoResolver
             : new ModifiedResolver(resolver, [modifier]);
     }
 
-    private sealed class ModifiedResolver(IXmlTypeInfoResolver source, Func<XmlTypeInfo, XmlTypeInfo>[] modifiers) : IXmlTypeInfoResolver
+    private sealed class ModifiedResolver(IXmlTypeInfoResolver source, Func<XmlTypeInfo, XmlTypeInfo>[] modifiers) : IOptionsAwareXmlTypeInfoResolver
     {
         internal readonly IXmlTypeInfoResolver Source = source;
         internal readonly Func<XmlTypeInfo, XmlTypeInfo>[] Modifiers = modifiers;
@@ -45,7 +50,17 @@ public static class XmlTypeInfoResolver
         public XmlTypeInfo? GetTypeInfo(Type type)
         {
             ArgumentNullException.ThrowIfNull(type);
-            var info = Source.GetTypeInfo(type);
+            return Apply(type, Source.GetTypeInfo(type));
+        }
+
+        public XmlTypeInfo? GetTypeInfo(Type type, XmlSerializerOptions options)
+        {
+            ArgumentNullException.ThrowIfNull(type);
+            return Apply(type, Source is IOptionsAwareXmlTypeInfoResolver aware ? aware.GetTypeInfo(type, options) : Source.GetTypeInfo(type));
+        }
+
+        private XmlTypeInfo? Apply(Type type, XmlTypeInfo? info)
+        {
             if (info is null) return null;
             if (info.Type != type) throw new InvalidOperationException("Resolver returned metadata for a different type.");
             foreach (var modifier in Modifiers)
@@ -57,7 +72,7 @@ public static class XmlTypeInfoResolver
         }
     }
 
-    private sealed class CombinedResolver(IXmlTypeInfoResolver[] resolvers) : IXmlTypeInfoResolver
+    private sealed class CombinedResolver(IXmlTypeInfoResolver[] resolvers) : IOptionsAwareXmlTypeInfoResolver
     {
         internal readonly IXmlTypeInfoResolver[] Resolvers = resolvers;
 
@@ -66,6 +81,19 @@ public static class XmlTypeInfoResolver
             ArgumentNullException.ThrowIfNull(type);
             foreach (var resolver in Resolvers)
                 if (resolver.GetTypeInfo(type) is { } info) return info;
+            return null;
+        }
+
+        public XmlTypeInfo? GetTypeInfo(Type type, XmlSerializerOptions options)
+        {
+            ArgumentNullException.ThrowIfNull(type);
+            foreach (var resolver in Resolvers)
+            {
+                XmlTypeInfo? info = resolver is IOptionsAwareXmlTypeInfoResolver aware
+                    ? aware.GetTypeInfo(type, options)
+                    : resolver.GetTypeInfo(type);
+                if (info is not null) return info;
+            }
             return null;
         }
     }

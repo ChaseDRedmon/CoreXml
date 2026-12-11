@@ -100,6 +100,8 @@ public sealed class XmlSourceGenerationOptionsAttribute : Attribute
     public bool RespectRequiredConstructorParameters { get; set; }
     /// <summary>Checks member nullable metadata; omitted settings retain false, and supplied options remain authoritative.</summary>
     public bool RespectNullableAnnotations { get; set; }
+    /// <summary>Infers polymorphic derived types from C# 15 <c>closed</c> hierarchies across the context unless opted out per type.</summary>
+    public bool InferClosedTypePolymorphism { get; set; }
 }
 
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct)]

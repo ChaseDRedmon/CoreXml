@@ -68,6 +68,7 @@ public sealed class DefaultOptionsTests
             () => options.NewLine = "\r\n",
             () => options.UseCollectionPropertyNameAsItemName = true,
             () => options.UseXsiTypeDiscriminator = true,
+            () => options.InferClosedTypePolymorphism = true,
             () => options.DefaultBufferSize = 4096
         ];
         Assert.Equal(mutations.Length, typeof(XmlSerializerOptions).GetProperties().Count(p => p.SetMethod is not null));

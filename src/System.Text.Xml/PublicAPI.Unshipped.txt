@@ -262,6 +262,11 @@ System.Text.Xml.Serialization.XmlConverter<T>
 System.Text.Xml.Serialization.XmlConverter<T>.XmlConverter() -> void
 System.Text.Xml.Serialization.XmlConverterFactory
 System.Text.Xml.Serialization.XmlConverterFactory.XmlConverterFactory() -> void
+System.Text.Xml.Serialization.XmlDerivedTypeAttribute
+System.Text.Xml.Serialization.XmlDerivedTypeAttribute.DerivedType.get -> System.Type!
+System.Text.Xml.Serialization.XmlDerivedTypeAttribute.TypeDiscriminator.get -> string?
+System.Text.Xml.Serialization.XmlDerivedTypeAttribute.XmlDerivedTypeAttribute(System.Type! derivedType) -> void
+System.Text.Xml.Serialization.XmlDerivedTypeAttribute.XmlDerivedTypeAttribute(System.Type! derivedType, string! typeDiscriminator) -> void
 System.Text.Xml.Serialization.XmlElementAttribute
 System.Text.Xml.Serialization.XmlElementAttribute.IsUnwrapped.get -> bool
 System.Text.Xml.Serialization.XmlElementAttribute.IsUnwrapped.set -> void
@@ -296,6 +301,10 @@ System.Text.Xml.Serialization.XmlObjectCreationHandling.Replace = 0 -> System.Te
 System.Text.Xml.Serialization.XmlObjectCreationHandlingAttribute
 System.Text.Xml.Serialization.XmlObjectCreationHandlingAttribute.Handling.get -> System.Text.Xml.Serialization.XmlObjectCreationHandling
 System.Text.Xml.Serialization.XmlObjectCreationHandlingAttribute.XmlObjectCreationHandlingAttribute(System.Text.Xml.Serialization.XmlObjectCreationHandling handling) -> void
+System.Text.Xml.Serialization.XmlPolymorphicAttribute
+System.Text.Xml.Serialization.XmlPolymorphicAttribute.InferClosedTypePolymorphism.get -> bool
+System.Text.Xml.Serialization.XmlPolymorphicAttribute.InferClosedTypePolymorphism.set -> void
+System.Text.Xml.Serialization.XmlPolymorphicAttribute.XmlPolymorphicAttribute() -> void
 System.Text.Xml.Serialization.XmlPropertyOrderAttribute
 System.Text.Xml.Serialization.XmlPropertyOrderAttribute.Order.get -> int
 System.Text.Xml.Serialization.XmlPropertyOrderAttribute.XmlPropertyOrderAttribute(int order) -> void
@@ -338,6 +347,8 @@ System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.IndentCharacte
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.IndentCharacter.set -> void
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.IndentSize.get -> int
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.IndentSize.set -> void
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.InferClosedTypePolymorphism.get -> bool
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.InferClosedTypePolymorphism.set -> void
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.MaxCharactersFromEntities.get -> long
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.MaxCharactersFromEntities.set -> void
 System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.MaxCharactersInDocument.get -> long
@@ -699,6 +710,8 @@ System.Text.Xml.XmlSerializerOptions.IndentCharacter.get -> char
 System.Text.Xml.XmlSerializerOptions.IndentCharacter.set -> void
 System.Text.Xml.XmlSerializerOptions.IndentSize.get -> int
 System.Text.Xml.XmlSerializerOptions.IndentSize.set -> void
+System.Text.Xml.XmlSerializerOptions.InferClosedTypePolymorphism.get -> bool
+System.Text.Xml.XmlSerializerOptions.InferClosedTypePolymorphism.set -> void
 System.Text.Xml.XmlSerializerOptions.IsReadOnly.get -> bool
 System.Text.Xml.XmlSerializerOptions.MakeReadOnly() -> void
 System.Text.Xml.XmlSerializerOptions.MakeReadOnly(bool populateMissingResolver) -> void
