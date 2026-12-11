@@ -117,10 +117,11 @@ internal static class XmlNameCharacters
         return name;
     }
 
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
     private static bool NeedsEscape(string name, int i)
     {
         char c = name[i];
-        return c == ':' || !(i == 0 ? IsFourthEditionStart(c) : IsFourthEditionCharacter(c)) ||
+        return c == ':' || !(i == 0 ? IsStart(c, fourthEdition: true) : IsCharacter(c, fourthEdition: true)) ||
             (c == '_' && IsEncodedNameEscape(name, i));
     }
 
