@@ -20,7 +20,7 @@ internal static class ReaderContentConversion
         ArgumentNullException.ThrowIfNull(destinationType);
 
         if (destinationType == typeof(string) || destinationType == typeof(object)) return value;
-        if (destinationType == typeof(byte[])) return Convert.FromBase64String(value.Trim(XmlWhitespace));
+        if (destinationType == typeof(byte[])) return Convert.FromBase64String(value);
         if (destinationType == typeof(Uri)) return ToUri(value);
         if (destinationType == typeof(TimeSpan)) return ScalarDuration.ParseReaderDuration(value);
 
@@ -87,6 +87,8 @@ internal static class ReaderContentConversion
     private static T[] ToArray<T>(string value)
     {
         string[] tokens = value.Split(XmlWhitespace, StringSplitOptions.RemoveEmptyEntries);
+        // ChangeType is identity for strings. Preserve the fresh empty-array behavior.
+        if (typeof(T) == typeof(string) && tokens.Length != 0) return (T[])(object)tokens;
         T[] result = new T[tokens.Length];
         for (int i = 0; i < tokens.Length; i++)
             result[i] = (T)ChangeType(tokens[i], typeof(T));

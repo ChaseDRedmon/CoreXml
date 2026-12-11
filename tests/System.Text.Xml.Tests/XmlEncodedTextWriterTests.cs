@@ -57,6 +57,15 @@ public sealed class XmlEncodedTextWriterTests
     }
 
     [Fact]
+    public void Dense_encoded_text_preserves_surrogate_pair_at_escape_chunk_boundary()
+    {
+        string value = "<" + new string('&', 511) + "😀\r\"\n";
+        string prefix = "&lt;" + string.Concat(Enumerable.Repeat("&amp;", 511)) + "😀&#xD;";
+        Assert.Equal(s_utf8.GetBytes(prefix + "\"\n"), XmlEncodedText.EncodeText(value.AsSpan()).EncodedUtf8Bytes.ToArray());
+        Assert.Equal(s_utf8.GetBytes(prefix + "&quot;&#xA;"), XmlEncodedText.EncodeAttributeValue(value.AsSpan()).EncodedUtf8Bytes.ToArray());
+    }
+
+    [Fact]
     public void Utf8XmlWriter_encoded_and_utf8_overloads_match_string_wire_output()
     {
         var pRoot = XmlEncodedText.EncodeQName("p:root");

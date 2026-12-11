@@ -161,9 +161,10 @@ public static class FastXmlEscape
     }
 
     /// <summary>Writes a validated XML attribute value directly as UTF-8 bytes into <paramref name="buffer"/>.</summary>
-    public static void WriteAttribute(ref FastUtf8Buffer buffer, string value)
+    public static void WriteAttribute(ref FastUtf8Buffer buffer, string value) => WriteAttribute(ref buffer, value.AsSpan());
+
+    internal static void WriteAttribute(ref FastUtf8Buffer buffer, ReadOnlySpan<char> span)
     {
-        ReadOnlySpan<char> span = value.AsSpan();
         while (!span.IsEmpty)
         {
             int idx = span.IndexOfAny(s_attrEscapables);

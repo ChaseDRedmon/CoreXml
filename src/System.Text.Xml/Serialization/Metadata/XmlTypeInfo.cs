@@ -360,6 +360,7 @@ public class XmlTypeInfo
         RootName = new XmlExpandedName(rootName, namespaceUri);
         CreateObject = createObject;
         var members = properties.OrderBy(p => p?.Order ?? 0).ToArray();
+        Lookup.EnsureCapacity(members.Length);
         PropertyArray = members;
         Properties = new ReadOnlyCollection<XmlPropertyInfo>(members);
         for (int i = 0; i < members.Length; i++)
