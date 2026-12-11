@@ -244,11 +244,12 @@ public sealed class GeneratedMetadataPropertyTests
 
     private static (Compilation Output, GeneratorDriverRunResult Run) Generate(string source)
     {
+        var parse = new CSharpParseOptions(LanguageVersion.CSharp14);
         var tree = CSharpSyntaxTree.ParseText("#nullable enable\nusing System; using System.Text.Xml; using System.Text.Xml.Serialization; using System.Text.Xml.Serialization.Metadata;\n" + source,
-            new CSharpParseOptions(LanguageVersion.CSharp14), path: "MetadataPropertyConsumer.cs");
+            parse, path: "MetadataPropertyConsumer.cs");
         var compilation = CSharpCompilation.Create("MetadataPropertyConsumer_" + Guid.NewGuid().ToString("N"), [tree], References,
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
-        GeneratorDriver driver = CSharpGeneratorDriver.Create(new XmlSerializerGenerator().AsSourceGenerator());
+        GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], parseOptions: parse);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _);
         return (output, driver.GetRunResult());
     }

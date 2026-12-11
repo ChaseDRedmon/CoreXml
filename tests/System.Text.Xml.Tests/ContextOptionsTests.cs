@@ -231,10 +231,11 @@ public sealed class ContextOptionsTests
     }
     private static (Compilation Output, GeneratorDriverRunResult Run) Generate(string source)
     {
+        var parse = new CSharpParseOptions(LanguageVersion.CSharp14);
         var compilation = CSharpCompilation.Create("ContextOptionsConsumer_" + Guid.NewGuid().ToString("N"),
-            [CSharpSyntaxTree.ParseText("#nullable enable\nusing System; using System.Text.Xml; using System.Text.Xml.Serialization;\n" + source, new CSharpParseOptions(LanguageVersion.CSharp14), path: "ContextOptionsConsumer.cs")],
+            [CSharpSyntaxTree.ParseText("#nullable enable\nusing System; using System.Text.Xml; using System.Text.Xml.Serialization;\n" + source, parse, path: "ContextOptionsConsumer.cs")],
             References, new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary, nullableContextOptions: NullableContextOptions.Enable));
-        GeneratorDriver driver = CSharpGeneratorDriver.Create(new XmlSerializerGenerator().AsSourceGenerator());
+        GeneratorDriver driver = CSharpGeneratorDriver.Create([new XmlSerializerGenerator().AsSourceGenerator()], parseOptions: parse);
         driver = driver.RunGeneratorsAndUpdateCompilation(compilation, out var output, out _); return (output, driver.GetRunResult());
     }
     private static void Valid(Compilation output, GeneratorDriverRunResult run)

@@ -38,8 +38,6 @@ public sealed class ByteMemoryScalarTests
 
     [Theory]
     [InlineData(" Z m\r\n9\tv ", "foo")]
-    [InlineData("Zh==", "f")] // Existing Convert profile accepts nonzero unused pad bits.
-    [InlineData("Zm9=", "fo")]
     [InlineData(" \t\r\n", "")]
     public void Existing_byte_array_lexical_profile_is_preserved(string base64, string expected)
     {
@@ -47,6 +45,27 @@ public sealed class ByteMemoryScalarTests
         Assert.Equal(bytes, Serializer.Deserialize<byte[]>("<Array>" + base64 + "</Array>"));
         Assert.Equal(bytes, Serializer.Deserialize<Bytes>("<Memory>" + base64 + "</Memory>").ToArray());
         Assert.Equal(bytes, Serializer.Deserialize<ReadOnlyBytes>("<ReadOnlyMemory>" + base64 + "</ReadOnlyMemory>").ToArray());
+    }
+
+    [Theory]
+    [InlineData("Zh==", "f")]
+    [InlineData("Zm9=", "fo")]
+    public void Nonzero_base64_pad_bits_follow_runtime_Convert_profile(string base64, string expected)
+    {
+#if NET11_0_OR_GREATER
+        // .NET 11 Convert.FromBase64String delegates to Base64.DecodeFromChars, which strictly
+        // rejects non-zero unused pad bits per RFC 4648 §3.5 / xs:base64Binary.
+        _ = expected;
+        Assert.Throws<FormatException>(() => Serializer.Deserialize<byte[]>("<Array>" + base64 + "</Array>"));
+        Assert.Throws<FormatException>(() => Serializer.Deserialize<Bytes>("<Memory>" + base64 + "</Memory>"));
+        Assert.Throws<FormatException>(() => Serializer.Deserialize<ReadOnlyBytes>("<ReadOnlyMemory>" + base64 + "</ReadOnlyMemory>"));
+#else
+        // .NET 10 Convert.FromBase64String accepts non-zero unused pad bits.
+        byte[] bytes = Encoding.ASCII.GetBytes(expected);
+        Assert.Equal(bytes, Serializer.Deserialize<byte[]>("<Array>" + base64 + "</Array>"));
+        Assert.Equal(bytes, Serializer.Deserialize<Bytes>("<Memory>" + base64 + "</Memory>").ToArray());
+        Assert.Equal(bytes, Serializer.Deserialize<ReadOnlyBytes>("<ReadOnlyMemory>" + base64 + "</ReadOnlyMemory>").ToArray());
+#endif
     }
 
     [Fact]

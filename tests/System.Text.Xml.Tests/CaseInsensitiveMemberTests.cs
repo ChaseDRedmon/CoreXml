@@ -174,7 +174,7 @@ public sealed class CaseInsensitiveMemberTests
             "key" => "<wire><Entry Key='x'><Value>17</Value></Entry></wire>", "nil-alias" => "<wire xmlns:xsi='http://www.w3.org/2001/XMLSchema-instance' xsi:NIL='true'/>",
             _ => "<wire xmlns='urn:wrong'/>" };
         if (string.Equals(kind, "item", StringComparison.Ordinal)) Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize(xml, options, new XmlTypeInfo<List<int>>("wire", () => [], [])));
-        else if (kind is "entry" or "value" or "key") Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize(xml, options, new XmlTypeInfo<Dictionary<string, int>>("wire", () => [], [])));
+        else if (kind is "entry" or "value" or "key") Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Serializer.Deserialize(xml, options, new XmlTypeInfo<Dictionary<string, int>>("wire", () => new(StringComparer.Ordinal), [])));
         else Assert.Throws<System.Text.Xml.XmlProcessingException>(() => Read(xml, options, info));
     }
 

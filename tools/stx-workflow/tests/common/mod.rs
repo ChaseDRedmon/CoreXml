@@ -46,10 +46,17 @@ pub fn package_inputs(root: &Path, configuration: &str) {
         fs::write(path, bytes).unwrap();
     }
     for name in ["System.Text.Xml", "System.Text.Xml.SourceGeneration"] {
-        let selected = root.join("src").join(name).join("bin").join(configuration).join("net10.0");
-        fs::create_dir_all(&selected).unwrap();
-        // Match cli.rs::package's existing payload; these are deliberately NOT real PE/PDB images.
-        fs::write(selected.join(format!("{name}.dll")), format!("{configuration}-{name}")).unwrap();
-        fs::write(selected.join(format!("{name}.pdb")), format!("mock-PDB-{configuration}-{name}")).unwrap();
+        let tfms: &[&str] = if name == "System.Text.Xml" {
+            &["net10.0", "net11.0"]
+        } else {
+            &["net10.0"]
+        };
+        for tfm in tfms {
+            let selected = root.join("src").join(name).join("bin").join(configuration).join(tfm);
+            fs::create_dir_all(&selected).unwrap();
+            // Match cli.rs::package's existing payload; these are deliberately NOT real PE/PDB images.
+            fs::write(selected.join(format!("{name}.dll")), format!("{configuration}-{name}")).unwrap();
+            fs::write(selected.join(format!("{name}.pdb")), format!("mock-PDB-{configuration}-{name}")).unwrap();
+        }
     }
 }

@@ -165,7 +165,7 @@ public sealed class TrimWarningTests
 public sealed class TrimWarningEnvelope
 {
     public List<TrimWarningLeaf> Items { get; set; } = [];
-    public Dictionary<string, TrimWarningLeaf> Map { get; set; } = [];
+    public Dictionary<string, TrimWarningLeaf> Map { get; set; } = new(StringComparer.Ordinal);
     public TrimWarningLeaf[] Array { get; set; } = [];
 }
 

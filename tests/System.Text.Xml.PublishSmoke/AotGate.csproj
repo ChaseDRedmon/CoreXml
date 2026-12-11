@@ -1,16 +1,18 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Features Condition="'$(TargetFramework)' == 'net11.0'">$(Features);runtime-async=on</Features>
     <IsPackable>false</IsPackable>
-    <RuntimeFrameworkVersion>10.0.8</RuntimeFrameworkVersion>
+    <RuntimeFrameworkVersion Condition="'$(TargetFramework)' == 'net10.0'">10.0.8</RuntimeFrameworkVersion>
+    <RuntimeFrameworkVersion Condition="'$(TargetFramework)' == 'net11.0'">11.0.0</RuntimeFrameworkVersion>
     <TargetLatestRuntimePatch>false</TargetLatestRuntimePatch>
     <RollForward>Disable</RollForward>
     <StxLibraryConfiguration Condition="'$(StxLibraryConfiguration)' == ''">Release</StxLibraryConfiguration>
-    <StxRuntimeAssembly Condition="'$(StxRuntimeAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml/bin/$(StxLibraryConfiguration)/net10.0/System.Text.Xml.dll</StxRuntimeAssembly>
+    <StxRuntimeAssembly Condition="'$(StxRuntimeAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.dll</StxRuntimeAssembly>
     <StxGeneratorAssembly Condition="'$(StxGeneratorAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.SourceGeneration/bin/$(StxLibraryConfiguration)/net10.0/System.Text.Xml.SourceGeneration.dll</StxGeneratorAssembly>
-    <StxHttpAssembly Condition="'$(StxHttpAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Net.Http.Xml/bin/$(StxLibraryConfiguration)/net10.0/System.Net.Http.Xml.dll</StxHttpAssembly>
-    <StxAspNetCoreAssembly Condition="'$(StxAspNetCoreAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.AspNetCore/bin/$(StxLibraryConfiguration)/net10.0/System.Text.Xml.AspNetCore.dll</StxAspNetCoreAssembly>
+    <StxHttpAssembly Condition="'$(StxHttpAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Net.Http.Xml/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Net.Http.Xml.dll</StxHttpAssembly>
+    <StxAspNetCoreAssembly Condition="'$(StxAspNetCoreAssembly)' == ''">$(MSBuildThisFileDirectory)../../src/System.Text.Xml.AspNetCore/bin/$(StxLibraryConfiguration)/$(TargetFramework)/System.Text.Xml.AspNetCore.dll</StxAspNetCoreAssembly>
     <!-- P6.4 (#517) strict zero-warning trim & NativeAOT gate for source-generated consumers. -->
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>

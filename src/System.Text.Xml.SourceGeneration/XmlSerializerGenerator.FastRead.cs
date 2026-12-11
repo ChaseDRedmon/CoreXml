@@ -177,7 +177,7 @@ public sealed partial class XmlSerializerGenerator
     private static string? IsReadSupportedCollectionItem(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
         HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol itemType, bool fastBase64)
     {
-        if (UnwrapNullable(coreAssembly, itemType) != itemType) return "collection item type is nullable; use a non-nullable element type";
+        if (!SymbolEqualityComparer.Default.Equals(UnwrapNullable(coreAssembly, itemType), itemType)) return "collection item type is nullable; use a non-nullable element type";
         if (itemType is INamedTypeSymbol named)
         {
             if (IsReadSupportedScalar(coreAssembly, named)) return null;
@@ -198,7 +198,7 @@ public sealed partial class XmlSerializerGenerator
     private static string? IsWriteSupportedCollectionItem(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
         HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol itemType, bool extendedWriteScalars, bool fastBase64)
     {
-        if (UnwrapNullable(coreAssembly, itemType) != itemType) return "collection item type is nullable; use a non-nullable element type";
+        if (!SymbolEqualityComparer.Default.Equals(UnwrapNullable(coreAssembly, itemType), itemType)) return "collection item type is nullable; use a non-nullable element type";
         if (itemType is INamedTypeSymbol named)
         {
             if (IsWriteSupportedScalar(coreAssembly, named, extendedWriteScalars)) return null;

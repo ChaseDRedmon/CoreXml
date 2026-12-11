@@ -1395,7 +1395,9 @@ public sealed class WcfBclInteropContractsTests
             catch (Exception ex) { observed = ex; }
         });
 
-        var completed = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(2)));
+        using var delayCts = new CancellationTokenSource();
+        var completed = await Task.WhenAny(task, Task.Delay(TimeSpan.FromSeconds(2), delayCts.Token));
+        await delayCts.CancelAsync();
         faulty.AbortLoop();
         Assert.Same(task, completed);
         await task;

@@ -25,10 +25,13 @@ fn dir() -> PathBuf {
     p
 }
 fn package(root: &Path, name: &str, configuration: &str) {
-    let dll = if name == GENERATOR {
-        format!("analyzers/dotnet/cs/{name}.dll")
+    let dlls: Vec<(String, &str)> = if name == GENERATOR {
+        vec![(format!("analyzers/dotnet/cs/{name}.dll"), "net10.0")]
     } else {
-        format!("lib/net10.0/{name}.dll")
+        vec![
+            (format!("lib/net10.0/{name}.dll"), "net10.0"),
+            (format!("lib/net11.0/{name}.dll"), "net11.0"),
+        ]
     };
     let description = if name == GENERATOR {
         "Source generator for System.Text.Xml contracts."
@@ -38,7 +41,11 @@ fn package(root: &Path, name: &str, configuration: &str) {
     let mut zip = ZipWriter::new(fs::File::create(root.join(format!("{name}.nupkg"))).unwrap());
     // Deliberately non-runtime mock DLL bytes, not a compiled package consumer.
     let fixture = format!("{configuration}-{name}");
-    for(path,bytes)in[(dll,fixture.as_bytes()),("README.md".into(),b"fixture readme".as_slice()),(format!("{name}.nuspec"),format!("<package xmlns=\"urn:nuget\"><metadata><id>{name}</id><version>0.0.0-local</version><readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/System.Text.Xml\"/><description>{description}</description></metadata></package>").as_bytes())] {
+    for (dll, _) in &dlls {
+        zip.start_file(dll, SimpleFileOptions::default()).unwrap();
+        zip.write_all(fixture.as_bytes()).unwrap();
+    }
+    for(path,bytes)in[("README.md".into(),b"fixture readme".as_slice()),(format!("{name}.nuspec"),format!("<package xmlns=\"urn:nuget\"><metadata><id>{name}</id><version>0.0.0-local</version><readme>README.md</readme><repository type=\"git\" url=\"https://github.com/ChaseDRedmon/System.Text.Xml\"/><description>{description}</description></metadata></package>").as_bytes())] {
         zip.start_file(path,SimpleFileOptions::default()).unwrap();zip.write_all(bytes).unwrap();
     }
     if name == RUNTIME {
@@ -46,14 +53,16 @@ fn package(root: &Path, name: &str, configuration: &str) {
         zip.write_all(&fs::read(root.join("src/System.Text.Xml/DOTNET-LICENSE.txt")).unwrap()).unwrap();
     }
     zip.finish().unwrap();
-    let built = root
-        .join("src")
-        .join(name)
-        .join("bin")
-        .join(configuration)
-        .join("net10.0");
-    fs::create_dir_all(&built).unwrap();
-    fs::write(built.join(format!("{name}.dll")), fixture).unwrap();
+    for (_, tfm) in &dlls {
+        let built = root
+            .join("src")
+            .join(name)
+            .join("bin")
+            .join(configuration)
+            .join(tfm);
+        fs::create_dir_all(&built).unwrap();
+        fs::write(built.join(format!("{name}.dll")), &fixture).unwrap();
+    }
 }
 fn setup(pc: &str) -> PathBuf {
     let root = dir();

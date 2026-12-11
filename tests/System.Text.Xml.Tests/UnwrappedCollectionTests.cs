@@ -130,7 +130,7 @@ public sealed class InvalidBytesUnwrappedModel
 public sealed class InvalidDictionaryUnwrappedModel
 {
     [XmlElement("Map", IsUnwrapped = true)]
-    public Dictionary<string, int> Map { get; set; } = [];
+    public Dictionary<string, int> Map { get; set; } = new(StringComparer.Ordinal);
 }
 
 [XmlRoot("CycleUnwrapped")]

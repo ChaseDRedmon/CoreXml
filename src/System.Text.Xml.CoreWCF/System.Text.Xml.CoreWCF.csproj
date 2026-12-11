@@ -1,11 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
     <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <!-- Upstream CoreWCF 1.9.2 is not NativeAOT-compatible (uses reflection/emit dispatch), so IsAotCompatible is intentionally omitted; trim and AOT analyzers remain enabled so our adapter stays warning-free. -->
     <EnableTrimAnalyzer>true</EnableTrimAnalyzer>
     <EnableAotAnalyzer>true</EnableAotAnalyzer>
     <Description>SOAP operation serialization for CoreWCF using System.Text.Xml. Integrates through public CoreWCF extension points (no fork, no private reflection).</Description>
-    <!-- net11.0 is a dual-target build; it is excluded from the main System.Text.Xml.slnx so the repository's 10.0.300 CI pin stays green. Built and packed with the .NET 11 SDK (see System.Text.Xml.CoreWCF.slnx). -->
+    <!-- Built and tested independently via System.Text.Xml.CoreWCF.slnx (isolating CoreWCF dependencies from the zero-dependency core solution). -->
     <IsPackable>true</IsPackable>
     <PackageReadmeFile>README.md</PackageReadmeFile>
     <GenerateDocumentationFile>true</GenerateDocumentationFile>
