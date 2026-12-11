@@ -193,6 +193,17 @@ public sealed class UnionContractsTests
     }
 
     [Fact]
+    public void Schema_projection_rejects_class_unions_even_with_an_empty_member_snapshot()
+    {
+        var union = new ManualPetResolver().GetTypeInfo(typeof(ManualClassUnion))!;
+        Assert.True(union.IsUnion);
+        Assert.Empty(union.Properties);
+        var options = new XmlSerializerOptions();
+        Assert.Throws<NotSupportedException>(() => Schema.XmlSchemaProjection.Export(union, options));
+        Assert.True(options.IsReadOnly);
+    }
+
+    [Fact]
     public void ManualUnion_Tagged_RoundTrips_Object_Scalar_Default_And_Null_WithReflectionDisabled()
     {
         var options = new XmlSerializerOptions

@@ -20,7 +20,8 @@ internal static partial class ReaderContentConversion
         ArgumentNullException.ThrowIfNull(destinationType);
 
         if (destinationType == typeof(string) || destinationType == typeof(object)) return value;
-        if (destinationType == typeof(byte[])) return Convert.FromBase64String(value.Trim(XmlWhitespace));
+        // Convert already accepts XML whitespace throughout a scalar Base64 value.
+        if (destinationType == typeof(byte[])) return Convert.FromBase64String(value);
         if (destinationType == typeof(Uri)) return ToUri(value);
         if (destinationType == typeof(TimeSpan)) return ScalarDuration.ParseReaderDuration(value);
 
@@ -60,7 +61,12 @@ internal static partial class ReaderContentConversion
             // destination produces a vector. byte[] above remains a single Base64 value.
             Type? itemType = destinationType.GetElementType();
             if (itemType == typeof(object)) return ToArray<object>(value);
-            if (itemType == typeof(string)) return ToArray<string>(value);
+            if (itemType == typeof(string))
+            {
+                // Split already produces the correct vector. Keep empty results independently owned.
+                string[] tokens = value.Split(XmlWhitespace, StringSplitOptions.RemoveEmptyEntries);
+                return tokens.Length == 0 ? new string[tokens.Length] : tokens;
+            }
             if (itemType == typeof(bool)) return ToArray<bool>(value);
             if (itemType == typeof(byte)) return ToArray<byte>(value);
             if (itemType == typeof(byte[])) return DecodeBase64List(value);
