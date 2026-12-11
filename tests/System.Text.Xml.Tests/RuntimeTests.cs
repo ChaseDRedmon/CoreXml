@@ -314,7 +314,7 @@ public sealed class RuntimeTests
         Assert.Throws<NotSupportedException>(() => Serializer.Serialize<InheritedBase>(new InheritedRecord()));
     }
 
-    public class NamespacedDictionary { [XmlElement("values", Namespace = "urn:dict")] public Dictionary<string, int> Values { get; set; } = []; }
+    public class NamespacedDictionary { [XmlElement("values", Namespace = "urn:dict")] public Dictionary<string, int> Values { get; set; } = new(StringComparer.Ordinal); }
     [XmlRoot("r", Namespace = "urn:r")]
     public class NamespaceModel
     {

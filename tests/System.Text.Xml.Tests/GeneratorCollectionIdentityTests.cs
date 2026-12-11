@@ -3569,9 +3569,13 @@ public class GeneratorCollectionIdentityTests
             Assert.DoesNotContain("new global::System.Collections.Generic.Dictionary<", tree.ToString());
         }
         // An alias-only genuine framework symbol cannot be emitted through global::.
-        var aliasOnly = probeReferences.Select(r => r is PortableExecutableReference p && string.Equals(p.FilePath, typeof(ConcurrentDictionary<,>).Assembly.Location, StringComparison.Ordinal)
-            ? p.WithProperties(p.Properties.WithAliases(["framework"])) : r).ToArray();
-        Generate("extern alias framework; " + model.Replace("global::", "framework::", StringComparison.Ordinal), false, aliasOnly);
+        // On .NET 11, ConcurrentDictionary<,> moved into System.Private.CoreLib, which cannot be hidden from global::.
+        if (typeof(ConcurrentDictionary<,>).Assembly != typeof(object).Assembly)
+        {
+            var aliasOnly = probeReferences.Select(r => r is PortableExecutableReference p && string.Equals(p.FilePath, typeof(ConcurrentDictionary<,>).Assembly.Location, StringComparison.Ordinal)
+                ? p.WithProperties(p.Properties.WithAliases(["framework"])) : r).ToArray();
+            Generate("extern alias framework; " + model.Replace("global::", "framework::", StringComparison.Ordinal), false, aliasOnly);
+        }
         Generate("public class Derived : " + dictionary + "<string,int> {} public class Model { public Derived Value {get;set;} = null!; }", false);
         Generate("public class Model { public " + dictionary + "<int,int> Value {get;set;} = null!; }", false);
         Generate("", false, root: dictionary + "<string,int>");
@@ -4256,7 +4260,7 @@ public class CollectionIdentityPayload { public int Number { get; set; } }
 public class CollectionIdentityModel
 {
     public IList<CollectionIdentityPayload> Items { get; set; } = [];
-    public Dictionary<string, List<CollectionIdentityPayload>> Map { get; set; } = [];
+    public Dictionary<string, List<CollectionIdentityPayload>> Map { get; set; } = new(StringComparer.Ordinal);
 }
 [XmlSerializable(typeof(CollectionIdentityModel))]
 public partial class CollectionIdentityContext : XmlSerializerContext { }

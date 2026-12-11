@@ -459,11 +459,12 @@ public static class HttpContentXmlExtensions
             return xml;
         }
 
-        int eqIdx = decl.IndexOf('=', encIdx);
-        if (eqIdx < 0)
+        int eqOffset = decl.AsSpan(encIdx).IndexOf('=');
+        if (eqOffset < 0)
         {
             return xml;
         }
+        int eqIdx = encIdx + eqOffset;
 
         int qStart = eqIdx + 1;
         while (qStart < decl.Length && char.IsWhiteSpace(decl[qStart]))
@@ -477,11 +478,12 @@ public static class HttpContentXmlExtensions
         }
 
         char quote = decl[qStart];
-        int qEnd = decl.IndexOf(quote, qStart + 1);
-        if (qEnd < 0)
+        int qEndOffset = decl.AsSpan(qStart + 1).IndexOf(quote);
+        if (qEndOffset < 0)
         {
             return xml;
         }
+        int qEnd = qStart + 1 + qEndOffset;
 
         return string.Concat(xml.AsSpan(0, qStart + 1), "UTF-8", xml.AsSpan(qEnd));
     }

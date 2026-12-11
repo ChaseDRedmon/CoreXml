@@ -802,8 +802,15 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
     for name in [RUNTIME, GENERATOR] {
         let selected = root.join("src").join(name).join("bin").join(&pc);
         required_package_input(&selected, true)?;
-        for extension in ["dll", "pdb"] {
-            required_package_input(&selected.join("net10.0").join(format!("{name}.{extension}")), false)?;
+        let tfms: &[&str] = if name == RUNTIME {
+            &["net10.0", "net11.0"]
+        } else {
+            &["net10.0"]
+        };
+        for tfm in tfms {
+            for extension in ["dll", "pdb"] {
+                required_package_input(&selected.join(tfm).join(format!("{name}.{extension}")), false)?;
+            }
         }
         pin_package_path(&selected, false, &mut evidence,
             &format!("{name}-selected-PE-PDB"), &mut pins)?;
@@ -811,18 +818,32 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
     let mut commands = Vec::new();
     let mut packages = Vec::new();
     for name in [RUNTIME, GENERATOR] {
-        let dll = if name == GENERATOR {
-            format!("analyzers/dotnet/cs/{name}.dll")
+        let expected_dlls: Vec<(String, PathBuf)> = if name == GENERATOR {
+            vec![(
+                format!("analyzers/dotnet/cs/{name}.dll"),
+                root.join("src")
+                    .join(name)
+                    .join("bin")
+                    .join(&pc)
+                    .join("net10.0")
+                    .join(format!("{name}.dll")),
+            )]
         } else {
-            format!("lib/net10.0/{name}.dll")
+            ["net10.0", "net11.0"]
+                .into_iter()
+                .map(|tfm| {
+                    (
+                        format!("lib/{tfm}/{name}.dll"),
+                        root.join("src")
+                            .join(name)
+                            .join("bin")
+                            .join(&pc)
+                            .join(tfm)
+                            .join(format!("{name}.dll")),
+                    )
+                })
+                .collect()
         };
-        let built = root
-            .join("src")
-            .join(name)
-            .join("bin")
-            .join(&pc)
-            .join("net10.0")
-            .join(format!("{name}.dll"));
         let mut a = vec![
             "pack".into(),
             root.join("src")
@@ -865,13 +886,17 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         let names = (0..zip.len())
             .map(|i| Ok(zip.by_index(i)?.name()?.into_owned()))
             .collect::<Result<Vec<_>, zip::result::ZipError>>()?;
+        let mut actual_dlls: Vec<String> = names
+            .iter()
+            .filter(|n| n.ends_with(".dll"))
+            .cloned()
+            .collect();
+        actual_dlls.sort();
+        let mut expected_dll_names: Vec<String> =
+            expected_dlls.iter().map(|(path, _)| path.clone()).collect();
+        expected_dll_names.sort();
         require(
-            names
-                .iter()
-                .filter(|n| n.ends_with(".dll"))
-                .cloned()
-                .collect::<Vec<_>>()
-                == vec![dll.clone()],
+            actual_dlls == expected_dll_names,
             format!("Unexpected DLL payload: {names:?}"),
         )?;
         let mut ns = Vec::new();
@@ -917,13 +942,15 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
                 "Generator must have analyzer assets only",
             )?;
         }
-        let mut payload = Vec::new();
-        zip.by_name(&dll)?.read_to_end(&mut payload)?;
-        require(
-            payload == fs::read(&built)?,
-            "Package payload differs from built DLL",
-        )?;
-        packages.push(json!({"id":name,"version":version,"sha256":sha(&fs::read(nupkg)?),"files":names,"dll":dll,"readme_sha256":sha(&readme),"repository":repository,"description":description}));
+        for (dll, built) in &expected_dlls {
+            let mut payload = Vec::new();
+            zip.by_name(dll)?.read_to_end(&mut payload)?;
+            require(
+                payload == fs::read(built)?,
+                format!("Package payload differs from built DLL: {dll}"),
+            )?;
+        }
+        packages.push(json!({"id":name,"version":version,"sha256":sha(&fs::read(nupkg)?),"files":names,"dll":expected_dll_names[0],"dlls":expected_dll_names,"readme_sha256":sha(&readme),"repository":repository,"description":description}));
     }
     let config_path = work.join("NuGet.Config");
     fs::write(
@@ -933,8 +960,14 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
             xml_escape(&feed.display().to_string())
         ),
     )?;
+    let consumer_global_json = work.join("global.json");
+    fs::write(
+        &consumer_global_json,
+        "{\"sdk\":{\"version\":\"10.0.300\",\"rollForward\":\"latestPatch\"}}\n",
+    )?;
     pin_package_path(&feed, false, &mut evidence, "complete-feed", &mut pins)?;
     pin_package_path(&config_path, false, &mut evidence, "nuget-config", &mut pins)?;
+    pin_package_path(&consumer_global_json, false, &mut evidence, "consumer-global-json", &mut pins)?;
     let props = [
         "-p:NuGetAudit=false",
         "-p:UseSharedCompilation=false",
@@ -991,7 +1024,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         restore.extend(props.iter().map(|x| x.to_string()));
         check_package_pins(&pins)?;
         command_with_evidence(
-            root,
+            &work,
             &output,
             &mut evidence,
             &mut commands,
@@ -1055,7 +1088,7 @@ pub fn run(root: &Path, args: &[String]) -> Result<(), Box<dyn Error>> {
         check_package_pins(&pins)?;
         evidence.save(&format!("{name}-pre-build-membership.json"), &restored)?;
         command_with_evidence(
-            root,
+            &work,
             &output,
             &mut evidence,
             &mut commands,

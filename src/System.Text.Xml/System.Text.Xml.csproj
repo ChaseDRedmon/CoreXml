@@ -1,6 +1,7 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFramework>net10.0</TargetFramework>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>
     <IsAotCompatible>true</IsAotCompatible>
     <Description>XML-first serialization with cached and generated contracts.</Description>
     <IsPackable>true</IsPackable>
@@ -35,6 +36,7 @@
     <InternalsVisibleTo Include="System.Text.Xml.AspNetCore" />
     <InternalsVisibleTo Include="XmlConformance" />
     <None Include="../../README.md" Pack="true" PackagePath="/" />
-    <None Update="DOTNET-LICENSE.txt" Pack="true" PackagePath="/" />
+    <None Remove="DOTNET-LICENSE.txt" />
+    <None Include="DOTNET-LICENSE.txt" Pack="true" PackagePath="/" />
   </ItemGroup>
 </Project>

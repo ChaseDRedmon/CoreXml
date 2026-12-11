@@ -182,6 +182,6 @@ public sealed class InterfaceLifecycleModel : IXmlOnSerializing, IXmlOnSerialize
     public void OnDeserializing() { Call("before-read"); _v = 100; }
     public void OnDeserialized() { Call("after-read"); _v++; }
 }
-public sealed class InterfaceEnvelope { public InterfaceLifecycleModel Direct { get; set; } = null!; public List<InterfaceLifecycleModel> Items { get; set; } = []; public Dictionary<string, InterfaceLifecycleModel> Map { get; set; } = []; }
+public sealed class InterfaceEnvelope { public InterfaceLifecycleModel Direct { get; set; } = null!; public List<InterfaceLifecycleModel> Items { get; set; } = []; public Dictionary<string, InterfaceLifecycleModel> Map { get; set; } = new(StringComparer.Ordinal); }
 [XmlSerializable(typeof(InterfaceLifecycleModel))] [XmlSerializable(typeof(InterfaceEnvelope))]
 public partial class TestContext;

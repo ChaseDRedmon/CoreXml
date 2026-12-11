@@ -359,7 +359,7 @@ internal sealed partial class InternalSubsetReader(ParserInput input,
     {
         if (PredefinedCharacter(name) is not char expected) return;
         if (name is not ("lt" or "amp") && replacement.Length == 1 && replacement[0] == expected) return;
-        if (replacement.StartsWith("&#", StringComparison.Ordinal) && replacement.EndsWith(';'))
+        if (replacement.StartsWith("&#", StringComparison.Ordinal) && replacement[^1] == ';')
         {
             var digits = replacement.AsSpan(2, replacement.Length - 3);
             bool hex = digits.StartsWith("x", StringComparison.Ordinal);

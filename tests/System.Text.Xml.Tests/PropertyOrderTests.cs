@@ -138,7 +138,7 @@ public sealed class PropertyOrderTests
     public sealed class OrderedModel
     {
         [XmlIgnore] public List<string> Trace { get; } = [];
-        [XmlIgnore] public Dictionary<string, int> Seen { get; } = [];
+        [XmlIgnore] public Dictionary<string, int> Seen { get; } = new(StringComparer.Ordinal);
         private int Get(string name, int value) { Trace.Add(name); return value; }
         [XmlElement("tail"), XmlPropertyOrder(int.MaxValue)] public int Tail { get => Get("tail", 1); set => Seen["tail"] = value; }
         [XmlAttribute("a-last"), XmlPropertyOrder(int.MaxValue)] public int ALast { get => Get("a-last", 2); set => Seen["a-last"] = value; }

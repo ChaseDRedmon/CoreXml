@@ -7,6 +7,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 ## [Unreleased]
 
 ### Added
+- **Milestone P7A — `.NET 11` multi-targeting & Runtime Async V2 (`#130`):**
+  - Pinned `.NET 11.0.100` GA SDK in `global.json` and multi-targeted all four runtime packages (`System.Text.Xml`, `System.Net.Http.Xml`, `System.Text.Xml.AspNetCore`, `System.Text.Xml.CoreWCF`) to `net10.0;net11.0` with `runtime-async=on` scoped strictly to `net11.0` (`117` runtime-async methods and `0` compiler `AsyncStateMachineAttribute` structs in `System.Text.Xml.dll`, reducing assembly size by `-18.2%`; `-28.0%` in `System.Net.Http.Xml.dll`; `-12.5%` in `System.Text.Xml.AspNetCore.dll`).
+  - Migrated `System.Text.Xml.SourceGeneration` to `Microsoft.CodeAnalysis.CSharp` `5.3.0` (`EnforceExtendedAnalyzerRules=true`, `AnalyzerReleases.*.md`, `RS1024` fixes) so the single `net10.0` analyzer asset works across both `.NET 10.0.300` (Roslyn `5.6.0`) and `.NET 11.0.100` (Roslyn `5.12.0`) compiler hosts.
+  - Verified dual-SDK package-only consumers (`net10.0` on SDK `10.0.300` and `net11.0` on SDK `11.0.100`), zero-warning Trimmed & NativeAOT execution on both `net10.0` and `net11.0` (`AotGate`), PE metadata / yielding suspension tests (`RuntimeAsyncVerificationTests`), and controlled `net11.0` runtime-async vs. conventional lowering benchmarks.
 - **Milestone P6 — Stable 1.0 readiness (`#515`–`#518`, `#522`):**
   - Overhauled `System.Text.Xml.SourceGeneration` with `CompilationSymbolCache`/`BindingCache`/`ModelFactsCache` caching and a declarative `ref struct`-scoped `SourceWriter` (`#522`), plus hot-path static `ThrowHelper` migration across core readers/writers/serializers for JIT inlining.
   - Added full-graph streaming `PipeWriter` serialization with bounded `FlushThreshold` backpressure across `ReflectionFastWrite.Streaming` and `XmlSerializerGenerator.PipeStream` (`#515`).

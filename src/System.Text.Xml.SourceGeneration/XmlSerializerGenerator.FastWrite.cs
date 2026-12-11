@@ -1136,7 +1136,7 @@ public sealed partial class XmlSerializerGenerator
     {
         var t = UnwrapNullable(coreAssembly, type);
         if (!(t is INamedTypeSymbol named)) throw new InvalidOperationException("Unsupported scalar type in fast serializer.");
-        var expr = (t != type && t.IsValueType) ? valueExpr + ".Value" : valueExpr;
+        var expr = (!SymbolEqualityComparer.Default.Equals(t, type) && t.IsValueType) ? valueExpr + ".Value" : valueExpr;
         switch (named.SpecialType)
         {
             case SpecialType.System_Boolean:

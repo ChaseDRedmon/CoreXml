@@ -164,7 +164,7 @@ public sealed class ShouldSerializeTests
     private static XmlPropertyInfo Member(string name, Type type, object? value, XmlMemberKind kind, int order, bool decision, bool required = false) => new(name, type,
         o => { ((Model)o).Trace.Add("get:" + name); return value; }, (o,v) => ((Model)o).Seen[name] = v, kind, "", required, order,
         (o,v) => { ((Model)o).Trace.Add("predicate:" + name); Assert.Same(value, v); return decision; });
-    public sealed class Model { public string Current { get; set; } = ""; public List<string> Trace { get; } = []; public Dictionary<string, object?> Seen { get; } = []; }
+    public sealed class Model { public string Current { get; set; } = ""; public List<string> Trace { get; } = []; public Dictionary<string, object?> Seen { get; } = new(StringComparer.Ordinal); }
     public sealed class Outer { }
     private sealed class FixedResolver(XmlTypeInfo info) : IXmlTypeInfoResolver { public XmlTypeInfo? GetTypeInfo(Type type) => type == info.Type ? info : null; }
     private sealed class ModelConverter : XmlConverter<Model> { public int Writes; public override Model Read(CoreXmlReader reader, XmlSerializerOptions options) { Assert.Equal("opaque", reader.ReadElementContentAsString()); return new Model(); } public override void Write(global::System.Text.Xml.CoreXmlWriter writer, Model value, XmlSerializerOptions options) { Writes++; writer.WriteString("opaque"); } }
