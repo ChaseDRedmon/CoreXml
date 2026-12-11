@@ -3,12 +3,14 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Net.Http.Xml;
+using System.Numerics;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Xml;
 using System.Text.Xml.AspNetCore;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
+using System.Xml.Linq;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Http.Features;
 using Microsoft.AspNetCore.Mvc;
@@ -308,7 +310,45 @@ internal static class AotGateProgram
         Require(seedBack is not null && seedBack.Host == "aot-host" && seedBack.Port == 9090,
             "AOT P7E PreserveInitOnlyPropertyDefaults failed");
 
+        // P7F (#136): naming policies, type-level ignore, open generic [XmlConverter], IReadOnlySet<T>, and [XmlExtensionData] under NativeAOT/trimming
+        var p7fContext = P7FGateContext.Default;
+        var p7fVal = new GateP7FModel
+        {
+            ReleaseVersion = "11.0",
+            OptionalNote = null,
+            Tags = new HashSet<string>(StringComparer.Ordinal) { "aot", "p7f" },
+            Wrapped = new GateP7FBox<int>(55),
+            Token = new GateP7FFactoryToken("tok"),
+            Overflow = new XElement("Overflow", new XAttribute("x", "1"), new XElement("Extra", "v"))
+        };
+        string p7fXml = Serializer.Serialize(p7fVal, p7fContext);
+        Require(p7fXml.Contains("<release_version>11.0</release_version>", StringComparison.Ordinal) &&
+            !p7fXml.Contains("optional_note", StringComparison.Ordinal) &&
+            p7fXml.Contains("<wrapped>box:55</wrapped>", StringComparison.Ordinal) &&
+            p7fXml.Contains("<token>fac:tok</token>", StringComparison.Ordinal) &&
+            p7fXml.Contains("<Extra>v</Extra>", StringComparison.Ordinal),
+            "AOT P7F serialize failed");
+        GateP7FModel? p7fBack = Serializer.Deserialize<GateP7FModel>(p7fXml, p7fContext);
+        Require(p7fBack is not null && p7fBack.ReleaseVersion == "11.0" && p7fBack.Tags is { Count: 2 } &&
+            p7fBack.Wrapped is { Value: 55 } && p7fBack.Token is { Text: "tok" } &&
+            p7fBack.Overflow?.Attribute("x")?.Value == "1" &&
+            p7fBack.Overflow?.Element("Extra")?.Value == "v",
+            "AOT P7F deserialize failed");
+
 #if NET11_0_OR_GREATER
+        var p7fNumCtx = P7FNet11GateContext.Default;
+        var numVal = new GateP7FNet11Numeric
+        {
+            Bf = (BFloat16)2.5f,
+            D128 = Decimal128.PositiveInfinity,
+            Scores = new Dictionary<BFloat16, int> { [(BFloat16)1.0f] = 10, [BFloat16.NegativeInfinity] = -1 }
+        };
+        string numXml = Serializer.Serialize(numVal, p7fNumCtx);
+        Require(numXml.Contains("<D128>INF</D128>", StringComparison.Ordinal) && numXml.Contains("key=\"-INF\"", StringComparison.Ordinal),
+            "AOT P7F net11 numeric serialize failed");
+        var numBack = Serializer.Deserialize<GateP7FNet11Numeric>(numXml, p7fNumCtx);
+        Require(numBack is not null && Decimal128.IsPositiveInfinity(numBack.D128) && numBack.Scores![BFloat16.NegativeInfinity] == -1,
+            "AOT P7F net11 numeric deserialize failed");
         // Source-generated C# 15 unions + boxing-free custom [Union] with reflection disabled under NativeAOT/trimming
         var unionContext = UnionGateContext.Default;
 
@@ -731,3 +771,70 @@ public sealed class GateP7EInitSeed
 [XmlSerializable(typeof(GateP7ESecret))]
 [XmlSerializable(typeof(GateP7EInitSeed))]
 public partial class P7EGateContext : XmlSerializerContext;
+
+public sealed class GateP7FBoxConverter<T> : XmlConverter<GateP7FBox<T>>
+{
+    public override GateP7FBox<T> Read(CoreXmlReader reader, XmlSerializerOptions options)
+    {
+        string text = reader.ReadElementContentAsString();
+        object parsed = typeof(T) == typeof(int) ? int.Parse(text[4..], System.Globalization.CultureInfo.InvariantCulture) : text[4..];
+        return new GateP7FBox<T>((T)parsed);
+    }
+
+    public override void Write(CoreXmlWriter writer, GateP7FBox<T> value, XmlSerializerOptions options) =>
+        writer.WriteString("box:" + value.Value);
+}
+
+[XmlConverter(typeof(GateP7FBoxConverter<>))]
+public sealed class GateP7FBox<T>(T value)
+{
+    public T Value { get; } = value;
+}
+
+public sealed class GateP7FTokenConverter : XmlConverter<GateP7FFactoryToken>
+{
+    public override GateP7FFactoryToken Read(CoreXmlReader reader, XmlSerializerOptions options)
+        => new(reader.ReadElementContentAsString().Replace("fac:", "", StringComparison.Ordinal));
+    public override void Write(CoreXmlWriter writer, GateP7FFactoryToken value, XmlSerializerOptions options)
+        => writer.WriteString("fac:" + value.Text);
+}
+
+public sealed class GateP7FTokenFactory : XmlConverterFactory
+{
+    public override bool CanConvert(Type typeToConvert) => typeToConvert == typeof(GateP7FFactoryToken);
+    public override XmlConverter CreateConverter(Type typeToConvert, XmlSerializerOptions options) => new GateP7FTokenConverter();
+}
+
+[XmlConverter(typeof(GateP7FTokenFactory))]
+public sealed class GateP7FFactoryToken(string text)
+{
+    public string Text { get; } = text;
+}
+
+[XmlNamingPolicy(XmlKnownNamingPolicy.SnakeCaseLower)]
+[XmlIgnore(Condition = XmlIgnoreCondition.WhenWritingNull)]
+public sealed class GateP7FModel
+{
+    public string ReleaseVersion { get; set; } = string.Empty;
+    public string? OptionalNote { get; set; }
+    public IReadOnlySet<string>? Tags { get; set; }
+    public GateP7FBox<int>? Wrapped { get; set; }
+    public GateP7FFactoryToken? Token { get; set; }
+    [XmlExtensionData]
+    public XElement? Overflow { get; set; }
+}
+
+[XmlSerializable(typeof(GateP7FModel))]
+public partial class P7FGateContext : XmlSerializerContext;
+
+#if NET11_0_OR_GREATER
+public sealed class GateP7FNet11Numeric
+{
+    public BFloat16 Bf { get; set; }
+    public Decimal128 D128 { get; set; }
+    public Dictionary<BFloat16, int>? Scores { get; set; }
+}
+
+[XmlSerializable(typeof(GateP7FNet11Numeric))]
+public partial class P7FNet11GateContext : XmlSerializerContext;
+#endif

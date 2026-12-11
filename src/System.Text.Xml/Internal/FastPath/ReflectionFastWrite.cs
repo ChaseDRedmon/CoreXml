@@ -512,7 +512,9 @@ internal static partial class ReflectionFastWrite
             return false;
 
         XmlTypeInfo info = rootInfo is not null && rootInfo.Type == type ? rootInfo : options.GetTypeInfoCore(type);
-        if (info.PolymorphicBase is not null || info.IsUnion || info.SerializeHandler is not null) return false;
+        if (info.PolymorphicBase is not null || info.IsUnion || info.SerializeHandler is not null ||
+            info.Converter is not null || info.ExtensionData is not null || info.HasMemberConverters ||
+            options.FindConverter(type, rootInfo) is not null) return false;
 
         bool allowNested = rootInfo is null &&
             options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or XmlSerializerContext;
@@ -552,6 +554,8 @@ internal static partial class ReflectionFastWrite
         Type type = info.Type;
         if (!type.IsClass || type == typeof(object) || type.IsAbstract ||
             info.PolymorphicBase is not null || info.IsUnion || info.HasCallbacks ||
+            info.Converter is not null || info.ExtensionData is not null || info.HasMemberConverters ||
+            options.FindConverter(type, info) is not null ||
             Scalar.IsSupported(type) || typeof(IEnumerable).IsAssignableFrom(type))
             return null;
 
@@ -580,7 +584,7 @@ internal static partial class ReflectionFastWrite
             for (int i = 0; i < props.Length; i++)
             {
                 XmlPropertyInfo p = props[i];
-                if (p.ShouldSerialize is not null || p.IsRequired || p.DefaultValueTest is not null) return null;
+                if (p.ShouldSerialize is not null || p.IsRequired || p.DefaultValueTest is not null || p.Converter is not null) return null;
                 if (p.IgnoreCondition is not null) return null;
 
                 PropertyInfo? autoProp = RuntimeFeature.IsDynamicCodeSupported ? ResolveAutoProperty(type, p) : null;

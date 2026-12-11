@@ -13,7 +13,7 @@ public static partial class XmlSerializer
     internal static XmlExpandedName ResolveUnionCaseRootName(Type caseType, XmlSerializerOptions options)
     {
         Type actual = Nullable.GetUnderlyingType(caseType) ?? caseType;
-        if (Scalar.IsSupported(actual) || options.FindConverter(caseType) is not null || options.GetCollection(actual).ItemType is not null)
+        if (Scalar.IsSupported(actual) || options.FindConverter(caseType, rootInfo: null) is not null || options.GetCollection(actual).ItemType is not null)
         {
             string name = actual.Name;
             if (actual.IsArray) name = "Array";
@@ -119,14 +119,14 @@ public static partial class XmlSerializer
                 return false;
             if (actual == typeof(object) || Scalar.IsSupported(actual))
                 return false;
-            if (options.Converters.Count != 0 && options.FindConverter(t) is not null)
+            if (options.FindConverter(t, explicitInfo) is not null)
                 return false;
 
             if (explicitInfo is not null && (explicitInfo.Type == t || explicitInfo.Type == actual) &&
-                (explicitInfo.PolymorphicBase ?? explicitInfo).IsUnion)
+                ((explicitInfo.PolymorphicBase ?? explicitInfo).IsUnion || (explicitInfo.PolymorphicBase ?? explicitInfo).ExtensionData is not null))
                 return true;
             if (options.TryGetCachedTypeInfo(actual, out XmlTypeInfo? cached) &&
-                (cached.PolymorphicBase ?? cached).IsUnion)
+                ((cached.PolymorphicBase ?? cached).IsUnion || (cached.PolymorphicBase ?? cached).ExtensionData is not null))
                 return true;
             if (Internal.Platform.UnionCompat.IsCSharpUnionType(actual) || FSharpUnionSupport.IsFSharpUnion(actual))
                 return true;
@@ -181,7 +181,7 @@ public static partial class XmlSerializer
             }
 
             info = info.PolymorphicBase ?? info;
-            if (info.IsUnion)
+            if (info.IsUnion || info.ExtensionData is not null)
                 return true;
 
             foreach (XmlPropertyInfo prop in info.PropertyArray)
@@ -274,7 +274,7 @@ public static partial class XmlSerializer
         ref bool layoutContent,
         ref bool wroteChild)
     {
-        if (options.Converters.Count != 0 && options.FindConverter(declaredCaseType) is { } converter)
+        if (options.FindConverter(declaredCaseType, rootInfo: null) is { } converter)
         {
             converter.WriteCore(writer, caseValue, options);
             return;
@@ -726,7 +726,7 @@ public static partial class XmlSerializer
         string? ignoredDiscriminatorName,
         string? ignoredDiscriminatorNs)
     {
-        if (options.FindConverter(declaredCaseType) is { } converter)
+        if (options.FindConverter(declaredCaseType, rootInfo: null) is { } converter)
         {
             ThrowIfReaderFailed(reader);
             object? result;

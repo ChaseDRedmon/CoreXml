@@ -1196,3 +1196,27 @@ virtual System.Text.Xml.Serialization.XmlSerializerContext.TrySerialize(System.T
 virtual System.Text.Xml.Serialization.XmlSerializerContext.TrySerialize(System.Type! type, object? value, out byte[]? bytes) -> bool
 virtual System.Text.Xml.Serialization.XmlSerializerContext.TrySerializeAsync(System.Type! type, object? value, System.IO.Pipelines.PipeWriter! destination, System.Threading.CancellationToken cancellationToken, out System.Threading.Tasks.Task? task) -> bool
 virtual System.Text.Xml.Serialization.XmlSerializerContext.TrySerializeToString(System.Type! type, object? value, out string? xml) -> bool
+static System.Text.Xml.XmlNamingPolicy.PascalCase.get -> System.Text.Xml.XmlNamingPolicy!
+System.Text.Xml.XmlSerializerOptions.PropertyNamingPolicy.get -> System.Text.Xml.XmlNamingPolicy?
+System.Text.Xml.XmlSerializerOptions.PropertyNamingPolicy.set -> void
+System.Text.Xml.Serialization.XmlKnownNamingPolicy.PascalCase = 6 -> System.Text.Xml.Serialization.XmlKnownNamingPolicy
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.PropertyNamingPolicy.get -> System.Text.Xml.Serialization.XmlKnownNamingPolicy
+System.Text.Xml.Serialization.XmlSourceGenerationOptionsAttribute.PropertyNamingPolicy.set -> void
+System.Text.Xml.Serialization.XmlNamingPolicyAttribute
+System.Text.Xml.Serialization.XmlNamingPolicyAttribute.NamingPolicy.get -> System.Text.Xml.XmlNamingPolicy!
+System.Text.Xml.Serialization.XmlNamingPolicyAttribute.XmlNamingPolicyAttribute(System.Text.Xml.Serialization.XmlKnownNamingPolicy namingPolicy) -> void
+System.Text.Xml.Serialization.XmlNamingPolicyAttribute.XmlNamingPolicyAttribute(System.Text.Xml.XmlNamingPolicy! namingPolicy) -> void
+System.Text.Xml.Serialization.XmlConverterAttribute
+System.Text.Xml.Serialization.XmlConverterAttribute.ConverterType.get -> System.Type?
+virtual System.Text.Xml.Serialization.XmlConverterAttribute.CreateConverter(System.Type! typeToConvert) -> System.Text.Xml.Serialization.XmlConverter?
+System.Text.Xml.Serialization.XmlConverterAttribute.XmlConverterAttribute() -> void
+System.Text.Xml.Serialization.XmlConverterAttribute.XmlConverterAttribute(System.Type! converterType) -> void
+System.Text.Xml.Serialization.XmlExtensionDataAttribute
+System.Text.Xml.Serialization.XmlExtensionDataAttribute.XmlExtensionDataAttribute() -> void
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.Converter.get -> System.Text.Xml.Serialization.XmlConverter?
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.WithConverter(System.Text.Xml.Serialization.XmlConverter! converter) -> System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.Converter.get -> System.Text.Xml.Serialization.XmlConverter?
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.WithConverter(System.Text.Xml.Serialization.XmlConverter! converter) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo.WithExtensionData(System.Type! memberType, System.Func<object!, object?>! get, System.Action<object!, object?>? set) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.WithConverter(System.Text.Xml.Serialization.XmlConverter! converter) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>!
+System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.WithExtensionData(System.Type! memberType, System.Func<object!, object?>! get, System.Action<object!, object?>? set) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>!

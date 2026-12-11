@@ -15,10 +15,11 @@ public sealed partial class XmlSerializerGenerator
 
     // Optional capability: a binding miss leaves the existing metadata expression untouched.
     private static string? DirectHandler(IAssemblySymbol coreAssembly, IModuleSymbol module,
-        (SemanticModel Model, int Position) binding, INamedTypeSymbol model, bool contextPreserveInitOnly = false)
+        (SemanticModel Model, int Position) binding, INamedTypeSymbol model, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0)
     {
         if (IsCSharpUnion(module, model)) return null;
         if (HasIncludedMembers(coreAssembly, model)) return null;
+        if (HasAnyP7FFeature(coreAssembly, module, model, contextPropertyNamingPolicy)) return null;
         if (model.TypeKind != TypeKind.Class || !model.IsSealed || model.IsAbstract || model.IsRecord ||
             model.ContainingType is not null || model.IsGenericType || model.DeclaredAccessibility != Accessibility.Public ||
             model.BaseType?.SpecialType != SpecialType.System_Object ||

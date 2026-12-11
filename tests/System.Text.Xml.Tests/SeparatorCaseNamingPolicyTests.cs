@@ -17,7 +17,7 @@ public sealed class SeparatorCaseNamingPolicyTests
     public void Public_API_is_exactly_five_immutable_singletons()
     {
         var properties = typeof(XmlNamingPolicy).GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly);
-        Assert.Equal(new[] { "CamelCase", "KebabCaseLower", "KebabCaseUpper", "SnakeCaseLower", "SnakeCaseUpper" },
+        Assert.Equal(new[] { "CamelCase", "KebabCaseLower", "KebabCaseUpper", "PascalCase", "SnakeCaseLower", "SnakeCaseUpper" },
             properties.Select(p => p.Name).Order(StringComparer.Ordinal).ToArray());
         foreach (var policy in Policies)
         {

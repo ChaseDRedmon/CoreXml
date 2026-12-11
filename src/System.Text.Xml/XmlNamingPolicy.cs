@@ -14,24 +14,29 @@ public abstract class XmlNamingPolicy
     public static XmlNamingPolicy CamelCase { get; } = new CamelCasePolicy();
 
     /// <summary>Gets the shared policy for invariant lowercase words separated by hyphens.</summary>
-    public static XmlNamingPolicy KebabCaseLower { get; } = new SeparatorCasePolicy(lowercase: true, '-');
+    public static XmlNamingPolicy KebabCaseLower { get; } = new SeparatorCasePolicy(WordCasing.LowerCase, '-');
 
     /// <summary>Gets the shared policy for invariant uppercase words separated by hyphens.</summary>
-    public static XmlNamingPolicy KebabCaseUpper { get; } = new SeparatorCasePolicy(lowercase: false, '-');
+    public static XmlNamingPolicy KebabCaseUpper { get; } = new SeparatorCasePolicy(WordCasing.UpperCase, '-');
 
     /// <summary>Gets the shared policy for invariant lowercase words separated by underscores.</summary>
-    public static XmlNamingPolicy SnakeCaseLower { get; } = new SeparatorCasePolicy(lowercase: true, '_');
+    public static XmlNamingPolicy SnakeCaseLower { get; } = new SeparatorCasePolicy(WordCasing.LowerCase, '_');
 
     /// <summary>Gets the shared policy for invariant uppercase words separated by underscores.</summary>
-    public static XmlNamingPolicy SnakeCaseUpper { get; } = new SeparatorCasePolicy(lowercase: false, '_');
+    public static XmlNamingPolicy SnakeCaseUpper { get; } = new SeparatorCasePolicy(WordCasing.UpperCase, '_');
 
-    /// <summary>Returns the transformed name. Dictionary writes reject a null result.</summary>
+    /// <summary>Gets the shared, stateless policy for invariant Pascal casing.</summary>
+    public static XmlNamingPolicy PascalCase { get; } = new SeparatorCasePolicy(WordCasing.PascalCase, separator: null);
+
+    /// <summary>Returns the transformed name. Dictionary writes and property naming reject a null result.</summary>
     public abstract string ConvertName(string name);
 
-    private sealed class SeparatorCasePolicy(bool lowercase, char separator) : XmlNamingPolicy
+    private enum WordCasing { LowerCase, UpperCase, PascalCase }
+
+    private sealed class SeparatorCasePolicy(WordCasing wordCasing, char? separator) : XmlNamingPolicy
     {
-        private readonly bool _lowercase = lowercase;
-        private readonly char _separator = separator;
+        private readonly WordCasing _wordCasing = wordCasing;
+        private readonly char? _separator = separator;
 
         public override string ConvertName(string name)
         {
@@ -47,16 +52,48 @@ public abstract class XmlNamingPolicy
                 switch (category)
                 {
                     case UnicodeCategory.UppercaseLetter:
-                        if (state is SeparatorState.LowercaseLetterOrDigit or SeparatorState.SpaceSeparator ||
-                            (state == SeparatorState.UppercaseLetter && i + 1 < name.Length && char.IsLower(name[i + 1])))
-                            output.Append(_separator);
-                        output.Append(_lowercase ? char.ToLowerInvariant(current) : current);
+                        bool upperWordStart = false;
+                        switch (state)
+                        {
+                            case SeparatorState.NotStarted:
+                                upperWordStart = true;
+                                break;
+                            case SeparatorState.LowercaseLetterOrDigit:
+                            case SeparatorState.SpaceSeparator:
+                                upperWordStart = true;
+                                if (_separator.HasValue) output.Append(_separator.Value);
+                                break;
+                            case SeparatorState.UppercaseLetter:
+                                if (i + 1 < name.Length && char.IsLower(name[i + 1]))
+                                {
+                                    upperWordStart = true;
+                                    if (_separator.HasValue) output.Append(_separator.Value);
+                                }
+                                break;
+                        }
+                        output.Append(_wordCasing switch
+                        {
+                            WordCasing.LowerCase => char.ToLowerInvariant(current),
+                            WordCasing.PascalCase => upperWordStart ? current : char.ToLowerInvariant(current),
+                            _ => current
+                        });
                         state = SeparatorState.UppercaseLetter;
                         break;
                     case UnicodeCategory.LowercaseLetter:
                     case UnicodeCategory.DecimalDigitNumber:
-                        if (state == SeparatorState.SpaceSeparator) output.Append(_separator);
-                        output.Append(!_lowercase && category == UnicodeCategory.LowercaseLetter ? char.ToUpperInvariant(current) : current);
+                        bool lowerWordStart = state is SeparatorState.NotStarted or SeparatorState.SpaceSeparator;
+                        if (state == SeparatorState.SpaceSeparator && _separator.HasValue) output.Append(_separator.Value);
+                        char ch = current;
+                        if (category == UnicodeCategory.LowercaseLetter)
+                        {
+                            ch = _wordCasing switch
+                            {
+                                WordCasing.UpperCase => char.ToUpperInvariant(current),
+                                WordCasing.PascalCase => lowerWordStart ? char.ToUpperInvariant(current) : current,
+                                _ => current
+                            };
+                        }
+                        output.Append(ch);
                         state = SeparatorState.LowercaseLetterOrDigit;
                         break;
                     case UnicodeCategory.SpaceSeparator:
