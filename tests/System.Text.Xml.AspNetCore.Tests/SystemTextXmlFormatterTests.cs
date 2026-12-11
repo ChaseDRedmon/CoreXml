@@ -569,6 +569,47 @@ public class SystemTextXmlFormatterTests
         Assert.Throws<ArgumentNullException>(() => ((Microsoft.Extensions.DependencyInjection.IMvcCoreBuilder)null!).AddSystemTextXmlFormatters(TestAspNetCoreXmlContext.Default));
     }
 
+    private sealed class ProbeFactory : XmlConverterFactory
+    {
+        public int Calls { get; private set; }
+        public override bool CanConvert(Type typeToConvert)
+        {
+            Calls++;
+            return false;
+        }
+
+        public override XmlConverter? CreateConverter(Type typeToConvert, XmlSerializerOptions options) =>
+            throw new InvalidOperationException();
+    }
+
+    [Theory]
+    [InlineData(typeof(Dictionary<string, int>), true)]
+    [InlineData(typeof(Dictionary<int, string>), false)]
+    [InlineData(typeof(IReadOnlyDictionary<string, int>), true)]
+    [InlineData(typeof(EchoModel), true)]
+    public void RepeatedNegotiationChecksConvertersAndPreservesDictionaryPriority(Type type, bool accepted)
+    {
+        var factory = new ProbeFactory();
+        var settings = new SystemTextXmlOptions();
+        settings.SerializerOptions.Converters.Add(factory);
+        var input = new SystemTextXmlInputFormatter(settings);
+        var output = new SystemTextXmlOutputFormatter(settings);
+        var read = CreateInputContext(type, Stream.Null, "application/xml");
+        var write = new OutputFormatterWriteContext(new DefaultHttpContext(), (_, _) => new StringWriter(), type, null)
+        {
+            ContentType = "application/xml"
+        };
+        for (int i = 0; i < 3; i++)
+        {
+            int before = factory.Calls;
+            Assert.Equal(accepted, input.CanRead(read));
+            Assert.True(factory.Calls > before);
+            before = factory.Calls;
+            Assert.Equal(accepted, output.CanWriteResult(write));
+            Assert.True(factory.Calls > before);
+        }
+    }
+
     private static InputFormatterContext CreateInputContext(Type modelType, Stream body, string contentType)
     {
         var httpContext = new DefaultHttpContext();

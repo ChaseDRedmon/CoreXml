@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Concurrent;
 using System.Collections.Immutable;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 
@@ -44,16 +45,32 @@ internal static class SystemTextXmlValidation
 
     internal static bool IsSupportedScalar(Type type) => Scalar.IsSupported(type);
 
-    [UnconditionalSuppressMessage("Trimming", "IL2070",
-        Justification = "InspectCollection checks parameterless constructors on concrete collection types rooted by source-generated DynamicDependency or reflection-annotated callers.")]
+    private sealed record CollectionInfo(CollectionStatus Status, Type? ItemType);
+    private static readonly ConditionalWeakTable<Type, CollectionInfo> s_collections = new();
+
     internal static CollectionStatus InspectCollection(Type type, out Type? itemType)
     {
-        itemType = null;
         if (IsSupportedScalar(type))
         {
+            itemType = null;
             return CollectionStatus.NotCollection;
         }
 
+        // Only CLR shape is invariant. Converter factories and contract checks remain per negotiation.
+        CollectionInfo info = s_collections.GetValue(type, static t =>
+        {
+            CollectionStatus status = InspectCollectionCore(t, out Type? item);
+            return new CollectionInfo(status, item);
+        });
+        itemType = info.ItemType;
+        return info.Status;
+    }
+
+    [UnconditionalSuppressMessage("Trimming", "IL2070",
+        Justification = "InspectCollection checks parameterless constructors on concrete collection types rooted by source-generated DynamicDependency or reflection-annotated callers.")]
+    private static CollectionStatus InspectCollectionCore(Type type, out Type? itemType)
+    {
+        itemType = null;
         if (Nullable.GetUnderlyingType(type) is { IsGenericType: true } underlying
             && underlying.GetGenericTypeDefinition() == typeof(ImmutableArray<>))
         {
@@ -111,7 +128,28 @@ internal static class SystemTextXmlValidation
             }
         }
 
-        Type? dictionary = FindGenericInterface(type, typeof(IDictionary<,>));
+        Type? dictionary = null;
+        Type? enumerable = null;
+        if (type.IsGenericType)
+        {
+            Type definition = type.GetGenericTypeDefinition();
+            if (definition == typeof(IDictionary<,>)) dictionary = type;
+            if (definition == typeof(IEnumerable<>)) enumerable = type;
+        }
+        if (dictionary is null)
+        {
+            foreach (Type iface in type.GetInterfaces())
+            {
+                if (!iface.IsGenericType) continue;
+                Type definition = iface.GetGenericTypeDefinition();
+                if (definition == typeof(IDictionary<,>))
+                {
+                    dictionary = iface;
+                    break;
+                }
+                if (definition == typeof(IEnumerable<>)) enumerable ??= iface;
+            }
+        }
         if (dictionary is null && type.IsGenericType && type.GetGenericTypeDefinition() == typeof(IReadOnlyDictionary<,>))
         {
             dictionary = type;
@@ -141,7 +179,6 @@ internal static class SystemTextXmlValidation
             return CollectionStatus.Supported;
         }
 
-        Type? enumerable = FindGenericInterface(type, typeof(IEnumerable<>));
         if (enumerable is not null)
         {
             Type elementType = enumerable.GetGenericArguments()[0];
@@ -283,26 +320,6 @@ internal static class SystemTextXmlValidation
         Type def = iface.GetGenericTypeDefinition();
         return def == typeof(IList<>) || def == typeof(IReadOnlyList<>) ||
                def == typeof(ICollection<>) || def == typeof(IReadOnlyCollection<>) || def == typeof(IEnumerable<>);
-    }
-
-    [UnconditionalSuppressMessage("Trimming", "IL2070",
-        Justification = "Generic collection interface discovery operates on types preserved by XmlSerializerContext or reflection-annotated callers.")]
-    private static Type? FindGenericInterface(Type type, Type genericDefinition)
-    {
-        if (type.IsGenericType && type.GetGenericTypeDefinition() == genericDefinition)
-        {
-            return type;
-        }
-
-        foreach (Type iface in type.GetInterfaces())
-        {
-            if (iface.IsGenericType && iface.GetGenericTypeDefinition() == genericDefinition)
-            {
-                return iface;
-            }
-        }
-
-        return null;
     }
 
     internal static bool HasConverter(XmlSerializerOptions options, Type type)

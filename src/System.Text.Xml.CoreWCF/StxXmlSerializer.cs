@@ -2,9 +2,11 @@
 // The .NET Foundation licenses this file to you under the MIT license.
 
 using System;
+using System.Buffers;
 using System.Collections.Concurrent;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Xml;
 using CoreWCF.Channels;
@@ -267,6 +269,59 @@ namespace System.Text.Xml.CoreWCF
             return results;
         }
 
+        private static void WriteScalarContent(XmlDictionaryWriter writer, object value, Type type)
+        {
+            Type declared = Nullable.GetUnderlyingType(type) ?? type;
+            if (declared == typeof(byte[]) && value is byte[] bytes)
+            {
+                if (bytes.Length != 0) writer.WriteBase64(bytes, 0, bytes.Length);
+            }
+            else if (declared == typeof(Memory<byte>) && value is Memory<byte> memory)
+            {
+                WriteBinary(writer, memory);
+            }
+            else if (declared == typeof(ReadOnlyMemory<byte>) && value is ReadOnlyMemory<byte> readOnly)
+            {
+                WriteBinary(writer, readOnly);
+            }
+            else
+            {
+                string text = FormatScalar(value, type);
+                if (text.Length != 0) writer.WriteString(text);
+            }
+            // A custom memory manager may own unmanaged storage behind the span.
+            GC.KeepAlive(value);
+        }
+
+        private static void WriteBinary(XmlDictionaryWriter writer, ReadOnlyMemory<byte> memory)
+        {
+            if (memory.IsEmpty) return;
+            if (MemoryMarshal.TryGetArray(memory, out ArraySegment<byte> segment))
+            {
+                writer.WriteBase64(segment.Array, segment.Offset, segment.Count);
+                return;
+            }
+
+            // WriteBase64 needs an array. Keep intermediate blocks aligned to whole Base64 triples.
+            const int BlockSize = 3 * 4096;
+            byte[] buffer = ArrayPool<byte>.Shared.Rent(Math.Min(memory.Length, BlockSize));
+            try
+            {
+                ReadOnlySpan<byte> remaining = memory.Span;
+                while (!remaining.IsEmpty)
+                {
+                    int count = Math.Min(BlockSize, remaining.Length);
+                    remaining[..count].CopyTo(buffer);
+                    writer.WriteBase64(buffer, 0, count);
+                    remaining = remaining[count..];
+                }
+            }
+            finally
+            {
+                ArrayPool<byte>.Shared.Return(buffer, clearArray: true);
+            }
+        }
+
         private static void WritePart(XmlDictionaryWriter writer, object value, PartInfo part, XmlSerializerContext serializerContext)
         {
             if (IsScalarType(part.Type))
@@ -283,11 +338,7 @@ namespace System.Text.Xml.CoreWCF
                 }
                 else
                 {
-                    string text = FormatScalar(value, part.Type);
-                    if (text.Length > 0)
-                    {
-                        writer.WriteString(text);
-                    }
+                    WriteScalarContent(writer, value, part.Type);
                 }
                 writer.WriteEndElement();
                 return;
@@ -494,11 +545,7 @@ namespace System.Text.Xml.CoreWCF
                 }
                 if (IsScalarType(_part.Type))
                 {
-                    string text = FormatScalar(_value, _part.Type);
-                    if (text.Length > 0)
-                    {
-                        writer.WriteString(text);
-                    }
+                    WriteScalarContent(writer, _value, _part.Type);
                     return;
                 }
                 WriteNonScalarPart(writer, _value, _part, _serializerContext, contentsOnly: true);
