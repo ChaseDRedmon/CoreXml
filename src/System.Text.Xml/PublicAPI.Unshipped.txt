@@ -1220,3 +1220,40 @@ System.Text.Xml.Serialization.Metadata.XmlTypeInfo.WithConverter(System.Text.Xml
 System.Text.Xml.Serialization.Metadata.XmlTypeInfo.WithExtensionData(System.Type! memberType, System.Func<object!, object?>! get, System.Action<object!, object?>? set) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo!
 System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.WithConverter(System.Text.Xml.Serialization.XmlConverter! converter) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>!
 System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>.WithExtensionData(System.Type! memberType, System.Func<object!, object?>! get, System.Action<object!, object?>? set) -> System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>!
+System.Text.Xml.XmlAsyncSequenceMode
+System.Text.Xml.XmlAsyncSequenceMode.FramedDocuments = 1 -> System.Text.Xml.XmlAsyncSequenceMode
+System.Text.Xml.XmlAsyncSequenceMode.WrappedDocument = 0 -> System.Text.Xml.XmlAsyncSequenceMode
+System.Text.Xml.XmlWriterOptions
+System.Text.Xml.XmlWriterOptions.XmlWriterOptions() -> void
+System.Text.Xml.XmlWriterOptions.LexicalMode.get -> bool
+System.Text.Xml.XmlWriterOptions.LexicalMode.set -> void
+System.Text.Xml.XmlWriterOptions.MaxAttributes.get -> int
+System.Text.Xml.XmlWriterOptions.MaxAttributes.set -> void
+System.Text.Xml.XmlWriterOptions.MaxDepth.get -> int
+System.Text.Xml.XmlWriterOptions.MaxDepth.set -> void
+System.Text.Xml.XmlWriterOptions.MaxDocumentBytes.get -> long
+System.Text.Xml.XmlWriterOptions.MaxDocumentBytes.set -> void
+System.Text.Xml.XmlWriterOptions.MaxNameLength.get -> int
+System.Text.Xml.XmlWriterOptions.MaxNameLength.set -> void
+System.Text.Xml.XmlWriterOptions.NamespaceMode.get -> bool
+System.Text.Xml.XmlWriterOptions.NamespaceMode.set -> void
+System.Text.Xml.XmlWriterOptions.XmlEdition.get -> System.Text.Xml.Xml10Edition
+System.Text.Xml.XmlWriterOptions.XmlEdition.set -> void
+System.Text.Xml.Utf8XmlWriter.Dispose() -> void
+System.Text.Xml.Utf8XmlWriter.Reset() -> void
+System.Text.Xml.Utf8XmlWriter.Reset(System.Buffers.IBufferWriter<byte>! sink) -> void
+System.Text.Xml.Utf8XmlWriter.Reset(System.Buffers.IBufferWriter<byte>! sink, System.Text.Xml.XmlWriterOptions options) -> void
+System.Text.Xml.Utf8XmlWriter.Utf8XmlWriter(System.Buffers.IBufferWriter<byte>! sink, System.Text.Xml.XmlWriterOptions options = default(System.Text.Xml.XmlWriterOptions)) -> void
+System.Text.Xml.Utf8XmlStreamWriter.Dispose() -> void
+System.Text.Xml.Utf8XmlStreamWriter.DisposeAsync() -> System.Threading.Tasks.ValueTask
+System.Text.Xml.Utf8XmlStreamWriter.Reset() -> void
+System.Text.Xml.Utf8XmlStreamWriter.Reset(System.IO.Stream! destination) -> void
+System.Text.Xml.Utf8XmlStreamWriter.Reset(System.IO.Stream! destination, System.Text.Xml.XmlWriterOptions options) -> void
+System.Text.Xml.Utf8XmlStreamWriter.Utf8XmlStreamWriter(System.IO.Stream! destination, System.Text.Xml.XmlWriterOptions options = default(System.Text.Xml.XmlWriterOptions), int stagingBudget = 65536) -> void
+System.Text.Xml.Serialization.Metadata.XmlPropertyInfo.WithAsyncEnumerable<TItem>() -> System.Text.Xml.Serialization.Metadata.XmlPropertyInfo!
+static System.Text.Xml.XmlSerializer.SerializeAsyncEnumerable<T>(System.IO.Pipelines.PipeWriter! utf8Xml, System.Collections.Generic.IAsyncEnumerable<T>! value, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Text.Xml.XmlAsyncSequenceMode mode = System.Text.Xml.XmlAsyncSequenceMode.WrappedDocument, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static System.Text.Xml.XmlSerializer.SerializeAsyncEnumerable<T>(System.IO.Pipelines.PipeWriter! utf8Xml, System.Collections.Generic.IAsyncEnumerable<T>! value, System.Text.Xml.XmlAsyncSequenceMode mode = System.Text.Xml.XmlAsyncSequenceMode.WrappedDocument, System.Text.Xml.XmlSerializerOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static System.Text.Xml.XmlSerializer.SerializeAsyncEnumerable<T>(System.IO.Pipelines.PipeWriter! utf8Xml, System.Collections.Generic.IAsyncEnumerable<T>! value, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo, System.Text.Xml.XmlAsyncSequenceMode mode = System.Text.Xml.XmlAsyncSequenceMode.WrappedDocument, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static System.Text.Xml.XmlSerializer.SerializeAsyncEnumerable<T>(System.IO.Stream! utf8Xml, System.Collections.Generic.IAsyncEnumerable<T>! value, System.Text.Xml.Serialization.XmlSerializerContext! context, System.Text.Xml.XmlAsyncSequenceMode mode = System.Text.Xml.XmlAsyncSequenceMode.WrappedDocument, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static System.Text.Xml.XmlSerializer.SerializeAsyncEnumerable<T>(System.IO.Stream! utf8Xml, System.Collections.Generic.IAsyncEnumerable<T>! value, System.Text.Xml.XmlAsyncSequenceMode mode = System.Text.Xml.XmlAsyncSequenceMode.WrappedDocument, System.Text.Xml.XmlSerializerOptions? options = null, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!
+static System.Text.Xml.XmlSerializer.SerializeAsyncEnumerable<T>(System.IO.Stream! utf8Xml, System.Collections.Generic.IAsyncEnumerable<T>! value, System.Text.Xml.XmlSerializerOptions! options, System.Text.Xml.Serialization.Metadata.XmlTypeInfo<T>! typeInfo, System.Text.Xml.XmlAsyncSequenceMode mode = System.Text.Xml.XmlAsyncSequenceMode.WrappedDocument, System.Threading.CancellationToken cancellationToken = default(System.Threading.CancellationToken)) -> System.Threading.Tasks.Task!

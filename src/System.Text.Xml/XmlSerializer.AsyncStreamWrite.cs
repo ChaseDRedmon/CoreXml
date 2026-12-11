@@ -312,7 +312,7 @@ public static partial class XmlSerializer
         string name, string ns, object? value, Type type, XmlSerializerOptions options, HashSet<object>? active,
         int depth, XmlTypeInfo? rootInfo, bool layoutBefore, string? discriminator, bool participatingRoot,
         string? collectionItemName, string? collectionItemNamespace, CancellationToken cancellationToken,
-        XmlConverter? memberConverter = null)
+        XmlConverter? memberConverter = null, Func<object, CancellationToken, IAsyncEnumerator<object?>>? asyncEnumeratorFactory = null)
     {
         if (depth >= options.MaxDepth)
             ThrowHelper.ThrowXmlProcessingException(string.Create(CultureInfo.InvariantCulture, $"XML depth exceeds the limit of {options.MaxDepth}."));
@@ -517,6 +517,30 @@ public static partial class XmlSerializer
                                 }
                             }
                         }
+                        else if (shape.IsAsyncEnumerable)
+                        {
+                            IAsyncEnumerator<object?> asyncEnum = asyncEnumeratorFactory is not null
+                                ? asyncEnumeratorFactory(value, cancellationToken)
+                                : CreateReflectionAsyncEnumeratorForStreaming(value, shape.ItemType, cancellationToken);
+                            try
+                            {
+                                while (await asyncEnum.MoveNextAsync().ConfigureAwait(false))
+                                {
+                                    if (sink.IsCompleted) return;
+                                    cancellationToken.ThrowIfCancellationRequested();
+                                    await WriteElementStreamingAsync(writer, sink, itemElementName, itemElementNamespace, asyncEnum.Current,
+                                        shape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                    if (sink.IsCompleted) return;
+                                    wroteChild = true;
+                                    await sink.FlushPendingAsync(cancellationToken).ConfigureAwait(false);
+                                    if (sink.IsCompleted) return;
+                                }
+                            }
+                            finally
+                            {
+                                await asyncEnum.DisposeAsync().ConfigureAwait(false);
+                            }
+                        }
                         else
                         {
                             foreach (var item in (IEnumerable)value)
@@ -665,6 +689,30 @@ public static partial class XmlSerializer
                                         }
                                     }
                                 }
+                                else if (unwrappedShape.IsAsyncEnumerable)
+                                {
+                                    IAsyncEnumerator<object?> asyncEnum = p.AsyncEnumeratorFactory is not null
+                                        ? p.AsyncEnumeratorFactory(member, cancellationToken)
+                                        : CreateReflectionAsyncEnumeratorForStreaming(member, unwrappedShape.ItemType, cancellationToken);
+                                    try
+                                    {
+                                        while (await asyncEnum.MoveNextAsync().ConfigureAwait(false))
+                                        {
+                                            if (sink.IsCompleted) return;
+                                            cancellationToken.ThrowIfCancellationRequested();
+                                            await WriteElementStreamingAsync(writer, sink, p.Name, p.NamespaceUri, asyncEnum.Current,
+                                                unwrappedShape.ItemType, options, active, depth + 1, rootInfo, layoutContent, null, false, null, null, cancellationToken).ConfigureAwait(false);
+                                            if (sink.IsCompleted) return;
+                                            wroteChild = true;
+                                            await sink.FlushPendingAsync(cancellationToken).ConfigureAwait(false);
+                                            if (sink.IsCompleted) return;
+                                        }
+                                    }
+                                    finally
+                                    {
+                                        await asyncEnum.DisposeAsync().ConfigureAwait(false);
+                                    }
+                                }
                                 else
                                 {
                                     foreach (var item in (IEnumerable)member)
@@ -691,7 +739,7 @@ public static partial class XmlSerializer
                             string? itemName = p.CollectionItemName ?? (options.UseCollectionPropertyNameAsItemName ? p.Name : null);
                             string? itemNs = p.CollectionItemNamespace ?? (options.UseCollectionPropertyNameAsItemName ? p.NamespaceUri : null);
                             await WriteElementStreamingAsync(writer, sink, p.Name, p.NamespaceUri, member, p.PropertyType,
-                                options, active, depth + 1, rootInfo, layoutContent, null, false, itemName, itemNs, cancellationToken, p.Converter).ConfigureAwait(false);
+                                options, active, depth + 1, rootInfo, layoutContent, null, false, itemName, itemNs, cancellationToken, p.Converter, p.AsyncEnumeratorFactory).ConfigureAwait(false);
                             if (sink.IsCompleted) return;
                             wroteChild = true;
                             if (sink.ShouldFlush)
@@ -827,6 +875,11 @@ public static partial class XmlSerializer
         }
     }
 
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Reflection async enumerable adapter is only reached when XmlPropertyInfo.WithAsyncEnumerable<T>() was not supplied by a generated XmlSerializerContext; reflection entrypoints carry RequiresUnreferencedCode.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "Reflection async enumerable adapter is only reached when XmlPropertyInfo.WithAsyncEnumerable<T>() was not supplied by a generated XmlSerializerContext; reflection entrypoints carry RequiresDynamicCode.")]
+    private static IAsyncEnumerator<object?> CreateReflectionAsyncEnumeratorForStreaming(object source, Type itemType, CancellationToken cancellationToken) =>
+        CollectionShape.CreateReflectionAsyncEnumerator(source, itemType, cancellationToken);
+
     internal abstract class StreamingBufferSink : IBufferWriter<byte>, IDisposable
     {
         public abstract bool ShouldFlush { get; }
@@ -835,6 +888,7 @@ public static partial class XmlSerializer
         public abstract Memory<byte> GetMemory(int sizeHint = 0);
         public abstract Span<byte> GetSpan(int sizeHint = 0);
         public abstract ValueTask FlushThresholdAsync(CancellationToken cancellationToken);
+        public virtual ValueTask FlushPendingAsync(CancellationToken cancellationToken) => FlushThresholdAsync(cancellationToken);
         public abstract ValueTask FlushFinalAsync(CancellationToken cancellationToken);
         public abstract ValueTask WriteAndFlushChunkAsync(ReadOnlyMemory<byte> chunk, CancellationToken cancellationToken);
         public abstract ValueTask WriteAndFlushFinalAsync(ReadOnlyMemory<byte> chunk, CancellationToken cancellationToken);

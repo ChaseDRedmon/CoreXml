@@ -532,6 +532,14 @@ public sealed partial class XmlSerializerGenerator
             if (!itemHasConv && CanEmitOpaqueElement(coreAssembly, module, binding, item!)) return true;
             return ValidateType(coreAssembly, module, binding, item!, diagnostics, validated, out reason, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy);
         }
+        if (TryAsyncEnumerable(module, type, out var asyncItem))
+        {
+            if (!CanEmitType(binding, type) || !CanEmitType(binding, asyncItem!))
+            { reason = $"async enumerable type '{type}' cannot be emitted with the expected globally bound identity"; return false; }
+            bool itemHasConv = UnwrapNullable(asyncItem!) is INamedTypeSymbol itemConvNamed && FindDirectAttributeOrSubclass(coreAssembly, itemConvNamed, ConverterAttr) is not null;
+            if (!itemHasConv && CanEmitOpaqueElement(coreAssembly, module, binding, asyncItem!)) return true;
+            return ValidateType(coreAssembly, module, binding, asyncItem!, diagnostics, validated, out reason, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy);
+        }
         if (unsupported) { reason = $"unsupported collection type '{type}'"; return false; }
         ITypeSymbol unwrappedType = UnwrapNullable(type);
         if (unwrappedType is INamedTypeSymbol unionNamed && IsCSharpUnion(module, unionNamed))
@@ -1187,6 +1195,28 @@ public sealed partial class XmlSerializerGenerator
         return false;
     }
 
+    private static bool TryAsyncEnumerable(IModuleSymbol module, ITypeSymbol type, out ITypeSymbol? item)
+    {
+        item = null;
+        if (type is not INamedTypeSymbol named) return false;
+        if (named.IsGenericType && named.TypeArguments.Length == 1 &&
+            IsFrameworkType(module, named.OriginalDefinition, "System.Collections.Generic.IAsyncEnumerable`1"))
+        {
+            item = named.TypeArguments[0];
+            return true;
+        }
+        if (named.AllInterfaces.Any(i => i.SpecialType == SpecialType.System_Collections_IEnumerable))
+            return false;
+        var asyncIface = named.AllInterfaces.FirstOrDefault(i => i.IsGenericType && i.TypeArguments.Length == 1 &&
+            IsFrameworkType(module, i.OriginalDefinition, "System.Collections.Generic.IAsyncEnumerable`1"));
+        if (asyncIface is not null)
+        {
+            item = asyncIface.TypeArguments[0];
+            return true;
+        }
+        return false;
+    }
+
     private static INamedTypeSymbol CollectionType(IModuleSymbol module, INamedTypeSymbol type)
     {
         var modCache = ModuleTypeCache.Get(module);
@@ -1255,6 +1285,11 @@ public sealed partial class XmlSerializerGenerator
                 IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableSortedDictionary`2"))
                 collections.Add(collectionType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
             foreach (var nested in ObjectTypes(coreAssembly, module, item, collections, contextInferClosed)) yield return nested;
+            yield break;
+        }
+        if (TryAsyncEnumerable(module, type, out var asyncItem))
+        {
+            foreach (var nested in ObjectTypes(coreAssembly, module, asyncItem!, collections, contextInferClosed)) yield return nested;
             yield break;
         }
         ITypeSymbol unwrapped = UnwrapNullable(type);

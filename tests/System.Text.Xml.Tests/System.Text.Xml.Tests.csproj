@@ -36,6 +36,7 @@
     <EmbeddedResource Include="../../src/System.Text.Xml/XmlSerializer.AsyncWrite.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncWrite.cs" />
     <EmbeddedResource Include="../../src/System.Text.Xml/XmlSerializer.AsyncStreamWrite.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncStreamWrite.cs" />
     <EmbeddedResource Include="../../src/System.Text.Xml/XmlSerializer.AsyncStreamRead.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncStreamRead.cs" />
+    <EmbeddedResource Include="../../src/System.Text.Xml/XmlSerializer.AsyncSequenceWrite.cs" LogicalName="WarningConsumers.XmlSerializer.AsyncSequenceWrite.cs" />
     <EmbeddedResource Include="../../src/System.Text.Xml/Serialization/Metadata/ReflectionXmlTypeInfoResolver.cs" LogicalName="WarningConsumers.ReflectionXmlTypeInfoResolver.cs" />
     <EmbeddedResource Include="../System.Text.Xml.EntryIdentityConsumers/Consumer.cs" Link="EntryIdentity.Consumer.cs" LogicalName="EntryIdentity.Consumer.cs" />
     <EmbeddedResource Include="../System.Text.Xml.EntryIdentityConsumers/Lookalikes.cs" Link="EntryIdentity.Lookalikes.cs" LogicalName="EntryIdentity.Lookalikes.cs" />
