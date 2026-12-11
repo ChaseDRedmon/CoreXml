@@ -10,7 +10,7 @@ using System.Runtime.CompilerServices;
 
 namespace System.Text.Xml;
 
-internal static class ReaderContentConversion
+internal static partial class ReaderContentConversion
 {
     private static readonly char[] XmlWhitespace = [' ', '\t', '\n', '\r'];
 
@@ -63,7 +63,7 @@ internal static class ReaderContentConversion
             if (itemType == typeof(string)) return ToArray<string>(value);
             if (itemType == typeof(bool)) return ToArray<bool>(value);
             if (itemType == typeof(byte)) return ToArray<byte>(value);
-            if (itemType == typeof(byte[])) return ToArray<byte[]>(value);
+            if (itemType == typeof(byte[])) return DecodeBase64List(value);
             if (itemType == typeof(sbyte)) return ToArray<sbyte>(value);
             if (itemType == typeof(short)) return ToArray<short>(value);
             if (itemType == typeof(ushort)) return ToArray<ushort>(value);
