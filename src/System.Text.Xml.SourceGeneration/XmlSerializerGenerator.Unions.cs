@@ -411,18 +411,21 @@ public sealed partial class XmlSerializerGenerator
     private static void AddUnionCaseModels(
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
+        Compilation compilation,
         INamedTypeSymbol unionModel,
+        bool contextInferClosed,
         List<INamedTypeSymbol> models,
-        Dictionary<INamedTypeSymbol, SortedSet<string>> collections)
+        Dictionary<INamedTypeSymbol, SortedSet<string>> collections,
+        HashSet<INamedTypeSymbol> closedGenericAllowed)
     {
         if (!TryExtractUnionPlan(coreAssembly, module, unionModel, out UnionPlanSpec? plan, out _, out _) || plan is null)
             return;
 
         foreach (UnionCaseSpec c in plan.Cases)
         {
-            foreach (INamedTypeSymbol nested in ObjectTypes(coreAssembly, module, c.NonNullCaseType, collections[unionModel]))
+            foreach (INamedTypeSymbol nested in ObjectTypes(coreAssembly, module, c.NonNullCaseType, collections[unionModel], contextInferClosed))
             {
-                AddModel(coreAssembly, module, nested, models, collections);
+                AddModel(coreAssembly, module, compilation, nested, contextInferClosed, models, collections, closedGenericAllowed);
             }
         }
     }
@@ -433,7 +436,9 @@ public sealed partial class XmlSerializerGenerator
         (SemanticModel Model, int Position) binding,
         INamedTypeSymbol model,
         DiagnosticBag diagnostics,
-        HashSet<INamedTypeSymbol> validated)
+        HashSet<INamedTypeSymbol> validated,
+        bool contextInferClosed = false,
+        HashSet<INamedTypeSymbol>? closedGenericAllowed = null)
     {
         if (!TryExtractUnionPlan(coreAssembly, module, model, out UnionPlanSpec? plan, out string? error, out string? ambiguityError))
         {
@@ -496,7 +501,7 @@ public sealed partial class XmlSerializerGenerator
 
             if (actualCase is IArrayTypeSymbol || TryCollection(module, actualCase, out _, out _))
             {
-                if (!ValidateType(coreAssembly, module, binding, actualCase, diagnostics, validated, out string? colReason))
+                if (!ValidateType(coreAssembly, module, binding, actualCase, diagnostics, validated, out string? colReason, contextInferClosed, closedGenericAllowed))
                 {
                     diagnostics.Report(UnsupportedModel, model.Locations.FirstOrDefault(), model.ToDisplayString(), $"union case '{c.NonNullCaseType}': {colReason}", model);
                     return false;
@@ -508,7 +513,7 @@ public sealed partial class XmlSerializerGenerator
             {
                 if (IsCSharpUnion(module, namedCase))
                 {
-                    if (!Validate(coreAssembly, module, binding, namedCase, diagnostics, validated))
+                    if (!Validate(coreAssembly, module, binding, namedCase, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed))
                         return false;
                     continue;
                 }
@@ -517,7 +522,7 @@ public sealed partial class XmlSerializerGenerator
                 {
                     // Union cases support constructor-bound scalar objects (e.g. C# positional records)
                     // because ReadUnionCaseElement reads each case with isOperationRoot: true.
-                    if (!Validate(coreAssembly, module, binding, namedCase, diagnostics, validated))
+                    if (!Validate(coreAssembly, module, binding, namedCase, diagnostics, validated, structural: false, contextInferClosed, closedGenericAllowed))
                         return false;
                     continue;
                 }

@@ -16,7 +16,7 @@ public sealed class XmlSerializerOptions
     private bool _ignoreReferenceCycles, _allowLatin1AndWindows1252;
     private Xml10Edition _xmlEdition = Xml10Edition.Fifth;
     private bool _writeIndented, _ignoreNullValues, _allowDtd, _propertyNameCaseInsensitive, _respectRequiredConstructorParameters, _respectNullableAnnotations;
-    private bool _useCollectionPropertyNameAsItemName, _useXsiTypeDiscriminator;
+    private bool _useCollectionPropertyNameAsItemName, _useXsiTypeDiscriminator, _inferClosedTypePolymorphism;
     private int _maxDepth = 64;
     private int _defaultBufferSize = 16 * 1024;
     private char _indentCharacter = ' ';
@@ -91,6 +91,7 @@ public sealed class XmlSerializerOptions
         _respectNullableAnnotations = options._respectNullableAnnotations;
         _useCollectionPropertyNameAsItemName = options._useCollectionPropertyNameAsItemName;
         _useXsiTypeDiscriminator = options._useXsiTypeDiscriminator;
+        _inferClosedTypePolymorphism = options._inferClosedTypePolymorphism;
         _maxDepth = options._maxDepth;
         _defaultBufferSize = options._defaultBufferSize;
         _maxCharactersInDocument = options._maxCharactersInDocument;
@@ -191,6 +192,8 @@ public sealed class XmlSerializerOptions
     public bool UseCollectionPropertyNameAsItemName { get => _useCollectionPropertyNameAsItemName; set { VerifyMutable(); _useCollectionPropertyNameAsItemName = value; } }
     /// <summary>Uses standard XML Schema instance xsi:type discriminators for root, member and collection-item polymorphism; defaults to false.</summary>
     public bool UseXsiTypeDiscriminator { get => _useXsiTypeDiscriminator; set { VerifyMutable(); _useXsiTypeDiscriminator = value; } }
+    /// <summary>Enables opt-in discovery of polymorphic derived types from C# 15 <c>closed</c> type hierarchies; defaults to false.</summary>
+    public bool InferClosedTypePolymorphism { get => _inferClosedTypePolymorphism; set { VerifyMutable(); _inferClosedTypePolymorphism = value; } }
     public int MaxDepth
     {
         get => _maxDepth;
@@ -328,8 +331,10 @@ public sealed class XmlSerializerOptions
         return _contracts.GetOrAdd(type, static (t, self) => new Lazy<(XmlTypeInfo? Info, NotSupportedException? Missing)>(() =>
         {
             XmlTypeInfo? info = self._resolver is null
-                ? ResolveReflectionTypeInfo(t)
-                : self._resolver.GetTypeInfo(t);
+                ? ResolveReflectionTypeInfo(t, self)
+                : self._resolver is IOptionsAwareXmlTypeInfoResolver optionsAware
+                    ? optionsAware.GetTypeInfo(t, self)
+                    : self._resolver.GetTypeInfo(t);
             if (info is null) return (null, new NotSupportedException($"No XML contract was supplied for '{t}'."));
             if (info.Type != t) throw new InvalidOperationException("Resolver returned metadata for a different type.");
             return (info, null);
@@ -340,10 +345,10 @@ public sealed class XmlSerializerOptions
         Justification = "Implicit reflection fallback is only reachable when TypeInfoResolver is null; all XmlSerializerOptions entrypoints and MakeReadOnly(true) carry RequiresUnreferencedCode. XmlSerializerContext always supplies a non-null resolver.")]
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AotAnalysis", "IL3050",
         Justification = "Implicit reflection fallback is only reachable when TypeInfoResolver is null; all XmlSerializerOptions entrypoints and MakeReadOnly(true) carry RequiresDynamicCode. XmlSerializerContext always supplies a non-null resolver.")]
-    private static XmlTypeInfo? ResolveReflectionTypeInfo(Type type)
+    private static XmlTypeInfo? ResolveReflectionTypeInfo(Type type, XmlSerializerOptions options)
     {
         VerifyReflectionContractDiscoveryEnabled();
-        return ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type);
+        return ReflectionXmlTypeInfoResolver.GetTypeInfoWithOptions(type, options);
     }
 
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026",

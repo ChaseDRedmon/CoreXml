@@ -7,7 +7,7 @@ using System.Text.Xml.Internal;
 namespace System.Text.Xml.Serialization.Metadata;
 
 /// <summary>Reflection-backed public-property contracts. Prefer generated contexts for static models.</summary>
-public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
+public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptionsAwareXmlTypeInfoResolver
 {
     [RequiresUnreferencedCode("Reflection-based XML contracts may reference members removed by trimming.")]
     [RequiresDynamicCode("Reflection-based XML contracts may require runtime code generation.")]
@@ -30,9 +30,19 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "The public constructor and Instance getter warn when obtaining a reflection resolver.")]
     public XmlTypeInfo? GetTypeInfo(Type type) => GetTypeInfoCore(type);
 
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The public constructor and Instance getter warn when obtaining a reflection resolver.")]
+    [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "The public constructor and Instance getter warn when obtaining a reflection resolver.")]
+    internal static XmlTypeInfo? GetTypeInfoWithOptions(Type type, XmlSerializerOptions options) => GetTypeInfoCore(type, options.InferClosedTypePolymorphism);
+
+    XmlTypeInfo? IOptionsAwareXmlTypeInfoResolver.GetTypeInfo(Type type, XmlSerializerOptions options) => GetTypeInfoWithOptions(type, options);
+
     [RequiresUnreferencedCode("Reflection-based XML contracts may reference members removed by trimming.")]
     [RequiresDynamicCode("Reflection-based XML contracts may require runtime code generation.")]
-    private static XmlTypeInfo? GetTypeInfoCore(Type type)
+    private static XmlTypeInfo? GetTypeInfoCore(Type type) => GetTypeInfoCore(type, inferClosedTypePolymorphism: false);
+
+    [RequiresUnreferencedCode("Reflection-based XML contracts may reference members removed by trimming.")]
+    [RequiresDynamicCode("Reflection-based XML contracts may require runtime code generation.")]
+    private static XmlTypeInfo? GetTypeInfoCore(Type type, bool inferClosedTypePolymorphism)
     {
         ArgumentNullException.ThrowIfNull(type);
         XmlSerializerOptions.VerifyReflectionContractDiscoveryEnabled();
@@ -40,8 +50,22 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             return CSharpUnionMetadataBuilder.Build(type);
         if (FSharpUnionSupport.IsFSharpUnion(type))
             return FSharpUnionSupport.Build(type);
+        var polymorphicAttr = type.GetCustomAttribute<XmlPolymorphicAttribute>(inherit: false);
+        var derivedAttrs = type.GetCustomAttributes<XmlDerivedTypeAttribute>(inherit: false).ToArray();
         var includes = type.GetCustomAttributes<XmlIncludeAttribute>(inherit: false).ToArray();
-        if (!type.IsClass || !type.IsVisible || type == typeof(object) || (type.IsAbstract && includes.Length == 0) || type.ContainsGenericParameters ||
+        bool hasExplicitRegistrations = derivedAttrs.Length > 0 || includes.Length > 0;
+        bool? perTypeInfer = polymorphicAttr?.InferClosedTypePolymorphismOrNull;
+        bool effectiveInfer = perTypeInfer ?? inferClosedTypePolymorphism;
+        bool isClosed = false;
+        Type[]? closedDirectDerived = null;
+        if (perTypeInfer == true || (effectiveInfer && !hasExplicitRegistrations))
+            isClosed = Internal.Platform.ClosedHierarchyCompat.TryGetClosedDerivedTypes(type, out closedDirectDerived);
+        if (perTypeInfer == true && !isClosed)
+            throw new InvalidOperationException($"Type '{type}' specifies XmlPolymorphicAttribute.InferClosedTypePolymorphism = true, but '{type}' is not a C# closed type.");
+        bool useClosedInference = effectiveInfer && !hasExplicitRegistrations && isClosed;
+        bool hasPolymorphism = hasExplicitRegistrations || useClosedInference;
+        bool allowedKind = type.IsClass || (type.IsInterface && hasPolymorphism);
+        if (!allowedKind || !type.IsVisible || type == typeof(object) || (type.IsAbstract && !hasPolymorphism) || type.ContainsGenericParameters ||
             (type.IsAbstract && (Scalar.IsSupported(type) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type))))
             throw new NotSupportedException($"'{type}' is not a supported concrete object contract.");
         var root = type.GetCustomAttribute<XmlRootAttribute>();
@@ -194,24 +218,66 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
             callbacks && typeof(IXmlOnDeserializing).IsAssignableFrom(type) ? static o => ((IXmlOnDeserializing)o).OnDeserializing() : null,
             callbacks && typeof(IXmlOnDeserialized).IsAssignableFrom(type) ? static o => ((IXmlOnDeserialized)o).OnDeserialized() : null,
             type.GetCustomAttribute<XmlUnmappedMemberHandlingAttribute>(inherit: false)?.UnmappedMemberHandling);
-        if (includes.Length > 0)
+        if (hasPolymorphism)
         {
             if (parameterized is not null)
                 throw new NotSupportedException("Root polymorphism requires unwrapped ordinary parameterless class contracts.");
             var derivedEntries = new List<KeyValuePair<string, XmlTypeInfo>>();
             var seenDerivedTypes = new HashSet<Type>();
             var seenTokens = new HashSet<string>(StringComparer.Ordinal);
-            foreach (var include in includes)
+            var registrations = new List<(Type TargetType, string? ExplicitToken, bool IsFromInclude)>();
+
+            if (hasExplicitRegistrations)
             {
-                var includeType = include.Type ?? throw new ArgumentException("XmlInclude type cannot be null.", nameof(type));
-                if (!includeType.IsSubclassOf(type))
-                    throw new ArgumentException($"Included type '{includeType}' must derive from '{type}'.", nameof(type));
-                var includedInfo = GetTypeInfoCore(includeType)!;
-                var includedBase = includedInfo.PolymorphicBase ?? includedInfo;
-                if (!includeType.IsAbstract)
+                foreach (var derivedAttr in derivedAttrs)
                 {
-                    string token = includedBase.RootName.Name;
-                    if (!seenTokens.Add(token) || !seenDerivedTypes.Add(includedBase.Type))
+                    Type targetType = derivedAttr.DerivedType ?? throw new ArgumentException("XmlDerivedType type cannot be null.", nameof(type));
+                    targetType = ResolveExplicitDerivedTarget(type, targetType);
+                    registrations.Add((targetType, derivedAttr.TypeDiscriminator, IsFromInclude: false));
+                }
+                foreach (var include in includes)
+                {
+                    Type targetType = include.Type ?? throw new ArgumentException("XmlInclude type cannot be null.", nameof(type));
+                    targetType = ResolveExplicitDerivedTarget(type, targetType);
+                    registrations.Add((targetType, null, IsFromInclude: true));
+                }
+            }
+            else
+            {
+                if (closedDirectDerived is not { Length: > 0 })
+                {
+                    if (type.IsAbstract)
+                        throw new InvalidOperationException($"Closed hierarchy '{type}' declares no concrete derived types.");
+                    return info;
+                }
+                List<Type> inferred = OpenGenericDerivedTypeBinder.CollectClosedDerivedTypes(type, closedDirectDerived);
+                if (inferred.Count == 0)
+                {
+                    if (type.IsAbstract)
+                        throw new InvalidOperationException($"Closed hierarchy '{type}' has no assignable concrete derived types for '{type}'.");
+                    return info;
+                }
+                foreach (Type inferredType in inferred)
+                    registrations.Add((inferredType, OpenGenericDerivedTypeBinder.GetDefaultDiscriminatorToken(inferredType), IsFromInclude: false));
+            }
+
+            foreach (var (targetType, explicitToken, isFromInclude) in registrations)
+            {
+                var includedInfo = GetTypeInfoCore(targetType, inferClosedTypePolymorphism)!;
+                var includedBase = includedInfo.PolymorphicBase ?? includedInfo;
+                if (!targetType.IsAbstract)
+                {
+                    string token = explicitToken
+                        ?? (isFromInclude && !targetType.IsGenericType
+                            ? includedBase.RootName.Name
+                            : OpenGenericDerivedTypeBinder.GetDefaultDiscriminatorToken(targetType));
+                    if (!seenTokens.Add(token))
+                    {
+                        if (useClosedInference)
+                            throw new InvalidOperationException($"Duplicate inferred XML discriminator '{token}' on closed hierarchy '{type}'. Assign distinct [XmlRoot] names or register explicit [XmlDerivedType] attributes.");
+                        throw new ArgumentException("Derived contracts require unique tokens and strictly derived types.", nameof(type));
+                    }
+                    if (!seenDerivedTypes.Add(includedBase.Type))
                         throw new ArgumentException("Derived contracts require unique tokens and strictly derived types.", nameof(type));
                     derivedEntries.Add(new KeyValuePair<string, XmlTypeInfo>(token, includedBase));
                 }
@@ -222,7 +288,11 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                         if (seenDerivedTypes.Add(nested.Value.Type))
                         {
                             if (!seenTokens.Add(nested.Key))
+                            {
+                                if (useClosedInference)
+                                    throw new InvalidOperationException($"Duplicate inferred XML discriminator '{nested.Key}' on closed hierarchy '{type}'. Assign distinct [XmlRoot] names or register explicit [XmlDerivedType] attributes.");
                                 throw new ArgumentException("Derived contracts require unique tokens and strictly derived types.", nameof(type));
+                            }
                             derivedEntries.Add(nested);
                         }
                     }
@@ -251,6 +321,25 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
                 return value;
             }, parameters, defaults, constructorParameters.Select((p, index) => (p, index))
                 .Where(v => !v.p.HasDefaultValue).Select(v => parameters[v.index]));
+    }
+
+    [RequiresUnreferencedCode("Open generic derived type binding inspects generic base types and interfaces via reflection.")]
+    [RequiresDynamicCode("Open generic derived type binding calls Type.MakeGenericType at runtime.")]
+    private static Type ResolveExplicitDerivedTarget(Type baseType, Type candidateType)
+    {
+        if (candidateType.IsGenericTypeDefinition)
+        {
+            if (!OpenGenericDerivedTypeBinder.TryResolveOpenGenericDerivedType(baseType, candidateType, out Type? closed, out string? reason))
+                throw new InvalidOperationException($"Cannot bind open generic derived type '{candidateType}' to '{baseType}': {reason}");
+            return closed;
+        }
+
+        bool isDerived = baseType.IsInterface
+            ? baseType.IsAssignableFrom(candidateType) && candidateType != baseType
+            : candidateType.IsSubclassOf(baseType);
+        if (!isDerived)
+            throw new ArgumentException($"Included type '{candidateType}' must derive from '{baseType}'.", nameof(baseType));
+        return candidateType;
     }
 
     private static XmlIgnoreCondition? GetIgnoreCondition(PropertyInfo property)
