@@ -157,8 +157,8 @@ public sealed class SortedSetCollectionTests
         Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<SortedSet<int>>("<!DOCTYPE SortedSet [<!ENTITY x '1'>]><SortedSet><Item>&x;</Item></SortedSet>"));
         Assert.Throws<XmlProcessingException>(() => Serializer.Deserialize<SortedSet<int>>(Input + "<extra/>"));
         Assert.Equal(new[] { 3, 1, 3 }, Serializer.Deserialize<LinkedList<int>>("<LinkedList><Item>3</Item><Item>1</Item><Item>3</Item></LinkedList>")!.ToArray());
-        foreach (var type in new[] { typeof(Derived), typeof(IReadOnlySet<int>) })
-            Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<anything/>", type));
+        Assert.Equal([1, 3], Serializer.Deserialize<IReadOnlySet<int>>("<IReadOnlySet><Item>3</Item><Item>1</Item><Item>3</Item></IReadOnlySet>")!.OrderBy(x => x).ToArray());
+        Assert.Throws<NotSupportedException>(() => Serializer.Deserialize("<anything/>", typeof(Derived)));
     }
 
     public sealed class Derived : SortedSet<int> { }

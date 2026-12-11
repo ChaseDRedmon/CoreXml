@@ -37,7 +37,7 @@ public sealed class DictionaryKeyPolicyTests
         Assert.Equal(NullabilityState.Nullable, nullable.Create(property).ReadState);
         Assert.Equal(NullabilityState.Nullable, nullable.Create(property).WriteState);
         var staticProperties = type.GetProperties(BindingFlags.Public | BindingFlags.Static | BindingFlags.DeclaredOnly)
-            .Where(p => p.Name is not (nameof(XmlNamingPolicy.KebabCaseLower) or nameof(XmlNamingPolicy.KebabCaseUpper) or nameof(XmlNamingPolicy.SnakeCaseLower) or nameof(XmlNamingPolicy.SnakeCaseUpper))).ToArray();
+            .Where(p => p.Name is not (nameof(XmlNamingPolicy.PascalCase) or nameof(XmlNamingPolicy.KebabCaseLower) or nameof(XmlNamingPolicy.KebabCaseUpper) or nameof(XmlNamingPolicy.SnakeCaseLower) or nameof(XmlNamingPolicy.SnakeCaseUpper))).ToArray();
         Assert.DoesNotContain(staticProperties, p => !string.Equals(p.Name, nameof(XmlNamingPolicy.CamelCase), StringComparison.Ordinal));
         Assert.Equal(nameof(XmlNamingPolicy.CamelCase), Assert.Single(staticProperties).Name);
         Assert.DoesNotContain(method.GetCustomAttributes(), a => a is System.Diagnostics.CodeAnalysis.RequiresUnreferencedCodeAttribute or System.Diagnostics.CodeAnalysis.RequiresDynamicCodeAttribute);

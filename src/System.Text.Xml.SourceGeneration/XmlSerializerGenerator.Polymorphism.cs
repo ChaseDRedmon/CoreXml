@@ -948,8 +948,10 @@ public sealed partial class XmlSerializerGenerator
         IAssemblySymbol coreAssembly,
         IModuleSymbol module,
         Compilation compilation,
+        (SemanticModel Model, int Position)? binding,
         bool contextInferClosed,
         bool contextPreserveInitOnly,
+        int contextPropertyNamingPolicy,
         List<INamedTypeSymbol> models)
     {
         b.AppendLine(".WithDerivedTypes(new global::System.Collections.Generic.KeyValuePair<string, global::System.Text.Xml.Serialization.Metadata.XmlTypeInfo>[] {");
@@ -975,7 +977,7 @@ public sealed partial class XmlSerializerGenerator
                         .Append(entry.DerivedType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat))
                         .Append(">>)(() => ");
                 }
-                AppendConcreteBaseTypeInfo(b, idx, entry.DerivedType, coreAssembly, module, structural: false, handler: null, contextPreserveInitOnly: contextPreserveInitOnly);
+                AppendConcreteBaseTypeInfo(b, idx, entry.DerivedType, coreAssembly, module, structural: false, handler: null, binding: binding, contextPreserveInitOnly: contextPreserveInitOnly, contextPropertyNamingPolicy: contextPropertyNamingPolicy);
                 if (inlineBlock)
                     b.Append("))()");
             }

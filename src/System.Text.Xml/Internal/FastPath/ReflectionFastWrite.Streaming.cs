@@ -177,7 +177,9 @@ internal static partial class ReflectionFastWrite
             options.DefaultIgnoreCondition is not (XmlIgnoreCondition.Never or XmlIgnoreCondition.WhenWritingNull or XmlIgnoreCondition.WhenWritingDefault))
             return false;
 
-        if (rootInfo is not null && (rootInfo.PolymorphicBase is not null || rootInfo.IsUnion || rootInfo.SerializeHandler is not null))
+        if (rootInfo is not null && (rootInfo.PolymorphicBase is not null || rootInfo.IsUnion || rootInfo.SerializeHandler is not null || rootInfo.Converter is not null))
+            return false;
+        if (options.FindConverter(type, rootInfo) is not null)
             return false;
 
         if (!ReflectionFastCommon.IsSafeName(rootName, out bool valid4e) || !ReflectionFastCommon.IsSafeNamespace(rootNs))

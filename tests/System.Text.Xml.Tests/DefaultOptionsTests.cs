@@ -58,6 +58,7 @@ public sealed class DefaultOptionsTests
             () => options.MaxCharactersInDocument = 1, () => options.MaxCharactersFromEntities = 1,
             () => options.UnmappedMemberHandling = XmlUnmappedMemberHandling.Disallow,
             () => options.DictionaryKeyPolicy = null,
+            () => options.PropertyNamingPolicy = null,
             () => options.RespectRequiredConstructorParameters = true,
             () => options.RespectNullableAnnotations = true,
             () => options.IgnoreReferenceCycles = true,

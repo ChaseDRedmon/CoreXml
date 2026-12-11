@@ -359,7 +359,9 @@ internal static partial class ReflectionFastRead
         {
             info = options.GetTypeInfoCore(returnType);
         }
-        if (info.PolymorphicBase is not null || info.IsUnion) return false;
+        if (info.PolymorphicBase is not null || info.IsUnion ||
+            info.Converter is not null || info.ExtensionData is not null || info.HasMemberConverters ||
+            options.FindConverter(returnType, rootInfo) is not null) return false;
 
         bool allowNested = rootInfo is null &&
             options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or XmlSerializerContext;
@@ -399,6 +401,8 @@ internal static partial class ReflectionFastRead
         Type type = info.Type;
         if (!type.IsClass || type == typeof(object) || type.IsAbstract ||
             info.PolymorphicBase is not null || info.IsUnion || info.HasCallbacks ||
+            info.Converter is not null || info.ExtensionData is not null || info.HasMemberConverters ||
+            options.FindConverter(type, info) is not null ||
             info.ConstructorParameterIndices is not null || info.UnmappedMemberHandling is not null ||
             info.CreateObject is null ||
             Scalar.IsSupported(type) || typeof(IEnumerable).IsAssignableFrom(type))
@@ -436,6 +440,7 @@ internal static partial class ReflectionFastRead
                 XmlPropertyInfo p = props[i];
                 if (p.IgnoreCondition == XmlIgnoreCondition.WhenReading) return null;
                 if (p.ObjectCreationHandling == XmlObjectCreationHandling.Populate) return null;
+                if (p.Converter is not null) return null;
                 if (p.Set is null) return null;
 
                 PropertyInfo? autoProp = ResolvePureAutoSetter(type, p);

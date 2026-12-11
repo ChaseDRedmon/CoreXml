@@ -24,8 +24,8 @@ public sealed class KnownNamingPolicyGenerationTests
     private const string Globals = "global using System;global using System.Collections.Generic;global using System.Text.Xml;global using System.Text.Xml.Serialization;";
     private const string Models = "[XmlRoot(\"model\")]public class Model{[XmlAttribute(\"id\")]public int Id{get;set;}[XmlElement(\"MyMap\")]public Dictionary<string,int> Map{get;set;}=new();}";
     private const string Healthy = "public class HealthyModel{public int Value{get;set;}}[XmlSerializable(typeof(HealthyModel))]public partial class H:XmlSerializerContext{}";
-    private static readonly string[] Names = ["Unspecified", "CamelCase", "SnakeCaseLower", "SnakeCaseUpper", "KebabCaseLower", "KebabCaseUpper"];
-    private static readonly XmlNamingPolicy[] Policies = [XmlNamingPolicy.CamelCase, XmlNamingPolicy.SnakeCaseLower, XmlNamingPolicy.SnakeCaseUpper, XmlNamingPolicy.KebabCaseLower, XmlNamingPolicy.KebabCaseUpper];
+    private static readonly string[] Names = ["Unspecified", "CamelCase", "SnakeCaseLower", "SnakeCaseUpper", "KebabCaseLower", "KebabCaseUpper", "PascalCase"];
+    private static readonly XmlNamingPolicy[] Policies = [XmlNamingPolicy.CamelCase, XmlNamingPolicy.SnakeCaseLower, XmlNamingPolicy.SnakeCaseUpper, XmlNamingPolicy.KebabCaseLower, XmlNamingPolicy.KebabCaseUpper, XmlNamingPolicy.PascalCase];
     private static string Registration(string mode, string? value) => "[XmlSourceGenerationOptions(GenerationMode=XmlSourceGenerationMode." + mode + (value is null ? "" : ",DictionaryKeyPolicy=" + value) + ")][XmlSerializable(typeof(Model))]public partial class C:XmlSerializerContext{}";
     private static CSharpCompilation Input(IEnumerable<string> sources, IEnumerable<MetadataReference>? refs = null, string globals = Globals) => CSharpCompilation.Create("KnownPolicy" + Guid.NewGuid().ToString("N"),
         sources.Prepend(globals).Select((s, i) => CSharpSyntaxTree.ParseText(s, path: "input" + i + ".cs", encoding: Encoding.UTF8)), refs ?? Refs,
@@ -75,7 +75,7 @@ public sealed class KnownNamingPolicyGenerationTests
     {
         Assert.Equal(typeof(int), Enum.GetUnderlyingType(typeof(XmlKnownNamingPolicy)));
         Assert.Equal(Names, Enum.GetNames<XmlKnownNamingPolicy>());
-        Assert.Equal(Enumerable.Range(0, 6), Enum.GetValues<XmlKnownNamingPolicy>().Select(v => (int)v));
+        Assert.Equal(Enumerable.Range(0, 7), Enum.GetValues<XmlKnownNamingPolicy>().Select(v => (int)v));
         Assert.Null(Attribute.GetCustomAttribute(typeof(XmlKnownNamingPolicy), typeof(FlagsAttribute)));
         var attribute = new XmlSourceGenerationOptionsAttribute(); Assert.Equal(XmlKnownNamingPolicy.Unspecified, attribute.DictionaryKeyPolicy);
         var property = typeof(XmlSourceGenerationOptionsAttribute).GetProperty("DictionaryKeyPolicy")!;
@@ -115,7 +115,7 @@ public sealed class KnownNamingPolicyGenerationTests
     {
         string models = Emit(Input([Models]));
         // Expected strings are independent of ConvertName; root/member/attribute names stay untouched.
-        string[] keys = ["myKey", "my_key", "MY_KEY", "my-key", "MY-KEY"];
+        string[] keys = ["myKey", "my_key", "MY_KEY", "my-key", "MY-KEY", "MyKey"];
         foreach (bool imported in new[] { false, true }) foreach (string mode in new[] { "Default", "Metadata" }) for (int i = 0; i < Policies.Length; i++)
         {
             var (output, run) = Generate(Input(imported ? [Registration(mode, "XmlKnownNamingPolicy." + Names[i + 1])] : [Models, Registration(mode, "XmlKnownNamingPolicy." + Names[i + 1])], imported ? Refs.Append(MetadataReference.CreateFromFile(models)) : Refs));

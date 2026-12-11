@@ -1794,7 +1794,7 @@ public class GeneratorCollectionIdentityTests
             Generate("public class Model { public global::System.Collections.Generic." + type + " Value {get;set;} = null!; }", true);
         foreach (string type in new[] { "Collection<int>", "ObservableCollection<int>" })
             Generate("public class Model { public global::System.Collections.ObjectModel." + type + " Value {get;set;} = null!; }", true);
-        Generate("public class Model { public global::System.Collections.Generic.IReadOnlySet<int> Value {get;set;} = null!; }", false);
+        Generate("public class Model { public global::System.Collections.Generic.IReadOnlySet<int> Value {get;set;} = null!; }", true);
 
         static INamedTypeSymbol Property(CSharpCompilation compilation) => (INamedTypeSymbol)Assert.Single(compilation.GetTypeByMetadataName("Model")!.GetMembers("Value").OfType<IPropertySymbol>()).Type;
         static IAssemblySymbol Framework(CSharpCompilation compilation) => (IAssemblySymbol)compilation.GetAssemblyOrModuleSymbol(
@@ -1931,10 +1931,8 @@ public class GeneratorCollectionIdentityTests
         Generate("public class Derived : " + sorted + "<string,int> {} public class Model { public Derived Value {get;set;} = null!; }", false);
         Generate("public class Model { public " + sorted + "<int,int> Value {get;set;} = null!; }", false);
         Generate("", false, root: sorted + "<string,int>");
-        // Readonly sets remain unsupported; all integrated peer families are admitted.
-        foreach (string type in new[] { "IReadOnlySet<int>" })
-            Generate("public class Model { public global::System.Collections.Generic." + type + " Value {get;set;} = null!; }", false);
-        foreach (string type in new[] { "SortedList<string,int>", "SortedSet<int>", "LinkedList<int>" })
+        // All integrated peer families (including IReadOnlySet<T> in P7F) are admitted.
+        foreach (string type in new[] { "IReadOnlySet<int>", "SortedList<string,int>", "SortedSet<int>", "LinkedList<int>" })
             Generate("public class Model { public global::System.Collections.Generic." + type + " Value {get;set;} = null!; }", true);
         foreach (string type in new[] { "Collection<int>", "ObservableCollection<int>" })
             Generate("public class Model { public global::System.Collections.ObjectModel." + type + " Value {get;set;} = null!; }", true);
@@ -2103,7 +2101,7 @@ public class GeneratorCollectionIdentityTests
         }
         Generate("extern alias framework; namespace System.Collections.Generic { public class HashSet<T> {} } public class Model { public framework::System.Collections.Generic.ISet<int> Value {get;set;} = null!; }", false);
         Generate("public class Derived : global::System.Collections.Generic.HashSet<int> {} public class Model { public Derived Value {get;set;} = null!; }", false);
-        Generate("public class Model { public global::System.Collections.Generic.IReadOnlySet<int> Value {get;set;} = null!; }", false);
+        Generate("public class Model { public global::System.Collections.Generic.IReadOnlySet<int> Value {get;set;} = null!; }", true);
 
         static (CSharpCompilation Output, SyntaxTree? Tree) Generate(string source, bool accepted, IEnumerable<MetadataReference>? references = null, string root = "Model")
         {
@@ -4077,8 +4075,9 @@ public class GeneratorCollectionIdentityTests
         Generate("public class Derived : global::System.Collections.Generic.SortedSet<int> {} public class Model { public Derived Value {get;set;} = null!; }", false);
         foreach (string type in new[] { "global::System.Collections.ObjectModel.Collection<int>", "global::System.Collections.ObjectModel.ObservableCollection<int>", "global::System.Collections.Generic.LinkedList<int>" })
             Generate("public class Model { public " + type + " Value {get;set;} = null!; }", true);
-        // Integrated peer families are supported; readonly collections remain excluded.
-        foreach (string type in new[] { "global::System.Collections.ObjectModel.ReadOnlyCollection<int>", "global::System.Collections.ObjectModel.ReadOnlyObservableCollection<int>", "global::System.Collections.Generic.IReadOnlySet<int>" })
+        // Integrated peer families (including IReadOnlySet<T>) are supported; concrete readonly wrappers remain excluded.
+        Generate("public class Model { public global::System.Collections.Generic.IReadOnlySet<int> Value {get;set;} = null!; }", true);
+        foreach (string type in new[] { "global::System.Collections.ObjectModel.ReadOnlyCollection<int>", "global::System.Collections.ObjectModel.ReadOnlyObservableCollection<int>" })
             Generate("public class Model { public " + type + " Value {get;set;} = null!; }", false);
         Generate("", false, root: "global::System.Collections.Generic.SortedSet<int>");
         Generate("public class Model<T> {}", false, root: "Model<int>");
