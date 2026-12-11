@@ -81,7 +81,7 @@ public static class Auditor
 
         static SourcePin Pin(string path)
         {
-            using var stream = File.OpenRead(path);
+            using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, bufferSize: 64 * 1024);
             return new SourcePin(Path.GetFileName(path), Convert.ToHexString(SHA256.HashData(stream)));
         }
     }
