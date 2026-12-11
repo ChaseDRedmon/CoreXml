@@ -12,16 +12,16 @@ internal sealed record E2eBenchmarkRow(
     string Mode,
     int Concurrency,
     int PayloadBytes,
-    int ResponseBytes,
+    int? ResponseBytes,
     int Requests,
     double ElapsedSeconds,
     double RequestsPerSecond,
-    double MiBPerSecond,
+    double? MiBPerSecond,
     double MeanMs,
     double P50Ms,
     double P95Ms,
     double P99Ms,
-    double TtfbP50Ms,
+    double? TtfbP50Ms,
     double AllocatedBytesPerReq,
     double Gen0Per1k,
     double Gen1Per1k,
@@ -40,7 +40,8 @@ internal static class BenchmarkMetrics
         int warmupCount,
         int measureCount,
         Func<Task<(int ResponseBytes, double TtfbMs)>> executeOne,
-        long isolatedPeakRssKiB = 0)
+        long isolatedPeakRssKiB = 0,
+        bool reportsTransportMetrics = true)
     {
         // Warmup to stabilize TieredPGO, socket pools, and Kestrel buffers at target concurrency.
         int lastResponseBytes = 0;
@@ -150,16 +151,16 @@ internal static class BenchmarkMetrics
             mode,
             concurrency,
             requestBytes,
-            lastResponseBytes,
+            reportsTransportMetrics ? lastResponseBytes : null,
             measureCount,
             elapsedSec,
             reqPerSec,
-            mibPerSec,
+            reportsTransportMetrics ? mibPerSec : null,
             meanMs,
             p50Ms,
             p95Ms,
             p99Ms,
-            ttfbP50Ms,
+            reportsTransportMetrics ? ttfbP50Ms : null,
             allocPerReq,
             gen0 * scale1k,
             gen1 * scale1k,
@@ -316,9 +317,10 @@ internal static class BenchmarkMetrics
                     ? string.Create(CultureInfo.InvariantCulture, $"{(r.AllocatedBytesPerReq / native.AllocatedBytesPerReq):F2}x")
                     : "-";
             }
+            string throughput = r.MiBPerSecond?.ToString("F1", CultureInfo.InvariantCulture) ?? "-";
             string rss = r.PeakRssKiB > 0 ? r.PeakRssKiB.ToString("N0", CultureInfo.InvariantCulture) : "-";
             Console.WriteLine(string.Create(CultureInfo.InvariantCulture,
-                $"| {r.Suite} | {r.Workload} | {r.Operation} | {r.Mode} | {r.Concurrency} | {r.RequestsPerSecond:N1} | {rpsVs} | {r.MiBPerSecond:F1} | {r.P50Ms:F3} | {r.P95Ms:F3} | {r.P99Ms:F3} | {r.AllocatedBytesPerReq:N0} | {allocVs} | {r.Gen0Per1k:F1} | {r.Gen2Per1k:F2} | {rss} |"));
+                $"| {r.Suite} | {r.Workload} | {r.Operation} | {r.Mode} | {r.Concurrency} | {r.RequestsPerSecond:N1} | {rpsVs} | {throughput} | {r.P50Ms:F3} | {r.P95Ms:F3} | {r.P99Ms:F3} | {r.AllocatedBytesPerReq:N0} | {allocVs} | {r.Gen0Per1k:F1} | {r.Gen2Per1k:F2} | {rss} |"));
         }
     }
 }

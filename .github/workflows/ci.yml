@@ -121,6 +121,8 @@ jobs:
           printf 'STX_XML_TEST_IMAGE_ROOT=%s\n' "$STX_XML_TEST_IMAGE_ROOT" >> "$GITHUB_ENV"
           dotnet test tests/System.Text.Xml.Tests/System.Text.Xml.Tests.csproj -c ${{ matrix.configuration }} --no-restore
       - run: dotnet build System.Text.Xml.slnx -c ${{ matrix.configuration }} --no-restore
+      - name: Verify serializer fixtures before benchmark-specific checks
+        run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --verify-only
       - name: Verify generated UTF-8 writes against literal bytes and model values
         run: dotnet benchmarks/System.Text.Xml.Benchmarks/bin/${{ matrix.configuration }}/net10.0/System.Text.Xml.Benchmarks.dll --verify-generated-utf8
       - name: Verify BenchmarkDotNet fixture bytes and complete model values (no timings)

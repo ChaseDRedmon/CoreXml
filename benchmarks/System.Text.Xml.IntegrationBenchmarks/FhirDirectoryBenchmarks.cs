@@ -128,8 +128,10 @@ internal static class FhirDirectoryBenchmarks
                 {
                     FhirBundle? bundle = await FetchWithClientAsync(http, "fhir/Organization?_include=Organization:endpoint&_count=50", mode).ConfigureAwait(false);
                     if (bundle?.Entries?.Count != 50) throw new InvalidOperationException("Unexpected FHIR sync entry count.");
-                    return (b50.Length, 0.0);
-                }).ConfigureAwait(false));
+                    // GetFromXmlAsync exposes the model only. Preserve this workload without
+                    // substituting fixture sizes or zero latency for unobserved response metrics.
+                    return default;
+                }, reportsTransportMetrics: false).ConfigureAwait(false));
         }
 
         return results;
