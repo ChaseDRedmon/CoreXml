@@ -32,7 +32,7 @@ public sealed class MetadataTryQueryTests
     [Fact]
     public void Public_shape_and_conditional_nullability_preserve_required_parameters_and_annotations()
     {
-        var method = typeof(XmlSerializerOptions).GetMethod(nameof(XmlSerializerOptions.TryGetTypeInfo))!;
+        var method = typeof(XmlSerializerOptions).GetMethod(nameof(XmlSerializerOptions.TryGetTypeInfo), [typeof(Type), typeof(XmlTypeInfo).MakeByRefType()])!;
         Assert.True(method.IsPublic); Assert.False(method.IsStatic); Assert.Equal(typeof(bool), method.ReturnType); Assert.Empty(method.GetGenericArguments());
         var p = method.GetParameters(); Assert.Equal(2, p.Length);
         Assert.Equal("type", p[0].Name); Assert.Equal(typeof(Type), p[0].ParameterType);
@@ -42,7 +42,7 @@ public sealed class MetadataTryQueryTests
         var nullable = new NullabilityInfoContext(); Assert.Equal(NullabilityState.NotNull, nullable.Create(p[0]).ReadState);
         Assert.Equal(NullabilityState.Nullable, nullable.Create(p[1]).WriteState);
         Assert.True(p[1].GetCustomAttribute<NotNullWhenAttribute>()!.ReturnValue);
-        var get = typeof(XmlSerializerOptions).GetMethod(nameof(XmlSerializerOptions.GetTypeInfo))!;
+        var get = typeof(XmlSerializerOptions).GetMethod(nameof(XmlSerializerOptions.GetTypeInfo), [typeof(Type)])!;
         foreach (var attribute in new[] { typeof(RequiresUnreferencedCodeAttribute), typeof(RequiresDynamicCodeAttribute) })
             Assert.Equal(get.GetCustomAttribute(attribute)!.GetType().GetProperty("Message")!.GetValue(get.GetCustomAttribute(attribute)),
                 method.GetCustomAttribute(attribute)!.GetType().GetProperty("Message")!.GetValue(method.GetCustomAttribute(attribute)));

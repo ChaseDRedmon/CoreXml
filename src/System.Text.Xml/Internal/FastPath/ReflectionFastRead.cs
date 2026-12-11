@@ -406,6 +406,11 @@ internal static partial class ReflectionFastRead
 
         ConstructorInfo? ctor = type.GetConstructor(BindingFlags.Public | BindingFlags.Instance, binder: null, Type.EmptyTypes, modifiers: null);
         if (ctor is null || !IsDirectConstructorDelegate(info.CreateObject, ctor)) return null;
+        foreach (ConstructorInfo candidate in type.GetConstructors(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
+        {
+            if (candidate != ctor && candidate.IsDefined(typeof(XmlConstructorAttribute), inherit: false))
+                return null;
+        }
         if (!IsPureConstructor(ctor, new HashSet<Type>())) return null;
 
         if (!visiting.Add(type)) return null;

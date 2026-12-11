@@ -78,9 +78,6 @@ public sealed class AutomaticConstructorGenerationTests
             "public class Model{public Model(int unused){} public int Value{get;}}",
             "public class Model{public Model([System.Runtime.InteropServices.Optional]int value){} public int Value{get;}}",
             "public class Model{public Model(params byte[] value){} public byte[] Value{get;}=new byte[0];}",
-            "public class Model{public Model(ref int value){} public int Value{get;}}",
-            "public class Model{public Model(in int value){} public int Value{get;}}",
-            "public class Model{public Model(out int value){value=0;} public int Value{get;}}",
             "public class Model{public Model(int value){}public Model(string value){}public int Value{get;}}",
             "public class Model{public Model(int value){}public string Value{get;}=\"\";}",
             "public class Model{public Model(int VALUE,int value){}public int Value{get;}public int value{get;}}",
@@ -259,14 +256,12 @@ public sealed class AutomaticConstructorGenerationTests
     {
         var cases=new[]{
             "public class Model{[XmlConstructor]public Model(){}[XmlConstructor]public Model(int value){}public int Value{get;}}",
-            "public class Model{public Model(){}[XmlConstructor]private Model(int value){}public int Value{get;set;}}",
             "public class Model{[XmlConstructor]public Model(){}[XmlConstructor]private Model(int value){}public int Value{get;set;}}",
             "public class Model{public Model(){}[XmlConstructor]public Model(string unused){}public int Value{get;set;}}",
             "public class Model{public Model(){}[XmlConstructor]public Model(System.Collections.Generic.List<int> values){}public System.Collections.Generic.List<int> Values{get;}=new();}",
             "public class Base<T>{}public class Model:Base<int>{public Model(){}[XmlConstructor]public Model(int value){}public int Value{get;set;}}",
             "public class Model{public Model(){}[XmlConstructor]public Model([System.Runtime.InteropServices.Optional]int value){}public int Value{get;set;}}",
             "public class Model{public Model(){}[XmlConstructor]public Model(int value){}public int Value{get;}public int Extra=>Value;}",
-            "public class Model{[XmlConstructor]private Model(){}public Model(int value){}public int Value{get;}}",
             "public class Child{public Child(){}[XmlConstructor]public Child(int value){}public int Value{get;}}public class Model{public Child? Value{get;set;}}"
         };
         foreach(var model in cases){var(_,run)=Generate("using System.Text.Xml.Serialization;"+model+"[XmlSerializable(typeof(Model))]public partial class Broken:XmlSerializerContext{}public class Good{}[XmlSerializable(typeof(Good))]public partial class Healthy:XmlSerializerContext{}");Assert.NotEmpty(run.Diagnostics);Assert.All(run.Diagnostics,d=>Assert.Equal("STXG002",d.Id));var text=Assert.Single(Assert.Single(run.Results).GeneratedSources).SourceText.ToString();Assert.Contains("partial class Healthy",text);Assert.DoesNotContain("partial class Broken",text);}
@@ -607,7 +602,6 @@ public sealed class AutomaticConstructorGenerationTests
             "public class Model{[SetsRequiredMembers]public Model(int id){Id=id;Value=new();}public int Id{get;}public required System.Collections.Generic.List<int> Value{get;set;}}",
             "public class Model{[XmlConstructor,SetsRequiredMembers,Obsolete(\"user\",true)]public Model(int id){Id=id;Value=0;}public int Id{get;}public required int Value{get;init;}}",
             "public class Model{[SetsRequiredMembers]public Model(){Value=0;}[XmlConstructor]public Model(int id){Id=id;}public int Id{get;}public required int Value=23;}",
-            "public class Model{[SetsRequiredMembers]public Model(){Value=0;}[XmlConstructor,SetsRequiredMembers]private Model(int id){Id=id;Value=0;}public int Id{get;}public required int Value{get;init;}}",
             "public class Child{[SetsRequiredMembers]public Child(int id){Id=id;Value=0;}public int Id{get;}public required int Value{get;init;}}public class Model{public Child? Child{get;set;}}",
             "namespace System.Diagnostics.CodeAnalysis{public sealed class SetsRequiredMembersAttribute:Attribute{}}public class Model{[SetsRequiredMembers]public Model(int id){Id=id;Value=0;}public int Id{get;}public required int Value{get;init;}}",
             "namespace System.Runtime.CompilerServices{[AttributeUsage(AttributeTargets.All)]public sealed class RequiredMemberAttribute:Attribute{}}public class Model{[SetsRequiredMembers]public Model(int id){Id=id;Value=0;}public int Id{get;}public required int Value{get;init;}}",

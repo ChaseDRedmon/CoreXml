@@ -44,7 +44,9 @@ public sealed class ConstructorMarkerTests
     {
         int beforePrivate = MarkedPrivate.Zero, beforeMismatch = MarkedMismatch.Zero, beforeCollection = MarkedCollection.Zero;
         Assert.Throws<InvalidOperationException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(typeof(MarkedDuplicate)));
-        foreach (var type in new[] { typeof(MarkedPrivate), typeof(MarkedMismatch), typeof(MarkedCollection) })
+        // P7E (#135): attributed inaccessible [XmlConstructor] is selected and invoked rather than falling back to the public zero-arg constructor.
+        Assert.Equal("private", Assert.Throws<Exception>(() => S.Deserialize<MarkedPrivate>("<MarkedPrivate><Value>1</Value></MarkedPrivate>")).Message);
+        foreach (var type in new[] { typeof(MarkedMismatch), typeof(MarkedCollection) })
         {
             Assert.Throws<NotSupportedException>(() => ReflectionXmlTypeInfoResolver.Instance.GetTypeInfo(type));
             Assert.Throws<NotSupportedException>(() => S.Deserialize("<" + type.Name + "/>", type));
