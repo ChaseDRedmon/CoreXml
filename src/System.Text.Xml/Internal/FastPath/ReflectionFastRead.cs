@@ -250,16 +250,28 @@ internal static partial class ReflectionFastRead
             return false;
 
         int expected = (int)remaining;
+        if (expected <= 2048)
+        {
+            Span<byte> stackBuf = stackalloc byte[expected];
+            try
+            {
+                int total = xml.ReadAtLeast(stackBuf, expected, throwOnEndOfStream: false);
+                if (TryDeserializeSpanWithPlan(stackBuf[..total], plan!, out value))
+                    return true;
+                xml.Position = startPos;
+                return false;
+            }
+            catch
+            {
+                xml.Position = startPos;
+                throw;
+            }
+        }
+
         byte[] rented = ArrayPool<byte>.Shared.Rent(expected);
         try
         {
-            int total = 0;
-            while (total < expected)
-            {
-                int read = xml.Read(rented, total, expected - total);
-                if (read == 0) break;
-                total += read;
-            }
+            int total = xml.ReadAtLeast(rented.AsSpan(0, expected), expected, throwOnEndOfStream: false);
             if (TryDeserializeSpanWithPlan(rented.AsSpan(0, total), plan!, out value))
                 return true;
             xml.Position = startPos;
