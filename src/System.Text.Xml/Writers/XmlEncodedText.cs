@@ -1,5 +1,6 @@
 using System.Buffers;
 using System.Runtime.InteropServices;
+using System.Text.Unicode;
 using System.Text.Xml.Internal;
 
 namespace System.Text.Xml;
@@ -225,7 +226,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
             var buffer = new FastUtf8Buffer(initial);
             try
             {
-                if (attribute) FastXmlEscape.WriteAttribute(ref buffer, value);
+                if (attribute) WriteEscapedAttributeChars(ref buffer, value);
                 else FastXmlEscape.WriteText(ref buffer, value);
                 bytes = buffer.ToArray();
             }
@@ -233,7 +234,7 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
         }
         string text = original ?? new string(value);
         byte flags = attribute ? FlagEscapedAttribute : FlagEscapedText;
-        if (!attribute && value.IndexOfAny(s_attributeEscapeChars) < 0)
+        if (!attribute && !hasEscapes && value.IndexOfAny(s_attributeEscapeChars) < 0)
             flags |= FlagEscapedAttribute;
         if (Ascii.IsValid(bytes)) flags |= FlagIsAscii;
         return new XmlEncodedText(bytes, text, -1, text.Length, flags);
@@ -273,6 +274,22 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
         return new XmlEncodedText(bytes, text, -1, text.Length, flags);
     }
 
+    private static void WriteEscapedAttributeChars(ref FastUtf8Buffer buffer, ReadOnlySpan<char> span)
+    {
+        while (!span.IsEmpty)
+        {
+            int idx = span.IndexOfAny(s_attributeEscapeChars);
+            if (idx < 0)
+            {
+                AppendCharsAsUtf8(ref buffer, span);
+                return;
+            }
+            if (idx > 0) AppendCharsAsUtf8(ref buffer, span[..idx]);
+            buffer.Write(EscapeSequence(span[idx]));
+            span = span[(idx + 1)..];
+        }
+    }
+
     private static void WriteEscapedUtf8Bytes(ref FastUtf8Buffer buffer, ReadOnlySpan<byte> span, SearchValues<byte> escapes)
     {
         while (!span.IsEmpty)
@@ -286,6 +303,23 @@ public readonly struct XmlEncodedText : IEquatable<XmlEncodedText>
             if (idx > 0) buffer.Write(span[..idx]);
             buffer.Write(EscapeSequence((char)span[idx]));
             span = span[(idx + 1)..];
+        }
+    }
+
+    private static void AppendCharsAsUtf8(ref FastUtf8Buffer buffer, ReadOnlySpan<char> chars)
+    {
+        if (chars.Length <= 256)
+        {
+            Span<byte> dst = buffer.GetSpan(chars.Length * 3);
+            Utf8.FromUtf16(chars, dst, out _, out int written, replaceInvalidSequences: false);
+            buffer.Advance(written);
+        }
+        else
+        {
+            int count = s_utf8.GetByteCount(chars);
+            Span<byte> dst = buffer.GetSpan(count);
+            int written = s_utf8.GetBytes(chars, dst);
+            buffer.Advance(written);
         }
     }
 
