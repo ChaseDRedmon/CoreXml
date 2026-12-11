@@ -30,7 +30,7 @@ public sealed class MetadataQueryTests
     [Fact]
     public void Public_shape_and_trimming_annotations_match_explicit_metadata_routes()
     {
-        var method = typeof(XmlSerializerOptions).GetMethod(nameof(XmlSerializerOptions.GetTypeInfo))!;
+        var method = typeof(XmlSerializerOptions).GetMethod(nameof(XmlSerializerOptions.GetTypeInfo), [typeof(Type)])!;
         Assert.True(method.IsPublic); Assert.False(method.IsStatic); Assert.Equal(typeof(XmlTypeInfo), method.ReturnType);
         var parameter = Assert.Single(method.GetParameters()); Assert.Equal("type", parameter.Name); Assert.Equal(typeof(Type), parameter.ParameterType);
         Assert.False(parameter.IsOptional); Assert.False(parameter.HasDefaultValue);

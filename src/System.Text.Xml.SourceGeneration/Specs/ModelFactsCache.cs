@@ -118,6 +118,9 @@ internal sealed class ModelCoreFacts
     public bool HasXmlInclude { get; }
     public bool HasXmlOnCallback { get; }
     public IFieldSymbol[] MappedFields { get; }
+    public IFieldSymbol[] IncludedFields { get; }
+    public IPropertySymbol[] ReadableProperties { get; }
+    public bool HasIncludedMembers { get; }
     public IPropertySymbol? TextMember { get; }
     public bool HasAttributeProperties { get; }
     public bool HasStringAttribute { get; }
@@ -129,6 +132,9 @@ internal sealed class ModelCoreFacts
         bool hasXmlInclude,
         bool hasXmlOnCallback,
         IFieldSymbol[] mappedFields,
+        IFieldSymbol[] includedFields,
+        IPropertySymbol[] readableProperties,
+        bool hasIncludedMembers,
         IPropertySymbol? textMember,
         bool hasAttributeProperties,
         bool hasStringAttribute)
@@ -139,6 +145,9 @@ internal sealed class ModelCoreFacts
         HasXmlInclude = hasXmlInclude;
         HasXmlOnCallback = hasXmlOnCallback;
         MappedFields = mappedFields;
+        IncludedFields = includedFields;
+        ReadableProperties = readableProperties;
+        HasIncludedMembers = hasIncludedMembers;
         TextMember = textMember;
         HasAttributeProperties = hasAttributeProperties;
         HasStringAttribute = hasStringAttribute;
@@ -151,6 +160,7 @@ internal sealed class ModelCoreFacts
         var includeContract = core.GetType("System.Text.Xml.Serialization.XmlIncludeAttribute");
         var unmappedContract = core.GetType("System.Text.Xml.Serialization.XmlUnmappedMemberHandlingAttribute");
         var elementContract = core.GetType("System.Text.Xml.Serialization.XmlElementAttribute");
+        var includeMemberContract = core.GetType("System.Text.Xml.Serialization.XmlIncludeMemberAttribute");
 
         AttributeData? rootAttr = null;
         AttributeData? includeAttr = null;
@@ -211,7 +221,8 @@ internal sealed class ModelCoreFacts
         }
 
         var mappedFieldsList = new List<IFieldSymbol>();
-        if (elementContract is not null)
+        var includedFieldsList = new List<IFieldSymbol>();
+        if (elementContract is not null || includeMemberContract is not null)
         {
             for (var t = model; t is not null; t = t.BaseType)
             {
@@ -219,27 +230,80 @@ internal sealed class ModelCoreFacts
                 {
                     if (member is IFieldSymbol f)
                     {
+                        bool hasIncludeMember = false;
+                        bool hasElement = false;
                         var fAttrs = f.GetAttributes();
                         for (int i = 0; i < fAttrs.Length; i++)
                         {
-                            if (SymbolEqualityComparer.Default.Equals(fAttrs[i].AttributeClass, elementContract))
-                            {
-                                mappedFieldsList.Add(f);
-                                break;
-                            }
+                            if (includeMemberContract is not null && SymbolEqualityComparer.Default.Equals(fAttrs[i].AttributeClass, includeMemberContract))
+                                hasIncludeMember = true;
+                            else if (elementContract is not null && SymbolEqualityComparer.Default.Equals(fAttrs[i].AttributeClass, elementContract))
+                                hasElement = true;
                         }
+                        if (hasIncludeMember)
+                            includedFieldsList.Add(f);
+                        else if (hasElement)
+                            mappedFieldsList.Add(f);
                     }
                 }
             }
         }
 
+        var publicProps = modelCache.Properties;
+        var allProps = modelCache.AllProperties;
+        var readableList = new List<IPropertySymbol>(allProps.Length);
+        var seenPropSymbols = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
+        var seenOverrides = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
+        bool hasIncludedMembers = includedFieldsList.Count > 0;
+        // Pass 1: match Reflection's BindingFlags.Public pass (any property with a public getter or public setter).
+        for (int i = 0; i < allProps.Length; i++)
+        {
+            var p = allProps[i];
+            if (p.IsStatic || p.IsIndexer || p.GetMethod is null)
+                continue;
+            bool hasPublicGet = p.GetMethod.DeclaredAccessibility == Accessibility.Public;
+            bool hasPublicSet = p.SetMethod is { DeclaredAccessibility: Accessibility.Public };
+            if (!hasPublicGet && !hasPublicSet)
+                continue;
+            bool isIncluded = includeMemberContract is not null && HasIncludeMemberAttr(p, includeMemberContract);
+            if (!hasPublicGet && !isIncluded)
+                continue;
+            readableList.Add(p);
+            seenPropSymbols.Add(p);
+            for (var ov = p.OverriddenProperty; ov is not null; ov = ov.OverriddenProperty)
+                seenOverrides.Add(ov);
+            if (isIncluded)
+                hasIncludedMembers = true;
+        }
+        // Pass 2: match Reflection's non-public declared-only pass (neither accessor public, opted in via [XmlIncludeMember]).
+        if (includeMemberContract is not null)
+        {
+            for (var t = model; t is not null; t = t.BaseType)
+            {
+                foreach (var member in t.GetMembers())
+                {
+                    if (member is not IPropertySymbol p || p.IsStatic || p.IsIndexer || p.GetMethod is null)
+                        continue;
+                    if (seenPropSymbols.Contains(p) || seenOverrides.Contains(p))
+                        continue;
+                    if (!HasIncludeMemberAttr(p, includeMemberContract))
+                        continue;
+                    readableList.Add(p);
+                    seenPropSymbols.Add(p);
+                    for (var ov = p.OverriddenProperty; ov is not null; ov = ov.OverriddenProperty)
+                        seenOverrides.Add(ov);
+                    hasIncludedMembers = true;
+                }
+            }
+        }
+        IPropertySymbol[] readableProps = readableList.Count == publicProps.Length && !hasIncludedMembers ? publicProps : readableList.ToArray();
+
         IPropertySymbol? textMember = null;
         bool hasAttrProps = false;
         bool hasStringAttr = false;
-        var props = modelCache.Properties;
-        for (int i = 0; i < props.Length; i++)
+        for (int i = 0; i < readableProps.Length; i++)
         {
-            var p = props[i];
+            var p = readableProps[i];
             var pf = PropertyFactsCache.Get(p, coreAssembly);
             if (textMember is null && string.Equals(pf.Kind, "Text", StringComparison.Ordinal))
                 textMember = p;
@@ -261,9 +325,26 @@ internal sealed class ModelCoreFacts
             includeAttr is not null,
             hasXmlOnCallback,
             mappedFieldsList.Count == 0 ? [] : mappedFieldsList.ToArray(),
+            includedFieldsList.Count == 0 ? [] : includedFieldsList.ToArray(),
+            readableProps,
+            hasIncludedMembers,
             textMember,
             hasAttrProps,
             hasStringAttr);
+
+        static bool HasIncludeMemberAttr(IPropertySymbol prop, INamedTypeSymbol contract)
+        {
+            for (IPropertySymbol? cur = prop; cur is not null; cur = cur.OverriddenProperty)
+            {
+                var attrs = cur.GetAttributes();
+                for (int i = 0; i < attrs.Length; i++)
+                {
+                    if (SymbolEqualityComparer.Default.Equals(attrs[i].AttributeClass, contract))
+                        return true;
+                }
+            }
+            return false;
+        }
     }
 }
 

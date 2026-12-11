@@ -112,7 +112,7 @@ internal sealed class ModuleTypeCache
 
     private readonly IModuleSymbol _module;
     private readonly ConcurrentDictionary<string, INamedTypeSymbol?> _uniqueFrameworkTypes = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<(INamedTypeSymbol Model, IAssemblySymbol Core), (IMethodSymbol? Constructor, string? Error)> _scalarCtors = new(ModelCoreKeyComparer.Instance);
+    private readonly ConcurrentDictionary<(INamedTypeSymbol Model, IAssemblySymbol Core, bool PreserveInitOnly), (IMethodSymbol? Constructor, string? Error)> _scalarCtors = new(ModelCoreKeyComparer.Instance);
 
     private ModuleTypeCache(IModuleSymbol module) => _module = module;
 
@@ -132,8 +132,9 @@ internal sealed class ModuleTypeCache
     public (IMethodSymbol? Constructor, string? Error) GetOrAddScalarConstructor(
         INamedTypeSymbol model,
         IAssemblySymbol coreAssembly,
+        bool preserveInitOnly,
         Func<(IMethodSymbol? Constructor, string? Error)> compute) =>
-        _scalarCtors.GetOrAdd((model, coreAssembly), static (_, fn) => fn(), compute);
+        _scalarCtors.GetOrAdd((model, coreAssembly, preserveInitOnly), static (_, fn) => fn(), compute);
 
     private static INamedTypeSymbol? ResolveUniqueFrameworkType(IModuleSymbol module, string metadataName)
     {
@@ -155,18 +156,20 @@ internal sealed class ModuleTypeCache
         return found;
     }
 
-    private sealed class ModelCoreKeyComparer : IEqualityComparer<(INamedTypeSymbol Model, IAssemblySymbol Core)>
+    private sealed class ModelCoreKeyComparer : IEqualityComparer<(INamedTypeSymbol Model, IAssemblySymbol Core, bool PreserveInitOnly)>
     {
         public static readonly ModelCoreKeyComparer Instance = new();
 
-        public bool Equals((INamedTypeSymbol Model, IAssemblySymbol Core) x, (INamedTypeSymbol Model, IAssemblySymbol Core) y) =>
+        public bool Equals((INamedTypeSymbol Model, IAssemblySymbol Core, bool PreserveInitOnly) x, (INamedTypeSymbol Model, IAssemblySymbol Core, bool PreserveInitOnly) y) =>
+            x.PreserveInitOnly == y.PreserveInitOnly &&
             SymbolEqualityComparer.Default.Equals(x.Model, y.Model) &&
             SymbolEqualityComparer.Default.Equals(x.Core, y.Core);
 
-        public int GetHashCode((INamedTypeSymbol Model, IAssemblySymbol Core) obj) =>
+        public int GetHashCode((INamedTypeSymbol Model, IAssemblySymbol Core, bool PreserveInitOnly) obj) =>
             HashCode.Combine(
                 SymbolEqualityComparer.Default.GetHashCode(obj.Model),
-                SymbolEqualityComparer.Default.GetHashCode(obj.Core));
+                SymbolEqualityComparer.Default.GetHashCode(obj.Core),
+                obj.PreserveInitOnly);
     }
 }
 

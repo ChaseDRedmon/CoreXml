@@ -358,6 +358,40 @@ public class XmlTypeInfo
     /// participating roots reject an opaque converter only for the selected contract, including a nil base.</remarks>
     public XmlTypeInfo WithDerivedTypes(IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes) => new(this, derivedTypes);
 
+    private protected XmlTypeInfo(XmlTypeInfo source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        Type = source.Type;
+        RootName = source.RootName;
+        CreateObject = source.CreateObject;
+        CreateObjectWithArgs = source.CreateObjectWithArgs;
+        ConstructorParameters = source.ConstructorParameters;
+        ConstructorParameterDefaults = source.ConstructorParameterDefaults;
+        RequiredConstructorParameters = source.RequiredConstructorParameters;
+        ConstructorParameterIndices = source.ConstructorParameterIndices;
+        RequiredConstructorParameterIndices = source.RequiredConstructorParameterIndices;
+        Properties = source.Properties;
+        PropertyArray = source.PropertyArray;
+        Lookup = source.Lookup;
+        _caseInsensitiveCache = Volatile.Read(ref source._caseInsensitiveCache);
+        _utf8Lookup = Volatile.Read(ref source._utf8Lookup);
+        _utf8LookupIgnoreCase = Volatile.Read(ref source._utf8LookupIgnoreCase);
+        HasNonScalarElement = source.HasNonScalarElement;
+        HasAttributes = source.HasAttributes;
+        HasPopulateProperties = source.HasPopulateProperties;
+        HasRequiredProperties = source.HasRequiredProperties;
+        TextIndex = source.TextIndex;
+        PolymorphicBase = source.PolymorphicBase;
+        DerivedTypes = source.DerivedTypes;
+        UnionMetadata = source.UnionMetadata;
+        SerializeHandler = source.SerializeHandler;
+        OnSerializing = source.OnSerializing;
+        OnSerialized = source.OnSerialized;
+        OnDeserializing = source.OnDeserializing;
+        OnDeserialized = source.OnDeserialized;
+        UnmappedMemberHandling = source.UnmappedMemberHandling;
+    }
+
     private protected XmlTypeInfo(XmlTypeInfo definition, IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes)
     {
         ArgumentNullException.ThrowIfNull(definition);
@@ -866,6 +900,13 @@ internal sealed class Utf8MemberLookup
 /// <summary>Immutable metadata associated with T; factory binding is typed, other members retain the base API.</summary>
 public sealed class XmlTypeInfo<T> : XmlTypeInfo
 {
+    internal XmlTypeInfo(XmlTypeInfo source)
+        : base(source)
+    {
+        if (source.Type != typeof(T))
+            throw new InvalidOperationException($"Cannot project metadata for '{source.Type}' as XmlTypeInfo<{typeof(T)}>.");
+    }
+
     private XmlTypeInfo(XmlTypeInfo<T> definition, IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes)
         : base(definition, derivedTypes) { }
 
