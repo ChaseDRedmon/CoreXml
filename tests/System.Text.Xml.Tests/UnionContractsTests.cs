@@ -1,4 +1,5 @@
 using System.IO.Pipelines;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
@@ -244,6 +245,25 @@ public sealed class UnionContractsTests
         Assert.Equal(typeof(ManualDog), containerBack!.Pet.CaseType);
         Assert.Equal("Corgi", Assert.IsType<ManualDog>(containerBack.Pet.Value).Breed);
         Assert.Null(containerBack.OptionalPet);
+    }
+
+    [Fact]
+    public void SharedUnionMetadata_AllowsTransientOptionsToBeCollected()
+    {
+        var info = (XmlTypeInfo<ManualPetUnion>)new ManualPetResolver().GetTypeInfo(typeof(ManualPetUnion))!;
+        WeakReference reference = SerializeWithTransientOptions(info);
+
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
+        Assert.False(reference.IsAlive);
+        GC.KeepAlive(info);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference SerializeWithTransientOptions(XmlTypeInfo<ManualPetUnion> info)
+    {
+        var options = new XmlSerializerOptions();
+        Assert.Equal("<Pet><Note>hello</Note></Pet>", XmlSerializer.Serialize(new ManualPetUnion("hello"), options, info));
+        return new WeakReference(options);
     }
 
     [Fact]
