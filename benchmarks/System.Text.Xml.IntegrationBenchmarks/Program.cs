@@ -47,6 +47,11 @@ internal static class Program
             {
                 if (i + 1 >= args.Length) { Console.Error.WriteLine("Missing value for --suite."); return 2; }
                 suiteFilter = args[++i];
+                if (suiteFilter is not ("all" or "aspnetcore" or "corewcf" or "tefca" or "carequality" or "fhir" or "healthcare"))
+                {
+                    Console.Error.WriteLine($"Unknown benchmark suite '{suiteFilter}'.");
+                    return 2;
+                }
             }
             else if (string.Equals(arg, "--csv", StringComparison.Ordinal))
             {
@@ -65,38 +70,7 @@ internal static class Program
             }
         }
 
-        if (!verifyOnly && !runAll)
-        {
-            verifyOnly = true;
-        }
-
-        if (verifyOnly)
-        {
-            var sw = Stopwatch.StartNew();
-            if (suiteFilter is "all" or "aspnetcore")
-            {
-                await AspNetCoreBenchmarks.VerifyAllAsync().ConfigureAwait(false);
-            }
-            if (suiteFilter is "all" or "corewcf")
-            {
-                await CoreWcfBenchmarks.VerifyAllAsync().ConfigureAwait(false);
-            }
-            if (suiteFilter is "all" or "tefca" or "healthcare")
-            {
-                await TefcaBenchmarks.VerifyAllAsync().ConfigureAwait(false);
-            }
-            if (suiteFilter is "all" or "carequality" or "healthcare")
-            {
-                await CarequalityBenchmarks.VerifyAllAsync().ConfigureAwait(false);
-            }
-            if (suiteFilter is "all" or "fhir" or "healthcare")
-            {
-                await FhirDirectoryBenchmarks.VerifyAllAsync().ConfigureAwait(false);
-            }
-            Console.WriteLine($"[e2e-verify] ALL PASSED in {sw.Elapsed.TotalSeconds:F2}s.");
-            return 0;
-        }
-
+        var sw = Stopwatch.StartNew();
         // Always run correctness preflight before timed measurement.
         if (suiteFilter is "all" or "aspnetcore")
         {
@@ -117,6 +91,12 @@ internal static class Program
         if (suiteFilter is "all" or "fhir" or "healthcare")
         {
             await FhirDirectoryBenchmarks.VerifyAllAsync().ConfigureAwait(false);
+        }
+
+        if (verifyOnly || !runAll)
+        {
+            Console.WriteLine($"[e2e-verify] ALL PASSED in {sw.Elapsed.TotalSeconds:F2}s.");
+            return 0;
         }
 
         var allRows = new List<E2eBenchmarkRow>();
