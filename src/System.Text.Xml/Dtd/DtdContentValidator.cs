@@ -352,9 +352,17 @@ internal sealed class DtdContentValidator
     {
         // Unique names in first/follow sets are the deterministic-content condition.
         // Sort positions for stable declaration-order diagnostics, not HashSet order.
+        if (positions.Count <= 1)
+        {
+            foreach (int position in positions) return Add(position);
+            return true;
+        }
         var ordered = new List<int>(positions);
         ordered.Sort();
-        foreach (int position in ordered)
+        foreach (int position in ordered) if (!Add(position)) return false;
+        return true;
+
+        bool Add(int position)
         {
             if (!Charge(1)) return false;
             if (!destination.TryAdd(particles[position].Name!, position))
@@ -363,8 +371,8 @@ internal sealed class DtdContentValidator
             { IsComplete = false; return false; }
             // With that decisive diagnostic already retained, the losing transition
             // is not used to infer validity; no subset-state expansion is attempted.
+            return true;
         }
-        return true;
     }
 
     private sealed class ContentModel(DtdContentKind kind, bool externalMarkup)

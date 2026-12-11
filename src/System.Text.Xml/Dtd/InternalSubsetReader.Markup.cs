@@ -71,7 +71,7 @@ internal sealed partial class InternalSubsetReader
         if (string.Equals(target, "xml", StringComparison.OrdinalIgnoreCase))
             _input.Throw(ParserErrorCode.MalformedSubset, "Processing-instruction target cannot be 'xml'.");
 
-        var value = observer is null ? null : new StringBuilder();
+        StringBuilder? value = null;
         if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '?')
         {
             await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false);
@@ -79,6 +79,7 @@ internal sealed partial class InternalSubsetReader
         }
         else
         {
+            if (observer is not null) value = new();
             await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             while (true)
@@ -101,7 +102,7 @@ internal sealed partial class InternalSubsetReader
         }
 
         if (observer is not null)
-            InvokeProcessingInstruction(observer, target, value!.ToString(), origin);
+            InvokeProcessingInstruction(observer, target, value?.ToString() ?? string.Empty, origin);
     }
 
     private void InvokeProcessingInstruction(Action<string, string, SourceLocation> observer,

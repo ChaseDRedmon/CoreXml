@@ -26,16 +26,16 @@ public sealed class XmlDtdMetadata
     internal XmlDtdMetadata(DtdModel model, IReadOnlyList<XmlDtdProcessingInstruction> processingInstructions)
     {
         ProcessingInstructions = processingInstructions;
-        var notations = new Dictionary<string, XmlDtdNotation>(StringComparer.Ordinal);
+        var notations = model.Notations.Count == 0 ? null : new Dictionary<string, XmlDtdNotation>(model.Notations.Count, StringComparer.Ordinal);
         foreach (var notation in model.Notations.Values)
-            notations.Add(notation.Name, new(notation.Name, notation.NormalizedPublicId, notation.SystemId));
-        Notations = new ReadOnlyDictionary<string, XmlDtdNotation>(notations);
+            notations!.Add(notation.Name, new(notation.Name, notation.NormalizedPublicId, notation.SystemId));
+        Notations = notations is null ? ReadOnlyDictionary<string, XmlDtdNotation>.Empty : new ReadOnlyDictionary<string, XmlDtdNotation>(notations);
 
-        var entities = new Dictionary<string, XmlDtdUnparsedEntity>(StringComparer.Ordinal);
+        Dictionary<string, XmlDtdUnparsedEntity>? entities = null;
         foreach (var entity in model.Entities.Values)
             if (!entity.IsParameter && entity.NotationName is { } notationName)
-                entities.Add(entity.Name, new(entity.Name, entity.NormalizedPublicId, entity.SystemId, notationName));
-        UnparsedEntities = new ReadOnlyDictionary<string, XmlDtdUnparsedEntity>(entities);
+                (entities ??= new(StringComparer.Ordinal)).Add(entity.Name, new(entity.Name, entity.NormalizedPublicId, entity.SystemId, notationName));
+        UnparsedEntities = entities is null ? ReadOnlyDictionary<string, XmlDtdUnparsedEntity>.Empty : new ReadOnlyDictionary<string, XmlDtdUnparsedEntity>(entities);
     }
 
     /// <summary>Effective notation declarations, including unused declarations.</summary>

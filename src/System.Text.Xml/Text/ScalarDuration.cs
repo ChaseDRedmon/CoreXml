@@ -8,38 +8,9 @@ internal static class ScalarDuration
 {
     internal static string Format(TimeSpan value)
     {
-        long ticks = value.Ticks;
-        // Avoid negating MinValue in the signed domain.
-        ulong magnitude = ticks < 0 ? (ulong)(-(ticks + 1)) + 1 : (ulong)ticks;
-        var result = new StringBuilder(ticks < 0 ? "-P" : "P");
-        ulong days = magnitude / (ulong)TimeSpan.TicksPerDay;
-        ulong remainder = magnitude % (ulong)TimeSpan.TicksPerDay;
-        if (days != 0) Append(days, 'D');
-        if (remainder != 0 || magnitude == 0)
-        {
-            result.Append('T');
-            ulong hours = remainder / (ulong)TimeSpan.TicksPerHour;
-            remainder %= (ulong)TimeSpan.TicksPerHour;
-            ulong minutes = remainder / (ulong)TimeSpan.TicksPerMinute;
-            remainder %= (ulong)TimeSpan.TicksPerMinute;
-            ulong seconds = remainder / (ulong)TimeSpan.TicksPerSecond;
-            ulong fraction = remainder % (ulong)TimeSpan.TicksPerSecond;
-            if (hours != 0) Append(hours, 'H');
-            if (minutes != 0) Append(minutes, 'M');
-            if (seconds != 0 || fraction != 0 || magnitude == 0)
-            {
-                result.Append(seconds.ToString(CultureInfo.InvariantCulture));
-                if (fraction != 0)
-                {
-                    result.Append('.');
-                    result.Append(fraction.ToString("D7", CultureInfo.InvariantCulture).TrimEnd('0'));
-                }
-                result.Append('S');
-            }
-        }
-        return result.ToString();
-
-        void Append(ulong number, char unit) => result.Append(number.ToString(CultureInfo.InvariantCulture)).Append(unit);
+        Span<byte> buffer = stackalloc byte[64];
+        int written = Internal.FastUtf8Buffer.FormatTimeSpan(buffer, value);
+        return Encoding.ASCII.GetString(buffer[..written]);
     }
 
     internal static TimeSpan Parse(string text) => Parse(text, readerDuration: false);

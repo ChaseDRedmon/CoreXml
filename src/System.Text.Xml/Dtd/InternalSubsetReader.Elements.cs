@@ -12,7 +12,8 @@ internal sealed partial class InternalSubsetReader
         await RequireWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
         _inContentModel = true;
         bool firstBinding = !_elements.ContainsKey(name);
-        StringBuilder? model = firstBinding ? new() : null;
+        StringBuilder? model = null;
+        string? literal = null;
         if (!firstBinding) _validationEvidence?.Observe(DtdDeclarationRule.DuplicateElement, origin.Location);
         List<DtdContentParticle>? particles = _validationEvidence?.Reserve(1 + name.Length) == true ? new() : null;
         DtdContentKind kind;
@@ -20,6 +21,7 @@ internal sealed partial class InternalSubsetReader
         {
             if (_xml11ElementDeclarations && !_xml11ContentModels) RejectElementOnlyProfile();
             var location = _input.Location;
+            if (firstBinding) model = new();
             await ExpectAsync('(', asynchronous, cancellationToken).ConfigureAwait(false); model?.Append('('); await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false);
             if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) == '#') { kind = DtdContentKind.Mixed; await ReadMixedContentAsync(model, particles, asynchronous, cancellationToken).ConfigureAwait(false); }
             else { kind = DtdContentKind.Children; await ReadChildrenContentAsync(model, particles, location, asynchronous, cancellationToken).ConfigureAwait(false); }
@@ -30,11 +32,11 @@ internal sealed partial class InternalSubsetReader
             if (await _input.PeekAsync(asynchronous, cancellationToken).ConfigureAwait(false) < 0) Truncated("Truncated element content keyword.");
             kind = keyword switch { "EMPTY" => DtdContentKind.Empty, "ANY" => DtdContentKind.Any, _ => (DtdContentKind)(-1) };
             if ((int)kind < 0) _input.Throw(ParserErrorCode.MalformedSubset, "Invalid element content specification.");
-            model?.Append(keyword);
+            literal = keyword;
         }
         await SkipWhitespaceAsync(asynchronous, cancellationToken).ConfigureAwait(false); await ExpectAsync('>', asynchronous, cancellationToken).ConfigureAwait(false);
         _inContentModel = false;
-        if (model is not null) _elements.Add(name, new DtdElementDefinition(name, kind, model.ToString(), origin));
+        if (firstBinding) _elements.Add(name, new DtdElementDefinition(name, kind, literal ?? model!.ToString(), origin));
         if (particles is not null)
             _validationEvidence!.Add(new DtdElementContentEvidence(name, kind, particles.AsReadOnly(), origin));
     }
@@ -103,7 +105,7 @@ internal sealed partial class InternalSubsetReader
                 int parentIndex = _validationEvidence?.IsComplete == true && observedGroups is { Count: > 0 } ? observedGroups[^1] : -1;
                 int particle = AddParticle(particles, parentIndex, DtdParticleKind.Name, name, nameLocation);
                 var occurrence = await ReadOccurrenceAsync(model, asynchronous, cancellationToken).ConfigureAwait(false);
-                if (particle >= 0) particles![particle] = particles[particle] with { Occurrence = occurrence };
+                if (particle >= 0 && occurrence != DtdOccurrence.Once) particles![particle] = particles[particle] with { Occurrence = occurrence };
                 needsParticle = false;
                 continue;
             }
@@ -115,7 +117,7 @@ internal sealed partial class InternalSubsetReader
                 if (_validationEvidence?.IsComplete == true && observedGroups is { Count: > 0 })
                 {
                     int group = observedGroups[^1];
-                    particles![group] = particles[group] with { Occurrence = occurrence };
+                    if (occurrence != DtdOccurrence.Once) particles![group] = particles[group] with { Occurrence = occurrence };
                     observedGroups.RemoveAt(observedGroups.Count - 1);
                 }
                 needsParticle = false;
@@ -128,7 +130,7 @@ internal sealed partial class InternalSubsetReader
                 if (_validationEvidence?.IsComplete == true && observedGroups is { Count: > 0 })
                 {
                     int group = observedGroups[^1];
-                    particles![group] = particles[group] with { Kind = ch == '|' ? DtdParticleKind.Choice : DtdParticleKind.Sequence };
+                    if (ch == '|' && particles![group].Kind != DtdParticleKind.Choice) particles[group] = particles[group] with { Kind = DtdParticleKind.Choice };
                 }
                 await _input.ReadAsync(asynchronous, cancellationToken).ConfigureAwait(false); model?.Append((char)ch);
                 needsParticle = true;

@@ -211,12 +211,35 @@ internal sealed class CollectionShape
     internal static bool IsSupportedDictionaryKey(Type keyType) =>
         keyType == typeof(string) || NumericCompat.IsExtendedNumeric(keyType);
 
+    [RequiresUnreferencedCode("Dictionary enumeration binds generic key and item types.")]
+    [RequiresDynamicCode("Dictionary enumeration binds the generic iterator for the key and item types.")]
+    private static Func<object, IEnumerable<DictionaryEntry>> CreateDictionaryEnumerator(Type keyType, Type itemType)
+    {
+        if (!System.Runtime.CompilerServices.RuntimeFeature.IsDynamicCodeSupported)
+            return CreateReflectionDictionaryEnumerator(keyType, itemType);
+
+        return typeof(CollectionShape).GetMethod(nameof(EnumerateDictionary), BindingFlags.NonPublic | BindingFlags.Static)!
+            .MakeGenericMethod(keyType, itemType).CreateDelegate<Func<object, IEnumerable<DictionaryEntry>>>();
+    }
+
+    private static IEnumerable<DictionaryEntry> EnumerateDictionary<TKey, TValue>(object value)
+    {
+        foreach (var pair in (IEnumerable<KeyValuePair<TKey, TValue>>)value)
+        {
+            object? key = pair.Key;
+#pragma warning disable MA0015 // Dictionary key contract pins ParamName == "key".
+            ArgumentNullException.ThrowIfNull(key);
+#pragma warning restore MA0015
+            yield return new DictionaryEntry(key, pair.Value);
+        }
+    }
+
     [RequiresUnreferencedCode("Dictionary enumeration reflects over generic KeyValuePair and IEnumerator members.")]
     [RequiresDynamicCode("Dictionary enumeration constructs closed generic KeyValuePair and IEnumerable types.")]
     [DynamicDependency(DynamicallyAccessedMemberTypes.PublicMethods, typeof(IEnumerable<>))]
     [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(IEnumerator<>))]
     [DynamicDependency(DynamicallyAccessedMemberTypes.PublicProperties, typeof(KeyValuePair<,>))]
-    private static Func<object, IEnumerable<DictionaryEntry>> CreateDictionaryEnumerator(Type keyType, Type itemType)
+    private static Func<object, IEnumerable<DictionaryEntry>> CreateReflectionDictionaryEnumerator(Type keyType, Type itemType)
     {
         var pairType = typeof(KeyValuePair<,>).MakeGenericType(keyType, itemType);
         var enumerable = typeof(IEnumerable<>).MakeGenericType(pairType);

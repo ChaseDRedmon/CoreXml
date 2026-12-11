@@ -253,11 +253,14 @@ internal static class Scalar
         // Empty or whitespace-only text reads as zero without throwing (stock-observed — stock's token
         // split ignores empty entries). Flags read errors use the global:: symbol display (stock-observed).
         long result = 0;
-        foreach (string token in text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries))
+        ReadOnlySpan<char> input = text;
+        foreach (Range range in input.SplitAny(ReadOnlySpan<char>.Empty))
         {
+            ReadOnlySpan<char> token = input[range];
+            if (token.IsEmpty) continue;
             int match = -1;
             for (int i = 0; i < names.Length; i++)
-                if (string.Equals(token, names[i], StringComparison.Ordinal)) { match = i; break; }
+                if (token.SequenceEqual(names[i])) { match = i; break; }
             if (match < 0)
                 ThrowHelper.ThrowInvalidOperationException($"Instance validation error: '{token}' is not a valid value for global::{contract.WriteDisplay}.");
             result |= values[match];

@@ -113,13 +113,17 @@ internal sealed class DtdAttributeValidator
             if (!Store(1 + binding.ElementName.Length + binding.Name.Length)) return;
             if (!_attributes.TryGetValue(binding.ElementName, out var list))
                 _attributes.Add(binding.ElementName, list = new());
-            foreach (var previous in list)
+            if (binding.Type is DtdAttributeType.Id or DtdAttributeType.Notation)
             {
-                if (!Work(1)) return;
-                if (binding.Type == previous.Type && binding.Type is DtdAttributeType.Id or DtdAttributeType.Notation)
-                    Report(binding.Type == DtdAttributeType.Id ? "One ID per Element Type" : "One Notation Per Element Type",
-                        "An element type has more than one attribute of this type.", binding.Origin.Location);
+                foreach (var previous in list)
+                {
+                    if (!Work(1)) return;
+                    if (binding.Type == previous.Type)
+                        Report(binding.Type == DtdAttributeType.Id ? "One ID per Element Type" : "One Notation Per Element Type",
+                            "An element type has more than one attribute of this type.", binding.Origin.Location);
+                }
             }
+            else if (!Work(list.Count)) return;
             list.Add(binding);
         }
         // No silently omitted effective declarations, even for a manually supplied model.
@@ -159,7 +163,7 @@ internal sealed class DtdAttributeValidator
         if (!Work(1 + elementName.Length)) return;
         if (!_model.Elements.ContainsKey(elementName))
             Report("Element Valid", "The element type has no declaration.", elementLocation);
-        var seen = new HashSet<string>(StringComparer.Ordinal);
+        HashSet<string>? seen = null;
         int seenUnits = 0;
         try
         {
@@ -170,7 +174,7 @@ internal sealed class DtdAttributeValidator
                 if (!Work(1 + name.Length)) return;
                 if (name.Length + 1 > StorageLimit - seenUnits) { IsComplete = false; return; }
                 seenUnits += name.Length + 1;
-                seen.Add(name);
+                (seen ??= new(StringComparer.Ordinal)).Add(name);
                 bool isDefault = reader.IsDefault;
                 bool? tokenizedNormalizationChanged = candidate.CurrentAttributeTokenizedNormalizationChanged;
                 _model.Attributes.TryGetValue((elementName, name), out var binding);
@@ -179,7 +183,8 @@ internal sealed class DtdAttributeValidator
                     Report("Attribute Value Type", "The attribute has no declaration for this element type.", location);
                 // Never access Attribute.Value/GetAttribute: unresolved values are exposed
                 // as actual EntityReference events, not flattened replacement spellings.
-                var value = new StringBuilder();
+                string? firstText = null;
+                StringBuilder? value = null;
                 bool missing = false;
                 while (reader.ReadAttributeValue())
                 {
@@ -199,13 +204,14 @@ internal sealed class DtdAttributeValidator
                     {
                         string text = reader.Value;
                         if (!Work(text.Length)) return;
-                        if (text.Length > ValueLimit - value.Length) { IsComplete = false; return; }
-                        value.Append(text);
+                        if (text.Length > ValueLimit - (value?.Length ?? firstText?.Length ?? 0)) { IsComplete = false; return; }
+                        if (firstText is null) firstText = text;
+                        else (value ??= new StringBuilder(firstText)).Append(text);
                     }
                     else { IsComplete = false; return; }
                 }
                 if (binding is null || missing) continue;
-                string normalized = value.ToString();
+                string normalized = value?.ToString() ?? firstText ?? string.Empty;
                 if (isDefault && (binding.DefaultKind == DtdDefaultKind.Implied ||
                     binding.DefaultKind == DtdDefaultKind.Default && !string.Equals(normalized, binding.DefaultValue, StringComparison.Ordinal)))
                     IsComplete = false;
@@ -237,7 +243,7 @@ internal sealed class DtdAttributeValidator
             foreach (var binding in declarations)
             {
                 if (!Work(1)) return;
-                if (seen.Contains(binding.Name)) continue;
+                if (seen?.Contains(binding.Name) == true) continue;
                 if (binding.DefaultKind == DtdDefaultKind.Required)
                     Report("Required Attribute", "A required attribute is missing.", elementLocation);
                 else if (binding.DefaultKind is DtdDefaultKind.Default or DtdDefaultKind.Fixed)
@@ -324,7 +330,7 @@ internal sealed class DtdAttributeValidator
                 if (type is DtdAttributeType.Id or DtdAttributeType.IdRef or DtdAttributeType.IdRefs)
                 {
                     if (!Store(1 + token.Length + (type == DtdAttributeType.Id ? 0 : (location.BaseUri?.Length ?? 0)))) return;
-                    string key = token.ToString();
+                    string key = token.Length == value.Length ? value : token.ToString();
                     if (type == DtdAttributeType.Id)
                     {
                         if (!_ids.Add(key)) Report("ID", "An ID value is not unique in the document.", location);
