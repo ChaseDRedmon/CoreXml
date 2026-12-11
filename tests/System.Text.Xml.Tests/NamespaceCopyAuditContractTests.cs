@@ -174,7 +174,10 @@ public sealed class NamespaceCopyAuditContractTests(ITestOutputHelper output)
         Directory.CreateDirectory(Path.Combine(root, Relative)); output.WriteLine($"Retained private namespace drift copy: {root}");
         foreach (string file in Pins.Select(p => p.Number + ".xml").Append("rmt-ns10.xml")) File.Copy(Path.Combine(source, Relative, file), Path.Combine(root, Relative, file));
         Authenticate(archive, root);
-        string drift = Path.Combine(root, Relative, "020.xml"); using (var stream = new FileStream(drift, FileMode.Append)) stream.WriteByte((byte)' ');
+        string drift = Path.Combine(root, Relative, "020.xml");
+        // File.Copy preserves the read-only corpus mode. Only the private mutation target is writable.
+        File.SetAttributes(drift, File.GetAttributes(drift) & ~FileAttributes.ReadOnly);
+        using (var stream = new FileStream(drift, FileMode.Append)) stream.WriteByte((byte)' ');
         Assert.ThrowsAny<XunitException>(() => Authenticate(archive, root));
         Authenticate(archive, source); // original remains exact
     }
