@@ -471,6 +471,11 @@ public sealed partial class XmlSerializerGenerator
 
     private static void AppendTypeInfo(StringBuilder b, INamedTypeSymbol model, IAssemblySymbol coreAssembly, IModuleSymbol module, bool structural, string? handler)
     {
+        if (!structural && IsCSharpUnion(module, model))
+        {
+            AppendUnionTypeInfo(b, model, coreAssembly, module);
+            return;
+        }
         var full = model.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat);
         var constructor = structural ? null : ScalarConstructor(coreAssembly, module, model, out _);
         bool keywordRequired = constructor is not null && !constructor.GetAttributes().Any(a => string.Equals(a.AttributeClass?.ToDisplayString(), "System.Diagnostics.CodeAnalysis.SetsRequiredMembersAttribute", StringComparison.Ordinal));

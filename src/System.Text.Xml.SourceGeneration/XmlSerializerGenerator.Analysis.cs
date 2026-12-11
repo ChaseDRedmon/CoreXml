@@ -12,6 +12,11 @@ public sealed partial class XmlSerializerGenerator
         if (collections.ContainsKey(model)) return;
         models.Add(model);
         collections[model] = new(StringComparer.Ordinal);
+        if (IsCSharpUnion(module, model))
+        {
+            AddUnionCaseModels(coreAssembly, module, model, models, collections);
+            return;
+        }
         if (model.IsGenericType) return;
         foreach (var property in Properties(model))
             if (GetKind(coreAssembly, property) is not null)
@@ -21,6 +26,8 @@ public sealed partial class XmlSerializerGenerator
     private static bool Validate(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, INamedTypeSymbol model, DiagnosticBag diagnostics, HashSet<INamedTypeSymbol> validated, bool structural = false)
     {
         if (!validated.Add(model) && !structural) return true;
+        if (!structural && IsCSharpUnion(module, model))
+            return ValidateUnion(coreAssembly, module, binding, model, diagnostics, validated);
         string? reason = structural ? ValidateStructuralStruct(coreAssembly, module, binding, model) : null;
         var parameterized = structural ? null : ScalarConstructor(coreAssembly, module, model, out reason);
         if (reason is not null)
@@ -186,6 +193,8 @@ public sealed partial class XmlSerializerGenerator
     {
         var leaf = type is INamedTypeSymbol { OriginalDefinition.SpecialType: SpecialType.System_Nullable_T } nullable &&
                         IsFrameworkType(module, nullable.OriginalDefinition, "System.Nullable`1") ? nullable.TypeArguments[0] : type;
+        if (leaf is INamedTypeSymbol leafUnion && IsCSharpUnion(module, leafUnion))
+            return false;
         return leaf is INamedTypeSymbol
                         { TypeKind: TypeKind.Struct, IsRefLikeType: false, IsUnboundGenericType: false, DeclaredAccessibility: Accessibility.Public, SpecialType: SpecialType.None } opaque &&
                         !IsScalar(coreAssembly, opaque) &&
@@ -361,6 +370,9 @@ public sealed partial class XmlSerializerGenerator
             return ValidateType(coreAssembly, module, binding, item!, diagnostics, validated, out reason);
         }
         if (unsupported) { reason = $"unsupported collection type '{type}'"; return false; }
+        ITypeSymbol unwrappedType = UnwrapNullable(type);
+        if (unwrappedType is INamedTypeSymbol unionNamed && IsCSharpUnion(module, unionNamed))
+            return Validate(coreAssembly, module, binding, unionNamed, diagnostics, validated);
         if (type is not INamedTypeSymbol { TypeKind: TypeKind.Class, DeclaredAccessibility: Accessibility.Public } named)
         { reason = $"unsupported type '{type}'"; return false; }
         var scalarConstructor = ScalarConstructor(coreAssembly, module, named, out reason);
@@ -611,6 +623,8 @@ public sealed partial class XmlSerializerGenerator
 
     private static bool CanEmitMetadata(IAssemblySymbol coreAssembly, IModuleSymbol module, (SemanticModel Model, int Position) binding, INamedTypeSymbol model)
     {
+        if (IsCSharpUnion(module, model))
+            return CanEmitUnionMetadata(coreAssembly, module, binding, model);
         var properties = Properties(model).Where(p => GetKind(coreAssembly, p) is not null).ToArray();
         var info = CoreAssemblyCache.Get(coreAssembly).GetType("System.Text.Xml.Serialization.Metadata.XmlTypeInfo`1");
         if (!CanEmitType(binding, model) || properties.Any(p => !CanEmitType(binding, p.ContainingType)) ||
@@ -1014,6 +1028,12 @@ public sealed partial class XmlSerializerGenerator
                 IsFrameworkType(module, collectionType.OriginalDefinition, "System.Collections.Immutable.ImmutableSortedDictionary`2"))
                 collections.Add(collectionType.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat));
             foreach (var nested in ObjectTypes(coreAssembly, module, item, collections)) yield return nested;
+            yield break;
+        }
+        ITypeSymbol unwrapped = UnwrapNullable(type);
+        if (unwrapped is INamedTypeSymbol unionNamed && IsCSharpUnion(module, unionNamed))
+        {
+            yield return unionNamed;
             yield break;
         }
         if (type is INamedTypeSymbol { TypeKind: TypeKind.Class } named) yield return named;

@@ -272,9 +272,85 @@ public class XmlTypeInfo
     internal const string DiscriminatorNamespace = "urn:system-text-xml:polymorphism:v1";
     internal XmlTypeInfo? PolymorphicBase { get; }
     public IReadOnlyDictionary<string, XmlTypeInfo>? DerivedTypes { get; }
+    internal XmlUnionMetadata? UnionMetadata { get; }
+    public bool IsUnion => UnionMetadata is not null;
+    public IReadOnlyList<XmlUnionCaseInfo>? UnionCases => UnionMetadata?.Cases;
+    public XmlUnionRepresentation UnionRepresentation => UnionMetadata?.Representation ?? XmlUnionRepresentation.Tagged;
+    public Func<XmlUnionCandidateInfo, XmlUnionClassifierContext, Type?>? UnionClassifier => UnionMetadata?.CustomClassifier;
     internal Action<Utf8XmlWriter, object>? SerializeHandler { get; }
     internal object? FastWritePlan;
     internal object? FastReadPlan;
+
+    /// <summary>Creates an immutable AOT-safe union metadata contract for <typeparamref name="T"/>.</summary>
+    public static XmlTypeInfo<T> CreateUnion<T>(
+        string rootName,
+        IEnumerable<XmlUnionCaseInfo> cases,
+        Func<Type, object?, T> constructor,
+        Func<T, (Type? CaseType, object? CaseValue)> deconstructor,
+        string namespaceUri = "",
+        XmlUnionRepresentation representation = XmlUnionRepresentation.Tagged,
+        XmlUnionTypeClassifierFactory? classifierFactory = null,
+        Func<XmlUnionCandidateInfo, XmlUnionClassifierContext, Type?>? classifier = null,
+        string? discriminatorAttributeName = null,
+        string? discriminatorNamespace = null)
+    {
+        ArgumentNullException.ThrowIfNull(cases);
+        ArgumentNullException.ThrowIfNull(constructor);
+        ArgumentNullException.ThrowIfNull(deconstructor);
+        XmlUnionCaseInfo[] snapshot = cases.ToArray();
+        if (snapshot.Length == 0)
+            throw new ArgumentException("At least one union case is required.", nameof(cases));
+        for (int i = 0; i < snapshot.Length; i++)
+            ArgumentNullException.ThrowIfNull(snapshot[i], nameof(cases));
+        Func<object>? defaultFactory = typeof(T).IsValueType ? static () => default(T)! : null;
+        var metadata = new XmlUnionMetadata(
+            typeof(T),
+            new ReadOnlyCollection<XmlUnionCaseInfo>(snapshot),
+            representation,
+            (caseType, val) => constructor(caseType, val)!,
+            unionValue => deconstructor((T)unionValue),
+            defaultFactory,
+            attributeClassifierFactory: classifierFactory,
+            attributeClassifierInstance: null,
+            customClassifier: classifier,
+            discriminatorAttributeName: discriminatorAttributeName,
+            discriminatorNamespace: discriminatorNamespace);
+        return new XmlTypeInfo<T>(rootName, namespaceUri, metadata);
+    }
+
+    internal static XmlTypeInfo CreateUnionCore(Type type, string rootName, string namespaceUri, XmlUnionMetadata unionMetadata) =>
+        new(type, rootName, namespaceUri, unionMetadata);
+
+    /// <summary>Returns an immutable copy of this union contract with a highest-precedence custom classifier delegate.</summary>
+    public XmlTypeInfo WithUnionClassifier(Func<XmlUnionCandidateInfo, XmlUnionClassifierContext, Type?> classifier)
+    {
+        if (UnionMetadata is null)
+            throw new InvalidOperationException($"'{Type}' is not a union contract.");
+        return new XmlTypeInfo(this, UnionMetadata.WithCustomClassifier(classifier));
+    }
+
+    /// <summary>Returns an immutable copy of this union contract with an updated XML representation and optional discriminator naming.</summary>
+    public XmlTypeInfo WithUnionRepresentation(
+        XmlUnionRepresentation representation,
+        string? discriminatorAttributeName = null,
+        string? discriminatorNamespace = null)
+    {
+        if (UnionMetadata is null)
+            throw new InvalidOperationException($"'{Type}' is not a union contract.");
+        return new XmlTypeInfo(this, UnionMetadata.WithRepresentation(representation, discriminatorAttributeName, discriminatorNamespace));
+    }
+
+    private protected XmlTypeInfo(Type type, string rootName, string namespaceUri, XmlUnionMetadata unionMetadata)
+        : this(type, rootName, unionMetadata.DefaultValueFactory, Array.Empty<XmlPropertyInfo>(), namespaceUri)
+    {
+        UnionMetadata = unionMetadata;
+    }
+
+    private protected XmlTypeInfo(XmlTypeInfo definition, XmlUnionMetadata unionMetadata)
+        : this(definition.Type, definition.RootName.Name, unionMetadata.DefaultValueFactory, Array.Empty<XmlPropertyInfo>(), definition.RootName.Namespace)
+    {
+        UnionMetadata = unionMetadata;
+    }
 
     /// <summary>Snapshots explicit, exact derived root contracts. Nested values do not participate.</summary>
     /// <remarks>Only registration membership is copied; explicit contract instances and their collaborators remain shared.
@@ -321,7 +397,7 @@ public class XmlTypeInfo
 
     private static void ValidatePolymorphicContract(XmlTypeInfo info, bool derived)
     {
-        if (info.PolymorphicBase is not null || !info.Type.IsClass || info.Type.ContainsGenericParameters ||
+        if (info.PolymorphicBase is not null || info.IsUnion || !info.Type.IsClass || info.Type.ContainsGenericParameters ||
             info.Type == typeof(object) || Scalar.IsSupported(info.Type) ||
             typeof(System.Collections.IEnumerable).IsAssignableFrom(info.Type) || info.CreateObjectWithArgs is not null ||
             (derived && info.Type.IsAbstract) || (!info.Type.IsAbstract && info.CreateObject is null))
@@ -788,6 +864,31 @@ public sealed class XmlTypeInfo<T> : XmlTypeInfo
 {
     private XmlTypeInfo(XmlTypeInfo<T> definition, IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes)
         : base(definition, derivedTypes) { }
+
+    internal XmlTypeInfo(string rootName, string namespaceUri, XmlUnionMetadata unionMetadata)
+        : base(typeof(T), rootName, namespaceUri, unionMetadata) { }
+
+    private XmlTypeInfo(XmlTypeInfo<T> definition, XmlUnionMetadata unionMetadata)
+        : base(definition, unionMetadata) { }
+
+    /// <summary>Returns an immutable copy of this union contract with a highest-precedence custom classifier delegate.</summary>
+    public new XmlTypeInfo<T> WithUnionClassifier(Func<XmlUnionCandidateInfo, XmlUnionClassifierContext, Type?> classifier)
+    {
+        if (UnionMetadata is null)
+            throw new InvalidOperationException($"'{Type}' is not a union contract.");
+        return new XmlTypeInfo<T>(this, UnionMetadata.WithCustomClassifier(classifier));
+    }
+
+    /// <summary>Returns an immutable copy of this union contract with an updated XML representation and optional discriminator naming.</summary>
+    public new XmlTypeInfo<T> WithUnionRepresentation(
+        XmlUnionRepresentation representation,
+        string? discriminatorAttributeName = null,
+        string? discriminatorNamespace = null)
+    {
+        if (UnionMetadata is null)
+            throw new InvalidOperationException($"'{Type}' is not a union contract.");
+        return new XmlTypeInfo<T>(this, UnionMetadata.WithRepresentation(representation, discriminatorAttributeName, discriminatorNamespace));
+    }
 
     /// <summary>Snapshots explicitly registered derived document-root contracts.</summary>
     /// <remarks>Registration membership is shallow-copied; contracts remain shared. Nested values do not participate.

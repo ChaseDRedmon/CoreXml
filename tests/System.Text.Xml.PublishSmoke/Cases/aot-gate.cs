@@ -39,6 +39,7 @@ internal static class AotGateProgram
 
             await VerifySourceGeneratedCoreRoundTripsAsync();
             await VerifyPolymorphismAndConverterAsync();
+            await VerifyUnionContractsAsync();
             await VerifyHttpXmlContextOverloadsAsync();
             await VerifyAspNetCoreContextFormattersAsync();
 
@@ -274,6 +275,48 @@ internal static class AotGateProgram
         Console.WriteLine("  OK System.Text.Xml.AspNetCore context formatters");
     }
 
+    private static async Task VerifyUnionContractsAsync()
+    {
+        // Manual AOT union contract on both net10.0 and net11.0 via XmlSerializerContext (zero IL2026/IL3050)
+        var manualContext = new ManualGateUnionContext();
+        var manualVal = new ManualGateUnion(new GateCat { Name = "AotCat", Lives = 9 });
+        string manualXml = Serializer.Serialize(manualVal, manualContext);
+        var manualBack = Serializer.Deserialize<ManualGateUnion>(manualXml, manualContext);
+        Require(manualBack.Value is GateCat { Name: "AotCat", Lives: 9 }, "Manual AOT union round-trip failed");
+
+#if NET11_0_OR_GREATER
+        // Source-generated C# 15 unions + boxing-free custom [Union] with reflection disabled under NativeAOT/trimming
+        var unionContext = UnionGateContext.Default;
+
+        var env = new GateUnionEnvelope
+        {
+            Primary = new GateCat { Name = "NativeCat", Lives = 7 },
+            Secondary = new GateDog { Breed = "Shiba" },
+        };
+        string envXml = Serializer.Serialize(env, unionContext);
+        var envBack = Serializer.Deserialize<GateUnionEnvelope>(envXml, unionContext);
+        Require(envBack is not null, "AOT C# 15 union envelope null");
+        Require(envBack!.Primary.Value is GateCat { Name: "NativeCat", Lives: 7 }, "AOT C# 15 Primary union mismatch");
+        Require(envBack.Secondary.HasValue && envBack.Secondary.Value.Value is GateDog { Breed: "Shiba" }, "AOT C# 15 Secondary union mismatch");
+
+        // Async PipeWriter / PipeReader C# 15 union round-trip under NativeAOT
+        var pipe = new Pipe();
+        await Serializer.SerializeAsync(pipe.Writer, env, unionContext);
+        await pipe.Writer.CompleteAsync();
+        var pipeBack = await Serializer.DeserializeAsync<GateUnionEnvelope>(pipe.Reader, unionContext);
+        await pipe.Reader.CompleteAsync();
+        Require(pipeBack is not null && pipeBack.Primary.Value is GateCat { Name: "NativeCat" }, "AOT C# 15 async pipe union mismatch");
+
+        // Boxing-free custom [Union] struct without IUnion
+        var bf = new BoxingFreeGateUnion(42);
+        string bfXml = Serializer.Serialize(bf, unionContext);
+        var bfBack = Serializer.Deserialize<BoxingFreeGateUnion>(bfXml, unionContext);
+        Require(bfBack.HasValue && bfBack.TryGetValue(out int iv) && iv == 42, "AOT boxing-free union mismatch");
+#else
+        await Task.CompletedTask;
+#endif
+    }
+
     private static void Require(bool condition, string message)
     {
         if (!condition) throw new InvalidOperationException(message);
@@ -493,3 +536,100 @@ public sealed class TaggedRecord
 
 [XmlSerializable(typeof(TaggedRecord))]
 public partial class ConverterGateContext : XmlSerializerContext;
+
+public sealed class GateCat
+{
+    public string Name { get; set; } = string.Empty;
+    public int Lives { get; set; }
+}
+
+public sealed class GateDog
+{
+    public string Breed { get; set; } = string.Empty;
+}
+
+public readonly struct ManualGateUnion
+{
+    public ManualGateUnion(GateCat cat) { CaseType = typeof(GateCat); Value = cat; }
+    public ManualGateUnion(GateDog dog) { CaseType = typeof(GateDog); Value = dog; }
+    public Type? CaseType { get; }
+    public object? Value { get; }
+}
+
+internal sealed class ManualGateUnionContext : XmlSerializerContext
+{
+    private readonly XmlTypeInfo<GateCat> _cat = new(
+        "GateCat",
+        static () => new GateCat(),
+        [
+            new XmlPropertyInfo("Name", typeof(string), static o => ((GateCat)o).Name, static (o, v) => ((GateCat)o).Name = (string)v!),
+            new XmlPropertyInfo("Lives", typeof(int), static o => ((GateCat)o).Lives, static (o, v) => ((GateCat)o).Lives = (int)v!),
+        ]);
+
+    private readonly XmlTypeInfo<GateDog> _dog = new(
+        "GateDog",
+        static () => new GateDog(),
+        [
+            new XmlPropertyInfo("Breed", typeof(string), static o => ((GateDog)o).Breed, static (o, v) => ((GateDog)o).Breed = (string)v!),
+        ]);
+
+    private readonly XmlTypeInfo<ManualGateUnion> _union = XmlTypeInfo.CreateUnion(
+        "ManualGateUnion",
+        [
+            new XmlUnionCaseInfo(typeof(GateCat), "GateCat"),
+            new XmlUnionCaseInfo(typeof(GateDog), "GateDog"),
+        ],
+        static (t, v) => t == typeof(GateCat) ? new ManualGateUnion((GateCat)v!) : new ManualGateUnion((GateDog)v!),
+        static u => (u.CaseType, u.Value));
+
+    public override XmlTypeInfo? GetTypeInfo(Type type)
+    {
+        if (type == typeof(ManualGateUnion)) return _union;
+        if (type == typeof(GateCat)) return _cat;
+        if (type == typeof(GateDog)) return _dog;
+        return null;
+    }
+}
+
+#if NET11_0_OR_GREATER
+public union GatePet(GateCat, GateDog);
+
+public sealed class GateUnionEnvelope
+{
+    public GatePet Primary { get; set; }
+    public GatePet? Secondary { get; set; }
+}
+
+[Union]
+public readonly struct BoxingFreeGateUnion
+{
+    private readonly byte _tag;
+    private readonly int _intVal;
+    private readonly string? _strVal;
+
+    public BoxingFreeGateUnion(int value) { _tag = 1; _intVal = value; _strVal = null; }
+    public BoxingFreeGateUnion(string value) { _tag = 2; _intVal = 0; _strVal = value; }
+
+    public bool HasValue => _tag != 0;
+
+    public object? Value => _tag switch { 1 => _intVal, 2 => _strVal, _ => null };
+
+    public bool TryGetValue(out int value)
+    {
+        if (_tag == 1) { value = _intVal; return true; }
+        value = default;
+        return false;
+    }
+
+    public bool TryGetValue(out string value)
+    {
+        if (_tag == 2) { value = _strVal!; return true; }
+        value = default!;
+        return false;
+    }
+}
+
+[XmlSerializable(typeof(GateUnionEnvelope))]
+[XmlSerializable(typeof(BoxingFreeGateUnion))]
+public partial class UnionGateContext : XmlSerializerContext;
+#endif

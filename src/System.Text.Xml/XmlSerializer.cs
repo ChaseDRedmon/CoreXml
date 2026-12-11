@@ -826,7 +826,8 @@ public static partial class XmlSerializer
             if (tick >= 0) name = name[..tick];
             return new XmlExpandedName(Internal.XmlNameCharacters.EncodeLocalName(name));
         }
-        var info = options.GetTypeInfoCore(type);
+        var actualType = Nullable.GetUnderlyingType(type) ?? type;
+        var info = options.GetTypeInfoCore(actualType);
         // Only wrappers participate here; ordinary metadata keeps its existing validation timing.
         if (info.PolymorphicBase is not null) rootInfo = info;
         return info.RootName;

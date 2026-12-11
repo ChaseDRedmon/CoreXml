@@ -50,6 +50,7 @@ public sealed partial class XmlSerializerGenerator
     private static string? IsReadSupportedModel(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
         HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, INamedTypeSymbol model, bool fastBase64)
     {
+        if (IsCSharpUnion(module, model)) return "model is a C# union";
         if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsRecord ||
             model.ContainingType is not null || model.IsGenericType ||
             model.DeclaredAccessibility != Accessibility.Public ||

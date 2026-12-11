@@ -324,7 +324,7 @@ public static partial class XmlSerializer
             (!hasConverters || options.FindConverter(type) is null) && !isScalar &&
             options.GetCollection(type).ItemType is null && type != typeof(object))
         {
-            var polyCandidate = rootInfo is not null && rootInfo.Type == type ? rootInfo : options.GetTypeInfoCore(type);
+            var polyCandidate = rootInfo is not null && (rootInfo.Type == type || rootInfo.Type == actualType) ? rootInfo : options.GetTypeInfoCore(actualType);
             if (polyCandidate.PolymorphicBase is { } baseInfo)
             {
                 var selected = baseInfo;
@@ -392,7 +392,7 @@ public static partial class XmlSerializer
                     ThrowHelper.ThrowNotSupportedException("ConcurrentQueue snapshot serialization requires an exact runtime type.");
                 if (shape.IsConcurrentStack && value.GetType() != type)
                     ThrowHelper.ThrowNotSupportedException("ConcurrentStack snapshot serialization requires an exact runtime type.");
-                if (shape.ItemType is null && value.GetType() != type)
+                if (shape.ItemType is null && value.GetType() != actualType && !IsPolymorphicUnionRuntime(actualType, rootInfo, options))
                     Internal.XmlThrowHelper.ThrowPolymorphismNotSupported();
                 if (cycle)
                 {
@@ -535,7 +535,19 @@ public static partial class XmlSerializer
                 }
                 else
                 {
-                    var info = ResolveTypeInfo(type, options, rootInfo);
+                    var info = ResolveTypeInfo(actualType, options, rootInfo);
+                    if (info.IsUnion)
+                    {
+                        if (!info.Type.IsValueType)
+                        {
+                            active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
+                            addedToActive = active.Add(value);
+                        }
+                        await WriteUnionStreamingAsync(writer, sink, value, info, options, active, depth, cancellationToken).ConfigureAwait(false);
+                        if (sink.IsCompleted) return;
+                    }
+                    else
+                    {
                     if (info.HasNonScalarElement)
                     {
                         active ??= new HashSet<object>(ReferenceEqualityComparer.Instance);
@@ -686,6 +698,7 @@ public static partial class XmlSerializer
                         }
                     }
                     info.OnSerialized?.Invoke(value);
+                    }
                 }
             }
             finally { if (addedToActive) active!.Remove(value); }
