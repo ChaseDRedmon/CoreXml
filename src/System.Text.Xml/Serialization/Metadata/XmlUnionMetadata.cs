@@ -1,13 +1,14 @@
-using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.Diagnostics.CodeAnalysis;
+using System.Runtime.CompilerServices;
 using System.Text.Xml.Internal;
 
 namespace System.Text.Xml.Serialization.Metadata;
 
 internal sealed class XmlUnionMetadata
 {
-    private readonly ConcurrentDictionary<XmlSerializerOptions, ResolvedUnionContract> _resolvedByOptions = new();
+    // A shared union contract can outlive the options used for an individual operation.
+    private readonly ConditionalWeakTable<XmlSerializerOptions, ResolvedUnionContract> _resolvedByOptions = new();
 
     internal XmlUnionMetadata(
         Type unionType,
@@ -77,7 +78,7 @@ internal sealed class XmlUnionMetadata
             FSharpPlan);
 
     internal ResolvedUnionContract Resolve(XmlSerializerOptions options) =>
-        _resolvedByOptions.GetOrAdd(options, BuildResolvedContract);
+        _resolvedByOptions.GetOrAdd(options, static (key, metadata) => metadata.BuildResolvedContract(key), this);
 
     private ResolvedUnionContract BuildResolvedContract(XmlSerializerOptions options)
     {

@@ -1,4 +1,5 @@
 using System.IO.Pipelines;
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
@@ -247,6 +248,25 @@ public sealed class UnionContractsTests
     }
 
     [Fact]
+    public void SharedUnionMetadata_AllowsTransientOptionsToBeCollected()
+    {
+        var info = (XmlTypeInfo<ManualPetUnion>)new ManualPetResolver().GetTypeInfo(typeof(ManualPetUnion))!;
+        WeakReference reference = SerializeWithTransientOptions(info);
+
+        GC.Collect(GC.MaxGeneration, GCCollectionMode.Forced, blocking: true);
+        Assert.False(reference.IsAlive);
+        GC.KeepAlive(info);
+    }
+
+    [MethodImpl(MethodImplOptions.NoInlining)]
+    private static WeakReference SerializeWithTransientOptions(XmlTypeInfo<ManualPetUnion> info)
+    {
+        var options = new XmlSerializerOptions();
+        Assert.Equal("<Pet><Note>hello</Note></Pet>", XmlSerializer.Serialize(new ManualPetUnion("hello"), options, info));
+        return new WeakReference(options);
+    }
+
+    [Fact]
     public void ManualUnion_Tagged_RejectsUnknownMissingAndExtraCaseElements()
     {
         var options = new XmlSerializerOptions
@@ -332,6 +352,73 @@ public sealed class UnionContractsTests
         Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>("<Pet />", options));
         // Unknown child element matches nothing -> throws
         Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>("<Pet><UnknownField>1</UnknownField></Pet>", options));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(10)]
+    [InlineData(100)]
+    [InlineData(1000)]
+    public void Unwrapped_union_classifies_fragmented_text_once_and_replays_it_in_order(int count)
+    {
+        var content = new StringBuilder();
+        var expected = new StringBuilder();
+        for (int i = 0; i < count; i++)
+        {
+            if (i % 2 == 0)
+            {
+                content.Append("<![CDATA[a<😀]]>");
+                expected.Append("a<😀");
+            }
+            else
+            {
+                content.Append("&amp;b");
+                expected.Append("&b");
+            }
+        }
+
+        string xml = "<Pet>" + content + "</Pet>";
+        string text = expected.ToString();
+        int calls = 0;
+        var resolver = new ManualPetResolver(XmlUnionRepresentation.Unwrapped, classifier: (candidate, _) =>
+        {
+            calls++;
+            Assert.True(candidate.HasNonWhitespaceText);
+            Assert.Equal(text, candidate.TextValue);
+            return typeof(string);
+        });
+        var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
+        var pet = XmlSerializer.Deserialize<ManualPetUnion>(xml, options);
+        Assert.Equal(text, Assert.IsType<string>(pet.Value));
+        Assert.Equal(1, calls);
+
+        var limited = new XmlSerializerOptions { TypeInfoResolver = resolver, MaxCharactersInDocument = xml.Length - 1 };
+        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>(xml, limited));
+        Assert.Equal(1, calls);
+    }
+
+    [Fact]
+    public void Union_classifier_excludes_child_text_and_blank_nodes_but_replays_blank_cdata()
+    {
+        XmlUnionCandidateInfo? snapshot = null;
+        var options = new XmlSerializerOptions
+        {
+            TypeInfoResolver = new ManualPetResolver(XmlUnionRepresentation.Unwrapped, classifier: (candidate, _) =>
+            {
+                snapshot = candidate;
+                return typeof(string);
+            }),
+        };
+        var pet = XmlSerializer.Deserialize<ManualPetUnion>("<Pet>a<![CDATA[  ]]>b</Pet>", options);
+        Assert.Equal("ab", snapshot!.TextValue);
+        Assert.Equal("a  b", Assert.IsType<string>(pet.Value));
+
+        snapshot = null;
+        Assert.Throws<XmlProcessingException>(() => XmlSerializer.Deserialize<ManualPetUnion>(
+            "<Pet>left<child>nested</child><![CDATA[ right]]></Pet>", options));
+        Assert.NotNull(snapshot);
+        Assert.Equal("left right", snapshot.TextValue);
+        Assert.Equal("child", Assert.Single(snapshot.ChildElements).LocalName);
     }
 
     [Fact]
