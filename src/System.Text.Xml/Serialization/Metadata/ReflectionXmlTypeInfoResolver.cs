@@ -36,6 +36,10 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver
     {
         ArgumentNullException.ThrowIfNull(type);
         XmlSerializerOptions.VerifyReflectionContractDiscoveryEnabled();
+        if (Internal.Platform.UnionCompat.IsCSharpUnionType(type))
+            return CSharpUnionMetadataBuilder.Build(type);
+        if (FSharpUnionSupport.IsFSharpUnion(type))
+            return FSharpUnionSupport.Build(type);
         var includes = type.GetCustomAttributes<XmlIncludeAttribute>(inherit: false).ToArray();
         if (!type.IsClass || !type.IsVisible || type == typeof(object) || (type.IsAbstract && includes.Length == 0) || type.ContainsGenericParameters ||
             (type.IsAbstract && (Scalar.IsSupported(type) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type))))

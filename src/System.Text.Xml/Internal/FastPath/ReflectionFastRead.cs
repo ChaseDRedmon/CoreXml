@@ -359,7 +359,7 @@ internal static partial class ReflectionFastRead
         {
             info = options.GetTypeInfoCore(returnType);
         }
-        if (info.PolymorphicBase is not null) return false;
+        if (info.PolymorphicBase is not null || info.IsUnion) return false;
 
         bool allowNested = rootInfo is null &&
             options.TypeInfoResolver is null or ReflectionXmlTypeInfoResolver or XmlSerializerContext;
@@ -398,7 +398,7 @@ internal static partial class ReflectionFastRead
         if (!RuntimeFeature.IsDynamicCodeSupported) return null;
         Type type = info.Type;
         if (!type.IsClass || type == typeof(object) || type.IsAbstract ||
-            info.PolymorphicBase is not null || info.HasCallbacks ||
+            info.PolymorphicBase is not null || info.IsUnion || info.HasCallbacks ||
             info.ConstructorParameterIndices is not null || info.UnmappedMemberHandling is not null ||
             info.CreateObject is null ||
             Scalar.IsSupported(type) || typeof(IEnumerable).IsAssignableFrom(type))

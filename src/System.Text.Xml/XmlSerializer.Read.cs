@@ -394,7 +394,12 @@ public static partial class XmlSerializer
         var nil = reader.GetAttribute("nil", Xsi);
         if (nil is not null && Scalar.ParseBoolean(nil))
         {
-            if (type.IsValueType && Nullable.GetUnderlyingType(type) is null) ThrowError(reader, $"Null cannot represent '{type}'.");
+            if (type.IsValueType && Nullable.GetUnderlyingType(type) is null)
+            {
+                if (TryResolveUnionInfoNoThrow(type, options, rootInfo, out XmlTypeInfo? nilUnionInfo) && nilUnionInfo is not null)
+                    return ReadNilUnion(reader, type, nilUnionInfo, options);
+                ThrowError(reader, $"Null cannot represent '{type}'.");
+            }
             if (options.UseXsiTypeDiscriminator && reader.GetAttribute("type", Xsi) is not null)
                 ThrowError(reader, "A nil element cannot carry a discriminator.");
             ValidateAttributes(reader, options, allowKey: false, allowNil: true);
@@ -445,7 +450,10 @@ public static partial class XmlSerializer
             var token = reader.GetAttribute("type", Xsi);
             if (token is not null || type.IsAbstract)
             {
-                var polyCandidate = rootInfo is not null && rootInfo.Type == type ? rootInfo : options.GetTypeInfoCore(type);
+                Type actualPolyType = Nullable.GetUnderlyingType(type) ?? type;
+                var polyCandidate = rootInfo is not null && (rootInfo.Type == type || rootInfo.Type == actualPolyType) ? rootInfo : options.GetTypeInfoCore(actualPolyType);
+                if (polyCandidate.IsUnion)
+                    return ReadUnion(reader, polyCandidate, options);
                 if (polyCandidate.PolymorphicBase is not null)
                 {
                     var selected = token is not null
@@ -465,9 +473,13 @@ public static partial class XmlSerializer
         return ReadObject(reader, type, options, rootInfo, participatingRoot, isOperationRoot);
     }
 
-    private static object ReadObject(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false, bool isOperationRoot = false)
+    private static object ReadObject(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo, bool participatingRoot = false, bool isOperationRoot = false,
+        string? ignoredAttributeName = null, string? ignoredAttributeNs = null)
     {
-        var info = ResolveTypeInfo(type, options, rootInfo);
+        Type actualType = Nullable.GetUnderlyingType(type) ?? type;
+        var info = ResolveTypeInfo(actualType, options, rootInfo);
+        if (info.IsUnion)
+            return ReadUnion(reader, info, options);
         if (participatingRoot) rootInfo = null;
         if (info.ConstructorParameterIndices is not null && !isOperationRoot && reader.Depth != 0 && !ReferenceEquals(info, rootInfo))
             ThrowHelper.ThrowNotSupportedException("Parameterized creation is supported only for the selected document root.");
@@ -494,6 +506,7 @@ public static partial class XmlSerializer
             {
                 if (string.Equals(reader.NamespaceURI, Xmlns, StringComparison.Ordinal) || (string.Equals(reader.NamespaceURI, Xsi, StringComparison.Ordinal) && string.Equals(reader.LocalName, "nil", StringComparison.Ordinal))) continue;
                 if (participatingRoot && string.Equals(reader.NamespaceURI, GetDiscriminatorNamespace(options), StringComparison.Ordinal) && string.Equals(reader.LocalName, "type", StringComparison.Ordinal)) continue;
+                if (ignoredAttributeName is not null && string.Equals(reader.LocalName, ignoredAttributeName, StringComparison.Ordinal) && string.Equals(reader.NamespaceURI, ignoredAttributeNs ?? string.Empty, StringComparison.Ordinal)) continue;
                 if (lookup.TryGetValue((reader.LocalName, reader.NamespaceURI, XmlMemberKind.Attribute), out int index))
                 {
                     var p = info.Properties[index];

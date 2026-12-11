@@ -154,6 +154,8 @@ public static partial class XmlSerializer
     {
         bool hasExplicitTypeInfo = rootInfo is not null;
         var (root, resolvedInfo) = PrepareStreamingRead(returnType, options, rootInfo, cancellationToken);
+        if (resolvedInfo?.IsUnion == true || GraphContainsUnion(returnType, resolvedInfo, options))
+            return await DeserializeUnionFromStreamAsync(xml, returnType, options, hasExplicitTypeInfo ? resolvedInfo : null, cancellationToken).ConfigureAwait(false);
         if (Internal.Platform.StreamCompat.IsDirectMemoryReadStream(xml) &&
             TryDeserializeDirectMemoryStream(xml, returnType, options, hasExplicitTypeInfo ? resolvedInfo : null, hasExplicitTypeInfo, context, out object? fastValue))
         {
@@ -284,6 +286,8 @@ public static partial class XmlSerializer
     {
         bool hasExplicitTypeInfo = rootInfo is not null;
         var (root, resolvedInfo) = PrepareStreamingRead(returnType, options, rootInfo, cancellationToken);
+        if (resolvedInfo?.IsUnion == true || GraphContainsUnion(returnType, resolvedInfo, options))
+            return DeserializeUnionFromPipeAsync(utf8Xml, returnType, options, hasExplicitTypeInfo ? resolvedInfo : null, cancellationToken);
         return DeserializeFromPipeCoreAsync(utf8Xml, returnType, root, resolvedInfo, hasExplicitTypeInfo, options, context, cancellationToken);
     }
 
@@ -305,8 +309,11 @@ public static partial class XmlSerializer
             ThrowHelper.ThrowNotSupportedException("The reserved xmlns name cannot be an asynchronous root.");
         if (!Scalar.IsSupported(returnType) && options.GetCollection(returnType).ItemType is null)
         {
+            Type actualReturnType = Nullable.GetUnderlyingType(returnType) ?? returnType;
             // Keep the raw (potentially polymorphic) XmlTypeInfo intact so root polymorphism works.
-            var info = rootInfo is not null && rootInfo.Type == returnType ? rootInfo : options.GetTypeInfoCore(returnType);
+            var info = rootInfo is not null && (rootInfo.Type == returnType || rootInfo.Type == actualReturnType)
+                ? rootInfo
+                : options.GetTypeInfoCore(actualReturnType);
             VerifySelectedEditionMemberNames(info.PolymorphicBase ?? info, options);
             rootInfo = info;
         }

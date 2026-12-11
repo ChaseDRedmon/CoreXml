@@ -31,7 +31,7 @@ public static class XmlSchemaProjection
         // Do not use CollectionShape.Inspect: it can construct generic types and reflection invokers.
         if (!type.IsClass || type.IsAbstract || type.ContainsGenericParameters || type == typeof(object) ||
             Scalar.IsSupported(type) || typeof(IEnumerable).IsAssignableFrom(type) ||
-            typeof(Delegate).IsAssignableFrom(type) || typeInfo.PolymorphicBase is not null ||
+            typeof(Delegate).IsAssignableFrom(type) || typeInfo.PolymorphicBase is not null || typeInfo.IsUnion ||
             typeInfo.DerivedTypes is not null || options.IgnoreReferenceCycles ||
             typeInfo.RootName.Namespace.Length != 0 || typeInfo.Properties.Count > 64)
             throw Unsupported();

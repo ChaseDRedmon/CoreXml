@@ -17,6 +17,7 @@ public sealed partial class XmlSerializerGenerator
     private static string? DirectHandler(IAssemblySymbol coreAssembly, IModuleSymbol module,
         (SemanticModel Model, int Position) binding, INamedTypeSymbol model)
     {
+        if (IsCSharpUnion(module, model)) return null;
         if (model.TypeKind != TypeKind.Class || !model.IsSealed || model.IsAbstract || model.IsRecord ||
             model.ContainingType is not null || model.IsGenericType || model.DeclaredAccessibility != Accessibility.Public ||
             model.BaseType?.SpecialType != SpecialType.System_Object ||

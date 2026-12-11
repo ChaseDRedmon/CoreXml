@@ -30,12 +30,18 @@ public sealed class XmlSerializerOptions
     private readonly ConcurrentDictionary<Type, Lazy<(XmlTypeInfo? Info, NotSupportedException? Missing)>> _contracts = new();
     private readonly ConcurrentDictionary<Type, CollectionShape> _collections = new();
     private readonly ConverterCollection _converters;
+    private readonly UnionClassifierCollection _unionClassifiers;
     private volatile XmlConverter[]? _frozenConverters;
+    private volatile XmlUnionTypeClassifierFactory[]? _frozenUnionClassifiers;
     private volatile ConcurrentDictionary<Type, XmlConverter?>? _resolvedConverters;
     private volatile ConcurrentDictionary<Type, object>? _streamingReadPlans;
+    private volatile ConcurrentDictionary<Type, bool>? _graphContainsUnionCache;
 
     internal ConcurrentDictionary<Type, object> StreamingReadPlans =>
         _streamingReadPlans ?? Interlocked.CompareExchange(ref _streamingReadPlans, new ConcurrentDictionary<Type, object>(), null) ?? _streamingReadPlans!;
+
+    internal ConcurrentDictionary<Type, bool> GraphContainsUnionCache =>
+        _graphContainsUnionCache ?? Interlocked.CompareExchange(ref _graphContainsUnionCache, new ConcurrentDictionary<Type, bool>(), null) ?? _graphContainsUnionCache!;
     [ThreadStatic]
     private static HashSet<(XmlSerializerOptions Options, Type Type)>? s_resolvingConverters;
 
@@ -57,7 +63,11 @@ public sealed class XmlSerializerOptions
             throw new InvalidOperationException("Reflection-based XML contract discovery is disabled by the System.Text.Xml.Serialization.EnableReflectionContractDiscovery switch.");
     }
 
-    public XmlSerializerOptions() => _converters = new(this);
+    public XmlSerializerOptions()
+    {
+        _converters = new(this);
+        _unionClassifiers = new(this);
+    }
 
     /// <summary>Copies configuration and registrations into fresh, mutable options with empty caches.</summary>
     /// <remarks>Resolver, converter and naming-policy instances are shared, not cloned or synchronized. A context resolver
@@ -89,6 +99,7 @@ public sealed class XmlSerializerOptions
         _resolver = options._resolver;
         _dictionaryKeyPolicy = options._dictionaryKeyPolicy;
         foreach (var converter in options._converters) _converters.Add(converter);
+        foreach (var classifier in options._unionClassifiers) _unionClassifiers.Add(classifier);
     }
 
     /// <summary>Gets the shared frozen options used when serializer options are omitted or null.</summary>
@@ -212,6 +223,7 @@ public sealed class XmlSerializerOptions
     public XmlNamingPolicy? DictionaryKeyPolicy { get => _dictionaryKeyPolicy; set { VerifyMutable(); _dictionaryKeyPolicy = value; } }
     public IXmlTypeInfoResolver? TypeInfoResolver { get => _resolver; set { VerifyMutable(); _resolver = value; } }
     public IList<XmlConverter> Converters => _converters;
+    public IList<XmlUnionTypeClassifierFactory> UnionClassifiers => _unionClassifiers;
 
     public void MakeReadOnly()
     {
@@ -249,6 +261,7 @@ public sealed class XmlSerializerOptions
     {
         var frozen = _converters.Count == 0 ? Array.Empty<XmlConverter>() : [.. _converters];
         _frozenConverters = frozen;
+        _frozenUnionClassifiers = _unionClassifiers.Count == 0 ? Array.Empty<XmlUnionTypeClassifierFactory>() : [.. _unionClassifiers];
         for (int i = 0; i < frozen.Length; i++)
         {
             if (frozen[i] is XmlConverterFactory)
@@ -258,6 +271,9 @@ public sealed class XmlSerializerOptions
             }
         }
     }
+
+    internal XmlUnionTypeClassifierFactory[] GetFrozenUnionClassifiers() =>
+        _frozenUnionClassifiers ?? (_unionClassifiers.Count == 0 ? Array.Empty<XmlUnionTypeClassifierFactory>() : [.. _unionClassifiers]);
 
     internal void VerifyMutable()
     {
@@ -543,6 +559,14 @@ public sealed class XmlSerializerOptions
     {
         protected override void InsertItem(int index, XmlConverter item) { owner.VerifyMutable(); ArgumentNullException.ThrowIfNull(item); base.InsertItem(index, item); }
         protected override void SetItem(int index, XmlConverter item) { owner.VerifyMutable(); ArgumentNullException.ThrowIfNull(item); base.SetItem(index, item); }
+        protected override void RemoveItem(int index) { owner.VerifyMutable(); base.RemoveItem(index); }
+        protected override void ClearItems() { owner.VerifyMutable(); base.ClearItems(); }
+    }
+
+    private sealed class UnionClassifierCollection(XmlSerializerOptions owner) : Collection<XmlUnionTypeClassifierFactory>
+    {
+        protected override void InsertItem(int index, XmlUnionTypeClassifierFactory item) { owner.VerifyMutable(); ArgumentNullException.ThrowIfNull(item); base.InsertItem(index, item); }
+        protected override void SetItem(int index, XmlUnionTypeClassifierFactory item) { owner.VerifyMutable(); ArgumentNullException.ThrowIfNull(item); base.SetItem(index, item); }
         protected override void RemoveItem(int index) { owner.VerifyMutable(); base.RemoveItem(index); }
         protected override void ClearItems() { owner.VerifyMutable(); base.ClearItems(); }
     }
