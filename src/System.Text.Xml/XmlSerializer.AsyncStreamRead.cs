@@ -154,6 +154,12 @@ public static partial class XmlSerializer
     {
         bool hasExplicitTypeInfo = rootInfo is not null;
         var (root, resolvedInfo) = PrepareStreamingRead(returnType, options, rootInfo, cancellationToken);
+        if (Internal.Platform.StreamCompat.IsDirectMemoryReadStream(xml) &&
+            TryDeserializeDirectMemoryStream(xml, returnType, options, hasExplicitTypeInfo ? resolvedInfo : null, hasExplicitTypeInfo, context, out object? fastValue))
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            return fastValue;
+        }
         var pipeReader = PipeReader.Create(xml, new StreamPipeReaderOptions(
             bufferSize: options.DefaultBufferSize,
             minimumReadSize: Math.Min(1024, options.DefaultBufferSize),
@@ -166,6 +172,109 @@ public static partial class XmlSerializer
         {
             await pipeReader.CompleteAsync().ConfigureAwait(false);
         }
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static bool TryDeserializeDirectMemoryStream(Stream xml, Type returnType, XmlSerializerOptions options,
+        XmlTypeInfo? explicitRootInfo, bool hasExplicitTypeInfo, XmlSerializerContext? context, out object? value)
+    {
+        value = null;
+        if (!xml.CanRead || !xml.CanSeek)
+            return false;
+
+        if (xml is MemoryStream ms && ms.TryGetBuffer(out ArraySegment<byte> seg))
+        {
+            long pos = ms.Position;
+            long rem = ms.Length - pos;
+            if (pos >= 0 && rem is > 0 and <= int.MaxValue && rem <= options.MaxCharactersInDocument)
+            {
+                ReadOnlySpan<byte> span = seg.AsSpan((int)pos, (int)rem);
+                if (TryDeserializeContiguousUtf8Fast(span, returnType, options, explicitRootInfo, hasExplicitTypeInfo, context, out value))
+                {
+                    ms.Position = ms.Length;
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        long startPos = xml.Position;
+        long remaining = xml.Length - startPos;
+        if (startPos < 0 || remaining is <= 0 or > 4 * 1024 * 1024 || remaining > options.MaxCharactersInDocument)
+            return false;
+
+        int len = (int)remaining;
+        if (len <= 2048)
+        {
+            Span<byte> stackBuf = stackalloc byte[len];
+            try
+            {
+                int read = xml.ReadAtLeast(stackBuf, len, throwOnEndOfStream: false);
+                if (read == len && TryDeserializeContiguousUtf8Fast(stackBuf, returnType, options, explicitRootInfo, hasExplicitTypeInfo, context, out value))
+                    return true;
+                xml.Position = startPos;
+                return false;
+            }
+            catch
+            {
+                xml.Position = startPos;
+                throw;
+            }
+        }
+
+        byte[] rented = ArrayPool<byte>.Shared.Rent(len);
+        try
+        {
+            int read = xml.ReadAtLeast(rented.AsSpan(0, len), len, throwOnEndOfStream: false);
+            if (read == len && TryDeserializeContiguousUtf8Fast(rented.AsSpan(0, len), returnType, options, explicitRootInfo, hasExplicitTypeInfo, context, out value))
+                return true;
+            xml.Position = startPos;
+            return false;
+        }
+        catch
+        {
+            xml.Position = startPos;
+            throw;
+        }
+        finally
+        {
+            ArrayPool<byte>.Shared.Return(rented);
+        }
+    }
+
+    [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
+    [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
+    private static bool TryDeserializeContiguousUtf8Fast(ReadOnlySpan<byte> span, Type returnType, XmlSerializerOptions options,
+        XmlTypeInfo? explicitRootInfo, bool hasExplicitTypeInfo, XmlSerializerContext? context, out object? value)
+    {
+        value = null;
+        if (span.IsEmpty || HasUtf16Prefix(span))
+            return false;
+        if (span.Length > options.MaxCharactersFromEntities && span.IndexOf((byte)'&') >= 0)
+            return false;
+        if (context is not null && !hasExplicitTypeInfo && context.TryDeserialize(returnType, span, out value))
+            return true;
+        return Internal.ReflectionFastRead.TryDeserializeSpan(span, returnType, options, explicitRootInfo, out value);
+    }
+
+    private static bool HasUtf16Prefix(ReadOnlySpan<byte> span)
+    {
+        if (span.Length >= 2)
+        {
+            if (span[0] == 0xFE && span[1] == 0xFF)
+                return true;
+            if (span[0] == 0xFF && span[1] == 0xFE)
+                return !(span.Length >= 4 && span[2] == 0x00 && span[3] == 0x00);
+        }
+        if (span.Length >= 4)
+        {
+            if (span[0] == 0x3C && span[1] == 0x00 && span[2] == 0x3F && span[3] == 0x00)
+                return true;
+            if (span[0] == 0x00 && span[1] == 0x3C && span[2] == 0x00 && span[3] == 0x3F)
+                return true;
+        }
+        return false;
     }
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
@@ -208,8 +317,9 @@ public static partial class XmlSerializer
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static async ValueTask<object?> DeserializeFromPipeCoreAsync(PipeReader reader, Type returnType, XmlExpandedName root,
         XmlTypeInfo? rootInfo, bool hasExplicitTypeInfo, XmlSerializerOptions options, XmlSerializerContext? context, CancellationToken cancellationToken,
-        bool isUtf16Transcoded = false)
+        Utf16DeclarationMode utf16Mode = Utf16DeclarationMode.None)
     {
+        bool isUtf16Transcoded = utf16Mode != Utf16DeclarationMode.None;
         bool firstRead = true;
         Utf8XmlReaderState state = new(new Utf8XmlReaderOptions
         {
@@ -217,7 +327,7 @@ public static partial class XmlSerializer
             MaxDepth = options.MaxDepth,
             MaxAttributes = 256,
             MaxNameLength = 4096,
-            ExpectUtf16Declaration = isUtf16Transcoded
+            Utf16Mode = utf16Mode
         });
         StreamingDeserializer? deserializer = null;
         try
@@ -242,16 +352,12 @@ public static partial class XmlSerializer
 
                 if (firstRead)
                 {
-                    // Auto-detect UTF-16LE / UTF-16BE BOM on first read (matches sync/stream UTF-16 BOM contract)
+                    // Auto-detect UTF-16LE / UTF-16BE BOM or XML 1.0 Appendix F.1 BOM-less <?xml prefix
+                    // on first read (matches sync/stream UTF-16 contract, including .NET 11 StringStream)
                     // without synchronous I/O or any overhead on UTF-8 inputs.
                     if (!isUtf16Transcoded)
                     {
-                        if (buffer.Length < 2 && !result.IsCompleted)
-                        {
-                            reader.AdvanceTo(buffer.Start, buffer.End);
-                            continue;
-                        }
-                        if (buffer.Length >= 2 && TryDetectUtf16Bom(buffer, out Encoding? utf16Encoding))
+                        if (TryCheckUtf16Prefix(buffer, result.IsCompleted, out Encoding? utf16Encoding, out Utf16DeclarationMode detectedUtf16Mode, out bool needMoreBytes))
                         {
                             reader.AdvanceTo(buffer.Start);
                             Stream transcoding = Encoding.CreateTranscodingStream(
@@ -263,13 +369,18 @@ public static partial class XmlSerializer
                             try
                             {
                                 return await DeserializeFromPipeCoreAsync(
-                                    transcodedPipe, returnType, root, rootInfo, hasExplicitTypeInfo, options, context, cancellationToken, isUtf16Transcoded: true).ConfigureAwait(false);
+                                    transcodedPipe, returnType, root, rootInfo, hasExplicitTypeInfo, options, context, cancellationToken, detectedUtf16Mode).ConfigureAwait(false);
                             }
                             finally
                             {
                                 await transcodedPipe.CompleteAsync().ConfigureAwait(false);
                                 await transcoding.DisposeAsync().ConfigureAwait(false);
                             }
+                        }
+                        if (needMoreBytes)
+                        {
+                            reader.AdvanceTo(buffer.Start, buffer.End);
+                            continue;
                         }
                     }
 
@@ -308,7 +419,7 @@ public static partial class XmlSerializer
                     firstRead = false;
                 }
 
-                deserializer ??= new StreamingDeserializer(returnType, root, rootInfo, hasExplicitTypeInfo ? rootInfo : null, options, isUtf16Transcoded);
+                deserializer ??= new StreamingDeserializer(returnType, root, rootInfo, hasExplicitTypeInfo ? rootInfo : null, options, utf16Mode);
                 SequencePosition consumed;
                 SequencePosition examined;
                 try
@@ -335,21 +446,79 @@ public static partial class XmlSerializer
         }
     }
 
-    private static bool TryDetectUtf16Bom(ReadOnlySequence<byte> buffer, out Encoding? encoding)
+    private static bool TryCheckUtf16Prefix(ReadOnlySequence<byte> buffer, bool isCompleted, out Encoding? encoding, out Utf16DeclarationMode mode, out bool needMoreBytes)
     {
-        Span<byte> prefix = stackalloc byte[2];
-        buffer.Slice(0, 2).CopyTo(prefix);
-        if (prefix[0] == 0xFF && prefix[1] == 0xFE)
+        encoding = null;
+        mode = Utf16DeclarationMode.None;
+        needMoreBytes = false;
+        long len = buffer.Length;
+        if (len == 0)
         {
-            encoding = s_strictUtf16Le;
-            return true;
+            needMoreBytes = !isCompleted;
+            return false;
         }
+
+        int n = (int)Math.Min(len, 4);
+        Span<byte> prefix = stackalloc byte[4];
+        buffer.Slice(0, n).CopyTo(prefix);
+
+        if (n == 1)
+        {
+            needMoreBytes = !isCompleted && prefix[0] is 0xFF or 0xFE or 0x3C or 0x00;
+            return false;
+        }
+
         if (prefix[0] == 0xFE && prefix[1] == 0xFF)
         {
             encoding = s_strictUtf16Be;
+            mode = Utf16DeclarationMode.BomUtf16Be;
             return true;
         }
-        encoding = null;
+
+        if (prefix[0] == 0xFF && prefix[1] == 0xFE)
+        {
+            if (n < 4 && !isCompleted)
+            {
+                needMoreBytes = true;
+                return false;
+            }
+            if (n == 4 && prefix[2] == 0x00 && prefix[3] == 0x00)
+                return false; // UTF-32LE BOM, not UTF-16LE.
+            encoding = s_strictUtf16Le;
+            mode = Utf16DeclarationMode.BomUtf16Le;
+            return true;
+        }
+
+        // XML 1.0 Appendix F.1 BOM-less UTF-16LE ("<?" = 3C 00 3F 00) and UTF-16BE ("<?" = 00 3C 00 3F).
+        if (prefix[0] == 0x3C && prefix[1] == 0x00)
+        {
+            if (n < 4 && !isCompleted)
+            {
+                needMoreBytes = true;
+                return false;
+            }
+            if (n == 4 && prefix[2] == 0x3F && prefix[3] == 0x00)
+            {
+                encoding = s_strictUtf16Le;
+                mode = Utf16DeclarationMode.BomlessUtf16Le;
+                return true;
+            }
+        }
+        else if (prefix[0] == 0x00 && prefix[1] == 0x3C)
+        {
+            if (n < 4 && !isCompleted)
+            {
+                needMoreBytes = true;
+                return false;
+            }
+            if (n == 4 && prefix[2] == 0x00 && prefix[3] == 0x3F)
+            {
+                encoding = s_strictUtf16Be;
+                mode = Utf16DeclarationMode.BomlessUtf16Be;
+                return true;
+            }
+        }
+
         return false;
     }
 

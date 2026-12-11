@@ -237,10 +237,11 @@ internal static partial class ReflectionFastWrite
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     internal static bool TrySerializeToStream(Stream stream, object? value, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo)
     {
-        // Only buffer into FastUtf8Buffer for plain BCL MemoryStream with pure compiler-generated auto-property
-        // getters, so custom Stream subclasses and throwing getters preserve incremental partial-output and
-        // writer-cleanup contracts on the general CoreUtf8XmlWriter path.
-        if (stream.GetType() != typeof(MemoryStream))
+        // Only buffer into FastUtf8Buffer for exact BCL in-memory writable streams (MemoryStream, and
+        // WritableMemoryStream on net11.0+) with pure compiler-generated auto-property getters, so custom
+        // Stream subclasses and throwing getters preserve incremental partial-output and writer-cleanup
+        // contracts on the general CoreUtf8XmlWriter path.
+        if (!Platform.StreamCompat.IsDirectMemoryWriteStream(stream))
             return false;
         if (!TryGetEligiblePlan(value, type, options, rootInfo, out FastWritePlan? plan) || !plan!.AllAutoProperties)
             return false;

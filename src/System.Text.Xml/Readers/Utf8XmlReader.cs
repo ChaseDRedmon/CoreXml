@@ -22,6 +22,15 @@ public enum XmlTokenType : byte
 }
 
 /// <summary>Immutable configuration options for <see cref="Utf8XmlReader"/>.</summary>
+internal enum Utf16DeclarationMode : byte
+{
+    None = 0,
+    BomUtf16Le = 1,
+    BomUtf16Be = 2,
+    BomlessUtf16Le = 3,
+    BomlessUtf16Be = 4
+}
+
 public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
 {
     private readonly byte _edition;
@@ -74,7 +83,7 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
     public bool SkipComments { get; init; }
     public bool SkipProcessingInstructions { get; init; }
     public bool SkipWhitespace { get; init; }
-    internal bool ExpectUtf16Declaration { get; init; }
+    internal Utf16DeclarationMode Utf16Mode { get; init; }
 
     public bool Equals(Utf8XmlReaderOptions other) =>
         Edition == other.Edition &&
@@ -84,12 +93,12 @@ public readonly struct Utf8XmlReaderOptions : IEquatable<Utf8XmlReaderOptions>
         SkipComments == other.SkipComments &&
         SkipProcessingInstructions == other.SkipProcessingInstructions &&
         SkipWhitespace == other.SkipWhitespace &&
-        ExpectUtf16Declaration == other.ExpectUtf16Declaration;
+        Utf16Mode == other.Utf16Mode;
 
     public override bool Equals(object? obj) => obj is Utf8XmlReaderOptions other && Equals(other);
 
     public override int GetHashCode() =>
-        HashCode.Combine(Edition, MaxDepth, MaxNameLength, MaxAttributes, SkipComments, SkipProcessingInstructions, SkipWhitespace, ExpectUtf16Declaration);
+        HashCode.Combine(Edition, MaxDepth, MaxNameLength, MaxAttributes, SkipComments, SkipProcessingInstructions, SkipWhitespace, Utf16Mode);
 
     public static bool operator ==(Utf8XmlReaderOptions left, Utf8XmlReaderOptions right) => left.Equals(right);
     public static bool operator !=(Utf8XmlReaderOptions left, Utf8XmlReaderOptions right) => !left.Equals(right);
@@ -1774,6 +1783,10 @@ public ref partial struct Utf8XmlReader
                 if (!target.SequenceEqual("xml"u8) || (_docFlags & (FlagAnyMarkupSeen | FlagAnyContentSeen)) != 0 || _depth != 0)
                     ThrowHelper.ThrowFormatException("XML declaration must appear only at the start of the document with lowercase 'xml'.");
             }
+            else if ((_docFlags & FlagAnyMarkupSeen) == 0 && _options.Utf16Mode is Utf16DeclarationMode.BomlessUtf16Le or Utf16DeclarationMode.BomlessUtf16Be)
+            {
+                ThrowHelper.ThrowFormatException("This byte signature requires an explicit encoding declaration.");
+            }
 
             int pos = targetEnd;
             int dataStart;
@@ -1820,7 +1833,7 @@ public ref partial struct Utf8XmlReader
                     if (rem[scan + 1] == (byte)'>')
                     {
                         ReadOnlySpan<byte> data = rem[dataStart..scan];
-                        if (isXmlDecl) ValidateXmlDeclarationData(data, _fourthEdition, _options.ExpectUtf16Declaration);
+                        if (isXmlDecl) ValidateXmlDeclarationData(data, _fourthEdition, _options.Utf16Mode);
                         _docFlags |= FlagAnyMarkupSeen;
                         _tokenType = isXmlDecl ? XmlTokenType.XmlDeclaration : XmlTokenType.ProcessingInstruction;
                         _nameSpan = target;
@@ -1909,6 +1922,9 @@ public ref partial struct Utf8XmlReader
             }
         }
 
+        if (!isXmlDecl && (_docFlags & FlagAnyMarkupSeen) == 0 && _options.Utf16Mode is Utf16DeclarationMode.BomlessUtf16Le or Utf16DeclarationMode.BomlessUtf16Be)
+            ThrowHelper.ThrowFormatException("This byte signature requires an explicit encoding declaration.");
+
         if (term == (byte)'?')
         {
             if (!seqReader.TryRead(out byte gt))
@@ -1946,12 +1962,12 @@ public ref partial struct Utf8XmlReader
                     ReadOnlySequence<byte> dataSeq = _sequence.Slice(dataStartPos, dataLen);
                     if (isXmlDecl)
                     {
-                        if (dataSeq.IsSingleSegment) ValidateXmlDeclarationData(dataSeq.FirstSpan, _fourthEdition, _options.ExpectUtf16Declaration);
+                        if (dataSeq.IsSingleSegment) ValidateXmlDeclarationData(dataSeq.FirstSpan, _fourthEdition, _options.Utf16Mode);
                         else if (dataSeq.Length <= 256)
                         {
                             Span<byte> tmp = stackalloc byte[(int)dataSeq.Length];
                             dataSeq.CopyTo(tmp);
-                            ValidateXmlDeclarationData(tmp, _fourthEdition, _options.ExpectUtf16Declaration);
+                            ValidateXmlDeclarationData(tmp, _fourthEdition, _options.Utf16Mode);
                         }
                         else
                         {
@@ -1960,7 +1976,7 @@ public ref partial struct Utf8XmlReader
                             try
                             {
                                 dataSeq.CopyTo(rented);
-                                ValidateXmlDeclarationData(rented.AsSpan(0, dLen), _fourthEdition, _options.ExpectUtf16Declaration);
+                                ValidateXmlDeclarationData(rented.AsSpan(0, dLen), _fourthEdition, _options.Utf16Mode);
                             }
                             finally { ArrayPool<byte>.Shared.Return(rented); }
                         }
@@ -1996,7 +2012,7 @@ public ref partial struct Utf8XmlReader
         return false;
     }
 
-    private static void ValidateXmlDeclarationData(ReadOnlySpan<byte> data, bool fourthEdition, bool expectUtf16)
+    private static void ValidateXmlDeclarationData(ReadOnlySpan<byte> data, bool fourthEdition, Utf16DeclarationMode utf16Mode)
     {
         // Expect: version = ('1.0' | '1.[0-9]+') [ S encoding = EncName ] [ S standalone = ('yes'|'no') ] S?
         ReadOnlySpan<byte> s = data;
@@ -2022,16 +2038,19 @@ public ref partial struct Utf8XmlReader
             }
             if (!Utf8XmlPrimitives.IsValidXmlEncodingName(enc))
                 ThrowHelper.ThrowFormatException("Invalid XML declaration encoding name.");
-            if (expectUtf16)
+            if (utf16Mode != Utf16DeclarationMode.None)
             {
-                if (!Ascii.EqualsIgnoreCase(enc, "utf-16"u8))
-                    ThrowHelper.ThrowNotSupportedException("UTF-16 stream requires a UTF-16 encoding declaration.");
+                ValidateUtf16EncodingDeclaration(enc, utf16Mode);
             }
             else if (!Ascii.EqualsIgnoreCase(enc, "utf-8"u8) && !Ascii.EqualsIgnoreCase(enc, "utf8"u8))
             {
                 ThrowHelper.ThrowNotSupportedException("Non-UTF-8 encoding declarations are not supported by Utf8XmlReader.");
             }
             hadSpace = SkipDeclSpace(ref s);
+        }
+        else if (utf16Mode is Utf16DeclarationMode.BomlessUtf16Le or Utf16DeclarationMode.BomlessUtf16Be)
+        {
+            ThrowHelper.ThrowFormatException("This byte signature requires an explicit encoding declaration.");
         }
         if (!s.IsEmpty && s[0] == (byte)'s')
         {
@@ -2045,6 +2064,24 @@ public ref partial struct Utf8XmlReader
             SkipDeclSpace(ref s);
         }
         if (!s.IsEmpty) ThrowHelper.ThrowFormatException("Unexpected trailing content in XML declaration.");
+    }
+
+    internal static bool IsValidUtf16EncodingDeclaration(ReadOnlySpan<byte> enc, Utf16DeclarationMode mode)
+    {
+        if (Ascii.EqualsIgnoreCase(enc, "utf-16"u8))
+            return mode is Utf16DeclarationMode.BomUtf16Le or Utf16DeclarationMode.BomUtf16Be;
+        if (mode is Utf16DeclarationMode.BomUtf16Le or Utf16DeclarationMode.BomlessUtf16Le)
+            return Ascii.EqualsIgnoreCase(enc, "utf-16le"u8);
+        return Ascii.EqualsIgnoreCase(enc, "utf-16be"u8);
+    }
+
+    private static void ValidateUtf16EncodingDeclaration(ReadOnlySpan<byte> enc, Utf16DeclarationMode mode)
+    {
+        if (IsValidUtf16EncodingDeclaration(enc, mode))
+            return;
+        if (Ascii.EqualsIgnoreCase(enc, "utf-16"u8))
+            ThrowHelper.ThrowFormatException("Generic UTF-16 requires a matching byte-order mark.");
+        ThrowHelper.ThrowNotSupportedException("UTF-16 stream requires a matching UTF-16 encoding declaration.");
     }
 
     private static bool SkipDeclSpace(ref ReadOnlySpan<byte> s)
