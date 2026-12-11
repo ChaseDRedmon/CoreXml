@@ -110,25 +110,54 @@ internal static class XmlNameCharacters
     internal static string EncodeLocalName(string name)
     {
         if (string.IsNullOrEmpty(name)) return name;
-        System.Text.StringBuilder? encoded = null;
         for (int i = 0; i < name.Length; i++)
         {
-            char c = name[i];
-            if (c != ':' && (i == 0 ? IsFourthEditionStart(c) : IsFourthEditionCharacter(c)) &&
-                !(c == '_' && IsEncodedNameEscape(name, i)))
-            {
-                encoded?.Append(c);
-                continue;
-            }
-
-            encoded ??= new System.Text.StringBuilder(name.Length).Append(name, 0, i);
-            int scalar = c;
-            bool pair = char.IsHighSurrogate(c) && i + 1 < name.Length && char.IsLowSurrogate(name[i + 1]);
-            if (pair) scalar = char.ConvertToUtf32(c, name[++i]);
-            encoded.Append("_x").Append(scalar.ToString(pair ? "X8" : "X4",
-                System.Globalization.CultureInfo.InvariantCulture)).Append('_');
+            if (NeedsEscape(name, i)) return EncodeEscapedName(name, i);
         }
-        return encoded?.ToString() ?? name;
+        return name;
+    }
+
+    [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.AggressiveInlining)]
+    private static bool NeedsEscape(string name, int i)
+    {
+        char c = name[i];
+        return c == ':' || !(i == 0 ? IsStart(c, fourthEdition: true) : IsCharacter(c, fourthEdition: true)) ||
+            (c == '_' && IsEncodedNameEscape(name, i));
+    }
+
+    private static string EncodeEscapedName(string name, int first)
+    {
+        int length = name.Length;
+        for (int i = first; i < name.Length; i++)
+        {
+            if (!NeedsEscape(name, i)) continue;
+            bool pair = char.IsSurrogatePair(name, i);
+            length = checked(length + (pair ? 9 : 6));
+            if (pair) i++;
+        }
+        return string.Create(length, (name, first), static (destination, state) =>
+        {
+            var (name, first) = state;
+            name.AsSpan(0, first).CopyTo(destination);
+            int written = first;
+            for (int i = first; i < name.Length; i++)
+            {
+                if (!NeedsEscape(name, i))
+                {
+                    destination[written++] = name[i];
+                    continue;
+                }
+                bool pair = char.IsSurrogatePair(name, i);
+                int scalar = pair ? char.ConvertToUtf32(name, i) : name[i];
+                if (pair) i++;
+                destination[written++] = '_';
+                destination[written++] = 'x';
+                scalar.TryFormat(destination[written..], out int digits, pair ? "X8" : "X4",
+                    System.Globalization.CultureInfo.InvariantCulture);
+                written += digits;
+                destination[written++] = '_';
+            }
+        });
     }
 
     private static bool IsEncodedNameEscape(string name, int index)

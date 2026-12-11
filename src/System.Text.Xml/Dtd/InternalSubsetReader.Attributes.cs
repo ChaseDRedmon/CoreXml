@@ -255,6 +255,17 @@ internal sealed partial class InternalSubsetReader
     private static string NormalizeTokenized(StringBuilder value, List<(int Offset, UnresolvedEntityReference Reference)>? references)
     {
         // GetChunks avoids quadratic indexed access across a large StringBuilder's chunks.
+        if (references is null)
+        {
+            bool hasSpace = false;
+            foreach (var chunk in value.GetChunks())
+            {
+                if (!chunk.Span.Contains(' ')) continue;
+                hasSpace = true;
+                break;
+            }
+            if (!hasSpace) return value.ToString();
+        }
         var normalized = new StringBuilder(value.Length);
         bool space = false;
         int offset = 0, referenceIndex = 0;

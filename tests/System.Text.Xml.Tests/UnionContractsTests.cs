@@ -494,6 +494,46 @@ public sealed class UnionContractsTests
             XmlSerializer.Serialize(new ManualPetUnion(new ManualCat { Name = "A" }), options, dupUnion));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task AsyncGraphCacheIsScopedToResolvedRoots(bool flatFirst)
+    {
+        var resolver = new ManualPetResolver();
+        var options = new XmlSerializerOptions { TypeInfoResolver = resolver };
+        var flat = new XmlTypeInfo<ManualPetContainer>("Empty", static () => new ManualPetContainer(), []);
+        var nested = Assert.IsType<XmlTypeInfo<ManualPetContainer>>(resolver.GetTypeInfo(typeof(ManualPetContainer)));
+        byte[] wire = XmlSerializer.SerializeToUtf8Bytes(new ManualPetContainer { Pet = new ManualPetUnion("Hello") }, options);
+        foreach (bool empty in new[] { flatFirst, !flatFirst, flatFirst })
+        {
+            using var stream = new MemoryStream(empty ? "<Empty />"u8.ToArray() : wire);
+            var value = await XmlSerializer.DeserializeAsync(stream, options, empty ? flat : nested);
+            Assert.NotNull(value);
+            Assert.Equal(empty ? null : "Hello", value.Pet.Value);
+            Assert.False(options.GraphContainsUnionCache.ContainsKey(typeof(ManualPetContainer)));
+        }
+
+        using var input = new MemoryStream(wire);
+        var result = await XmlSerializer.DeserializeAsync<ManualPetContainer>(input, options);
+        Assert.Equal("Hello", result!.Pet.Value);
+        Assert.True(options.GraphContainsUnionCache[typeof(ManualPetContainer)]);
+        var reader = PipeReader.Create(new System.Buffers.ReadOnlySequence<byte>("<Empty />"u8.ToArray()));
+        try
+        {
+            var value = await XmlSerializer.DeserializeAsync(reader, options, flat);
+            Assert.Null(value!.Pet.Value);
+            Assert.True(options.GraphContainsUnionCache[typeof(ManualPetContainer)]);
+        }
+        finally
+        {
+            await reader.CompleteAsync();
+        }
+        input.Position = 0;
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
+            await XmlSerializer.DeserializeAsync<ManualPetContainer>(input, options, new CancellationToken(true)));
+        Assert.Equal(0, input.Position);
+    }
+
     [Fact]
     public async Task ManualUnion_AsyncStreamAndPipe_RoundTripsCleanly()
     {

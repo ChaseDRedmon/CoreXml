@@ -117,7 +117,7 @@ internal static class FSharpUnionSupport
 
         object fsharpTagFunc = preComputeTagReader.Invoke(null, [unionType, noneFlags])!;
         MethodInfo tagInvoke = fsharpTagFunc.GetType().GetMethod("Invoke", [typeof(object)])!;
-        Func<object, int> readTag = obj => (int)tagInvoke.Invoke(fsharpTagFunc, [obj])!;
+        Func<object, int> readTag = Bind<object, int>(tagInvoke, fsharpTagFunc);
 
         PropertyInfo tagProp = unionCaseInfoType.GetProperty("Tag")!;
         PropertyInfo nameProp = unionCaseInfoType.GetProperty("Name")!;
@@ -159,11 +159,11 @@ internal static class FSharpUnionSupport
 
             object fsharpReadFunc = preComputeReader.Invoke(null, [uci, noneFlags])!;
             MethodInfo readInvoke = fsharpReadFunc.GetType().GetMethod("Invoke", [typeof(object)])!;
-            Func<object, object?[]> readFields = obj => (object?[])readInvoke.Invoke(fsharpReadFunc, [obj])!;
+            Func<object, object?[]> readFields = Bind<object, object?[]>(readInvoke, fsharpReadFunc);
 
             object fsharpCtorFunc = preComputeCtor.Invoke(null, [uci, noneFlags])!;
             MethodInfo ctorInvoke = fsharpCtorFunc.GetType().GetMethod("Invoke", [typeof(object[])])!;
-            Func<object?[], object> construct = args => ctorInvoke.Invoke(fsharpCtorFunc, [args])!;
+            Func<object?[], object> construct = Bind<object?[], object>(ctorInvoke, fsharpCtorFunc);
 
             casePlans[i] = new FSharpUnionCasePlan(tag, clrName, caseXmlName, caseNs, fields, readFields, construct);
         }
@@ -192,6 +192,23 @@ internal static class FSharpUnionSupport
             fsharpPlan: plan);
 
         return XmlTypeInfo.CreateUnionCore(unionType, rootName, rootNs, metadata);
+    }
+
+    private static Func<T, TResult> Bind<T, TResult>(MethodInfo invoke, object target)
+    {
+        var accessor = invoke.CreateDelegate<Func<T, TResult>>(target);
+        return value =>
+        {
+            try
+            {
+                return accessor(value);
+            }
+            catch (Exception ex)
+            {
+                // Preserve MethodInfo.Invoke's public failure shape for F# accessors.
+                throw new TargetInvocationException(ex);
+            }
+        };
     }
 
     private static bool TryGetCompilationMappingAttribute(Type type, out Assembly? fsharpCoreAssembly, out int sourceConstructFlags)

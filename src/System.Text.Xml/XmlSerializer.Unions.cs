@@ -101,14 +101,16 @@ public static partial class XmlSerializer
         return false;
     }
 
-    private static bool GraphContainsUnion(Type rootType, XmlTypeInfo? rootInfo, XmlSerializerOptions options)
+    private static bool GraphContainsUnion(Type rootType, XmlTypeInfo? rootInfo, XmlSerializerOptions options, bool hasExplicitTypeInfo)
     {
-        if (rootInfo is null && options.GraphContainsUnionCache.TryGetValue(rootType, out bool cachedResult))
+        // PrepareStreamingRead resolves ordinary roots too. Only operation-local overrides
+        // can supply a different graph for the same type and frozen options.
+        if (!hasExplicitTypeInfo && options.GraphContainsUnionCache.TryGetValue(rootType, out bool cachedResult))
             return cachedResult;
 
         var visited = new HashSet<Type>();
         bool result = Visit(rootType, rootInfo);
-        if (rootInfo is null)
+        if (!hasExplicitTypeInfo)
             options.GraphContainsUnionCache.TryAdd(rootType, result);
         return result;
 

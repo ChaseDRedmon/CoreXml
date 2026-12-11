@@ -28,9 +28,9 @@ public sealed class XmlSerializerOptions
     private IXmlTypeInfoResolver? _resolver;
     private XmlNamingPolicy? _dictionaryKeyPolicy;
     private XmlNamingPolicy? _propertyNamingPolicy;
-    private readonly ConcurrentDictionary<Type, Lazy<(XmlTypeInfo? Info, NotSupportedException? Missing)>> _contracts = new();
+    private ConcurrentDictionary<Type, Lazy<(XmlTypeInfo? Info, NotSupportedException? Missing)>>? _contracts;
     private volatile ConcurrentDictionary<Type, XmlTypeInfo>? _typedContracts;
-    private readonly ConcurrentDictionary<Type, CollectionShape> _collections = new();
+    private ConcurrentDictionary<Type, CollectionShape>? _collections;
     private readonly ConverterCollection _converters;
     private readonly UnionClassifierCollection _unionClassifiers;
     private volatile XmlConverter[]? _frozenConverters;
@@ -79,6 +79,9 @@ public sealed class XmlSerializerOptions
     public XmlSerializerOptions(XmlSerializerOptions options) : this()
     {
         ArgumentNullException.ThrowIfNull(options);
+        // Keep distinct, empty caches on copied settings, even before first use.
+        _contracts = new();
+        _collections = new();
         _writeIndented = options._writeIndented;
         _indentCharacter = options._indentCharacter;
         _indentSize = options._indentSize;
@@ -364,7 +367,7 @@ public sealed class XmlSerializerOptions
 
     internal bool TryGetCachedTypeInfo(Type type, [System.Diagnostics.CodeAnalysis.NotNullWhen(true)] out XmlTypeInfo? typeInfo)
     {
-        if (_contracts.TryGetValue(type, out var lazy) && lazy.IsValueCreated && lazy.Value.Info is { } info)
+        if (Volatile.Read(ref _contracts) is { } contracts && contracts.TryGetValue(type, out var lazy) && lazy.IsValueCreated && lazy.Value.Info is { } info)
         {
             typeInfo = info;
             return true;
@@ -376,7 +379,7 @@ public sealed class XmlSerializerOptions
     private (XmlTypeInfo? Info, NotSupportedException? Missing) GetContract(Type type)
     {
         MakeReadOnly();
-        return _contracts.GetOrAdd(type, static (t, self) => new Lazy<(XmlTypeInfo? Info, NotSupportedException? Missing)>(() =>
+        return LazyInitializer.EnsureInitialized(ref _contracts, static () => new()).GetOrAdd(type, static (t, self) => new Lazy<(XmlTypeInfo? Info, NotSupportedException? Missing)>(() =>
         {
             XmlTypeInfo? info = self._resolver is null
                 ? ResolveReflectionTypeInfo(t, self)
@@ -403,7 +406,7 @@ public sealed class XmlSerializerOptions
         Justification = "Source-generated XmlSerializerContext roots all reachable closed collection constructors and methods via DynamicDependency; reflection entrypoints carry RequiresUnreferencedCode.")]
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AotAnalysis", "IL3050",
         Justification = "Source-generated XmlSerializerContext roots all reachable closed collection types and factory methods via __xmlInfo*Collections(); reflection entrypoints carry RequiresDynamicCode.")]
-    internal CollectionShape GetCollection(Type type) => _collections.GetOrAdd(type, CollectionShape.Inspect);
+    internal CollectionShape GetCollection(Type type) => LazyInitializer.EnsureInitialized(ref _collections, static () => new()).GetOrAdd(type, CollectionShape.Inspect);
 
     // 1-arg overload used by root contract/name probes where an explicit operation-local rootInfo
     // may be active; never triggers custom IXmlTypeInfoResolver/XmlSerializerContext discovery.

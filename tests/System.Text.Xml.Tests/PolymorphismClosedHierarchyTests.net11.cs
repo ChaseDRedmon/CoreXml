@@ -340,6 +340,34 @@ namespace System.Text.Xml.Tests
             Assert.DoesNotContain(redundantDiags, d => d.Severity == DiagnosticSeverity.Error);
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void ContextsSharingAnExplicitBase_AnalyzeNestedClosedBranchesWithTheirOwnPolicy(bool inferredFirst)
+        {
+            const string models = """
+                using System.Text.Xml.Serialization;
+                [XmlDerivedType(typeof(Branch))]
+                public abstract class Root;
+                public abstract closed class Branch : Root;
+                public sealed class Leaf : Branch;
+                """;
+            const string inferred = """
+                [XmlSourceGenerationOptions(InferClosedTypePolymorphism = true)]
+                [XmlSerializable(typeof(Root))]
+                public partial class InferredContext : XmlSerializerContext;
+                """;
+            const string plain = """
+                [XmlSerializable(typeof(Root))]
+                public partial class PlainContext : XmlSerializerContext;
+                """;
+            string contexts = inferredFirst ? inferred + Environment.NewLine + plain : plain + Environment.NewLine + inferred;
+            var diagnostics = RunGenerator(models + Environment.NewLine + contexts);
+            var diagnostic = Assert.Single(diagnostics);
+            Assert.Equal("STXG002", diagnostic.Id);
+            Assert.Contains("has no concrete polymorphic derived types", diagnostic.GetMessage(System.Globalization.CultureInfo.InvariantCulture), StringComparison.Ordinal);
+        }
+
         private static IReadOnlyList<Diagnostic> RunGenerator(string source)
         {
             var parseOptions = CSharpParseOptions.Default.WithLanguageVersion(LanguageVersion.Latest);
