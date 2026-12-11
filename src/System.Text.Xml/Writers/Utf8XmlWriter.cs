@@ -1200,7 +1200,7 @@ public sealed class Utf8XmlWriter
         try
         {
             ValidateLiteral(value, allowCarriageReturn);
-            if (value.Contains("--", StringComparison.Ordinal) || value.EndsWith('-'))
+            if (value.Contains("--", StringComparison.Ordinal) || (value.Length > 0 && value[^1] == '-'))
                 ThrowHelper.ThrowArgumentException("Comments cannot contain -- or end in a hyphen.", nameof(value));
             CloseStart();
             Write("<!--");

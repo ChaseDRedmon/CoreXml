@@ -120,11 +120,11 @@ See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the complete BenchmarkDotNet 
 
 | Package | Target(s) | Purpose |
 | --- | --- | --- |
-| `System.Text.Xml` | `net10.0` | Core serializer, owned XML 1.0 4e/5e reader/writer, UTF-8 token APIs |
-| `System.Text.Xml.SourceGeneration` | `net10.0` (Roslyn Analyzer) | Compile-time `[XmlSerializable]` source generator |
-| `System.Net.Http.Xml` | `net10.0` | `XmlContent` and `HttpClient`/`HttpContent` XML extension methods |
-| `System.Text.Xml.AspNetCore` | `net10.0` | ASP.NET Core MVC `PipeReader`/`PipeWriter` input & output formatters |
-| `System.Text.Xml.CoreWCF` | `net10.0;net11.0` | Opt-in `[UseSystemTextXml]` CoreWCF SOAP operation formatter |
+| `System.Text.Xml` | `net10.0;net11.0` (`runtime-async=on` on `net11.0`) | Core serializer, owned XML 1.0 4e/5e reader/writer, UTF-8 token APIs |
+| `System.Text.Xml.SourceGeneration` | `net10.0` (Roslyn Analyzer, `.NET 10` & `.NET 11` SDKs) | Compile-time `[XmlSerializable]` source generator |
+| `System.Net.Http.Xml` | `net10.0;net11.0` (`runtime-async=on` on `net11.0`) | `XmlContent` and `HttpClient`/`HttpContent` XML extension methods |
+| `System.Text.Xml.AspNetCore` | `net10.0;net11.0` (`runtime-async=on` on `net11.0`) | ASP.NET Core MVC `PipeReader`/`PipeWriter` input & output formatters |
+| `System.Text.Xml.CoreWCF` | `net10.0;net11.0` (`runtime-async=on` on `net11.0`) | Opt-in `[UseSystemTextXml]` CoreWCF SOAP operation formatter |
 
 ## Documentation
 
@@ -138,7 +138,7 @@ See [docs/PERFORMANCE.md](docs/PERFORMANCE.md) for the complete BenchmarkDotNet 
 
 ## Build & Test
 
-`global.json` pins SDK `10.0.300` for `System.Text.Xml.slnx`:
+`global.json` pins SDK `11.0.100` for `System.Text.Xml.slnx` (building and testing both `net10.0` and `net11.0`):
 
 ```sh
 dotnet build System.Text.Xml.slnx -c Release

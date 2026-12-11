@@ -21,15 +21,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
-          dotnet-version: 11.0.100
-      - name: Override the repository SDK pin for the adapter (net11.0 target)
-        shell: bash
-        run: |
-          set -euo pipefail
-          # The repository pins 10.0.300 for the main solution. The CoreWCF adapter targets
-          # net10.0;net11.0, so it needs the .NET 11 SDK. Override the pin in this checkout
-          # only; the committed global.json is unchanged.
-          printf '{\n  "sdk": {\n    "version": "11.0.100",\n    "rollForward": "latestFeature"\n  }\n}\n' > global.json
+          dotnet-version: |
+            10.0.300
+            11.0.100
       - name: Test the adapter on net10.0
         run: dotnet test tests/System.Text.Xml.CoreWCF.Tests/System.Text.Xml.CoreWCF.Tests.csproj -c Release -f net10.0
       - name: Test the adapter on net11.0
@@ -49,7 +43,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
-          global-json-file: global.json
+          dotnet-version: |
+            10.0.300
+            11.0.100
       - name: Test the ASP.NET Core formatters
         run: dotnet test tests/System.Text.Xml.AspNetCore.Tests/System.Text.Xml.AspNetCore.Tests.csproj -c ${{ matrix.configuration }}
       - name: Pack System.Text.Xml.AspNetCore (Release sanity check)
@@ -72,9 +68,11 @@ jobs:
         env:
           DOTNET_INSTALL_DIR: ${{ runner.temp }}/stx-dotnet
         with:
-          # Pin exact 10.0.300 (do not rollForward via global.json latestPatch) so the installed
-          # Microsoft.NETCore.App.Ref 10.0.8 pack matches STX_XML_AUDIT_REFERENCE_PROFILE.
-          dotnet-version: '10.0.300'
+          # Install exact 10.0.300 (so Microsoft.NETCore.App.Ref 10.0.8 matches STX_XML_AUDIT_REFERENCE_PROFILE
+          # and net10.0 tests execute) alongside 11.0.100 (pinned by global.json for net11.0 multi-targeting).
+          dotnet-version: |
+            10.0.300
+            11.0.100
       - name: Record runner, selected SDK and bundled Roslyn identity
         shell: bash
         env:

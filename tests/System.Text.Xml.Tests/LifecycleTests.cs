@@ -221,7 +221,7 @@ public sealed class LifecycleTests
         using var stream = new MemoryStream(bytes); var result = typed ? S.Deserialize(stream, options, info) : (Model?)S.Deserialize(stream, options, untyped); Assert.True(stream.CanRead); return result;
     }
     public sealed class Model { public int A; public int V; public string Text = ""; public List<string> Trace { get; } = []; }
-    public sealed class Node { public int V; public Node? Next; public List<Node> Items = []; public Dictionary<string, Node> Map = []; public Holder? Foreign; }
+    public sealed class Node { public int V; public Node? Next; public List<Node> Items = []; public Dictionary<string, Node> Map = new(StringComparer.Ordinal); public Holder? Foreign; }
     public sealed class Holder { public Node? Inner; }
     private sealed class PrivateModel { public int V; }
     public abstract class AbstractModel { public int V; }

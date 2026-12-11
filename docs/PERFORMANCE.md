@@ -1,5 +1,25 @@
 # Performance probes
 
+## Milestone P7A — `.NET 11` Runtime Async V2 vs. Conventional Lowering (`#130`)
+
+Multi-targeted all four runtime libraries (`System.Text.Xml`, `System.Net.Http.Xml`, `System.Text.Xml.AspNetCore`, `System.Text.Xml.CoreWCF`) to `net10.0;net11.0`, enabling `<Features Condition="'$(TargetFramework)' == 'net11.0' And '$(UseRuntimeAsync)' != 'false'">$(Features);runtime-async=on</Features>` strictly on `net11.0` under pinned SDK `11.0.100` (Roslyn `5.12.0-1.26529.118`).
+
+**Assembly size & metadata impact (`Release` build, `net11.0` `runtime-async=on` vs. `net10.0` / `net11.0` conventional lowering):**
+- `System.Text.Xml.dll`: `791,552 B` vs. `968,192 B` (**`-176,640 B` / `-18.2%`**); **`117`** methods emit `MethodImplAttributes.Async` (`0x2000`), **`0`** compiler `AsyncStateMachineAttribute` structs remain (`0` `AsyncIteratorStateMachineAttribute` in core; `async IAsyncEnumerable<T>` methods in `System.Net.Http.Xml` remain compiler-lowered).
+- `System.Net.Http.Xml.dll`: `39,424 B` vs. `54,784 B` (**`-15,360 B` / `-28.0%`**).
+- `System.Text.Xml.AspNetCore.dll`: `21,504 B` vs. `24,576 B` (**`-3,072 B` / `-12.5%`**).
+
+**Same-machine controlled async streaming benchmark (`Release`, 500 warmup / 5,000 measured iterations, `2,837 B` 64-item unwrapped XML payload, yielding 512 B stream chunks):**
+
+| Workload | `net11.0` Runtime Async (`11.0.0`, `117` async methods) | `net11.0` Conventional Control (`11.0.0`, `UseRuntimeAsync=false`, `0` async methods) | Separate `net10.0` Baseline (`10.0.8`) |
+| --- | ---: | ---: | ---: |
+| `DeserializeAsync(YieldingStream, SG)` | `120.68 µs/op` / `13,560 B/op` | `107.00 µs/op` / `13,640 B/op` | `126.07 µs/op` / `13,640 B/op` |
+| `SerializeAsync(YieldingStream, SG)` | **`22.39 µs/op`** / `781 B/op` | `23.79 µs/op` / `783 B/op` | `24.66 µs/op` / `783 B/op` |
+| `PipeRoundTrip(SG)` | `121.56 µs/op` / `12,112 B/op` | `110.68 µs/op` / `12,112 B/op` | `102.43 µs/op` / `11,424 B/op` |
+| `DeserializeAsync(YieldingStream, Refl)` | **`125.83 µs/op`** / `13,672 B/op` | `141.16 µs/op` / `13,743 B/op` | `72.42 µs/op` / `13,744 B/op` |
+
+*Takeaway:* On `.NET 11.0.0`, Runtime Async V2 delivers substantial assembly size reduction (`-12.5%` to `-28.0%`), modest per-op allocation reductions (`-2` to `-80 B/op`), cleaner live stack traces, and zero-warning NativeAOT compatibility (`RUNTIME 11.0.0 aot` `PASS aot-gate`), while micro-latency varies by shape (`-5.9%` to `-10.9%` faster on `SerializeAsync` SG and `DeserializeAsync` Refl; `+9.8%` to `+12.8%` slower on tight yielding SG `DeserializeAsync`/`Pipe` loops compared to conventional lowering on `.NET 11.0.0`).
+
 ## Milestone P6.2 E2E Benchmarks — Source-Generated Chunked `PipeWriter` Streaming (`#515`)
 
 Added `XmlSerializerContext.TrySerializeAsync(Type, object?, PipeWriter, CancellationToken, out Task?)`, `PipeStreamingHelper`, and declarative `SourceWriter`-based chunked `PipeWriter` streaming code generation (`XmlSerializerGenerator.PipeStream.cs`). Large collection and `byte[]` Base64 responses now stream directly into `PipeWriter.GetSpan(DefaultBufferSize)` segments in synchronous zero-copy batches (`writer.Advance`) with threshold flushing and zero per-item heap allocation, while small payloads take a synchronous single-flush path without allocating an async state machine.

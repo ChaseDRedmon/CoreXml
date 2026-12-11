@@ -128,7 +128,7 @@ internal static class CoreXmlFragmentRenderer
                     break;
                 case CoreXmlNodeType.Comment:
                     string comment = reader.Value;
-                    if (comment.EndsWith('-'))
+                    if (comment.Length > 0 && comment[^1] == '-')
                     {
                         ThrowHelper.ThrowArgumentException("Invalid XML comment.");
                     }

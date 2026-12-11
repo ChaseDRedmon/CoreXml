@@ -20,7 +20,9 @@ jobs:
           persist-credentials: false
       - uses: actions/setup-dotnet@v6
         with:
-          global-json-file: global.json
+          dotnet-version: |
+            10.0.300
+            11.0.100
       - name: Resolve package version
         id: ver
         shell: bash
@@ -47,7 +49,7 @@ jobs:
           cargo build --locked --release --manifest-path tools/stx-workflow/Cargo.toml
           dotnet build System.Text.Xml.slnx -c Release
           tools/stx-workflow/target/release/stx-workflow verify-packages "$RUNNER_TEMP/verify-release" --configuration Release --consumer-configuration Release
-      - name: Pack net10.0 packages (Core, SourceGeneration, AspNetCore, Net.Http.Xml)
+      - name: Pack all packages (net10.0;net11.0 runtime + net10.0 analyzer)
         shell: bash
         env:
           PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
@@ -63,21 +65,6 @@ jobs:
           dotnet pack src/System.Text.Xml.SourceGeneration/System.Text.Xml.SourceGeneration.csproj -c Release -o "$out" "${ver_args[@]}"
           dotnet pack src/System.Text.Xml.AspNetCore/System.Text.Xml.AspNetCore.csproj -c Release -o "$out" "${ver_args[@]}"
           dotnet pack src/System.Net.Http.Xml/System.Net.Http.Xml.csproj -c Release -o "$out" "${ver_args[@]}"
-      - uses: actions/setup-dotnet@v6
-        with:
-          dotnet-version: 11.0.100
-      - name: Pack CoreWCF multi-target package (net10.0;net11.0)
-        shell: bash
-        env:
-          PACKAGE_VERSION: ${{ steps.ver.outputs.version }}
-        run: |
-          set -euo pipefail
-          printf '{\n  "sdk": {\n    "version": "11.0.100",\n    "rollForward": "latestFeature"\n  }\n}\n' > global.json
-          out="$RUNNER_TEMP/nupkgs"
-          ver_args=()
-          if [ -n "$PACKAGE_VERSION" ]; then
-            ver_args=(-p:Version="$PACKAGE_VERSION")
-          fi
           dotnet pack src/System.Text.Xml.CoreWCF/System.Text.Xml.CoreWCF.csproj -c Release -o "$out" "${ver_args[@]}"
           ls -la "$out"
       - uses: actions/upload-artifact@v7

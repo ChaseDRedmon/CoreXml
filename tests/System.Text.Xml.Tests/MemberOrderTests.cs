@@ -161,7 +161,7 @@ public sealed class MemberOrderTests
         new("low", typeof(int), o => ((Model)o).Get("low", 4), (o,v) => ((Model)o).Seen["low"] = (int)v!, XmlMemberKind.Attribute, "", false, int.MinValue),
         new("zero", typeof(int), o => ((Model)o).Get("zero", 5), (o,v) => ((Model)o).Seen["zero"] = (int)v!),
         new("other", typeof(int), o => ((Model)o).Get("other", 6), (o,v) => ((Model)o).Seen["other"] = (int)v!, XmlMemberKind.Element, "", false, 0)];
-    public sealed class Model { public List<string> Trace { get; } = []; public Dictionary<string, int> Seen { get; } = []; public int Get(string key, int value) { Trace.Add(key); return value; } }
+    public sealed class Model { public List<string> Trace { get; } = []; public Dictionary<string, int> Seen { get; } = new(StringComparer.Ordinal); public int Get(string key, int value) { Trace.Add(key); return value; } }
     public sealed class TextModel { public string Text { get; set; } = ""; public int Early { get; set; } public int Late { get; set; } }
     private sealed class FixedResolver(XmlTypeInfo info) : IXmlTypeInfoResolver { public XmlTypeInfo? GetTypeInfo(Type type) => type == info.Type ? info : null; }
 }
