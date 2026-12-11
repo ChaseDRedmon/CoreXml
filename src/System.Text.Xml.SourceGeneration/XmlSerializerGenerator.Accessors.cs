@@ -183,7 +183,8 @@ public sealed partial class XmlSerializerGenerator
         HashSet<INamedTypeSymbol> validated,
         bool contextInferClosed,
         HashSet<INamedTypeSymbol>? closedGenericAllowed,
-        bool preserveInitOnly)
+        bool preserveInitOnly,
+        int contextPropertyNamingPolicy = 0)
     {
         var includedFields = IncludedFields(coreAssembly, model);
         if (includedFields.Length == 0)
@@ -217,8 +218,10 @@ public sealed partial class XmlSerializerGenerator
             if (!CanEmitType(binding, field.ContainingType) || !CanEmitType(binding, field.Type))
                 return $"field '{field.Name}' type cannot be emitted with the expected globally bound identity";
 
-            if (!CanEmitOpaqueElement(coreAssembly, module, binding, field.Type) &&
-                !ValidateType(coreAssembly, module, binding, field.Type, diagnostics, validated, out string? typeReason, contextInferClosed, closedGenericAllowed, preserveInitOnly))
+            bool fieldTypeHasConverter = UnwrapNullable(field.Type) is INamedTypeSymbol fieldTypeNamed &&
+                FindDirectAttributeOrSubclass(coreAssembly, fieldTypeNamed, ConverterAttr) is not null;
+            if ((fieldTypeHasConverter || !CanEmitOpaqueElement(coreAssembly, module, binding, field.Type)) &&
+                !ValidateType(coreAssembly, module, binding, field.Type, diagnostics, validated, out string? typeReason, contextInferClosed, closedGenericAllowed, preserveInitOnly, contextPropertyNamingPolicy))
             {
                 return $"field '{field.Name}': {typeReason}";
             }
@@ -338,6 +341,9 @@ public sealed partial class XmlSerializerGenerator
             if (IsExplicitlyIncludedField(coreAssembly, allFields[fIdx]) && NeedsUnsafeField(allFields[fIdx]))
                 reserved.Add(string.Create(CultureInfo.InvariantCulture, $"__xmlInfo{modelIndex}Field{fIdx}"));
         }
+        var extMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).ExtensionDataMembers;
+        if (extMembers.Length == 1)
+            CollectExtensionDataUnsafeMemberNames(extMembers[0], modelIndex, reserved);
     }
 
     private static void EmitModelUnsafeAccessors(
@@ -386,6 +392,9 @@ public sealed partial class XmlSerializerGenerator
             if (IsExplicitlyIncludedField(coreAssembly, allFields[fIdx]) && NeedsUnsafeField(allFields[fIdx]))
                 EmitUnsafeFieldDecl(b, modelIndex, fIdx, allFields[fIdx]);
         }
+        var extMembers = ModelSymbolCache.Get(model).GetCoreFacts(coreAssembly).ExtensionDataMembers;
+        if (extMembers.Length == 1)
+            EmitExtensionDataUnsafeAccessors(b, modelIndex, extMembers[0]);
     }
 
     private static void EmitUnsafeConstructorDecl(StringBuilder b, int modelIndex, INamedTypeSymbol model, IMethodSymbol ctor)

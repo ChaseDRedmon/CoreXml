@@ -25,7 +25,7 @@ public static partial class XmlSerializer
         [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
         private StreamingReadPlan BuildPlan(Type type, XmlTypeInfo? explicitInfo)
         {
-            if (_options.FindConverter(type) is not null)
+            if (_options.FindConverter(type, explicitInfo) is not null)
                 return new StreamingReadPlan(StreamingReadPlan.Kind.UnsupportedConverter, type, null, null, null, _options.UnmappedMemberHandling, null);
 
             if (Scalar.IsSupported(type))
@@ -47,7 +47,7 @@ public static partial class XmlSerializer
                 for (int i = 0; i < props.Length; i++)
                 {
                     if (props[i].ObjectCreationHandling == XmlObjectCreationHandling.Populate &&
-                        _options.FindConverter(props[i].PropertyType) is not null)
+                        (props[i].Converter is not null || _options.FindConverter(props[i].PropertyType) is not null))
                         ThrowHelper.ThrowNotSupportedException("Populate cannot bypass a selected list converter.");
                 }
             }
@@ -82,7 +82,7 @@ public static partial class XmlSerializer
         {
             if (cachedPlan is null)
             {
-                if (_options.FindConverter(type) is not null)
+                if (_options.FindConverter(type, rootInfo) is not null)
                     ThrowHelper.ThrowNotSupportedException("Asynchronous reading does not support custom converters.");
             }
             else if (cachedPlan.PlanKind == StreamingReadPlan.Kind.UnsupportedConverter)

@@ -115,7 +115,7 @@ public static partial class XmlSerializer
             public int UnwrappedStart;
             public byte[]? CollectionItemNameUtf8;
             public byte[]? CollectionItemNsUtf8;
-            public string? EntryKey;
+            public object? EntryKey;
             public bool EntryValueSeen;
             public int SkipDepth;
             public int TextStart;
@@ -596,7 +596,7 @@ public static partial class XmlSerializer
                 {
                     if (parent.Gathered is not null)
                         ThrowHelper.ThrowNotSupportedException("Populate cannot use gathered creation.");
-                    if (_options.FindConverter(p.PropertyType) is not null)
+                    if (p.Converter is not null || _options.FindConverter(p.PropertyType) is not null)
                         ThrowHelper.ThrowNotSupportedException("Populate cannot bypass a selected list converter.");
                     if (TryFindAttributeUtf8("nil"u8, s_xsiUtf8, out ReadOnlySpan<byte> nilUtf8) && ParseBooleanUtf8(nilUtf8))
                         ThrowHelper.ThrowXmlProcessingException("Populate does not accept nil.");
@@ -610,6 +610,9 @@ public static partial class XmlSerializer
                         itemNameUtf8: itemNameUtf8, itemNsUtf8: itemNsUtf8);
                     return;
                 }
+
+                if (p.Converter is not null)
+                    ThrowHelper.ThrowNotSupportedException("Asynchronous reading does not support custom converters.");
 
                 StreamingReadPlan? childPlan = _explicitRootInfo is null ? Volatile.Read(ref propPlan.ChildPlan) : null;
                 PushElementFrame(p.PropertyType, childPlan, _explicitRootInfo is null ? propPlans : null, index, _explicitRootInfo, nsUtf8,
@@ -661,14 +664,16 @@ public static partial class XmlSerializer
                 ThrowHelper.ThrowXmlProcessingException("A dictionary entry needs a key attribute.");
             ValidateSimpleAttributes(allowKey: true, allowNil: false);
             string key = Encoding.UTF8.GetString(keyUtf8);
+            Type keyType = _frames[parentIdx].Collection!.KeyType ?? typeof(string);
+            object parsedKey = keyType == typeof(string) ? key : Scalar.Parse(key, keyType);
             var dictionary = (IDictionary)_frames[parentIdx].Instance!;
-            if (dictionary.Contains(key))
+            if (dictionary.Contains(parsedKey))
                 ThrowHelper.ThrowXmlProcessingException($"Duplicate dictionary key '{key}'.");
             Type valueType = _frames[parentIdx].Collection!.ItemType!;
             ref ReadFrame entry = ref PushFrameSlot();
             entry.Kind = FrameKind.DictionaryEntry;
             entry.TargetType = valueType;
-            entry.EntryKey = key;
+            entry.EntryKey = parsedKey;
         }
 
         [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]

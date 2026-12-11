@@ -115,7 +115,7 @@ public sealed class XmlPropertyInfo
     internal readonly bool IsScalar;
     internal PropertyInfo? ClrProperty;
 
-    private XmlPropertyInfo(XmlPropertyInfo source, string? collectionItemName, string? collectionItemNamespace, bool isUnwrappedCollection)
+    private XmlPropertyInfo(XmlPropertyInfo source, string? collectionItemName, string? collectionItemNamespace, bool isUnwrappedCollection, XmlConverter? converter)
     {
         Name = source.Name;
         PropertyType = source.PropertyType;
@@ -138,6 +138,7 @@ public sealed class XmlPropertyInfo
         CollectionItemName = collectionItemName;
         CollectionItemNamespace = collectionItemNamespace;
         IsUnwrappedCollection = isUnwrappedCollection;
+        Converter = converter;
     }
 
     /// <summary>Returns an immutable copy with an explicit non-dictionary collection item element name and optional namespace.</summary>
@@ -151,7 +152,7 @@ public sealed class XmlPropertyInfo
             XmlNameValidation.VerifyFourthEditionNCName(elementName);
         if (string.Equals(namespaceUri, "http://www.w3.org/2000/xmlns/", StringComparison.Ordinal))
             throw new ArgumentException("The xmlns namespace is reserved.", nameof(namespaceUri));
-        return new(this, elementName, namespaceUri, isUnwrappedCollection: false);
+        return new(this, elementName, namespaceUri, isUnwrappedCollection: false, Converter);
     }
 
     /// <summary>Returns an immutable copy configured to serialize and deserialize a non-dictionary collection as unwrapped repeated sibling elements.</summary>
@@ -163,12 +164,27 @@ public sealed class XmlPropertyInfo
             throw new NotSupportedException("Unwrapped collections cannot also specify a collection item name or namespace.");
         if (IsScalar)
             throw new NotSupportedException("Unwrapped collection mapping requires a non-dictionary collection type.");
-        return new(this, null, null, isUnwrappedCollection: true);
+        return new(this, null, null, isUnwrappedCollection: true, Converter);
+    }
+
+    /// <summary>Returns an immutable copy bound to a member-level custom <see cref="XmlConverter"/>.</summary>
+    public XmlPropertyInfo WithConverter(XmlConverter converter)
+    {
+        ArgumentNullException.ThrowIfNull(converter);
+        if (converter is XmlConverterFactory)
+            throw new InvalidOperationException("Member metadata requires a resolved XmlConverter, not an XmlConverterFactory.");
+        if (Kind != XmlMemberKind.Element)
+            throw new NotSupportedException("Member-level XmlConverter requires an element member.");
+        if (converter.Type != PropertyType && converter.Type != ActualType)
+            throw new InvalidOperationException($"Converter '{converter.GetType()}' converts '{converter.Type}', not '{PropertyType}'.");
+        return new(this, CollectionItemName, CollectionItemNamespace, IsUnwrappedCollection, converter);
     }
 
     public string? CollectionItemName { get; }
     public string? CollectionItemNamespace { get; }
     public bool IsUnwrappedCollection { get; }
+    /// <summary>Optional member-level converter; takes precedence over <see cref="XmlSerializerOptions.Converters"/> and type-level <see cref="XmlConverterAttribute"/>.</summary>
+    public XmlConverter? Converter { get; }
 
     private XmlPropertyInfo(string name,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,
@@ -358,6 +374,36 @@ public class XmlTypeInfo
     /// participating roots reject an opaque converter only for the selected contract, including a nil base.</remarks>
     public XmlTypeInfo WithDerivedTypes(IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes) => new(this, derivedTypes);
 
+    /// <summary>Returns an immutable copy bound to a type-level custom <see cref="XmlConverter"/>.</summary>
+    public XmlTypeInfo WithConverter(XmlConverter converter)
+    {
+        ArgumentNullException.ThrowIfNull(converter);
+        if (converter is XmlConverterFactory)
+            throw new InvalidOperationException("Type metadata requires a resolved XmlConverter, not an XmlConverterFactory.");
+        Type actualType = Nullable.GetUnderlyingType(Type) ?? Type;
+        if (converter.Type != Type && converter.Type != actualType)
+            throw new InvalidOperationException($"Converter '{converter.GetType()}' converts '{converter.Type}', not '{Type}'.");
+        return new XmlTypeInfo(this, converter: converter, extensionData: ExtensionData);
+    }
+
+    /// <summary>Returns an immutable copy configured with an <see cref="XmlExtensionDataAttribute"/> overflow member.</summary>
+    public XmlTypeInfo WithExtensionData(Type memberType, Func<object, object?> get, Action<object, object?>? set)
+    {
+        if (UnmappedMemberHandling == XmlUnmappedMemberHandling.Disallow)
+            throw new InvalidOperationException($"Type '{Type}' cannot combine [XmlExtensionData] with XmlUnmappedMemberHandling.Disallow.");
+        XmlExtensionDataInfo ext = XmlExtensionDataInfo.Create(memberType, get, set);
+        return new XmlTypeInfo(this, converter: Converter, extensionData: ext);
+    }
+
+    private protected XmlTypeInfo(XmlTypeInfo source, XmlConverter? converter, XmlExtensionDataInfo? extensionData)
+        : this(source)
+    {
+        Converter = converter;
+        ExtensionData = extensionData;
+        if (converter is not null || extensionData is not null)
+            SerializeHandler = null;
+    }
+
     private protected XmlTypeInfo(XmlTypeInfo source)
     {
         ArgumentNullException.ThrowIfNull(source);
@@ -390,6 +436,8 @@ public class XmlTypeInfo
         OnDeserializing = source.OnDeserializing;
         OnDeserialized = source.OnDeserialized;
         UnmappedMemberHandling = source.UnmappedMemberHandling;
+        Converter = source.Converter;
+        ExtensionData = source.ExtensionData;
     }
 
     private protected XmlTypeInfo(XmlTypeInfo definition, IEnumerable<KeyValuePair<string, XmlTypeInfo>> derivedTypes)
@@ -430,6 +478,8 @@ public class XmlTypeInfo
         OnDeserializing = definition.OnDeserializing;
         OnDeserialized = definition.OnDeserialized;
         UnmappedMemberHandling = definition.UnmappedMemberHandling;
+        Converter = definition.Converter;
+        ExtensionData = definition.ExtensionData;
     }
 
     private static void ValidatePolymorphicContract(XmlTypeInfo info, bool derived)
@@ -701,6 +751,19 @@ public class XmlTypeInfo
     /// <summary>Runs after successful object binding and required checks, not after document completion.</summary>
     public Action<object>? OnDeserialized { get; }
     internal bool HasCallbacks => OnSerializing is not null || OnSerialized is not null || OnDeserializing is not null || OnDeserialized is not null;
+
+    /// <summary>Optional type-level converter declared via <see cref="XmlConverterAttribute"/>; lower precedence than <see cref="XmlSerializerOptions.Converters"/> and member-level converters.</summary>
+    public XmlConverter? Converter { get; }
+    internal XmlExtensionDataInfo? ExtensionData { get; }
+    internal bool HasMemberConverters
+    {
+        get
+        {
+            for (int i = 0; i < PropertyArray.Length; i++)
+                if (PropertyArray[i].Converter is not null) return true;
+            return false;
+        }
+    }
 
     public Type Type { get; }
     public XmlExpandedName RootName { get; }
@@ -1006,4 +1069,11 @@ public sealed class XmlTypeInfo<T> : XmlTypeInfo
             onSerializing, onSerialized, onDeserializing, onDeserialized, unmappedMemberHandling,
             createObjectWithArgs is null ? null! : args => createObjectWithArgs(args)!, constructorParameters, constructorParameterDefaults,
             requiredConstructorParameters) { }
+
+    /// <summary>Returns a strongly typed immutable copy bound to a type-level custom <see cref="XmlConverter"/>.</summary>
+    public new XmlTypeInfo<T> WithConverter(XmlConverter converter) => new(base.WithConverter(converter));
+
+    /// <summary>Returns a strongly typed immutable copy configured with an <see cref="XmlExtensionDataAttribute"/> overflow member.</summary>
+    public new XmlTypeInfo<T> WithExtensionData(Type memberType, Func<object, object?> get, Action<object, object?>? set) =>
+        new(base.WithExtensionData(memberType, get, set));
 }

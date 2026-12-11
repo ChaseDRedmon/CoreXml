@@ -87,6 +87,7 @@ internal static class SystemTextXmlValidation
                 || def == typeof(HashSet<>)
                 || def == typeof(SortedSet<>)
                 || def == typeof(ISet<>)
+                || def == typeof(IReadOnlySet<>)
                 || def == typeof(Queue<>)
                 || def == typeof(Stack<>)
                 || def == typeof(ConcurrentQueue<>)

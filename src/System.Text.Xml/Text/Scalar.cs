@@ -4,6 +4,7 @@ using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text.Xml.Internal;
+using System.Text.Xml.Internal.Platform;
 
 namespace System.Text.Xml;
 
@@ -20,7 +21,8 @@ internal static class Scalar
             || type == typeof(DateTime) || type == typeof(DateTimeOffset) || type == typeof(TimeSpan)
             || type == typeof(Guid) || type == typeof(byte[]) || type == typeof(Uri)
             || type == typeof(Memory<byte>) || type == typeof(ReadOnlyMemory<byte>)
-            || type == typeof(DateOnly) || type == typeof(TimeOnly) || type == typeof(Version);
+            || type == typeof(DateOnly) || type == typeof(TimeOnly) || type == typeof(Version)
+            || NumericCompat.IsExtendedNumeric(type);
     }
 
     internal static bool IsDefault(object value, Type type)
@@ -43,6 +45,7 @@ internal static class Scalar
         if (type == typeof(Int128)) return value is Int128 i128 && i128 == Int128.Zero;
         if (type == typeof(UInt128)) return value is UInt128 u128 && u128 == UInt128.Zero;
         if (type == typeof(Half)) return value is Half h && h == default(Half);
+        if (NumericCompat.IsExtendedNumeric(type)) return NumericCompat.IsDefault(value, type);
         if (type == typeof(DateTime)) return value is DateTime dt && dt == default;
         if (type == typeof(DateTimeOffset)) return value is DateTimeOffset dto && dto == default;
         if (type == typeof(TimeSpan)) return value is TimeSpan ts && ts == default;
@@ -143,6 +146,8 @@ internal static class Scalar
             return ((DateOnly)value).TryFormat(destination, out written, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         if (actualType == typeof(TimeOnly))
             return ((TimeOnly)value).TryFormat(destination, out written, "HH:mm:ss.fffffff", CultureInfo.InvariantCulture);
+        if (NumericCompat.TryFormatAsciiUtf8(value, actualType, destination, out written))
+            return true;
         written = 0;
         return false;
     }
@@ -151,6 +156,7 @@ internal static class Scalar
     {
         type = Nullable.GetUnderlyingType(type) ?? type;
         if (type.IsEnum) return FormatEnum(type, value);
+        if (NumericCompat.TryFormat(value, type, out string extendedFormatted)) return extendedFormatted;
         string result = value switch
         {
             string v => v, char v => ((int)v).ToString(CultureInfo.InvariantCulture), bool v => v ? "true" : "false",
@@ -400,6 +406,7 @@ internal static class Scalar
         if (type == typeof(Version)) return Version.Parse(text);
         if (type == typeof(DateOnly)) return DateOnly.ParseExact(text, "yyyy-MM-dd", CultureInfo.InvariantCulture);
         if (type == typeof(TimeOnly)) return TimeOnly.ParseExact(text, ["HH:mm:ss", "HH:mm:ss.FFFFFFF"], CultureInfo.InvariantCulture);
+        if (NumericCompat.TryParse(text, type, out object? extendedParsed)) return extendedParsed!;
         if (type.IsEnum) return ParseEnum(text, type);
         ThrowHelper.ThrowNotAScalarXmlValue(type);
         return null!;

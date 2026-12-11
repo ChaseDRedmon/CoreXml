@@ -120,6 +120,7 @@ internal sealed class ModelCoreFacts
     public IFieldSymbol[] MappedFields { get; }
     public IFieldSymbol[] IncludedFields { get; }
     public IPropertySymbol[] ReadableProperties { get; }
+    public ISymbol[] ExtensionDataMembers { get; }
     public bool HasIncludedMembers { get; }
     public IPropertySymbol? TextMember { get; }
     public bool HasAttributeProperties { get; }
@@ -134,6 +135,7 @@ internal sealed class ModelCoreFacts
         IFieldSymbol[] mappedFields,
         IFieldSymbol[] includedFields,
         IPropertySymbol[] readableProperties,
+        ISymbol[] extensionDataMembers,
         bool hasIncludedMembers,
         IPropertySymbol? textMember,
         bool hasAttributeProperties,
@@ -147,6 +149,7 @@ internal sealed class ModelCoreFacts
         MappedFields = mappedFields;
         IncludedFields = includedFields;
         ReadableProperties = readableProperties;
+        ExtensionDataMembers = extensionDataMembers;
         HasIncludedMembers = hasIncludedMembers;
         TextMember = textMember;
         HasAttributeProperties = hasAttributeProperties;
@@ -161,6 +164,7 @@ internal sealed class ModelCoreFacts
         var unmappedContract = core.GetType("System.Text.Xml.Serialization.XmlUnmappedMemberHandlingAttribute");
         var elementContract = core.GetType("System.Text.Xml.Serialization.XmlElementAttribute");
         var includeMemberContract = core.GetType("System.Text.Xml.Serialization.XmlIncludeMemberAttribute");
+        var extensionDataContract = core.GetType("System.Text.Xml.Serialization.XmlExtensionDataAttribute");
 
         AttributeData? rootAttr = null;
         AttributeData? includeAttr = null;
@@ -222,7 +226,8 @@ internal sealed class ModelCoreFacts
 
         var mappedFieldsList = new List<IFieldSymbol>();
         var includedFieldsList = new List<IFieldSymbol>();
-        if (elementContract is not null || includeMemberContract is not null)
+        var extensionDataList = new List<ISymbol>();
+        if (elementContract is not null || includeMemberContract is not null || extensionDataContract is not null)
         {
             for (var t = model; t is not null; t = t.BaseType)
             {
@@ -230,17 +235,22 @@ internal sealed class ModelCoreFacts
                 {
                     if (member is IFieldSymbol f)
                     {
+                        bool hasExtData = false;
                         bool hasIncludeMember = false;
                         bool hasElement = false;
                         var fAttrs = f.GetAttributes();
                         for (int i = 0; i < fAttrs.Length; i++)
                         {
-                            if (includeMemberContract is not null && SymbolEqualityComparer.Default.Equals(fAttrs[i].AttributeClass, includeMemberContract))
+                            if (extensionDataContract is not null && SymbolEqualityComparer.Default.Equals(fAttrs[i].AttributeClass, extensionDataContract))
+                                hasExtData = true;
+                            else if (includeMemberContract is not null && SymbolEqualityComparer.Default.Equals(fAttrs[i].AttributeClass, includeMemberContract))
                                 hasIncludeMember = true;
                             else if (elementContract is not null && SymbolEqualityComparer.Default.Equals(fAttrs[i].AttributeClass, elementContract))
                                 hasElement = true;
                         }
-                        if (hasIncludeMember)
+                        if (hasExtData)
+                            extensionDataList.Add(f);
+                        else if (hasIncludeMember)
                             includedFieldsList.Add(f);
                         else if (hasElement)
                             mappedFieldsList.Add(f);
@@ -255,11 +265,24 @@ internal sealed class ModelCoreFacts
         var seenPropSymbols = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
         var seenOverrides = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
         bool hasIncludedMembers = includedFieldsList.Count > 0;
+        var extensionDataPropSet = new HashSet<IPropertySymbol>(SymbolEqualityComparer.Default);
+        if (extensionDataContract is not null)
+        {
+            for (int i = 0; i < allProps.Length; i++)
+            {
+                var p = allProps[i];
+                if (HasDirectAttr(p, extensionDataContract))
+                {
+                    extensionDataList.Add(p);
+                    extensionDataPropSet.Add(p);
+                }
+            }
+        }
         // Pass 1: match Reflection's BindingFlags.Public pass (any property with a public getter or public setter).
         for (int i = 0; i < allProps.Length; i++)
         {
             var p = allProps[i];
-            if (p.IsStatic || p.IsIndexer || p.GetMethod is null)
+            if (p.IsStatic || p.IsIndexer || p.GetMethod is null || extensionDataPropSet.Contains(p))
                 continue;
             bool hasPublicGet = p.GetMethod.DeclaredAccessibility == Accessibility.Public;
             bool hasPublicSet = p.SetMethod is { DeclaredAccessibility: Accessibility.Public };
@@ -282,7 +305,7 @@ internal sealed class ModelCoreFacts
             {
                 foreach (var member in t.GetMembers())
                 {
-                    if (member is not IPropertySymbol p || p.IsStatic || p.IsIndexer || p.GetMethod is null)
+                    if (member is not IPropertySymbol p || p.IsStatic || p.IsIndexer || p.GetMethod is null || extensionDataPropSet.Contains(p))
                         continue;
                     if (seenPropSymbols.Contains(p) || seenOverrides.Contains(p))
                         continue;
@@ -296,7 +319,7 @@ internal sealed class ModelCoreFacts
                 }
             }
         }
-        IPropertySymbol[] readableProps = readableList.Count == publicProps.Length && !hasIncludedMembers ? publicProps : readableList.ToArray();
+        IPropertySymbol[] readableProps = readableList.Count == publicProps.Length && !hasIncludedMembers && extensionDataPropSet.Count == 0 ? publicProps : readableList.ToArray();
 
         IPropertySymbol? textMember = null;
         bool hasAttrProps = false;
@@ -327,10 +350,20 @@ internal sealed class ModelCoreFacts
             mappedFieldsList.Count == 0 ? [] : mappedFieldsList.ToArray(),
             includedFieldsList.Count == 0 ? [] : includedFieldsList.ToArray(),
             readableProps,
+            extensionDataList.Count == 0 ? [] : extensionDataList.ToArray(),
             hasIncludedMembers,
             textMember,
             hasAttrProps,
             hasStringAttr);
+
+        static bool HasDirectAttr(ISymbol symbol, INamedTypeSymbol contract)
+        {
+            var attrs = symbol.GetAttributes();
+            for (int i = 0; i < attrs.Length; i++)
+                if (SymbolEqualityComparer.Default.Equals(attrs[i].AttributeClass, contract))
+                    return true;
+            return false;
+        }
 
         static bool HasIncludeMemberAttr(IPropertySymbol prop, INamedTypeSymbol contract)
         {

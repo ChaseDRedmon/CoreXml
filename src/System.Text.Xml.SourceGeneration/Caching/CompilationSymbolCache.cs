@@ -226,8 +226,21 @@ internal sealed class CoreAssemblyCache
 
     public bool IsNamedScalar(INamedTypeSymbol type)
     {
-        if (type.ContainingType is not null ||
-            type.ContainingNamespace is not { Name: "System", ContainingNamespace.IsGlobalNamespace: true })
+        if (type.ContainingType is not null)
+            return false;
+        if (type.ContainingNamespace is { Name: "Numerics", ContainingNamespace: { Name: "System", ContainingNamespace.IsGlobalNamespace: true } })
+        {
+            string? numericFullName = type.MetadataName switch
+            {
+                "BFloat16" => "System.Numerics.BFloat16",
+                "Decimal32" => "System.Numerics.Decimal32",
+                "Decimal64" => "System.Numerics.Decimal64",
+                "Decimal128" => "System.Numerics.Decimal128",
+                _ => null,
+            };
+            return numericFullName is not null && MatchesReferencedType(type, numericFullName);
+        }
+        if (type.ContainingNamespace is not { Name: "System", ContainingNamespace.IsGlobalNamespace: true })
             return false;
         string? fullName = type.MetadataName switch
         {

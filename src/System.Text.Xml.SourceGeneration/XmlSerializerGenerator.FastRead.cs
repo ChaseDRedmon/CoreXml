@@ -22,7 +22,7 @@ public sealed partial class XmlSerializerGenerator
                 IsByteArray(m.Parameters[0].Type));
         });
 
-    private static List<INamedTypeSymbol> ComputeReadSupportedModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models, bool contextInferClosed = false, bool contextPreserveInitOnly = false)
+    private static List<INamedTypeSymbol> ComputeReadSupportedModels(IAssemblySymbol coreAssembly, IModuleSymbol module, List<INamedTypeSymbol> models, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0)
     {
         bool fastBase64 = CanEmitFastBase64Read(coreAssembly);
         var modelSet = new HashSet<INamedTypeSymbol>(models, SymbolEqualityComparer.Default);
@@ -31,7 +31,7 @@ public sealed partial class XmlSerializerGenerator
         foreach (var model in models)
         {
             if (supported.Contains(model)) continue;
-            var reason = IsReadSupportedModel(coreAssembly, module, modelSet, supported, inProgress, model, fastBase64, contextInferClosed, contextPreserveInitOnly);
+            var reason = IsReadSupportedModel(coreAssembly, module, modelSet, supported, inProgress, model, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy);
             if (reason is null)
                 supported.Add(model);
         }
@@ -48,11 +48,12 @@ public sealed partial class XmlSerializerGenerator
         type is INamedTypeSymbol named && named.OriginalDefinition.SpecialType == SpecialType.System_Nullable_T;
 
     private static string? IsReadSupportedModel(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
-        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, INamedTypeSymbol model, bool fastBase64, bool contextInferClosed = false, bool contextPreserveInitOnly = false)
+        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, INamedTypeSymbol model, bool fastBase64, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0)
     {
         if (IsCSharpUnion(module, model)) return "model is a C# union";
         if (IsPolymorphicCandidate(coreAssembly, module, model, contextInferClosed)) return "model is polymorphic";
         if (HasIncludedMembers(coreAssembly, model)) return "model has XmlIncludeMember";
+        if (HasAnyP7FFeature(coreAssembly, module, model, contextPropertyNamingPolicy)) return "model uses P7F naming/ignore/converter/extension/numeric contracts";
         if (model.TypeKind != TypeKind.Class || model.IsAbstract || model.IsRecord ||
             model.ContainingType is not null || model.IsGenericType ||
             model.DeclaredAccessibility != Accessibility.Public ||
@@ -116,33 +117,33 @@ public sealed partial class XmlSerializerGenerator
                     return $"property '{p.Name}' type is unsupported: attribute members must be scalars";
                 continue;
             }
-            var tr = IsReadSupportedType(coreAssembly, module, modelSet, supported, inProgress, p.Type, fastBase64, contextInferClosed, contextPreserveInitOnly);
+            var tr = IsReadSupportedType(coreAssembly, module, modelSet, supported, inProgress, p.Type, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy);
             if (tr is not null) return $"property '{p.Name}' type is unsupported: {tr}";
         }
         return null;
     }
 
     private static string? IsReadSupportedType(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
-        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol type, bool fastBase64, bool contextInferClosed = false, bool contextPreserveInitOnly = false)
+        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol type, bool fastBase64, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0)
     {
         type = UnwrapNullable(coreAssembly, type);
         if (type is IArrayTypeSymbol array)
         {
             if (IsByteArray(array))
                 return fastBase64 ? null : "byte[] is serialized as base64 by the reflection path; not supported by the fast path";
-            return IsReadSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, array.ElementType, fastBase64, contextInferClosed, contextPreserveInitOnly);
+            return IsReadSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, array.ElementType, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy);
         }
         if (type is INamedTypeSymbol named)
         {
             if (IsReadSupportedScalar(coreAssembly, named)) return null;
             if (IsSupportedCollectionType(module, named))
-                return IsReadSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, named.TypeArguments[0], fastBase64, contextInferClosed, contextPreserveInitOnly);
+                return IsReadSupportedCollectionItem(coreAssembly, module, modelSet, supported, inProgress, named.TypeArguments[0], fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy);
             if (named.TypeKind == TypeKind.Class && modelSet.Contains(named))
             {
                 if (inProgress.Contains(named)) return "reference cycle";
                 if (supported.Contains(named)) return null;
                 inProgress.Add(named);
-                var r = IsReadSupportedModel(coreAssembly, module, modelSet, supported, inProgress, named, fastBase64, contextInferClosed, contextPreserveInitOnly);
+                var r = IsReadSupportedModel(coreAssembly, module, modelSet, supported, inProgress, named, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy);
                 inProgress.Remove(named);
                 if (r is null) supported.Add(named);
                 return r;
@@ -178,7 +179,7 @@ public sealed partial class XmlSerializerGenerator
 
     /// <summary>Collection element types: non-nullable scalars or registered models (null elements cannot be represented in a non-nullable element type).</summary>
     private static string? IsReadSupportedCollectionItem(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
-        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol itemType, bool fastBase64, bool contextInferClosed = false, bool contextPreserveInitOnly = false)
+        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol itemType, bool fastBase64, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0)
     {
         if (!SymbolEqualityComparer.Default.Equals(UnwrapNullable(coreAssembly, itemType), itemType)) return "collection item type is nullable; use a non-nullable element type";
         if (itemType is INamedTypeSymbol named)
@@ -189,7 +190,7 @@ public sealed partial class XmlSerializerGenerator
                 if (inProgress.Contains(named)) return "reference cycle";
                 if (supported.Contains(named)) return null;
                 inProgress.Add(named);
-                var r = IsReadSupportedModel(coreAssembly, module, modelSet, supported, inProgress, named, fastBase64, contextInferClosed, contextPreserveInitOnly);
+                var r = IsReadSupportedModel(coreAssembly, module, modelSet, supported, inProgress, named, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy);
                 inProgress.Remove(named);
                 if (r is null) supported.Add(named);
                 return r;
@@ -199,7 +200,7 @@ public sealed partial class XmlSerializerGenerator
     }
 
     private static string? IsWriteSupportedCollectionItem(IAssemblySymbol coreAssembly, IModuleSymbol module, HashSet<INamedTypeSymbol> modelSet,
-        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol itemType, bool extendedWriteScalars, bool fastBase64, bool contextInferClosed = false, bool contextPreserveInitOnly = false)
+        HashSet<INamedTypeSymbol> supported, HashSet<INamedTypeSymbol> inProgress, ITypeSymbol itemType, bool extendedWriteScalars, bool fastBase64, bool contextInferClosed = false, bool contextPreserveInitOnly = false, int contextPropertyNamingPolicy = 0)
     {
         if (!SymbolEqualityComparer.Default.Equals(UnwrapNullable(coreAssembly, itemType), itemType)) return "collection item type is nullable; use a non-nullable element type";
         if (itemType is INamedTypeSymbol named)
@@ -210,7 +211,7 @@ public sealed partial class XmlSerializerGenerator
                 if (inProgress.Contains(named)) return "reference cycle";
                 if (supported.Contains(named)) return null;
                 inProgress.Add(named);
-                var r = IsWriteSupportedModel(coreAssembly, module, modelSet, supported, inProgress, named, extendedWriteScalars, fastBase64, contextInferClosed, contextPreserveInitOnly);
+                var r = IsWriteSupportedModel(coreAssembly, module, modelSet, supported, inProgress, named, extendedWriteScalars, fastBase64, contextInferClosed, contextPreserveInitOnly, contextPropertyNamingPolicy);
                 inProgress.Remove(named);
                 if (r is null) supported.Add(named);
                 return r;

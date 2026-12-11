@@ -34,17 +34,23 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "The public constructor and Instance getter warn when obtaining a reflection resolver.")]
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "The public constructor and Instance getter warn when obtaining a reflection resolver.")]
     internal static XmlTypeInfo? GetTypeInfoWithOptions(Type type, XmlSerializerOptions options) =>
-        GetTypeInfoCore(type, options.InferClosedTypePolymorphism, options.PreserveInitOnlyPropertyDefaults);
+        GetTypeInfoCore(type, options.InferClosedTypePolymorphism, options.PreserveInitOnlyPropertyDefaults, options.PropertyNamingPolicy, options);
 
     XmlTypeInfo? IOptionsAwareXmlTypeInfoResolver.GetTypeInfo(Type type, XmlSerializerOptions options) => GetTypeInfoWithOptions(type, options);
 
     [RequiresUnreferencedCode("Reflection-based XML contracts may reference members removed by trimming.")]
     [RequiresDynamicCode("Reflection-based XML contracts may require runtime code generation.")]
-    private static XmlTypeInfo? GetTypeInfoCore(Type type) => GetTypeInfoCore(type, inferClosedTypePolymorphism: false, preserveInitOnlyPropertyDefaults: false);
+    private static XmlTypeInfo? GetTypeInfoCore(Type type) =>
+        GetTypeInfoCore(type, inferClosedTypePolymorphism: false, preserveInitOnlyPropertyDefaults: false, propertyNamingPolicy: null, options: null);
 
     [RequiresUnreferencedCode("Reflection-based XML contracts may reference members removed by trimming.")]
     [RequiresDynamicCode("Reflection-based XML contracts may require runtime code generation.")]
-    private static XmlTypeInfo? GetTypeInfoCore(Type type, bool inferClosedTypePolymorphism, bool preserveInitOnlyPropertyDefaults = false)
+    private static XmlTypeInfo? GetTypeInfoCore(
+        Type type,
+        bool inferClosedTypePolymorphism,
+        bool preserveInitOnlyPropertyDefaults = false,
+        XmlNamingPolicy? propertyNamingPolicy = null,
+        XmlSerializerOptions? options = null)
     {
         ArgumentNullException.ThrowIfNull(type);
         XmlSerializerOptions.VerifyReflectionContractDiscoveryEnabled();
@@ -52,6 +58,18 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
             return CSharpUnionMetadataBuilder.Build(type);
         if (FSharpUnionSupport.IsFSharpUnion(type))
             return FSharpUnionSupport.Build(type);
+        var typeIgnoreAttr = type.GetCustomAttribute<XmlIgnoreAttribute>(inherit: false);
+        XmlIgnoreCondition? typeIgnoreCondition = null;
+        if (typeIgnoreAttr is not null)
+        {
+            if (!Enum.IsDefined(typeIgnoreAttr.Condition))
+                throw new InvalidOperationException($"Invalid XmlIgnore condition on type '{type}'.");
+            if (typeIgnoreAttr.Condition == XmlIgnoreCondition.Always)
+                throw new InvalidOperationException($"Type '{type}' cannot specify XmlIgnoreCondition.Always at the type level.");
+            typeIgnoreCondition = typeIgnoreAttr.Condition;
+        }
+        XmlNamingPolicy? typeNamingPolicy = type.GetCustomAttribute<XmlNamingPolicyAttribute>(inherit: false)?.NamingPolicy;
+        XmlConverter? typeConverter = XmlConverterResolver.ResolveForType(type, options ?? XmlSerializerOptions.Default);
         var polymorphicAttr = type.GetCustomAttribute<XmlPolymorphicAttribute>(inherit: false);
         var derivedAttrs = type.GetCustomAttributes<XmlDerivedTypeAttribute>(inherit: false).ToArray();
         var includes = type.GetCustomAttributes<XmlIncludeAttribute>(inherit: false).ToArray();
@@ -66,12 +84,31 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
             throw new InvalidOperationException($"Type '{type}' specifies XmlPolymorphicAttribute.InferClosedTypePolymorphism = true, but '{type}' is not a C# closed type.");
         bool useClosedInference = effectiveInfer && !hasExplicitRegistrations && isClosed;
         bool hasPolymorphism = hasExplicitRegistrations || useClosedInference;
-        bool allowedKind = type.IsClass || (type.IsInterface && hasPolymorphism);
-        if (!allowedKind || !type.IsVisible || type == typeof(object) || (type.IsAbstract && !hasPolymorphism) || type.ContainsGenericParameters ||
-            (type.IsAbstract && (Scalar.IsSupported(type) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type))))
+        bool allowedKind = type.IsClass || (type.IsInterface && hasPolymorphism) || typeConverter is not null;
+        if (!allowedKind || !type.IsVisible || type == typeof(object) || (type.IsAbstract && !hasPolymorphism && typeConverter is null) || type.ContainsGenericParameters ||
+            (type.IsAbstract && typeConverter is null && (Scalar.IsSupported(type) || typeof(System.Collections.IEnumerable).IsAssignableFrom(type))))
             throw new NotSupportedException($"'{type}' is not a supported concrete object contract.");
         var root = type.GetCustomAttribute<XmlRootAttribute>();
-        var members = DiscoverProperties(type);
+        if (typeConverter is not null && (type.IsValueType || type.IsInterface || type.IsAbstract || type.IsEnum))
+        {
+            var converterOnlyInfo = new XmlTypeInfo(type, root?.Name ?? XmlNameCharacters.EncodeLocalName(type.Name),
+                null, Array.Empty<XmlPropertyInfo>(), root?.Namespace ?? "");
+            return converterOnlyInfo.WithConverter(typeConverter);
+        }
+        var members = DiscoverProperties(type, out PropertyInfo? extensionDataProperty);
+        FieldInfo? extensionDataField = null;
+        for (var current = type; current is not null; current = current.BaseType)
+        {
+            foreach (var f in current.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
+            {
+                if (!f.IsDefined(typeof(XmlExtensionDataAttribute), inherit: false)) continue;
+                if (f.IsStatic || f.IsLiteral)
+                    throw new InvalidOperationException($"[XmlExtensionData] field '{f.Name}' on '{type}' must be a non-static instance field.");
+                if (extensionDataProperty is not null || extensionDataField is not null)
+                    throw new InvalidOperationException($"Type '{type}' cannot declare more than one [XmlExtensionData] member.");
+                extensionDataField = f;
+            }
+        }
         for (var current = type; current is not null; current = current.BaseType)
             foreach (var property in current.GetProperties(BindingFlags.Instance | BindingFlags.Static | BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
                 if ((property.GetMethod?.IsPublic != true || property.GetMethod.IsStatic || property.GetIndexParameters().Length != 0) &&
@@ -115,6 +152,8 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
         {
             foreach (var f in current.GetFields(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static | BindingFlags.DeclaredOnly))
             {
+                if (f.IsDefined(typeof(XmlExtensionDataAttribute), inherit: false))
+                    continue;
                 bool hasIncludeMember = f.IsDefined(typeof(XmlIncludeMemberAttribute), inherit: false);
                 bool hasXmlElement = f.IsDefined(typeof(XmlElementAttribute), inherit: false);
                 if (hasIncludeMember)
@@ -166,19 +205,34 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
                 p.GetMethod!.GetCustomAttribute<ObsoleteAttribute>()?.IsError == true ||
                 p.GetMethod!.ReturnType.IsByRef))
                 throw new NotSupportedException($"Explicitly included property '{p.Name}' is unsupported.");
-            var ignoreCondition = GetIgnoreCondition(p);
-            bool ignored = ignoreCondition == XmlIgnoreCondition.Always;
+            var memberIgnoreCondition = GetIgnoreCondition(p);
+            bool canBeNull = !p.PropertyType.IsValueType || Nullable.GetUnderlyingType(p.PropertyType) is not null;
             bool isCSharpRequired = preserveInitOnlyPropertyDefaults && p.IsDefined(typeof(System.Runtime.CompilerServices.RequiredMemberAttribute));
             bool required = p.IsDefined(typeof(XmlRequiredAttribute)) || isCSharpRequired;
+            var element = p.GetCustomAttribute<XmlElementAttribute>();
+            var attribute = p.GetCustomAttribute<XmlAttributeAttribute>();
+            var arrayItem = p.GetCustomAttribute<XmlArrayItemAttribute>();
+            bool text = p.IsDefined(typeof(XmlTextAttribute));
+            XmlIgnoreCondition? ignoreCondition = memberIgnoreCondition;
+            if (ignoreCondition is null && typeIgnoreCondition is { } typeCond)
+            {
+                if ((typeCond == XmlIgnoreCondition.WhenWritingNull && !canBeNull) ||
+                    text ||
+                    (required && typeCond == XmlIgnoreCondition.WhenReading))
+                {
+                    ignoreCondition = XmlIgnoreCondition.Never;
+                }
+                else
+                {
+                    ignoreCondition = typeCond;
+                }
+            }
+            bool ignored = ignoreCondition == XmlIgnoreCondition.Always;
             if (ignored && required) throw new InvalidOperationException($"Conflicting XmlIgnore and XmlRequired on property '{p.Name}'.");
             var creation = p.GetCustomAttribute<XmlObjectCreationHandlingAttribute>()?.Handling ?? XmlObjectCreationHandling.Replace;
             if (ignored && creation == XmlObjectCreationHandling.Populate)
                 throw new NotSupportedException("An ignored property cannot request Populate.");
             if (ignored) continue;
-            var element = p.GetCustomAttribute<XmlElementAttribute>();
-            var attribute = p.GetCustomAttribute<XmlAttributeAttribute>();
-            var arrayItem = p.GetCustomAttribute<XmlArrayItemAttribute>();
-            bool text = p.IsDefined(typeof(XmlTextAttribute));
             if ((element is null ? 0 : 1) + (attribute is null ? 0 : 1) + (text ? 1 : 0) > 1 ||
                 (arrayItem is not null && (attribute is not null || text || element?.IsUnwrapped == true)))
                 throw new InvalidOperationException($"Conflicting XML mapping on '{p.Name}'.");
@@ -191,7 +245,6 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
             var nullable = p.DeclaringType!.IsGenericType ? null : nullableContext.Create(p);
             var parameter = constructorParameters.FirstOrDefault(a => GetParameterElementType(a) == p.PropertyType &&
                 string.Equals(a.Name, p.Name, StringComparison.OrdinalIgnoreCase));
-            bool canBeNull = !p.PropertyType.IsValueType || Nullable.GetUnderlyingType(p.PropertyType) is not null;
             var getInvoker = MethodInvoker.Create(p.GetMethod!);
             Func<object, object?> get = o =>
             {
@@ -210,7 +263,8 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
                     catch (Exception ex) { throw new TargetInvocationException(ex); }
                 };
             }
-            var propertyInfo = new XmlPropertyInfo(element?.Name ?? attribute?.Name ?? p.Name, p.PropertyType,
+            string memberName = element?.Name ?? attribute?.Name ?? (text ? p.Name : ResolveImplicitMemberName(p, typeNamingPolicy, propertyNamingPolicy));
+            var propertyInfo = new XmlPropertyInfo(memberName, p.PropertyType,
                 get, set,
                 attribute is not null ? XmlMemberKind.Attribute : text ? XmlMemberKind.Text : XmlMemberKind.Element,
                 element?.Namespace ?? attribute?.Namespace ?? "", required, p.GetCustomAttribute<XmlPropertyOrderAttribute>()?.Order ?? 0, null,
@@ -226,17 +280,33 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
                     throw new NotSupportedException($"XmlElementAttribute.IsUnwrapped requires a supported non-dictionary collection type on '{p.Name}'.");
                 propertyInfo = propertyInfo.WithUnwrappedCollection();
             }
+            XmlConverter? memberConverter = XmlConverterResolver.ResolveForMember(p, p.PropertyType, options ?? XmlSerializerOptions.Default);
+            if (memberConverter is not null)
+                propertyInfo = propertyInfo.WithConverter(memberConverter);
             properties.Add(propertyInfo);
         }
         foreach (var field in legacyFields.Concat(includedFields).OrderBy(f => f.Name, StringComparer.Ordinal))
         {
             bool isIncludedMember = field.IsDefined(typeof(XmlIncludeMemberAttribute), inherit: false);
+            var fieldIgnoreAttr = field.GetCustomAttribute<XmlIgnoreAttribute>(inherit: false);
+            XmlIgnoreCondition? fieldIgnoreCondition = null;
+            if (fieldIgnoreAttr is not null)
+            {
+                if (!Enum.IsDefined(fieldIgnoreAttr.Condition))
+                    throw new InvalidOperationException($"Invalid XmlIgnore condition on field '{field.Name}'.");
+                fieldIgnoreCondition = fieldIgnoreAttr.Condition;
+            }
+            bool fieldCanBeNull = !field.FieldType.IsValueType || Nullable.GetUnderlyingType(field.FieldType) is not null;
+            if (fieldIgnoreCondition is null && typeIgnoreCondition is { } typeCond)
+                fieldIgnoreCondition = typeCond == XmlIgnoreCondition.WhenWritingNull && !fieldCanBeNull ? XmlIgnoreCondition.Never : typeCond;
+            if (fieldIgnoreCondition == XmlIgnoreCondition.Always)
+                continue;
             var mappings = field.GetCustomAttributesData().Where(a => a.AttributeType == typeof(XmlElementAttribute)).ToArray();
             string name;
             string ns;
             if (mappings.Length == 0 && isIncludedMember)
             {
-                name = field.Name;
+                name = ResolveImplicitMemberName(field, typeNamingPolicy, propertyNamingPolicy);
                 ns = "";
             }
             else
@@ -252,7 +322,6 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
                 ns = mappings[0].NamedArguments.Count == 0 ? "" : (string)mappings[0].NamedArguments[0].TypedValue.Value!;
             }
             var nullable = field.DeclaringType!.IsGenericType ? null : nullableContext.Create(field);
-            bool canBeNull = !field.FieldType.IsValueType || Nullable.GetUnderlyingType(field.FieldType) is not null;
             Func<object, object?> fieldGet;
             Action<object, object?>? fieldSet = null;
             if (RuntimeFeature.IsDynamicCodeSupported)
@@ -274,11 +343,15 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
             }
             var fieldProp = new XmlPropertyInfo(name, field.FieldType, fieldGet, fieldSet,
                 XmlMemberKind.Element, ns, false, 0, null,
-                canBeNull && nullable?.ReadState != NullabilityState.NotNull,
-                canBeNull && nullable?.WriteState != NullabilityState.NotNull);
+                fieldCanBeNull && nullable?.ReadState != NullabilityState.NotNull,
+                fieldCanBeNull && nullable?.WriteState != NullabilityState.NotNull,
+                fieldIgnoreCondition);
             var fieldArrayItem = field.GetCustomAttribute<XmlArrayItemAttribute>();
             if (fieldArrayItem is not null)
                 fieldProp = fieldProp.WithCollectionItem(fieldArrayItem.ElementName, fieldArrayItem.Namespace);
+            XmlConverter? fieldConverter = XmlConverterResolver.ResolveForMember(field, field.FieldType, options ?? XmlSerializerOptions.Default);
+            if (fieldConverter is not null)
+                fieldProp = fieldProp.WithConverter(fieldConverter);
             properties.Add(fieldProp);
         }
         bool callbacks = !Scalar.IsSupported(type) && !typeof(System.Collections.IEnumerable).IsAssignableFrom(type);
@@ -290,6 +363,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
             callbacks && typeof(IXmlOnDeserializing).IsAssignableFrom(type) ? static o => ((IXmlOnDeserializing)o).OnDeserializing() : null,
             callbacks && typeof(IXmlOnDeserialized).IsAssignableFrom(type) ? static o => ((IXmlOnDeserialized)o).OnDeserialized() : null,
             type.GetCustomAttribute<XmlUnmappedMemberHandlingAttribute>(inherit: false)?.UnmappedMemberHandling);
+        info = AttachTypeConverterAndExtensionData(info, type, typeConverter, extensionDataProperty, extensionDataField);
         if (hasPolymorphism)
         {
             if (parameterized is not null)
@@ -335,7 +409,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
 
             foreach (var (targetType, explicitToken, isFromInclude) in registrations)
             {
-                var includedInfo = GetTypeInfoCore(targetType, inferClosedTypePolymorphism, preserveInitOnlyPropertyDefaults)!;
+                var includedInfo = GetTypeInfoCore(targetType, inferClosedTypePolymorphism, preserveInitOnlyPropertyDefaults, propertyNamingPolicy, options)!;
                 var includedBase = includedInfo.PolymorphicBase ?? includedInfo;
                 if (!targetType.IsAbstract)
                 {
@@ -387,7 +461,7 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
         var parameters = parameterIndices.Select(i => properties[i]).ToArray();
         int constructorCount = constructorParameters.Length;
         var defaults = constructorParameters.Select(ConstructorDefault).Concat(initializers.Select(p => ScalarDefault(p.PropertyType))).ToArray();
-        return new XmlTypeInfo(type, info.RootName.Name, null, properties, info.RootName.Namespace,
+        var paramInfo = new XmlTypeInfo(type, info.RootName.Name, null, properties, info.RootName.Namespace,
             info.OnSerializing, info.OnSerialized, info.OnDeserializing, info.OnDeserialized, info.UnmappedMemberHandling,
             args =>
             {
@@ -416,6 +490,60 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
                 return value;
             }, parameters, defaults, constructorParameters.Select((p, index) => (p, index))
                 .Where(v => !v.p.HasDefaultValue).Select(v => parameters[v.index]));
+        return AttachTypeConverterAndExtensionData(paramInfo, type, typeConverter, extensionDataProperty, extensionDataField);
+    }
+
+    private static XmlTypeInfo AttachTypeConverterAndExtensionData(
+        XmlTypeInfo info,
+        Type type,
+        XmlConverter? typeConverter,
+        PropertyInfo? extensionDataProperty,
+        FieldInfo? extensionDataField)
+    {
+        if (typeConverter is not null)
+            info = info.WithConverter(typeConverter);
+        if (extensionDataProperty is not null)
+        {
+            if (extensionDataProperty.GetMethod is null)
+                throw new InvalidOperationException($"[XmlExtensionData] property '{extensionDataProperty.Name}' on '{type}' requires a getter.");
+            var extGetInvoker = MethodInvoker.Create(extensionDataProperty.GetMethod);
+            Func<object, object?> extGet = o =>
+            {
+                try { return extGetInvoker.Invoke(o); }
+                catch (Exception ex) { throw new TargetInvocationException(ex); }
+            };
+            Action<object, object?>? extSet = null;
+            if (extensionDataProperty.SetMethod is { } extSetMethod)
+            {
+                var extSetInvoker = MethodInvoker.Create(extSetMethod);
+                extSet = (o, v) =>
+                {
+                    try { extSetInvoker.Invoke(o, v); }
+                    catch (Exception ex) { throw new TargetInvocationException(ex); }
+                };
+            }
+            info = info.WithExtensionData(extensionDataProperty.PropertyType, extGet, extSet);
+        }
+        else if (extensionDataField is not null)
+        {
+            Func<object, object?> extGet = extensionDataField.GetValue;
+            Action<object, object?>? extSet = extensionDataField.IsInitOnly ? null : extensionDataField.SetValue;
+            info = info.WithExtensionData(extensionDataField.FieldType, extGet, extSet);
+        }
+        return info;
+    }
+
+    private static string ResolveImplicitMemberName(MemberInfo member, XmlNamingPolicy? typeNamingPolicy, XmlNamingPolicy? optionsNamingPolicy)
+    {
+        XmlNamingPolicy? policy = member.GetCustomAttribute<XmlNamingPolicyAttribute>(inherit: false)?.NamingPolicy
+            ?? typeNamingPolicy
+            ?? optionsNamingPolicy;
+        if (policy is null)
+            return member.Name;
+        string? converted = policy.ConvertName(member.Name);
+        if (converted is null)
+            throw new InvalidOperationException($"Naming policy '{policy.GetType()}' returned null for member '{member.Name}'.");
+        return converted;
     }
 
     private static bool IsExplicitlyIncluded(PropertyInfo property) =>
@@ -434,15 +562,39 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
         parameter.ParameterType.IsByRef ? parameter.ParameterType.GetElementType()! : parameter.ParameterType;
 
     [RequiresUnreferencedCode("Inspects non-public properties decorated with XmlIncludeMemberAttribute via reflection.")]
-    private static PropertyInfo[] DiscoverProperties(Type type)
+    private static PropertyInfo[] DiscoverProperties(Type type, out PropertyInfo? extensionDataProperty)
     {
-        PropertyInfo[] publicProps = type.GetProperties(BindingFlags.Instance | BindingFlags.Public);
+        extensionDataProperty = null;
+        PropertyInfo[] rawPublicProps = type.GetProperties(BindingFlags.Instance | BindingFlags.Public);
+        var publicProps = new List<PropertyInfo>(rawPublicProps.Length);
+        foreach (PropertyInfo prop in rawPublicProps)
+        {
+            if (prop.IsDefined(typeof(XmlExtensionDataAttribute), inherit: false))
+            {
+                if (prop.GetIndexParameters().Length != 0)
+                    throw new InvalidOperationException($"[XmlExtensionData] property '{prop.Name}' on '{type}' cannot be an indexer.");
+                if (extensionDataProperty is not null)
+                    throw new InvalidOperationException($"Type '{type}' cannot declare more than one [XmlExtensionData] member.");
+                extensionDataProperty = prop;
+                continue;
+            }
+            publicProps.Add(prop);
+        }
         List<PropertyInfo>? extra = null;
         HashSet<MethodInfo>? seenGetters = null;
         for (Type? current = type; current is not null && current != typeof(object); current = current.BaseType)
         {
             foreach (PropertyInfo prop in current.GetProperties(BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.DeclaredOnly))
             {
+                if (prop.IsDefined(typeof(XmlExtensionDataAttribute), inherit: false))
+                {
+                    if (prop.GetIndexParameters().Length != 0)
+                        throw new InvalidOperationException($"[XmlExtensionData] property '{prop.Name}' on '{type}' cannot be an indexer.");
+                    if (extensionDataProperty is not null)
+                        throw new InvalidOperationException($"Type '{type}' cannot declare more than one [XmlExtensionData] member.");
+                    extensionDataProperty = prop;
+                    continue;
+                }
                 if (prop.GetIndexParameters().Length != 0 || !Attribute.IsDefined(prop, typeof(XmlIncludeMemberAttribute), inherit: true))
                     continue;
                 if (prop.GetMethod is null)
@@ -458,15 +610,15 @@ public sealed class ReflectionXmlTypeInfoResolver : IXmlTypeInfoResolver, IOptio
                 }
                 if (!seenGetters.Add(prop.GetMethod.GetBaseDefinition()))
                     continue;
-                extra ??= new List<PropertyInfo>(publicProps.Length + 4);
+                extra ??= new List<PropertyInfo>(publicProps.Count + 4);
                 extra.Add(prop);
             }
         }
         if (extra is null)
-            return publicProps;
-        var all = new PropertyInfo[publicProps.Length + extra.Count];
-        Array.Copy(publicProps, all, publicProps.Length);
-        extra.CopyTo(all, publicProps.Length);
+            return publicProps.ToArray();
+        var all = new PropertyInfo[publicProps.Count + extra.Count];
+        publicProps.CopyTo(all, 0);
+        extra.CopyTo(all, publicProps.Count);
         return all;
     }
 
