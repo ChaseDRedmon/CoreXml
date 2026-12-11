@@ -115,7 +115,7 @@ public sealed class XmlPropertyInfo
     internal readonly bool IsScalar;
     internal PropertyInfo? ClrProperty;
 
-    private XmlPropertyInfo(XmlPropertyInfo source, string? collectionItemName, string? collectionItemNamespace, bool isUnwrappedCollection, XmlConverter? converter)
+    private XmlPropertyInfo(XmlPropertyInfo source, string? collectionItemName, string? collectionItemNamespace, bool isUnwrappedCollection, XmlConverter? converter, Func<object, CancellationToken, IAsyncEnumerator<object?>>? asyncEnumeratorFactory = null)
     {
         Name = source.Name;
         PropertyType = source.PropertyType;
@@ -139,6 +139,7 @@ public sealed class XmlPropertyInfo
         CollectionItemNamespace = collectionItemNamespace;
         IsUnwrappedCollection = isUnwrappedCollection;
         Converter = converter;
+        AsyncEnumeratorFactory = asyncEnumeratorFactory ?? source.AsyncEnumeratorFactory;
     }
 
     /// <summary>Returns an immutable copy with an explicit non-dictionary collection item element name and optional namespace.</summary>
@@ -180,11 +181,23 @@ public sealed class XmlPropertyInfo
         return new(this, CollectionItemName, CollectionItemNamespace, IsUnwrappedCollection, converter);
     }
 
+    /// <summary>Returns an immutable copy bound to an AOT-safe async enumerator adapter for an <see cref="IAsyncEnumerable{T}"/> member.</summary>
+    public XmlPropertyInfo WithAsyncEnumerable<TItem>()
+    {
+        if (Kind != XmlMemberKind.Element)
+            throw new NotSupportedException("Async enumerable binding requires an element member.");
+        if (!typeof(IAsyncEnumerable<TItem>).IsAssignableFrom(PropertyType))
+            throw new InvalidOperationException($"Property type '{PropertyType}' does not implement IAsyncEnumerable<{typeof(TItem)}>.");
+        return new(this, CollectionItemName, CollectionItemNamespace, IsUnwrappedCollection, Converter,
+            static (source, ct) => CollectionShape.CreateBoxedAsyncEnumerator<TItem>(source, ct));
+    }
+
     public string? CollectionItemName { get; }
     public string? CollectionItemNamespace { get; }
     public bool IsUnwrappedCollection { get; }
     /// <summary>Optional member-level converter; takes precedence over <see cref="XmlSerializerOptions.Converters"/> and type-level <see cref="XmlConverterAttribute"/>.</summary>
     public XmlConverter? Converter { get; }
+    internal Func<object, CancellationToken, IAsyncEnumerator<object?>>? AsyncEnumeratorFactory { get; }
 
     private XmlPropertyInfo(string name,
         [DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicParameterlessConstructor)] Type propertyType,

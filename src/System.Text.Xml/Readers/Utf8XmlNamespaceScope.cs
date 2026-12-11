@@ -33,6 +33,22 @@ internal sealed class Utf8XmlNamespaceScope
     private int emptyDepth;
     public string ElementNamespace => frames is { Count: > 0 } ? frames.Peek().ElementNamespace : emptyDepth > 0 ? "" : (frames ??= new Stack<Frame>()).Peek().ElementNamespace;
 
+    internal bool FourthEdition => fourthEdition;
+
+    internal void Reset()
+    {
+        activeUris?.Clear();
+        activePrefixes?.Clear();
+        cachedPrefix = null;
+        cachedBinding = null;
+        lexicalScratch?.Clear();
+        prefixedScratch?.Clear();
+        expandedScratch?.Clear();
+        undoStack?.Clear();
+        frames?.Clear();
+        emptyDepth = 0;
+    }
+
     // Raw admission observes the actual effective scope, not the adapter's binding history.
     internal int RawBindingCount => (activePrefixes?.Count ?? 0) +
         (activePrefixes?.ContainsKey("") == true ? 0 : 1) +

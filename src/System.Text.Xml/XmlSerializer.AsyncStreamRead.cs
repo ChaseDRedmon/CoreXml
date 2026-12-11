@@ -303,6 +303,8 @@ public static partial class XmlSerializer
         if (options.FindConverter(returnType, rootInfo) is not null)
             ThrowHelper.ThrowNotSupportedException("Asynchronous reading does not support custom converters.");
         ValidateRootContract(options, rootInfo);
+        if (options.GetCollection(returnType).IsAsyncEnumerable)
+            ThrowHelper.ThrowNotSupportedException("Deserializing IAsyncEnumerable<T> is not supported. Use DeserializeAsyncEnumerable<T> for root sequences or deserialize into a collection.");
         XmlExpandedName root = RootName(returnType, options, ref rootInfo);
         VerifySelectedEditionName(root.Name, options);
         if (string.Equals(root.Namespace, Xmlns, StringComparison.Ordinal))

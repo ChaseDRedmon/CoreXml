@@ -616,6 +616,8 @@ public sealed partial class XmlSerializerGenerator
                 b.Append(".WithCollectionItem(").Append(arrayItemName is null ? "null" : Literal(arrayItemName)).Append(", ").Append(arrayItemNs is null ? "null" : Literal(arrayItemNs)).Append(')');
             if (string.Equals(kind, "Element", StringComparison.Ordinal) && IsUnwrappedElement(coreAssembly, p) && CanEmitUnwrappedCollectionMetadata(coreAssembly))
                 b.Append(".WithUnwrappedCollection()");
+            if (string.Equals(kind, "Element", StringComparison.Ordinal) && TryAsyncEnumerable(module, p.Type, out var asyncPropItem))
+                b.Append(".WithAsyncEnumerable<").Append(asyncPropItem!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(">()");
             if (binding is { } bnd && ResolveConverterInstantiationExpression(coreAssembly, bnd, p, p.Type, out _, out _) is { } propConvExpr)
                 b.Append(".WithConverter(").Append(propConvExpr).Append(')');
             b.AppendLine(",");
@@ -649,6 +651,8 @@ public sealed partial class XmlSerializerGenerator
             b.Append(')');
             if (GetFieldArrayItem(coreAssembly, field, out var fArrayItemName, out var fArrayItemNs) && CanEmitCollectionItemMetadata(coreAssembly))
                 b.Append(".WithCollectionItem(").Append(fArrayItemName is null ? "null" : Literal(fArrayItemName)).Append(", ").Append(fArrayItemNs is null ? "null" : Literal(fArrayItemNs)).Append(')');
+            if (TryAsyncEnumerable(module, field.Type, out var asyncFieldItem))
+                b.Append(".WithAsyncEnumerable<").Append(asyncFieldItem!.ToDisplayString(SymbolDisplayFormat.FullyQualifiedFormat)).Append(">()");
             if (binding is { } fbnd && ResolveConverterInstantiationExpression(coreAssembly, fbnd, field, field.Type, out _, out _) is { } fieldConvExpr)
                 b.Append(".WithConverter(").Append(fieldConvExpr).Append(')');
             b.AppendLine(",");

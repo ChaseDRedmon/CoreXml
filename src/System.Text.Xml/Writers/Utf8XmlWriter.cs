@@ -14,10 +14,11 @@ namespace System.Text.Xml;
 /// Independent opt-in lexical mode permits validated comments, PIs, CDATA and a typed XML declaration.
 /// The sink is borrowed, never flushed or disposed. Concurrent use is not supported.
 /// Sink callback reentry is rejected before mutation; a sink may catch that rejection and continue.
-/// Other failed operations, including escaping sink errors, make this instance terminal;
-/// already advanced bytes cannot be rolled back.
+/// Other failed operations, including escaping sink errors, make this instance terminal
+/// until <see cref="Reset()"/> is called; already advanced bytes cannot be rolled back.
+/// Call <see cref="Dispose"/> when finished to release references to borrowed sinks and internal scratch state.
 /// </summary>
-public sealed class Utf8XmlWriter
+public sealed class Utf8XmlWriter : IDisposable
 {
     private static readonly UTF8Encoding Utf8 = new(false, true);
     private static readonly SearchValues<byte> s_validXmlAscii = CreateValidXmlAscii();
@@ -58,18 +59,18 @@ public sealed class Utf8XmlWriter
                 plain[n++] = (byte)b;
         return SearchValues.Create(plain);
     }
-    private readonly IBufferWriter<byte> _sink;
-    private readonly bool _lexicalMode;
-    private readonly bool _fourthEdition;
+    private IBufferWriter<byte> _sink;
+    private bool _lexicalMode;
+    private bool _fourthEdition;
     private readonly bool _spaceBeforeEmptyClose;
     // Only the serializer's trusted flat numeric handler supplies a validated newline + indent.
     private readonly string? _flatChildLayout;
     private bool _operationStarted;
-    private readonly int _maxDepth;
-    private readonly int _maxNameLength;
-    private readonly int _maxAttributes;
-    private readonly long _maxDocumentBytes;
-    private readonly long _maxPendingTagBytes;
+    private int _maxDepth;
+    private int _maxNameLength;
+    private int _maxAttributes;
+    private long _maxDocumentBytes;
+    private long _maxPendingTagBytes;
     internal readonly record struct PendingAttribute(
         string Name,
         string Value,
@@ -100,7 +101,7 @@ public sealed class Utf8XmlWriter
     private readonly List<ElementEntry> _elements = new();
     private HashSet<string>? _attributes;
     private List<string>? _smallAttributes;
-    private readonly Utf8XmlNamespaceScope? _namespaceScope;
+    private Utf8XmlNamespaceScope? _namespaceScope;
     private List<PendingAttribute>? _pendingAttributes;
     // Private ordinary transport only: validation keeps staging order; wire order defers implicit bindings.
     private readonly bool _deferAutomaticDeclarations;
@@ -118,6 +119,7 @@ public sealed class Utf8XmlWriter
     private bool _rootStarted;
     private bool _completed;
     private bool _faulted;
+    private bool _disposed;
     private bool _inSinkCallback;
     private RawXmlFragmentValidator? _rawValidator;
     // Actual emitted literal suffix, including escaped text and lexical operations.
@@ -151,6 +153,13 @@ public sealed class Utf8XmlWriter
         int maxAttributes, long maxDocumentBytes, bool namespaceMode = false, bool lexicalMode = false)
         : this(sink, maxDepth, maxNameLength, maxAttributes, maxDocumentBytes, namespaceMode,
             lexicalMode, long.MaxValue)
+    {
+    }
+
+    /// <summary>Creates a UTF-8 XML writer writing into <paramref name="sink"/> using the specified <paramref name="options"/>.</summary>
+    public Utf8XmlWriter(IBufferWriter<byte> sink, XmlWriterOptions options = default)
+        : this(sink, options.MaxDepth, options.MaxNameLength, options.MaxAttributes, options.MaxDocumentBytes,
+            options.NamespaceMode, options.LexicalMode, long.MaxValue, fourthEdition: options.IsFourthEdition)
     {
     }
 
@@ -192,6 +201,115 @@ public sealed class Utf8XmlWriter
     }
 
     public long BytesWritten => _bytesWritten;
+
+    /// <summary>Resets internal writer state for reuse with the current destination sink and options.</summary>
+    /// <remarks>The sink is borrowed and never flushed or cleared by <see cref="Reset()"/>. Clears completed or faulted state so the writer can start a fresh XML document.</remarks>
+    public void Reset()
+    {
+        EnsureNotDisposedOrReentering();
+        ResetStateCore();
+    }
+
+    /// <summary>Resets internal writer state for reuse with a new borrowed destination <paramref name="sink"/> while keeping the current options.</summary>
+    public void Reset(IBufferWriter<byte> sink)
+    {
+        EnsureNotDisposedOrReentering();
+        ArgumentNullException.ThrowIfNull(sink);
+        _sink = sink;
+        ResetStateCore();
+    }
+
+    /// <summary>Resets internal writer state for reuse with a new borrowed destination <paramref name="sink"/> and new <paramref name="options"/>.</summary>
+    public void Reset(IBufferWriter<byte> sink, XmlWriterOptions options) =>
+        ResetCore(sink, options, long.MaxValue);
+
+    internal void Reset(IBufferWriter<byte> sink, XmlWriterOptions options, long maxPendingTagBytes) =>
+        ResetCore(sink, options, maxPendingTagBytes);
+
+    private void ResetCore(IBufferWriter<byte> sink, XmlWriterOptions options, long maxPendingTagBytes)
+    {
+        EnsureNotDisposedOrReentering();
+        ArgumentNullException.ThrowIfNull(sink);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maxPendingTagBytes);
+        bool fourthEdition = options.IsFourthEdition;
+        int maxDepth = options.MaxDepth;
+        int maxNameLength = options.MaxNameLength;
+        int maxAttributes = options.MaxAttributes;
+        long maxDocumentBytes = options.MaxDocumentBytes;
+        bool namespaceMode = options.NamespaceMode;
+        bool lexicalMode = options.LexicalMode;
+        if (_deferAutomaticDeclarations && !namespaceMode)
+            ThrowHelper.ThrowArgumentException("Deferred declarations require namespace mode.", nameof(options));
+
+        _sink = sink;
+        _fourthEdition = fourthEdition;
+        _maxDepth = maxDepth;
+        _maxNameLength = maxNameLength;
+        _maxAttributes = maxAttributes;
+        _maxDocumentBytes = maxDocumentBytes;
+        _maxPendingTagBytes = maxPendingTagBytes;
+        _lexicalMode = lexicalMode;
+
+        if (!namespaceMode)
+        {
+            _namespaceScope = null;
+        }
+        else if (_namespaceScope is null || _namespaceScope.FourthEdition != fourthEdition)
+        {
+            _namespaceScope = new Utf8XmlNamespaceScope(fourthEdition);
+        }
+
+        ResetStateCore();
+    }
+
+    private void ResetStateCore()
+    {
+        _elements.Clear();
+        _attributes?.Clear();
+        _smallAttributes?.Clear();
+        _pendingAttributes?.Clear();
+        _automaticDeclarations?.Clear();
+        _explicitAttributeOrder?.Clear();
+        _namespaceScope?.Reset();
+        _nameCache0 = default;
+        _nameCache1 = default;
+        _nameCache2 = default;
+        _nameCache3 = default;
+        _nameCacheNext = 0;
+        _rawValidator = null;
+        _pendingElementValidated = false;
+        _pendingElementValidQName = false;
+        _pendingElementColon = 0;
+        _pendingElementNameBytes = 0;
+        _pendingTagBytes = 0;
+        _bytesWritten = 0;
+        _startOpen = false;
+        _rootStarted = false;
+        _completed = false;
+        _faulted = false;
+        _operationStarted = false;
+        _bracketSuffix = 0;
+    }
+
+    /// <summary>Releases internal state and detaches from the borrowed sink without flushing or disposing the sink.</summary>
+    public void Dispose()
+    {
+        if (_inSinkCallback)
+            ThrowHelper.ThrowInvalidOperationException("Sink callbacks cannot reenter the writer.");
+        if (_disposed) return;
+        _disposed = true;
+        ResetStateCore();
+        _namespaceScope = null;
+        _writeScratch = Array.Empty<byte>();
+        _sink = null!;
+    }
+
+    private void EnsureNotDisposedOrReentering()
+    {
+        if (_inSinkCallback)
+            ThrowHelper.ThrowInvalidOperationException("Sink callbacks cannot reenter the writer.");
+        ObjectDisposedException.ThrowIf(_disposed, this);
+    }
 
     public void StartElement(string name) => StartElementCore(name, preValidatedNcName: false);
 
@@ -1431,6 +1549,7 @@ public sealed class Utf8XmlWriter
     {
         if (_inSinkCallback)
             ThrowHelper.ThrowInvalidOperationException("Sink callbacks cannot reenter the writer.");
+        ObjectDisposedException.ThrowIf(_disposed, this);
         if (_faulted || _completed)
             ThrowHelper.ThrowInvalidOperationException("The writer is faulted or completed.");
         if (!declaration) _operationStarted = true;

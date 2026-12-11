@@ -188,6 +188,8 @@ public static partial class XmlSerializer
                     }
                     else
                     {
+                        if (shape.IsAsyncEnumerable)
+                            ThrowHelper.ThrowNotSupportedException("Synchronous serialization does not support IAsyncEnumerable<T>. Use SerializeAsync or SerializeAsyncEnumerable.");
                         string itemElementName = collectionItemName ?? "Item";
                         string itemElementNamespace = collectionItemNamespace ?? "";
                         if (!shape.ItemType.IsValueType && value is object[] array)
@@ -344,6 +346,8 @@ public static partial class XmlSerializer
                 var unwrappedShape = options.GetCollection(p.PropertyType);
                 if (unwrappedShape.ItemType is null || unwrappedShape.IsDictionary)
                     ThrowHelper.ThrowNotSupportedException($"Unwrapped collection member '{p.Name}' requires a non-dictionary collection type.");
+                if (unwrappedShape.IsAsyncEnumerable)
+                    ThrowHelper.ThrowNotSupportedException("Synchronous serialization does not support IAsyncEnumerable<T>. Use SerializeAsync or SerializeAsyncEnumerable.");
                 if (member is null)
                 {
                     if (p.IsRequired) ThrowHelper.ThrowXmlProcessingException($"Required member '{p.Name}' is null.");

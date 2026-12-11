@@ -1,3 +1,4 @@
+using System.Buffers;
 using System.IO.Pipelines;
 using System.Net;
 using System.Net.Http;
@@ -334,6 +335,63 @@ internal static class AotGateProgram
             p7fBack.Overflow?.Attribute("x")?.Value == "1" &&
             p7fBack.Overflow?.Element("Extra")?.Value == "v",
             "AOT P7F deserialize failed");
+
+        // P7G: SerializeAsyncEnumerable (WrappedDocument + FramedDocuments), nested IAsyncEnumerable<T>, and reusable writer Reset/XmlWriterOptions under NativeAOT
+        var p7gCtx = P7GGateContext.Default;
+        static async IAsyncEnumerable<GateP7GItem> YieldGateP7GItems()
+        {
+            await Task.Yield();
+            yield return new GateP7GItem { Id = 1, Name = "alpha" };
+            await Task.Yield();
+            yield return new GateP7GItem { Id = 2, Name = "beta" };
+        }
+
+        using (var p7gWrappedMs = new MemoryStream())
+        {
+            await Serializer.SerializeAsyncEnumerable(p7gWrappedMs, YieldGateP7GItems(), p7gCtx);
+            string wrappedXml = Encoding.UTF8.GetString(p7gWrappedMs.ToArray());
+            Require(wrappedXml == "<List><Item><Id>1</Id><Name>alpha</Name></Item><Item><Id>2</Id><Name>beta</Name></Item></List>",
+                $"AOT P7G WrappedDocument mismatch: {wrappedXml}");
+        }
+
+        var p7gPipe = new Pipe();
+        await Serializer.SerializeAsyncEnumerable(p7gPipe.Writer, YieldGateP7GItems(), p7gCtx, XmlAsyncSequenceMode.FramedDocuments);
+        await p7gPipe.Writer.CompleteAsync();
+        using (var p7gFramedMs = new MemoryStream())
+        {
+            await p7gPipe.Reader.CopyToAsync(p7gFramedMs);
+            await p7gPipe.Reader.CompleteAsync();
+            string framedXml = Encoding.UTF8.GetString(p7gFramedMs.ToArray());
+            Require(framedXml == "\u001E<GateP7GItem><Id>1</Id><Name>alpha</Name></GateP7GItem>\u001E<GateP7GItem><Id>2</Id><Name>beta</Name></GateP7GItem>",
+                $"AOT P7G FramedDocuments mismatch: {framedXml}");
+        }
+
+        using (var p7gNestedMs = new MemoryStream())
+        {
+            var envelope = new GateP7GEnvelope { BatchId = "b-1", Items = YieldGateP7GItems() };
+            await Serializer.SerializeAsync(p7gNestedMs, envelope, p7gCtx);
+            string nestedXml = Encoding.UTF8.GetString(p7gNestedMs.ToArray());
+            Require(nestedXml == "<GateP7GEnvelope><BatchId>b-1</BatchId><Items><Item><Id>1</Id><Name>alpha</Name></Item><Item><Id>2</Id><Name>beta</Name></Item></Items></GateP7GEnvelope>",
+                $"AOT P7G nested IAsyncEnumerable mismatch: {nestedXml}");
+        }
+
+        var p7gBuf1 = new ArrayBufferWriter<byte>();
+        var p7gBuf2 = new ArrayBufferWriter<byte>();
+        using (var reusableWriter = new Utf8XmlWriter(p7gBuf1, new XmlWriterOptions { XmlEdition = Xml10Edition.Fifth }))
+        {
+            reusableWriter.StartElement("A");
+            reusableWriter.Text("one");
+            reusableWriter.EndElement();
+            reusableWriter.Complete();
+            reusableWriter.Reset(p7gBuf2, new XmlWriterOptions { XmlEdition = Xml10Edition.Fourth, MaxDepth = 8 });
+            reusableWriter.StartElement("B");
+            reusableWriter.Text("two");
+            reusableWriter.EndElement();
+            reusableWriter.Complete();
+        }
+        Require(Encoding.UTF8.GetString(p7gBuf1.WrittenSpan) == "<A>one</A>" &&
+            Encoding.UTF8.GetString(p7gBuf2.WrittenSpan) == "<B>two</B>",
+            "AOT P7G Utf8XmlWriter.Reset mismatch");
 
 #if NET11_0_OR_GREATER
         var p7fNumCtx = P7FNet11GateContext.Default;
@@ -826,6 +884,22 @@ public sealed class GateP7FModel
 
 [XmlSerializable(typeof(GateP7FModel))]
 public partial class P7FGateContext : XmlSerializerContext;
+
+public sealed class GateP7GItem
+{
+    public int Id { get; set; }
+    public string Name { get; set; } = string.Empty;
+}
+
+public sealed class GateP7GEnvelope
+{
+    public string BatchId { get; set; } = string.Empty;
+    public IAsyncEnumerable<GateP7GItem>? Items { get; set; }
+}
+
+[XmlSerializable(typeof(GateP7GItem))]
+[XmlSerializable(typeof(GateP7GEnvelope))]
+public partial class P7GGateContext : XmlSerializerContext;
 
 #if NET11_0_OR_GREATER
 public sealed class GateP7FNet11Numeric

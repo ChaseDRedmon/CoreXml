@@ -16,6 +16,7 @@ internal sealed class CollectionShape
     internal bool IsArray { get; private init; }
     internal bool IsConcurrentQueue { get; private init; }
     internal bool IsConcurrentStack { get; private init; }
+    internal bool IsAsyncEnumerable { get; private init; }
     internal Func<object>? Create { get; private init; }
     internal Action<object, object?>? Add { get; private init; }
     internal Func<object, object>? Complete { get; private init; }
@@ -159,7 +160,35 @@ internal sealed class CollectionShape
         }
         if (typeof(IEnumerable).IsAssignableFrom(type))
             throw new NotSupportedException("Non-generic enumerables are not supported.");
+        var asyncEnumerable = interfaces.FirstOrDefault(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(IAsyncEnumerable<>));
+        if (asyncEnumerable is not null)
+            return new() { ItemType = asyncEnumerable.GetGenericArguments()[0], IsAsyncEnumerable = true };
         return None;
+    }
+
+    private static readonly ConcurrentDictionary<Type, Func<object, CancellationToken, IAsyncEnumerator<object?>>> s_asyncEnumeratorFactories = new();
+
+    [RequiresUnreferencedCode("Async enumerable reflection adapter constructs closed generic enumerator wrappers.")]
+    [RequiresDynamicCode("Async enumerable reflection adapter constructs closed generic enumerator wrappers.")]
+    internal static IAsyncEnumerator<object?> CreateReflectionAsyncEnumerator(object source, Type itemType, CancellationToken cancellationToken)
+    {
+        var factory = s_asyncEnumeratorFactories.GetOrAdd(itemType, static t =>
+        {
+            var helper = typeof(CollectionShape).GetMethod(nameof(CreateBoxedAsyncEnumerator), BindingFlags.NonPublic | BindingFlags.Static)!
+                .MakeGenericMethod(t);
+            return helper.CreateDelegate<Func<object, CancellationToken, IAsyncEnumerator<object?>>>();
+        });
+        return factory(source, cancellationToken);
+    }
+
+    internal static IAsyncEnumerator<object?> CreateBoxedAsyncEnumerator<TItem>(object source, CancellationToken cancellationToken) =>
+        new BoxedAsyncEnumerator<TItem>(((IAsyncEnumerable<TItem>)source).GetAsyncEnumerator(cancellationToken));
+
+    private sealed class BoxedAsyncEnumerator<TItem>(IAsyncEnumerator<TItem> inner) : IAsyncEnumerator<object?>
+    {
+        public object? Current => inner.Current;
+        public ValueTask<bool> MoveNextAsync() => inner.MoveNextAsync();
+        public ValueTask DisposeAsync() => inner.DisposeAsync();
     }
 
     [RequiresUnreferencedCode("Set collection inspection reflects over Add and parameterless constructor.")]
