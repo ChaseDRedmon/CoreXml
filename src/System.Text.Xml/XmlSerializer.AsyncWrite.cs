@@ -46,7 +46,7 @@ public static partial class XmlSerializer
             options.FindConverter(type) is not null || options.GetCollection(type).ItemType is not null)
             return null;
         info ??= options.GetTypeInfoCore(type);
-        if (info.Type != type || info.PolymorphicBase is not null)
+        if (info.Type != type || info.PolymorphicBase is not null || info.IsUnion)
             return null;
         foreach (var property in info.Properties)
         {

@@ -38,6 +38,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
     private static readonly DiagnosticDescriptor InvalidGenerationMode = new("STXG004", "Invalid XML generation mode", "{0}", "System.Text.Xml", DiagnosticSeverity.Error, true);
     private static readonly SymbolDisplayFormat NullableFullyQualifiedFormat = SymbolDisplayFormat.FullyQualifiedFormat.WithMiscellaneousOptions(SymbolDisplayFormat.FullyQualifiedFormat.MiscellaneousOptions | SymbolDisplayMiscellaneousOptions.IncludeNullableReferenceTypeModifier);
     private static readonly DiagnosticDescriptor InvalidRuntimeSetting = new("STXG005", "Invalid XML generated runtime setting", "{0}", "System.Text.Xml", DiagnosticSeverity.Error, true);
+    private static readonly DiagnosticDescriptor AmbiguousUnion = new("STXG006", "Ambiguous XML union contract", "Union '{0}' has an ambiguous XML contract: {1}", "System.Text.Xml", DiagnosticSeverity.Error, true);
     private readonly struct EquatableArray<T> : IEquatable<EquatableArray<T>>, System.Collections.Generic.IEnumerable<T>
         where T : IEquatable<T>
     {
@@ -186,6 +187,7 @@ public sealed partial class XmlSerializerGenerator : IIncrementalGenerator
                 "STXG003" => InvalidPropertyName,
                 "STXG004" => InvalidGenerationMode,
                 "STXG005" => InvalidRuntimeSetting,
+                "STXG006" => AmbiguousUnion,
                 _ => InvalidContext
             };
             Location loc;
