@@ -20,7 +20,7 @@ internal static partial class ReaderContentConversion
         ArgumentNullException.ThrowIfNull(destinationType);
 
         if (destinationType == typeof(string) || destinationType == typeof(object)) return value;
-        if (destinationType == typeof(byte[])) return DecodeBase64(value);
+        if (destinationType == typeof(byte[])) return Convert.FromBase64String(value.Trim(XmlWhitespace));
         if (destinationType == typeof(Uri)) return ToUri(value);
         if (destinationType == typeof(TimeSpan)) return ScalarDuration.ParseReaderDuration(value);
 

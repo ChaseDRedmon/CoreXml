@@ -4,9 +4,6 @@ namespace System.Text.Xml;
 
 internal static partial class ReaderContentConversion
 {
-    private static byte[] DecodeBase64(string value) =>
-        Base64.DecodeFromChars(value.AsSpan().Trim(XmlWhitespace));
-
     private static byte[][] DecodeBase64List(string value)
     {
         // XML whitespace separates list items, but is allowed inside a scalar byte[].
