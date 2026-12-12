@@ -149,6 +149,31 @@ public sealed class ChargedAttributeTests
         Assert.Equal("more", reader.Value);
     }
 
+    [Theory]
+    [InlineData("text")]
+    [InlineData("wrapped")]
+    [InlineData("binary")]
+    public void Failed_scalar_leaves_the_child_owning_its_attributes(string transport)
+    {
+        const string xml = "<n a='outer'>1<child a='inner'/>2</n>";
+        Check(reader => reader.ReadElementContentAsString());
+        Check(reader => reader.ReadElementContentAsInt());
+        Check(reader => reader.ReadElementContentAsLong());
+        Check(reader => reader.ReadElementContentAsDecimal());
+        Check(reader => reader.ReadElementContentAsBoolean());
+
+        void Check(Action<XmlDictionaryCoreXmlReader> read)
+        {
+            using var source = Open(xml, transport);
+            var reader = new XmlDictionaryCoreXmlReader();
+            reader.Reset(source, null, null, new XmlSerializerOptions());
+            Assert.Throws<XmlException>(() => read(reader));
+            Assert.True(source.IsStartElement("child"));
+            Assert.True(reader.MoveToFirstAttribute());
+            Assert.Equal("inner", reader.Value);
+        }
+    }
+
     [Fact]
     public void Detach_releases_decoded_values_even_on_an_incomplete_scan()
     {

@@ -59,6 +59,7 @@ namespace System.Text.Xml.CoreWCF
             _stripContractNamespace = stripContractNamespace;
             _eof = _failed = false;
             _readingRootElementBase64 = false;
+            ClearAttributes();
             CheckNode();
         }
 
@@ -99,7 +100,6 @@ namespace System.Text.Xml.CoreWCF
 
         private void CheckNode()
         {
-            ClearAttributes();
             _valueCharged = false;
             if (_inner.NodeType != XmlNodeType.Element) return;
             if (_inner.Depth - _baseDepth >= _maxDepth)
@@ -345,6 +345,8 @@ namespace System.Text.Xml.CoreWCF
         {
             if (_eof) return string.Empty;
             bool atRoot = _inner.Depth == _baseDepth && _inner.NodeType == XmlNodeType.Element;
+            // The dictionary reader may reach a child before rejecting the scalar.
+            ClearAttributes();
             string result = _inner.ReadElementContentAsString();
             if (_remainingText != long.MaxValue) ChargeText(result.Length);
             AfterElement(atRoot);
@@ -398,6 +400,7 @@ namespace System.Text.Xml.CoreWCF
         public override void Skip()
         {
             if (_eof) return;
+            ClearAttributes();
             _inner.MoveToElement();
             bool atRoot = _inner.Depth == _baseDepth;
             // A stricter per-part depth limit also applies to ignored subtrees.
@@ -415,6 +418,7 @@ namespace System.Text.Xml.CoreWCF
         public override bool Read()
         {
             if (_eof) return false;
+            ClearAttributes();
             _inner.MoveToElement();
             bool closingRoot = _inner.Depth == _baseDepth &&
                 (_inner.NodeType == XmlNodeType.EndElement ||
