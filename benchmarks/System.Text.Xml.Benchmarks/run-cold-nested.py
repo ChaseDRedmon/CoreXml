@@ -17,7 +17,6 @@ routes = [(items, f"{backend}-{op}") for items in fixtures for op in ("write", "
           for backend in ("native", "reflection", "default", "metadata")]
 bench = Path(__file__).resolve().parent
 repo = bench.parent.parent
-exe = bench / "bin/Release/net10.0/System.Text.Xml.Benchmarks.dll"
 
 
 def git(*args):
@@ -33,7 +32,9 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output", required=True, type=Path, help="new evidence directory outside the checkout")
     parser.add_argument("--launches", type=int, default=3, help="fresh processes per size/route")
+    parser.add_argument("--framework", choices=("net10.0", "net11.0"), default="net10.0")
     args = parser.parse_args()
+    exe = bench / "bin/Release" / args.framework / "System.Text.Xml.Benchmarks.dll"
     if args.launches <= 0:
         parser.error("launches must be positive")
     output = args.output.resolve()
@@ -51,7 +52,7 @@ def main():
     files = [exe, exe.parent / "System.Text.Xml.dll",
              repo / "src/System.Text.Xml.SourceGeneration/bin/Release/net10.0/System.Text.Xml.SourceGeneration.dll"]
     pins = {str(p): sha(p) for p in files}
-    generated = bench / "obj/generated/Release"
+    generated = bench / "obj" / ("generated" if args.framework == "net10.0" else "generated-net11.0") / "Release"
     sources = sorted(generated.rglob("*.cs"))
     if not sources:
         raise SystemExit("Build the Release benchmark with generated sources before measuring.")
@@ -66,7 +67,7 @@ def main():
         if sha(destination) != (pins | source_pins)[str(path)]:
             raise SystemExit(f"Archive identity mismatch: {path}")
     metadata = {"profile": "process-fresh-nested-first-operation-v1", "head": head,
-                "tree": git("rev-parse", "HEAD^{tree}"), "clean": True, "cwd": str(repo),
+                "targetFramework": args.framework, "tree": git("rev-parse", "HEAD^{tree}"), "clean": True, "cwd": str(repo),
                 "launchesPerRoute": args.launches, "buildPins": pins, "generatedSourcePins": source_pins,
                 "sdk": subprocess.check_output([str(dotnet), "--version"], cwd=repo, text=True).strip(),
                 "dotnet": {"path": str(dotnet), "sha256": dotnet_pin},
@@ -98,6 +99,8 @@ def main():
             if rc != 0:
                 raise SystemExit(f"Failed: {sample} ({rc})")
             row = json.loads((sample / "stdout.json").read_bytes())
+            if not row["Framework"].startswith(f".NET {args.framework[3:]}."):
+                raise SystemExit(f"Unexpected child runtime for {args.framework} in {sample}")
             if (row["Profile"] != metadata["profile"] or row["Route"] != route or row["Valid"] is not True or
                     row["WireBytes"] != wire_bytes or row["WireSha256"].lower() != wire_sha256 or row["Items"] != items or
                     row["ProcessId"] != child_pid or row["ProcessId"] in process_ids or
