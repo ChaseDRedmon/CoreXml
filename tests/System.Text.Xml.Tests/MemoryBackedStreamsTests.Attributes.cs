@@ -50,6 +50,25 @@ public sealed partial class MemoryBackedStreamsTests
     }
 
     [Fact]
+    public void Packed_keys_distinguish_utf8_bytes_lengths_and_long_suffixes_after_growth()
+    {
+        string[] names = ["a", "aa", "aaa", "aaaa", "aaaaa", "aaaaaa", "aaaaaaa", "aaaaaaaa",
+            "aaaaaaaaa", "aaaaaaaaab", "éééé", "ééééx", "ééééy", "π", "πx", "πxxxxxx"];
+        string prefix = "<r" + string.Concat(Enumerable.Range(0, 128).Select(i => $" f{i}='v'"))
+            + string.Concat(names.Select(name => $" {name}='x'"));
+        var reader = new Utf8XmlReader(Encoding.UTF8.GetBytes(prefix), isFinalBlock: false);
+        while (reader.Read()) { }
+        var state = reader.CurrentState;
+        Assert.Equal(1, CountAttributes(" aaaaaaab='y'/>", state, true));
+        Assert.Equal(1, CountAttributes(" aaaaaaab='y'/>", state, false));
+        foreach (string name in names)
+        {
+            Assert.Throws<FormatException>(() => CountAttributes($" {name}='x'/>", state, true));
+            Assert.Throws<FormatException>(() => CountAttributes($" {name}='y'/>", state, false));
+        }
+    }
+
+    [Fact]
     public void Failed_skip_restores_the_original_spilled_attribute_set()
     {
         string prefix = "<r" + string.Concat(Enumerable.Range(0, 30).Select(i => $" a{i}='x'"));

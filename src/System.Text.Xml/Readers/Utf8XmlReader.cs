@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Text.Xml.Internal;
 
 namespace System.Text.Xml;
@@ -267,7 +268,7 @@ public readonly struct Utf8XmlReaderState
         private NameLengths24 _lengths;
         private int _inlineCount;
         private int _inlineBytesUsed;
-        private HashSet<byte[]>? _overflow;
+        private NameIndex? _overflow;
 
         public bool TryAdd(ReadOnlySpan<byte> name)
         {
@@ -289,8 +290,8 @@ public readonly struct Utf8XmlReaderState
                 return true;
             }
 
-            _overflow ??= new HashSet<byte[]>(NameComparer.Instance);
-            return _overflow.GetAlternateLookup<ReadOnlySpan<byte>>().Add(name);
+            _overflow ??= new NameIndex();
+            return _overflow.TryAdd(name);
         }
 
         public void Clear()
@@ -305,8 +306,62 @@ public readonly struct Utf8XmlReaderState
             if (_overflow is null) return this;
             AttributeNames copy = this;
             // Owned arrays are immutable. A saved state must never see a later insertion.
-            copy._overflow = new HashSet<byte[]>(_overflow, NameComparer.Instance);
+            copy._overflow = _overflow.Copy();
             return copy;
+        }
+
+        // XML names cannot contain NUL. Up to eight UTF-8 bytes, padded
+        // with zeros, are therefore an exact key (zero is the empty slot).
+        // Avoid a byte[] and a full hash entry per common short name.
+        private sealed class NameIndex
+        {
+            private ulong[]? _short;
+            private int _count;
+            private HashSet<byte[]>? _long;
+
+            internal bool TryAdd(ReadOnlySpan<byte> name)
+            {
+                if (name.Length > sizeof(ulong))
+                {
+                    _long ??= new HashSet<byte[]>(NameComparer.Instance);
+                    return _long.GetAlternateLookup<ReadOnlySpan<byte>>().Add(name);
+                }
+
+                ulong key = 0;
+                name.CopyTo(MemoryMarshal.AsBytes(new Span<ulong>(ref key)));
+                _short ??= new ulong[16];
+                int slot = Find(_short, key);
+                if (_short[slot] == key) return false;
+                if (_count >= _short.Length - (_short.Length >> 2))
+                {
+                    var next = new ulong[checked(_short.Length * 2)];
+                    foreach (ulong previous in _short)
+                        if (previous != 0) next[Find(next, previous)] = previous;
+                    _short = next;
+                    slot = Find(next, key);
+                }
+                _short[slot] = key;
+                _count++;
+                return true;
+            }
+
+            private static int Find(ulong[] table, ulong key)
+            {
+                // Mix both halves with a process-randomized seed. Comparing
+                // the original key handles collisions without decoding text.
+                int mask = table.Length - 1;
+                int slot = HashCode.Combine((uint)key, (uint)(key >> 32)) & mask;
+                while (table[slot] != 0 && table[slot] != key)
+                    slot = (slot + 1) & mask;
+                return slot;
+            }
+
+            internal NameIndex Copy() => new()
+            {
+                _short = (ulong[]?)_short?.Clone(),
+                _long = _long is null ? null : new HashSet<byte[]>(_long, NameComparer.Instance),
+                _count = _count
+            };
         }
 
         private sealed class NameComparer : IEqualityComparer<byte[]>, IAlternateEqualityComparer<ReadOnlySpan<byte>, byte[]>
