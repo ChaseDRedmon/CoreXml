@@ -11,7 +11,9 @@
     <CompilerGeneratedFilesOutputPath Condition="'$(TargetFramework)' == 'net11.0'">$(BaseIntermediateOutputPath)generated-net11.0/$(Configuration)</CompilerGeneratedFilesOutputPath>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" />
+    <!-- The 0.15.8 SDK validator cannot start a net11.0 job. Keep published net10.0 controls on their original engine. -->
+    <PackageReference Include="BenchmarkDotNet" Version="0.15.8" Condition="'$(TargetFramework)' != 'net11.0'" />
+    <PackageReference Include="BenchmarkDotNet" Version="0.16.0-preview.2" Condition="'$(TargetFramework)' == 'net11.0'" />
     <Compile Include="../../tools/Shared/CoreXmlFrameworkReader.cs" Link="Shared/CoreXmlFrameworkReader.cs" />
     <!-- Process-environment opt-in reaches BenchmarkDotNet's rebuilt child projects. -->
     <ProjectReference Include="../../src/System.Text.Xml/System.Text.Xml.csproj" Condition="'$(STX_BENCHMARK_PACKAGE_VERSION)' == ''" />

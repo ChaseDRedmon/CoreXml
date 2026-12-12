@@ -1,6 +1,6 @@
 # BenchmarkDotNet: comparable public serializer operations (P4)
 
-The `--bdn` mode uses BenchmarkDotNet 0.15.8 with `MemoryDiagnoser` and full JSON
+The default `net10.0` target uses BenchmarkDotNet 0.15.8 with `MemoryDiagnoser` and full JSON
 exports. It compares warm public reflection, generated Default and generated
 Metadata byte-array/span operations to a cached **genuine** `System.Xml.Serialization.XmlSerializer`.
 The native read uses its own decoder/reader; it does not use the compatibility bridge.
@@ -243,8 +243,15 @@ for .NET 10. Switching back to the default target requires a fresh restore and
 build. Use separate clean worktrees for conventional lowering (`export UseRuntimeAsync=false`)
 and Runtime Async. Retain the child build outputs and full log for each.
 
-[BenchmarkDotNet 0.15.8](https://github.com/dotnet/BenchmarkDotNet/blob/v0.15.8/src/BenchmarkDotNet/Environments/Runtimes/CoreRuntime.cs)
-can infer a newer runtime from the host. Check the `// Runtime=` lines for every
+On .NET 11, the [0.15.8 SDK validator](https://github.com/dotnet/BenchmarkDotNet/blob/v0.15.8/src/BenchmarkDotNet/Validators/DotNetSdkValidator.cs)
+fails with `GetRuntimeVersion not implemented for NotRecognized` before it launches
+a benchmark, even when the fixture checks pass. Only the opt-in target uses
+[0.16.0-preview.2](https://www.nuget.org/packages/BenchmarkDotNet/0.16.0-preview.2),
+which [recognizes .NET 11](https://github.com/dotnet/BenchmarkDotNet/blob/v0.16.0-preview.2/src/BenchmarkDotNet/Environments/Runtimes/CoreRuntime.cs).
+Keep before and after measurements on the same runtime and BenchmarkDotNet version.
+Cross-target results also reflect the different measurement engines.
+
+Check the `// Runtime=` lines for every
 child and the loaded core hashes in the fixture preflights. A successful dry run
 checks execution only. Report warmup, measured intervals, variation and allocations
 with the runtime patch version. Fixed warmup counts do not establish that tiered
