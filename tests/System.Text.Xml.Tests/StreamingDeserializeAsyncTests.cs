@@ -270,6 +270,53 @@ public sealed class StreamingDeserializeAsyncTests
         Assert.Equal([1, 2, 3, 4], pop.Numbers);
     }
 
+    [Theory]
+    [InlineData(false, "a", "b")]
+    [InlineData(true, "a", "b")]
+    [InlineData(false, "é😀", "ascii")]
+    [InlineData(true, "é😀", "ascii")]
+    [InlineData(false, "abc", "β𐀀")]
+    [InlineData(true, "abc", "β𐀀")]
+    public async Task Final_buffer_quota_accounts_for_the_previous_read_and_utf16_units(
+        bool generated, string first, string last)
+    {
+        string prefix = $"<StreamReadEnvelope><Label>{first}</Label>";
+        string suffix = $"<!--{last}--><Active>true</Active></StreamReadEnvelope>";
+        int size = prefix.Length + suffix.Length;
+        foreach (long limit in new[] { size - 1, size, long.MaxValue })
+        {
+            var options = new XmlSerializerOptions { MaxCharactersInDocument = limit };
+            var pipe = new Pipe();
+            bool completed = false;
+            try
+            {
+                await pipe.Writer.WriteAsync(Encoding.UTF8.GetBytes("\uFEFF" + prefix));
+                var pending = generated
+                    ? S.DeserializeAsync<StreamReadEnvelope>(pipe.Reader, new StreamingReadContext(options))
+                    : S.DeserializeAsync<StreamReadEnvelope>(pipe.Reader, options);
+                Assert.False(pending.IsCompleted);
+
+                // Complete without an earlier flush so the remaining data arrives in the final read.
+                pipe.Writer.Write(Encoding.UTF8.GetBytes(suffix));
+                await pipe.Writer.CompleteAsync();
+                completed = true;
+                if (limit < size)
+                    await Assert.ThrowsAsync<XmlProcessingException>(() => pending.AsTask());
+                else
+                {
+                    var model = await pending;
+                    Assert.Equal(first, model!.Label);
+                    Assert.True(model.Active);
+                }
+            }
+            finally
+            {
+                await pipe.Reader.CompleteAsync();
+                if (!completed) await pipe.Writer.CompleteAsync();
+            }
+        }
+    }
+
     [Fact]
     public async Task Streaming_deserialize_enforces_quotas_validation_and_cancellation()
     {

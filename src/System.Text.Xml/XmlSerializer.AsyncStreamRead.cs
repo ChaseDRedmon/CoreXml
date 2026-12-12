@@ -660,6 +660,6 @@ public static partial class XmlSerializer
         consumed = tokenReader.Position;
         examined = buffer.End;
         state = tokenReader.CurrentState;
-        deserializer.AccountConsumedAndBuffered(buffer.Slice(0, consumed), buffer.Slice(consumed));
+        deserializer.AccountConsumedAndBuffered(in buffer, consumed, isFinalBlock);
     }
 }

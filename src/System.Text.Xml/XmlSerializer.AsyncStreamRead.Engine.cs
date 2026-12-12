@@ -335,8 +335,15 @@ public static partial class XmlSerializer
             return valOff;
         }
 
-        internal void AccountConsumedAndBuffered(ReadOnlySequence<byte> consumedSlice, ReadOnlySequence<byte> remainingSlice)
+        internal void AccountConsumedAndBuffered(in ReadOnlySequence<byte> buffer, SequencePosition consumed, bool isFinalBlock)
         {
+            // Each validated UTF-8 scalar takes at least as many bytes as UTF-16 code units.
+            // On the final read we need only prove the remaining quota suffices. Earlier
+            // reads still need an exact count to carry forward to the next buffer.
+            if (isFinalBlock && buffer.Length <= _options.MaxCharactersInDocument - _charCount)
+                return;
+
+            ReadOnlySequence<byte> consumedSlice = buffer.Slice(0, consumed);
             if (!consumedSlice.IsEmpty)
             {
                 // The BOM, including a transcoded UTF-16 signature, is not document text.
@@ -346,6 +353,7 @@ public static partial class XmlSerializer
                 if (_charCount > _options.MaxCharactersInDocument)
                     ThrowHelper.ThrowXmlProcessingException("Document exceeds the maximum character limit.");
             }
+            ReadOnlySequence<byte> remainingSlice = buffer.Slice(consumed);
             if (!remainingSlice.IsEmpty)
             {
                 // Every UTF-8 byte sequence of length <= 3 produces at least 1 UTF-16 char (4-byte produces 2),
