@@ -372,6 +372,7 @@ public readonly struct Utf8XmlReaderState
             private Slot[] _slots;
             private int _used;
             private int _count;
+            private bool _sharedTail;
 
             internal LongNames()
             {
@@ -385,9 +386,9 @@ public readonly struct Utf8XmlReaderState
                 _count = source._count;
                 _pages = new List<byte[]>(source._pages);
                 _used = source._used;
-                // Only the tail can still be appended to. Earlier pages are immutable.
-                if (_pages.Count != 0 && _used < _pages[^1].Length)
-                    _pages[^1] = (byte[])_pages[^1].Clone();
+                // Stored bytes are immutable. The original reader may append after
+                // _used. A saved state only needs a private tail if it appends too.
+                _sharedTail = true;
             }
 
             internal LongNames Copy() => new(this);
@@ -411,6 +412,13 @@ public readonly struct Utf8XmlReaderState
                     _pages.Add(new byte[Math.Max(size, name.Length)]);
                     _used = 0;
                 }
+                else if (_sharedTail)
+                {
+                    byte[] page = new byte[_pages[^1].Length];
+                    _pages[^1].AsSpan(0, _used).CopyTo(page);
+                    _pages[^1] = page;
+                }
+                _sharedTail = false;
                 name.CopyTo(_pages[^1].AsSpan(_used));
                 // Page numbers are one-based. A name larger than a normal page
                 // owns its entire array, even when the name exceeds ushort.MaxValue.

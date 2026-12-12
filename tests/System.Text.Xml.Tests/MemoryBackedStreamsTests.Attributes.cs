@@ -94,6 +94,26 @@ public sealed partial class MemoryBackedStreamsTests
     }
 
     [Fact]
+    public void Resuming_a_partial_page_preserves_the_parent_reader_and_its_later_insertions()
+    {
+        string xml = $"<r {new string('x', 256)}='v' fieldKey1='v' parentKey='v'/>";
+        var original = new Utf8XmlReader(Encoding.UTF8.GetBytes(xml));
+        Assert.True(original.Read());
+        Assert.True(original.Read());
+        Assert.True(original.Read());
+        Assert.True(original.NameEquals("fieldKey1"u8));
+        var snapshot = original.CurrentState;
+        Assert.True(original.Read());
+        Assert.True(original.NameEquals("parentKey"u8));
+
+        Assert.Equal(1, CountAttributes(" branchKey='v'/>", snapshot, false));
+        var parent = original.CurrentState;
+        Assert.Throws<FormatException>(() => CountAttributes(" parentKey='again'/>", parent, false));
+        Assert.Equal(1, CountAttributes(" branchKey='v'/>", parent, true));
+        Assert.Equal(1, CountAttributes(" parentKey='v'/>", snapshot, true));
+    }
+
+    [Fact]
     public void Failed_skip_restores_the_original_spilled_attribute_set()
     {
         string prefix = "<r" + string.Concat(Enumerable.Range(0, 30).Select(i => $" a{i}='x'"));
