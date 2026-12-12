@@ -108,3 +108,33 @@ Run `dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release --filter FullyQu
   parts still inherit the core's lenient parsing, and writes of undefined underlying values
   emit numeric text instead of failing. Stock `XmlSerializer` rejects both shapes;
   `[Flags]` combination handling is unpinned in either direction.
+
+## Supported service operation layouts
+
+Use `[XmlSerializerFormat(Style = OperationFormatStyle.Document, Use = OperationFormatUse.Literal)]`
+or its defaults. CoreWCF owns transport, envelope and addressing. The adapter formats the
+operation payload and its declared application headers. The following combinations were
+exercised with CoreWCF 1.9.2, a text encoder over HTTP, and a single bare document.
+
+| `MessageVersion` envelope | No addressing | WS-Addressing 1.0 | WS-Addressing August 2004 |
+| --- | --- | --- | --- |
+| SOAP 1.1 | `Soap11` | `Soap11WSAddressing10` | `Soap11WSAddressingAugust2004` |
+| SOAP 1.2 | `Soap12` | `Soap12WSAddressing10` | `Soap12WSAddressingAugust2004` |
+
+Each cell includes UTF-8, UTF-16LE and UTF-16BE requests and replies using
+`TextMessageEncodingBindingElement`. See [the text encoding rule](https://docs.oasis-open.org/ws-brsp/BasicProfile/v2.0/cs01/BasicProfile-v2.0-cs01.html#R1012)
+and the [Kestrel runs](https://github.com/ChaseDRedmon/System.Text.Xml/tree/main/docs/evidence/p15/layouts).
+This demonstrates specific CoreWCF exchanges. It does not establish profile certification,
+support for arbitrary bindings or NativeAOT compatibility.
+
+| Contract shape | Behavior at validation or dispatch setup |
+| --- | --- |
+| Wrapped operation or `MessageContract(IsWrapped = true)` | Named literal body parts and the supported headers above. |
+| Bare `MessageContract(IsWrapped = false)` | Zero or one body part in each direction, excluding a void return. Wrap multiple members. See [R2201 and R2210](https://ws-i.org/Profiles/BasicProfile-1.1.html#R2201). |
+| Single body member of exactly `System.IO.Stream` | CoreWCF's [StreamFormatter](https://github.com/CoreWCF/CoreWCF/blob/v1.9.2/src/CoreWCF.Primitives/src/CoreWCF/Dispatcher/StreamFormatter.cs#L186-L209) handles it. Configure [transport streaming](https://learn.microsoft.com/en-us/dotnet/framework/wcf/feature-details/how-to-enable-streaming) separately. |
+| Repeated body part, mixed streams, derived stream, untyped `Message` or stream/message header | Rejected. Use stock formatting for untyped operations. |
+| Encoded use or RPC style | Rejected, including RPC/literal because [R2735](https://ws-i.org/Profiles/BasicProfile-1.1.html#R2735) requires unqualified accessors. |
+| `MessageVersion.None` | Rejected when the service dispatcher exposes the binding version. Keep Web HTTP endpoints on their own formatter. Operation metadata and client behavior alone cannot determine the channel version. |
+
+Run `dotnet test tests/System.Text.Xml.CoreWCF.Tests -c Release --filter FullyQualifiedName~SoapLayoutTests`
+for startup validation, raw envelopes, addressing correlation and non-ASCII body checks.

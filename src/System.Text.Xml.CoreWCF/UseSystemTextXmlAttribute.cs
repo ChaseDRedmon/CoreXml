@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics.CodeAnalysis;
+using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Text.Xml.Serialization;
@@ -140,6 +141,13 @@ namespace System.Text.Xml.CoreWCF
             ArgumentNullException.ThrowIfNull(description);
             ArgumentNullException.ThrowIfNull(dispatch);
 
+            // CoreWCF supplies the channel version before binding operation behaviors.
+            // An unattached DispatchOperation does not yet have a channel dispatcher.
+            if (Equals(dispatch.Parent.ChannelDispatcher?.MessageVersion, MessageVersion.None))
+            {
+                throw new NotSupportedException(
+                    $"'{description.Name}' requires a SOAP envelope. Leave MessageVersion.None endpoints on their binding formatter.");
+            }
             ValidateOperation(description);
             XmlSerializerContext serializerContext = ResolveSerializerContext();
             var (isRpc, isEncoded) = GetFormat(description);
@@ -218,15 +226,11 @@ namespace System.Text.Xml.CoreWCF
         // the adapter never silently drops or mis-serializes them.
         private static void ValidateOperation(OperationDescription description)
         {
-            // The encoded use is exposed by the attribute's surface but not implemented by
-            // the adapter (the stock formatter's WriteBodyAttributes encoding contributions
-            // are not reproduced), so reject it at startup like other unsupported layouts.
-            XmlSerializerFormatAttribute format = FindSerializerFormat(description);
-            if (format != null && format.Use == OperationFormatUse.Encoded)
+            ValidateFormat(FindSerializerFormat(description), description.Name);
+            foreach (IOperationBehavior behavior in description.OperationBehaviors)
             {
-                throw new NotSupportedException(
-                    $"The STX CoreWCF adapter does not support the encoded message use on '{description.Name}'; " +
-                    "use literal (the default) or the stock formatter.");
+                if (behavior is XmlSerializerOperationBehavior xml)
+                    ValidateFormat(xml.XmlSerializerFormatAttribute, description.Name);
             }
 
             foreach (MessageDescription message in description.Messages)
@@ -236,26 +240,44 @@ namespace System.Text.Xml.CoreWCF
             }
         }
 
-        // Body parts must be single (not repeated/collection).
-        private static void ValidateBody(MessageDescription message)
+        private static void ValidateFormat(XmlSerializerFormatAttribute format, string name)
         {
-            if (message.Body.ReturnValue != null)
-            {
-                ValidatePart("return value", message.Body.ReturnValue);
-            }
-            foreach (MessagePartDescription part in message.Body.Parts)
-            {
-                ValidatePart(part.Name, part);
-            }
+            if (format?.Use == OperationFormatUse.Encoded)
+                throw new NotSupportedException($"The STX CoreWCF adapter does not support encoded use on '{name}'.");
+            if (format?.Style == OperationFormatStyle.Rpc)
+                throw new NotSupportedException(
+                    $"The STX CoreWCF adapter requires document/literal on '{name}'. Use the stock formatter for RPC.");
         }
 
-        private static void ValidatePart(string name, MessagePartDescription part)
+        private static void ValidateBody(MessageDescription message)
+        {
+            MessagePartDescription result = message.Body.ReturnValue;
+            // A typed message's void return descriptor represents its container.
+            bool hasResult = result != null && result.Type != typeof(void);
+            int count = message.Body.Parts.Count + (hasResult ? 1 : 0);
+
+            if (hasResult)
+                ValidatePart("return value", result, count);
+            foreach (MessagePartDescription part in message.Body.Parts)
+                ValidatePart(part.Name, part, count);
+
+            if (message.Body.WrapperName == null && count > 1)
+                throw new NotSupportedException(
+                    "An unwrapped document/literal SOAP body can contain at most one part. Wrap the members in a message contract.");
+        }
+
+        private static void ValidatePart(string name, MessagePartDescription part, int count)
         {
             if (part.Multiple)
-            {
                 throw new NotSupportedException(
                     $"The STX CoreWCF adapter does not support the repeated body part '{name}'.");
-            }
+
+            if (typeof(Message).IsAssignableFrom(part.Type))
+                throw new NotSupportedException($"Untyped Message part '{name}' requires the stock CoreWCF formatter.");
+
+            // OperationFormatter delegates one exact Stream to CoreWCF's StreamFormatter.
+            if (typeof(Stream).IsAssignableFrom(part.Type) && (part.Type != typeof(Stream) || count != 1))
+                throw new NotSupportedException($"Stream part '{name}' must use System.IO.Stream as the sole SOAP body part.");
         }
 
         // The serializer supports one statically declared value per header.
@@ -264,6 +286,8 @@ namespace System.Text.Xml.CoreWCF
         {
             foreach (MessageHeaderDescription header in message.Headers)
             {
+                if (typeof(Stream).IsAssignableFrom(header.Type) || typeof(Message).IsAssignableFrom(header.Type))
+                    throw new NotSupportedException($"SOAP header '{header.Name}' cannot carry a Stream or Message.");
                 if (header.Multiple)
                 {
                     throw new NotSupportedException(
