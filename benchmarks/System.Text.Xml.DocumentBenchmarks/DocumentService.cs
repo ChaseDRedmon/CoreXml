@@ -94,11 +94,13 @@ public interface IGeneratedRepository
 
 public sealed class Documents
 {
-    public Documents(int size, int count)
+    public Documents(int size, int count) : this(size, count, includeContent: true) { }
+
+    internal Documents(int size, int count, bool includeContent)
     {
         Size = size;
         Count = count;
-        Content = Enumerable.Range(0, count).Select(index => Create(size, index)).ToArray();
+        Content = includeContent ? Enumerable.Range(0, count).Select(index => Create(size, index)).ToArray() : [];
         ExpectedHashes = Content.Select(octets => Convert.ToHexStringLower(SHA256.HashData(octets))).ToArray();
     }
 
@@ -108,6 +110,7 @@ public sealed class Documents
     internal long? ReceivedLength;
     internal MemoryStream? Capture;
     public int Invocations;
+    internal Action<byte[]>? Observe;
     internal bool Chunked;
     internal string? ReceivedContentType;
     public bool VerifyHash { get; set; } = true;
@@ -137,6 +140,7 @@ public sealed class DocumentService(Documents docs) : IStockRepository, IReflect
             var item = requested[i];
             Xds.Check(item.DocumentUniqueId == Documents.UniqueId(i) && item.RepositoryUniqueId == Documents.Repository,
                 "Wrong document identifiers.");
+            docs.Observe?.Invoke(docs.Content[i]);
             replies.Add(new()
             {
                 DocumentUniqueId = item.DocumentUniqueId,
@@ -165,6 +169,7 @@ public sealed class DocumentService(Documents docs) : IStockRepository, IReflect
                 membership.SourceObject == metadata.RegistryPackages![0].Id && membership.TargetObject == entry.Id,
                 "Submission metadata does not match.");
             Xds.Check(doc.Content?.Length == docs.Size, "Wrong document size.");
+            docs.Observe?.Invoke(doc.Content!);
             if (docs.VerifyHash)
             {
                 Xds.Check(Convert.ToHexStringLower(SHA256.HashData(doc.Content!)) == docs.ExpectedHashes[i] &&
@@ -174,12 +179,18 @@ public sealed class DocumentService(Documents docs) : IStockRepository, IReflect
         return new() { Body = new() { Status = Xds.Success } };
     }
 
-    internal static async Task<WebApplication> StartAsync(Documents docs, string mode, bool mtom, int limit = 8 * 1024 * 1024)
+    internal static async Task<WebApplication> StartAsync(Documents docs, string mode, bool mtom, int limit = 8 * 1024 * 1024,
+        Func<Documents>? select = null, Action<WebApplication, CustomBinding>? observe = null)
     {
         var builder = WebApplication.CreateSlimBuilder();
         builder.Logging.ClearProviders();
-        builder.WebHost.ConfigureKestrel(k => k.Listen(IPAddress.Loopback, 0));
-        builder.Services.AddSingleton(docs);
+        builder.WebHost.ConfigureKestrel(k =>
+        {
+            k.Listen(IPAddress.Loopback, 0);
+            if (select is not null) k.Limits.MaxRequestBodySize = limit;
+        });
+        if (select is null) builder.Services.AddSingleton(docs);
+        else builder.Services.AddTransient(_ => select());
         builder.Services.AddTransient<DocumentService>();
         builder.Services.AddServiceModelServices();
         var app = builder.Build();
@@ -202,21 +213,22 @@ public sealed class DocumentService(Documents docs) : IStockRepository, IReflect
                 }
             });
         }
+        var quotas = new XmlDictionaryReaderQuotas { MaxArrayLength = limit, MaxStringContentLength = limit };
+        MessageVersion version = MessageVersion.Soap12WSAddressing10;
+        MessageEncodingBindingElement encoder = mtom
+            ? new MtomMessageEncodingBindingElement(version, Encoding.UTF8) { MaxBufferSize = limit }
+            : new TextMessageEncodingBindingElement(version, Encoding.UTF8);
+        quotas.CopyTo(encoder is MtomMessageEncodingBindingElement multipart ? multipart.ReaderQuotas
+            : ((TextMessageEncodingBindingElement)encoder).ReaderQuotas);
+        var binding = new CustomBinding(encoder, new HttpTransportBindingElement
+        {
+            TransferMode = TransferMode.Buffered,
+            MaxReceivedMessageSize = limit,
+            MaxBufferSize = limit,
+        });
+        observe?.Invoke(app, binding);
         app.UseServiceModel(services =>
         {
-            var quotas = new XmlDictionaryReaderQuotas { MaxArrayLength = limit, MaxStringContentLength = limit };
-            MessageVersion version = MessageVersion.Soap12WSAddressing10;
-            MessageEncodingBindingElement encoder = mtom
-                ? new MtomMessageEncodingBindingElement(version, Encoding.UTF8) { MaxBufferSize = limit }
-                : new TextMessageEncodingBindingElement(version, Encoding.UTF8);
-            quotas.CopyTo(encoder is MtomMessageEncodingBindingElement multipart ? multipart.ReaderQuotas
-                : ((TextMessageEncodingBindingElement)encoder).ReaderQuotas);
-            var binding = new CustomBinding(encoder, new HttpTransportBindingElement
-            {
-                TransferMode = TransferMode.Buffered,
-                MaxReceivedMessageSize = limit,
-                MaxBufferSize = limit,
-            });
             services.AddService<DocumentService>();
             switch (mode)
             {

@@ -9,7 +9,9 @@ from hashlib import sha256
 from itertools import product
 import json
 from pathlib import Path
-import selectors
+import os
+import signal
+import time
 import subprocess
 import tempfile
 
@@ -80,14 +82,16 @@ def wire(path, folder, shape, direction, size, expected):
         ns = "{urn:example:document-stream}"
         require(operation.tag == ns + ("Upload" if direction == "upload" else "DownloadResponse"),
                 "Wrong stream operation")
-        documents = list(operation)
+        documents = operation.findall(ns + ("content" if direction == "upload" else "DownloadResult"))
+        require(len(operation) == 1, "Unexpected sibling stream part")
     require(len(documents) == 1, "Missing or duplicate document")
     document = documents[0]
     if len(document):
         include = document[0]
         href = include.get("href", "")
         require(len(document) == 1 and include.tag == "{http://www.w3.org/2004/08/xop/include}Include" and
-                href.startswith("cid:") and not (document.text or "").strip() and not (include.tail or "").strip(),
+                not len(include) and not include.text and href.startswith("cid:") and
+                not (document.text or "").strip() and not (include.tail or "").strip(),
                 "Invalid inclusion")
         reference = "<" + unquote(href[4:]) + ">"
         require(reference in parts, "Unresolved content ID")
@@ -107,22 +111,31 @@ def wire(path, folder, shape, direction, size, expected):
 def check(rows, n, test, direction, expected):
     client, server = rows
     source, sink = (client, server) if direction == "upload" else (server, client)
-    require(client["TransferMode"] == server["TransferMode"] == "Streamed" and
+    typed = server["Shape"] == "document"
+    require(server["TransferMode"] == ("Buffered" if typed else "Streamed") and
+            client["TransferMode"] == ("HttpClient.ResponseHeadersRead" if typed else "Streamed") and
             client["Encoder"] == server["Encoder"] == ("Text" if server["Shape"] == "text" else "Mtom"),
             "Unexpected binding")
     if test != "quota":
         formatter = "CoreWCF.Dispatcher.XmlSerializerOperationFormatter" if server["Mode"] == "stock" else \
             "System.Text.Xml.CoreWCF.StxOperationFormatter"
-        stream = "CoreWCF.Dispatcher.MessageBodyStream" if direction == "upload" else \
-            "System.ServiceModel.Dispatcher.StreamFormatter+MessageBodyStream"
-        require(server["Formatter"] == formatter and sink["StreamType"] == stream, "Unexpected formatter")
+        require(server["Formatter"] == formatter, "Unexpected formatter")
+        if not typed:
+            stream = "CoreWCF.Dispatcher.MessageBodyStream" if direction == "upload" else \
+                "System.ServiceModel.Dispatcher.StreamFormatter+MessageBodyStream"
+            require(sink["StreamType"] == stream, "Unexpected stream")
     produced = source["signals"]["Produced"]
     consumed = sink["signals"]["Consumed"]
     require(server["signals"]["ServerDone"] == 1, "Server did not finish")
-    require(source["signals"]["SourceDisposed"] == 1, "Source leaked")
-    require(sink["signals"]["SinkDisposed"] == 1 or test == "quota", "Sink leaked")
-    if sink["StreamType"] is not None:
-        require(sink["ClosedAfterRead"] is True, "Delivered stream remained open after disposal")
+    if not typed:
+        require(source["signals"]["SourceDisposed"] == 1, "Source leaked")
+        require(sink["signals"]["SinkDisposed"] == 1 or test == "quota", "Sink leaked")
+        if sink["StreamType"] is not None:
+            require(sink["ClosedAfterRead"] is True, "Delivered stream remained open after disposal")
+    elif direction == "upload":
+        require(sink["StreamType"] == "System.Byte[]" and sink["signals"]["First"] == n, "Expected entire DTO")
+    else:
+        require(sink["signals"]["SinkDisposed"] == 1, "MIME section leaked")
     if test == "cancel":
         require(client["signals"]["Cancel"] == 1 and sink["signals"]["Paused"] == 1, "Missing cancel")
         require(consumed < n and client["Failure"], "Cancellation ineffective")
@@ -141,37 +154,58 @@ def check(rows, n, test, direction, expected):
                     "Invalid pause")
 
 
-def execute(dll, output, shape, mode, direction, test, size, expected):
+def process(dll, role, options, folder, errors, trace):
+    command = ["dotnet", str(dll), role, *options]
+    if trace:
+        command = ["dotnet-trace", "collect", "--profile", "gc-verbose", "--show-child-io",
+                   "--output", str(folder / (role + ".nettrace")), "--", *command]
+    return subprocess.Popen(command, stdout=subprocess.PIPE, stderr=errors, text=True, start_new_session=True)
+
+
+def close(child):
+    if child.poll() is None:
+        # The collector and the process it started share this private group.
+        os.killpg(child.pid, signal.SIGKILL)
+        child.wait(timeout=10)
+    child.stdout.close()
+
+
+def result(child, dest, timeout):
+    output = child.communicate(timeout=timeout)[0]
+    dest.write_text(output)
+    require(child.returncode == 0, f"{dest.stem} failed")
+    records = [line for line in output.splitlines() if line.startswith('{"role"')]
+    require(len(records) == 1, f"Missing {dest.stem} result")
+    return json.loads(records[0])
+
+
+def execute(dll, output, shape, mode, direction, test, size, expected, trace):
     name = f"{shape}-{mode}-{direction}-{test}-{size}"
     folder = output / name
     folder.mkdir()
     with tempfile.TemporaryDirectory() as tmp, (folder / "stderr.txt").open("x") as errors:
-        (Path(tmp) / "control").write_bytes(bytes(4096))
+        path = Path(tmp)
+        (path / "control").write_bytes(bytes(4096))
         options = [tmp, shape, mode, direction, test, str(size)]
-        server = subprocess.Popen(["dotnet", str(dll), "server", *options], stdout=subprocess.PIPE,
-                                  stderr=errors, text=True)
+        server = process(dll, "server", options, folder, errors, trace)
         try:
-            with selectors.DefaultSelector() as ready:
-                ready.register(server.stdout, selectors.EVENT_READ)
-                require(ready.select(timeout=30), "Host did not start")
-                url = server.stdout.readline().strip()
-            require(url.startswith("READY http://127.0.0.1:"), "Expected loopback host")
-            client = subprocess.run(["dotnet", str(dll), "client", *options, url.split()[1]], stdout=subprocess.PIPE,
-                                    stderr=errors, text=True, timeout=55, check=False)
-            (folder / "client.txt").write_text(client.stdout)
-            require(client.returncode == 0, "Client failed")
-            stdout = server.communicate(timeout=35)[0]
-            (folder / "server.txt").write_text(stdout)
-            require(server.returncode == 0, "Server failed")
+            deadline = time.monotonic() + 30
+            while not (path / "ready").exists():
+                require(time.monotonic() < deadline and server.poll() is None, "Host did not start")
+                time.sleep(0.01)
+            url = (path / "ready").read_text()
+            require(url.startswith("http://127.0.0.1:"), "Expected loopback host")
+            client = process(dll, "client", [*options, url], folder, errors, trace)
+            try:
+                client_row = result(client, folder / "client.txt", 55)
+            finally:
+                close(client)
+            server_row = result(server, folder / "server.txt", 35)
         finally:
-            if server.poll() is None:
-                server.kill()
-                server.wait(timeout=10)
-            server.stdout.close()
-        capture = wire(Path(tmp), folder, shape, direction, size * 1024 * 1024, expected) if test == "wire" else None
-    rows = [json.loads(client.stdout), json.loads(stdout)]
-    check(rows, size * 1024 * 1024, test, direction, expected)
-    return dict(case=name, expected=expected, client=rows[0], server=rows[1], wire=capture)
+            close(server)
+        capture = wire(path, folder, shape, direction, size * 1024 * 1024, expected) if test == "wire" else None
+    check([client_row, server_row], size * 1024 * 1024, test, direction, expected)
+    return dict(case=name, expected=expected, client=client_row, server=server_row, wire=capture, traced=trace)
 
 
 def main():
@@ -179,11 +213,16 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--dll", type=Path, default=Path(__file__).parent / "bin/Release/net11.0/DocumentStreaming.dll")
     parser.add_argument("--sizes", nargs="+", type=int, choices=[1, 64], default=[1])
-    parser.add_argument("--shapes", nargs="+", choices=["text", "mtom"], default=["text", "mtom"])
+    parser.add_argument("--shapes", nargs="+", choices=["text", "mtom", "document"], default=["text", "mtom"])
     parser.add_argument("--modes", nargs="+", choices=["stock", "reflection", "generated"], default=["stock"])
     parser.add_argument("--tests", nargs="+", choices=["wire", "flow", "prefix", "pause", "quota", "cancel"],
                         default=["wire", "flow", "prefix", "pause", "quota", "cancel"])
+    parser.add_argument("--trace", action="store_true", help="Record separate allocation stacks from a flow transfer")
     args = parser.parse_args()
+    if args.trace and args.tests != ["flow"]:
+        parser.error("Use --trace only with --tests flow")
+    if args.shapes == ["document"] and set(args.tests).isdisjoint({"flow", "pause", "wire"}):
+        parser.error("Buffered controls support wire, flow and pause")
     args.output.mkdir()
     require(args.dll.is_file(), "Build the tool first")
     expected = {n: digest(n) for n in args.sizes}
@@ -191,8 +230,10 @@ def main():
     with (args.output / "samples.ndjson").open("x") as file:
         for shape, mode, direction, test, size in product(args.shapes, args.modes, ("upload", "download"),
                                                           args.tests, args.sizes):
+            if shape == "document" and test not in ("wire", "flow", "pause"):
+                continue
             try:
-                row = execute(args.dll, args.output, shape, mode, direction, test, size, expected[size])
+                row = execute(args.dll, args.output, shape, mode, direction, test, size, expected[size], args.trace)
                 print(row["case"], row["server"]["Formatter"], row["client"]["Failure"], flush=True)
                 print(json.dumps(row), file=file, flush=True)
             except (ValueError, subprocess.TimeoutExpired) as e:

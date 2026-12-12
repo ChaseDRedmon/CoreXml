@@ -230,7 +230,7 @@ internal sealed class Trial(Case spec, Control control, bool server)
         if (total / Case.Small != before / Case.Small) Meter.Sample();
     }
 
-    internal async Task<string> ReadAsync(Stream delivery)
+    internal async Task<string> ReadAsync(Stream delivery, CancellationToken token = default)
     {
         StreamType = delivery.GetType().FullName;
         using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
@@ -239,7 +239,7 @@ internal sealed class Trial(Case spec, Control control, bool server)
         try
         {
             int count;
-            while ((count = await delivery.ReadAsync(buffer.AsMemory())) != 0)
+            while ((count = await delivery.ReadAsync(buffer.AsMemory(), token)) != 0)
             {
                 digest.AppendData(buffer, 0, count);
                 total += count;
