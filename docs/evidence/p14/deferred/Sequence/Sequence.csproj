@@ -1,0 +1,20 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <OutputType>Exe</OutputType>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Tests>$(Source)/tests/System.Text.Xml.CoreWCF.Tests</Tests>
+    <NoWarn>$(NoWarn);ASPDEPR004;ASPDEPR008</NoWarn>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <PackageReference Include="CoreWCF.Http" Version="1.9.2" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <ProjectReference Include="$(Source)/src/System.Text.Xml.CoreWCF/System.Text.Xml.CoreWCF.csproj" />
+    <ProjectReference Include="$(Source)/benchmarks/System.Text.Xml.Healthcare.Contracts/System.Text.Xml.Healthcare.Contracts.csproj" />
+    <Compile Include="$(Tests)/DeferredDiscoveryTests.cs" />
+    <Compile Include="$(Tests)/DeferredGateways.cs" />
+    <Compile Include="$(Tests)/XcpdWire.cs" />
+    <Compile Include="$(Tests)/XcpdContractTests.cs" />
+  </ItemGroup>
+</Project>
