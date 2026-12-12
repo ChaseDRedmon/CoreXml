@@ -1,0 +1,40 @@
+.NET 11.0.1 CoreWCF 1.9.0.0
+stock-mtom-1048576-1-iti43 OK 1083 -> 1050083 bytes
+stock-mtom-1048576-1-iti41 OK 1050723 -> 821 bytes
+stock-mtom-65536-1-iti43 OK 1083 -> 67043 bytes
+stock-mtom-65536-1-iti41 OK 67683 -> 823 bytes
+stock-mtom-64-1-iti43 OK 1083 -> 1298 bytes
+stock-mtom-64-1-iti41 OK 1958 -> 823 bytes
+stock-mtom-65536-2-iti43 OK 1324 -> 133191 bytes
+stock-mtom-65536-2-iti41 OK 134125 -> 823 bytes
+stock-text-1048576-1-iti43 OK 831 -> 1399058 bytes
+stock-text-1048576-1-iti41 OK 1399722 -> 567 bytes
+stock-text-65536-1-iti43 OK 831 -> 88338 bytes
+stock-text-65536-1-iti41 OK 89002 -> 567 bytes
+reflection-mtom-1048576-1-iti43 OK 1088 -> 1050094 bytes
+reflection-mtom-1048576-1-iti41 OK 1050728 -> 831 bytes
+reflection-mtom-65536-1-iti43 OK 1088 -> 67054 bytes
+reflection-mtom-65536-1-iti41 OK 67688 -> 831 bytes
+reflection-mtom-64-1-iti43 OK 1088 -> 1306 bytes
+reflection-mtom-64-1-iti41 OK 1963 -> 831 bytes
+reflection-mtom-65536-2-iti43 OK 1329 -> 133199 bytes
+reflection-mtom-65536-2-iti41 OK 134130 -> 831 bytes
+reflection-text-1048576-1-iti43 OK 836 -> 1399066 bytes
+reflection-text-1048576-1-iti41 OK 1399727 -> 575 bytes
+reflection-text-65536-1-iti43 OK 836 -> 88346 bytes
+reflection-text-65536-1-iti41 OK 89007 -> 575 bytes
+generated-mtom-1048576-1-iti43 OK 1087 -> 1049987 bytes
+generated-mtom-1048576-1-iti41 OK 1050727 -> 724 bytes
+generated-mtom-65536-1-iti43 OK 1087 -> 66947 bytes
+generated-mtom-65536-1-iti41 OK 67687 -> 724 bytes
+generated-mtom-64-1-iti43 OK 1087 -> 1199 bytes
+generated-mtom-64-1-iti41 OK 1962 -> 724 bytes
+generated-mtom-65536-2-iti43 OK 1328 -> 133092 bytes
+generated-mtom-65536-2-iti41 OK 134129 -> 724 bytes
+generated-text-1048576-1-iti43 OK 835 -> 1398959 bytes
+generated-text-1048576-1-iti41 OK 1399726 -> 468 bytes
+generated-text-65536-1-iti43 OK 835 -> 88239 bytes
+generated-text-65536-1-iti41 OK 89006 -> 468 bytes
+Quota stock RequestEntityTooLarge 0 calls
+Quota reflection RequestEntityTooLarge 0 calls
+Quota generated RequestEntityTooLarge 0 calls
