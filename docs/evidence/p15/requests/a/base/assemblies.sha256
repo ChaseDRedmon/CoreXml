@@ -1,0 +1,8 @@
+213c8094ab303b0fc9b86f0e26b0f8fc8b8283cca5e56fd351c84965203b4206  build/bin/WebProbe/release_net10.0/WebProbe.dll
+75b8f58086b29412904f2935ed9acace59ef712900ea21b71e857bc0ad8208f1  build/bin/WebProbe/release_net10.0/System.Text.Xml.dll
+845ef0104a9830dfb8fa6bbe2b86e6b5eb33a0bd1a7c015efa3e2b5fe28da332  build/bin/WebProbe/release_net10.0/System.Text.Xml.CoreWCF.dll
+b9120e3a2d537bea508a5c4fbeac23de8595a81cb8d7d465bb82e17d90cef267  build/bin/WebProbe/release_net10.0/CoreWCF.Primitives.dll
+aca23b8e13d4b1179b42e4802041c72c27741c303abcead0ef2c4302d1d0e210  build/bin/WebProbe/release_net11.0/WebProbe.dll
+ecbe621bd9aacea8122480cc6522744f5dacfaa4b99ce9cc2583deca85bebda0  build/bin/WebProbe/release_net11.0/System.Text.Xml.dll
+ad2a4aa4f8d8bd120aedddef9cdecccd8e310d8ec7f21eee120245c068907136  build/bin/WebProbe/release_net11.0/System.Text.Xml.CoreWCF.dll
+b9120e3a2d537bea508a5c4fbeac23de8595a81cb8d7d465bb82e17d90cef267  build/bin/WebProbe/release_net11.0/CoreWCF.Primitives.dll
