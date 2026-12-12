@@ -93,3 +93,42 @@ The sample manifests cover the timed CSVs, commit/tree and SDK identities
 and application assembly manifests. The trace hashes identify the separate
 local captures. The repository includes reductions and loss counts only.
 Repeat the trace stage to inspect the raw allocation stacks.
+
+## Allocation regression control
+
+The suite's former flat-root check compared a single operation per type after
+one warm-up and required a difference of at least 100 bytes. It failed in a
+full Release run at `6af0421` on both targets, including 2,784 B flat versus
+2,504 B nested on one target. The same production sources passed the check
+in a previous full run. A separate allocation probe showed the default
+options now select the reflection fast plan for **both** models and bypass
+the general writer's cycle tracking. The single-operation difference is
+sensitive to setup and cannot measure whether a HashSet was created.
+
+Three fresh processes per target per revision, with flat first, gave these
+thread allocation counts in bytes. Baseline `799c493` and candidate `6af0421`
+agreed in all 12 processes.
+
+|Runtime|Call 2, flat / nested|Calls 3–65, flat / nested|
+|---|---:|---:|
+|10.0.8|3,224 / 3,360|64 / 144|
+|11.0.1|3,232 / 3,368|64 / 144|
+
+The test retains default wire checks. It now exercises the general writer
+with cycle handling enabled, checks the two metadata flags and absence of
+fast plans, omits the null child to avoid measuring extra XML, warms 16
+pairs, and keeps the 100 B/op minimum difference over 64 calls. The
+standalone diagnostic also has a general writer control with the default
+nil child emission. Only its first, flat-first default pass models the
+old invocation order.
+
+After building each checkout in Release, run from this folder using a
+different external directory per checkout. Repeat the process invocation
+three times per runtime.
+
+~~~bash
+dotnet build Flat -c Release -p:Inputs="$source_root/src/System.Text.Xml/bin/Release" --artifacts-path "$artifacts"
+for n in 10 11; do
+  dotnet "$artifacts/bin/Flat/release_net$n.0/Flat.dll"
+done
+~~~
