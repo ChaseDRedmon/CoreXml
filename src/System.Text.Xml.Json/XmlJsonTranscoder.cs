@@ -13,6 +13,12 @@ namespace System.Text.Xml.Json;
 /// </remarks>
 public sealed class XmlJsonTranscoder
 {
+    private static readonly StreamPipeReaderOptions s_reader = new(leaveOpen: true);
+    private static readonly StreamPipeWriterOptions s_writer = new(leaveOpen: true);
+    // Replaying a FHIR entry window can append an entire Bundle before the
+    // next flush. Coalesce small tags in 16 KiB segments on owned adapters.
+    private static readonly StreamPipeWriterOptions s_bundleWriter = new(minimumBufferSize: 16 * 1024, leaveOpen: true);
+
     private readonly XmlJsonTranscodeOptions _options;
     private readonly Field? _root;
     private readonly bool _fhir;
@@ -121,10 +127,12 @@ public sealed class XmlJsonTranscoder
     {
         ArgumentNullException.ThrowIfNull(input);
         ArgumentNullException.ThrowIfNull(output);
-        PipeReader reader = PipeReader.Create(input, new StreamPipeReaderOptions(leaveOpen: true));
+        PipeReader reader = PipeReader.Create(input, s_reader);
         try
         {
-            PipeWriter writer = PipeWriter.Create(output, new StreamPipeWriterOptions(leaveOpen: true));
+            StreamPipeWriterOptions writerOptions = _fhir && !fromXml && _options.MaxBufferedBytes >= 16 * 1024
+                ? s_bundleWriter : s_writer;
+            PipeWriter writer = PipeWriter.Create(output, writerOptions);
             try
             {
                 await ConvertAsync(reader, writer, fromXml, cancellationToken).ConfigureAwait(false);

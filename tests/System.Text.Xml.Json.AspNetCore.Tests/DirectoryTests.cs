@@ -274,6 +274,33 @@ public sealed class DirectoryTests
     public void Rejects_ambiguous_or_unsupported_XML(string value) =>
         Assert.Throws<InvalidDataException>(() => Map(Encoding.UTF8.GetBytes(value), fromXml: true));
 
+    [Theory]
+    [InlineData(8192)]
+    [InlineData(1048576)]
+    public async Task Stream_adapters_preserve_data_and_ownership_under_concurrent_use(int window)
+    {
+        byte[] xml = XmlSerializer.SerializeToUtf8Bytes(FhirDirectoryFixtures.CreateDirectoryBundle(50), FhirDirectoryXmlContext.Default);
+        var map = XmlJsonTranscoder.ForFhirR4Directory(new() { MaxBufferedBytes = window });
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
+        await Task.WhenAll(ExchangeAsync(), ExchangeAsync());
+
+        async Task ExchangeAsync()
+        {
+            await Task.Yield();
+            await using var source = new MemoryStream(xml, writable: false);
+            await using var json = new MemoryStream();
+            await using var destination = new MemoryStream();
+            await map.XmlToJsonAsync(source, json, timeout.Token);
+            Assert.True(source.CanRead);
+            Assert.True(json.CanWrite);
+            json.Position = 0;
+            await map.JsonToXmlAsync(json, destination, timeout.Token);
+            Assert.True(json.CanRead);
+            Assert.True(destination.CanWrite);
+            Equivalent(xml, destination.ToArray());
+        }
+    }
+
     [Fact]
     public void Shipping_assemblies_do_not_reference_models_or_document_trees()
     {
