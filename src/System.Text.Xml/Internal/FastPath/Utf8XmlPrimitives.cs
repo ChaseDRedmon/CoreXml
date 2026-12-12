@@ -438,10 +438,10 @@ internal static class Utf8XmlPrimitives
         return Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length;
     }
 
-    internal static bool TryParseXmlDouble(ReadOnlySpan<byte> trimmed, out double value, bool allowPositiveInf = false)
+    internal static bool TryParseXmlDouble(ReadOnlySpan<byte> trimmed, out double value)
     {
         if (trimmed.IsEmpty) { value = 0; return false; }
-        if (trimmed.SequenceEqual("INF"u8) || (allowPositiveInf && trimmed.SequenceEqual("+INF"u8))) { value = double.PositiveInfinity; return true; }
+        if (trimmed.SequenceEqual("INF"u8)) { value = double.PositiveInfinity; return true; }
         if (trimmed.SequenceEqual("-INF"u8)) { value = double.NegativeInfinity; return true; }
         if (trimmed.SequenceEqual("NaN"u8)) { value = double.NaN; return true; }
         // Reject non-XSD case-insensitive "infinity"/"inf"/"nan" accepted by Utf8Parser.
@@ -449,10 +449,10 @@ internal static class Utf8XmlPrimitives
         return Utf8Parser.TryParse(trimmed, out value, out int consumed) && consumed == trimmed.Length;
     }
 
-    internal static bool TryParseXmlSingle(ReadOnlySpan<byte> trimmed, out float value, bool allowPositiveInf = false)
+    internal static bool TryParseXmlSingle(ReadOnlySpan<byte> trimmed, out float value)
     {
         if (trimmed.IsEmpty) { value = 0; return false; }
-        if (trimmed.SequenceEqual("INF"u8) || (allowPositiveInf && trimmed.SequenceEqual("+INF"u8))) { value = float.PositiveInfinity; return true; }
+        if (trimmed.SequenceEqual("INF"u8)) { value = float.PositiveInfinity; return true; }
         if (trimmed.SequenceEqual("-INF"u8)) { value = float.NegativeInfinity; return true; }
         if (trimmed.SequenceEqual("NaN"u8)) { value = float.NaN; return true; }
         // Reject non-XSD case-insensitive "infinity"/"inf"/"nan" accepted by Utf8Parser.

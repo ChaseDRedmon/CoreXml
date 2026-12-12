@@ -1,0 +1,102 @@
+using System.Text;
+using System.Text.Xml;
+using Xunit;
+
+namespace SystemTextXml.Tests;
+
+public sealed partial class MemoryBackedStreamsTests
+{
+    [Theory]
+    [InlineData(24)]
+    [InlineData(25)]
+    [InlineData(256)]
+    [InlineData(4096)]
+    public void Wide_start_tags_find_inline_and_spilled_duplicates(int count)
+    {
+        string attributes = string.Concat(Enumerable.Range(0, count).Select(i => $" a{i}='v'"));
+        string prefix = $"<r{attributes}";
+        var state = new Utf8XmlReaderState(new Utf8XmlReaderOptions { MaxAttributes = count + 1 });
+        foreach (bool segmented in new[] { false, true })
+        {
+            Assert.Equal(count + 2, CountAttributes($"{prefix} A0='v'><x a0='new'/></r>", state, segmented));
+            foreach (int index in new[] { 0, 23, count - 1 })
+            {
+                string duplicate = $"{prefix} a{index}='other'/>";
+                Assert.Equal("Duplicate attribute name.",
+                    Assert.Throws<FormatException>(() => CountAttributes(duplicate, state, segmented)).Message);
+                var limit = new Utf8XmlReaderState(new Utf8XmlReaderOptions { MaxAttributes = count });
+                Assert.Throws<InvalidOperationException>(() => CountAttributes(duplicate, limit, segmented));
+            }
+        }
+    }
+
+    [Fact]
+    public void Overflow_names_and_state_snapshots_preserve_exact_bytes_and_independent_continuations()
+    {
+        string large = new('x', 300);
+        string prefix = $"<r {large}='value' é='1' e\u0301='2' v='3'";
+        var reader = new Utf8XmlReader(Encoding.UTF8.GetBytes(prefix), isFinalBlock: false);
+        while (reader.Read()) { }
+        Assert.Equal(Encoding.UTF8.GetByteCount(prefix), reader.BytesConsumed);
+        var state = reader.CurrentState;
+        foreach (bool segmented in new[] { false, true })
+        {
+            Assert.Equal(1, CountAttributes($" {large}y='4'/>", state, segmented));
+            Assert.Equal(1, CountAttributes($" {large}y='4'/>", state, segmented));
+            foreach (string name in new[] { large, "é", "v" })
+                Assert.Throws<FormatException>(() => CountAttributes($" {name}='4'/>", state, segmented));
+        }
+        Assert.Equal(1, CountAttributes(" v2='4'/>", reader.CurrentState, false));
+    }
+
+    [Fact]
+    public void Failed_skip_restores_the_original_spilled_attribute_set()
+    {
+        string prefix = "<r" + string.Concat(Enumerable.Range(0, 30).Select(i => $" a{i}='x'"));
+        var reader = new Utf8XmlReader(Encoding.UTF8.GetBytes(prefix + " extra='y'><x>"), isFinalBlock: false);
+        Assert.True(reader.Read());
+        for (int i = 0; i < 30; i++) Assert.True(reader.Read());
+        long before = reader.BytesConsumed;
+        Assert.False(reader.TrySkip());
+        Assert.Equal(before, reader.BytesConsumed);
+        Assert.True(reader.Read());
+        Assert.True(reader.NameEquals("extra"u8));
+        var state = reader.CurrentState;
+        Assert.Throws<FormatException>(() => CountAttributes(" a29='again'/>", state, false));
+    }
+
+    private static int CountAttributes(string xml, Utf8XmlReaderState state, bool segmented)
+    {
+        byte[] data = Encoding.UTF8.GetBytes(xml);
+        var reader = segmented
+            ? new Utf8XmlReader(BuildSegmentedSequence(data, [1, 3, 2], includeEmptySegments: true), state: state)
+            : new Utf8XmlReader(data, state: state);
+        int count = 0;
+        while (reader.Read())
+            if (reader.TokenType == XmlTokenType.Attribute) count++;
+        return count;
+    }
+
+    [Fact]
+    public void Two_dozen_short_attribute_names_allocate_nothing()
+    {
+        byte[] data = Encoding.UTF8.GetBytes("<r" +
+            string.Concat(Enumerable.Range(0, 24).Select(i => $" a{i}=''")) + "/>");
+        Consume(data);
+        long before = GC.GetAllocatedBytesForCurrentThread();
+        int total = 0;
+        for (int i = 0; i < 64; i++) total += Consume(data);
+        long allocated = GC.GetAllocatedBytesForCurrentThread() - before;
+        Assert.Equal(24 * 64, total);
+        Assert.Equal(0, allocated);
+
+        static int Consume(byte[] data)
+        {
+            int count = 0;
+            var reader = new Utf8XmlReader(data);
+            while (reader.Read())
+                if (reader.TokenType == XmlTokenType.Attribute) count++;
+            return count;
+        }
+    }
+}

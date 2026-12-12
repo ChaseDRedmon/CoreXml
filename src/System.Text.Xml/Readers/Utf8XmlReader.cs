@@ -121,7 +121,7 @@ public readonly struct Utf8XmlReaderState
     internal readonly int _depth;
     internal readonly int _attrCount;
     internal readonly InlineNameStack _elementStack;
-    internal readonly InlineNameStack _attributeNames;
+    internal readonly AttributeNames _attributeNames;
 
     public Utf8XmlReaderState(Utf8XmlReaderOptions options = default)
     {
@@ -141,7 +141,7 @@ public readonly struct Utf8XmlReaderState
         int depth,
         int attrCount,
         in InlineNameStack elementStack,
-        in InlineNameStack attributeNames)
+        in AttributeNames attributeNames)
     {
         _options = options;
         _phase = phase;
@@ -233,28 +233,6 @@ public readonly struct Utf8XmlReaderState
             }
         }
 
-        public readonly bool Contains(ReadOnlySpan<byte> name)
-        {
-            ReadOnlySpan<byte> buf = _bytes;
-            int offset = 0;
-            for (int i = 0; i < _inlineCount; i++)
-            {
-                int len = _lengths[i];
-                if (len == name.Length && buf.Slice(offset, len).SequenceEqual(name))
-                    return true;
-                offset += len;
-            }
-            if (_overflow is { Count: > 0 } ov)
-            {
-                for (int i = 0; i < ov.Count; i++)
-                {
-                    if (ov[i].AsSpan().SequenceEqual(name))
-                        return true;
-                }
-            }
-            return false;
-        }
-
         public byte[]? PopOverflowOrNull()
         {
             if (_overflow is { Count: > 0 } ov)
@@ -272,6 +250,49 @@ public readonly struct Utf8XmlReaderState
             return null;
         }
 
+        public readonly InlineNameStack CloneIfOverflow()
+        {
+            if (_overflow is null) return this;
+            InlineNameStack copy = this;
+            copy._overflow = new List<byte[]>(_overflow);
+            return copy;
+        }
+    }
+
+    // Attribute names need membership rather than element-stack ordering.
+    // Keep exactly the old inline budgets and allocate an index only on spill.
+    internal struct AttributeNames
+    {
+        private NameBytes256 _bytes;
+        private NameLengths24 _lengths;
+        private int _inlineCount;
+        private int _inlineBytesUsed;
+        private HashSet<byte[]>? _overflow;
+
+        public bool TryAdd(ReadOnlySpan<byte> name)
+        {
+            ReadOnlySpan<byte> buf = _bytes;
+            int offset = 0;
+            for (int i = 0; i < _inlineCount; i++)
+            {
+                int len = _lengths[i];
+                if (len == name.Length && buf.Slice(offset, len).SequenceEqual(name))
+                    return false;
+                offset += len;
+            }
+
+            if (_overflow is null && _inlineCount < 24 && name.Length <= 255 && name.Length <= 256 - _inlineBytesUsed)
+            {
+                name.CopyTo(((Span<byte>)_bytes).Slice(_inlineBytesUsed, name.Length));
+                _lengths[_inlineCount++] = (byte)name.Length;
+                _inlineBytesUsed += name.Length;
+                return true;
+            }
+
+            _overflow ??= new HashSet<byte[]>(NameComparer.Instance);
+            return _overflow.GetAlternateLookup<ReadOnlySpan<byte>>().Add(name);
+        }
+
         public void Clear()
         {
             _inlineCount = 0;
@@ -279,12 +300,30 @@ public readonly struct Utf8XmlReaderState
             _overflow = null;
         }
 
-        public readonly InlineNameStack CloneIfOverflow()
+        public readonly AttributeNames CloneIfOverflow()
         {
             if (_overflow is null) return this;
-            InlineNameStack copy = this;
-            copy._overflow = new List<byte[]>(_overflow);
+            AttributeNames copy = this;
+            // Owned arrays are immutable. A saved state must never see a later insertion.
+            copy._overflow = new HashSet<byte[]>(_overflow, NameComparer.Instance);
             return copy;
+        }
+
+        private sealed class NameComparer : IEqualityComparer<byte[]>, IAlternateEqualityComparer<ReadOnlySpan<byte>, byte[]>
+        {
+            internal static readonly NameComparer Instance = new();
+
+            public bool Equals(byte[]? x, byte[]? y) => x.AsSpan().SequenceEqual(y);
+            public bool Equals(ReadOnlySpan<byte> alternate, byte[] other) => alternate.SequenceEqual(other);
+            public byte[] Create(ReadOnlySpan<byte> alternate) => alternate.ToArray();
+            public int GetHashCode(byte[] obj) => GetHashCode(obj.AsSpan());
+
+            public int GetHashCode(ReadOnlySpan<byte> alternate)
+            {
+                var hash = new HashCode();
+                hash.AddBytes(alternate);
+                return hash.ToHashCode();
+            }
         }
     }
 }
@@ -388,7 +427,7 @@ public ref partial struct Utf8XmlReader
     private int _depth;
     private int _attrCount;
     private Utf8XmlReaderState.InlineNameStack _elementStack;
-    private Utf8XmlReaderState.InlineNameStack _attributeNames;
+    private Utf8XmlReaderState.AttributeNames _attributeNames;
 
     // Synthetic end-element name buffer (copied from _elementStack on self-closing tags).
     private Utf8XmlReaderState.NameBytes256 _syntheticEndNameBuf;
@@ -509,7 +548,7 @@ public ref partial struct Utf8XmlReader
         get
         {
             Utf8XmlReaderState.InlineNameStack elemCopy = _elementStack.CloneIfOverflow();
-            Utf8XmlReaderState.InlineNameStack attrCopy = _attributeNames.CloneIfOverflow();
+            Utf8XmlReaderState.AttributeNames attrCopy = _attributeNames.CloneIfOverflow();
             return new(_options, _phase, _docFlags, _depth, _attrCount, in elemCopy, in attrCopy);
         }
     }
@@ -1077,9 +1116,8 @@ public ref partial struct Utf8XmlReader
             ValidateTagName(attrName, out int colonIndex);
             if (_attrCount >= _options.MaxAttributes)
                 ThrowHelper.ThrowAttributeQuotaExceeded();
-            if (_attributeNames.Contains(attrName))
+            if (!_attributeNames.TryAdd(attrName))
                 ThrowHelper.ThrowFormatException("Duplicate attribute name.");
-            _attributeNames.Push(attrName);
             _attrCount++;
 
             _tokenType = XmlTokenType.Attribute;
@@ -2206,9 +2244,8 @@ public ref partial struct Utf8XmlReader
             ReadOnlySpan<byte> span = nameSeq.FirstSpan;
             if (!XmlNameCharacters.TryValidateUtf8QName(span, _fourthEdition, out int colonIndex))
                 ThrowHelper.ThrowFormatException("Invalid XML name.");
-            if (_attributeNames.Contains(span))
+            if (!_attributeNames.TryAdd(span))
                 ThrowHelper.ThrowFormatException("Duplicate attribute name.");
-            _attributeNames.Push(span);
             return colonIndex;
         }
         int len = (int)nameSeq.Length;
@@ -2218,9 +2255,8 @@ public ref partial struct Utf8XmlReader
             nameSeq.CopyTo(tmp);
             if (!XmlNameCharacters.TryValidateUtf8QName(tmp, _fourthEdition, out int colonIndex))
                 ThrowHelper.ThrowFormatException("Invalid XML name.");
-            if (_attributeNames.Contains(tmp))
+            if (!_attributeNames.TryAdd(tmp))
                 ThrowHelper.ThrowFormatException("Duplicate attribute name.");
-            _attributeNames.Push(tmp);
             return colonIndex;
         }
         byte[] rented = ArrayPool<byte>.Shared.Rent(len);
@@ -2230,9 +2266,8 @@ public ref partial struct Utf8XmlReader
             nameSeq.CopyTo(tmp);
             if (!XmlNameCharacters.TryValidateUtf8QName(tmp, _fourthEdition, out int colonIndex))
                 ThrowHelper.ThrowFormatException("Invalid XML name.");
-            if (_attributeNames.Contains(tmp))
+            if (!_attributeNames.TryAdd(tmp))
                 ThrowHelper.ThrowFormatException("Duplicate attribute name.");
-            _attributeNames.Push(tmp);
             return colonIndex;
         }
         finally { ArrayPool<byte>.Shared.Return(rented); }
