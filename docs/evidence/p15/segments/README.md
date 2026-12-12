@@ -1,5 +1,10 @@
 # Bounded decoding and segmented XML text
 
+See the [reader follow-up](../reader-state/README.md) for the fixed costs of
+4 KiB reads, the remaining UTF-8 controls and paired .NET 11 Kestrel and direct
+measurements with 64, 128 and 256 MiB managed heaps.
+
+
 [#627](https://github.com/ChaseDRedmon/System.Text.Xml/issues/627) has two separate memory costs.
 The streaming decoder converts the requested charset into UTF-8. Then the asynchronous binder has
 to construct model values from XML tokens that can span multiple input segments.
