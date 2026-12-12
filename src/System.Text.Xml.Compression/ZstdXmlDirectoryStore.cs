@@ -147,19 +147,13 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
         Decoder? decoder = decompress ? Rent() : null;
         try
         {
+            // Keep segment hints local to the frame. A full 64 KiB hint raised
+            // per-request allocations in the Kestrel directory benchmark.
             int pending = 0;
-            // Stream-backed pipes can allocate a segment for each small size hint and
-            // issue one transport write per segment at flush. Request up to one bounded
-            // batch at its first write when we know the exact remaining representation.
-            // Filtered writes keep their entry-sized hints.
-            long left = keys is not null ? 0 : decompress ? XmlBytes : CompressedBytes;
-            int hint = (int)Math.Min(FlushSize, left);
             if (!decompress && Dictionary is { } dictionary && !dictionary.Header.IsEmpty)
             {
+                output.Write(dictionary.Header.Span);
                 pending = dictionary.Header.Length;
-                dictionary.Header.Span.CopyTo(output.GetSpan(Math.Max(pending, hint)));
-                output.Advance(pending);
-                hint = 0;
             }
 
             int count = keys?.Length ?? Count;
@@ -181,16 +175,15 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
                     if (decoder is null)
                     {
                         written = Math.Min(capacity, source.Length);
-                        source.Span[..written].CopyTo(output.GetSpan(Math.Max(written, hint)));
-                        output.Advance(written);
+                        output.Write(source.Span[..written]);
                         source = source[written..];
                         complete = source.IsEmpty;
                     }
                     else
                     {
                         capacity = Math.Min(capacity, Math.Max(remaining, 1));
-                        OperationStatus status = decoder.Codec.Decompress(source.Span,
-                            output.GetSpan(Math.Max(capacity, hint))[..capacity], out int consumed, out written);
+                        OperationStatus status = decoder.Codec.Decompress(source.Span, output.GetSpan(capacity)[..capacity],
+                            out int consumed, out written);
                         source = source[consumed..];
                         remaining -= written;
                         complete = status == OperationStatus.Done;
@@ -200,13 +193,10 @@ public sealed class ZstdXmlDirectoryStore<TKey> : IDisposable where TKey : notnu
                             throw new InvalidDataException("Unexpected stored frame length or status.");
                         output.Advance(written);
                     }
-                    hint = 0;
                     pending += written;
                     if (pending == FlushSize)
                     {
                         CheckFlush(await output.FlushAsync(cancellationToken).ConfigureAwait(false), cancellationToken);
-                        left = Math.Max(0, left - pending);
-                        hint = (int)Math.Min(FlushSize, left);
                         pending = 0;
                     }
                 }
