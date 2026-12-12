@@ -397,9 +397,7 @@ public static partial class XmlSerializer
             if (top.CollectText)
             {
                 InReaderPhase = true;
-                bool complete = !top.HasTextChunk && (buffer.IsSingleSegment
-                    ? buffer.FirstSpan[(int)reader.BytesConsumed..].StartsWith("</"u8)
-                    : new SequenceReader<byte>(buffer.Slice(reader.Position)).IsNext("</"u8));
+                bool complete = !top.HasTextChunk && EndsTextValue(ref reader, in buffer);
                 if (complete && !reader.HasValueSequence && (!reader.ValueIsEscaped || reader.ValueSpan.Length <= 512))
                     top.SingleText = reader.GetString();
                 else if (reader.HasValueSequence || reader.ValueIsEscaped)

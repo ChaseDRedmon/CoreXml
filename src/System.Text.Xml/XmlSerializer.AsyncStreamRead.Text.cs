@@ -8,9 +8,44 @@ public static partial class XmlSerializer
 {
     private sealed partial class StreamingDeserializer
     {
-        // A token with an immediately following close tag is the final string.
-        // Size it over validated text, then decode into that one allocation.
-        // Interrupted text still uses pages until the containing frame ends.
+        private static bool EndsTextValue(ref Utf8XmlReader reader, in ReadOnlySequence<byte> buffer)
+        {
+            if (buffer.IsSingleSegment)
+            {
+                int consumed = (int)reader.BytesConsumed;
+                if (buffer.FirstSpan[consumed..].StartsWith("</"u8)) return true;
+                return reader.ValueSpan.Length >= 4096 && EndsAfterMarkup(buffer.Slice(consumed));
+            }
+
+            var tail = buffer.Slice(reader.Position);
+            if (new SequenceReader<byte>(tail).IsNext("</"u8)) return true;
+            long length = reader.HasValueSequence ? reader.ValueSequence.Length : reader.ValueSpan.Length;
+            return length >= 4096 && EndsAfterMarkup(tail);
+        }
+
+        // A long final value can avoid paging even when a comment or PI
+        // precedes its close tag. Inspect only already available bytes.
+        // This cursor never advances the reader. It still validates every
+        // token and accounts for all markup against the document quota.
+        private static bool EndsAfterMarkup(ReadOnlySequence<byte> tail)
+        {
+            var cursor = new SequenceReader<byte>(tail.Slice(0, Math.Min(512, tail.Length)));
+            while (true)
+            {
+                if (cursor.IsNext("<!--"u8, advancePast: true))
+                {
+                    if (!cursor.TryReadTo(out ReadOnlySequence<byte> _, "-->"u8)) return false;
+                }
+                else if (cursor.IsNext("<?"u8, advancePast: true))
+                {
+                    if (!cursor.TryReadTo(out ReadOnlySequence<byte> _, "?>"u8)) return false;
+                }
+                else return cursor.IsNext("</"u8);
+            }
+        }
+
+        // Size a complete value over validated text, then decode into the
+        // final string. Interrupted text still uses pages until the frame ends.
         private string? ReadTextBlocks(ref Utf8XmlReader reader, bool complete, bool base64)
         {
             var sequence = reader.ValueSequence;
