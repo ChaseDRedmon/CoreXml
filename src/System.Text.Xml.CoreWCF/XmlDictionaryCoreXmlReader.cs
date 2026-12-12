@@ -49,12 +49,14 @@ namespace System.Text.Xml.CoreWCF
         private int _attributeIndex;
         private bool _servedAttribute;
         private char[] _numberBuffer;
+        private int _maxStringLength;
 
         internal void Reset(XmlDictionaryReader inner, string rootNameOverride, string stripContractNamespace, XmlSerializerOptions options = null)
         {
             _inner = inner;
             _baseDepth = inner.Depth;
             _maxArrayLength = inner.Quotas.MaxArrayLength;
+            _maxStringLength = inner.Quotas.MaxStringContentLength;
             _binaryBytes = 0;
             _maxDepth = options?.MaxDepth ?? int.MaxValue;
             _remainingText = options?.MaxCharactersInDocument ?? long.MaxValue;
@@ -71,7 +73,7 @@ namespace System.Text.Xml.CoreWCF
             ClearAttributes();
             _inner = null;
             _baseDepth = 0;
-            _maxArrayLength = _binaryBytes = _maxDepth = 0;
+            _maxArrayLength = _maxStringLength = _binaryBytes = _maxDepth = 0;
             _remainingText = 0;
             _rootNameOverride = null;
             _stripContractNamespace = null;
@@ -360,13 +362,14 @@ namespace System.Text.Xml.CoreWCF
         // and leading zeros. Typed dictionary conversions alone lose that length.
         private T ReadQuotaNumber<T>(NumberStyles styles) where T : struct, INumberBase<T>
         {
-            if (_inner.NodeType != XmlNodeType.Element || _inner.IsEmptyElement || !_inner.CanReadValueChunk)
+            XmlDictionaryReader input = _inner;
+            if (input.NodeType != XmlNodeType.Element || input.IsEmptyElement || !input.CanReadValueChunk)
                 return T.Parse(ReadElementContentAsString(), styles, NumberFormatInfo.InvariantInfo);
 
-            bool atRoot = _inner.Depth == _baseDepth;
-            int limit = _inner.Quotas.MaxStringContentLength;
+            bool atRoot = input.Depth == _baseDepth;
+            int limit = _maxStringLength;
             ClearAttributes();
-            _inner.ReadStartElement();
+            input.Read(); // On a non-empty start element.
 
             // Drain each plain text node to zero before advancing. A short
             // chunk need not be the last one, even on a dictionary reader.
@@ -375,10 +378,11 @@ namespace System.Text.Xml.CoreWCF
             StringBuilder spill = null;
             try
             {
-                while (_inner.NodeType == XmlNodeType.Text && _inner.ValueType == typeof(string))
+                XmlNodeType node = input.NodeType;
+                while (node == XmlNodeType.Text && input.ValueType == typeof(string))
                 {
                     int read;
-                    while ((read = _inner.ReadValueChunk(chars, used, chars.Length - used)) != 0)
+                    while ((read = input.ReadValueChunk(chars, used, chars.Length - used)) != 0)
                     {
                         used += read;
                         if (used < chars.Length - 1) continue;
@@ -387,23 +391,30 @@ namespace System.Text.Xml.CoreWCF
                         (spill ??= new StringBuilder()).Append(chars, 0, used);
                         used = 0;
                     }
-                    _inner.Read();
+                    input.Read();
+                    node = input.NodeType;
+                }
+
+                if (node == XmlNodeType.EndElement && spill is null)
+                {
+                    input.Read();
+                    ChargeNumberChunk(used, ref limit);
+                    AfterElement(atRoot);
+                    return T.Parse(chars.AsSpan(0, used), styles, NumberFormatInfo.InvariantInfo);
                 }
 
                 // Keep the dictionary reader's conversion of non-text values,
                 // CDATA and the remaining mixed content. ReadEndElement still
                 // rejects nested elements and advances beyond this scalar.
-                string tail = _inner.NodeType is XmlNodeType.EndElement or XmlNodeType.Element
-                    ? string.Empty : _inner.ReadContentAsString();
-                _inner.ReadEndElement();
+                string tail = node is XmlNodeType.EndElement or XmlNodeType.Element
+                    ? string.Empty : input.ReadContentAsString();
+                input.ReadEndElement();
                 ChargeNumberChunk(used, ref limit);
                 if (tail.Length != 0) ChargeNumberChunk(tail.Length, ref limit);
                 AfterElement(atRoot);
 
                 if (spill is not null)
                     return T.Parse(spill.Append(chars, 0, used).Append(tail).ToString(), styles, NumberFormatInfo.InvariantInfo);
-                if (tail.Length == 0)
-                    return T.Parse(chars.AsSpan(0, used), styles, NumberFormatInfo.InvariantInfo);
                 string text = used == 0 ? tail : string.Concat(chars.AsSpan(0, used), tail);
                 return T.Parse(text, styles, NumberFormatInfo.InvariantInfo);
             }
