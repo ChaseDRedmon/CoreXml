@@ -83,9 +83,12 @@ internal static class FhirTranscodeBenchmarks
                     string[] order = trial == 2 ? ["poco", "inline"] : ["inline", "poco"];
                     foreach (string mode in order)
                     {
+                        // In five fresh processes, 60 warmups left the first
+                        // 50-entry trial well below subsequent throughput.
+                        // Give both paths time to tier before each window.
                         E2eBenchmarkRow row = await BenchmarkMetrics.MeasureAsync(
                             "fhir-transcode", $"bundle-{count}", operation, mode, 1, input.Length,
-                            count == 50 ? 60 : 24, count == 50 ? 200 : 60,
+                            count == 50 ? 1_250 : 256, count == 50 ? 3_000 : 512,
                             () => ExchangeAsync(client, mode, input, fromXml, wire[mode])).ConfigureAwait(false);
                         results.Add((trial, row));
                         Console.WriteLine($"[fhir-json] Trial {trial} {mode}/{count}/{operation} {row.RequestsPerSecond:F1} req/s {row.AllocatedBytesPerReq:F0} B/req.");
