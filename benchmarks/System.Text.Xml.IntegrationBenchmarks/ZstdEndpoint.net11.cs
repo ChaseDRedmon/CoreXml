@@ -108,7 +108,8 @@ internal sealed class ZstdEndpoint : IAsyncDisposable
                 response.ContentType = "application/zstd";
                 response.Headers[PrivateId] = _dictionary.Id;
                 response.Headers.CacheControl = "no-store";
-                await _store!.WriteConcatenatedFramesAsync(response.BodyWriter, token);
+                response.ContentLength = _store!.CompressedBytes;
+                await _store.WriteConcatenatedFramesAsync(response.BodyWriter, token);
                 break;
             default:
                 // Synthetic, loopback-only, controlled peers. Tests supply
@@ -118,6 +119,9 @@ internal sealed class ZstdEndpoint : IAsyncDisposable
                     allowDictionary: true,
                     (coding, vary) =>
                     {
+                        // Whole snapshots know both lengths before the first write.
+                        // A filtered selection would need a different calculation.
+                        response.ContentLength = coding is null ? _store.XmlBytes : _store.CompressedBytes;
                         if (coding is not null) response.Headers.ContentEncoding = coding;
                         response.Headers.Append("Vary", vary);
                     }, token);
@@ -148,6 +152,10 @@ internal sealed class ZstdEndpoint : IAsyncDisposable
             if (response.Content.Headers.ContentEncoding.SingleOrDefault() != expected ||
                 response.Content.Headers.ContentType?.MediaType != mediaType)
                 throw new InvalidDataException($"Unexpected representation for {_mode}.");
+            if (_store is not null &&
+                (response.Content.Headers.ContentLength != (_mode == "identity" ? _store.XmlBytes : _store.CompressedBytes) ||
+                 response.Headers.TransferEncodingChunked == true))
+                throw new InvalidDataException($"Unexpected snapshot length or framing for {_mode}.");
             return response;
         }
         catch
