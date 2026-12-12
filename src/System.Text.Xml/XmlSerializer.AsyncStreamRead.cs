@@ -11,6 +11,19 @@ public static partial class XmlSerializer
 {
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
 
+    private static class StreamReaderOptions
+    {
+        // Only the common, immutable settings are shared. Keep custom sizes
+        // local to each read and leave initialization off synchronous paths.
+        private static readonly StreamPipeReaderOptions s_default = Create(16 * 1024);
+
+        private static StreamPipeReaderOptions Create(int bufferSize) =>
+            new(bufferSize: bufferSize, minimumReadSize: Math.Min(1024, bufferSize), leaveOpen: true);
+
+        internal static StreamPipeReaderOptions Get(int bufferSize) =>
+            bufferSize == s_default.BufferSize ? s_default : Create(bufferSize);
+    }
+
     /// <summary>Asynchronously deserializes an XML byte stream from a <see cref="PipeReader"/>.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
@@ -162,10 +175,7 @@ public static partial class XmlSerializer
             cancellationToken.ThrowIfCancellationRequested();
             return fastValue;
         }
-        var pipeReader = PipeReader.Create(source, new StreamPipeReaderOptions(
-            bufferSize: options.DefaultBufferSize,
-            minimumReadSize: Math.Min(1024, options.DefaultBufferSize),
-            leaveOpen: true));
+        var pipeReader = PipeReader.Create(source, StreamReaderOptions.Get(options.DefaultBufferSize));
         try
         {
             return await DeserializeFromPipeCoreAsync(pipeReader, returnType, root, resolvedInfo, hasExplicitTypeInfo, options, context, cancellationToken,
@@ -337,7 +347,7 @@ public static partial class XmlSerializer
             DeclarationMode = isTranscoded ? declarationMode :
                 allowLegacy ? ByteDeclarationMode.Utf8DocumentWithLegacy : ByteDeclarationMode.Utf8Document
         });
-        StreamingDeserializer? deserializer = null;
+        StreamingDeserializer.ReadWorkspace? workspace = null;
         try
         {
             while (true)
@@ -383,10 +393,7 @@ public static partial class XmlSerializer
                         {
                             reader.AdvanceTo(buffer.Start);
                             using var transcoding = new XmlTranscodingReadStream(reader.AsStream(leaveOpen: true), encoding);
-                            var transcodedPipe = PipeReader.Create(transcoding, new StreamPipeReaderOptions(
-                                bufferSize: options.DefaultBufferSize,
-                                minimumReadSize: Math.Min(1024, options.DefaultBufferSize),
-                                leaveOpen: true));
+                            var transcodedPipe = PipeReader.Create(transcoding, StreamReaderOptions.Get(options.DefaultBufferSize));
                             try
                             {
                                 return await DeserializeFromPipeCoreAsync(
@@ -439,12 +446,12 @@ public static partial class XmlSerializer
                     firstRead = false;
                 }
 
-                deserializer ??= new StreamingDeserializer(returnType, root, rootInfo, hasExplicitTypeInfo ? rootInfo : null, options);
+                workspace ??= StreamingDeserializer.ReadWorkspace.Rent(returnType, root, rootInfo, hasExplicitTypeInfo ? rootInfo : null, options);
                 SequencePosition consumed;
                 SequencePosition examined;
                 try
                 {
-                    ProcessStreamingBuffer(buffer, result.IsCompleted, ref state, deserializer, out consumed, out examined);
+                    ProcessStreamingBuffer(buffer, result.IsCompleted, ref state, ref workspace.Parser, out consumed, out examined);
                 }
                 catch
                 {
@@ -456,13 +463,13 @@ public static partial class XmlSerializer
                 if (result.IsCompleted)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    return deserializer.CompleteDocument();
+                    return workspace.Parser.CompleteDocument();
                 }
             }
         }
         finally
         {
-            deserializer?.Dispose();
+            workspace?.Dispose();
         }
     }
 
@@ -548,7 +555,7 @@ public static partial class XmlSerializer
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static void ProcessStreamingBuffer(ReadOnlySequence<byte> buffer, bool isFinalBlock,
-        ref Utf8XmlReaderState state, StreamingDeserializer deserializer,
+        ref Utf8XmlReaderState state, ref StreamingDeserializer deserializer,
         out SequencePosition consumed, out SequencePosition examined)
     {
         deserializer.BeginReaderPhase();

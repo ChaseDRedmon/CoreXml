@@ -6,7 +6,7 @@ namespace System.Text.Xml;
 
 public static partial class XmlSerializer
 {
-    private sealed partial class StreamingDeserializer
+    private partial struct StreamingDeserializer
     {
         private static bool EndsTextValue(ref Utf8XmlReader reader, in ReadOnlySequence<byte> buffer)
         {
