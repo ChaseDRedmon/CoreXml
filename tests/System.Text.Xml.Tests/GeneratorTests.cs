@@ -2718,6 +2718,54 @@ public sealed class GeneratorTests
     }
 
     [Fact]
+    public void Context_hint_at_the_filename_limit_keeps_the_original_encoding()
+    {
+        string ns = new string('N', 57);
+        var (_, run) = GenerateSources(HintModel, HintContext(ns, "C"), HintContext(ns, "CC"));
+        Assert.Empty(run.Diagnostics);
+        var names = Assert.Single(run.Results).GeneratedSources.Select(s => s.HintName).ToArray();
+        string exact = Convert.ToHexString(Encoding.BigEndianUnicode.GetBytes(ns + ".C")) + ".XmlSerializer.g.cs";
+        Assert.Equal(255, exact.Length);
+        Assert.Contains(exact, names, StringComparer.Ordinal);
+        Assert.Matches("^H[0-9A-F]{64}\\.XmlSerializer\\.g\\.cs$", Assert.Single(names, name => !string.Equals(name, exact, StringComparison.Ordinal)));
+    }
+
+    [Fact]
+    public void Long_hints_distinguish_case_and_qualified_name_boundaries_in_both_input_orders()
+    {
+        string ns = "Directory." + new string('X', 256);
+        string consumer = $$"""
+            public static class Consumer {
+                public static string Run() {
+                    var a = {{ns}}.A.B_Context.Default;
+                    var b = {{ns}}.A_B.Context.Default;
+                    var c = {{ns}}.A_B.ConText.Default;
+                    string wire = System.Text.Xml.XmlSerializer.Serialize(new Model { Value = 7 }, a);
+                    var copy = System.Text.Xml.XmlSerializer.Deserialize<Model>(wire, b)!;
+                    return System.Text.Xml.XmlSerializer.Serialize(copy, c);
+                }
+            }
+            """;
+        string[] input = [HintModel, HintContext(ns + ".A", "B_Context"),
+            HintContext(ns + ".A_B", "Context"), HintContext(ns + ".A_B", "ConText"), consumer];
+        Dictionary<string, string>? expected = null;
+        foreach (bool reverse in new[] { false, true })
+        {
+            var (output, run) = GenerateSources(reverse ? input.Reverse().ToArray() : input);
+            Assert.Empty(run.Diagnostics);
+            var result = Assert.Single(run.Results);
+            Assert.Null(result.Exception);
+            var files = result.GeneratedSources.ToDictionary(s => s.HintName, s => s.SourceText.ToString(), StringComparer.OrdinalIgnoreCase);
+            Assert.Equal(3, files.Count);
+            Assert.All(files.Keys, name => Assert.Matches("^H[0-9A-F]{64}\\.XmlSerializer\\.g\\.cs$", name));
+            if (expected is not null)
+                Assert.Equal(expected.OrderBy(p => p.Key, StringComparer.Ordinal), files.OrderBy(p => p.Key, StringComparer.Ordinal));
+            expected = files;
+            Assert.Equal("<wire><Value>7</Value></wire>", EmitHintConsumer(output));
+        }
+    }
+
+    [Fact]
     public void Same_context_partial_registrations_still_emit_one_source_in_either_order()
     {
         const string duplicate = "namespace A { [System.Text.Xml.Serialization.XmlSerializable(typeof(Model),TypeInfoPropertyName=\"Entry\")] public partial class Context { } }";

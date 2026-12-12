@@ -1,5 +1,6 @@
 using System.Globalization;
 using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
 using System.Text;
 using Microsoft.CodeAnalysis;
 
@@ -97,13 +98,22 @@ internal sealed class ModelSymbolCache
 
     private string ComputeSafeHint()
     {
+        const string suffix = ".XmlSerializer.g.cs";
         string display = _type.ToDisplayString();
-        var sb = new StringBuilder(display.Length * 4);
-        for (int i = 0; i < display.Length; i++)
+
+        // The SDK can write this hint as one filename. Preserve the original
+        // uppercase hex encoding whenever it fits in a 255-byte component.
+        if (display.Length <= (255 - suffix.Length) / 4)
         {
-            sb.Append(((int)display[i]).ToString("X4", CultureInfo.InvariantCulture));
+            Span<byte> bytes = stackalloc byte[display.Length * 2];
+            Encoding.BigEndianUnicode.GetBytes(display.AsSpan(), bytes);
+            return Convert.ToHexString(bytes) + suffix;
         }
-        return sb.ToString();
+
+        // H is outside the hex alphabet. Hash the complete ordinal identity,
+        // including case and separators, independent of host byte order.
+        var digest = SHA256.HashData(Encoding.BigEndianUnicode.GetBytes(display));
+        return "H" + Convert.ToHexString(digest) + suffix;
     }
 }
 
