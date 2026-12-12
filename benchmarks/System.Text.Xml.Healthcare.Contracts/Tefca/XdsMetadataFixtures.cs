@@ -177,7 +177,7 @@ public static class XdsMetadataFixtures
                 Errors = [new()
                 {
                     Severity = severity, ErrorCode = errorCode, CodeContext = context,
-                    Location = SyntheticResponderCommunityOid, Text = "Synthetic XCDR response",
+                    Location = SyntheticResponderCommunityOid,
                 }],
             },
         };

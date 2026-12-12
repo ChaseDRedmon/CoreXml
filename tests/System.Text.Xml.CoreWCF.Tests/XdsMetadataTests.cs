@@ -87,6 +87,8 @@ public sealed class XdsMetadataTests
                 case Iti80Action:
                     var delivery = gateway.LastDelivery.Request;
                     AssertDelivery(delivery, scenario);
+                    // IHE TF-3 4.2.4.1 narrows ebRS simple content to an empty body.
+                    Assert.All(result.Descendants(Rs + "RegistryError"), error => Assert.Empty(error.Nodes()));
                     foreach (var reader in Modes)
                     {
                         var response = Read<EbXmlRegistryResponse>(result, reader);
@@ -148,7 +150,7 @@ public sealed class XdsMetadataTests
         Assert.Equal(code is "DocumentQueued" ? Warning : Error, response.RegistryErrorList.HighestSeverity);
         Assert.Equal(response.RegistryErrorList.HighestSeverity, error.Severity);
         Assert.False(string.IsNullOrWhiteSpace(error.CodeContext));
-        Assert.Equal("Synthetic XCDR response", error.Text);
+        Assert.True(string.IsNullOrEmpty(error.Text));
         Assert.Equal(TefcaSyntheticFixtures.SyntheticResponderCommunityOid, error.Location);
     }
 
@@ -202,7 +204,10 @@ public sealed class XdsMetadataTests
         XElement retrieved = Write(genericReply, writer);
         Assert.Empty(retrieve.Descendants(XName.Get("HomeCommunityId", XdsB)));
         Assert.DoesNotContain(retrieved.Descendants(), x => x.Name.LocalName is "HomeCommunityId" or "NewRepositoryUniqueId" or "NewDocumentUniqueId");
+        // Generic ebRS allows text and an omitted highestSeverity. Keep this separate
+        // from the IHE receiver and never send this generic example as an XCDR reply.
         var warning = DeliveryResult("DocumentQueued");
+        warning.RegistryErrorList.Errors.Single().Text = "Generic ebRS text & detail";
         warning.RegistryErrorList.HighestSeverity = null;
         warning.ResponseSlotList = request.RequestSlotList;
         var delivery = Write(warning, writer);
@@ -229,7 +234,7 @@ public sealed class XdsMetadataTests
             Assert.Null(accepted.RegistryErrorList.HighestSeverity);
             var error = Assert.Single(accepted.RegistryErrorList.Errors);
             Assert.Equal(Warning, error.Severity);
-            Assert.Equal("Synthetic XCDR response", error.Text);
+            Assert.Equal("Generic ebRS text & detail", error.Text);
         }
     }
 
