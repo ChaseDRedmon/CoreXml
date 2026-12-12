@@ -1,6 +1,7 @@
 using System.Buffers;
 using System.Diagnostics.CodeAnalysis;
 using System.IO.Pipelines;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
 
@@ -9,17 +10,15 @@ namespace System.Text.Xml;
 public static partial class XmlSerializer
 {
     private const string XmlNamespace = "http://www.w3.org/XML/1998/namespace";
-    private static readonly UnicodeEncoding s_strictUtf16Le = new(bigEndian: false, byteOrderMark: false, throwOnInvalidBytes: true);
-    private static readonly UnicodeEncoding s_strictUtf16Be = new(bigEndian: true, byteOrderMark: false, throwOnInvalidBytes: true);
 
-    /// <summary>Asynchronously deserializes a UTF-8 XML document from a <see cref="PipeReader"/>.</summary>
+    /// <summary>Asynchronously deserializes an XML byte stream from a <see cref="PipeReader"/>.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static async ValueTask<T?> DeserializeAsync<T>(PipeReader utf8Xml, XmlSerializerOptions? options = null,
         CancellationToken cancellationToken = default) =>
         (T?)await DeserializeAsync(utf8Xml, typeof(T), options, cancellationToken).ConfigureAwait(false);
 
-    /// <summary>Asynchronously deserializes a UTF-8 XML document of <paramref name="returnType"/> from a <see cref="PipeReader"/>.</summary>
+    /// <summary>Asynchronously deserializes an XML byte stream of <paramref name="returnType"/> from a <see cref="PipeReader"/>.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static ValueTask<object?> DeserializeAsync(PipeReader utf8Xml, Type returnType, XmlSerializerOptions? options = null,
@@ -32,7 +31,7 @@ public static partial class XmlSerializer
         return StartStreamingFromPipeAsync(utf8Xml, returnType, options, rootInfo: null, context: null, cancellationToken);
     }
 
-    /// <summary>Asynchronously deserializes a UTF-8 XML document from a <see cref="PipeReader"/> using source-generated or custom context metadata.</summary>
+    /// <summary>Asynchronously deserializes an XML byte stream from a <see cref="PipeReader"/> using source-generated or custom context metadata.</summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static async ValueTask<T?> DeserializeAsync<T>(PipeReader utf8Xml, XmlSerializerContext context,
@@ -43,7 +42,7 @@ public static partial class XmlSerializer
         return (T?)await StartStreamingFromPipeAsync(utf8Xml, typeof(T), Prepare(context.Options), rootInfo: null, context, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Asynchronously deserializes a UTF-8 XML document of <paramref name="returnType"/> from a <see cref="PipeReader"/> using context metadata.</summary>
+    /// <summary>Asynchronously deserializes an XML byte stream of <paramref name="returnType"/> from a <see cref="PipeReader"/> using context metadata.</summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static ValueTask<object?> DeserializeAsync(PipeReader utf8Xml, Type returnType, XmlSerializerContext context,
@@ -56,7 +55,7 @@ public static partial class XmlSerializer
         return StartStreamingFromPipeAsync(utf8Xml, returnType, Prepare(context.Options), rootInfo: null, context, cancellationToken);
     }
 
-    /// <summary>Asynchronously deserializes a UTF-8 XML document from a <see cref="PipeReader"/> using explicit root metadata.</summary>
+    /// <summary>Asynchronously deserializes an XML byte stream from a <see cref="PipeReader"/> using explicit root metadata.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static async ValueTask<T?> DeserializeAsync<T>(PipeReader utf8Xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo,
@@ -69,7 +68,7 @@ public static partial class XmlSerializer
         return (T?)await StartStreamingFromPipeAsync(utf8Xml, typeof(T), options, typeInfo, context: null, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Asynchronously deserializes a UTF-8 XML document from a <see cref="PipeReader"/> using explicit root metadata.</summary>
+    /// <summary>Asynchronously deserializes an XML byte stream from a <see cref="PipeReader"/> using explicit root metadata.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static ValueTask<object?> DeserializeAsync(PipeReader utf8Xml, XmlSerializerOptions options, XmlTypeInfo typeInfo,
@@ -83,7 +82,7 @@ public static partial class XmlSerializer
         return StartStreamingFromPipeAsync(utf8Xml, type, options, typeInfo, context: null, cancellationToken);
     }
 
-    /// <summary>Asynchronously deserializes a UTF-8 XML document of <paramref name="returnType"/> from a <see cref="Stream"/>, leaving the stream open.</summary>
+    /// <summary>Asynchronously deserializes an XML byte stream of <paramref name="returnType"/> from a <see cref="Stream"/>, leaving the stream open.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static ValueTask<object?> DeserializeAsync(Stream xml, Type returnType, XmlSerializerOptions? options = null,
@@ -96,7 +95,7 @@ public static partial class XmlSerializer
         return StartStreamingFromStreamAsync(xml, returnType, options, rootInfo: null, context: null, cancellationToken);
     }
 
-    /// <summary>Asynchronously deserializes a UTF-8 XML document from a <see cref="Stream"/> using context metadata, leaving the stream open.</summary>
+    /// <summary>Asynchronously deserializes an XML byte stream from a <see cref="Stream"/> using context metadata, leaving the stream open.</summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static async ValueTask<T?> DeserializeAsync<T>(Stream xml, XmlSerializerContext context,
@@ -107,7 +106,7 @@ public static partial class XmlSerializer
         return (T?)await StartStreamingFromStreamAsync(xml, typeof(T), Prepare(context.Options), rootInfo: null, context, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Asynchronously deserializes a UTF-8 XML document of <paramref name="returnType"/> from a <see cref="Stream"/> using context metadata, leaving the stream open.</summary>
+    /// <summary>Asynchronously deserializes an XML byte stream of <paramref name="returnType"/> from a <see cref="Stream"/> using context metadata, leaving the stream open.</summary>
     [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     [UnconditionalSuppressMessage("AotAnalysis", "IL3050", Justification = "XmlSerializerContext binds a non-null TypeInfoResolver whose source-generated contracts and collection/enum roots are statically preserved.")]
     public static ValueTask<object?> DeserializeAsync(Stream xml, Type returnType, XmlSerializerContext context,
@@ -120,7 +119,7 @@ public static partial class XmlSerializer
         return StartStreamingFromStreamAsync(xml, returnType, Prepare(context.Options), rootInfo: null, context, cancellationToken);
     }
 
-    /// <summary>Asynchronously deserializes a UTF-8 XML document from a <see cref="Stream"/> using explicit root metadata, leaving the stream open.</summary>
+    /// <summary>Asynchronously deserializes an XML byte stream from a <see cref="Stream"/> using explicit root metadata, leaving the stream open.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static async ValueTask<T?> DeserializeAsync<T>(Stream xml, XmlSerializerOptions options, XmlTypeInfo<T> typeInfo,
@@ -133,7 +132,7 @@ public static partial class XmlSerializer
         return (T?)await StartStreamingFromStreamAsync(xml, typeof(T), options, typeInfo, context: null, cancellationToken).ConfigureAwait(false);
     }
 
-    /// <summary>Asynchronously deserializes a UTF-8 XML document from a <see cref="Stream"/> using explicit root metadata, leaving the stream open.</summary>
+    /// <summary>Asynchronously deserializes an XML byte stream from a <see cref="Stream"/> using explicit root metadata, leaving the stream open.</summary>
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     public static ValueTask<object?> DeserializeAsync(Stream xml, XmlSerializerOptions options, XmlTypeInfo typeInfo,
@@ -168,7 +167,8 @@ public static partial class XmlSerializer
             leaveOpen: true));
         try
         {
-            return await DeserializeFromPipeCoreAsync(pipeReader, returnType, root, resolvedInfo, hasExplicitTypeInfo, options, context, cancellationToken).ConfigureAwait(false);
+            return await DeserializeFromPipeCoreAsync(pipeReader, returnType, root, resolvedInfo, hasExplicitTypeInfo, options, context, cancellationToken,
+                xml is XmlTranscodingReadStream { IsTransport: true } ? ByteDeclarationMode.Transport : ByteDeclarationMode.None).ConfigureAwait(false);
         }
         finally
         {
@@ -251,7 +251,7 @@ public static partial class XmlSerializer
         XmlTypeInfo? explicitRootInfo, bool hasExplicitTypeInfo, XmlSerializerContext? context, out object? value)
     {
         value = null;
-        if (span.IsEmpty || HasUtf16Prefix(span))
+        if (span.IsEmpty || HasNonUtf8Signature(span))
             return false;
         if (span.Length > options.MaxCharactersFromEntities && span.IndexOf((byte)'&') >= 0)
             return false;
@@ -260,24 +260,8 @@ public static partial class XmlSerializer
         return Internal.ReflectionFastRead.TryDeserializeSpan(span, returnType, options, explicitRootInfo, out value);
     }
 
-    private static bool HasUtf16Prefix(ReadOnlySpan<byte> span)
-    {
-        if (span.Length >= 2)
-        {
-            if (span[0] == 0xFE && span[1] == 0xFF)
-                return true;
-            if (span[0] == 0xFF && span[1] == 0xFE)
-                return !(span.Length >= 4 && span[2] == 0x00 && span[3] == 0x00);
-        }
-        if (span.Length >= 4)
-        {
-            if (span[0] == 0x3C && span[1] == 0x00 && span[2] == 0x3F && span[3] == 0x00)
-                return true;
-            if (span[0] == 0x00 && span[1] == 0x3C && span[2] == 0x00 && span[3] == 0x3F)
-                return true;
-        }
-        return false;
-    }
+    private static bool HasNonUtf8Signature(ReadOnlySpan<byte> span) =>
+        span[0] is 0 or 0xFE or 0xFF or 0x4C || (span.Length >= 2 && span[1] == 0);
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
@@ -326,9 +310,9 @@ public static partial class XmlSerializer
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]
     private static async ValueTask<object?> DeserializeFromPipeCoreAsync(PipeReader reader, Type returnType, XmlExpandedName root,
         XmlTypeInfo? rootInfo, bool hasExplicitTypeInfo, XmlSerializerOptions options, XmlSerializerContext? context, CancellationToken cancellationToken,
-        Utf16DeclarationMode utf16Mode = Utf16DeclarationMode.None)
+        ByteDeclarationMode declarationMode = ByteDeclarationMode.None)
     {
-        bool isUtf16Transcoded = utf16Mode != Utf16DeclarationMode.None;
+        bool isTranscoded = declarationMode != ByteDeclarationMode.None;
         bool firstRead = true;
         Utf8XmlReaderState state = new(new Utf8XmlReaderOptions
         {
@@ -336,7 +320,8 @@ public static partial class XmlSerializer
             MaxDepth = options.MaxDepth,
             MaxAttributes = 256,
             MaxNameLength = 4096,
-            Utf16Mode = utf16Mode
+            DeclarationMode = isTranscoded ? declarationMode :
+                options.AllowLatin1AndWindows1252 ? ByteDeclarationMode.Utf8DocumentWithLegacy : ByteDeclarationMode.Utf8Document
         });
         StreamingDeserializer? deserializer = null;
         try
@@ -348,7 +333,7 @@ public static partial class XmlSerializer
                 {
                     result = await reader.ReadAsync(cancellationToken).ConfigureAwait(false);
                 }
-                catch (DecoderFallbackException ex) when (isUtf16Transcoded)
+                catch (DecoderFallbackException ex) when (isTranscoded && declarationMode != ByteDeclarationMode.Transport)
                 {
                     ThrowHelper.ThrowXmlProcessingException("Invalid UTF-16 byte sequence.", ex);
                 }
@@ -361,16 +346,26 @@ public static partial class XmlSerializer
 
                 if (firstRead)
                 {
-                    // Auto-detect UTF-16LE / UTF-16BE BOM or XML 1.0 Appendix F.1 BOM-less <?xml prefix
-                    // on first read (matches sync/stream UTF-16 contract, including .NET 11 StringStream)
-                    // without synchronous I/O or any overhead on UTF-8 inputs.
-                    if (!isUtf16Transcoded)
+                    // Select the physical encoding before any parser consumes bytes.
+                    // UTF-8 stays on the original pipe, including the contiguous fast path.
+                    if (!isTranscoded)
                     {
-                        if (TryCheckUtf16Prefix(buffer, result.IsCompleted, out Encoding? utf16Encoding, out Utf16DeclarationMode detectedUtf16Mode, out bool needMoreBytes))
+                        Encoding? encoding;
+                        ByteDeclarationMode detected;
+                        bool needMoreBytes;
+                        try
+                        {
+                            encoding = DetectEncoding(buffer, result.IsCompleted, options, out detected, out needMoreBytes);
+                        }
+                        catch
                         {
                             reader.AdvanceTo(buffer.Start);
-                            Stream transcoding = Encoding.CreateTranscodingStream(
-                                reader.AsStream(leaveOpen: true), utf16Encoding!, Encoding.UTF8, leaveOpen: true);
+                            throw;
+                        }
+                        if (encoding is not null)
+                        {
+                            reader.AdvanceTo(buffer.Start);
+                            using var transcoding = new XmlTranscodingReadStream(reader.AsStream(leaveOpen: true), encoding);
                             var transcodedPipe = PipeReader.Create(transcoding, new StreamPipeReaderOptions(
                                 bufferSize: options.DefaultBufferSize,
                                 minimumReadSize: Math.Min(1024, options.DefaultBufferSize),
@@ -378,12 +373,11 @@ public static partial class XmlSerializer
                             try
                             {
                                 return await DeserializeFromPipeCoreAsync(
-                                    transcodedPipe, returnType, root, rootInfo, hasExplicitTypeInfo, options, context, cancellationToken, detectedUtf16Mode).ConfigureAwait(false);
+                                    transcodedPipe, returnType, root, rootInfo, hasExplicitTypeInfo, options, context, cancellationToken, detected).ConfigureAwait(false);
                             }
                             finally
                             {
                                 await transcodedPipe.CompleteAsync().ConfigureAwait(false);
-                                await transcoding.DisposeAsync().ConfigureAwait(false);
                             }
                         }
                         if (needMoreBytes)
@@ -395,7 +389,7 @@ public static partial class XmlSerializer
 
                     // Contiguous single-segment fast path: when the entire UTF-8 payload arrives in one slab,
                     // dispatch directly to zero-copy generated or reflection FastXmlReader with zero streaming state-machine overhead.
-                    if (!isUtf16Transcoded && result.IsCompleted && buffer.IsSingleSegment && !buffer.IsEmpty &&
+                    if (!isTranscoded && result.IsCompleted && buffer.IsSingleSegment && !buffer.IsEmpty &&
                         buffer.FirstSpan.Length <= options.MaxCharactersInDocument &&
                         (buffer.FirstSpan.Length <= options.MaxCharactersFromEntities || buffer.FirstSpan.IndexOf((byte)'&') < 0))
                     {
@@ -428,7 +422,7 @@ public static partial class XmlSerializer
                     firstRead = false;
                 }
 
-                deserializer ??= new StreamingDeserializer(returnType, root, rootInfo, hasExplicitTypeInfo ? rootInfo : null, options, utf16Mode);
+                deserializer ??= new StreamingDeserializer(returnType, root, rootInfo, hasExplicitTypeInfo ? rootInfo : null, options);
                 SequencePosition consumed;
                 SequencePosition examined;
                 try
@@ -455,81 +449,84 @@ public static partial class XmlSerializer
         }
     }
 
-    private static bool TryCheckUtf16Prefix(ReadOnlySequence<byte> buffer, bool isCompleted, out Encoding? encoding, out Utf16DeclarationMode mode, out bool needMoreBytes)
+    private static Encoding? DetectEncoding(ReadOnlySequence<byte> buffer, bool completed, XmlSerializerOptions options,
+        out ByteDeclarationMode mode, out bool needMoreBytes)
     {
-        encoding = null;
-        mode = Utf16DeclarationMode.None;
+        mode = ByteDeclarationMode.None;
         needMoreBytes = false;
-        long len = buffer.Length;
-        if (len == 0)
+        ReadOnlySpan<byte> head = buffer.FirstSpan;
+        if (head is [(byte)'<', not 0, ..] && (head[1] != '?' || !options.AllowLatin1AndWindows1252))
+            return null;
+
+        Span<byte> prefix = stackalloc byte[6];
+        int length = (int)Math.Min(buffer.Length, prefix.Length);
+        buffer.Slice(0, length).CopyTo(prefix);
+        prefix = prefix[..length];
+        if (length == 0)
         {
-            needMoreBytes = !isCompleted;
-            return false;
+            needMoreBytes = !completed;
+            return null;
         }
 
-        int n = (int)Math.Min(len, 4);
-        Span<byte> prefix = stackalloc byte[4];
-        buffer.Slice(0, n).CopyTo(prefix);
-
-        if (n == 1)
+        if (!completed && length < 4 && (prefix[0] is 0 or 0xFF or 0xFE or 0x4C ||
+            prefix[0] == '<' && (length == 1 || prefix[1] == 0)))
         {
-            needMoreBytes = !isCompleted && prefix[0] is 0xFF or 0xFE or 0x3C or 0x00;
-            return false;
+            needMoreBytes = true;
+            return null;
         }
 
-        if (prefix[0] == 0xFE && prefix[1] == 0xFF)
+        if (Internal.Utf8XmlPrimitives.UnsupportedByteSignature(prefix))
+            ThrowHelper.ThrowXmlProcessingException("Unsupported XML byte signature/order.");
+        if (prefix is [0xFF, 0xFE, ..] or [0x3C, 0, 0x3F, 0, ..])
         {
-            encoding = s_strictUtf16Be;
-            mode = Utf16DeclarationMode.BomUtf16Be;
-            return true;
+            mode = prefix[0] == 0xFF ? ByteDeclarationMode.BomUtf16Le : ByteDeclarationMode.BomlessUtf16Le;
+            return XmlTranscodingReadStream.Utf16Le;
+        }
+        if (prefix is [0xFE, 0xFF, ..] or [0, 0x3C, 0, 0x3F, ..])
+        {
+            mode = prefix[0] == 0xFE ? ByteDeclarationMode.BomUtf16Be : ByteDeclarationMode.BomlessUtf16Be;
+            return XmlTranscodingReadStream.Utf16Be;
+        }
+        if (!options.AllowLatin1AndWindows1252 || !prefix.StartsWith("<?"u8)) return null;
+        if (length < 6)
+        {
+            needMoreBytes = !completed;
+            return null;
+        }
+        if (!prefix.StartsWith("<?xml"u8) || prefix[5] is not (0x20 or 9 or 10 or 13)) return null;
+
+        // An encoding declaration for either optional code page is itself ASCII.
+        // Probe the original segments without concatenating or changing the markup.
+        // The tokenizer still checks the full grammar and declaration against the decoder.
+        var cursor = new SequenceReader<byte>(buffer);
+        if (!cursor.TryReadTo(out ReadOnlySequence<byte> declaration, (byte)'>'))
+        {
+            if (buffer.Length > options.MaxCharactersInDocument)
+                ThrowHelper.ThrowXmlProcessingException("XML document exceeds maximum character limit.");
+            needMoreBytes = !completed;
+            return null;
         }
 
-        if (prefix[0] == 0xFF && prefix[1] == 0xFE)
-        {
-            if (n < 4 && !isCompleted)
-            {
-                needMoreBytes = true;
-                return false;
-            }
-            if (n == 4 && prefix[2] == 0x00 && prefix[3] == 0x00)
-                return false; // UTF-32LE BOM, not UTF-16LE.
-            encoding = s_strictUtf16Le;
-            mode = Utf16DeclarationMode.BomUtf16Le;
-            return true;
-        }
+        var attributes = new SequenceReader<byte>(declaration);
+        if (!attributes.TryReadTo(out ReadOnlySequence<byte> _, "encoding"u8)) return null;
+        attributes.AdvancePastAny(" \t\r\n"u8);
+        if (!attributes.TryRead(out byte equals) || equals != '=') return null;
+        attributes.AdvancePastAny(" \t\r\n"u8);
+        if (!attributes.TryRead(out byte quote) || quote is not (0x22 or 0x27) ||
+            !attributes.TryReadTo(out ReadOnlySequence<byte> name, quote) || name.Length > 12)
+            return null;
 
-        // XML 1.0 Appendix F.1 BOM-less UTF-16LE ("<?" = 3C 00 3F 00) and UTF-16BE ("<?" = 00 3C 00 3F).
-        if (prefix[0] == 0x3C && prefix[1] == 0x00)
+        Span<byte> label = stackalloc byte[12];
+        name.CopyTo(label);
+        mode = Utf8XmlReader.OptionalEncoding(label[..(int)name.Length]);
+        return mode switch
         {
-            if (n < 4 && !isCompleted)
-            {
-                needMoreBytes = true;
-                return false;
-            }
-            if (n == 4 && prefix[2] == 0x3F && prefix[3] == 0x00)
-            {
-                encoding = s_strictUtf16Le;
-                mode = Utf16DeclarationMode.BomlessUtf16Le;
-                return true;
-            }
-        }
-        else if (prefix[0] == 0x00 && prefix[1] == 0x3C)
-        {
-            if (n < 4 && !isCompleted)
-            {
-                needMoreBytes = true;
-                return false;
-            }
-            if (n == 4 && prefix[2] == 0x00 && prefix[3] == 0x3F)
-            {
-                encoding = s_strictUtf16Be;
-                mode = Utf16DeclarationMode.BomlessUtf16Be;
-                return true;
-            }
-        }
-
-        return false;
+            ByteDeclarationMode.Latin1 => Encoding.Latin1,
+            ByteDeclarationMode.Windows1252 => XmlTranscodingReadStream.Windows1252,
+            _ => null
+        };
     }
+
 
     [RequiresUnreferencedCode("Nested XML contracts may reflect over members removed by trimming.")]
     [RequiresDynamicCode("XML collection construction and nested contracts may require runtime code generation.")]

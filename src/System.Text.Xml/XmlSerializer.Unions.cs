@@ -2,6 +2,7 @@ using System.Buffers;
 using System.Globalization;
 using System.IO.Pipelines;
 using System.Text.Xml.Internal;
+using System.Text.Xml.Internal.Reader;
 using System.Text.Xml.Internal.Writer;
 using System.Text.Xml.Serialization;
 using System.Text.Xml.Serialization.Metadata;
@@ -1013,6 +1014,13 @@ public static partial class XmlSerializer
 
         ms.Position = 0;
         cancellationToken.ThrowIfCancellationRequested();
+        if (xml is XmlTranscodingReadStream { IsTransport: true })
+        {
+            // The union replay buffer contains UTF-8 from the transport decoder.
+            using var text = new StreamReader(ms, new UTF8Encoding(false, true), detectEncodingFromByteOrderMarks: false);
+            using CoreXmlReader decoded = options.CreateReader(text);
+            return ReadRoot(decoded, returnType, options, rootInfo);
+        }
         using CoreXmlReader reader = options.CreateReader(ms);
         return ReadRoot(reader, returnType, options, rootInfo);
     }

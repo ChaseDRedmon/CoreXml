@@ -150,33 +150,6 @@ public static partial class XmlSerializer
         }
     }
 
-    private static bool IsByteReaderDeclarationCompatible(ReadOnlySpan<byte> decl, Utf16DeclarationMode utf16Mode = Utf16DeclarationMode.None)
-    {
-        if (decl.IndexOf("1.1"u8) >= 0) return false;
-        int encIdx = decl.IndexOf("encoding"u8);
-        if (encIdx < 0)
-            return utf16Mode is not (Utf16DeclarationMode.BomlessUtf16Le or Utf16DeclarationMode.BomlessUtf16Be);
-        int i = encIdx + 8;
-        while (i < decl.Length && decl[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n') i++;
-        if (i >= decl.Length || decl[i] != (byte)'=') return false;
-        i++;
-        while (i < decl.Length && decl[i] is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n') i++;
-        if (i >= decl.Length || (decl[i] != (byte)'"' && decl[i] != (byte)'\'')) return false;
-        byte quote = decl[i++];
-        int start = i;
-        while (i < decl.Length && decl[i] != quote) i++;
-        if (i >= decl.Length) return false;
-        ReadOnlySpan<byte> enc = decl.Slice(start, i - start);
-        if (utf16Mode != Utf16DeclarationMode.None)
-            return Utf8XmlReader.IsValidUtf16EncodingDeclaration(enc, utf16Mode);
-        return enc.Length == 5 &&
-               (enc[0] | 0x20) == (byte)'u' &&
-               (enc[1] | 0x20) == (byte)'t' &&
-               (enc[2] | 0x20) == (byte)'f' &&
-               enc[3] == (byte)'-' &&
-               enc[4] == (byte)'8';
-    }
-
     // Shared production binding seam; callers supply prepared options and either an owned reader or a caller-owned CoreXmlReader.
     private static object? ReadRootCore(CoreXmlReader reader, Type type, XmlSerializerOptions options, XmlTypeInfo? rootInfo = null)
     {
