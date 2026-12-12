@@ -1,5 +1,20 @@
 # Performance probes
 
+## P7 and P12 measurements on .NET 10.0.8 and 11.0.1
+
+[Full results and scope](evidence/p7-p12/README.md) · [Per-workload comparison](evidence/p7-p12/pipelines.md) · [Latency and GC](evidence/p7-p12/latency.md) · [Reproduction commands](evidence/p7-p12/method.md)
+
+The fresh measurements cover the product before #584, the merged #587 baseline and the [combined P7/P12 candidate](evidence/p7-p12/revisions.md). We ran the 38 loopback workloads on both runtimes with native, reflection and generated modes. This includes ASP.NET Core MVC, CoreWCF SOAP 1.1, SOAP 1.2 with WS-Addressing, TEFCA, Carequality, Sequoia FHIR and the HTTP client. The [pipeline data](evidence/p7-p12/e2e-medians.csv) include three repetitions per mode, workload, revision and runtime. Historical P9 rows contain one run.
+
+| Allocation measure | Earlier baseline | Through #587 | P7/P12 candidate |
+|---|---:|---:|---:|
+| .NET 11.0.1 generated pipeline, geometric mean relative to the pre-#584 product | 100% | 82.42% | 82.01% |
+| .NET 11.0.1 reflection pipeline, same comparison | 100% | 82.11% | 82.24% |
+| .NET 11.0.1 UTF-8 HTTP read, 500 directory entries, one advertised CPU | — | 9,254,512 B | 2,287,448 B |
+| .NET 11.0.1 Windows-1252 HTTP read, same setup | — | 11,840,262 B | 2,287,624 B |
+
+The current [steady-state suite](evidence/p7-p12/pre-to-post.csv) has 367 paired .NET 10 cases and uses a longer warmup. For the historical comparison we also ran [16 unchanged DefaultJob cases](evidence/p7-p12/default-comparison.csv). Timing flags, early failure behavior and allocations that still grow with document size are described in the [results](evidence/p7-p12/README.md). These measurements use local source builds. The verified tree and the list of proposed changes are part of the evidence.
+
 ## Interpreting FHIR client results
 
 The `fhir-httpclient` `sync-50` workload measures GET through deserialization of 50 entries. Native copies the response into a `MemoryStream` before deserializing. The STX clients use `GetFromXmlAsync`. Timing and allocation include those different client paths. The operation does not independently measure the wire payload or time to response headers. Its CSV rows leave `response_bytes`, `mib_per_second` and `ttfb_p50_ms` empty. The console uses a dash for missing throughput. The separate `fhir-aspnetcore` GET rows measure transport directly.

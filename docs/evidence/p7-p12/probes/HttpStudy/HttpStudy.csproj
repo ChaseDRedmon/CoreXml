@@ -1,0 +1,16 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <EnableDefaultNoneItems>false</EnableDefaultNoneItems>
+    <TargetFrameworks>net10.0;net11.0</TargetFrameworks>
+    <ImplicitUsings>enable</ImplicitUsings><Nullable>enable</Nullable>
+    <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Reference Include="System.Text.Xml" HintPath="$(Inputs)/$(TargetFramework)/System.Text.Xml.dll" />
+    <Reference Include="System.Net.Http.Xml" HintPath="$(Inputs)/$(TargetFramework)/System.Net.Http.Xml.dll" />
+    <Reference Include="System.Text.Xml.Healthcare.Contracts" HintPath="$(Inputs)/$(TargetFramework)/System.Text.Xml.Healthcare.Contracts.dll" />
+    <Analyzer Include="$(Inputs)/System.Text.Xml.SourceGeneration.dll" />
+  </ItemGroup>
+</Project>
