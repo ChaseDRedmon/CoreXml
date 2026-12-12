@@ -3,7 +3,7 @@
 ## BenchmarkDotNet namespace-aware token matrix (#157)
 
 The separate `P4Performance.NamespaceTokenBench` family in `--bdn` uses the
-public `Utf8XmlReader`, `Utf8XmlStreamReader`, `Utf8XmlWriter` and
+public `Utf8XmlReader`, `Utf8XmlWriter` and
 `Utf8XmlStreamWriter`, and genuine
 native `System.Xml.XmlReader`/`XmlWriter` (no serializer or Core bridge). Five
 namespace-aware, escaped Unicode fixtures have 2/160/10,000/40,000/100,000 repeated items,
@@ -31,14 +31,19 @@ limits; no increased quota or alternate scanning path.
   output. Tracking is outside timing. The native baseline is synchronous; the
   public async route measures completed-memory transport and API overhead, not
   native async parity, physical I/O or an incomplete await.
-- ReadStream: both construct an operation-local MemoryStream over the same input,
-  native reader projects complete tokens, public reader collects all batches with
-  its 4096-byte buffer; each checks successful EOF and borrowed reader ownership
-  before disposing the stream it owns. Both return a complete event array.
-- ReadPush: public span and caller-owned stable 31-byte `ReadOnlySequence` segments,
-  one final feed with all bytes consumed. Segment chain construction is outside
-  timing; native has no direct push equivalent (do not treat stream as an identical
-  carrier). Span is the push baseline, native is the stream/write baseline.
+- In `ReadStream`, both readers project events from an operation-local MemoryStream.
+  The public reader starts with a 4,096-byte rental, preserves incomplete input
+  between reads and checks the consumed byte count. Both check EOF and borrowed
+  stream ownership, dispose their own stream and return a complete event array.
+- The historical `ReadPush` category now runs a pull reader over one span or a
+  caller-owned sequence of stable 31-byte segments. Both consume all bytes and
+  capture a single list callback per document, including the final flush (#588).
+  Segment construction stays outside timing. The span is the comparator for
+  the sequence. Native remains the comparator for stream reads and writes.
+
+The token projection changed in #498. Historical P4 rows include a different
+event representation. Compare sequence allocations on the same projector and
+include the returned event array in the measurement.
 
 ```sh
 dotnet run --project benchmarks/System.Text.Xml.Benchmarks -c Release --no-build -- --bdn --filter 'P4Performance.NamespaceTokenBench.*' --job Dry --noOverwrite --keepFiles
