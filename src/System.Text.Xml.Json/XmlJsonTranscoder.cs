@@ -15,6 +15,7 @@ public sealed class XmlJsonTranscoder
 {
     private readonly XmlJsonTranscodeOptions _options;
     private readonly Field? _root;
+    private readonly bool _fhir;
 
     /// <summary>Creates a convention mapping for documents without metadata.</summary>
     public XmlJsonTranscoder(XmlJsonTranscodeOptions? options = null)
@@ -23,6 +24,19 @@ public sealed class XmlJsonTranscoder
         if (_options.PropertyNamingPolicy is not null)
             throw new ArgumentException("Reversible naming policies require metadata.", nameof(options));
     }
+
+    private XmlJsonTranscoder(XmlJsonTranscodeOptions? options, bool fhir) : this(options)
+    {
+        if (!string.Equals(_options.AttributePrefix, "@", StringComparison.Ordinal) ||
+            !string.Equals(_options.TextKey, "#text", StringComparison.Ordinal) || _options.MaxDepth > 128)
+            throw new ArgumentException("FHIR uses fixed wire names and supports at most 128 XML levels.", nameof(options));
+        _fhir = fhir;
+    }
+
+    /// <summary>Creates a mapping for the FHIR R4 directory subset of Bundle, Organization, Endpoint and Location.</summary>
+    /// <remarks>Maps wire representations only. Does not validate clinical rules or arbitrary FHIR profiles.</remarks>
+    public static XmlJsonTranscoder ForFhirR4Directory(XmlJsonTranscodeOptions? options = null) =>
+        new(options, fhir: true);
 
     private XmlJsonTranscoder(XmlTypeInfo root, Func<Type, XmlTypeInfo?>? resolver, bool useMemberName,
         XmlJsonTranscodeOptions? options)
@@ -84,6 +98,7 @@ public sealed class XmlJsonTranscoder
     {
         ArgumentNullException.ThrowIfNull(output);
         var sink = new BoundedWriter(output, _options.MaxDocumentBytes);
+        if (_fhir) return fromXml ? new FhirXmlInput(sink, _options) : new FhirJsonInput(sink, _options);
         if (!fromXml) return new JsonInput(sink, _options, _root);
         return _root is null ? new ConventionInput(sink, _options) : new SchemaInput(sink, _options, _root);
     }
