@@ -202,7 +202,7 @@ public sealed class TefcaSoap12Tests
         // 1. ITI-55 (bare document-literal PRPA_IN201305UV02 over SOAP 1.2 + WS-Addressing 1.0)
         var iti55Req = TefcaSyntheticFixtures.CreateIti55Request();
         string iti55Body = StxSerializer.Serialize(iti55Req, TefcaXmlContext.Default);
-        string iti55RespXml = await PostSoap12Async(http, path, endpointUrl, TefcaNamespaces.Iti55Action, null, iti55Body);
+        string iti55RespXml = await PostSoap12Async(http, path, endpointUrl, TefcaNamespaces.Iti55Action, TefcaNamespaces.Iti55ReplyAction, null, iti55Body);
         string iti55BodyXml = ExtractSoap12BodyXml(iti55RespXml);
         var iti55Resp = StxSerializer.Deserialize<Iti55PatientDiscoveryResponse>(iti55BodyXml, TefcaXmlContext.Default);
         Assert.NotNull(iti55Resp);
@@ -212,7 +212,7 @@ public sealed class TefcaSoap12Tests
         // 2. ITI-38 (bare AdhocQueryRequest)
         var iti38Req = TefcaSyntheticFixtures.CreateIti38Request();
         string iti38Body = StxSerializer.Serialize(iti38Req, TefcaXmlContext.Default);
-        string iti38RespXml = await PostSoap12Async(http, path, endpointUrl, TefcaNamespaces.Iti38Action, null, iti38Body);
+        string iti38RespXml = await PostSoap12Async(http, path, endpointUrl, TefcaNamespaces.Iti38Action, TefcaNamespaces.Iti38ReplyAction, null, iti38Body);
         string iti38BodyXml = ExtractSoap12BodyXml(iti38RespXml);
         var iti38Resp = StxSerializer.Deserialize<Iti38AdhocQueryResponse>(iti38BodyXml, TefcaXmlContext.Default);
         Assert.NotNull(iti38Resp);
@@ -224,7 +224,7 @@ public sealed class TefcaSoap12Tests
         // 3. ITI-39 (bare RetrieveDocumentSetRequest -> Base64 DocumentResponse)
         var iti39Req = TefcaSyntheticFixtures.CreateIti39Request();
         string iti39Body = StxSerializer.Serialize(iti39Req, TefcaXmlContext.Default);
-        string iti39RespXml = await PostSoap12Async(http, path, endpointUrl, TefcaNamespaces.Iti39Action, null, iti39Body);
+        string iti39RespXml = await PostSoap12Async(http, path, endpointUrl, TefcaNamespaces.Iti39Action, TefcaNamespaces.Iti39ReplyAction, null, iti39Body);
         string iti39BodyXml = ExtractSoap12BodyXml(iti39RespXml);
         var iti39Resp = StxSerializer.Deserialize<Iti39RetrieveDocumentSetResponse>(iti39BodyXml, TefcaXmlContext.Default);
         Assert.NotNull(iti39Resp);
@@ -234,10 +234,10 @@ public sealed class TefcaSoap12Tests
             Assert.DoesNotContain("nil=\"true\"", iti39BodyXml, StringComparison.Ordinal);
 
         // 4. ITI-80 (bare ProvideAndRegisterDocumentSetRequest + xdr:homeCommunityBlock SOAP 1.2 header with s:mustUnderstand="1")
-        var iti80Req = TefcaSyntheticFixtures.CreateIti80Request(payloadSizeBytes: 30_000);
+        var iti80Req = TefcaSyntheticFixtures.CreateBenchmarkIti80Request(payloadSizeBytes: 30_000);
         string iti80Body = StxSerializer.Serialize(iti80Req, TefcaXmlContext.Default);
         string xdrHeader = $"<xdr:homeCommunityBlock xmlns:xdr=\"{TefcaNamespaces.Xdr}\" s:mustUnderstand=\"1\"><xdr:homeCommunityId>{TefcaSyntheticFixtures.SyntheticResponderCommunityOid}</xdr:homeCommunityId></xdr:homeCommunityBlock>";
-        string iti80RespXml = await PostSoap12Async(http, path, endpointUrl, TefcaNamespaces.Iti80Action, xdrHeader, iti80Body);
+        string iti80RespXml = await PostSoap12Async(http, path, endpointUrl, TefcaNamespaces.Iti80Action, TefcaNamespaces.Iti80ReplyAction, xdrHeader, iti80Body);
         string iti80BodyXml = ExtractSoap12BodyXml(iti80RespXml);
         var iti80Resp = StxSerializer.Deserialize<EbXmlRegistryResponse>(iti80BodyXml, TefcaXmlContext.Default);
         Assert.NotNull(iti80Resp);
@@ -257,14 +257,17 @@ public sealed class TefcaSoap12Tests
         return payload.ToString(SaveOptions.DisableFormatting);
     }
 
-    private static async Task<string> PostSoap12Async(HttpClient http, string path, string toUrl, string action, string extraHeaderXml, string bodyXml)
+    private static async Task<string> PostSoap12Async(HttpClient http, string path, string toUrl, string action, string expectedReplyAction, string extraHeaderXml, string bodyXml)
     {
+        string id = "urn:uuid:" + Guid.NewGuid().ToString("D");
         string envelope =
             "<?xml version=\"1.0\" encoding=\"utf-8\"?>" +
             "<s:Envelope xmlns:s=\"http://www.w3.org/2003/05/soap-envelope\" xmlns:a=\"http://www.w3.org/2005/08/addressing\">" +
             "<s:Header>" +
             $"<a:Action s:mustUnderstand=\"1\">{action}</a:Action>" +
             $"<a:To s:mustUnderstand=\"1\">{toUrl}</a:To>" +
+            $"<a:MessageID>{id}</a:MessageID>" +
+            "<a:ReplyTo><a:Address>http://www.w3.org/2005/08/addressing/anonymous</a:Address></a:ReplyTo>" +
             (extraHeaderXml ?? "") +
             "</s:Header>" +
             $"<s:Body>{bodyXml}</s:Body>" +
@@ -282,6 +285,11 @@ public sealed class TefcaSoap12Tests
         string respBody = await resp.Content.ReadAsStringAsync();
         Assert.True(resp.StatusCode == HttpStatusCode.OK, $"SOAP 1.2 {action} failed ({(int)resp.StatusCode}): {respBody}");
         Assert.Equal("application/soap+xml", resp.Content.Headers.ContentType?.MediaType);
+        XNamespace env = "http://www.w3.org/2003/05/soap-envelope";
+        XNamespace wsa = "http://www.w3.org/2005/08/addressing";
+        XElement header = Assert.Single(XElement.Parse(respBody).Elements(env + "Header"));
+        Assert.Equal(expectedReplyAction, Assert.Single(header.Elements(wsa + "Action")).Value);
+        Assert.Equal(id, Assert.Single(header.Elements(wsa + "RelatesTo")).Value);
         return respBody;
     }
 
@@ -365,7 +373,7 @@ public sealed class TefcaSoap12Tests
         var decoded39 = Assert.IsType<Iti39RetrieveDocumentSetResponse>(ReadPart(iti39Ser, iti39Wire, binary: false));
         Assert.Equal(iti39.DocumentResponses[0].Document, decoded39.DocumentResponses[0].Document);
 
-        var iti80 = TefcaSyntheticFixtures.CreateIti80Request(8_192);
+        var iti80 = TefcaSyntheticFixtures.CreateBenchmarkIti80Request(8_192);
         var iti80Part = new StxXmlSerializer.PartInfo("ProvideAndRegisterDocumentSetRequest", typeof(Iti80ProvideAndRegisterDocumentSetRequest), 0, TefcaNamespaces.XdsB, TefcaNamespaces.XdsB);
         var iti80Ser = new StxXmlSerializer(null, null, hasReturnValue: false, [iti80Part], Array.Empty<StxXmlSerializer.PartInfo>(), isTypedMessage: true, spy);
         byte[] iti80Wire = WritePart(iti80Ser, iti80, binary: false, canonicalize: false);
@@ -391,7 +399,7 @@ public sealed class TefcaSoap12Tests
         var decodedBin39 = Assert.IsType<Iti39RetrieveDocumentSetResponse>(ReadPart(iti39Ser, binWire39, binary: true));
         Assert.Equal(large39.DocumentResponses[0].Document, decodedBin39.DocumentResponses[0].Document);
 
-        var large80 = TefcaSyntheticFixtures.CreateIti80Request(65_536);
+        var large80 = TefcaSyntheticFixtures.CreateBenchmarkIti80Request(65_536);
         byte[] binWire80 = WritePart(iti80Ser, large80, binary: true, canonicalize: false);
         var decodedBin80 = Assert.IsType<Iti80ProvideAndRegisterDocumentSetRequest>(ReadPart(iti80Ser, binWire80, binary: true));
         Assert.Equal(large80.Documents[0].Content, decodedBin80.Documents[0].Content);

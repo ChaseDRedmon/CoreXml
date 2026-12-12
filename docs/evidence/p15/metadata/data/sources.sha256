@@ -1,0 +1,3 @@
+36d9cca8e68ea3e27a996fb87d929273aae734b7d3f8aac54a7f9fd12c4b2ab5  tests/System.Text.Xml.CoreWCF.Tests/TefcaSoap12Tests.cs
+33a474cf679a8304d19101a29809b9014d7c811c8f29d11f704aa4bc9b14318b  tests/System.Text.Xml.CoreWCF.Tests/XdsWire.cs
+8f77606e41cab2279511fedcc3330e169c0d37389b0ea683df202c2e8f1a0b79  tests/System.Text.Xml.CoreWCF.Tests/XdsGateway.cs
