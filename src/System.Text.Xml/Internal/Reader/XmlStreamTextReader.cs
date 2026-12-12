@@ -39,7 +39,7 @@ internal sealed class XmlStreamTextReader : TextReader
         _bytes = new byte[byteBufferSize];
         _strictUtf8Utf16 = strictUtf8Utf16;
         _historicalExperimentalSemantics = historicalExperimentalSemantics;
-        _allowLatin1AndWindows1252 = allowLatin1AndWindows1252;
+        _allowLatin1AndWindows1252 = allowLatin1AndWindows1252 && source is not XmlUtf8TransportStream;
         if (source is XmlTranscodingReadStream { IsTransport: true })
         {
             // The transport consumed at most one BOM. Interpret all output as
@@ -655,6 +655,8 @@ internal sealed class XmlStreamTextReader : TextReader
         // Reject excluded signatures before creating a decoder or publishing any characters.
         if (_strictUtf8Utf16 && _kind is not (Kind.Utf8 or Kind.Utf16Le or Kind.Utf16Be))
             UnsupportedSignature();
+        if (skip == 0 && _kind != Kind.Utf8 && _source is XmlUtf8TransportStream)
+            Fail("UTF-16 without a BOM conflicts with the UTF-8 transport charset.");
         _bom = skip != 0;
         _bytePosition = skip;
         SetDecoder(_kind);
