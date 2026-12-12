@@ -127,7 +127,9 @@ internal static class Utf8XmlPrimitives
         int firstNonFast = bytes.IndexOfAnyExceptInRange((byte)0x20, (byte)0x7F);
         if (firstNonFast < 0)
         {
-            text = Encoding.UTF8.GetString(bytes);
+            // The range check proved every byte is ASCII. Widen one byte per
+            // character without asking the UTF-8 decoder to count them again.
+            text = Encoding.Latin1.GetString(bytes);
             return true;
         }
         ReadOnlySpan<byte> tail = bytes.Slice(firstNonFast);
