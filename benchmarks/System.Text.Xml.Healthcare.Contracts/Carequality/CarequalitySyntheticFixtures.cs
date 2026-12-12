@@ -107,6 +107,7 @@ public static class CarequalitySyntheticFixtures
                                 {
                                     Role = new SamlHl7CodedElement
                                     {
+                                        ExplicitType = new("CE", CarequalityNamespaces.Hl7V3),
                                         Code = "307969004",
                                         CodeSystem = "2.16.840.1.113883.6.96",
                                         CodeSystemName = "SNOMED_CT",
@@ -125,10 +126,16 @@ public static class CarequalitySyntheticFixtures
                                 {
                                     PurposeOfUse = new SamlHl7CodedElement
                                     {
+                                        ExplicitType = new("CE", CarequalityNamespaces.Hl7V3),
                                         Code = purposeOfUseCode,
                                         CodeSystem = "2.16.840.1.113883.3.18.7.1",
                                         CodeSystemName = "nhin-purpose",
-                                        DisplayName = "Treatment",
+                                        DisplayName = purposeOfUseCode switch
+                                        {
+                                            "TREATMENT" => "Treatment",
+                                            "PAYMENT" => "Payment",
+                                            _ => null,
+                                        },
                                     },
                                 },
                             ],

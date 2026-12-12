@@ -106,7 +106,8 @@ public sealed class CarequalitySoap12ServiceImpl :
     {
         if (security?.Assertion?.AttributeStatements is not [{ Attributes: { Count: 7 } attrs }])
             throw new InvalidOperationException("Missing Carequality XUA SAML 2.0 assertion claims.");
-        string purpose = attrs[6].AttributeValues is { Count: > 0 } vals ? vals[0].PurposeOfUse?.Code : null;
+        var claim = attrs.Single(a => string.Equals(a.Name, "urn:oasis:names:tc:xspa:1.0:subject:purposeofuse", StringComparison.Ordinal));
+        string purpose = claim.AttributeValues.Single().PurposeOfUse?.Code;
         if (!string.Equals(purpose, "TREATMENT", StringComparison.Ordinal))
             throw new InvalidOperationException($"Unexpected XUA PurposeOfUse '{purpose}'.");
     }
