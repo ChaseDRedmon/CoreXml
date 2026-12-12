@@ -1,0 +1,359 @@
+using System.Buffers;
+using System.IO.Compression;
+using System.IO.Pipelines;
+
+namespace System.Text.Xml.Compression;
+
+/// <summary>Pulls concatenated Zstandard frames from a compressed pipe, exposing decompressed bytes.</summary>
+/// <remarks>
+/// Single consumer. Process or copy the returned sequence before advancing.
+/// Consumed segments are cleared and returned to the pool. Unconsumed bytes are
+/// retained across reads. Dispose after the last use to release the native decoder.
+/// </remarks>
+public sealed class ZstandardPipeReader : PipeReader, IDisposable
+{
+    private const int BlockSize = 16 * 1024;
+    private readonly ZstandardDecoder _decoder;
+    private readonly bool _leaveOpen;
+    private readonly long _maxDecompressedBytes;
+    private readonly PipeCancellation _cancellation = new();
+    private PipeReader? _source;
+    private ReadOnlyMemory<byte> _prefix;
+    private Block? _head;
+    private Block? _tail;
+    private Block? _spare;
+    private int _offset;
+    private long _produced;
+    private long _buffered;
+    private long _examined;
+    private bool _inFrame;
+    private bool _hasFrame;
+    private bool _drain;
+    private bool _canceled;
+    private bool _eof;
+    private bool _reading;
+    private bool _outstanding;
+    private bool _disposed;
+    private bool _faulted;
+
+    /// <summary>Creates a pull decoder for one or more concatenated frames.</summary>
+    /// <param name="source">Compressed input. Use PipeReader.Create for an existing read-only sequence.</param>
+    /// <param name="options">Decoder configuration. Keep any dictionary alive through the last use.</param>
+    /// <param name="leaveOpen">Whether completion leaves the source open.</param>
+    /// <param name="maxDecompressedBytes">Maximum output across all frames since construction or reset.</param>
+    public ZstandardPipeReader(PipeReader source, ZstandardDecompressionOptions? options = null,
+        bool leaveOpen = true, long maxDecompressedBytes = long.MaxValue)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ArgumentOutOfRangeException.ThrowIfNegative(maxDecompressedBytes);
+        _source = source;
+        _decoder = options is null ? new ZstandardDecoder() : new ZstandardDecoder(options);
+        _leaveOpen = leaveOpen;
+        _maxDecompressedBytes = maxDecompressedBytes;
+    }
+
+    /// <summary>Reuses the decoder configuration on a new source after completing the previous one.</summary>
+    public void Reset(PipeReader source)
+    {
+        ArgumentNullException.ThrowIfNull(source);
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_source is not null) throw new InvalidOperationException("Complete the previous input before resetting the reader.");
+        _cancellation.Reset();
+        _source = source;
+        _offset = 0;
+        _produced = _buffered = _examined = 0;
+        _inFrame = _hasFrame = _drain = _canceled = _eof = _outstanding = _faulted = false;
+    }
+
+    /// <summary>Uses the same raw prefix for each frame until completion. Keep the prefix unchanged during reads.</summary>
+    public void SetPrefix(ReadOnlyMemory<byte> prefix)
+    {
+        CheckReadable();
+        if (_inFrame || _hasFrame) throw new InvalidOperationException("Decompression has started.");
+        _prefix = prefix;
+    }
+
+    /// <inheritdoc/>
+    public override bool TryRead(out ReadResult result)
+    {
+        CheckReadable();
+        _reading = true;
+        try
+        {
+            while (!TryExpose(out result))
+            {
+                if (!_source!.TryRead(out ReadResult compressed)) return false;
+                Receive(compressed);
+            }
+            return true;
+        }
+        finally { _reading = false; }
+    }
+
+    /// <inheritdoc/>
+    public override async ValueTask<ReadResult> ReadAsync(CancellationToken cancellationToken = default)
+    {
+        CheckReadable();
+        _reading = true;
+        try
+        {
+            while (true)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                if (TryExpose(out ReadResult result)) return result;
+                if (_source!.TryRead(out ReadResult available))
+                {
+                    Receive(available);
+                    continue;
+                }
+
+                // Only a genuinely pending transport read needs a linked token.
+                // Canceling the source directly could cancel the next owner's read.
+                try
+                {
+                    Receive(await _source.ReadAsync(_cancellation.TokenFor(cancellationToken)).ConfigureAwait(false));
+                }
+                catch (OperationCanceledException) when (_cancellation.Consume())
+                {
+                    _canceled = true;
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    throw new OperationCanceledException(cancellationToken);
+                }
+            }
+        }
+        finally { _reading = false; }
+    }
+
+    /// <inheritdoc/>
+    public override void AdvanceTo(SequencePosition consumed) => AdvanceTo(consumed, consumed);
+
+    /// <inheritdoc/>
+    public override void AdvanceTo(SequencePosition consumed, SequencePosition examined)
+    {
+        if (!_outstanding) throw new InvalidOperationException("Advance requires a successful read.");
+        ReadOnlySequence<byte> data = Current;
+        long consumedBytes = data.Slice(0, consumed).Length;
+        long examinedBytes = data.Slice(0, examined).Length;
+        if (consumedBytes < 0 || examinedBytes < consumedBytes || examinedBytes > _buffered)
+            throw new InvalidOperationException("Invalid consumed or examined position.");
+
+        _outstanding = false;
+        _buffered -= consumedBytes;
+        _examined = examinedBytes - consumedBytes;
+        while (consumedBytes != 0)
+        {
+            int available = _head!.Memory.Length - _offset;
+            if (consumedBytes < available)
+            {
+                _offset += (int)consumedBytes;
+                break;
+            }
+            consumedBytes -= available;
+            ReleaseHead();
+        }
+    }
+
+    /// <inheritdoc/>
+    public override void CancelPendingRead() => _cancellation.Cancel();
+
+    /// <inheritdoc/>
+    public override void Complete(Exception? exception = null)
+    {
+        PipeReader? source = Release();
+        if (!_leaveOpen) source?.Complete(exception);
+    }
+
+    /// <inheritdoc/>
+    public override ValueTask CompleteAsync(Exception? exception = null)
+    {
+        PipeReader? source = Release();
+        return !_leaveOpen && source is not null ? source.CompleteAsync(exception) : default;
+    }
+
+    /// <summary>Completes the reader and releases its decoder.</summary>
+    public void Dispose()
+    {
+        if (_disposed) return;
+        if (_reading) throw new InvalidOperationException("Finish the pending read before disposing the reader.");
+        try { Complete(); }
+        finally
+        {
+            _disposed = true;
+            _decoder.Dispose();
+        }
+    }
+
+    private ReadOnlySequence<byte> Current => _head is null ? default :
+        new ReadOnlySequence<byte>(_head, _offset, _tail!, _tail!.Memory.Length);
+
+    private void CheckReadable()
+    {
+        ObjectDisposedException.ThrowIf(_disposed, this);
+        if (_source is null || _faulted) throw new InvalidOperationException("The decoder is no longer readable.");
+        if (_outstanding || _reading)
+            throw new InvalidOperationException("Finish and advance the previous read before starting another.");
+    }
+
+    private bool TryExpose(out ReadResult result)
+    {
+        // The decoder can have more output even after consuming the last
+        // available compressed byte. Never block the producer in that case.
+        if (_cancellation.Consume()) _canceled = true;
+        if (!_canceled && _drain && _examined == _buffered)
+            Decode([]);
+        if (_examined == _buffered && !_eof && !_canceled)
+        {
+            result = default;
+            return false;
+        }
+        result = new ReadResult(Current, _canceled, _eof);
+        _outstanding = true;
+        _canceled = false;
+        return true;
+    }
+
+    private void Receive(ReadResult result)
+    {
+        ReadOnlySequence<byte> data = result.Buffer;
+        long consumed = 0;
+        try
+        {
+            if (result.IsCanceled)
+            {
+                _canceled = true;
+                return;
+            }
+
+            foreach (ReadOnlyMemory<byte> part in data)
+            {
+                ReadOnlySpan<byte> input = part.Span;
+                while (!input.IsEmpty)
+                {
+                    int used = Decode(input);
+                    consumed += used;
+                    if (_buffered > _examined) break;
+                    input = input[used..];
+                }
+                if (_buffered > _examined) break;
+            }
+
+            if (result.IsCompleted && consumed == data.Length && !_drain)
+            {
+                if (_inFrame || !_hasFrame)
+                    throw new InvalidDataException("Incomplete Zstandard input.");
+                _eof = true;
+            }
+        }
+        catch
+        {
+            _faulted = true;
+            throw;
+        }
+        finally
+        {
+            _source!.AdvanceTo(data.GetPosition(consumed));
+        }
+    }
+
+    private int Decode(ReadOnlySpan<byte> input)
+    {
+        try
+        {
+            if (!_inFrame)
+            {
+                if (!_prefix.IsEmpty) _decoder.SetPrefix(_prefix);
+                _inFrame = true;
+            }
+            Block block = WritableBlock();
+            OperationStatus status = _decoder.Decompress(input, block.Free, out int used, out int written);
+            if (status == OperationStatus.InvalidData ||
+                (used == 0 && written == 0 && (!input.IsEmpty || status == OperationStatus.DestinationTooSmall)))
+                throw new InvalidDataException("Invalid Zstandard frame.");
+            if (written > _maxDecompressedBytes - _produced)
+                throw new InvalidDataException("The decompressed byte limit was exceeded.");
+
+            block.Commit(written);
+            _produced += written;
+            _buffered += written;
+            _drain = status == OperationStatus.DestinationTooSmall;
+            if (status == OperationStatus.Done)
+            {
+                _inFrame = false;
+                _hasFrame = true;
+                _decoder.Reset();
+            }
+            return used;
+        }
+        catch
+        {
+            _faulted = true;
+            throw;
+        }
+    }
+
+    private Block WritableBlock()
+    {
+        if (_tail is not null && !_tail.Free.IsEmpty) return _tail;
+        Block next = _spare ?? new Block();
+        _spare = null;
+        next.Rent(_tail);
+        _head ??= next;
+        _tail = next;
+        return next;
+    }
+
+    private void ReleaseHead()
+    {
+        Block block = _head!;
+        _head = block.Following;
+        if (_head is null) _tail = null;
+        _offset = 0;
+        block.Return();
+        _spare = block;
+    }
+
+    private PipeReader? Release()
+    {
+        if (_reading) throw new InvalidOperationException("Finish the pending read before completing the reader.");
+        PipeReader? source = _source;
+        if (source is null) return null;
+        _source = null;
+        _cancellation.Dispose();
+        _outstanding = false;
+        _prefix = default;
+        while (_head is not null) ReleaseHead();
+        _decoder.Reset();
+        return source;
+    }
+
+    private sealed class Block : ReadOnlySequenceSegment<byte>
+    {
+        private byte[]? _bytes;
+
+        internal Block? Following => (Block?)Next;
+        internal Span<byte> Free => _bytes.AsSpan(Memory.Length, BlockSize - Memory.Length);
+
+        internal void Rent(Block? previous)
+        {
+            _bytes = ArrayPool<byte>.Shared.Rent(BlockSize);
+            RunningIndex = 0;
+            if (previous is not null)
+            {
+                RunningIndex = previous.RunningIndex + previous.Memory.Length;
+                previous.Next = this;
+            }
+        }
+
+        internal void Commit(int count) => Memory = _bytes.AsMemory(0, Memory.Length + count);
+
+        internal void Return()
+        {
+            Next = null;
+            Memory = default;
+            ArrayPool<byte>.Shared.Return(_bytes!, clearArray: true);
+            _bytes = null;
+        }
+    }
+}
