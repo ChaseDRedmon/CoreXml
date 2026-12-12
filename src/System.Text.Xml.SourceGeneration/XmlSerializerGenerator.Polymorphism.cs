@@ -834,7 +834,11 @@ public sealed partial class XmlSerializerGenerator
 
         foreach (ITypeSymbol rawConstraint in typeParam.ConstraintTypes)
         {
-            ITypeSymbol substituted = SubstituteTypeParameters(compilation, rawConstraint, substitution);
+            if (SubstituteTypeParameters(compilation, rawConstraint, substitution) is not { } substituted)
+            {
+                error = $"cannot bind constraint '{rawConstraint}' on '{typeParam.Name}'";
+                return false;
+            }
             bool ok = SymbolEqualityComparer.Default.Equals(argument, substituted);
             if (!ok)
             {
@@ -864,7 +868,14 @@ public sealed partial class XmlSerializerGenerator
         return true;
     }
 
-    private static ITypeSymbol SubstituteTypeParameters(
+    private static INamedTypeSymbol? RebindNestedType(INamedTypeSymbol containing, INamedTypeSymbol definition)
+    {
+        var matches = containing.GetTypeMembers(definition.Name, definition.Arity);
+        return matches.Length == 1 && SymbolEqualityComparer.Default.Equals(matches[0].OriginalDefinition, definition)
+            ? matches[0] : null;
+    }
+
+    private static ITypeSymbol? SubstituteTypeParameters(
         Compilation compilation,
         ITypeSymbol type,
         Dictionary<ITypeParameterSymbol, ITypeSymbol> substitution)
@@ -873,24 +884,39 @@ public sealed partial class XmlSerializerGenerator
             return bound;
         if (type is IArrayTypeSymbol arr)
         {
-            ITypeSymbol elem = SubstituteTypeParameters(compilation, arr.ElementType, substitution);
+            ITypeSymbol? elem = SubstituteTypeParameters(compilation, arr.ElementType, substitution);
+            if (elem is null) return null;
             if (SymbolEqualityComparer.Default.Equals(elem, arr.ElementType))
                 return arr;
             return arr.IsSZArray
                 ? compilation.CreateArrayTypeSymbol(elem)
                 : compilation.CreateArrayTypeSymbol(elem, arr.Rank);
         }
-        if (type is INamedTypeSymbol named && named.IsGenericType)
+        if (type is INamedTypeSymbol { IsGenericType: true, IsUnboundGenericType: false } named)
         {
-            var newArgs = new ITypeSymbol[named.TypeArguments.Length];
-            bool changed = false;
-            for (int i = 0; i < newArgs.Length; i++)
+            INamedTypeSymbol? rebound = null;
+            if (named.ContainingType is { IsGenericType: true } parent)
             {
-                newArgs[i] = SubstituteTypeParameters(compilation, named.TypeArguments[i], substitution);
-                if (!SymbolEqualityComparer.Default.Equals(newArgs[i], named.TypeArguments[i]))
-                    changed = true;
+                if (SubstituteTypeParameters(compilation, parent, substitution) is not INamedTypeSymbol containing)
+                    return null;
+                if (!SymbolEqualityComparer.Default.Equals(parent, containing))
+                {
+                    rebound = RebindNestedType(containing, named.OriginalDefinition);
+                    if (rebound is null || named.Arity == 0) return rebound;
+                }
             }
-            return changed ? named.OriginalDefinition.Construct(newArgs) : named;
+            var args = named.TypeArguments;
+            ITypeSymbol[]? newArgs = null;
+            for (int i = 0; i < args.Length; i++)
+            {
+                ITypeSymbol? argument = SubstituteTypeParameters(compilation, args[i], substitution);
+                if (argument is null) return null;
+                if (!SymbolEqualityComparer.Default.Equals(argument, args[i]))
+                    (newArgs ??= args.ToArray())[i] = argument;
+            }
+            if (newArgs is null && rebound is null) return named;
+            // ConstructedFrom preserves a closed parent when only the local arguments change.
+            return (rebound ?? named.ConstructedFrom).Construct(newArgs ?? args.ToArray());
         }
         return type;
     }
