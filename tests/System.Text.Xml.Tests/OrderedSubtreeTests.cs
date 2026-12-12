@@ -197,6 +197,28 @@ public sealed class OrderedSubtreeTests
         await Assert.ThrowsAsync<XmlProcessingException>(() => WriteAsync(wrong, options, null, true));
     }
 
+    [Theory]
+    [InlineData(1)]
+    [InlineData(15)]
+    [InlineData(63)]
+    [InlineData(256)]
+    public async Task Event_blocks_keep_order_across_boundaries_and_repeat_writes(int paragraphs)
+    {
+        var options = new XmlSerializerOptions { WriteIndented = true, DefaultBufferSize = 128 };
+        var context = new OrderedContext(options);
+        string contents = string.Concat(Enumerable.Range(0, paragraphs)
+            .Select(i => $"<v:p v:ref=\"{i}\">a <b>{i}</b> c</v:p>"));
+        string input = $"""<R xmlns:v="urn:part"><n>{contents}</n><next>71</next></R>""";
+        XElement expected = Parse(input).Element("n")!;
+        foreach (bool segmented in new[] { false, true })
+        {
+            var box = await ReadAsync<OrderedBox>(input, options, context, segmented);
+            Assert.Equal(71, box.Next);
+            foreach (bool streaming in new[] { true, false })
+                Compare(expected, (await WriteAsync(box, options, context, streaming)).Element("n")!);
+        }
+    }
+
     [Fact]
     public async Task Streaming_output_chunks_large_surrogate_pairs()
     {

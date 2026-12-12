@@ -858,10 +858,11 @@ public static partial class XmlSerializer
     private static async ValueTask WriteCapturedContentAsync(CoreUtf8XmlWriter writer, StreamingBufferSink sink,
         Nodes.XmlElementNode captured, CancellationToken cancellationToken)
     {
-        for (int i = 0; i < captured.ContentCount; i++)
+        var cursor = new Nodes.XmlElementNode.ContentCursor(captured);
+        while (cursor.WriteNext(writer, out string? text))
         {
             cancellationToken.ThrowIfCancellationRequested();
-            if (captured.WriteMarkupOrGetText(writer, i) is { } text)
+            if (text is not null)
             {
                 await WriteStringStreamingAsync(writer, sink, text, cancellationToken).ConfigureAwait(false);
                 if (sink.IsCompleted) return;

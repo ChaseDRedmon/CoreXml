@@ -15,19 +15,28 @@ public sealed class XmlElementNode
     private enum Kind : byte { Start, Attribute, Text, End }
     private readonly record struct Part(Kind Kind, string Prefix, string Name, string Namespace, string Value);
 
-    private readonly List<Part> _parts = [];
+    // Grow without copying earlier events or creating a document-sized array.
+    // Keep small snapshots small. The largest event block is about 5 KiB on x64.
+    private sealed class Block(int capacity)
+    {
+        internal readonly Part[] Parts = new Part[capacity];
+        internal int Count;
+        internal Block? Next;
+    }
+
+    private readonly Block _first = new(4);
     private int _depth;
 
     private XmlElementNode() { }
 
     /// <summary>The local name of the captured element.</summary>
-    public string LocalName => _parts[0].Name;
+    public string LocalName => _first.Parts[0].Name;
 
     /// <summary>The namespace URI of the captured element.</summary>
-    public string NamespaceUri => _parts[0].Namespace;
+    public string NamespaceUri => _first.Parts[0].Namespace;
 
     /// <summary>The original prefix, or the empty string for an unprefixed name.</summary>
-    public string Prefix => _parts[0].Prefix;
+    public string Prefix => _first.Parts[0].Prefix;
 
     /// <summary>Writes the entire subtree through normal escaped XML writer operations.</summary>
     public void WriteTo(CoreXmlWriter writer)
@@ -51,32 +60,45 @@ public sealed class XmlElementNode
 
     internal void WriteContent(CoreXmlWriter writer)
     {
-        for (int i = 0; i < ContentCount; i++)
-            if (WriteMarkupOrGetText(writer, i) is { } text) writer.WriteString(text);
+        var cursor = new ContentCursor(this);
+        while (cursor.WriteNext(writer, out string? text))
+            if (text is not null) writer.WriteString(text);
     }
 
     // The surrounding serializer owns the root start and end. Give streaming
     // writers the text separately so large values can use the normal chunker.
-    internal int ContentCount => _parts.Count - 2;
-
-    internal string? WriteMarkupOrGetText(CoreXmlWriter writer, int index)
+    internal struct ContentCursor(XmlElementNode element)
     {
-        Part part = _parts[index + 1];
-        switch (part.Kind)
+        private Block _block = element._first;
+        private int _index = 1;
+
+        internal bool WriteNext(CoreXmlWriter writer, out string? text)
         {
-            case Kind.Start:
-                writer.WriteStartElement(part.Prefix, part.Name, part.Namespace);
-                break;
-            case Kind.Attribute:
-                writer.WriteAttributeString(part.Prefix, part.Name, part.Namespace, part.Value);
-                break;
-            case Kind.Text:
-                return part.Value;
-            case Kind.End:
-                writer.WriteEndElement();
-                break;
+            text = null;
+            if (_index == _block.Count)
+            {
+                if (_block.Next is null) return false;
+                _block = _block.Next;
+                _index = 0;
+            }
+            ref readonly Part part = ref _block.Parts[_index++];
+            switch (part.Kind)
+            {
+                case Kind.Start:
+                    writer.WriteStartElement(part.Prefix, part.Name, part.Namespace);
+                    break;
+                case Kind.Attribute:
+                    writer.WriteAttributeString(part.Prefix, part.Name, part.Namespace, part.Value);
+                    break;
+                case Kind.Text:
+                    text = part.Value;
+                    break;
+                case Kind.End:
+                    writer.WriteEndElement();
+                    break;
+            }
+            return true;
         }
-        return null;
     }
 
     // Store events in one owned sequence. No node holds a reference to a
@@ -84,6 +106,7 @@ public sealed class XmlElementNode
     internal sealed class Builder(int maxDepth, long characterLimit)
     {
         private readonly XmlElementNode _element = new();
+        private Block? _last;
         // In a streaming read each active namespace binding owns one UTF-8 array.
         // Decode it once, even if many descendant names reuse a long URI.
         private Dictionary<byte[], string>? _uris;
@@ -94,7 +117,14 @@ public sealed class XmlElementNode
         {
             _remaining -= (long)part.Prefix.Length + part.Name.Length + part.Value.Length;
             if (_remaining < 0) ThrowHelper.ThrowXmlProcessingException("Captured XML exceeds the character limit.");
-            _element._parts.Add(part);
+            Block block = _last ??= _element._first;
+            if (block.Count == block.Parts.Length)
+            {
+                block.Next = new Block(Math.Min(128, block.Count * 2));
+                block = block.Next;
+                _last = block;
+            }
+            block.Parts[block.Count++] = part;
         }
 
         internal string DecodeUri(byte[] utf8)
@@ -148,8 +178,9 @@ public sealed class XmlElementNode
 
         internal bool End()
         {
+            if (--_depth == 0) return true;
             Add(new Part(Kind.End, "", "", "", ""));
-            return --_depth == 0;
+            return false;
         }
 
         internal XmlElementNode Finish() => _element;

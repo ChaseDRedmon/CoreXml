@@ -9,7 +9,7 @@ public static partial class XmlSerializer
         private void AppendCapturedStart(Nodes.XmlElementNode.Builder builder, bool root)
         {
             ReadOnlySpan<byte> scratch = _tagScratch;
-            ReadOnlySpan<byte> prefix = scratch.Slice(_pendingPrefixOff, _pendingPrefixLen);
+            ReadOnlySpan<byte> prefix = scratch[.._pendingPrefixLen];
             Dictionary<string, string>? scope = null;
             if (root)
             {
@@ -28,7 +28,7 @@ public static partial class XmlSerializer
             }
 
             builder.Start(Encoding.UTF8.GetString(prefix),
-                Encoding.UTF8.GetString(scratch.Slice(_pendingLocalOff, _pendingLocalLen)),
+                Encoding.UTF8.GetString(scratch.Slice(PendingLocalOffset, _pendingLocalLen)),
                 builder.DecodeUri(ResolveElementNamespaceUtf8(prefix)));
             if (scope is not null) builder.RootBindings(scope);
 

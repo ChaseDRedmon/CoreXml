@@ -429,12 +429,8 @@ public static partial class XmlSerializer
             return [];
         }
 
-        private string FormatPendingFullName()
-        {
-            string local = Encoding.UTF8.GetString(_tagScratch, _pendingLocalOff, _pendingLocalLen);
-            if (_pendingPrefixLen == 0) return local;
-            return $"{Encoding.UTF8.GetString(_tagScratch, _pendingPrefixOff, _pendingPrefixLen)}:{local}";
-        }
+        private string FormatPendingFullName() =>
+            Encoding.UTF8.GetString(_tagScratch, 0, PendingLocalOffset + _pendingLocalLen);
 
         private string FormatAttrFullName(PendingAttrSlice attr)
         {

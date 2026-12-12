@@ -147,10 +147,11 @@ public static partial class XmlSerializer
         private readonly StringBuilder _textBuffer = new(64);
         private byte[] _tagScratch;
         private int _tagScratchLen;
-        private int _pendingPrefixOff;
         private int _pendingPrefixLen;
-        private int _pendingLocalOff;
         private int _pendingLocalLen;
+        // The element QName is always first in the tag buffer, including
+        // its separator. Only attributes require independent offsets.
+        private int PendingLocalOffset => _pendingPrefixLen == 0 ? 0 : _pendingPrefixLen + 1;
         private bool _hasPendingStart;
         private bool _hasPendingXmlns;
         private bool _rootStarted;
@@ -226,25 +227,14 @@ public static partial class XmlSerializer
         {
             if (!reader.HasNameSequence)
             {
-                ReadOnlySpan<byte> prefix = reader.PrefixSpan;
-                ReadOnlySpan<byte> local = reader.LocalNameSpan;
-                int total = prefix.Length + local.Length;
-                EnsureTagScratch(total);
+                ReadOnlySpan<byte> name = reader.NameSpan;
+                EnsureTagScratch(name.Length);
                 prefixOff = _tagScratchLen;
-                prefixLen = prefix.Length;
-                if (prefixLen > 0)
-                {
-                    prefix.CopyTo(_tagScratch.AsSpan(_tagScratchLen));
-                    _tagScratchLen += prefixLen;
-                }
-                int localOff = _tagScratchLen;
-                localLen = local.Length;
-                if (localLen > 0)
-                {
-                    local.CopyTo(_tagScratch.AsSpan(_tagScratchLen));
-                    _tagScratchLen += localLen;
-                }
-                return localOff;
+                prefixLen = reader.PrefixSpan.Length;
+                localLen = reader.LocalNameSpan.Length;
+                name.CopyTo(_tagScratch.AsSpan(_tagScratchLen));
+                _tagScratchLen += name.Length;
+                return _tagScratchLen - localLen;
             }
             ReadOnlySequence<byte> nameSeq = reader.NameSequence;
             int fullLen = checked((int)nameSeq.Length);
@@ -377,7 +367,7 @@ public static partial class XmlSerializer
                     _pendingAttrs.Clear();
                     _hasPendingXmlns = false;
                     InReaderPhase = true;
-                    _pendingLocalOff = AppendNamePartsToScratch(ref reader, out _pendingPrefixOff, out _pendingPrefixLen, out _pendingLocalLen);
+                    AppendNamePartsToScratch(ref reader, out _, out _pendingPrefixLen, out _pendingLocalLen);
                     InReaderPhase = false;
                     _hasPendingStart = true;
                     break;
@@ -451,7 +441,7 @@ public static partial class XmlSerializer
                 }
             }
 
-            ReadOnlySpan<byte> elemPrefix = scratch.Slice(_pendingPrefixOff, _pendingPrefixLen);
+            ReadOnlySpan<byte> elemPrefix = scratch[.._pendingPrefixLen];
             if (_pendingPrefixLen == 5 && elemPrefix.SequenceEqual("xmlns"u8))
                 ThrowHelper.ThrowXmlProcessingException("Element names must not have the reserved 'xmlns' prefix.");
 
@@ -474,7 +464,7 @@ public static partial class XmlSerializer
             if (_depth > 0 && _frames[_depth - 1].IsNil)
                 ThrowHelper.ThrowXmlProcessingException("A nil element must not contain child elements.");
 
-            ReadOnlySpan<byte> elemLocal = scratch.Slice(_pendingLocalOff, _pendingLocalLen);
+            ReadOnlySpan<byte> elemLocal = scratch.Slice(PendingLocalOffset, _pendingLocalLen);
 
             if (!_rootStarted)
             {
